@@ -23,21 +23,21 @@ def linkState (w : World) (display : Display) (s : State World.probe) : State w 
 
 variable {display : Display}
 
-private def transportResult {α : Type} (w : World) (display : Display) : Res World.probe α → Res w α
+def transportResult {α : Type} (w : World) (display : Display) : Res World.probe α → Res w α
   | .ok a s => .ok a (linkState w display s)
   | .throw v s => .throw v (linkState w display s)
   | .unknown why s => .unknown why (linkState w display s)
   | .fuel => .fuel
   | .violated promise => .violated promise
 
-private def WorldIndependent {α : Type} (w : World) (display : Display) (concrete : M World.probe α)
+def WorldIndependent {α : Type} (w : World) (display : Display) (concrete : M World.probe α)
     (general : M w α) : Prop :=
   ∀ s : State World.probe, general (linkState w display s) = transportResult w display (concrete s)
 
-private theorem wi_pure {α : Type} (w : World) (a : α) : WorldIndependent w display (pure a) (pure a) :=
+theorem wi_pure {α : Type} (w : World) (a : α) : WorldIndependent w display (pure a) (pure a) :=
   fun _ => rfl
 
-private theorem WorldIndependent.bind {w : World} {α β : Type} {m : M World.probe α} {n : M w α}
+theorem WorldIndependent.bind {w : World} {α β : Type} {m : M World.probe α} {n : M w α}
     {f : α → M World.probe β} {g : α → M w β} (ha : WorldIndependent w display m n)
     (hf : ∀ a, WorldIndependent w display (f a) (g a)) : WorldIndependent w display (m >>= f) (n >>= g) := by
   intro s
@@ -76,12 +76,12 @@ private theorem wi_newCells (w : World) (bs : List (Name × Binding)) :
     obtain ⟨name, binding⟩ := b
     exact (wi_newCell w binding).bind fun a => ih.bind fun frame => wi_pure w ((name, a) :: frame)
 
-private theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w display (alloc o) (alloc o) := by
+theorem wi_alloc (w : World) (o : Obj) : WorldIndependent w display (alloc o) (alloc o) := by
   intro s
   simp only [alloc, linkState]
   split <;> rfl
 
-private theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
+theorem wi_initializeObj (w : World) (a : Addr) (f : Obj → Obj) :
     WorldIndependent w display (initializeObj a f) (initializeObj a f) := by
   intro s
   by_cases same : a.region = s.region <;>
@@ -97,16 +97,25 @@ private theorem wi_initVar (w : World) (env : Env) (name : Name) (v : Val) :
   unfold initVar
   split <;> (intro s; rfl)
 
+theorem wi_selfScope (w : World) (env : Env) (self : Bool) (name : Name) :
+    WorldIndependent w display (selfScope env self name) (selfScope env self name) := by
+  unfold selfScope
+  split
+  · unfold declare
+    exact (wi_newCells w _).bind fun _ => wi_pure _ _
+  · exact wi_pure _ _
+
+theorem wi_initSelf (w : World) (env : Env) (self : Bool) (name : Name) (v : Val) :
+    WorldIndependent w display (initSelf env self name v) (initSelf env self name v) := by
+  unfold initSelf
+  split
+  · exact wi_initVar _ _ _ _
+  · exact wi_pure _ _
+
 private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
     WorldIndependent w display (makeFunc env f) (makeFunc env f) := by
   unfold makeFunc
-  have scope : WorldIndependent w display (selfScope env f.self f.name) (selfScope env f.self f.name) := by
-    unfold selfScope
-    split
-    · unfold declare
-      exact (wi_newCells w _).bind fun _ => wi_pure _ _
-    · exact wi_pure _ _
-  apply scope.bind
+  apply (wi_selfScope w env f.self f.name).bind
   intro closed
   apply (wi_alloc w _).bind
   intro a
@@ -118,14 +127,7 @@ private theorem wi_makeFunc (w : World) (env : Env) (f : Func) :
     · exact wi_pure _ _
   apply prototype.bind
   intro _
-  have init :
-    WorldIndependent w display (initSelf closed f.self f.name (.obj a))
-      (initSelf closed f.self f.name (.obj a)) := by
-    unfold initSelf
-    split
-    · exact wi_initVar _ _ _ _
-    · exact wi_pure _ _
-  exact init.bind fun _ => wi_pure _ _
+  exact (wi_initSelf w closed f.self f.name (.obj a)).bind fun _ => wi_pure _ _
 
 private theorem wi_makeOpaque (w : World) (code part : Nat) (cells : List (Option Addr))
     (name : DisplayName) (length : Nat) (constructor : Bool) (proto : Addr) :
