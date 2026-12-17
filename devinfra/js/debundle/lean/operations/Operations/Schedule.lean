@@ -91,6 +91,9 @@ def ExchangeChoice.result : ExchangeChoice ps a b → ExchangeResult ps a b
   | .record hit => ⟨.allOutcomes, by cases hit with | found saved _ _ => exact saved.boundary.exported,
       by cases hit with | found saved rows admit => exact .placed ⟨saved, .record rows⟩ admit⟩
 
+/-- Both checked selections publish their original evaluator strength. -/
+abbrev ExchangeChoice.strength (choice : ExchangeChoice ps a b) := choice.result.strength
+
 def ExchangeChoice.mono (choice : ExchangeChoice ps a b)
     (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) : ExchangeChoice qs a b :=
   match choice with
