@@ -127,6 +127,26 @@ func (conversation *Conversation) nativeControl(native protocol.Context) nativeC
 	return control
 }
 
+// ReadTranscript restores the complete original records at a previously read
+// snapshot for historical inspection. Execution uses Conversation.Context.
+func (s *Store) ReadTranscript(ctx context.Context, snapshot *Conversation) (protocol.Context, error) {
+	native, err := newNativeContext(snapshot.API)
+	if err != nil {
+		return nil, err
+	}
+	err = s.transaction(ctx, "sampler.read_transcript", func(ctx context.Context, tx *sql.Tx) error {
+		records, err := loadContextRecords(newContentDB(ctx, tx), snapshot.API, snapshot.transcriptContextID, transcriptBoundary{})
+		if err != nil {
+			return err
+		}
+		return native.AppendContextRecords(records)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return native, nil
+}
+
 func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql.Tx, store *contentdb.Store, id string, control json.RawMessage, tail bool) (protocol.Context, error) {
 	defer store.MeasureReads()()
 	var state nativeControl
