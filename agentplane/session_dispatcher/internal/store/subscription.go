@@ -323,32 +323,3 @@ func cancelWatches(ctx context.Context, tx *sql.Tx, session string, caller Calle
 	_, err = appendMailboxEvent(ctx, tx, mailbox, MailboxEvent{Provider: "dispatcher", SourceEventKey: "subscriptions-cancelled:" + ids[0], SubscriptionIDs: ids, Payload: payload})
 	return err
 }
-
-// AnnounceSubscriptionCutover is explicitly enabled only after old watches
-// retire. A fixed cutoff excludes new Sessions even if the process restarts.
-// The stable event key makes retries safe across replicas.
-func (s *Store) AnnounceSubscriptionCutover(ctx context.Context, before time.Time, caller ServiceCaller) error {
-	var after string
-	for {
-		var id string
-		err := s.DB.QueryRowContext(ctx, `SELECT s.session_id FROM session s
-            JOIN session_mailbox USING(session_id)
-            WHERE s.session_id>$1 AND s.created_at<$2 AND s.closed_at IS NULL
-            AND s.environment_deleted_at IS NULL
-            ORDER BY s.session_id LIMIT 1`, after, before).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		_, err = s.AppendMailboxEvent(ctx, id, MailboxEvent{
-			Provider: "dispatcher", SourceEventKey: "subscription-cutover-v1",
-			Payload: []byte("The subscription service changed. Old watches have stopped. Check current source state for missed changes and resubscribe to anything you still need using fresh keys. Existing inbox entries are preserved."),
-		}, caller)
-		if err != nil && !errors.Is(err, ErrSessionClosed) && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrNoMailbox) {
-			return err
-		}
-		after = id
-	}
-}
