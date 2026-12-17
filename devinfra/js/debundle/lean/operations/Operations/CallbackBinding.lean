@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CallbackHandle
 public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
@@ -62,6 +63,22 @@ def BindingSpec.handoff {w : World} (k : BindingSpec) (s : State w) :
     let ⟨slot, handed, ⟨sent, held⟩⟩ := handoffWitness found
     let .isTrue same := (inferInstance : Decidable (slot = k.slot)) | throw "different handed slot"
     return ⟨obj, handed, ⟨captured, same ▸ sent, same ▸ held⟩⟩
+
+/-- Read the live capture through the original slot and closure. Re-running
+conversion here could silently restore a lost handle. -/
+def BindingSpec.retainedValue {w : World} (k : BindingSpec) (o : Obj) (s : State w) :
+    Except String (Σ value : Val, PLift (CallbackHandle.Holds s k.slot k.callback o ∧
+      s.cellAt k.cell = some ⟨some value, true⟩)) := do
+  let .isTrue slotOk := (inferInstance : Decidable
+    (s.world.handed.findIdx? (· == k.callback) = some k.slot)) | throw "lost callback slot"
+  match found : s.objAt k.callback with
+  | some actual =>
+    let some ⟨eq⟩ := StateMatch.objMatch actual o | throw "changed retained closure"
+    match cell : s.cellAt k.cell with
+    | some ⟨some value, true⟩ =>
+      return ⟨value, ⟨⟨slotOk, eq ▸ found⟩, cell⟩⟩
+    | _ => throw "missing mutable capture"
+  | none => throw "lost retained object"
 
 end CallbackDelivery
 
