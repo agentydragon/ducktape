@@ -3278,6 +3278,50 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_initializer_startup",
+    testonly = False,
+    srcs = ["Operations/InitializerStartup.lean"],
+    module_system = True,
+    deps = [
+        ":operations_initializer_readback",
+        ":operations_machine_sites",
+        ":operations_nested_initializer",
+        ":operations_reference",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_library(
+    name = "operations_nested_initializer",
+    testonly = False,
+    srcs = ["Operations/NestedInitializer.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer_wrapper",
+        "//devinfra/js/debundle/lean:corejs_binding_frame",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_region_local",
+    ],
+)
+
+lean_proof_test(
+    name = "nested_initializer_axioms_test",
+    modules = [
+        "Operations.NestedInitializer",
+        "Operations.InitializerStartup",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.NestedInitializer.calls",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Last.program",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Completed.transfer",
+    ],
+    deps = [
+        ":operations_initializer_startup",
+        ":operations_nested_initializer",
+    ],
+)
+
+lean_library(
     name = "operations_machine_initializer_wrapper",
     testonly = False,
     srcs = ["Operations/MachineInitializerWrapper.lean"],
@@ -5232,20 +5276,30 @@ executable_test(
 )
 
 lean_library(
-    name = "operations_initializer_output",
+    name = "operations_initializer_readback",
     testonly = False,
-    srcs = ["Operations/InitializerOutput.lean"],
+    srcs = ["Operations/InitializerReadback.lean"],
     module_system = True,
     deps = [
         ":operations_graph",
         ":operations_rename",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_linked_initializer",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:resolve",
+    ],
+)
+
+lean_library(
+    name = "operations_initializer_output",
+    testonly = False,
+    srcs = ["Operations/InitializerOutput.lean"],
+    module_system = True,
+    deps = [
+        ":operations_initializer_readback",
+        "//devinfra/js/debundle/lean:corejs_linked_initializer",
     ],
 )
 
@@ -5284,6 +5338,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_output",
+        ":operations_initializer_startup",
         ":operations_initializer_wrapper_cut",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_abrupt_region",

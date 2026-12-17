@@ -1,6 +1,7 @@
 module
 
 import Operations.InitializerOutput
+import Operations.InitializerStartup
 import Operations.InitializerWrapperCut
 import Operations.Reference
 import EsmSplit.CoreJS.AbruptRegion
@@ -182,7 +183,32 @@ private def queuedInitializer (isConst early : Bool) : IO Unit := do
       unless done.jobs.isEmpty && (done.objAt promise).bind Obj.promise == some (.fulfilled (.num 42)) do
         throw (IO.userError "job did not finish with its captured value")
 
+open CoreJS in
+private def machineCertificate : IO Unit := do
+  let call ← IO.ofExcept (NativeJs.resolveSource (caller.replace "var result" "const result"))
+  for rhs in ["42", "factory", "{ throw 'factory'; }"] do
+    let input := (original.replace "var result" "const result").replace "42" rhs
+    let prior := ReadbackContext.ofGraph (← IO.ofExcept (stock input))
+    let make ← IO.ofExcept (NativeJs.resolveSource (provider.replace "42" rhs))
+    let checked := @InitializerStartup.checkEmitted prior "entry.mjs" "factory.mjs" 2 "initialize" call make
+      World.probe (inferInstanceAs (DecidableEq Unit)) []
+    if rhs.startsWith "{" then
+      unless checked matches .error "expected a plain local arrow returning a number or binding" do
+        throw (IO.userError "throwing factory was not rejected at dispatch")
+    else
+      let ⟨out, result⟩ ← IO.ofExcept checked
+      let exports ← IO.ofExcept (EntryExports.resolve prior.installed.entry out.linked.before.linked)
+      let some cell := exports.lookup "result" | throw (IO.userError "missing result")
+      let expected ← if rhs == "42" then pure (.num 42 : Val) else do
+        let some c := exports.lookup "factory" | throw (IO.userError "missing factory")
+        let some (.obj a) := (result.final.cellAt c).bind Binding.value | throw (IO.userError "missing factory object")
+        pure (.obj a)
+      unless (result.final.cellAt cell).bind Binding.value == some expected &&
+          (result.candidate.cellAt cell).bind Binding.value == some expected do
+        throw (IO.userError "nested local call did not initialize the original export")
+
 public def main : IO Unit := do
+  machineCertificate
   oneExtraction
   twoExtractions false
   twoExtractions true
