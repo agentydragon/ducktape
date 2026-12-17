@@ -1,3 +1,2 @@
-source_matches:
-  - match: "function line() { STMT_LIST; return SEQ_EXPRS, draw.x = EXPR, draw.y = EXPR, draw.defined = EXPR, SEQ_EXPRS; }"
-    bindings: [line]
+members:
+  - selector: { export: line }

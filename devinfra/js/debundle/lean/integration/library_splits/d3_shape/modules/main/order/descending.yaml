@@ -1,3 +1,2 @@
-source_matches:
-  - match: "function stackOrderDescending(series) { return stackOrderAscending(series).reverse(); }"
-    bindings: [stackOrderDescending]
+members:
+  - selector: { export: stackOrderDescending }

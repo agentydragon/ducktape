@@ -5,7 +5,7 @@ inputs:
   root: .
   js_list_path: devinfra/js/debundle/lean/integration/library_splits/d3_array/js-files.txt
 unassigned_mode:
-  main: { kind: inline_in_entry }
+  main: { kind: catchall_file, target: residual }
 import_order:
   main:
     - ascending
@@ -27,6 +27,7 @@ import_order:
     - permute
     - sort
     - groupsort
+    - residual
     - array
     - constant
     - ticks

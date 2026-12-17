@@ -1,3 +1,2 @@
-source_matches:
-  - match: "var symbolCircle = { draw: function(ctx, size) { STMT_LIST; SEQ_EXPRS, ctx.arc(ARGS); } };"
-    bindings: [symbolCircle]
+members:
+  - selector: { export: symbolCircle }

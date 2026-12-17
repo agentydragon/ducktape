@@ -1,3 +1,2 @@
-source_matches:
-  - match: "function pointRadial(angle, radius) { return [EXPR * Math.cos(EXPR), radius * Math.sin(angle)]; }"
-    bindings: [pointRadial]
+members:
+  - selector: { export: pointRadial }
