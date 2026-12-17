@@ -7269,6 +7269,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_graph_open_call",
         ":operations_graph_trace",
     ],
 )
