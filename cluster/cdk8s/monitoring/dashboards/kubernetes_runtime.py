@@ -17,6 +17,7 @@ _SLOW_BOUNDARY = "119.20928955078125"
 _RUNTIME_CGROUP = 'job="talos-runtime",node=~"$node",cgroup="podruntime/runtime"'
 _NON_LOOP_DEVICES = f'{_RUNTIME_CGROUP},device!~"7:.*"'
 _LOOP_DEVICES = f'{_RUNTIME_CGROUP},device=~"7:.*"'
+_RECLAIMERS = ("kswapd", "direct", "khugepaged")
 
 
 def _slow_operations(*, by_operation: bool) -> str:
@@ -55,6 +56,13 @@ def _timeseries(
         field_config=dashboard.FieldConfigSource(
             defaults=dashboard.FieldConfig(unit=unit, min_val=0, max_val=max_value)
         ),
+    )
+
+
+def _reclaimer_queries(metric: str) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (f"sum by (node) (rate({metric}_{reclaimer}{{{_RUNTIME_CGROUP}}}[5m]))", f"{reclaimer} · {{{{node}}}}")
+        for reclaimer in _RECLAIMERS
     )
 
 
@@ -288,6 +296,51 @@ def build_dashboard() -> dashboard.Dashboard:
                 y=51,
                 w=24,
                 unit="bytes",
+            ),
+            dashboard.RowPanel(
+                title="Runtime cgroup memory reclaim and pressure",
+                grid_pos=dashboard.GridPos(h=1, w=24, y=59),
+                id_val=19,
+            ),
+            _timeseries(
+                20,
+                "Pages scanned per second by reclaimer",
+                "Five-minute rate of pages scanned in `podruntime/runtime`, split by kswapd, direct reclaim, and khugepaged. The split paths sum to the aggregate `cgroup_memory_pgscan` counter; this panel shows only the split to avoid double-counting. Scans and reclaimed pages are separate stages, not an additive total.",
+                _reclaimer_queries("cgroup_memory_pgscan"),
+                x=0,
+                y=60,
+                w=8,
+                unit="ops",
+            ),
+            _timeseries(
+                21,
+                "Pages reclaimed per second by reclaimer",
+                "Five-minute rate of pages reclaimed in `podruntime/runtime`, split by kswapd, direct reclaim, and khugepaged. The split paths sum to the aggregate `cgroup_memory_pgsteal` counter; this panel shows only the split to avoid double-counting.",
+                _reclaimer_queries("cgroup_memory_pgsteal"),
+                x=8,
+                y=60,
+                w=8,
+                unit="ops",
+            ),
+            _timeseries(
+                22,
+                "Memory pressure time: waiting and stalled",
+                "Five-minute rates of the memory pressure waiting and stalled time counters for `podruntime/runtime`, grouped by node. Values are fractions of wall time.",
+                (
+                    (
+                        f"rate(cgroup_memory_pressure_waiting_seconds_total{{{_RUNTIME_CGROUP}}}[5m])",
+                        "Waiting · {{node}}",
+                    ),
+                    (
+                        f"rate(cgroup_memory_pressure_stalled_seconds_total{{{_RUNTIME_CGROUP}}}[5m])",
+                        "Stalled · {{node}}",
+                    ),
+                ),
+                x=16,
+                y=60,
+                w=8,
+                unit="percentunit",
+                max_value=1,
             ),
         ],
         templating=dashboard.DashboardDashboardTemplating(
