@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseModule } from "../native_js/parse_module.mjs";
-import { certifyStartup, strictRefusal } from "./check_move.mjs";
+import { certifyStartup, previewAfterRefusal, strictRefusal } from "./check_move.mjs";
 
 const fixtures = path.join(import.meta.dirname, "fixtures/cli");
 
@@ -18,6 +18,7 @@ export function runSpec(
     chunks = [],
     exclude = [],
     expected = 0,
+    preview,
   } = {}
 ) {
   const root = path.join(fixtures, name);
@@ -44,7 +45,11 @@ export function runSpec(
     source,
     out,
   ];
-  const verdict = expected === 1 ? strictRefusal(args) : certifyStartup(args, expected);
+  const verdict = preview
+    ? previewAfterRefusal(args, preview)
+    : expected === 1
+      ? strictRefusal(args)
+      : certifyStartup(args, expected);
   return {
     entry: source,
     out,
