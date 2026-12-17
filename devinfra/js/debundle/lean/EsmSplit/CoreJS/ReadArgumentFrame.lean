@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ArgumentRead
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.Schedule
@@ -34,21 +35,6 @@ private theorem readArgumentCall_eq {s : State W} (env : Env) (fn x : Name) (tai
     M.bind_apply, callee, receiver, List.cons_append, List.nil_append]
   simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
   cases evalArgs (W := W) (n + 1) env tail s <;> rfl
-
-/-- Reading a live lexical binding outside the pivot region returns the same
-value after replacing the pivot's heap and cell rows. -/
-structure ArgumentRead (r : Nat) (s : State W) (env : Env) (x : Name) (v : Val) : Prop where
-  live : readVar env x s = .ok v s
-  put : ∀ H C, readVar env x (s.put r H C) = .ok v (s.put r H C)
-
-theorem ArgumentRead.of_cell {env : Env} {x : Name} {a : Addr} {s : State W} {r : Nat} {b : Binding} {v : Val}
-    (addr : env.vars.lookup x = some a) (outside : a.region ≠ r)
-    (cell : s.cellAt a = some b) (value : b.value = some v) : ArgumentRead r s env x v := by
-  obtain ⟨val, writable⟩ := b
-  cases value
-  refine ⟨by simp only [readVar, addr, M.bind_apply, getState, cell]; rfl, fun H C => ?_⟩
-  simp only [readVar, addr, M.bind_apply, getState, State.cellAt_put, ite_eq_right outside, cell]
-  rfl
 
 /-- The real expression statement's reached-state frame. Both live values and
 the captures of the *remaining* arguments must be safe. In particular, a class
@@ -87,46 +73,6 @@ theorem readArgumentCall_frame {s : State W} {G : Nat → Prop} {R : Addr → Pr
     · rw [orig]
       exact frame.accessible s access runs
 
-/-- Everything outside the alias region is accessible except its source
-binding. Objects allocated alongside that binding may be passed to a call. -/
-def readArgumentAllowed (r : Nat) (source : Addr) (node : HeapNode) : Bool :=
-  node.addr.region != r && node != .cell source
-
-abbrev ArgumentEnvelope (r : Nat) (source : Addr) (node : HeapNode) : Prop :=
-  readArgumentAllowed r source node = true
-
-theorem ArgumentEnvelope.obj {r source} (a : Addr) (hr : a.region ≠ r) : ArgumentEnvelope r source (.obj a) := by
-  simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, hr]
-
-theorem ArgumentEnvelope.cell {r source} (a : Addr) (hr : a.region ≠ r) (ne : a ≠ source) :
-    ArgumentEnvelope r source (.cell a) := by simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, hr, ne]
-
-theorem ArgumentEnvelope.away {r source} : Away r (· = source) (ArgumentEnvelope r source) := by
-  refine ⟨fun node hn => ?_, fun a ha eq => ?_⟩
-  · exact (Bool.and_eq_true_iff.mp hn).1 |> bne_iff_ne.mp
-  · subst a
-    simp [ArgumentEnvelope, readArgumentAllowed] at ha
-
-theorem ArgumentEnvelope.fresh (r : Nat) (src : Addr) (a : Addr) (runs : Runs (· ≠ src.region) r a.region) :
-    ArgumentEnvelope r src (.obj a) ∧ ArgumentEnvelope r src (.cell a) := by
-  have ne : a ≠ src := fun eq => runs.2 (congrArg Addr.region eq)
-  simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, runs.1, ne]
-
-theorem ArgumentEnvelope.intrinsic {r : Nat} (src : Addr) (nz : r ≠ 0) (i : Nat) : ArgumentEnvelope r src (.obj ⟨0, i⟩) := by
-  simp [ArgumentEnvelope, readArgumentAllowed, HeapNode.addr, Ne.symm nz]
-
-def liveRead? (r : Nat) (env : Env) (s : State W) (x : Name) :
-    Option ((v : Val) ×' PLift (ArgumentRead r s env x v)) := do
-  match found : env.vars.lookup x with
-  | some a =>
-    if outside : a.region ≠ r then
-      match cell : s.cellAt a with
-      | some ⟨some v, _⟩ =>
-        return ⟨v, ⟨ArgumentRead.of_cell found outside cell rfl⟩⟩
-      | _ => none
-    else none
-  | none => none
-
 /-- Certify a direct call at a reached state. The checked result covers every
 fuel and outcome, including reentry through getters or host functions. An
 operations schedule needs this premise at every reachable crossing state. -/
@@ -159,26 +105,22 @@ def checkCallAliasAt? (s : State W) (call : LinkedUnit) : (alias : LinkedUnit) �
       CommuteOn (· = s) (unitStep n call) (unitStep n alias) ∧
       CommuteOn (· = s) (unitStep n alias) (unitStep n call)))
   | (id, .decl kind name (.var x), env) => do
-    match hsrc : env.vars.lookup x, hdest : env.vars.lookup name with
-    | some source, some dest =>
-      if own : dest.region = id + 1 then
-        let ⟨frame⟩ ← checkReadArgumentAt? { s with region := call.id + 1 } (id + 1) source call.env call.stmt
-        return ⟨by
-          intro n
-          have loc : Local (id + 1) (· = source) (execStmt n env (.decl kind name (.var x)) : M W Flow) := by
-            apply decl_local (by rfl)
-            · intro z hz c hc
-              obtain rfl : z = x := by simpa [Expr.readsNow] using hz
-              exact Or.inl (Option.some.inj (hc.symm.trans hsrc))
-            · intro c hc
-              exact (congrArg Addr.region (Option.some.inj (hc.symm.trans hdest))).trans own
-          have reached : ∀ t : State W, t = s →
-              FramesAt (id + 1) (· = source) (execStmt n call.env call.stmt) { t with region := call.id + 1 } := by
-            rintro _ rfl
-            exact (frame n).1
-          exact ⟨frame_local_units_commuteOn loc reached, local_frame_units_commuteOn loc reached⟩⟩
-      else none
-    | _, _ => none
+    let a ← argumentAlias? (id + 1) env name x
+    let ⟨frame⟩ ← checkReadArgumentAt? { s with region := call.id + 1 } (id + 1) a.source call.env call.stmt
+    return ⟨by
+      intro n
+      have loc : Local (id + 1) (· = a.source) (execStmt n env (.decl kind name (.var x)) : M W Flow) := by
+        apply decl_local (by rfl)
+        · intro z hz c hc
+          obtain rfl : z = x := by simpa [Expr.readsNow] using hz
+          exact Or.inl (Option.some.inj (hc.symm.trans a.read))
+        · intro c hc
+          exact (congrArg Addr.region (Option.some.inj (hc.symm.trans a.write))).trans a.own
+      have reached : ∀ t : State W, t = s →
+          FramesAt (id + 1) (· = a.source) (execStmt n call.env call.stmt) { t with region := call.id + 1 } := by
+        rintro _ rfl
+        exact (frame n).1
+      exact ⟨frame_local_units_commuteOn loc reached, local_frame_units_commuteOn loc reached⟩⟩
   | _ => none
 
 end CoreJS

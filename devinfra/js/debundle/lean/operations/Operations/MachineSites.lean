@@ -3,6 +3,7 @@ module
 public import Operations.MachineCheckpoint
 public import Operations.MachineSegments
 public import EsmSplit.CoreJS.CellAssignment
+public import EsmSplit.CoreJS.MachineArgumentRead
 
 @[expose] public section
 
@@ -89,9 +90,9 @@ theorem initializer {s t u : State w} {env : Env} {x f arg : Name} {callee value
         guarded (do give (.val (← k.resolve (k.dispatch n + 7) env f)))) >>=
         Machine.run (k.dispatch n + 7) >>= Ret.flow?) s := by cases k <;> rfl
   simp only [enter, M.bind_apply, read_ok resolve]
-  change ((Next.over (.argHead env false [] :: .callArgs callee .undef :: frames) <$>
-    guarded (do give (.val (← readVar env arg)))) >>= Machine.run (k.dispatch n + 4) >>= Ret.flow?) t = _
-  simp only [M.bind_apply, read_ok read]
+  change ((Machine.run (k.dispatch n + 3 + 3)
+    (.args env [.var arg], .callArgs callee .undef :: frames) >>= Ret.flow?) t) = _
+  rw [M.bind_apply, Machine.captureArgument read]
   exact congrFun (applyCall env x (Machine.call (k.dispatch n) callee .undef [value]) (k.spare n)) u
 
 /-- The kind fixes the dispatch budget. The suffix always gets n+15. -/

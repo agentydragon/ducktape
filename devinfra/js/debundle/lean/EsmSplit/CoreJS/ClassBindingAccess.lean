@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ReadArgumentFrame
+public import EsmSplit.CoreJS.ArgumentRead
 public import EsmSplit.CoreJS.ObjectFrame
 
 @[expose] public section
