@@ -108,11 +108,6 @@ spec:
       name: external-secrets-operator
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/k8s/forgejo/**"
-          to: "@artifact/cluster/k8s/forgejo/"
-      name: forgejo
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/gitlab/dependencies/**"
           to: "@artifact/cluster/generated/gitlab/dependencies/"
       name: gitlab-dependencies

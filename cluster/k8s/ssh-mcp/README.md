@@ -14,7 +14,7 @@ Agentplane public key come from
 `ssh_keys/home-switch-host-key.pub` and `ssh_keys/home-switch-agentplane.pub`.
 
 The generated manifest includes the Password and ExternalSecret for the bearer,
-Forgejo image credentials, ConfigMap, Deployment, Service, and CiliumNetworkPolicy.
+GitLab image credentials, ConfigMap, Deployment, Service, and CiliumNetworkPolicy.
 `CreatedOnce` preserves the generated bearer across ordinary reconciliations. Gotcha: it
 also means an edit to that ExternalSecret's target template, metadata included, never
 reaches the live Secret; only deleting the Secret re-renders it, with a new bearer.
@@ -26,7 +26,7 @@ source Secret recreates the bearer, and the copy picks it up on its hourly refre
 rotation interrupts calls until then.
 
 The backend Flux Kustomization depends on its namespace, ESO configuration, and
-Forgejo image credentials. The namespace has its own non-pruning Flux owner.
+GitLab image credentials. The namespace has its own non-pruning Flux owner.
 
 ## Targets
 

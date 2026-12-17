@@ -32,7 +32,6 @@ NAMESPACE_DIAGNOSTICS = {
     "cnpg-system": AgentReadable.LOGS,
     "external-dns": AgentReadable.LOGS,
     "flux-system": AgentReadable.LOGS,
-    "forgejo": AgentReadable.LOGS,
     "gatus": AgentReadable.LOGS,
     "grocy-sf": AgentReadable.LOGS,
     "grocy-vallejo": AgentReadable.LOGS,

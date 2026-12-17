@@ -73,7 +73,7 @@ to the authentik shared proxy outpost pod (<../docs/sso.md> § "Proxy-mode Netwo
 proxmox.
 
 **Critical unprotected services** (no NetworkPolicy at all):
-external-secrets, forgejo.
+external-secrets.
 
 ## VPA memory audit — are these limits really needed?
 
@@ -98,7 +98,6 @@ working sets.
 Worth investigating before treating the new ceilings as correct, roughly in
 descending order of "that can't be right":
 
-- [ ] `forgejo` — 2Gi → 8Gi, VPA saw 3.24Gi. Git pack cache? Mirror sync?
 - [ ] `haku-console` server — 512Mi → 3Gi, VPA saw 1.29Gi for a static-file +
       API server.
 - [ ] Remaining, smaller: `grocy` mcp-base server (256Mi → 768Mi), `tana-mcp`

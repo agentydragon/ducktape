@@ -16693,7 +16693,6 @@ spec:
           - cnpg-system
           - external-dns
           - flux-system
-          - forgejo
           - gatus
           - grocy-sf
           - grocy-vallejo
@@ -16729,7 +16728,6 @@ spec:
           - cnpg-system
           - external-dns
           - flux-system
-          - forgejo
           - gatus
           - grocy-sf
           - grocy-vallejo
@@ -16819,7 +16817,6 @@ spec:
           - cnpg-system
           - external-dns
           - flux-system
-          - forgejo
           - gatus
           - grocy-sf
           - grocy-vallejo
@@ -16855,7 +16852,6 @@ spec:
           - cnpg-system
           - external-dns
           - flux-system
-          - forgejo
           - gatus
           - grocy-sf
           - grocy-vallejo

@@ -26,7 +26,7 @@ spec:
               protocol: TCP
             - port: "53"
               protocol: UDP
-    # Public Gateway, SMTP, Forgejo SSH, GitLab SSH, Kubernetes and Talos APIs.
+    # Public Gateway, SMTP, GitLab SSH, Kubernetes and Talos APIs.
     - fromEntities:
         - world
       toPorts:
@@ -36,8 +36,6 @@ spec:
             - port: "80"
               protocol: TCP
             - port: "443"
-              protocol: TCP
-            - port: "2222"
               protocol: TCP
             - port: "2223"
               protocol: TCP

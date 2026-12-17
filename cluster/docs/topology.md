@@ -17,7 +17,6 @@
 | Service        | URL                               | Purpose                 |
 | -------------- | --------------------------------- | ----------------------- |
 | Authentik      | <https://auth.allegedly.works>    | SSO                     |
-| Forgejo        | <https://git.allegedly.works>     | Git hosting             |
 | Matrix/Element | <https://chat.allegedly.works>    | Chat                    |
 | Grafana        | <https://grafana.allegedly.works> | Monitoring              |
 | Nix Cache      | <https://cache.allegedly.works>   | Binary cache            |
@@ -29,7 +28,7 @@
 
 | StorageClass        | Provisioner       | Placement and use                                                                 |
 | ------------------- | ----------------- | --------------------------------------------------------------------------------- |
-| `seaweedfs-ovh-ssd` | SeaweedFS CSI     | OVH SSD SeaweedFS; Forgejo git hot tier                                           |
+| `seaweedfs-ovh-ssd` | SeaweedFS CSI     | OVH SSD SeaweedFS                                                                 |
 | `piraeus-*`         | Piraeus (LINSTOR) | Local and two-copy SSD/HDD classes: [storage classes](piraeus.md#storage-classes) |
 
 See <piraeus.md> and <../cdk8s/piraeus.py> for storage pools, placement and
