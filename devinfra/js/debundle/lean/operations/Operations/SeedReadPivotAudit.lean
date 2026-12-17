@@ -1,5 +1,6 @@
 module
 
+public import Operations.MixedSeedPivotAudit
 public import Operations.SeedReadPivot
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.CapturedRun
@@ -10,28 +11,6 @@ public section
 namespace EsmSplit.Approaches.Operations.SeedReadPivot
 
 open CoreJS CoreJS.LinkedBehavior
-
-private theorem seedRun {s : State w} (bound : env.vars.lookup x = some c) (id n : Nat) (v : Float) :
-    runUnit (n+2) env id (.decl .const x (.num v)) s =
-      .ok .normal {s.assign c (.num v) with region := 0} := by
-  simp only [runUnit, inRegion_result, execStmt, evalExpr, pure_bind, initVar, bound]
-  rfl
-
-private theorem readRun {s : State w} (bound : env.vars.lookup x = some c)
-    (live : s.cellAt c = some ⟨some v, m⟩) (id n : Nat) :
-    runUnit (n+2) env id (.expr (.var x)) s = .ok .normal {s with region := 0} := by
-  let start := {s with region := id+1}
-  have hit : readVar env x start = .ok v start := by
-    have cell : start.cellAt c = some ⟨some v,m⟩ := live
-    simp only [readVar, bound, getState, M.bind_apply, cell]
-    rfl
-  have step : execStmt (n+2) env (.expr (.var x)) start = .ok .normal start := by
-    change ((readVar env x >>= fun _ => pure Flow.normal) start) = _
-    rw [M.bind_apply, hit]
-    rfl
-  simp only [runUnit, inRegion_result]
-  rw [step]
-
 
 /-- Interpret the retained frame on the recursive semantics. A completed read
 only restores the region; a successful pivot preserves the foreign cell. -/
@@ -79,13 +58,16 @@ theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (n : Nat) :
 three rows agree at all recursive budgets. Startup is still script-gated. -/
 theorem Checked.holds {pair : CheckedProbePair p q} (h : Checked pair) (ps : List HostPromise) :
     Strength.upToStop.Holds (HostPromise.Worlds ps) p q := by
-  have runs : ScheduleEquivalent .allOutcomes (HostPromise.Worlds ps) p q := by
-    intro w _ d n
-    rw [run_after_link n (pair.before.forWorld w d), run_after_link n (pair.after.forWorld w d)]
-    change runUnits n _ (linkState w d pair.before.ready) = runUnits n _ (linkState w d pair.after.ready)
-    rw [← h.initial]
-    exact h.rows.runs w d n
-  exact ⟨preserves_of_runs runs, stopEquivalent_of_runs runs⟩
+  cases h.rows with
+  | mixed rows => exact rows.holds h.initial ps
+  | single rows =>
+    have runs : ScheduleEquivalent .allOutcomes (HostPromise.Worlds ps) p q := by
+      intro w _ d n
+      rw [run_after_link n (pair.before.forWorld w d), run_after_link n (pair.after.forWorld w d)]
+      change runUnits n _ (linkState w d pair.before.ready) = runUnits n _ (linkState w d pair.after.ready)
+      rw [← h.initial]
+      exact rows.runs w d n
+    exact ⟨preserves_of_runs runs, stopEquivalent_of_runs runs⟩
 
 end EsmSplit.Approaches.Operations.SeedReadPivot
 end

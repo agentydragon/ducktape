@@ -38,7 +38,8 @@ private def reader? : (u : LinkedUnit) → Option {c : Addr // MachineMixedReads
     return ⟨c, .padded id k x env bound⟩
   | _ => none
 
-private def readers? (c : Addr) : (rs : List LinkedUnit) →
+/-- Resolve every discarded read against the same installed cell. -/
+def readers? (c : Addr) : (rs : List LinkedUnit) →
     Option (PLift (∀ u ∈ rs, MachineMixedReads.Reads c u))
   | [] => some ⟨by simp⟩
   | u :: us => do
