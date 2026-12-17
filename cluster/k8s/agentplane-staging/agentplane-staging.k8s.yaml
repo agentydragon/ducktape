@@ -4806,39 +4806,6 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
-  name: basic-identity
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - policy:
-          actions:
-            environments:
-              - get
-              - list
-              - resume
-            history:
-              - get_session_summary
-              - read_session_events
-              - read_turns
-              - wait_for_turn
-            sessions:
-              - cancel_input
-              - change_model
-              - change_reasoning_effort
-              - create
-              - get_dispatch
-              - get_session
-              - interrupt_turn
-              - list_sessions
-              - submit_input
-          executionProfileId: caller_identity
-          type: exact_actions
-        type: action_auto_approve
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
   name: packages
   namespace: agentplane-staging
 spec:
@@ -16569,50 +16536,6 @@ apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
   name: cluster-diagnostics
-  namespace: agentplane-staging
-spec:
-  forProvider:
-    rules:
-      - clusterInternal: true
-        hosts:
-          - seaweedfs-master.seaweedfs.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /collection/info
-          - /dir/status
-          - /healthz
-          - /metrics
-          - /readyz
-          - /stats/counter
-          - /stats/health
-          - /stats/memory
-          - /vol/status
-        type: egress
-      - clusterInternal: true
-        hosts:
-          - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
-          - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
-        methods:
-          - GET
-        paths:
-          - /healthz
-          - /metrics
-          - /readyz
-          - /stats/counter
-          - /stats/disk
-          - /stats/memory
-          - /status
-        type: egress
----
-apiVersion: agentplane.m.allegedly.works/v1alpha1
-kind: PolicySet
-metadata:
-  name: cluster-diagnostics-identity
   namespace: agentplane-staging
 spec:
   forProvider:
