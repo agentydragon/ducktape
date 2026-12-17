@@ -285,6 +285,32 @@ private def testHostBranch : IO Unit := do
   unless bad.world.state == ["y", "x"] do
     throw (IO.userError "expected the same throw with a different host trace")
 
+/-- A throw hides the extra private initialization only if it cannot
+observe that binding. Neither outcome permits an exact placement. -/
+private def testPrivatePivot : IO Unit := do
+  let init : Nat × CoreJS.Stmt := (1, .decl .const "hidden" (.bool true))
+  let schedules := fun (value : CoreJS.Expr) =>
+    let stop : Nat × CoreJS.Stmt := (0, .throw value)
+    let entry := fun rows => (⟨"entry.mjs", [⟨"entry.mjs", [], rows, []⟩]⟩ : Program)
+    (entry [stop, init], entry [init, stop])
+  let (before, after) := schedules (.str "interrupted")
+  let pair ← IO.ofExcept (checkProbePair before after)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+  unless checked.proof.strength != .allOutcomes && checked.allOutcomesFailure.isSome do
+    throw (IO.userError "a weak pivot erased the exact exchange refusal")
+  let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
+  let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
+  let .throw (.str "interrupted") a := Machine.runProgram World.probe [] 32 before
+    | throw (IO.userError "source failed to throw")
+  let .throw (.str "interrupted") b := Machine.runProgram World.probe [] 32 after
+    | throw (IO.userError "candidate failed to throw")
+  unless a.cellAt hidden == some ⟨none, false⟩ && b.cellAt hidden == some ⟨some (.bool true), false⟩ do
+    throw (IO.userError "expected the private cell to differ at the throw")
+  let (read, early) := schedules (.var "hidden")
+  let observed ← IO.ofExcept (checkProbePair read early)
+  if (checkLinkedMove [] observed true).isOk then
+    throw (IO.userError "accepted a pivot changing a TDZ error into a Boolean throw")
+
 private def testChangedCachedBindings : IO Unit := do
   let before := source [.decl .const "stale" (.num 1)]
   let after := source [.decl .const "result" (.num 7)]
@@ -694,6 +720,7 @@ def test : IO Unit := do
   testMovedPrefix
   testMovedOpenCall
   testHostBranch
+  testPrivatePivot
   testDirectCallContinuation
   testPrivateCall false false
   testPrivateCall false true
