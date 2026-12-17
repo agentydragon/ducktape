@@ -9170,7 +9170,10 @@ executable_test(
     name = "dispatch_budget_test",
     src = "Operations/DispatchBudgetTest.lean",
     module_system = True,
-    deps = [":operations_dispatch_budget"],
+    deps = [
+        ":operations_dispatch_budget",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
 )
 
 assert_no_deps(
