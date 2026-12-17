@@ -1,7 +1,7 @@
 module
 
+public import Operations.ExchangeTransfer
 public import Operations.GraphTrace
-public import Operations.MachineBeforeJobs
 
 @[expose] public section
 
@@ -16,10 +16,7 @@ is consumed when checking equality before the job drain. -/
 def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRoute p q :=
   match layout.proof with
   | .ordered saved => .ordered layout.pair saved
-  | .behavioral _ _ (.machine checked) => .certified checked
-  | .behavioral _ _ (.conditional _ work plan) => .script work plan
-  | .behavioral _ _ (.script work plan) => .script work plan
-  | .behavioral _ _ (.initial same) => .initial same
+  | .behavioral _ _ plan => plan.machineRoute
 
 /-- Reuse a saved schedule at every fuel in admitted worlds. A script
 only checks a particular bound and cannot supply this certificate. -/
@@ -27,11 +24,7 @@ def CheckedSchedule.checkedFor? (layout : CheckedSchedule ps p q) :
     Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q)) :=
   match layout.proof with
   | .ordered saved => MachineFamily.orderedFor? ps layout.pair saved
-  | .behavioral _ _ (.machine checked) =>
-    some ⟨checked.sameExports, fun w _ => checked.before w⟩
-  | .behavioral _ _ (.conditional proof _ _) => some ⟨proof⟩
-  | .behavioral _ _ (.initial same) => MachineFamily.initialFor? ps layout.pair same
-  | .behavioral _ _ (.script ..) => none
+  | .behavioral _ _ plan => plan.checkedFor? layout.pair
 
 def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (layout : Option (CheckedSchedule ps p q) := none)
