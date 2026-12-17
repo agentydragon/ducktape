@@ -9516,3 +9516,22 @@ executable_test(
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
+
+lean_library(
+    name = "operations_record_scalar",
+    testonly = False,
+    srcs = ["Operations/RecordScalar.lean"],
+    module_system = True,
+    deps = [
+        ":operations_joint_placement_machine",
+        ":operations_machine_capture",
+        ":operations_reached_record",
+    ],
+)
+
+lean_proof_test(
+    name = "record_scalar_axioms_test",
+    modules = ["Operations.RecordScalar"],
+    required_theorems = ["EsmSplit.Approaches.Operations.RecordScalar.Witness.machine"],
+    deps = [":operations_record_scalar"],
+)
