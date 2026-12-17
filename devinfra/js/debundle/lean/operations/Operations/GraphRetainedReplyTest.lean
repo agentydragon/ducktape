@@ -1,13 +1,11 @@
 module
 
 import Operations.StartupTransfer
-import Operations.GraphRetainedReply
 import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
 import Operations.MachineReplyPrefix
 import Operations.MachineRetainedReply
 import Operations.NormalExport
-import Operations.RegistrationCut
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.Run
@@ -190,10 +188,35 @@ private def crossingAfterRegistration? (program : Program) : Option Program := d
     if current.name == program.entry then { current with body } else current
   return { program with modules }
 
+private def registrationIndex {p : Program} {w : World} {d : Display}
+    (link : CheckedLink p w d) : IO Nat := do
+  let some count := (OrderedMachine.active link).findIdx? (fun u =>
+      u.stmt matches .decl .const "result" (.call (.var _) [.var _]))
+    | throw (IO.userError "missing saved registration")
+  return count
+
+private structure Registration (source output : Program) (w : World) (display : Display) where
+  cut : MachineSites.Cut w 85 .lexical
+  address : Addr
+  object : Obj
+  transfer : MachineDirectCall.Retained source output display cut "register" address object
+
+/-- At the same display and budget as the complete run, match the actual
+handoff and both continuations before inspecting either concrete outcome. -/
+private def registration (source output : Program) (display : Display) (throwReply : Bool) :
+    IO (Registration source output (replyWorld throwReply) display) := do
+  let pair ← IO.ofExcept (checkProbePair source output)
+  let count ← registrationIndex pair.before
+  let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (replyWorld throwReply) display 85 count)
+  let ⟨addr, obj, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
+  unless transfer.slot == 0 && (obj.code matches some (.closure ..)) do
+    throw (IO.userError "registration lost the first callback")
+  return ⟨cut, addr, obj, transfer⟩
+
 private def checkActualWorld (graph : GraphState) (output : Program) (display : Display)
     (expectedCallbackName : Option String) (throwReply : Bool)
-    (reached : ReachedRegistration graph.installed (replyWorld throwReply) display) : IO Unit := do
-  if reached.suffix.isEmpty then throw (IO.userError "the reached host call has no suffix")
+    (reached : Registration graph.installed output (replyWorld throwReply) display) : IO Unit := do
+  if reached.cut.rest.isEmpty then throw (IO.userError "the reached host call has no suffix")
   let actual := Machine.runProgram (replyWorld throwReply) display 100 output
   let some cells := exports (replyWorld throwReply) output | throw (IO.userError "missing moved exports")
   let some live := cells.lookup "live" | throw (IO.userError "missing live-cell export")
@@ -228,7 +251,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
     unless final.cellAt live == some ⟨some (.bool true), true⟩ &&
         final.cellAt seen == some ⟨some (.bool true), false⟩ &&
         final.cellAt observed == some ⟨some (.bool true), false⟩ &&
-        final.cellAt reached.site.result == some ⟨some (.bool true), false⟩ do
+        final.cellAt reached.cut.result == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "normal reentry lost its live export, second interaction, or abrupt suffix")
     if let some expected := expectedCallbackName then
       checkLater final
@@ -243,6 +266,10 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
           next.cellAt observed == final.cellAt observed do
         throw (IO.userError "the unobserved false-branch edit changed the actual dialogue")
     | _ => throw (IO.userError "the unobserved false-branch edit changed the ending")
+    let changed ← IO.ofExcept (checkProbePair graph.installed mutant)
+    let count ← registrationIndex changed.before
+    let .error "changed suffix" := MachineDirectCall.shared changed (replyWorld throwReply) display 85 count
+      | throw (IO.userError "expected the machine to reject the unobserved false branch at the suffix")
     match checkMoveSchedule [] graph.installed mutant true with
     | .error _ => pure ()
     | .ok _ => throw (IO.userError "the checked move accepted the changed false branch")
@@ -261,7 +288,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
         final.cellAt live == some ⟨some (.bool true), true⟩ &&
         final.cellAt seen == some ⟨none, false⟩ &&
         final.cellAt observed == some ⟨none, false⟩ &&
-        final.cellAt reached.site.result == some ⟨none, false⟩ do
+        final.cellAt reached.cut.result == some ⟨none, false⟩ do
       throw (IO.userError "the host throw lost reentrant state or ran the suffix")
     if let some expected := expectedCallbackName then
       checkLater final
@@ -294,9 +321,8 @@ private def checkStrictWorld (graph moved : GraphState) {ops : List Operation}
     (accepted : applyAll (·.apply · []) graph ops = .ok moved)
     (ordered : (moved.layout.proof matches .ordered _) = true) (throwReply : Bool) : IO Unit := do
   let display := moved.startupDisplay
-  let reached ← reachRegistration graph.installed (w := replyWorld throwReply) (display := display)
-  let _universal := GraphState.applyAll_retainedReplies accepted ordered display reached.hit
-    reached.callee reached.argument reached.route reached.allocated
+  have _links := GraphState.applyAll_orderedLinks accepted ordered
+  let reached ← registration graph.installed moved.layout.installed display throwReply
   checkActualWorld graph moved.layout.installed display none throwReply reached
 
 private def printedBatchReadback {ps entry input} {graph moved : GraphState}
@@ -414,9 +440,12 @@ private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
     (readback : DecodedBatchReadback moved)
     (throwReply : Bool) : IO Unit := do
   let display := moved.startupDisplay
-  let reached ← reachRegistration graph.installed (w := replyWorld throwReply) (display := display)
-  let _batchReadback := GraphState.applyKeepGoing_batchReadback_retainedReplies initialized run
-    kept ordered readback.readback reached.hit reached.callee reached.argument reached.route reached.allocated
+  let reached ← registration graph.installed moved.layout.installed display throwReply
+  have _batchReadback := GraphState.applyKeepGoing_batchReadback_transfer initialized run
+    kept ordered readback.readback
+    (fun output => Nonempty (MachineDirectCall.Retained graph.installed output display
+      reached.cut "register" reached.address reached.object))
+    (fun _ => ⟨reached.transfer⟩)
   checkActualWorld graph moved.layout.installed display (some "reader") throwReply reached
 
 /-- Follow the two saved callbacks through the actual intervening reads.
@@ -526,9 +555,7 @@ Both programs have already executed the call that sets prefix. -/
 private def crossingSite (program : Program) (w : World) (display : Display) (sampled : Bool) :
     IO (MachineSites.Cursor program w display 113 .lexical × Addr) := do
   let link := (← IO.ofExcept (checkLink program)).forWorld w display
-  let some count := (OrderedMachine.active link).findIdx? (fun u =>
-      u.stmt matches .decl .const "result" (.call (.var _) [.var _]))
-    | throw (IO.userError "missing saved registration")
+  let count ← registrationIndex link
   let ⟨cut, hit⟩ ← IO.ofExcept (MachineDirectCall.locate link 113 count)
   let some cells := exports w program | throw (IO.userError "missing crossing exports")
   let some cell := cells.lookup "sampled" | throw (IO.userError "missing sampled export")
@@ -753,9 +780,8 @@ def test : IO Unit := do
       if ordered : (surrounding.layout.proof matches .ordered _) = true then
         for throwReply in [false, true] do
           let display := surrounding.startupDisplay
-          let reached ← reachRegistration graph.installed (w := replyWorld throwReply) (display := display)
-          let _replies := GraphState.applyKeepGoing_retainedReplies surroundingRun ordered display
-            reached.hit reached.callee reached.argument reached.route reached.allocated
+          have _links := GraphState.applyKeepGoing_orderedLinks surroundingRun ordered
+          let reached ← registration graph.installed surrounding.layout.installed display throwReply
           checkActualWorld graph surrounding.layout.installed display none throwReply reached
       else throw (IO.userError "the accepted moves around the refusal lost ordered links")
     | _ => throw (IO.userError "keep-going did not preserve its middle refusal")
