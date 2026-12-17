@@ -84,7 +84,6 @@ theorem Pending.raised (enough : 3 ≤ a.spare) {m : M w Val} {v : Val} {s : Sta
     (raised : m t = .throw v s) :
     a.continueWith dispatch fuel m t = .throw v s := by
   rw [Pending.reply enough, M.bind_apply, raised]
-  rfl
 
 /-- A normal prefix may contain any number of earlier calls. Keep the
 actual state after their effects and the complete continuation. -/
@@ -106,7 +105,7 @@ theorem Hit.transfer (links : OrderedLinks p q) (r : CheckedLink q w d)
 theorem Hit.factor (hit : Hit dispatch fuel l a t) :
     schedule dispatch fuel l = a.invoke dispatch fuel t := by
   obtain ⟨bound, pre, stmt, env, s, cut, ran, found⟩ := hit
-  rw [schedule, if_neg (by omega), cut, append, M.bind_apply, ran]
+  rw [schedule, ite_eq_right (by omega), cut, append, M.bind_apply, ran]
   change run dispatch fuel ((a.id, stmt, env) :: a.rest) s = _
   rw [run, M.bind_apply, inRegion_result]
   unfold exec
