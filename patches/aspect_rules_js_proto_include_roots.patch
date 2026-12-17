@@ -1,0 +1,23 @@
+--- a/js/private/proto_common.bzl
++++ b/js/private/proto_common.bzl
+@@ -95,9 +95,17 @@
+     # For example: 'bazel-out/k8-fastbuild/bin/external/foo' needs to be listed
+     # before 'bazel-out/k8-fastbuild/bin'. If not, protoc will discover the file
+     # under the shorter path and use 'external/foo/...' as its package path.
+-    args.add_all(proto_info.transitive_proto_path, map_each = _import_virtual_proto_path)
+-    args.add_all(proto_info.transitive_proto_path, map_each = _import_repo_proto_path)
+-    args.add_all(proto_info.transitive_proto_path, map_each = _import_main_output_proto_path)
++    # Patched (ducktape): dependencies resolve from --descriptor_set_in, so only roots holding a
++    # direct source must be searchable. Other roots are not action inputs and made protoc warn
++    # "directory does not exist" for every _virtual_imports dependency.
++    source_roots = [
++        root
++        for root in proto_info.transitive_proto_path.to_list()
++        if [src for src in direct_sources if src.path.startswith(root + "/")]
++    ]
++    args.add_all(source_roots, map_each = _import_virtual_proto_path)
++    args.add_all(source_roots, map_each = _import_repo_proto_path)
++    args.add_all(source_roots, map_each = _import_main_output_proto_path)
+     args.add("-I.")  # Needs to come last
+ 
+     if additional_args:

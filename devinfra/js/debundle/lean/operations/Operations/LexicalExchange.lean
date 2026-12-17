@@ -134,7 +134,7 @@ theorem lexicalRun {s last : State World.probe} {known out : List Addr}
   | @cons s known id kind x e env us next out v r lex _ _ value _ ih =>
     rw [runUnits_cons_apply, postWrite r lex value]
     by_cases small : n < 2
-    · rw [ite_eq_left small, if_pos ⟨small, rfl⟩]
+    · rw [ite_eq_left small, ite_eq_left ⟨small, rfl⟩]
     · simp only [small, false_and, ↓reduceIte] at ih ⊢
       exact ih
 
