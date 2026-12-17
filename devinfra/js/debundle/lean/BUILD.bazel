@@ -4522,7 +4522,18 @@ lean_library(
 lean_proof_test(
     name = "corejs_exchange_script_axioms_test",
     modules = ["EsmSplit.CoreJS.ExchangeScript"],
-    required_theorems = ["CoreJS.ExchangeScript.scriptFor_take"],
+    required_theorems = [
+        "CoreJS.ExchangeScript.Plan.length_drop",
+        "CoreJS.ExchangeScript.Plan.toList_drop",
+        "CoreJS.ExchangeScript.Plan.toList_take",
+        "CoreJS.ExchangeScript.Plan.toList_uncons",
+        "CoreJS.ExchangeScript.Plan.uncons_length",
+        "CoreJS.ExchangeScript.exchanges_cons",
+        "CoreJS.ExchangeScript.exchanges_nil",
+        "CoreJS.ExchangeScript.planFor_take",
+        "CoreJS.ExchangeScript.planFor_toList",
+        "CoreJS.ExchangeScript.scriptFor_take",
+    ],
     deps = [":corejs_exchange_script"],
 )
 
