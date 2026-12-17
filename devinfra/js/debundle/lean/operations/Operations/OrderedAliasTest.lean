@@ -49,12 +49,28 @@ private def tinyBounds : IO Unit := do
   let r ← IO.ofExcept (checkLink q)
   let some ⟨ev⟩ := checked.placement.machine
     | throw (IO.userError "lost the offset proof")
-  if OrderedMachine.pureStart (unitsOf l.linked) then
+  if OrderedMachine.sameStart (unitsOf l.linked) (unitsOf r.linked) then
     throw (IO.userError "claimed every bound after dropping an inert row")
   let .unknown .. := Machine.runProgram World.probe [] 1 p
     | throw (IO.userError "expected the top-level pause to stop")
   let .fuel := Machine.runProgram World.probe [] 1 q
     | throw (IO.userError "inert row did not consume the tick")
+  -- The pause itself need not be pure. Moving an inert declaration
+  -- behind it leaves the first transition untouched.
+  let tail : Nat × Stmt := (2, .expr (.num 1))
+  let a : Program := ⟨"entry", [⟨"entry", [], [pause, idle, tail], []⟩]⟩
+  let b : Program := ⟨"entry", [⟨"entry", [], [pause, tail, idle], []⟩]⟩
+  let ordered ← IO.ofExcept ((checkMoveSchedule [] a b).mapError (·.reason))
+  let left ← IO.ofExcept (checkLink a)
+  let right ← IO.ofExcept (checkLink b)
+  let some ⟨saved⟩ := ordered.placement.machine
+    | throw (IO.userError "missing ordered proof after an unchanged pause")
+  if h : OrderedMachine.sameStart (unitsOf left.linked) (unitsOf right.linked) = true then
+    have _every := fun n => saved.run left right n (.inr h)
+    for program in [a, b] do
+      let .unknown .. := Machine.runProgram World.probe [] 1 program
+        | throw (IO.userError "the common pause must stop on the first tick")
+  else throw (IO.userError "missed an identical first pause")
   have _exact := ev.ends ⟨l, r⟩ World.probe []
   let .unknown .. := Machine.runProgram World.probe [] 2 q
     | throw (IO.userError "missing the same stop after the inert row")
@@ -85,7 +101,7 @@ public def main (args : List String) : IO Unit := do
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
   let some ⟨ev⟩ := saved.machine
     | throw (IO.userError "missing ordered evidence for the changed alias scope")
-  if h : (OrderedMachine.pureStart (unitsOf left.linked) && OrderedMachine.pureStart (unitsOf right.linked)) = true then
+  if h : OrderedMachine.sameStart (unitsOf left.linked) (unitsOf right.linked) = true then
     have exactRuns := fun n => ev.run left right n (.inr h)
     have _afterDrain := exactRuns 256
     for fuel in [:8] do
