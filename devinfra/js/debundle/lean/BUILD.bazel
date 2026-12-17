@@ -3559,7 +3559,10 @@ lean_proof_test(
         "EsmSplit.CoreJS.LinkedPivotCertificate",
         "EsmSplit.CoreJS.PrefixProjection",
     ],
-    required_theorems = ["CoreJS.LinkedBehavior.exactAtDepth"],
+    required_theorems = [
+        "CoreJS.LinkedBehavior.exactAtDepth",
+        "CoreJS.LinkedBehavior.checkDenseExchange?",
+    ],
     deps = [
         ":corejs_linked_pivot_certificate",
         ":corejs_prefix_projection",
