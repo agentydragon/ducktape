@@ -42,7 +42,8 @@ private def checkDelivery (p : Program) (display : Display) (propagate : Bool) :
   let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
   let expected : Option Val := if propagate then none else some (.bool true)
-  let endState ← match runProgram w display 100 p with
+  let startup := Machine.runProgram w display 100 p
+  let endState ← match startup with
     | .ok () t => do
       unless !propagate && t.world.state == ["handled", "confirm"] do
         throw (IO.userError "expected confirmation on the original handle")
@@ -55,7 +56,12 @@ private def checkDelivery (p : Program) (display : Display) (propagate : Bool) :
   unless endState.cellAt result == some ⟨expected, false⟩ &&
       endState.cellAt seen == some ⟨expected, false⟩ do
     throw (IO.userError "incorrect registration suffix")
-  match RetainedAlias.observe (w := w) p display 100 0 live 100 [.bool false] with
+  let later := RetainedAlias.afterStartup startup (Machine.call 100) 0 live
+  match later [.bool true] with
+  | some (.ok (.bool true, .error (.str "delivery"), .bool true) t) =>
+    unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "throw changed snapshot")
+  | _ => throw (IO.userError "lost throwing delivery")
+  match later [.bool false] with
   | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
     unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "snapshot changed")
   | _ => throw (IO.userError "lost write or retained delivery")
@@ -79,6 +85,18 @@ private def checkCut (state : GraphState) (layout : Layout state)
       let some live := cells.lookup "current" | throw (IO.userError "missing alias")
       let .isTrue binding := (inferInstance : Decidable (("current", live) ∈ cells))
         | throw (IO.userError "incorrect alias")
+      let some count := (OrderedMachine.active pair.before).findIdx? (fun u =>
+          u.stmt matches .decl .const _ (.call (.var _) [.var _]))
+        | throw (IO.userError "no retained registration")
+      let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (host propagate) display 85 count)
+      let ⟨_, _, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
+      unless cut.atCall.world.state == ["begin"] && transfer.slot == 0 do
+        throw (IO.userError "wrong machine registration prefix or slot")
+      let _machine := RetainedAlias.ofMachineReplies checked.certified pair
+        (List.mem_of_find?_eq_some found) resolved binding transfer
+      let .error "missing result cell or incomplete prefix" :=
+          MachineDirectCall.locate (pair.before.forWorld World.probe display) 85 count
+        | throw (IO.userError "expected the machine to stop before registration")
       match layout with
       | .ordered ordered =>
         let _all := RetainedAlias.transfer checked.certified ordered pair
@@ -115,7 +133,7 @@ private def rejectEdits (input : GraphInput) (state : GraphState)
 -- The probe declines the first effect. A matching stop on both sides
 -- must not be mistaken for reaching the later registration.
 private def checkStopped (p : Program) (display : Display) : IO Unit := do
-  let .unknown reason _ := runProgram World.probe display 100 p
+  let .unknown reason _ := Machine.runProgram World.probe display 100 p
     | throw (IO.userError "expected an unanswered earlier effect")
   unless (toString reason).contains "begin" do throw (IO.userError s!"wrong stop: {reason}")
   let refused ← try
