@@ -13,7 +13,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import urlencode
 
 import httpx
 from atomicwrites import atomic_write
@@ -32,6 +33,9 @@ from aiquota.models import (
     ResetCreditsObservation,
     TokenActivityDay,
     TokenActivityObservation,
+    UsageAttributionObservation,
+    UsageBreakdownObservation,
+    UsageBreakdownRow,
     history_capture_key,
 )
 from aiquota.providers.base import Provider
@@ -44,6 +48,8 @@ USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 # Backs `/usage` in the Codex TUI: 12 months of daily account-wide token totals.
 PROFILE_URL = "https://chatgpt.com/backend-api/wham/profiles/me"
 RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+DAILY_WORKSPACE_USAGE_URL = "https://chatgpt.com/backend-api/wham/analytics/daily-workspace-usage-counts"
+DAILY_USAGE_ATTRIBUTION_URL = "https://chatgpt.com/backend-api/wham/usage/daily-token-usage-breakdown"
 TOKEN_URL = "https://auth.openai.com/oauth/token"
 OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 API_TIMEOUT_SECS = 5.0
@@ -134,6 +140,119 @@ class _ProfileResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     stats: _ProfileStats
+
+
+class _UsageCounts(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    uncached_text_input_tokens: int | None = None
+    cached_text_input_tokens: int | None = None
+    text_output_tokens: int | None = None
+    text_total_tokens: int | None = None
+    credits: float | None = None
+    threads: int | None = None
+    turns: int | None = None
+    users: int | None = None
+
+
+class _ClientUsage(_UsageCounts):
+    client_id: str
+
+
+class _ModelUsage(_UsageCounts):
+    model: str
+
+
+class _DailyWorkspaceUsage(BaseModel):
+    date: date
+    totals: _UsageCounts | None = None
+    clients: list[_ClientUsage] = []
+    models: list[_ModelUsage] = []
+
+
+class _WorkspaceUsageResponse(BaseModel):
+    group_by: Literal["day"]
+    balance_unit: str | None = None
+    data: list[_DailyWorkspaceUsage]
+
+    def to_observation(self) -> UsageBreakdownObservation:
+        rows: list[UsageBreakdownRow] = []
+        for day in self.data:
+            if day.totals is not None:
+                rows.append(UsageBreakdownRow(date=day.date, dimension="total", **day.totals.model_dump()))
+            rows.extend(
+                UsageBreakdownRow(
+                    date=day.date, dimension="client", name=client.client_id, **client.model_dump(exclude={"client_id"})
+                )
+                for client in day.clients
+            )
+            rows.extend(
+                UsageBreakdownRow(
+                    date=day.date, dimension="model", name=model.model, **model.model_dump(exclude={"model"})
+                )
+                for model in day.models
+            )
+        return UsageBreakdownObservation(balance_unit=self.balance_unit, rows=rows)
+
+
+class _AttributionModel(BaseModel):
+    model: str
+    speed: str | None = None
+    credits: float | None = None
+
+
+class _AttributionEntry(BaseModel):
+    model: str
+    surface: str | None = None
+    thread_source: str | None = None
+    turn_trigger: str | None = None
+    value: float | None = None
+
+
+class _AttributionDay(BaseModel):
+    date: date
+    models: list[_AttributionModel] = []
+    attribution: list[_AttributionEntry] = []
+    product_surface_usage_values: dict[str, float] = {}
+
+
+class _UsageAttributionResponse(BaseModel):
+    group_by: Literal["day"]
+    units: str
+    data: list[_AttributionDay]
+
+    def to_observation(self) -> UsageAttributionObservation:
+        rows: list[UsageBreakdownRow] = []
+        for day in self.data:
+            rows.extend(
+                UsageBreakdownRow(
+                    date=day.date,
+                    dimension="model",
+                    name=model.model,
+                    speed=model.speed,
+                    unit=self.units,
+                    value=model.credits,
+                )
+                for model in day.models
+            )
+            rows.extend(
+                UsageBreakdownRow(date=day.date, dimension="surface", name=surface, unit=self.units, value=value)
+                for surface, value in day.product_surface_usage_values.items()
+            )
+            rows.extend(
+                UsageBreakdownRow(
+                    date=day.date,
+                    dimension="attribution",
+                    name=entry.model,
+                    unit=self.units,
+                    value=entry.value,
+                    surface=entry.surface,
+                    thread_source=entry.thread_source,
+                    turn_trigger=entry.turn_trigger,
+                )
+                for entry in day.attribution
+            )
+        return UsageAttributionObservation(rows=rows)
 
 
 class _ResetCreditEntry(BaseModel):
@@ -426,6 +545,7 @@ class CodexProvider(Provider):
         self.settings = settings
         self.client_factory = client_factory
         self.management_client = management_client
+        self.history_errors: list[str] = []
 
     async def fetch(self) -> ProviderFetch:
         now = datetime.now(UTC)
@@ -485,6 +605,7 @@ class CodexProvider(Provider):
 
         now = datetime.now(UTC)
         observations: list[HistoryObservation] = []
+        self.history_errors = []
 
         profile_body = await self._history_body(PROFILE_URL, HistoryKind.TOKEN_ACTIVITY)
         if profile_body is not None:
@@ -522,6 +643,39 @@ class CodexProvider(Provider):
                     ),
                 )
             )
+
+        # This endpoint is supplemental. A failure must not discard the
+        # independently collected profile and reset-credit observations.
+        query = urlencode(
+            {"start_date": str(now.date() - timedelta(days=29)), "end_date": str(now.date()), "group_by": "day"}
+        )
+        try:
+            usage_body = await self._history_body(f"{DAILY_WORKSPACE_USAGE_URL}?{query}", HistoryKind.USAGE_BREAKDOWN)
+            if usage_body is not None:
+                observations.append(
+                    HistoryObservation(
+                        provider=self.name,
+                        observed_at=now,
+                        payload=_WorkspaceUsageResponse.model_validate_json(usage_body).to_observation(),
+                    )
+                )
+        except (httpx.HTTPError, OSError, ValueError) as error:
+            logger.warning("codex daily workspace usage failed: %s", type(error).__name__)
+            self.history_errors.append(f"codex daily workspace usage: {type(error).__name__}")
+
+        try:
+            body = await self._history_body(f"{DAILY_USAGE_ATTRIBUTION_URL}?{query}", HistoryKind.USAGE_ATTRIBUTION)
+            if body is not None:
+                observations.append(
+                    HistoryObservation(
+                        provider=self.name,
+                        observed_at=now,
+                        payload=_UsageAttributionResponse.model_validate_json(body).to_observation(),
+                    )
+                )
+        except (httpx.HTTPError, OSError, ValueError) as error:
+            logger.warning("codex daily usage attribution failed: %s", type(error).__name__)
+            self.history_errors.append(f"codex daily usage attribution: {type(error).__name__}")
 
         return observations
 

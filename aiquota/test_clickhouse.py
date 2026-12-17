@@ -23,6 +23,9 @@ from aiquota.models import (
     ResetCreditsObservation,
     TokenActivityDay,
     TokenActivityObservation,
+    UsageAttributionObservation,
+    UsageBreakdownObservation,
+    UsageBreakdownRow,
 )
 
 if __name__ == "__main__":
@@ -218,6 +221,86 @@ async def test_history_write_without_observations_makes_no_request() -> None:
 
     assert await _mock_sink(requests).write_history(empty) == 0
     assert requests == []
+
+
+async def test_usage_breakdown_keeps_raw_response_and_missing_counts() -> None:
+    requests: list[httpx.Request] = []
+    now = datetime(2026, 8, 26, tzinfo=UTC)
+    raw = b'{"group_by":"day","data":[]}'
+    snapshot = HistorySnapshot(
+        fetched_at=now,
+        observations=[
+            HistoryObservation(
+                provider="codex",
+                account_id="account-a",
+                observed_at=now,
+                payload=UsageBreakdownObservation(
+                    balance_unit="credits",
+                    rows=[
+                        UsageBreakdownRow(
+                            date=date(2026, 8, 25),
+                            dimension="total",
+                            cached_text_input_tokens=123,
+                            uncached_text_input_tokens=0,
+                            text_output_tokens=4,
+                        ),
+                        UsageBreakdownRow(date=date(2026, 8, 25), dimension="model", name="model-a", credits=0.5),
+                    ],
+                ),
+            )
+        ],
+        raw_responses={
+            "codex_usage_breakdown:account-a": RawUpstreamResponse(
+                status_code=200, body_base64=base64.b64encode(raw).decode()
+            )
+        },
+    )
+    assert await _mock_sink(requests).write_history(snapshot) == 1
+    row = json.loads(requests[0].content)
+    assert row["account_id"] == "account-a"
+    assert base64.b64decode(row["raw_body_base64"]) == raw
+    total, model = row["usage_breakdown"]
+    assert (total["date"], total["balance_unit"], total["uncached_text_input_tokens"]) == ("2026-08-25", "credits", 0)
+    assert (model["dimension"], model["name"], model["credits"], model["cached_text_input_tokens"]) == (
+        "model",
+        "model-a",
+        0.5,
+        None,
+    )
+
+
+async def test_usage_attribution_retains_units_and_dimensions() -> None:
+    requests: list[httpx.Request] = []
+    now = datetime(2026, 8, 26, tzinfo=UTC)
+    snapshot = HistorySnapshot(
+        fetched_at=now,
+        observations=[
+            HistoryObservation(
+                provider="codex",
+                account_id="account-a",
+                observed_at=now,
+                payload=UsageAttributionObservation(
+                    rows=[
+                        UsageBreakdownRow(
+                            date=date(2026, 8, 25),
+                            dimension="attribution",
+                            name="model-a",
+                            unit="percent",
+                            value=12.5,
+                            surface="cli",
+                            thread_source="local",
+                            turn_trigger="user",
+                        )
+                    ]
+                ),
+            )
+        ],
+        raw_responses={"codex_usage_attribution:account-a": RawUpstreamResponse(status_code=200, body={})},
+    )
+    assert await _mock_sink(requests).write_history(snapshot) == 1
+    [row] = json.loads(requests[0].content)["usage_breakdown"]
+    assert (row["report"], row["unit"], row["value"], row["credits"]) == ("usage_attribution", "percent", 12.5, None)
+    assert (row["surface"], row["thread_source"], row["turn_trigger"]) == ("cli", "local", "user")
 
 
 async def test_history_collector_records_failures_without_raising() -> None:

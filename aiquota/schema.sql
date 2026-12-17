@@ -44,6 +44,27 @@ CREATE TABLE IF NOT EXISTS aiquota.raw_http_observations ON CLUSTER default
     granted_at DateTime64(3, 'UTC'),
     expires_at Nullable(DateTime64(3, 'UTC'))
   )),
+  usage_breakdown Array(Tuple(
+    date Date,
+    report String,
+    dimension String,
+    name String,
+    unit Nullable(String),
+    value Nullable(Float64),
+    speed Nullable(String),
+    surface Nullable(String),
+    thread_source Nullable(String),
+    turn_trigger Nullable(String),
+    balance_unit Nullable(String),
+    uncached_text_input_tokens Nullable(Int64),
+    cached_text_input_tokens Nullable(Int64),
+    text_output_tokens Nullable(Int64),
+    text_total_tokens Nullable(Int64),
+    credits Nullable(Float64),
+    threads Nullable(Int64),
+    turns Nullable(Int64),
+    users Nullable(Int64)
+  )),
   normalized_body String CODEC(ZSTD(6)),
   error String CODEC(ZSTD(3))
 )
@@ -71,6 +92,29 @@ ALTER TABLE aiquota.raw_http_observations ON CLUSTER default
     granted_at DateTime64(3, 'UTC'),
     expires_at Nullable(DateTime64(3, 'UTC'))
   )) AFTER token_activity;
+
+ALTER TABLE aiquota.raw_http_observations ON CLUSTER default
+  ADD COLUMN IF NOT EXISTS usage_breakdown Array(Tuple(
+    date Date,
+    report String,
+    dimension String,
+    name String,
+    unit Nullable(String),
+    value Nullable(Float64),
+    speed Nullable(String),
+    surface Nullable(String),
+    thread_source Nullable(String),
+    turn_trigger Nullable(String),
+    balance_unit Nullable(String),
+    uncached_text_input_tokens Nullable(Int64),
+    cached_text_input_tokens Nullable(Int64),
+    text_output_tokens Nullable(Int64),
+    text_total_tokens Nullable(Int64),
+    credits Nullable(Float64),
+    threads Nullable(Int64),
+    turns Nullable(Int64),
+    users Nullable(Int64)
+  )) AFTER reset_credits;
 
 CREATE TABLE IF NOT EXISTS aiquota.aiquota_windows ON CLUSTER default
 (
@@ -177,6 +221,67 @@ SELECT
   t.tokens AS tokens
 FROM aiquota.raw_http_observations
 ARRAY JOIN token_activity AS t;
+
+-- Each observation restates daily totals, not increments. Select the latest
+-- observation per account and report before grouping its rows.
+-- A model may report credits without reporting tokens; NULL stays unknown.
+CREATE TABLE IF NOT EXISTS aiquota.usage_breakdown_daily ON CLUSTER default
+(
+  event_id UUID,
+  observed_at DateTime64(3, 'UTC'),
+  provider LowCardinality(String),
+  account_id String,
+  date Date,
+  report LowCardinality(String),
+  dimension LowCardinality(String),
+  name String,
+  unit Nullable(String),
+  value Nullable(Float64),
+  speed Nullable(String),
+  surface Nullable(String),
+  thread_source Nullable(String),
+  turn_trigger Nullable(String),
+  balance_unit Nullable(String),
+  uncached_text_input_tokens Nullable(Int64),
+  cached_text_input_tokens Nullable(Int64),
+  text_output_tokens Nullable(Int64),
+  text_total_tokens Nullable(Int64),
+  credits Nullable(Float64),
+  threads Nullable(Int64),
+  turns Nullable(Int64),
+  users Nullable(Int64)
+)
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/aiquota/usage_breakdown_daily', '{replica}')
+PARTITION BY toYYYYMM(observed_at)
+ORDER BY (provider, account_id, date, report, dimension, name, observed_at, event_id)
+TTL observed_at + INTERVAL 5 YEAR DELETE;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS aiquota.usage_breakdown_daily_mv ON CLUSTER default
+TO aiquota.usage_breakdown_daily
+AS SELECT
+  event_id, observed_at, source AS provider, account_id,
+  u.date AS date, u.report AS report, u.dimension AS dimension, u.name AS name,
+  u.unit AS unit, u.value AS value, u.speed AS speed, u.surface AS surface,
+  u.thread_source AS thread_source, u.turn_trigger AS turn_trigger, u.balance_unit AS balance_unit,
+  u.uncached_text_input_tokens AS uncached_text_input_tokens,
+  u.cached_text_input_tokens AS cached_text_input_tokens,
+  u.text_output_tokens AS text_output_tokens, u.text_total_tokens AS text_total_tokens,
+  u.credits AS credits, u.threads AS threads, u.turns AS turns, u.users AS users
+FROM aiquota.raw_http_observations
+ARRAY JOIN usage_breakdown AS u;
+
+ALTER TABLE aiquota.usage_breakdown_daily_mv ON CLUSTER default MODIFY QUERY
+SELECT
+  event_id, observed_at, source AS provider, account_id,
+  u.date AS date, u.report AS report, u.dimension AS dimension, u.name AS name,
+  u.unit AS unit, u.value AS value, u.speed AS speed, u.surface AS surface,
+  u.thread_source AS thread_source, u.turn_trigger AS turn_trigger, u.balance_unit AS balance_unit,
+  u.uncached_text_input_tokens AS uncached_text_input_tokens,
+  u.cached_text_input_tokens AS cached_text_input_tokens,
+  u.text_output_tokens AS text_output_tokens, u.text_total_tokens AS text_total_tokens,
+  u.credits AS credits, u.threads AS threads, u.turns AS turns, u.users AS users
+FROM aiquota.raw_http_observations
+ARRAY JOIN usage_breakdown AS u;
 
 -- A credit's status changes as it is granted, redeemed, or expires, so the row
 -- per observation is the point: it dates the transition.

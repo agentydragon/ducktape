@@ -199,12 +199,13 @@ analytics ClickHouse cluster:
 
 ### History endpoints
 
-Codex also serves two endpoints describing the past rather than the present,
-both of which the Codex CLI reads for its own `/usage` view:
+Codex also serves endpoints describing usage and resets over time:
 
 ```text
 GET https://chatgpt.com/backend-api/wham/profiles/me
 GET https://chatgpt.com/backend-api/wham/rate-limit-reset-credits
+GET https://chatgpt.com/backend-api/wham/analytics/daily-workspace-usage-counts
+GET https://chatgpt.com/backend-api/wham/usage/daily-token-usage-breakdown
 ```
 
 `profiles/me` returns `stats.daily_usage_buckets` — one account-wide token total
@@ -214,6 +215,28 @@ whole series on every call, so the first successful poll backfills the period
 before aiquota existed, and a slower `history_interval_seconds`
 (default hourly) collects them without rewriting an unchanged year every five
 minutes.
+
+The workspace usage endpoint supplies the last 30 UTC dates grouped by day.
+It reports text token counts for daily totals and individual clients, and
+separate model rows with reported credits and activity counts. Model rows may
+omit token counts: these stay unknown, not zero. The `balance_unit` belongs to
+the provider's credit figures; do not interpret them as dollars or as a quota
+window's token limit. This is daily activity rather than an exact five-hour or
+seven-day quota-window ledger. The endpoint can lag or omit recent activity.
+
+The exact response is stored in `aiquota.raw_http_observations` and its rows
+project to `aiquota.usage_breakdown_daily`. Each observation restates daily
+values: select the latest observation for each account and report, then group
+its rows by date and all applicable dimensions instead of summing observations.
+Missing fields remain `NULL`.
+These are separate from the profile token totals and must not be added to them.
+An unavailable supplemental endpoint does not discard the other history.
+The second daily endpoint reports attribution by model, surface, and source.
+Despite its name, its `units` may be `percent`; the response's `models[].credits`
+then contains relative values, not absolute credits or token counts. AIQuota
+stores these in `value` with `unit` and `report = 'usage_attribution'`, separate
+from `report = 'usage_breakdown'` absolute counts and credits. Preserve the
+additional speed, surface, thread source and turn trigger when grouping rows.
 
 They land in `aiquota.raw_http_observations` under the provider's own `source`,
 with `quota_windows` empty and the `token_activity` / `reset_credits` columns

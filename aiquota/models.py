@@ -253,6 +253,8 @@ class ResetCredit(BaseModel):
 class HistoryKind(StrEnum):
     TOKEN_ACTIVITY = "token_activity"
     RESET_CREDITS = "reset_credits"
+    USAGE_BREAKDOWN = "usage_breakdown"
+    USAGE_ATTRIBUTION = "usage_attribution"
 
 
 class TokenActivityObservation(BaseModel):
@@ -265,7 +267,47 @@ class ResetCreditsObservation(BaseModel):
     credits: list[ResetCredit]
 
 
-_HistoryPayload = Annotated[TokenActivityObservation | ResetCreditsObservation, Field(discriminator="kind")]
+class UsageBreakdownRow(BaseModel):
+    """One provider-reported daily total, client, or model row.
+
+    Missing counters are unknown, not zero. In particular, model rows may
+    contain credits without token counts.
+    """
+
+    date: date
+    dimension: Literal["total", "client", "model", "surface", "attribution"]
+    name: str = ""
+    unit: str | None = None
+    value: float | None = None
+    speed: str | None = None
+    surface: str | None = None
+    thread_source: str | None = None
+    turn_trigger: str | None = None
+    uncached_text_input_tokens: int | None = None
+    cached_text_input_tokens: int | None = None
+    text_output_tokens: int | None = None
+    text_total_tokens: int | None = None
+    credits: float | None = None
+    threads: int | None = None
+    turns: int | None = None
+    users: int | None = None
+
+
+class UsageBreakdownObservation(BaseModel):
+    kind: Literal[HistoryKind.USAGE_BREAKDOWN] = HistoryKind.USAGE_BREAKDOWN
+    balance_unit: str | None = None
+    rows: list[UsageBreakdownRow]
+
+
+class UsageAttributionObservation(BaseModel):
+    kind: Literal[HistoryKind.USAGE_ATTRIBUTION] = HistoryKind.USAGE_ATTRIBUTION
+    rows: list[UsageBreakdownRow]
+
+
+_HistoryPayload = Annotated[
+    TokenActivityObservation | ResetCreditsObservation | UsageBreakdownObservation | UsageAttributionObservation,
+    Field(discriminator="kind"),
+]
 
 
 class HistoryObservation(BaseModel):

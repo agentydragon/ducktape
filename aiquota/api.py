@@ -460,6 +460,7 @@ class QuotaAPIService:
             observations.extend(
                 observation.model_copy(update={"account_id": provider.account_id}) for observation in batch
             )
+            errors.extend(getattr(provider, "history_errors", []))
         return HistorySnapshot(
             observations=observations, fetched_at=datetime.now(UTC), raw_responses=factory.responses, errors=errors
         )

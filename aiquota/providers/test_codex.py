@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
@@ -17,6 +18,8 @@ from aiquota.models import (
     ResetCreditsObservation,
     TokenActivityDay,
     TokenActivityObservation,
+    UsageAttributionObservation,
+    UsageBreakdownObservation,
 )
 from aiquota.providers.cli_proxy_api import (
     MANAGEMENT_API_CALL_PATH,
@@ -25,6 +28,8 @@ from aiquota.providers.cli_proxy_api import (
 )
 from aiquota.providers.client import ProviderClientFactory, provider_client
 from aiquota.providers.codex import (
+    DAILY_USAGE_ATTRIBUTION_URL,
+    DAILY_WORKSPACE_USAGE_URL,
     OAUTH_CLIENT_ID,
     PROFILE_URL,
     RESET_CREDITS_URL,
@@ -69,6 +74,55 @@ def _auth(
 _USAGE_BODY = {
     "rate_limit": {"primary_window": {"used_percent": 12.5, "limit_window_seconds": 18000, "reset_after_seconds": 120}}
 }
+
+_DAILY_USAGE_BODY = {
+    "group_by": "day",
+    "balance_unit": "credits",
+    "data": [
+        {
+            "date": "2026-08-25",
+            "totals": {
+                "uncached_text_input_tokens": 100,
+                "cached_text_input_tokens": 800,
+                "text_output_tokens": 30,
+                "text_total_tokens": 930,
+                "credits": 1.25,
+            },
+            "clients": [{"client_id": "cli", "cached_text_input_tokens": 800, "text_output_tokens": 30}],
+            "models": [{"model": "test-model", "credits": 1.25, "turns": 3}],
+        }
+    ],
+}
+
+_ATTRIBUTION_BODY = {
+    "group_by": "day",
+    "units": "percent",
+    "data": [
+        {
+            "date": "2026-08-25",
+            "models": [{"model": "test-model", "speed": "fast", "credits": 17.5}],
+            "product_surface_usage_values": {"cli": 20.5},
+            "attribution": [
+                {
+                    "model": "test-model",
+                    "surface": "cli",
+                    "thread_source": "local",
+                    "turn_trigger": "user",
+                    "value": 12.5,
+                }
+            ],
+        }
+    ],
+}
+
+
+def _mock_daily_usage(mock: respx.MockRouter, *, status: int = 200) -> None:
+    mock.get(url__regex=re.compile(re.escape(DAILY_WORKSPACE_USAGE_URL) + r"\?.*")).mock(
+        return_value=httpx.Response(status, json=_DAILY_USAGE_BODY)
+    )
+    mock.get(url__regex=re.compile(re.escape(DAILY_USAGE_ATTRIBUTION_URL) + r"\?.*")).mock(
+        return_value=httpx.Response(status, json=_ATTRIBUTION_BODY)
+    )
 
 
 def _provider(path: Path) -> CodexProvider:
@@ -514,11 +568,12 @@ async def test_management_api_rejects_malformed_codex_auth_file_responses(auth_f
 
 async def test_history_reads_daily_token_buckets_and_reset_credits(auth_path: Path) -> None:
     with respx.mock(assert_all_called=False) as mock:
+        _mock_daily_usage(mock)
         mock.get(PROFILE_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_profile.json")))
         mock.get(RESET_CREDITS_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_reset_credits.json")))
         observations = await _provider(auth_path).fetch_history()
 
-    activity, credits = observations
+    activity, credits, breakdown, attribution = observations
     assert isinstance(activity.payload, TokenActivityObservation)
     assert activity.payload.days[0] == TokenActivityDay(start_date=date(2026, 8, 25), tokens=12345678)
     assert [day.tokens for day in activity.payload.days] == [12345678, 0, 9876543]
@@ -529,10 +584,31 @@ async def test_history_reads_daily_token_buckets_and_reset_credits(auth_path: Pa
     ]
     assert credits.payload.credits[0].expires_at == datetime(2026, 9, 20, 9, 0, tzinfo=UTC)
     assert credits.payload.credits[1].expires_at is None
+    assert isinstance(breakdown.payload, UsageBreakdownObservation)
+    assert breakdown.payload.balance_unit == "credits"
+    total, client, model = breakdown.payload.rows
+    assert (total.uncached_text_input_tokens, total.cached_text_input_tokens, total.text_output_tokens) == (
+        100,
+        800,
+        30,
+    )
+    assert (client.dimension, client.name, client.cached_text_input_tokens) == ("client", "cli", 800)
+    assert (model.dimension, model.name, model.credits, model.text_output_tokens) == ("model", "test-model", 1.25, None)
+    assert isinstance(attribution.payload, UsageAttributionObservation)
+    model_share, surface_share, detailed_share = attribution.payload.rows
+    assert (model_share.name, model_share.unit, model_share.value, model_share.credits) == (
+        "test-model",
+        "percent",
+        17.5,
+        None,
+    )
+    assert (surface_share.dimension, surface_share.name, surface_share.value) == ("surface", "cli", 20.5)
+    assert (detailed_share.thread_source, detailed_share.turn_trigger, detailed_share.value) == ("local", "user", 12.5)
 
 
 async def test_history_skips_an_endpoint_the_account_cannot_see(auth_path: Path) -> None:
     with respx.mock(assert_all_called=False) as mock:
+        _mock_daily_usage(mock, status=404)
         mock.get(PROFILE_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_profile.json")))
         mock.get(RESET_CREDITS_URL).mock(return_value=httpx.Response(404, text="not found"))
         observations = await _provider(auth_path).fetch_history()
@@ -557,11 +633,17 @@ async def test_history_captures_each_endpoint_under_its_own_key(auth_path: Path)
         return httpx.AsyncClient(timeout=timeout)
 
     with respx.mock(assert_all_called=False) as mock:
+        _mock_daily_usage(mock)
         mock.get(PROFILE_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_profile.json")))
         mock.get(RESET_CREDITS_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_reset_credits.json")))
         await CodexProvider(CodexSettings(auth_path=auth_path), cast(ProviderClientFactory, factory)).fetch_history()
 
-    assert capture_keys == ["codex_token_activity", "codex_reset_credits"]
+    assert capture_keys == [
+        "codex_token_activity",
+        "codex_reset_credits",
+        "codex_usage_breakdown",
+        "codex_usage_attribution",
+    ]
 
 
 async def test_management_history_selects_codex_auth_per_endpoint() -> None:
@@ -580,7 +662,15 @@ async def test_management_history_selects_codex_auth_per_endpoint() -> None:
             requested = json.loads(request.read())["url"]
             return httpx.Response(
                 200,
-                json={"status_code": 200, "header": {"Content-Type": ["application/json"]}, "body": bodies[requested]},
+                json={
+                    "status_code": 200,
+                    "header": {"Content-Type": ["application/json"]},
+                    "body": json.dumps(_DAILY_USAGE_BODY)
+                    if requested.startswith(DAILY_WORKSPACE_USAGE_URL)
+                    else json.dumps(_ATTRIBUTION_BODY)
+                    if requested.startswith(DAILY_USAGE_ATTRIBUTION_URL)
+                    else bodies[requested],
+                },
             )
 
         mock.post("http://cliproxy.test/v0/management" + MANAGEMENT_API_CALL_PATH).mock(side_effect=api_call)
@@ -589,4 +679,21 @@ async def test_management_history_selects_codex_auth_per_endpoint() -> None:
     assert [observation.payload.kind for observation in observations] == [
         HistoryKind.TOKEN_ACTIVITY,
         HistoryKind.RESET_CREDITS,
+        HistoryKind.USAGE_BREAKDOWN,
+        HistoryKind.USAGE_ATTRIBUTION,
+    ]
+
+
+async def test_failed_supplemental_usage_keeps_existing_history(auth_path: Path) -> None:
+    provider = _provider(auth_path)
+    with respx.mock(assert_all_called=False) as mock:
+        mock.get(PROFILE_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_profile.json")))
+        mock.get(RESET_CREDITS_URL).mock(return_value=httpx.Response(200, json=_fixture("codex_reset_credits.json")))
+        _mock_daily_usage(mock, status=500)
+        observations = await provider.fetch_history()
+
+    assert [item.payload.kind for item in observations] == [HistoryKind.TOKEN_ACTIVITY, HistoryKind.RESET_CREDITS]
+    assert provider.history_errors == [
+        "codex daily workspace usage: HTTPStatusError",
+        "codex daily usage attribution: HTTPStatusError",
     ]
