@@ -609,6 +609,7 @@ lean_proof_test(
         "CoreJS.Machine.stepExpectedJob_throw_iff",
         "CoreJS.Machine.runJobPrefix_sound",
         "CoreJS.Machine.runJobPrefix_short",
+        "CoreJS.Machine.runJobPrefix_drain",
         "CoreJS.Machine.runJobPrefix_throw_iff",
         "CoreJS.Machine.drainJobs_of_runJobPrefix_throw",
         "CoreJS.Machine.runJobPrefix_pending",

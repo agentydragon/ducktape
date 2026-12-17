@@ -41,6 +41,19 @@ private def check (flag report : Bool) : IO (Array Job) := do
   let [waiting, added] := mid.jobs.toList | throw (IO.userError "missing nested reaction")
   unless waiting == second && rejected.jobs == mid.jobs do
     throw (IO.userError "expected head selected the job or nested work overtook the callback")
+  -- The initial two jobs can finish with an error already recorded and
+  -- the listener still pending. The third dispatch must run before reporting.
+  let errors := if report then #[Val.bool flag] else #[]
+  match prefixRun : runJobPrefix 256 [first, second] before with
+  | .ok () paused =>
+    unless paused.jobs == #[added] && paused.microtaskErrors == errors &&
+        (paused.objAt listener).bind Obj.promise == some (.pending []) do
+      throw (IO.userError "lost the pending listener or the callback report")
+    have _last : drainJobs 256 3 before = drainJobs 256 1 paused :=
+      runJobPrefix_drain prefixRun 3
+    let .fuel := drainJobs 256 0 paused | throw (IO.userError "reported before the listener ran")
+    pure ()
+  | _ => throw (IO.userError "expected both original jobs")
   for budget in [0, 1, 2] do
     let .fuel := drainJobs 256 budget before | throw (IO.userError "skipped a scheduled job")
   match ran : runJobPrefix 256 [first, second, added] before with
@@ -48,7 +61,6 @@ private def check (flag report : Bool) : IO (Array Job) := do
     if empty : final.jobs = #[] then
       have matched := JobSimulation.of_success [.obj listener] ran
       have _checkpoint := fun budget => JobSimulation.checkpoint_iff budget matched ran empty
-      let errors := if report then #[Val.bool flag] else #[]
       let settled := fun (s : State window) =>
         s.jobs.isEmpty && s.microtaskErrors == errors &&
           (s.objAt listener).bind Obj.promise == some (.fulfilled (.bool flag))

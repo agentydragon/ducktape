@@ -200,11 +200,12 @@ theorem checkpoint_iff {jobs : List Job} (budget : Nat)
     Layer (contract roots) (fun (_ _ : Cursor W) => True)
       (.finish (drainJobs fuel budget s)) (.finish (drainJobs fuel budget t)) ↔
       jobs.length ≤ budget ∧ a.microtaskErrors = #[] := by
-  by_cases enough : jobs.length ≤ budget
-  · obtain ⟨b, right, seen⟩ := transfer h left
-    rw [← Nat.sub_add_cancel enough, (runJobPrefix_sound left).2,
-      (runJobPrefix_sound right).2, drainJobs_of_empty empty,
-      drainJobs_of_empty (seen.jobs.symm.trans empty), Nat.sub_add_cancel enough]
+  rw [runJobPrefix_drain left budget]
+  split
+  next enough =>
+    obtain ⟨b, right, seen⟩ := transfer h left
+    rw [runJobPrefix_drain right budget, if_pos enough, drainJobs_of_empty empty,
+      drainJobs_of_empty (seen.jobs.symm.trans empty)]
     constructor
     · intro layer
       refine ⟨enough, ?_⟩
@@ -216,10 +217,10 @@ theorem checkpoint_iff {jobs : List Job} (budget : Nat)
       rw [finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩,
         finishCheckpoint_ok_iff.mpr ⟨seen.microtaskErrors.symm.trans clean, rfl⟩]
       exact .ok seen
-  · rw [runJobPrefix_short left (Nat.not_le.mp enough)]
+  next short =>
     constructor
     · intro layer; cases layer
-    · exact fun ok => (enough ok.1).elim
+    · exact fun ok => (short ok.1).elim
 
 /-- If an exception escapes a matched prefix, both production drains
 throw the same user value and preserve its reachable heap, the public
