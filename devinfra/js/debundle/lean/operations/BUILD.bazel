@@ -4354,6 +4354,17 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "machine_literal_script_test",
+    src = "Operations/MachineLiteralScriptTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_machine_literal_script",
+        ":operations_schedule",
+    ],
+)
+
 lean_proof_test(
     name = "machine_literal_script_axioms_test",
     modules = ["Operations.MachineLiteralScript"],
