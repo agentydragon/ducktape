@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.DirectCallSchedule
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.Move
 public import EsmSplit.CoreJS.OrderedLinks
@@ -46,76 +45,6 @@ private theorem runUnits_nonempty_region (fuel : Nat) (unit : LinkedUnit) (suffi
   obtain ⟨id, stmt, env⟩ := unit
   unfold runUnits
   simp only [M.bind_apply, runUnit_region]
-
-/-- Inert declarations disappear after linking even with open call dispatch.
-Every successful top-level step resets the allocation region, including a
-call whose handler changed the region before returning. -/
-theorem directCalls_filter_inert (dispatch : Nat → Call w) (fuel : Nat) (units : List LinkedUnit)
-    (s : State w) (root : s.region = 0) :
-    DirectCallSchedule.run dispatch (fuel + 1) units s =
-      DirectCallSchedule.run dispatch (fuel + 1) (units.filter fun u => !u.stmt.inert) s := by
-  refine ScheduleLaws.filterIdle (DirectCallSchedule.run dispatch (fuel+1))
-    (fun u => DirectCallSchedule.step dispatch (fuel+1) u.id u.stmt u.env)
-    (DirectCallSchedule.run_cons dispatch (fuel+1)) (fun u => u.stmt.inert) ?_ ?_ units s root
-  · intro u idle t root
-    have step : DirectCallSchedule.step dispatch (fuel+1) u.id u.stmt u.env = unitStep (fuel+1) u := by
-      unfold DirectCallSchedule.step
-      split
-      next => simp_all [Stmt.inert]
-      next => simp_all [Stmt.inert]
-      next => rfl
-    rw [step, runUnit_inert_succ idle]
-    cases t
-    simp_all
-  · intro u t flow next _ ran
-    obtain ⟨_, _, rfl⟩ := inRegion_ok_state ran
-    rfl
-
-/-- Lift an execution comparison of the active units to the two full linked
-programs. The emptiness check on the original schedules accounts for zero fuel. -/
-theorem directCalls_of_active {source candidate : Program} (pair : CheckedProbePair source candidate)
-    (ready : pair.before.ready = pair.after.ready) (root : pair.before.ready.region = 0)
-    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
-    (w : World) (display : Display) (dispatch : Nat → Call w) (fuel : Nat)
-    (active : ∀ n, DirectCallSchedule.run dispatch (n + 1)
-        ((unitsOf pair.before.linked).filter fun u => !u.stmt.inert) (linkState w display pair.before.ready) =
-      DirectCallSchedule.run dispatch (n + 1)
-        ((unitsOf pair.after.linked).filter fun u => !u.stmt.inert) (linkState w display pair.before.ready)) :
-    ((link source >>= fun linked => DirectCallSchedule.run dispatch fuel (unitsOf linked))
-      (initialState w source.regions display)) =
-    ((link candidate >>= fun linked => DirectCallSchedule.run dispatch fuel (unitsOf linked))
-      (initialState w candidate.regions display)) := by
-  simp only [M.bind_apply, link_from_probe pair.before w display, link_from_probe pair.after w display]
-  rw [← ready]
-  cases fuel with
-  | zero =>
-    have zero (units : List LinkedUnit) (s : State w) : DirectCallSchedule.run dispatch 0 units s =
-        if units.isEmpty then .ok () s else .fuel := by
-      cases units <;> rfl
-    rw [zero, zero, empty]
-  | succ fuel =>
-    rw [directCalls_filter_inert dispatch fuel (unitsOf pair.before.linked) _ root,
-      directCalls_filter_inert dispatch fuel (unitsOf pair.after.linked) _ root]
-    exact active fuel
-
-/-- Open dispatch on direct initializer and expression calls in the original,
-unfiltered linked programs, including abrupt returns and reentrant calls. -/
-theorem OrderedLinks.directCalls {source candidate : Program} (proof : OrderedLinks source candidate)
-    (w : World) (display : Display) (dispatch : Nat → Call w) (fuel : Nat) :
-    ((link source >>= fun linked => DirectCallSchedule.run dispatch fuel (unitsOf linked))
-      (initialState w source.regions display)) =
-    ((link candidate >>= fun linked => DirectCallSchedule.run dispatch fuel (unitsOf linked))
-      (initialState w candidate.regions display)) := by
-  obtain ⟨pair, ready, root, empty, same, _⟩ := proof
-  exact directCalls_of_active pair ready root empty w display dispatch fuel fun n =>
-    congrFun (DirectCallSchedule.run_same dispatch (n + 1) same) _
-
-/-- Specializing open dispatch to the CoreJS evaluator preserves the entire
-bounded result. This includes stops; it does not rule them out. -/
-theorem OrderedLinks.equalRuns {source candidate : Program} (proof : OrderedLinks source candidate)
-    (w : World) (display : Display) (fuel : Nat) :
-    runProgram w display fuel source = runProgram w display fuel candidate := by
-  simpa only [runProgram, DirectCallSchedule.run_callFn] using proof.directCalls w display callFn fuel
 
 /-- Two nonempty schedules with the same active units have identical bounded
 runs. The first unit selects its own region; at zero fuel both schedules stop

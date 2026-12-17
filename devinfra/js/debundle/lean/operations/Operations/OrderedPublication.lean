@@ -2,7 +2,7 @@ module
 
 public import Operations.DeploymentStartup
 public import Operations.Graph
-public import EsmSplit.CoreJS.DirectCallSchedule
+public import EsmSplit.CoreJS.OpenCall
 public import EsmSplit.CoreJS.EntryExports
 
 public section
