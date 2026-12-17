@@ -300,7 +300,11 @@ async def _subscription_probe(cluster: Cluster, running: LiveWorkloadSession) ->
     subscription_id = subscription["id"]
 
     async def check() -> None:
-        current = json.loads(await cluster.kubectl("exec", *runtime, "notifications", "subscription", subscription_id))
+        current = json.loads(
+            await cluster.kubectl(
+                "exec", *runtime, "notifications", "subscription", subscription_id, "--session", session_id
+            )
+        )
         assert current["id"] == subscription_id
         assert current["sessionId"] == session_id
         assert current["source"]["actions"]["requestId"] == request_id
