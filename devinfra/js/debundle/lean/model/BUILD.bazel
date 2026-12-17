@@ -295,6 +295,23 @@ executable_test(
 )
 
 test_runner(
+    name = "typed_array_indexed_write_test_runner",
+    src = "TypedArrayIndexedWriteTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+js_test(
+    name = "typed_array_indexed_write_test",
+    data = [":typed_array_indexed_write_test_runner"],
+    entry_point = "typed_array_indexed_write_test.mjs",
+    env = {"TYPED_ARRAY_INDEXED_WRITE_TEST": "$(rootpath :typed_array_indexed_write_test_runner)"},
+)
+
+test_runner(
     name = "array_constructor_test_runner",
     src = "ArrayConstructorTest.lean",
     module_system = True,

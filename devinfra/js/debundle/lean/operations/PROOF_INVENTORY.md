@@ -118,7 +118,15 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   restricts definitions. Reuse bounds and element conversion, keeping
   the two internal methods distinct. For `t=new Uint8Array(1)`,
   `Reflect.set(t,"1",7)` returns true but
-  `Reflect.defineProperty(t,"1",{value:7})` returns false.
+  `Reflect.defineProperty(t,"1",{value:7})` returns false. `IntegerView.setElement`
+  now preserves Set's value conversion before its bounds check; an
+  out-of-bounds Symbol still throws before the no-op. A small machine test
+  pins valid Uint8 conversion and the out-of-bounds Set/Define boundary
+  against Node. Two gaps remain deliberately unsupported: object values
+  require `ToPrimitive` (Node invokes `valueOf` even for an out-of-bounds
+  Set), and typed-array `[[DefineOwnProperty]]` (Node returns true in bounds
+  and false out of bounds). Do not route Define through Set to hide either
+  gap.
 - **O3. Proxy descriptors.** `Runtime/ECMAScript/Object/Reflection`
   shares `getOwnProperty` between own-property queries and descriptor
   reads. `defaultProxyTarget` supports limited forwarding. For active
