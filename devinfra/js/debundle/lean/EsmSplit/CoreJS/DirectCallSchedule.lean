@@ -1,6 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.ScheduleLaws
+public import EsmSplit.CoreJS.Scope
 
 @[expose] public section
 

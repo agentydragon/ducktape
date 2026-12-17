@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.Schedule
 
 public section

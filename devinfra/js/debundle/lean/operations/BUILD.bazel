@@ -377,6 +377,7 @@ lean_library(
     srcs = ["Operations/RegistrationFrame.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_kept_pivot",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
@@ -2031,6 +2032,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
+        "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_schedule",
     ],
 )
