@@ -30,6 +30,15 @@ inductive ExchangeTrace (Step : List LinkedUnit → List LinkedUnit → Prop) :
       (more : ExchangeTrace Step (pos.pre ++ pos.right :: pos.left :: pos.tail) target) :
       ExchangeTrace Step units target
 
+/-- Interpret each witness without changing the checked positions or final comparison. -/
+theorem ExchangeTrace.map {A B : List LinkedUnit → List LinkedUnit → Prop}
+    (convert : ∀ {us vs}, A us vs → B us vs) {before after}
+    (trace : ExchangeTrace A before after) : ExchangeTrace B before after := by
+  induction trace with
+  | done same => exact .done same
+  | grouped step _ ih => exact .grouped (convert step) ih
+  | adjacent pos step _ ih => exact .adjacent pos (convert step) ih
+
 /-- Count a grouped exchange once. Positions refer to the schedule reached
 by previous exchanges. The final comparison checks captured bindings too. -/
 def replay {Step : List LinkedUnit → List LinkedUnit → Prop}
