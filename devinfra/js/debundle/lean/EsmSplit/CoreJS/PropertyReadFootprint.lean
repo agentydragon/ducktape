@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.OwnDataRead
-public import EsmSplit.CoreJS.Move
+public import EsmSplit.CoreJS.RegionLocal
 
 @[expose] public section
 

@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.LinkAllocation
 public import EsmSplit.CoreJS.MoveLocal
 
 @[expose] public section
@@ -91,50 +92,6 @@ theorem decl_binding_names {k : DeclKind} {x z : Name} {e : Expr} :
   cases k <;>
     simp [Stmt.bindings, varNamesOf, Stmt.varNames, lexDecls, List.eraseDups, List.eraseDupsBy,
       List.eraseDupsBy.loop]
-
-/-! ## The bindings of the bundle are in the regions of their statements -/
-
-theorem newCells_regions :
-    ∀ (bs : List (Name × Binding)) {s s' : State W} {frame : List (Name × Addr)},
-      newCells bs s = .ok frame s' → (∀ p ∈ frame, p.2.region = s.region) ∧ s'.region = s.region
-  | [], s, s', frame, h => by
-    unfold newCells at h; cases h; simp
-  | (x, b) :: rest, s, s', frame, h => by
-    unfold newCells at h
-    obtain ⟨c, t1, hc, h⟩ := bind_ok h
-    obtain ⟨tail, t2, ht, h⟩ := bind_ok h
-    cases h
-    have hc' := newCell_region hc
-    have ht1 : t1.region = s.region := by
-      unfold newCell at hc; split at hc
-      · cases hc; rfl
-      · cases hc
-    obtain ⟨ih1, ih2⟩ := newCells_regions rest ht
-    refine ⟨fun p hp => ?_, ih2.trans ht1⟩
-    rcases List.mem_cons.1 hp with rfl | hp
-    · exact hc'
-    · exact (ih1 p hp).trans ht1
-
-theorem declareTops_regions :
-    ∀ (tops : List (Nat × Stmt)) {s s' : State W} {frames : List (Nat × List (Name × Addr))},
-      declareTops tops s = .ok frames s' → ∀ q ∈ frames, ∀ p ∈ q.2, p.2.region = q.1 + 1
-  | [], s, s', frames, h => by
-    unfold declareTops at h; cases h; simp
-  | (id, stmt) :: rest, s, s', frames, h => by
-    unfold declareTops at h
-    obtain ⟨frame, t1, hframe, h⟩ := bind_ok h
-    obtain ⟨tail, t2, htail, h⟩ := bind_ok h
-    cases h
-    intro q hq p hp
-    rcases List.mem_cons.1 hq with rfl | hq
-    · unfold inRegion at hframe
-      obtain ⟨_, u0, hu0, hframe⟩ := bind_ok hframe
-      cases hu0
-      obtain ⟨fr, u1, hu1, hframe⟩ := bind_ok hframe
-      obtain ⟨_, u2, hu2, hframe⟩ := bind_ok hframe
-      cases hframe
-      exact (newCells_regions _ hu1).1 p hp
-    · exact declareTops_regions rest htail q hq p hp
 
 /-- A name of the bundle's scope means the binding of the statement that declares it, in that statement's region. -/
 theorem bundleEnv_lookup {ss : List Stmt} {B : EsmSplit.UnitSummaries}
