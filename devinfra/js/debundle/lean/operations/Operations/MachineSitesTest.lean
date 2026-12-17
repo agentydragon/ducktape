@@ -109,7 +109,25 @@ private def exercise (answer : Answer) (p : Program) (d : Display) (expected : F
   | _, _ => throw (IO.userError "unexpected decision completion")
 
 
+private def hostLiteral : IO Unit := do
+  let p := Program.single [
+    .funDecl (.mk (.fixed "watch") .normal false [] [.ret (.bool true)]),
+    .decl .const "registered" (.call (.host "register") [.var "watch"])]
+  let link := (← IO.ofExcept (checkLink p)).forWorld (host .grant) []
+  if (first link 17 1 .global).isOk || (first link 17 1 .lexical).isOk then
+    throw (IO.userError "a host literal was accepted as a binding read")
+  let cursor ← IO.ofExcept (first link 17 1 .host)
+  let .obj fn := cursor.cut.argument | throw (IO.userError "missing literal call argument")
+  let _ ← IO.ofExcept (cursor.cut.expect (.host "register") (.obj fn))
+  have _program := cursor.reached.program
+  let .ok () final := cursor.cut.resume cursor.cut.production
+    | throw (IO.userError "literal registration did not return")
+  unless final.world.handed[0]? == some fn &&
+      final.cellAt cursor.cut.result == some ⟨some (.bool true), false⟩ do
+    throw (IO.userError "literal registration lost the callback or result")
+
 public def main : IO Unit := do
+  hostLiteral
   let base ← graph "grant"
   for answer in [Answer.grant, .deny, .refuse, .decline] do
     exercise answer base.installed base.startupDisplay 7
@@ -118,6 +136,7 @@ public def main : IO Unit := do
   let start := units.findIdx fun u => match u.stmt with
     | .decl .const "registered" _ => true
     | _ => false
+  if (first link 241 start .host).isOk then throw (IO.userError "literal cut accepted a global read")
   let low ← IO.ofExcept (first link 0 start)
   let .fuel := beforeJobs (host .grant) base.startupDisplay 15 base.installed
     | throw (IO.userError "control should exhaust its budget")

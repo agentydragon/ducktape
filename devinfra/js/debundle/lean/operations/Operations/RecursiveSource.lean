@@ -83,11 +83,16 @@ theorem run_stock (d : Display) (n : Nat) (program : Program) :
   rw [show call (W := W) (p := p) (tree := tree) none = callFn from funext call_stock]
   exact LiveClosureSource.run_stock W d n program
 
+theorem intrinsicWith (view : View p tree) (n : Nat) (addr : Addr) (args : List Val) :
+    call (W := W) (some view) (n + 1) (.obj functionToString) (.obj addr) args =
+      dispatchWith view (n + 1) (.obj functionToString) (.obj addr) args := by
+  rw [step]
+  simp only [route, dispatchWith, ↓reduceIte]
+
 theorem intrinsic (view : View p tree) (n : Nat) (addr : Addr) (args : List Val) :
     call (some view) (n + 1) (.obj functionToString) (.obj addr) args =
-      dispatch view (n + 1) (.obj functionToString) (.obj addr) args := by
-  rw [step]
-  simp only [route, dispatch, ↓reduceIte]
+      dispatch view (n + 1) (.obj functionToString) (.obj addr) args :=
+  intrinsicWith view n addr args
 
 /-- Expose the actual returned site after ordinary dispatch and entry.
 No assumption on the returned call or its effects. -/

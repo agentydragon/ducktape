@@ -6160,6 +6160,7 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
+        ":operations_machine_sites",
         ":operations_normal_export",
         ":operations_registration_cut",
         ":operations_startup_transfer",
@@ -6180,6 +6181,7 @@ test_runner(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
+        ":operations_machine_sites",
         ":operations_normal_export",
         ":operations_registration_cut",
         ":operations_startup_transfer",
@@ -6240,8 +6242,10 @@ lean_library(
     srcs = ["Operations/RetainedWitness.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_direct_call",
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+        "//devinfra/js/debundle/lean:corejs_visible_callback",
     ],
 )
 
@@ -6249,6 +6253,7 @@ lean_proof_test(
     name = "retained_witness_axioms_test",
     modules = ["Operations.RetainedWitness"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.RetainedWitness.machineRuns",
         "EsmSplit.Approaches.Operations.RetainedWitness.reached",
         "EsmSplit.Approaches.Operations.RetainedWitness.runs",
     ],
@@ -6581,6 +6586,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.ImplicitSource.binary_frame",
         "EsmSplit.Approaches.Operations.ImplicitSource.binary_le",
+        "EsmSplit.Approaches.Operations.ImplicitSource.conversion_eq",
         "EsmSplit.Approaches.Operations.ImplicitSource.ordinary_exact",
         "EsmSplit.Approaches.Operations.ImplicitSource.stock",
     ],

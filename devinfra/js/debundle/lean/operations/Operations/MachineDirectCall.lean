@@ -62,14 +62,16 @@ def shared (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Dis
   let ⟨target⟩ ← compareCuts a b right
   return ⟨a, ⟨a.rest, left, fun _ => rfl⟩, target⟩
 
-/-- The lexical form spends ten ticks evaluating the initializer and
-one on dispatch. The next host decision sees the handed state. -/
-theorem dispatch {op : String} {a : Addr} {slot : Nat} {t : State w}
+/-- After resolving the operands, dispatch spends one tick before the
+host sees the handed state. The remaining budget depends on the callee form. -/
+theorem dispatch {kind : MachineSites.Kind} {c : MachineSites.Cut w n kind}
+    {op : String} {a : Addr} {slot : Nat} {t : State w}
     (callee : c.callee = .host op) (arg : c.argument = .obj a)
     (route : hostFallback c.atCall op a) (sent : toW (.obj a) c.atCall = .ok (.handle slot) t) :
-    c.production = Machine.converse (n+4) hostCode [] (.host op (.prim .undef) [.handle slot] false) t := by
-  change Machine.call (n+5) c.callee .undef [c.argument] c.atCall = _
-  rw [callee, arg, ExternalCall.machine route (n+4)]
+    c.production = Machine.converse (kind.spare n + 2) hostCode []
+      (.host op (.prim .undef) [.handle slot] false) t := by
+  change Machine.call (kind.dispatch n) c.callee .undef [c.argument] c.atCall = _
+  rw [callee, arg, ExternalCall.machine route (kind.spare n + 2)]
   simp only [show (toW .undef : M w WVal) = pure (.prim .undef) from rfl,
     List.mapM_cons, List.mapM_nil, bind_assoc, pure_bind]
   erw [M.bind_apply, sent]
