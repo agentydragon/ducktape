@@ -50,71 +50,62 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
     Option (Factory ps s
       (id, .decl .var x (.call (.var f) [.str text]), env)) := do
   let some dest := (env.vars.lookup x).attach | none
-  let some src := (env.vars.lookup f).attach | none
-  match cell : s.cellAt src.val with
-  | some ⟨some (.obj a), mutable⟩ =>
-    -- The old exchange rule requires the destination to be writable
-    -- before the parameter cell is allocated. A later live cell could be that parameter.
-    guard (readerRegion.all fun r => src.val.region != r && a.region != r)
-    guard (pivotRegion.all fun r => src.val.region != r && a.region != r &&
-      (ready.cellAt dest.val).any fun binding => binding.value.isSome && binding.mutable)
-    let some obj := (s.objAt a).attach | none
-    match plain : obj.val.proxy, code : obj.val.code with
-    | none, some (.closure (.mk label .normal self [p] [.ret
-        (.new (.prim (.globalRef "RegExp") []) [.var y])] site) closed []) =>
-      if safe : y = p ∧ "arguments" ∉ freeStmts [.ret (RegExpFactory.body p)] ∧
-          newTargetName ∉ freeStmts [.ret (RegExpFactory.body p)] then
-        match made : newCell ⟨some (.str text), true⟩ {s with region := id+1} with
-        | .ok arg t =>
-          match allocated : alloc (regexpObject data) t with
-          | .ok addr u =>
-            match live : u.cellAt dest.val with
-            | some ⟨some old, true⟩ =>
-              return ⟨⟨27, {u.assign dest.val (.obj addr) with region := 0}, by
-                intro fuel w hw d
-                obtain ⟨rfl, noArgs, noTarget⟩ := safe
-                let start := {linkState w d s with region := id+1}
-                have entry : readVar env f start = .ok (.obj a) start := by
-                  have loaded : start.cellAt src.val = some ⟨some (.obj a), mutable⟩ := cell
-                  simp only [readVar, src.property, getState, M.bind_apply, loaded]
-                  rfl
-                have found : start.objAt a = some obj.val := obj.property
-                have bound := wi_newCell (display := d) w ⟨some (.str text), true⟩ {s with region := id+1}
-                rw [made, transportResult] at bound
-                have built := wi_alloc (display := d) w (regexpObject data) t
-                rw [allocated, transportResult] at built
-                change newCell ⟨some (.str text), true⟩ start = .ok arg (linkState w d t) at bound
-                have writable : (linkState w d u).cellAt dest.val = some ⟨some old, true⟩ := live
-                simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
-                by_cases low : fuel < 27
-                · rw [ite_eq_left low]
-                  have out := callDeclFuel (native w hw) valid noArgs noTarget found plain code
-                    entry x bound built
-                  have short : CoreJS.inRegion id
-                      (Machine.execStmt 26 env (.decl .var x (.call (.var f) [.str text])))
-                      (linkState w d s) = .fuel := by
-                    unfold start at out
-                    simp only [CoreJS.inRegion, modifyState, M.bind_apply, out]
-                  exact Machine.Suspending.unitStep_fuel_of_le (by omega) short
-                rw [ite_eq_right low]
-                obtain ⟨n, rfl⟩ : ∃ n, fuel = n+27 := ⟨fuel-27, by omega⟩
-                have done := callDecl (native w hw) valid noArgs noTarget found plain code entry x n
-                have result : RegExpFactory.allocate text data start =
-                    .ok (.obj addr) (linkState w d u) := by
-                  simp only [RegExpFactory.allocate, M.bind_apply, bound, built]
-                  rfl
-                simp only [store, M.bind_apply, result, SharedPrefix.writeLive dest.property writable] at done
-                unfold start at done
-                simp only [CoreJS.inRegion, modifyState, M.bind_apply, done]
-                rfl⟩, by
-                  obtain ⟨rfl, noArgs, noTarget⟩ := safe
-                  exact .call native valid dest.property src.property cell obj.property plain code
-                    noArgs noTarget made allocated live⟩
-            | _ => none
-          | _ => none
-        | _ => none
-      else none
-    | _, _ => none
+  let callee ← RegExpFactory.callee? s env f
+  -- The old exchange rule requires the destination to be writable
+  -- before the parameter cell is allocated. A later live cell could be that parameter.
+  guard (readerRegion.all fun r => callee.src.region != r && callee.fn.region != r)
+  guard (pivotRegion.all fun r => callee.src.region != r && callee.fn.region != r &&
+    (ready.cellAt dest.val).any fun binding => binding.value.isSome && binding.mutable)
+  match made : newCell ⟨some (.str text), true⟩ {s with region := id+1} with
+  | .ok arg t =>
+    match allocated : alloc (regexpObject data) t with
+    | .ok addr u =>
+      match live : u.cellAt dest.val with
+      | some ⟨some old, true⟩ =>
+        return ⟨⟨27, {u.assign dest.val (.obj addr) with region := 0}, by
+          intro fuel w hw d
+          obtain ⟨mutable, cell⟩ := callee.binding
+          obtain ⟨obj, label, self, p, site, closed, found, plain, code, noArgs, noTarget⟩ := callee.closure
+          let start := {linkState w d s with region := id+1}
+          have entry : readVar env f start = .ok (.obj callee.fn) start := by
+            have loaded : start.cellAt callee.src = some ⟨some (.obj callee.fn), mutable⟩ := cell
+            simp only [readVar, callee.linked, getState, M.bind_apply, loaded]
+            rfl
+          have found : start.objAt callee.fn = some obj := found
+          have bound := wi_newCell (display := d) w ⟨some (.str text), true⟩ {s with region := id+1}
+          rw [made, transportResult] at bound
+          have built := wi_alloc (display := d) w (regexpObject data) t
+          rw [allocated, transportResult] at built
+          change newCell ⟨some (.str text), true⟩ start = .ok arg (linkState w d t) at bound
+          have writable : (linkState w d u).cellAt dest.val = some ⟨some old, true⟩ := live
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt]
+          by_cases low : fuel < 27
+          · rw [ite_eq_left low]
+            have out := callDeclFuel (native w hw) valid noArgs noTarget found plain code
+              entry x bound built
+            have short : CoreJS.inRegion id
+                (Machine.execStmt 26 env (.decl .var x (.call (.var f) [.str text])))
+                (linkState w d s) = .fuel := by
+              unfold start at out
+              simp only [CoreJS.inRegion, modifyState, M.bind_apply, out]
+            exact Machine.Suspending.unitStep_fuel_of_le (by omega) short
+          rw [ite_eq_right low]
+          obtain ⟨n, rfl⟩ : ∃ n, fuel = n+27 := ⟨fuel-27, by omega⟩
+          have done := callDecl (native w hw) valid noArgs noTarget found plain code entry x n
+          have result : RegExpFactory.allocate text data start =
+              .ok (.obj addr) (linkState w d u) := by
+            simp only [RegExpFactory.allocate, M.bind_apply, bound, built]
+            rfl
+          simp only [store, M.bind_apply, result, SharedPrefix.writeLive dest.property writable] at done
+          unfold start at done
+          simp only [CoreJS.inRegion, modifyState, M.bind_apply, done]
+          rfl⟩, by
+            obtain ⟨mutable, cell⟩ := callee.binding
+            obtain ⟨obj, label, self, p, site, closed, found, plain, code, noArgs, noTarget⟩ := callee.closure
+            exact .call native valid dest.property callee.linked cell found plain code
+              noArgs noTarget made allocated live⟩
+      | _ => none
+    | _ => none
   | _ => none
 
 /-- A reader preceding the call and a literal moving ahead of it must
