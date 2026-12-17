@@ -1064,10 +1064,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_callback_reader",
+    srcs = ["EsmSplit/CoreJS/CallbackReader.lean"],
+    module_system = True,
+    deps = [":corejs_syntax"],
+)
+
+lean_library(
     name = "corejs_retained_callback",
     srcs = ["EsmSplit/CoreJS/RetainedCallback.lean"],
     module_system = True,
     deps = [
+        ":corejs_callback_reader",
         ":corejs_reachability",
         ":corejs_split",
     ],
@@ -1092,8 +1100,9 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/NestedCallback.lean"],
     module_system = True,
     deps = [
-        ":corejs_callback_initialization",
-        ":corejs_visible_callback",
+        ":corejs_callback_handle",
+        ":corejs_callback_reader",
+        ":corejs_external_call",
     ],
 )
 
@@ -1116,9 +1125,16 @@ executable_test(
     src = "NestedCallbackTest.lean",
     module_system = True,
     deps = [
+        ":corejs_link_world",
         ":corejs_nested_callback",
         ":corejs_syntax_match",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_nested_callback_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_nested_callback_test"],
 )
 
 lean_library(

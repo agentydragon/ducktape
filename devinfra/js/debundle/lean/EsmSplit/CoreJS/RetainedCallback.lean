@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CallbackReader
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.Split
 
@@ -15,9 +16,6 @@ namespace CoreJS.RetainedCallback
 attribute [local cbv_opaque] builtins
 
 variable {W : World}
-
-def reader : Func :=
-  .mk (.binding ⟨1, "read"⟩) .normal false [] [.ret (.var "value")]
 
 /-- The ordinary reader delegates to its captured binding, including
 when that binding is still in the temporal dead zone. -/

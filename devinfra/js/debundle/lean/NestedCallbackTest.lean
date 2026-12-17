@@ -1,17 +1,18 @@
 module
 
+import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.NestedCallback
 import EsmSplit.CoreJS.SyntaxMatch
 
 public section
 
-open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink CoreJS.NestedCallback
+open CoreJS CoreJS.LinkedBehavior CoreJS.NestedCallback
 
 /-- Use the actual object code, capture and save result at the linked cut.
 No post-call canonical lookup is supplied to the proof. -/
 private def certify {propagate : Bool} {s t : State (host propagate)} {a : Addr}
     (b result : Addr) (id : Nat) (early : Bool)
-    (ran : callFn 22 (.host "save") .undef [.obj a] s = .ok .undef t) : IO Unit := do
+    (ran : Machine.call 29 (.host "save") .undef [.obj a] s = .ok .undef t) : IO Unit := do
   match atReader : s.objAt a, atWrapper : t.objAt b with
   | some o, some p =>
     match ordinary : o.proxy, plain : p.proxy, code : o.code, body : p.code with
@@ -46,26 +47,29 @@ private def check (early propagate : Bool) : IO Unit := do
   let w := host propagate
   let linked := (← IO.ofExcept (checkLink p)).forWorld w []
   let [(_, env)] := linked.linked | throw (IO.userError "expected one linked module")
-  let units := executableUnits linked
-  let pre := units.take (if early then 0 else 1)
-  let (id, .decl .const x (.call f args), scope) :: reg :: rest := units.drop pre.length
+  let units := unitsOf linked.linked
+  let count := if early then 2 else 3
+  let (id, .decl .const x (.call (.host "save") [.var "read"]), scope) ::
+      (next, .decl .const "result" (.call (.host "register") [.var "outer"]), _) :: _ := units.drop count
     | throw (IO.userError "expected adjacent save and registration")
-  let (next, .decl .const "result" (.call (.host "register") [.var "outer"]), _) := reg
-    | throw (IO.userError "wrong registration")
-  let .ok pending s := suspend callFn 22 pre id scope x f args (reg :: rest) linked.ready
+  let .ok () before := Machine.runUnits 64 (units.take count) linked.ready
     | throw (IO.userError "did not reach save")
-  let (.host "save", [.obj a]) := (pending.callee, pending.args) | throw (IO.userError "wrong save operands")
-  let some (.obj b) := linkedValue s env "outer" | throw (IO.userError "missing wrapper")
+  let s := { before with region := id + 1 }
+  let .ok (.obj a) _ := readVar scope "read" s | throw (IO.userError "missing reader")
+  let .ok (.obj b) _ := readVar env "outer" s | throw (IO.userError "missing wrapper")
   let some target := env.vars.lookup x | throw (IO.userError "missing save result")
   let some result := env.vars.lookup "result" | throw (IO.userError "missing registration result")
   let some cell := env.vars.lookup "value" | throw (IO.userError "missing value")
-  match ran : callFn 22 (.host "save") .undef [.obj a] s with
+  match ran : Machine.call 29 (.host "save") .undef [.obj a] s with
   | .ok .undef _t => certify b target next early ran
   | _ => throw (IO.userError "save failed")
-  let final ← match runProgram w [] 24 p with
+  let linkedValue (u : State w) (name : Name) : Option Val := do
+    let addr ← env.vars.lookup name
+    (← u.cellAt addr).value
+  let final ← match Machine.runProgram w [] 64 p with
     | .ok () u =>
-      unless !(early && propagate) && linkedValue u env "result" == some (.bool false) &&
-          linkedValue u env "value" == some (.bool false) do
+      unless !(early && propagate) && linkedValue u "result" == some (.bool false) &&
+          linkedValue u "value" == some (.bool false) do
         throw (IO.userError "wrong wrapper reply or suffix")
       pure u
     | .throw (.error .reference message) u =>
@@ -75,7 +79,7 @@ private def check (early propagate : Bool) : IO Unit := do
       pure u
     | _ => throw (IO.userError "unexpected nested outcome")
   unless a != b && final.world.handed == #[a, b] && (show Option Nat from final.world.state) == some 0 &&
-      linkedValue final env "saved" == some .undef do
+      linkedValue final "saved" == some .undef do
     throw (IO.userError "lost the original reader or changed the canonical slots")
 
 def main : IO Unit := do
