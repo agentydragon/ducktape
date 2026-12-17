@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.ArgumentRead
+public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ObjectFrame
 
 @[expose] public section
@@ -123,7 +124,8 @@ theorem classBinding_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
     change (selfScope env self name.spelling >>= fun e => buildBaseClass (evalExpr n) (evalMembers n) e name self ctor ms) s = .ok v t at run
     obtain ⟨e, mid, hs, hc⟩ := bind_ok run
     obtain ⟨he, hmid, reg⟩ := selfScope_access safe access allocated hr hs
-    have body := classAfterScope_frame (G := fun _ => True) (W := W) (cells := []) ArgumentEnvelope.away
+    have body := classAfterScope_frame (evalExpr n) (evalMembers n)
+      (G := fun _ => True) (W := W) (cells := []) ArgumentEnvelope.away
       (fun a h => ArgumentEnvelope.obj a h.1) (ArgumentEnvelope.obj _ (Ne.symm nz)) (ArgumentEnvelope.obj _ (Ne.symm nz)) e he name self ctor ms
       (fun p c hp hc => methodsFrame nz e he c p hc hp n ms hm)
       (fun c keys env _ _ => by rw [noStatic hm keys]; exact reachFrame_pure _ _ _ _ () trivial)
