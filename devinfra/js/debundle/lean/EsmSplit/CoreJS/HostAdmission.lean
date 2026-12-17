@@ -184,6 +184,50 @@ theorem observedBinding_after_write (ps : List HostPromise) (binding identity : 
     simp [readEvidence, absent]
   | _ => rfl
 
+private theorem intrinsic_observations {facts : HostPremises} {d : StableIntrinsic}
+    (found : (observationEvidence facts (.intrinsic d)).isSome = true) :
+    ∀ row ∈ (intrinsic d).reads, row ∈ facts.refs := by
+  have present {ref : HostRef} {value : HostValue} (ok : facts.refs.lookup ref = some value) :
+      (ref,value) ∈ facts.refs := by
+    obtain ⟨_, _, eq, _⟩ := List.lookup_eq_some_iff.mp ok
+    simp [eq]
+  by_cases binding : facts.refs.lookup (.binding d.binding.name) = some (.identity d.binding.identity.handle)
+  · intro row member
+    simp only [reads, List.mem_cons] at member
+    rcases member with rfl | property
+    · exact present binding
+    cases constant : d.constant with
+    | true => simp [constant] at property
+    | false =>
+      simp [constant] at property
+      subst row
+      apply present
+      apply Classical.byContradiction
+      intro missing
+      simp [observationEvidence, readEvidence, binding, constant, missing] at found
+  · simp [observationEvidence, readEvidence, binding] at found
+
+/-- Removing a written reference also excludes descriptors implied by a
+retained observation table. Constants require just their binding; other
+descriptors additionally require their property read. -/
+theorem intrinsic_after_write (ps : List HostPromise) {written : List HostRef} {ref : HostRef}
+    (hit : ref ∈ written) {d : StableIntrinsic} {value : HostValue}
+    (uses : (ref, value) ∈ (intrinsic d).reads) :
+    d ∉ intrinsics (withoutReads written ps).1 := by
+  intro member
+  obtain ⟨q, source, same⟩ := List.mem_filterMap.mp member
+  cases q <;> try contradiction
+  cases same
+  simp only [closure, List.mem_flatMap, List.mem_cons] at source
+  obtain ⟨p, hp, direct | implied⟩ := source
+  · subst p
+    exact filtered_reads hit ps _ hp value uses
+  · apply filtered_reads hit ps p hp value
+    cases p with
+    | observations name facts =>
+      exact intrinsic_observations (List.mem_filter.mp implied).2 _ uses
+    | _ => simp [implies] at implied
+
 end HostPromise
 
 end CoreJS
