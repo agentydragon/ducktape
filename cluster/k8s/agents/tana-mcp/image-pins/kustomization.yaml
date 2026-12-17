@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
-  - name: git.allegedly.works/ducktape-ci/tana-desktop
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-desktop
     newTag: devel-20260828070925-20a40e4 # {"$imagepolicy": "flux-system:tana-mcp:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-firebase-resigner
     newTag: devel-20261216025035-9e6bab8 # {"$imagepolicy": "flux-system:tana-firebase-resigner:tag"}

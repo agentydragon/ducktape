@@ -27,7 +27,6 @@ from cluster.cdk8s import external_creds, namespaces, node_scheduling, public_we
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import SOPS_DECRYPTION, Kustomization, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.forgejo_registry import image_automation
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -91,11 +90,7 @@ def _tana_deployment(chart: Chart) -> None:
                 metadata=k8s.ObjectMeta(labels=MCP_PROXY.pods.selector),
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
-                    # tana-desktop is on Forgejo; firebase-resigner is on GitLab.
-                    image_pull_secrets=[
-                        k8s.LocalObjectReference(name=SECRET_NAME),
-                        k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET),
-                    ],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     node_selector=node_scheduling.HIL_OVH_NODE_SELECTOR,
                     service_account_name=_RESIGNER,
                     # The firebase-resigner sidecar reads and patches the refresh-token Secret
@@ -105,7 +100,7 @@ def _tana_deployment(chart: Chart) -> None:
                         # Tana Desktop running under Xvfb with noVNC for graphical admin access
                         k8s.Container(
                             name="tana-desktop",
-                            image="git.allegedly.works/ducktape-ci/tana-desktop:unset",
+                            image=f"{image_automation.GITLAB_REGISTRY}/tana-desktop:unset",
                             ports=[_TANA.k8s_container_port(), _NOVNC.k8s_container_port()],
                             env=[k8s.EnvVar(name="RESOLUTION", value="1280x800x24")],
                             volume_mounts=[k8s.VolumeMount(name="tana-config", mount_path="/home/tana/.config/tana")],
@@ -439,7 +434,6 @@ def chart(app: App) -> Chart:
         creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER,
         deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN,
     )
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     _resigner(chart)
     _tana_deployment(chart)
     k8s.KubeService(
