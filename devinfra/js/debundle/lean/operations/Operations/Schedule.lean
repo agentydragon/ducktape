@@ -62,7 +62,6 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
   | privateThrow {pair : CheckedProbePair a b} (hit : PrivateThrow.Checked pair) : BehaviorEvidence ps a b .upToStop
   | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
       (certificate : rows.Certificate ps level) : BehaviorEvidence ps a b level
-  | legacy {level : Strength} (holds : level.Holds (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
 
 theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
     (evidence : BehaviorEvidence ps a b level) (admit : ∀ w, HostPromise.Worlds qs w → HostPromise.Worlds ps w) :
@@ -76,7 +75,6 @@ theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b
   | seed hit => exact .seed hit
   | privateThrow hit => exact .privateThrow hit
   | linked certificate => exact .linked (certificate.mono admit)
-  | legacy holds => exact .legacy (holds.mono admit)
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
