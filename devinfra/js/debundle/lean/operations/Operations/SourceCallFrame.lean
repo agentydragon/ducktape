@@ -19,15 +19,7 @@ def Bounded (rows : List Nat) (s : State W) (m : M W α) : Prop :=
 
 theorem confined {m : M W α} (away : r ∉ rows) (here : s.region = r)
     (frame : Local r (fun _ => True) m) : Bounded rows s m := by
-  intro v t ran
-  obtain ⟨H, C, rfl, _⟩ := frame _ _ _ _ (Sees.refl here) ran
-  have outside (a : Addr) (mem : a.region ∈ rows) : a.region ≠ r := fun eq => away (eq ▸ mem)
-  exact ⟨fun a ha => (State.cellAt_put s r H C a).trans (ite_eq_right (outside a ha)),
-    fun a ha => (State.objAt_put s r H C a).trans (ite_eq_right (outside a ha)), rfl⟩
-
-theorem chain (first : Kept rows s t) {u : State W} (rest : Kept rows t u) : Kept rows s u :=
-  ⟨fun a h => (rest.cell a h).trans (first.cell a h),
-   fun a h => (rest.obj a h).trans (first.obj a h), rest.display.trans first.display⟩
+  exact fun _ _ ran => Kept.ofLocal away here frame ran
 
 /-- A single return has no block declarations. Even implicit arguments and
 new.target bindings stay in the caller's allocation region. -/
@@ -129,8 +121,7 @@ def call? (rows : List Nat) (s : State World.probe) (env : Env) (x : Name) (arg 
                 rw [sourceCall, RecursiveSource.call,
                   RecursiveSource.call_return callSite (some view) found plain code [v] (n + 1),
                   M.bind_apply, entered] at ran
-                exact chain (confined away rfl (entry_local _ _ _ _ _ _) _ _ entered)
-                  (body result t ran)⟩
+                exact (confined away rfl (entry_local _ _ _ _ _ _) _ _ entered).trans (body result t ran)⟩
             | _ => none
           | _ => none
         else none
@@ -169,7 +160,7 @@ def step? (rows : List Nat) (s : State World.probe) (u : LinkedUnit) (n : Nat) :
             obtain ⟨v, mid, called, rest⟩ := bind_ok exec
             obtain ⟨_, _, store, done⟩ := bind_ok rest
             cases done
-            have frame := chain (call v mid called) (init_kept slot away store)
+            have frame := (call v mid called).trans (init_kept slot away store)
             exact ⟨frame.cell, frame.obj, frame.display⟩⟩
         else none
       | none => none
@@ -192,7 +183,7 @@ def prefix? (rows : List Nat) (n : Nat) (s : State World.probe) (xs : List Linke
         change (inRegion u.id (step (sourceCall view) (n + 7) u.env u.stmt) >>=
           fun _ => units (sourceCall view) (n + 7) us) s = _ at ok
         rw [M.bind_apply, ran] at ok
-        exact chain (head flow mid ran) (tail v t ok)⟩
+        exact (head flow mid ran).trans (tail v t ok)⟩
     | _ => none
 
 end EsmSplit.Approaches.Operations.SourceCallFrame

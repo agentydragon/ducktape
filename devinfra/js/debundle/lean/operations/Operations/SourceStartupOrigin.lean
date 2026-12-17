@@ -18,8 +18,6 @@ variable {p : CallableReceiver.Plan} {tree : Readback} {c : SourceReplayWorld.Ce
 abbrev invoke (c : SourceReplayWorld.Certified p tree) : Nat → Call World.probe :=
   RecursiveSource.call (some c.view)
 
-abbrev S := State World.probe
-
 /-- A position in the actual linked schedule, with the state reached before it. -/
 structure Position (c : SourceReplayWorld.Certified p tree) (n : Nat)
     (xs : List LinkedUnit) (s : S) where
@@ -157,15 +155,6 @@ inductive Path where
   | checkedCalls
   | revalidate
 
-/-- The same obligations at the intrinsic boundary, discharged either by a
-prefix proof or by revalidating the live receiver for harder schedules. -/
-def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
-    (s : S) (env : Env) (name : Name) (k : Nat) : Prop :=
-  readVar env name s = .ok (.obj a.addr) s ∧
-  Live s a.addr a.env origin.d.child ∧
-  Machine.call (k + 7) (.obj a.addr) .undef [] s = .ok arg s ∧
-  dispatch c.view (k + 4) (.obj functionToString) (.obj a.addr) [] s = .ok (.str origin.text) s
-
 /-- Reached call checks and syntax-only declaration checks both produce
 the same preservation certificate. Neither falls back to revalidation. -/
 def kept? (path : Path) (rows : List Nat) (read : Position c (k + 6) xs s) :
@@ -190,41 +179,10 @@ def carried? (path : Path) {start : S} {fn : Addr} {arg : Val} (a : Allocation o
     (env : Env) (name : Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
     (read : Position c (k + 6) xs { saved with region := 0 }) :
-    Option (PLift (AtRead a read.inside read.env name k)) := do
-  let some binding := env.vars.lookup name | none
-  let ⟨dest⟩ ← SyntaxMatch.scalarEq (read.env.vars.lookup name) (some binding)
-  let ⟨slot⟩ ← SyntaxMatch.scalarEq (env.vars.lookup name) (some binding)
-  let ⟨bound⟩ ← SyntaxMatch.scalarEq (saved.cellAt binding) (some ⟨some (.obj a.addr), false⟩)
-  let closed := captured a.env origin.d.child
-  let some param := closed.vars.lookup origin.d.param | none
-  let ⟨cap⟩ ← SyntaxMatch.scalarEq (closed.vars.lookup origin.d.param) (some param)
-  let ⟨value⟩ ← SyntaxMatch.scalarEq (saved.cellAt param) (some ⟨some arg, true⟩)
-  let ⟨args⟩ ← SyntaxMatch.scalarEq ((freeStmts origin.d.child.body).contains "arguments") false
-  let ⟨target⟩ ← SyntaxMatch.scalarEq ((freeStmts origin.d.child.body).contains newTargetName) false
-  let ⟨shown⟩ ← SyntaxMatch.scalarEq saved.display p.final.startupDisplay
-  let some method := saved.objAt functionToString | none
-  let ⟨found⟩ ← SyntaxMatch.optionEq StateMatch.objMatch (saved.objAt functionToString) (some method)
-  let ⟨plain⟩ ← SyntaxMatch.scalarEq method.proxy none
-  let ⟨code⟩ ← SyntaxMatch.optionEq StateMatch.codeMatch method.code
-    (some (.host IntrinsicName.functionPrototypeToString))
-  let ⟨frame⟩ ← kept? path (footprint binding a.addr param) read
-  return ⟨by
-    have initial : ReaderAt origin.d a.env binding a.addr param arg saved := by
-      refine ⟨bound, ?_, cap, value⟩
-      obtain ⟨o, atAddr, ordinary, closure⟩ := a.live
-      simp only [initVar, slot, setCell] at initialized
-      cases initialized
-      exact ⟨o, atAddr, ordinary, closure⟩
-    have kept : Kept (footprint binding a.addr param) saved read.inside :=
-      ⟨frame.cell, frame.obj, frame.display⟩
-    have current := initial.carry kept
-    refine ⟨?_, current.live, current.call args target k, ?_⟩
-    · simp only [readVar, dest, M.bind_apply, getState, current.bound]
-      rfl
-    · obtain ⟨o, atAddr, ordinary, closure⟩ := current.live
-      have methodAt := (kept.obj functionToString (by simp [footprint])).trans found
-      rw [dispatch_lookup c.view (kept.display.trans shown)
-        methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
+    Option (PLift (AtRead a read.inside read.env name k)) :=
+  carriedWith? a env name saved initialized read.env read.inside k fun rows => do
+    let ⟨frame⟩ ← kept? path rows read
+    return ⟨⟨frame.cell, frame.obj, frame.display⟩⟩
 
 /-- Only the two unit IDs are requests. Recover both statements and all
 intermediate states from the installation's real linked schedule. -/

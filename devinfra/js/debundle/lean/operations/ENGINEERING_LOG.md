@@ -351,6 +351,20 @@ The live read still returns the verified text and replay refuses the
 different state. Replacing the intrinsic or the receiver's code instead
 stops both reads before the state comparison.
 
+## 2026-12-17: carrying a reader across declarations
+
+[MachineSourceRead](Operations/MachineSourceRead.lean) checks the binding,
+closure, captured argument, intrinsic and display at initialization. A
+successful machine prefix preserves those facts when each declaration
+writes only in its own unprotected region. The caller must still resolve
+the same binding at the read. The recursive startup checks share these
+obligations and keep their separate rules for intervening calls.
+
+The [test](Operations/MachineSourceReadTest.lean) reads an alias and
+allocates an array containing both references. Writing a property through
+the alias leaves the captured value and source text unchanged, but fails
+the preservation check. Shadowing the reader with the alias also fails.
+
 ## 2026-12-17: calling the factory that allocated a reader
 
 [SourceAllocation](Operations/SourceAllocation.lean) follows the

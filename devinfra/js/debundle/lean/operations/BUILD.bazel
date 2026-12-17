@@ -6854,13 +6854,69 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_source_read",
+    testonly = True,
+    srcs = ["Operations/MachineSourceRead.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_region",
+        ":operations_source_allocation",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_source_read_axioms_test",
+    modules = ["Operations.MachineSourceRead"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SourceReadFrame.Kept.inRegion",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.Kept.ofLocal",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.Kept.trans",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.ReaderAt.call",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.ReaderAt.carry",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.machinePreserves?",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.carriedWith?",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.machineCarried?",
+    ],
+    deps = [":operations_machine_source_read"],
+)
+
+executable_test(
+    name = "machine_source_read_test",
+    src = "Operations/MachineSourceReadTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_source_read",
+        ":operations_source_link_origin",
+        ":operations_source_method",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "machine_source_read_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_allocation$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_call_frame$",
+        "//devinfra/js/debundle/lean/operations:operations_source_read_frame$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+        "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_source_read_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_read",
+    ],
+)
+
+lean_library(
     name = "operations_source_read_frame",
     testonly = True,
     srcs = ["Operations/SourceReadFrame.lean"],
     module_system = True,
     deps = [
+        ":operations_machine_source_read",
         ":operations_recursive_source",
-        ":operations_source_allocation",
         "//devinfra/js/debundle/lean:corejs_move_local",
     ],
 )
@@ -6869,8 +6925,7 @@ lean_proof_test(
     name = "source_read_frame_axioms_test",
     modules = ["Operations.SourceReadFrame"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SourceReadFrame.ReaderAt.call",
-        "EsmSplit.Approaches.Operations.SourceReadFrame.ReaderAt.carry",
+        "EsmSplit.Approaches.Operations.SourceReadFrame.single",
         "EsmSplit.Approaches.Operations.SourceReadFrame.preserves",
         "EsmSplit.Approaches.Operations.SourceReadFrame.step_local",
     ],
