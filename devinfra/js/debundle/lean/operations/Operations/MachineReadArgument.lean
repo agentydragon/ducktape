@@ -4,6 +4,7 @@ import Operations.MachineInitializer
 public import Operations.MachineScopeCheck
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.MachineArgumentRead
+public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
@@ -196,6 +197,73 @@ theorem alias_commute {i j : Nat} {other : Env} {name y : Name} (kind : DeclKind
     let row := inRegion i (Machine.execStmt (n+8) other (.decl kind name (.var y)) : M w Flow)
     CommuteOn (· = s) call row ∧ CommuteOn (· = s) row call :=
   commute site (alias_local (kind := kind) a n) (n+8) rest
+
+/-- For a concrete successful call it suffices to check the one replacement
+made by the alias. The suffix may read the copied value immediately. -/
+theorem alias_replay {i : Nat} {other : Env} {name y : Name} (kind : DeclKind)
+    (a : ArgumentAlias (i + 1) other name y) (n : Nat) (call : LinkedUnit)
+    {u t : State w} {v f : Flow}
+    (init : inRegion i (Machine.execStmt (n+8) other (.decl kind name (.var y))) s = .ok v u)
+    (run : inRegion call.id (Machine.execStmt (n+8) call.env call.stmt) s = .ok f t)
+    (view : Sees (i + 1) (· = a.source) { s with region := i+1 } { t with region := i+1 })
+    (replay : ∃ H C, u = { s.put (i+1) H C with region := 0 } ∧
+      inRegion call.id (Machine.execStmt (n+8) call.env call.stmt) u = .ok f (t.put (i+1) H C))
+    (suffix : List LinkedUnit) :
+    let alias : LinkedUnit := (i, .decl kind name (.var y), other)
+    Machine.runUnits (n+8) (alias :: call :: suffix) s =
+      Machine.runUnits (n+8) (call :: alias :: suffix) s := by
+  obtain ⟨j, stmt, env⟩ := call
+  obtain ⟨H, C, row, after⟩ := replay
+  obtain ⟨u', ok, root⟩ := inRegion_ok_state init
+  obtain ⟨H', C', value, copied⟩ := alias_local (kind := kind) a n _ _ _ _ view ok
+  have same : { s.put (i+1) H C with region := 0 } =
+      { s.put (i+1) H' C' with region := 0 } := by
+    rw [← row, root, value] <;> rfl
+  have eq : { t.put (i+1) H C with region := 0 } =
+      { t.put (i+1) H' C' with region := 0 } :=
+    State.put_congr_view (s := { s with region := 0 }) (t := { t with region := 0 })
+      (H := H) (C := C) (H' := H') (C' := C') view.heap view.cells same
+  have copied' := inRegion_of (s := t) (id := i) copied
+  have reset : t = { t with region := 0 } := by
+    obtain ⟨_, _, rfl⟩ := inRegion_ok_state run
+    rfl
+  have finish : inRegion i (Machine.execStmt (n+8) other (.decl kind name (.var y))) t =
+      .ok v (t.put (i+1) H C) := by
+    exact copied'.trans (congrArg (Res.ok v) (eq.symm.trans
+      (congrArg (fun z : State w => z.put (i+1) H C) reset.symm)))
+  simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at run after
+  simp only [Machine.runUnits, M.bind_apply, init, run, after, finish] <;> rfl
+
+/-- Check the two orders without running the original prefix or the
+suffix twice. The second alias initialization is justified by locality. -/
+def checkAliasReplay [DecidableEq w.σ] (s : State w) (n : Nat) (call : LinkedUnit) :
+    (alias : LinkedUnit) → Option (PLift (∀ suffix,
+      Machine.runUnits (n+8) (alias :: call :: suffix) s =
+        Machine.runUnits (n+8) (call :: alias :: suffix) s))
+  | (i, .decl kind name (.var y), other) => do
+    let a ← argumentAlias? (i+1) other name y
+    let step := inRegion call.id (Machine.execStmt (n+8) call.env call.stmt : M w Flow)
+    match init : inRegion i (Machine.execStmt (n+8) other (.decl kind name (.var y))) s with
+    | .ok _ u =>
+      match run : step s with
+      | .ok .normal t =>
+        let ⟨heap⟩ ← SyntaxMatch.optionEq (StateMatch.arrayMatch StateMatch.objMatch) s.heap[i+1]? t.heap[i+1]?
+        let ⟨cells⟩ ← SyntaxMatch.scalarEq s.cells[i+1]? t.cells[i+1]?
+        let ⟨read⟩ ← SyntaxMatch.scalarEq (s.cellAt a.source) (t.cellAt a.source)
+        have view : Sees (i+1) (· = a.source) {s with region := i+1} {t with region := i+1} :=
+          ⟨rfl, rfl, heap, cells, by rintro _ rfl; exact read⟩
+        let H ← u.heap[i+1]?
+        let C ← u.cells[i+1]?
+        let ⟨row⟩ ← StateMatch.state u {s.put (i+1) H C with region := 0}
+        match after : step u with
+        | .ok .normal v =>
+          let ⟨same⟩ ← StateMatch.state v (t.put (i+1) H C)
+          return ⟨alias_replay kind a n call init run view
+            ⟨H, C, row, after.trans (congrArg (Res.ok .normal) same)⟩⟩
+        | _ => none
+      | _ => none
+    | _ => none
+  | _ => none
 
 end EsmSplit.Approaches.Operations.MachineReadArgument
 
