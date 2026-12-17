@@ -4659,6 +4659,17 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "dense_placement_test",
+    src = "Operations/DensePlacementTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_dense_audit",
+        ":operations_graph",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_library(
     name = "operations_machine_schedule",
     testonly = False,

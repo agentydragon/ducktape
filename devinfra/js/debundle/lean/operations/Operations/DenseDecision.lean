@@ -212,19 +212,22 @@ private def step? (s : State World.probe) (tables : List Addr) :
       | _ => tables.filter (· != c.val)
     return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, ⟨.declare c.property value⟩⟩
   | (id, .expr (.arr es), env) => do
-    let ⟨_, t, n, cost, _, ⟨value⟩⟩ ← value? {s with region := id+1} env [] (.arr es)
-    return ⟨{t with region := 0}, n+1, cost, tables, ⟨.discard value⟩⟩
+    let ⟨_, t, n, cost, keep, ⟨value⟩⟩ ← value? {s with region := id+1} env tables (.arr es)
+    -- Discarding the result does not suppress the iterator or preserve
+    -- projection facts when the original array fails the depth check.
+    let next := if keep then tables else []
+    return ⟨{t with region := 0}, n+1, cost, next, ⟨.discard value⟩⟩
   | _ => none
 
 private def trace? (s : State World.probe) (tables : List Addr) :
     (us : List LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) ×
-      PLift (Trace s us t n cost))
-  | [] => some ⟨s, 0, 0, ⟨.nil s⟩⟩
+      List Addr × PLift (Trace s us t n cost))
+  | [] => some ⟨s, 0, 0, tables, ⟨.nil s⟩⟩
   | u :: us => do
     guard (u.id+1 < s.heap.size && u.id+1 < s.cells.size)
     let ⟨mid, n, cost, next, ⟨first⟩⟩ ← step? s tables u
-    let ⟨last, m, price, ⟨rest⟩⟩ ← trace? mid next us
-    return ⟨last, max n m, max cost price, ⟨.cons first rest⟩⟩
+    let ⟨last, m, price, retained, ⟨rest⟩⟩ ← trace? mid next us
+    return ⟨last, max n m, max cost price, retained, ⟨.cons first rest⟩⟩
 
 private def copy (u : LinkedUnit) : Bool :=
   match u.stmt with
@@ -254,22 +257,36 @@ inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
       (left : Trace work.pair.before.ready work.left last n cost)
       (right : Trace work.pair.before.ready work.right last n cost) : Checked ps p q
 
-/-- One copy crosses a contiguous group of peers. The prefix ends
-at the last displaced row, so the script must enumerate every crossed
-position once, in travel order. No intermediate store is replayed. -/
+/-- The script moves each row of the second block across the same
+first block. Its first index is the last row of the first block;
+its smallest index is the start. Check each descending run before
+rotating the original rows, including their captured environments. -/
 private def rotation? (us : List LinkedUnit) (script : List Nat) : Option (List LinkedUnit) := do
-  let width := script.length
-  guard (0 < width && width < us.length)
-  let start := us.length - (width + 1)
-  let positions := (List.range width).map (start + ·)
+  let first :: _ := script | none
+  guard (first+1 < us.length)
+  let start := script.foldl min first
+  let width := first+1 - start
   let (pre, group) := us.splitAt start
-  let some first := group.head? | none
-  let later := copy first
-  let some moving := (if later then some first else group.getLast?) | none
-  let peers := if later then group.drop 1 else group.dropLast
-  guard (copy moving && peers.all fun u => u.id != moving.id && !copy u)
-  guard (script == if later then positions else positions.reverse)
-  return pre ++ (if later then peers ++ [moving] else moving :: peers)
+  -- The projection leaves expression statements as written. Only
+  -- literal discards can cross a declaration in its exchange script.
+  guard (group.all fun u => match u.stmt with
+    | .expr (.arr es) => es.all (· matches .str _)
+    | _ => true)
+  let (left, right) := group.splitAt width
+  guard (script.length == width * right.length)
+  let some head := left.head? | none
+  let later := copy head
+  guard (left.all (fun u => copy u == later) && right.all (fun u => copy u != later))
+  let mut rest := script
+  let reversed := left.reverse
+  for r in right, offset in [:right.length] do
+    let mut index := first + offset
+    for l in reversed do
+      let pos :: tail := rest | none
+      guard (pos == index && l.id != r.id)
+      rest := tail
+      index := index - 1
+  return pre ++ right ++ left
 
 /-- All rows are active, so the script selects the same positions
 before and after flattening. Matching the original units checks the
@@ -286,14 +303,20 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let vs := work.right
   let rotated ← rotation? us script
   let _ ← sameUnits? rotated vs
-  guard ((work.rows.before.units.drop work.count).all (literalTail work.pair.before.ready))
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
-  let ⟨t, n, cost, ⟨left⟩⟩ ← trace? start [] us
-  let ⟨u, m, price, ⟨right⟩⟩ ← trace? start [] vs
+  let ⟨t, n, cost, before, ⟨left⟩⟩ ← trace? start [] us
+  let ⟨u, m, price, after, ⟨right⟩⟩ ← trace? start [] vs
   let .isTrue depth := (inferInstance : Decidable (n = m)) | none
   let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
   let ⟨same⟩ ← StateMatch.probe t u
+  -- Equal concrete states can retain different projection facts: a
+  -- spread that loses its shape clears only the tables preceding it.
+  -- Check a nonliteral common tail once, using facts valid on both sides.
+  let tail := work.rows.before.units.drop work.count
+  unless tail.all (literalTail start) do
+    let shared := before.filter (after.contains ·)
+    guard (trace? t shared tail).isSome
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work (Thunk.mk fun _ => some ⟨boundary⟩) (by
     intro w _ d fuel
     rw [left.machine, right.machine, same, budget])

@@ -37,7 +37,8 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool)
     have _checkpoint := machine.before
     have _all := checked.holds
     if let some proposed := positions then
-      if (DenseDecision.joint? ps work (some proposed.reverse) boundary).isSome then
+      if (DenseDecision.joint? ps work (some proposed.reverse) boundary).isSome ||
+          (DenseDecision.joint? ps work (some proposed.dropLast) boundary).isSome then
         throw (IO.userError "accepted the opposite rotation script")
     if (DenseDecision.joint? [] work script boundary).isSome ||
         (DenseDecision.joint? ps work (some [0]) boundary).isSome then
@@ -62,6 +63,14 @@ public def main : IO Unit := do
   check [inert, table, marker, copy] [inert, table, copy, marker] false
   check [table, marker, copy, twin] [table, copy, marker, twin] true
   check [table, copy, marker, twin] [table, marker, copy, twin] true
+  let drain := (6, Stmt.expr (.arr [.spreadArg (.var "table")]))
+  for producer in [table, long] do
+    check [producer, drain, marker, copy] [producer, drain, copy, marker] true
+    check [producer, drain, copy, marker] [producer, drain, marker, copy] true
+  check [drain, table, marker, copy] [drain, table, copy, marker] false
+  check [table, drain, copy] [table, copy, drain] false (some false)
+  let redirectedDrain := (6, Stmt.expr (.arr [.spreadArg (.var "twin")]))
+  check [table, twin, drain, marker, copy] [table, twin, redirectedDrain, copy, marker] false
   let different := (3, Stmt.decl .const "twin" (.arr [.str "different"]))
   check [table, marker, copy, twin] [table, copy, marker, different] false
   let combined := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table"), .spreadArg (.var "twin")]))
@@ -96,6 +105,19 @@ public def main : IO Unit := do
   check [table, copy, reuse, marker] [table, copy, marker, reuse] true
   let wrong := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "table")]))
   check [table, copy, marker, reuse] [table, copy, wrong, marker] false
+  -- The unchanged consumer still needs a supplier retained at the
+  -- original depth, even though the exchange stops before it.
+  for (supplier, accepted) in [(table, true), (three, false)] do
+    let late := [supplier, twin, marker, combined, reuse]
+    let early := [supplier, twin, combined, marker, reuse]
+    check late early accepted (some accepted)
+    check early late accepted (some accepted)
+  check [table, marker, copy, reuse] [table, copy, marker, wrong] false
+  -- Only one ordering retains the fresh literal after an empty spread
+  -- invalidates the previous table environment.
+  let fromTwin := (4, Stmt.decl .const "reuse" (.arr [.spreadArg (.var "twin")]))
+  check [empty, twin, copy, fromTwin] [empty, copy, twin, fromTwin] false (some false)
+  check [empty, copy, twin, fromTwin] [empty, twin, copy, fromTwin] false (some false)
   let peer := (4, Stmt.decl .const "peer" (.str "second"))
   for first in [marker, discarded] do
     let late := [table, first, peer, copy]
@@ -110,3 +132,19 @@ public def main : IO Unit := do
   let label := (5, Stmt.decl .const "label" (.arr [.str "date:", .spreadArg (.var "table")]))
   check [five, ten, combined, marker, label] [five, ten, combined, label, marker] false (some false)
   check [table, ten, combined, marker, label] [table, ten, combined, label, marker] true
+  let blank := (4, Stmt.decl .const "empty" (.arr []))
+  let small := (6, Stmt.decl .const "small" (.arr [.spreadArg (.var "empty")]))
+  let keep := (7, Stmt.expr (.arr [.str "retained"]))
+  for (supplier, accepted) in [(table, true), (five, false)] do
+    let fixed := [supplier, ten, blank]
+    let late := fixed ++ [marker, keep, combined, label, small]
+    let early := fixed ++ [combined, label, small, marker, keep]
+    check late early accepted (some accepted) (some [4,3,5,4,6,5])
+    check early late accepted (some accepted) (some [5,4,3,6,5,4])
+
+  -- The discard and the consumer stay put around a two-copy move.
+  let fixed := [table, twin, drain]
+  let late := fixed ++ [marker, copy, label, reuse]
+  let early := fixed ++ [copy, label, marker, reuse]
+  check late early true none (some [3,4])
+  check early late true none (some [4,3])
