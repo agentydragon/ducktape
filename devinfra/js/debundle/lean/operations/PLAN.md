@@ -153,7 +153,7 @@ three claims distinct:
 ### Task DAG
 
 Dispatch the roots in parallel. An arrow means the destination needs
-the source's result. Integrate F3 first. Keep the
+the source's result. Use the F3 exchange as the basis for F4 and F6. Keep the
 [publication gates](#publication-gates) throughout. Update the graph and
 checklist together as results change priorities. Split or drop tasks
 when their premise changes; record why in the [log](ENGINEERING_LOG.md).
@@ -169,11 +169,14 @@ flowchart LR
   F2[F2 Recursive expression transfer] --> F3
   F2 --> F5[F5 Preserve all outcomes]
   F5 --> F3
+  F3 --> F6[F6 Check independent writes]
+  F6 --> V
   F3 --> F4[F4 Call and exit rules]
   L1[L1 Binding and spelling checks] --> L3[L3 Checked graph planner]
   L2[L2 Location order theorem] --> L3
   F3 --> L3
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
+  R7[R7 Frame isolated calls] --> R2
   R2[R2 Move proof and test clients] --> R4[R4 Delete recursive evaluator]
   R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
   R6 --> R4
@@ -182,6 +185,7 @@ flowchart LR
   H1[H1 Production interaction cursor] --> H2[H2 Installed client theorem]
   L1 --> H2
   F4 --> H2
+  R7 --> H2
   L3 --> V[V Recheck full workloads]
   A3 --> V
   R4 --> V
@@ -216,41 +220,39 @@ real bundles or by specialized machinery they retire.
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
 other callers of each law.
 
-- [ ] **F1** Replace the gap between [LocalEffect](Operations/MachineExchange.lean)
-      (success at `n+8`) and [BudgetFor](Operations/MachineDeclaration.lean)
-      (one input state) with the framed theorem above. Keep both branches
-      of `Reads.declarationBudget`. Check bounds zero, one and both sides
-      of the cutoff, writable `var` and shared reads.
-- [ ] **F2** Replace the separate string recursion in `operand` and the
-      intrinsic-divided-by-literal path in [MachineProjection](Operations/MachineProjection.lean)
-      with one recursive fold. Compose reads and primitive operators in
-      either operand. Distinguish unsupported runtime properties from
-      failed exchanges. Reject stale descriptors and shadowed receivers.
-- [ ] **F3** Delete [MachineCapture](Operations/MachineCapture.lean)'s
-      `useConditional` marker test and `prefixed?` division guard. Use F1
-      and F2 at a shared prefix and carry the evidence into startup.
-      Require strict success on held-out independent combinations and
-      preserve TDZ refusals. Report any real workload change against A1.
+- [x] **F1** [Frame declaration budgets](Operations/MachineExchange.lean)
+      across independent writes. Preserve both exhaustion and success at
+      every fuel, including writable `var` and shared reads.
+- [x] **F2** [Fold primitive expressions](Operations/MachineProjection.lean)
+      with one traversal for literals, reads, binary operands and selected
+      conditional branches. Require an admitted host leaf for captures.
+- [x] **F3** [Use the framed exchange in startup](https://github.com/agentydragon/ducktape/pull/26070).
+      Removed `useConditional` and the prefixed division guard. The
+      [strict CLI controls](division_pair_test.mjs) check the emitted
+      owner, exports and nearby refusals. Compare real workloads in V.
+      The held-out peer restriction is now F6.
 - [ ] **F4** Replace [ConstantCallPlacement](Operations/ConstantCallPlacement.lean)'s
       string peer and hand-split fuel cases with a checked call summary
       and F1. Replace [PrivateThrow](Operations/PrivateThrow.lean)'s
       string/boolean pair with an abrupt-exit rule preserving all visible
       state, including queued roots. Test escape, mutation and reentry.
-- [ ] **F5** Close the gap between the machine exchange and
-      [all-outcomes](../EsmSplit/CoreJS/LinkedBehavior.lean). The
-      [capture audit](Operations/StableProjectionAudit.lean) still needs
-      `ValueShape.evaluate` at every evaluator bound. Equal machine runs
-      alone do not imply this: the two fuel measures differ. Derive the
-      audit from shared read evidence without a second expression checker.
-      Check low bounds, exhaustion and normal values for both operand
-      orders. Retire this bridge with the recursive evaluator.
+- [x] **F5** Derive [all-outcomes evaluation](Operations/StableProjectionAudit.lean)
+      from F2's successful derivation. The evaluator has its own fuel
+      measure; prove exhaustion or the same value at every bound. Retire
+      this bridge with R4.
+- [ ] **F6** Replace the `.const` peer match in [captureFirst?](Operations/MachineCapture.lean)
+      with a framed independent write in both the machine and evaluator
+      proofs. Changing only `const marker = 9` to `var marker = 9`
+      still blocks `Math.PI - 1`. Check destination access, aliases,
+      reads and host conflicts. Vary both declaration kinds and operand
+      order. Delete the obsolete post-marker lookup and budget copies.
 
 **L · Check the emitted graph.**
 
-- [ ] **L1** Check whether [readback](../EsmSplit/ESTree/OutputCheck.lean)
-      shares `renderSlice` errors with the printer. Validate edits
-      independently. Preserve existing refusals for stale spellings,
-      changed captures and equal-valued export retargets.
+- [x] **L1** [Check rendered edits independently](https://github.com/agentydragon/ducktape/pull/26060).
+      Replacing a whole dynamic import argument lost comments and
+      parentheses. Replace only the specifier and check the installed
+      slices without `renderSlice`.
 - [ ] **L2** Prove the location scan equivalent to preserving all pairwise
       conflicts. Cover read-modify-write and repeated accesses in one row.
 - [ ] **L3** Replace per-inversion [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean)
@@ -271,6 +273,7 @@ other callers of each law.
       registration tests onto production machine runs with their real
       remaining units, frames and pending jobs. Retain the claims and
       axiom audits. [Registration runners](https://github.com/agentydragon/ducktape/pull/26056)
+      and [call tests](https://github.com/agentydragon/ducktape/pull/26069)
       now use the installed programs. Preserve universal reply coverage
       when retiring the remaining host exchange proof.
 - [ ] **R3** Replace dense, then general fallback evidence with shared
@@ -293,6 +296,14 @@ other callers of each law.
       with export-read transfer for every accepted ordered link, including
       changed scopes. Preserve the quantifiers over dispatch, fuel and
       outcomes. Requiring optional machine evidence would narrow coverage.
+- [ ] **R7** Derive the isolated-call law for [private chains](../EsmSplit/CoreJS/PrivateChain.lean)
+      and [host exchange](Operations/HostExchange.lean). Supply entry and
+      resume to [the machine step induction](../EsmSplit/CoreJS/MachineUnwindFrame.lean).
+      At every budget, replay a change to a hidden binding, preserve that
+      binding and keep the supplied roots and returned or thrown values
+      accessible. Cover constructors and reentry. Use `Preserves.live`
+      for allocated result cells. Require a separate invariant for jobs:
+      [accessible roots](../EsmSplit/CoreJS/HeapAccess.lean) exclude the queue.
 
 **H · Prove interaction after publication.**
 

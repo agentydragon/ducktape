@@ -5,6 +5,29 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: independent writes and callback frames
+
+[Composing primitive reads](https://github.com/agentydragon/ducktape/pull/26070)
+raised strict acceptance on a small held-out matrix from
+[7/10](https://app.buildbuddy.io/invocation/c27ae0a2-c6a6-4e61-b78f-af8ce9aefa10)
+to [9/10](https://app.buildbuddy.io/invocation/c80adbe2-06de-4859-b2ae-15b6be153c19).
+Each success had the requested initializer in its owner and matched source
+exports. Both runs refused four unsafe moves without writing output.
+These probes compare branches, not library coverage.
+
+[Minimizing the miss](https://app.buildbuddy.io/invocation/3149fa0e-3a40-48ef-ad3f-55f8be558e46)
+left `export const marker = 9; export var half = Math.PI - 1;`.
+Changing just `const` to `var` blocks extraction. A bare `Math.PI`
+still moves. F6 targets the peer check in `MachineCapture.captureFirst?`:
+use the destination's write preconditions, not the initializer's spelling.
+
+[Moving the call tests](https://github.com/agentydragon/ducktape/pull/26069)
+removed recursive execution from three runners. Retiring the universal
+proofs also requires R7. `MachinePrivate.Matched.production` consumes a
+dispatch frame; the step induction needs entry and resume. The frame can
+preserve an allocated result cell, but a later job can retain other roots.
+Check those at the job boundary before claiming a whole-program result.
+
 ## 2026-12-17: integer-indexed Set and Define
 
 [`IntegerView.setElement`](../EsmSplit/CoreJS/Runtime/Object/Access.lean)
