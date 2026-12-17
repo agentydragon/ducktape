@@ -159,9 +159,7 @@ def check? (work : MachineFamily.Prepared p q) (saved : Thunk (Option (PLift (Ma
     Option (MachineFamily.Checked p q × PLift (∀ w d fuel,
       runUnits fuel work.rows.before.units (linkState w d work.pair.before.ready) =
         runUnits fuel work.rows.after.units (linkState w d work.pair.before.ready))) := do
-  let us := work.rows.before.units
-  let vs := work.rows.after.units
-  let ⟨swapped⟩ ← exchanged? work.pair.before.ready (us.take work.count) (vs.take work.count)
+  let ⟨swapped⟩ ← exchanged? work.pair.before.ready work.left work.right
   let ⟨⟨checked, ran⟩⟩ ← JointPlacement.finishFor (fun _ => True) work saved
     (fun w _ => swapped.eval w) (fun w _ => swapped.machine w)
   return (⟨checked.sameExports, fun w => checked.before w trivial⟩, ⟨fun w => ran w trivial⟩)

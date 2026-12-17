@@ -177,7 +177,7 @@ def jointCapture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
       ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) work.pair.before.ready
         work.rows.before.units work.rows.after.units)) := do
   let ⟨comparison⟩ ← MachineCapture.compared? ps work.pair.before.ready
-    (work.rows.before.units.take work.count) (work.rows.after.units.take work.count)
+    work.left work.right
   JointPlacement.finishFor (HostPromise.Worlds ps) work saved (comparedRuns comparison) comparison.machine
 
 /-- Compare the two actual lexical prefixes, including the value of
@@ -188,8 +188,8 @@ def jointLexical? (work : MachineFamily.Prepared p q)
     Option (MachineFamily.Checked p q × PLift (∀ w d fuel,
       runUnits fuel work.rows.before.units (linkState w d work.pair.before.ready) =
         runUnits fuel work.rows.after.units (linkState w d work.pair.before.ready))) := do
-  let us := work.rows.before.units.take work.count
-  let vs := work.rows.after.units.take work.count
+  let us := work.left
+  let vs := work.right
   let left ← MachinePrefix.lexicalBudget? work.pair.before.ready us
   let right ← MachinePrefix.lexicalBudget? work.pair.before.ready vs
   let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget

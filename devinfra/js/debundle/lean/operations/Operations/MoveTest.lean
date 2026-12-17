@@ -347,18 +347,20 @@ private def testInitializerPlacement : IO Unit := do
   let result := fun rhs => (2, CoreJS.Stmt.decl .const "result" rhs)
   let source := fun rhs => placementEntry [seed, moved, result rhs]
   let target := fun rhs => placementEntry [seed, result rhs, moved]
-  -- Keep the unit IDs and the cut fixed. Changing the seed changes both
-  -- the declaration and the value read by the alias.
-  for n in [7, 8] do
-    let candidate := placementEntry [(0, .decl .const "seed" (.num n)), result (.var "seed"), moved]
-    let pair ← IO.ofExcept (checkProbePair (source (.var "seed")) candidate)
+  -- Keep the cut fixed. Independently change the value read by the
+  -- alias or the untouched suffix after the displaced declarations.
+  let last := fun n => (3, CoreJS.Stmt.decl .const "last" (.num n))
+  let original := placementEntry [seed, moved, result (.var "seed"), last 1]
+  for (n, tail) in [(7, 1), (8, 1), (7, 2)] do
+    let candidate := placementEntry [(0, .decl .const "seed" (.num n)), result (.var "seed"), moved, last tail]
+    let pair ← IO.ofExcept (checkProbePair original candidate)
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
     let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
       let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
       return ⟨exported, empty⟩
     let joint := StableRead.jointLexical? work boundary
-    unless joint.isSome == (n == 7) do throw (IO.userError "wrong lexical exchange")
+    unless joint.isSome == (n == 7 && tail == 1) do throw (IO.userError "wrong lexical exchange")
     if let some (machine, ⟨ran⟩) := joint then
       for fuel in [0, 1, 2, 3, 4] do
         have _before := machine.before World.probe [] fuel
