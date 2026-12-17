@@ -36,7 +36,7 @@ theorem runAwaitValue_frame (n : Nat) (v : Val) (safe : SafeVal A v)
   reachFrame_pure r R cells A (P := SafePause A stack) (Ret.paused v stack) ⟨v, safe, roots, rfl⟩
 
 /-- The target determines the prefix in front of the suspended caller. -/
-def savedTarget (env : Env) (target : AwaitTarget) (stack : List Frame) : List Frame :=
+@[expose] def savedTarget (env : Env) (target : AwaitTarget) (stack : List Frame) : List Frame :=
   (match target with
     | .discard => [.exprStmt]
     | .assign y => [.assignPut env (.name y), .exprStmt]
