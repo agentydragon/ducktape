@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.ArgumentRead
 public import EsmSplit.CoreJS.ClassMethodFrame
+public import EsmSplit.CoreJS.ClassMethodShape
 public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.ObjectFrame
 
@@ -12,13 +13,6 @@ The lexical self binding is allocated after module instantiation, even when the
 class and its outer binding share an allocation region. -/
 
 namespace CoreJS
-
-/-- Class creation installs ordinary methods whose keys are string literals. A method's
-body may contain arbitrary code and capture its class's inner lexical name. -/
-def literalMethods : List ClassMember → Bool
-  | [] => true
-  | .method _ (.str _) f :: rest => !f.self && literalMethods rest
-  | _ => false
 
 private theorem noStatic {ms : List ClassMember} (hm : literalMethods ms = true) :
     ∀ keys, staticInitializers ms keys = [] := by

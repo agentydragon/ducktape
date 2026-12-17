@@ -3684,12 +3684,26 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_class_method_shape",
+    srcs = ["EsmSplit/CoreJS/ClassMethodShape.lean"],
+    module_system = True,
+    deps = [":corejs_syntax"],
+)
+
+assert_no_deps(
+    name = "corejs_class_method_shape_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_class_method_shape"],
+)
+
+lean_library(
     name = "corejs_class_binding_access",
     srcs = ["EsmSplit/CoreJS/ClassBindingAccess.lean"],
     module_system = True,
     deps = [
         ":corejs_argument_read",
         ":corejs_class_method_frame",
+        ":corejs_class_method_shape",
         ":corejs_eval",
         ":corejs_object_frame",
     ],
