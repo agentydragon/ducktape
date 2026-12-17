@@ -6,6 +6,7 @@ public import Operations.HostIsolation
 public import Operations.MachineDirectCall
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
+public import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
 
