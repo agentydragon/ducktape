@@ -5401,16 +5401,41 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_static_segment",
+    testonly = False,
+    srcs = ["Operations/StaticSegment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:segment_order",
+    ],
+)
+
+lean_library(
     name = "operations_suspended_prefix",
     testonly = False,
     srcs = ["Operations/SuspendedPrefix.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_exchange",
         ":operations_machine_prefix",
         ":operations_machine_schedule",
+        ":operations_static_segment",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
+)
+
+lean_proof_test(
+    name = "operations_static_segment_axioms_test",
+    modules = ["Operations.StaticSegment"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineExchange.checkSegments?"],
+    deps = [":operations_static_segment"],
+)
+
+executable_test(
+    name = "operations_static_segment_test",
+    src = "Operations/StaticSegmentTest.lean",
+    module_system = True,
+    deps = [":operations_suspended_prefix"],
 )
 
 lean_library(
@@ -5604,6 +5629,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.checkSavedStartup",
         "EsmSplit.Approaches.Operations.transferSchedule",
         "EsmSplit.Approaches.Operations.reachedFrom",
+        "EsmSplit.Approaches.Operations.reachedFrom_isSome_iff",
         "EsmSplit.Approaches.Operations.transferUnits",
     ],
     deps = [

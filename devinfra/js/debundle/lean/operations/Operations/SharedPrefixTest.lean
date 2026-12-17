@@ -66,7 +66,7 @@ def main : IO Unit := do
   let .error "unsupported source prefix" :=
       SuspendExchange.budgetPrefix ready 8 mixed [mutableSeed, marker, alias]
     | throw <| IO.userError "accepted a let in the const-only prefix"
-  let check target plan := SuspendExchange.checkPrefix ready 8 us target plan
+  let check target (plan : Option (List Nat)) := SuspendExchange.checkPrefix ready 8 us target plan
   let .ok _ := check vs (some [1]) | throw <| IO.userError "alias after initialization"
   if (check vs (some [])).isOk then
     throw <| IO.userError "accepted a script that never exchanged the declarations"

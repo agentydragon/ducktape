@@ -46,7 +46,7 @@ theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
 
 /-- A resolved alias still depends on the reached state. Only the
 literal branch supplies an unconditional write. -/
-private def write? : (u : LinkedUnit) → Option (Write u)
+def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let ⟨dest, bound, .literal v lit⟩ ← SharedPrefix.resolve? env x e | none
