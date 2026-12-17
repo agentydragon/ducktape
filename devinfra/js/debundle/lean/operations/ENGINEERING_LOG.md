@@ -337,17 +337,33 @@ dependencies. [Request.EvalFrame](../EsmSplit/CoreJS/Request/EvalFrame.lean)
 still needs them, giving a net reduction of six. In particular the
 conversation example must import the recursive proof directly.
 
+## 2026-12-17: a pending initializer retains its local cell
+
+In [the installed initializer test](Operations/InitializerOutputTest.lean),
+a factory binds `live = 42` and an async function reads it after `await 0`.
+Throwing `"early"` after the call leaves one fulfillment job and no objects
+handed to the host. Follow the handler's saved frames to the cell. Check
+its identity and contents in the original program, after extraction and
+after erasing the helper row. Without the throw both programs drain the
+queue and fulfill the exported promise with 42.
+
+The [terminal observation proof](../EsmSplit/CoreJS/AbruptRegion.lean)
+only protects roots visible at that exit. For the machine, include the
+queue and its reachable heap before erasing a row. Even identical resumed
+values can hide different saved references, as the
+[argument test](../EsmSplit/CoreJS/MachineArgumentReadTest.lean) shows.
+
 ## 2026-12-17: counting evaluator dependencies
 
-Compare `2bb1c70425` with `8bae6c4c08`. A new direct import can expose a
+Compare `2bb1c70425` with `02d3af2b54`. A new direct import can expose a
 remaining dependency while the [CLI count](PLAN.md#one-machine-and-one-schedule)
 falls. Count test and audit clients too before deleting a scheduler.
 
 | CoreJS module      | Direct importers | All dependents | CLI dependents |
 | ------------------ | ---------------: | -------------: | -------------: |
-| Eval               |           72 → 9 |      377 → 281 |       145 → 87 |
-| Schedule           |           6 → 10 |      289 → 261 |       119 → 77 |
-| DirectCallSchedule |            4 → 2 |       148 → 45 |         32 → 0 |
+| Eval               |          72 → 10 |      377 → 277 |       145 → 82 |
+| Schedule           |            6 → 9 |      289 → 220 |       119 → 42 |
+| DirectCallSchedule |            4 → 2 |       148 → 32 |         32 → 0 |
 
 Run from `devinfra/js/debundle/lean` with both commits available.
 The last three columns of output match the table, one revision per line.
@@ -359,7 +375,7 @@ modules and implicit dependencies are outside this scan. Use Bazel
 dependency checks and compile the affected callers before retiring a path.
 
 ```bash
-python - 2bb1c70425 8bae6c4c08 HEAD <<'PY'
+python - 2bb1c70425 02d3af2b54 HEAD <<'PY'
 from collections import defaultdict
 from subprocess import check_output
 from sys import argv
