@@ -162,7 +162,7 @@ The retained ServiceAccount's direct Kubernetes access includes:
 
 The `coinbase` PolicySet combines GET egress to `api.coinbase.com` with the `get` grant on
 the named Coinbase Secret for ServiceAccount subjects. The standing Identity bindings select
-`coinbase-identity` (pure GET egress) and `k8s-account-claude-ai` or `k8s-account-haku` (haku-agent shares the Haku preset's account and also selects `cluster-diagnostics-identity` and `ovh-billing-identity`).
+`coinbase` (pure GET egress PolicySet) and `k8s-account-claude-ai` or `k8s-account-haku` (haku-agent shares the Haku preset's account and also selects `cluster-diagnostics` and `ovh-billing`).
 Claude's account also carries `claude-ai-static`, the exact direct RoleBinding footprint listed
 above; its `coinbase` and `plaid-diagnostics` PolicySet grants remain separate. `haku-agent` acts
 as the Haku preset's account, so it holds that preset's role sets. Haku and finance-agent presets use their own account
@@ -248,15 +248,15 @@ Sandbox Identity launch config selects the shared diagnostics use set and the pr
 roles that launch grants used to carry directly. Its PolicySets include only Identity-supported
 rules. The `claude-ai` standing Identity and its `k8s-account-claude-ai` grant
 also use this model; `haku-agent` uses the `haku` preset's account. Their PolicyBindings use pure-egress
-a `coinbase-identity` sibling plus the account use set; the exact
+a pure-egress `coinbase` PolicySet plus the account use set; the exact
 role sets remain `coinbase` and `plaid-diagnostics`. The single baseline keeps its existing
 `basic-identity` name so retained Identity grants continue to resolve; the older mixed `basic`
 policy and projected workload-token route are retired. The rendered contract does not by itself
 prove that the launch change has rolled out.
 
 Every Flux `PolicyBinding` names an `Identity`. Each assignable set's Kubernetes rules live in
-a same-named `KubernetesRoleSet`. The corresponding egress policies retain their
-`-identity` names so existing grants continue to resolve.
+a same-named `KubernetesRoleSet`; the same-named `PolicySet` holds its egress rules. Each
+egress set also still renders as `<name>-identity` until Sandboxes launched before the rename are gone.
 
 The chart renders a ServiceAccount, Flux-owned grant, credential and one-rule use set `k8s-account-<name>` for each:
 
@@ -318,7 +318,7 @@ close or a named exception, not a design choice. Open work: [`haku/TODO.md`](../
 
 The `coinbase` role set grants **`get` on
 `agentplane-staging/coinbase-api-credentials`**. Managed Haku and finance-agent presets and the
-standing `claude-ai` and `haku-agent` Identity bindings use the pure-egress `coinbase-identity`
+standing `claude-ai` and `haku-agent` Identity bindings use the pure-egress `coinbase`
 PolicySet with the `coinbase` role set on their named Kubernetes accounts; static Haku identities
 retain their direct RoleBinding. Public coder does not receive this access. Tests name the Secret
 scope, resource, verb, and object literally, not by a Role whose rules could grow.
@@ -390,7 +390,7 @@ because they are bootstrap roots without generated owner Kustomizations.
 
 The Haku preset currently selects `cluster-diagnostics-reader` cluster-wide,
 `haku-sandbox-admin` within `haku-sandbox`, the common metadata and pod-log readers
-within `agentplane-staging`, and the pure-egress `coinbase-identity` PolicySet plus its own
+within `agentplane-staging`, and the pure-egress `coinbase` PolicySet plus its own
 `coinbase` account grant, which supplies GET egress and `get` on exactly
 `agentplane-staging/coinbase-api-credentials` via the existing
 `claude-ai-coinbase-reader` Role. The latter Role's name predates managed grants; its rules are

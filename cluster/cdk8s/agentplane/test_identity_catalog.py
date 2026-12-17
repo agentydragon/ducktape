@@ -105,7 +105,7 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
         binding = one(doc for doc in _of(staging_manifests, "PolicyBinding") if doc["metadata"]["name"] == name)
         assert binding["spec"]["forProvider"]["subject"] == {"identity": {"name": name}}
         selected = binding["spec"]["forProvider"]["policySets"]
-        assert "coinbase-identity" in selected
+        assert "coinbase" in selected
         account = kubernetes_account_ref.account(staging.ENV.namespace, account_name)
         assert account.credential_name in selected
         assert credentials[account.credential_name] == {

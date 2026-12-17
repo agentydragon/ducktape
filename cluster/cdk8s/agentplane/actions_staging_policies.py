@@ -112,8 +112,9 @@ ASSIGNABLE_EGRESS_RULES = {
 }
 
 
-def identity_egress_set_name(name: str) -> str:
-    """Keep names stable for existing Identity bindings."""
+# CLEANUP(added 2026-12-17): Delete these `-identity` twins of the assignable egress sets once no
+#   launched Sandbox's PolicyBinding still names one (sandboxes launched before the rename).
+def legacy_identity_set_name(name: str) -> str:
     return f"{name}-identity"
 
 
@@ -173,13 +174,7 @@ def caller_role_sets() -> list[str]:
 
 def _identity_caller_policies(policies: Sequence[str]) -> list[str]:
     """Select the egress policies corresponding to the caller's role sets."""
-    selected: list[str] = []
-    for name in policies:
-        if name not in access.POLICY_SETS:
-            selected.append(name)
-        elif name in ASSIGNABLE_EGRESS_RULES:
-            selected.append(identity_egress_set_name(name))
-    return selected
+    return [name for name in policies if name not in access.POLICY_SETS or name in ASSIGNABLE_EGRESS_RULES]
 
 
 def _policy_set(

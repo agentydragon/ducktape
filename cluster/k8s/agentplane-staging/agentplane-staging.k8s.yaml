@@ -7337,7 +7337,7 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
-          - cluster-diagnostics-identity
+          - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
           - send-to-public-coder
@@ -7382,9 +7382,9 @@ data:
           - ssh-reads
           - kubernetes-inspection-reads
           - ducktape-pr-failed-jobs
-          - cluster-diagnostics-identity
-          - coinbase-identity
-          - ovh-billing-identity
+          - cluster-diagnostics
+          - coinbase
+          - ovh-billing
           - k8s-account-haku
           - send-to-haku
         inbox_tags:
@@ -7411,9 +7411,9 @@ data:
           - github-identity-reads
           - ssh-reads
           - gaffer-private-branch-and-pr-creation
-          - cluster-diagnostics-identity
-          - coinbase-identity
-          - ovh-billing-identity
+          - cluster-diagnostics
+          - coinbase
+          - ovh-billing
           - k8s-account-finance-agent
           - ducktape-pr-failed-jobs
           - send-to-finance-agent
@@ -7440,7 +7440,7 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
-          - cluster-diagnostics-identity
+          - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
           - send-to-public-coder
@@ -7472,7 +7472,7 @@ data:
           - ssh-reads
           - gaffer-private-archive
           - sandbox-self
-          - cluster-diagnostics-identity
+          - cluster-diagnostics
           - k8s-account-public-coder
           - ducktape-pr-failed-jobs
           - send-to-public-coder
@@ -13028,9 +13028,9 @@ data:
                   - github-identity-reads
                   - ssh-reads
                   - gaffer-private-branch-and-pr-creation
-                  - cluster-diagnostics-identity
-                  - coinbase-identity
-                  - ovh-billing-identity
+                  - cluster-diagnostics
+                  - coinbase
+                  - ovh-billing
                   - k8s-account-finance-agent
                   - ducktape-pr-failed-jobs
                   - send-to-finance-agent
@@ -13121,9 +13121,9 @@ data:
                   - ssh-reads
                   - kubernetes-inspection-reads
                   - ducktape-pr-failed-jobs
-                  - cluster-diagnostics-identity
-                  - coinbase-identity
-                  - ovh-billing-identity
+                  - cluster-diagnostics
+                  - coinbase
+                  - ovh-billing
                   - k8s-account-haku
                   - send-to-haku
                 template: environment-tools
@@ -13256,7 +13256,7 @@ data:
                   - ssh-reads
                   - gaffer-private-archive
                   - sandbox-self
-                  - cluster-diagnostics-identity
+                  - cluster-diagnostics
                   - k8s-account-public-coder
                   - ducktape-pr-failed-jobs
                   - send-to-public-coder
@@ -13450,7 +13450,7 @@ data:
                   - ssh-reads
                   - gaffer-private-archive
                   - sandbox-self
-                  - cluster-diagnostics-identity
+                  - cluster-diagnostics
                   - k8s-account-public-coder
                   - ducktape-pr-failed-jobs
                   - send-to-public-coder
@@ -13644,7 +13644,7 @@ data:
                   - ssh-reads
                   - gaffer-private-archive
                   - sandbox-self
-                  - cluster-diagnostics-identity
+                  - cluster-diagnostics
                   - k8s-account-public-coder
                   - ducktape-pr-failed-jobs
                   - send-to-public-coder
@@ -16515,6 +16515,50 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  name: cluster-diagnostics
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - clusterInternal: true
+        hosts:
+          - seaweedfs-master.seaweedfs.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /collection/info
+          - /dir/status
+          - /healthz
+          - /metrics
+          - /readyz
+          - /stats/counter
+          - /stats/health
+          - /stats/memory
+          - /vol/status
+        type: egress
+      - clusterInternal: true
+        hosts:
+          - seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-ssd-piraeus-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs.svc.cluster.local
+          - seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs.svc.cluster.local
+        methods:
+          - GET
+        paths:
+          - /healthz
+          - /metrics
+          - /readyz
+          - /stats/counter
+          - /stats/disk
+          - /stats/memory
+          - /status
+        type: egress
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: cluster-diagnostics-identity
   namespace: agentplane-staging
 spec:
@@ -16574,6 +16618,20 @@ spec:
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
 metadata:
+  name: coinbase
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - hosts:
+          - api.coinbase.com
+        methods:
+          - GET
+        type: egress
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
   name: coinbase-identity
   namespace: agentplane-staging
 spec:
@@ -16614,6 +16672,26 @@ spec:
           kind: Role
           name: ovh-billing-reader
         type: role_binding
+---
+apiVersion: agentplane.m.allegedly.works/v1alpha1
+kind: PolicySet
+metadata:
+  name: ovh-billing
+  namespace: agentplane-staging
+spec:
+  forProvider:
+    rules:
+      - hosts:
+          - api.us.ovhcloud.com
+        methods:
+          - GET
+        paths:
+          - /1.0/auth/time
+          - /1.0/me/bill
+          - /1.0/me/bill/**
+          - /1.0/service
+          - /1.0/service/**
+        type: egress
 ---
 apiVersion: agentplane.m.allegedly.works/v1alpha1
 kind: PolicySet
@@ -19093,7 +19171,7 @@ spec:
       - thrive-read
       - haku-mailbox
       - plaid-postgres-read
-      - coinbase-identity
+      - coinbase
       - github-downloads
       - github-clone
       - github-agentydragon-agent
@@ -19128,7 +19206,7 @@ spec:
         resolve: Always
       buildbuddy:
         resolve: Always
-      coinbase-identity:
+      coinbase:
         resolve: Always
       finance-agent-haku:
         resolve: Always
@@ -19315,7 +19393,7 @@ spec:
       - thrive-read
       - haku-mailbox
       - plaid-postgres-read
-      - coinbase-identity
+      - coinbase
       - github-downloads
       - github-clone
       - github-agentydragon-agent
@@ -19331,8 +19409,8 @@ spec:
       - ssh-reads
       - kubernetes-inspection-reads
       - postscanmail-read
-      - cluster-diagnostics-identity
-      - ovh-billing-identity
+      - cluster-diagnostics
+      - ovh-billing
       - k8s-account-haku
     subject:
       identity:
@@ -19347,9 +19425,9 @@ spec:
         resolve: Always
       basic-identity:
         resolve: Always
-      cluster-diagnostics-identity:
+      cluster-diagnostics:
         resolve: Always
-      coinbase-identity:
+      coinbase:
         resolve: Always
       finance-agent-haku:
         resolve: Always
@@ -19385,7 +19463,7 @@ spec:
         resolve: Always
       kubernetes-inspection-reads:
         resolve: Always
-      ovh-billing-identity:
+      ovh-billing:
         resolve: Always
       packages:
         resolve: Always
