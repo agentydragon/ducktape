@@ -25,8 +25,10 @@ build:rbe --modify_execution_info=^(?!TestRunner$).*=-no-remote-exec
 # select local; an RBE execution failure still cannot fall back locally.
 test:rbe --strategy=TestRunner=remote,local
 build:rbe --shell_executable=/bin/bash
-# rules_shell embeds BAZEL_SH in launcher shebangs. Host discovery can pick a Nix store path.
-build:rbe --repo_env="BAZEL_SH=/usr/bin/env bash"
+# rules_shell embeds BAZEL_SH in launcher shebangs; host discovery can pick a Nix store path.
+# Repository rules also run patch_cmds as [BAZEL_SH, "-c", cmd], so it must be one executable path.
+# /bin/bash exists on the workers, the NixOS clients (envfs) and the Nix-built agent images.
+build:rbe --repo_env=BAZEL_SH=/bin/bash
 build:rbe --jobs=100
 build:rbe --remote_download_minimal
 # Deviation: minimal deliberately excludes a test runner action's outputs from
