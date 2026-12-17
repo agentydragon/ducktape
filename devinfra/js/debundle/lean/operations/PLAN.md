@@ -457,10 +457,15 @@ a constructor as an argument needs its value at initialization.
 
 **Next evidence.** Follow the [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 
-1. Zod's catchall still holds 661 of 1,070 executable units. Moving
-   `v4/core/registries` next [changes the order of earlier registrations](https://app.buildbuddy.io/invocation/dd8431e8-d6bb-452a-826d-b7a7452a863e).
-   Trace the cycle through the locales and recover the intervening
-   namespace and implementations. Check ownership against upstream.
+1. Zod's catchall still holds 652 of 1,070 executable units; 418 already have
+   specific owners. The [shared Zod split test](../integration/library_splits/library_split_test.mjs)
+   covers the known `core`/`util` registration-order refusal. Next, recover
+   real implementation ownership for `v4/core/registries`: trace its
+   registration cycle through the locales and namespaces, then move only
+   source-backed implementations and needed helpers into compact,
+   hand-authored YAML. Preserve startup order, compare public behavior through
+   the original and split entries, and give each newly exposed unsafe move its
+   own minimal refusal fixture.
 2. The [minified yaml parser](../integration/library_splits/yaml/README.md)
    [certifies startup and round-trips a configuration](https://app.buildbuddy.io/invocation/e553127b-2443-4479-8ae2-38efcf0be05a)
    with the ECMAScript promise alone. The split recovers all 71 implementation
