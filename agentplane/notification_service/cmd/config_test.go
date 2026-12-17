@@ -1,10 +1,14 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
@@ -320,6 +324,40 @@ func TestTheGitHubAppAcceptsItsBoundsWithSecretsFromTheEnvironment(t *testing.T)
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the wake_mode forms once the field is reserved.
+func TestWakeModeReadsEitherFormButNotBoth(t *testing.T) {
+	github := func(fields string) string { return requiredFile + "github:\n  app_id: 1234\n" + fields }
+	for _, tc := range []struct{ legacy, policy string }{
+		{"app", "WAKE_MODE_APP"}, {"shadow", "WAKE_MODE_SHADOW"}, {"targeted", "WAKE_MODE_TARGETED"},
+	} {
+		for _, form := range []string{"  wake_mode: " + tc.legacy + "\n", "  wake_policy: " + tc.policy + "\n"} {
+			c, err := loadTestConfig(t, github(form), webhookSecretEnv, privateKeyEnv)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := wakeMode(c.settings.GetGithub()); got != tc.legacy {
+				t.Errorf("%q read as %q, want %q", strings.TrimSpace(form), got, tc.legacy)
+			}
+		}
+	}
+	c, err := loadTestConfig(t, github(""), webhookSecretEnv, privateKeyEnv)
+	if err != nil || wakeMode(c.settings.GetGithub()) != "app" {
+		t.Errorf("absent wake mode read as %q, %v; want app", wakeMode(c.settings.GetGithub()), err)
+	}
+	for fields, rules := range map[string][]string{
+		github("  wake_mode: app\n  wake_policy: WAKE_MODE_APP\n"):    {"message.oneof"},
+		github("  wake_policy: 99\n"):                                 {"enum.defined_only"},
+		github("  wake_policy: WAKE_MODE_UNSPECIFIED\n"):              {"enum.not_in"},
+		requiredFile + "github:\n  wake_policy: WAKE_MODE_TARGETED\n": {"github.app_id"},
+	} {
+		// loadConfig redacts the violations, so check the file against the schema directly.
+		err := protosettings.Load(configtest.WriteSettings(t, fields), &notificationconfig.Settings{})
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, rules) {
+			t.Errorf("%q violated rules %v, want %v", fields, got, rules)
+		}
 	}
 }
 

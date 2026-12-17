@@ -143,3 +143,18 @@ func actionsEndpoint(raw string) (string, error) {
 	}
 	return net.JoinHostPort(parsed.Hostname(), port), nil
 }
+
+// wakeMode is the publication mode: wake_policy, else the deprecated wake_mode string.
+// CLEANUP(added 2026-12-17): read wake_policy alone once wake_mode is reserved.
+func wakeMode(github *notificationconfig.GitHub) string {
+	switch github.GetWakePolicy() {
+	case notificationconfig.WakeMode_WAKE_MODE_APP:
+		return "app"
+	case notificationconfig.WakeMode_WAKE_MODE_SHADOW:
+		return "shadow"
+	case notificationconfig.WakeMode_WAKE_MODE_TARGETED:
+		return "targeted"
+	default:
+		return github.GetWakeMode()
+	}
+}

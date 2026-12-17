@@ -187,11 +187,20 @@ message Quotas {
 
 // Retention applies whether or not the App is configured; setting `app_id` enables the source. api_url and
 // api_version rules, and the App's Secrets, live in the service's Go validation.
+// How a GitHub change wakes subscriptions; see the publication package.
+enum WakeMode {
+  WAKE_MODE_UNSPECIFIED = 0;
+  WAKE_MODE_APP = 1;
+  WAKE_MODE_SHADOW = 2;
+  WAKE_MODE_TARGETED = 3;
+}
+
 message GitHub {
+  option (buf.validate.message).oneof = {fields: ["wake_policy", "wake_mode"]};
   option (buf.validate.message).cel = {
     id: "github.app_id"
     message: "GitHub App settings require app_id"
-    expression: "has(this.app_id) || !(has(this.async_receipts) || has(this.wake_mode) || has(this.api_url) || has(this.request_timeout_s) || has(this.api_version) || has(this.freshness_seconds) || has(this.pr_repair_interval_seconds) || has(this.pr_api_requests_per_hour) || has(this.pr_api_request_burst) || has(this.max_body_bytes) || has(this.webhook_concurrency) || has(this.webhook_queue_size) || has(this.webhook_queue_wait_ms) || has(this.webhook_timeout_ms) || has(this.request_timeout) || has(this.freshness) || has(this.pr_repair_interval) || has(this.webhook_queue_wait) || has(this.webhook_timeout))"
+    expression: "has(this.app_id) || !(has(this.async_receipts) || has(this.wake_policy) || has(this.wake_mode) || has(this.api_url) || has(this.request_timeout_s) || has(this.api_version) || has(this.freshness_seconds) || has(this.pr_repair_interval_seconds) || has(this.pr_api_requests_per_hour) || has(this.pr_api_request_burst) || has(this.max_body_bytes) || has(this.webhook_concurrency) || has(this.webhook_queue_size) || has(this.webhook_queue_wait_ms) || has(this.webhook_timeout_ms) || has(this.request_timeout) || has(this.freshness) || has(this.pr_repair_interval) || has(this.webhook_queue_wait) || has(this.webhook_timeout))"
   };
   option (buf.validate.message).cel = {
     id: "github.fact_retention"
@@ -285,7 +294,15 @@ message GitHub {
     lte: {seconds: 315360000}
   }];
   bool async_receipts = 3;
+  // Absent means WAKE_MODE_APP.
+  WakeMode wake_policy = 27 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use wake_policy.
+  // CLEANUP(added 2026-12-17): reserve once the producers write wake_policy (step 2 of the enum roll).
   string wake_mode = 4 [
+    deprecated = true,
     default = "app",
     (buf.validate.field).string = {
       in: [

@@ -72,7 +72,12 @@ go_test(
         "workers_test.go",
     ],
     embed = [":main_lib"],
-    deps = ["//agentplane/testing/configtest"],
+    deps = [
+        "//agentplane/notification_service:config_go_proto",
+        "//agentplane/protosettings",
+        "//agentplane/protosettings/settingstest",
+        "//agentplane/testing/configtest",
+    ],
 )
 
 go_test(

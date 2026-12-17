@@ -139,7 +139,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer retryMetrics.Unregister()
 	githubSettings := s.GetGithub()
-	publisher := publication.Adapter{Mode: githubSettings.GetWakeMode()}
+	publisher := publication.Adapter{Mode: wakeMode(githubSettings)}
 	var delivery mailbox.Appender = dispatcher
 	var scans []string
 	if s.GetDispatcherSubscriptions() {
