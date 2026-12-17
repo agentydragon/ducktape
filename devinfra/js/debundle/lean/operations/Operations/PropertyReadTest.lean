@@ -35,6 +35,8 @@ private def checkProjectedPrefix : IO Unit := do
   unless original.units == [1, 2] && original.units == refusal.units && original.reason == refusal.reason do
     throw (IO.userError "projected retry masked the raw exchange refusal")
   let published ← IO.ofExcept (checkLinkedMove [.ecmascript] pair true)
+  let .exchanged _ (.ordinary _) _ _ := published
+    | throw (IO.userError "prefixed descriptor was classified as a record rotation")
   let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
   let .behavioral .allOutcomes _ (.script ..) := layout.proof
     | throw (IO.userError "prefixed descriptor lost its script route")
