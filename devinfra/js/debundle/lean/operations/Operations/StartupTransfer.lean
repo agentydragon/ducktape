@@ -15,11 +15,11 @@ variable {w : World} {p q : Program} {d : Display} {ps : List HostPromise}
 Check the links in the probe world, then establish each conditional pair at
 the end of its current prefix in the selected world and display. -/
 def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
+    (readySame : pair.before.ready = pair.after.ready)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w) :
     Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
-  let ⟨readySame⟩ ← StateMatch.probe pair.before.ready pair.after.ready
   let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
   let initial := linkState w d pair.before.ready
   let ⟨runs⟩ ← MachineExchange.checkSchedule? rows.before.units rows.after.units n initial plan contract
@@ -45,22 +45,24 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
     return ordered pair ev
   if let some ⟨_, .behavioral _ _ (.machine checked)⟩ := layout then
     return ⟨checked.before w d (n+8)⟩
-  let pair ← match layout with
-    | some checked => some checked.pair
-    | none => (checkProbePair p q).toOption
-  let rows := scheduleRows pair
-  let count := MachineFamily.exchangeCount rows.before.units rows.after.units
+  let work ← match layout with
+    | some ⟨_, .behavioral _ _ (.script work _)⟩ => some work
+    | some checked => some (MachineFamily.prepare checked.pair (scheduleRows checked.pair))
+    | none => do
+      let pair ← (checkProbePair p q).toOption
+      pure (MachineFamily.prepare pair (scheduleRows pair))
+  let ⟨pair, rows, count, initial, suffix⟩ := work
+  let ⟨ready⟩ ← initial
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
-    let ⟨ready⟩ ← StateMatch.probe pair.before.ready pair.after.ready
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
     let ⟨ev⟩ ← placement.machine
     return ordered pair ev
   else
     let plan := match layout with
-      | some ⟨_, .behavioral _ _ (.script plan)⟩ => plan
+      | some ⟨_, .behavioral _ _ (.script _ plan)⟩ => plan
       | _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-    if let .ok ⟨checked⟩ := MachineFamily.schedule pair count rows then
+    if let .ok ⟨checked⟩ := suffix.get then
       if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
           MachineDenseSpread.closedSpread rows.after.units then
         if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready
@@ -73,7 +75,7 @@ def scheduleBefore? (ps : List HostPromise) (l : CheckedLink p w d)
         return ⟨by
           rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
           exact checked.before prefixRuns w d⟩
-    let ⟨same⟩ ← reachedFrom pair rows l r n plan contract
+    let ⟨same⟩ ← reachedFrom pair rows ready l r n plan contract
     return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
 def transferUnits (ps : List HostPromise) (l : CheckedLink p w d)

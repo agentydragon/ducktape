@@ -19,7 +19,7 @@ variable {p q : Program} {w : World} {d : Display} {fuel : Nat}
 
 def check (p q : Program) : Except String (Checked p q) := do
   let pair ← checkProbePair p q
-  checkWith pair (scheduleRows pair) fun us vs => do
+  checkWith (prepare pair (scheduleRows pair)) fun us vs => do
     let ⟨runs⟩ ← SuspendExchange.budgetPrefix pair.before.ready 0 us vs
     return ⟨fun w d k => runs w d k (.inr rfl)⟩
 

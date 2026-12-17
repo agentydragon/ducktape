@@ -334,7 +334,7 @@ private def testInitializerPlacement : IO Unit := do
     if (checkLinkedMove [] pair true).isOk then
       throw (IO.userError "moved a read before its initializer")
   let changed ← IO.ofExcept (checkProbePair (source (.obj [])) (target (.obj [.init (.str "x") (.num 7)])))
-  if (MachineFamily.checkPair changed (OrderedMachine.scheduleRows changed) []).isOk then
+  if (MachineFamily.checkPair (MachineFamily.prepare changed (OrderedMachine.scheduleRows changed)) []).isOk then
     throw (IO.userError "accepted a changed object")
 
 private def testSpreadPlacement : IO Unit := do
