@@ -142,6 +142,11 @@ func (s *Store) write(
 		}
 		next := current.DeepCopy()
 		change(next, now)
+		// Close shadow admission in the same transaction as a stop or deletion.
+		if a := next.Status.RuntimeAssignment; a != nil && a.IncarnationUID != "" && a.Admission != "DRAINING" && (next.DeletionTimestamp != nil || !next.Spec.Running) {
+			a.Admission = "DRAINING"
+			a.Generation++
+		}
 		if next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
 			return ErrVolumeConflict
 		}

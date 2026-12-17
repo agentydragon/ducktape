@@ -33,6 +33,7 @@ type RuntimeWatcher interface {
 
 // RuntimeSnapshot is immutable after publication. LastSeen uses the controller's clock.
 type RuntimeSnapshot struct {
+	Target     RuntimeTarget
 	SandboxUID types.UID
 	PodUID     string
 	BootID     string
@@ -188,6 +189,7 @@ func (s *RuntimeStates) observe(ctx context.Context, key types.NamespacedName, o
 				facts.Bootstrap = previous.Facts.Bootstrap
 			}
 			observation.snapshot = RuntimeSnapshot{
+				Target:     observation.target,
 				SandboxUID: types.UID(observation.target.EnvironmentUID), PodUID: observation.target.IncarnationUID,
 				BootID: response.EnvironmentRuntimeBootId, LastSeen: s.Now(), Connected: true, Facts: facts, Generation: generation,
 			}

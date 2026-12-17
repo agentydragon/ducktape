@@ -346,3 +346,32 @@ func TestRuntimeStatesLeaderTakeoverPreservesPersistedBootstrapFailure(t *testin
 		}
 	})
 }
+
+func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
+	sb, pod := runtimeStateWorkload()
+	sb.Spec.Running = true
+	pod.Status.Phase = corev1.PodRunning
+	pod.Labels = map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}
+	w := workload{pod: pod, runtimeIncarnationPublished: true}
+	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot"}
+	first := expectedRuntime(sb, w, snap, true)
+	if first == nil || first.Generation != 1 || first.Admission != "SERVING" {
+		t.Fatal(first)
+	}
+	sb.Status.RuntimeAssignment = first
+	pod.Status.PodIP = "10.1.2.4"
+	next := expectedRuntime(sb, w, snap, true)
+	if next.Generation != 2 || next.AcceptedBootID != "" || next.Admission != "OBSERVE_ONLY" {
+		t.Fatal(next)
+	}
+	sb.Status.RuntimeAssignment = next
+	w.runtimeIncarnationPublished = false
+	gone := expectedRuntime(sb, w, snap, true)
+	if gone.Generation != 3 || gone.Host != "" || gone.IncarnationUID != "" {
+		t.Fatal(gone)
+	}
+	sb.Status.RuntimeAssignment = gone
+	if again := expectedRuntime(sb, w, snap, true); *again != *gone {
+		t.Fatal(again)
+	}
+}
