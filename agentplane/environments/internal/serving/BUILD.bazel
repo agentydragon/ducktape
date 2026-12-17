@@ -13,6 +13,7 @@ go_library(
     deps = [
         "//agentplane/environments:config_go_proto",
         "//agentplane/environments/access",
+        "//agentplane/environments/internal/hostresources",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/resourcemetrics",
         "//agentplane/environments/internal/resume",
