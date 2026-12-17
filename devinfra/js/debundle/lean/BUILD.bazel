@@ -1558,7 +1558,6 @@ lean_library(
         ":corejs_eval_frame",
         ":corejs_region_local",
         ":corejs_schedule",
-        ":semantics",
     ],
 )
 
@@ -1588,6 +1587,7 @@ lean_library(
         ":corejs_link_allocation",
         ":corejs_move_local",
         ":corejs_split",
+        ":semantics",
     ],
 )
 

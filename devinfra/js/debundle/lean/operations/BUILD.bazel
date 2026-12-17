@@ -2214,6 +2214,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
         "//devinfra/js/debundle/lean:corejs_split$",
+        "//devinfra/js/debundle/lean:semantics$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
