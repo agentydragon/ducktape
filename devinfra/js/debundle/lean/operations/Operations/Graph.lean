@@ -16,6 +16,7 @@ public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
 public import EsmSplit.ESTreeUnits
 import EsmSplit.FilePlan
+import EsmSplit.CoreJS.SplitProgram
 
 public section
 

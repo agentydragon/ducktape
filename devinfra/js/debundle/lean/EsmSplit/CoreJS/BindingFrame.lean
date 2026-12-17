@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Request.Frame
+import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
 
