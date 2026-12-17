@@ -3917,10 +3917,7 @@ executable_test(
     name = "operations_machine_projection_test",
     src = "Operations/MachineProjectionTest.lean",
     module_system = True,
-    deps = [
-        ":operations_legacy_holds",
-        ":operations_startup_transfer",
-    ],
+    deps = [":operations_startup_transfer"],
 )
 
 executable_test(
@@ -6179,7 +6176,6 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",
         "//devinfra/js/debundle/lean:lower_module",
@@ -7385,11 +7381,12 @@ executable_test(
     src = "Operations/MoveTest.lean",
     module_system = True,
     deps = [
+        ":operations_constant_call_audit",
         ":operations_deployment_startup",
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
-        ":operations_legacy_holds",
+        ":operations_joint_placement",
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
         ":operations_move",

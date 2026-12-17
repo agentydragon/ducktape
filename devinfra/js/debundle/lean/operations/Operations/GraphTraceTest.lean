@@ -15,7 +15,6 @@ import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
-import EsmSplit.CoreJS.OrderedRunComparison
 
 
 open CoreJS CoreJS.LinkedBehavior ESTree
@@ -87,8 +86,13 @@ def test : IO Unit := do
   | .ok moved =>
     have _placementAndOrder := GraphState.applyBatch_preservesOrder result
     let .ordered saved := moved.layout.proof | throw (IO.userError "batch lost its ordered links")
-    have _same : ∀ w display fuel, runProgram w display fuel moved.installed =
-        runProgram w display fuel moved.layout.installed := saved.links.equalRuns
+    let source ← IO.ofExcept moved.originalLink
+    let target ← IO.ofExcept moved.layout.link
+    let some ⟨machine⟩ := MachineFamily.orderedFor? [] ⟨source.link, target⟩ saved
+      | throw (IO.userError "batch lost its all-budget machine checkpoint")
+    have _same : ∀ w display fuel, Machine.runProgram w display fuel moved.installed =
+        Machine.runProgram w display fuel moved.layout.installed := fun w d n =>
+      MachineCheckpoint.transfer (machine.before w (by simp [HostPromise.Worlds]) d n)
     pure ()
 
 /-- Use the checked schedule at the fixture's bound, including for a
