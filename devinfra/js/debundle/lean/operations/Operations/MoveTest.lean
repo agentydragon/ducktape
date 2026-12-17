@@ -361,16 +361,17 @@ private def testSpreadPlacement : IO Unit := do
     "const xs = [\"a\"]; xs[0] = \"b\"; const copy = [...xs]; export { copy };" native
   if (moveIn changed request).isOk then
     throw (IO.userError "moved a spread before its producer's write")
-  -- Crossing a discarded allocation still needs the general pivot.
+  -- ArrayAccumulation still allocates when the expression result is discarded.
   let text := "const empty = []; [\"retained\"]; const copy = [...empty]; export { copy };"
   let request := extract "early.mjs" [0, 2]
   let graph ← graphSource text [.nativeArrayIteration]
   let moved ← IO.ofExcept (moveIn graph request)
-  let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
-  let rows := OrderedMachine.scheduleRows pair
-  let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-  if (checkDensePlacement? native pair rows (StateMatch.probe pair.before.ready pair.after.ready) plan).isSome then
-    throw (IO.userError "treated the retained expression as a declaration")
+  for (src, dst) in [(graph.installed, moved.layout.installed), (moved.layout.installed, graph.installed)] do
+    let pair ← IO.ofExcept (checkProbePair src dst)
+    let rows := OrderedMachine.scheduleRows pair
+    let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
+    unless (checkDensePlacement? native pair rows (StateMatch.probe pair.before.ready pair.after.ready) plan).isSome do
+      throw (IO.userError "missed the discarded array exchange")
   let .behavioral .allOutcomes _ (.machine checkpoint) := moved.layout.proof
     | throw (IO.userError "missing installed spread checkpoint")
   have _exports : SameExports moved.installed moved.layout.installed := checkpoint.sameExports
@@ -383,6 +384,15 @@ private def testSpreadPlacement : IO Unit := do
   let table : Nat × CoreJS.Stmt := (0, .decl .const "table" (.arr []))
   let keep : Nat × CoreJS.Stmt := (1, .expr (.arr [.str "retained"]))
   let copy : Nat × CoreJS.Stmt := (2, .decl .const "copy" (.arr [.spreadArg (.var "table")]))
+  -- Even a discarded array can read the copy in its temporal dead zone.
+  let read := (1, CoreJS.Stmt.expr (.arr [.var "copy"]))
+  let unsafeRead ← IO.ofExcept (checkProbePair (placementEntry [table, read, copy])
+    (placementEntry [table, copy, read]))
+  let unsafeRows := OrderedMachine.scheduleRows unsafeRead
+  let unsafePlan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor unsafeRows.before.units unsafeRows.after.units
+  if (checkDensePlacement? native unsafeRead unsafeRows
+      (StateMatch.probe unsafeRead.before.ready unsafeRead.after.ready) unsafePlan).isSome then
+    throw (IO.userError "discarded array read the copy before initialization")
   let pair ← IO.ofExcept (checkProbePair (placementEntry [table, keep, copy]) (placementEntry [table, copy, keep]))
   let checked ← IO.ofExcept (checkLinkedMove [.nativeArrayIteration] pair true)
   let .behavioral .allOutcomes _ (.machine _) := checked.proof
