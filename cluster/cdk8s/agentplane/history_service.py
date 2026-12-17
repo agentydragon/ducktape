@@ -102,8 +102,7 @@ class HistoryService(Construct):
         )
         service_delegation = (
             delegation_pb2.ServiceDelegation(
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
-                methods=_HISTORY_READ_METHODS,
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_HISTORY_READ_METHODS
             )
             if delegation_actor is not None
             else None

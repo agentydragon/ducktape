@@ -129,7 +129,7 @@ def environment_service_authority(
         wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
         service_delegation=(
             delegation_pb2.ServiceDelegation(
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
             )
             if delegate_to_actions

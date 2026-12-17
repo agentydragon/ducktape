@@ -225,7 +225,7 @@ class RunnerGateway(Construct):
         dispatcher_service_delegation = None
         if delegation_actor is not None:
             dispatcher_service_delegation = delegation_pb2.ServiceDelegation(
-                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=(
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
