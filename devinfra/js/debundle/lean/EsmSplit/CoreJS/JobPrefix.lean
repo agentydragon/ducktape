@@ -96,6 +96,18 @@ theorem runJobPrefix_short {budget : Nat} (ran : runJobPrefix fuel jobs s = .ok 
       rw [drainJobs_of_stepJob ranHead]
       exact ih more (Nat.lt_of_succ_lt_succ short)
 
+/-- Count every dispatch in the checked prefix, including jobs it enqueued.
+At the exact budget the residual drain still checks for pending jobs and
+reported callback errors. The per-call fuel does not change. -/
+theorem runJobPrefix_drain (ran : runJobPrefix fuel jobs s = .ok () t) (budget : Nat) :
+    drainJobs fuel budget s =
+      if jobs.length ≤ budget then drainJobs fuel (budget - jobs.length) t else .fuel := by
+  split
+  next enough =>
+    have resume := (runJobPrefix_sound ran).2 (budget - jobs.length)
+    rwa [Nat.sub_add_cancel enough] at resume
+  next short => exact runJobPrefix_short ran (Nat.not_le.mp short)
+
 /-- A checked prefix can throw only at a production dispatch. The job that
 throws need not match the expectation, since comparison follows dispatch.
 In contrast, an unknown result can also come from the check itself. -/
@@ -144,8 +156,9 @@ theorem runJobPrefix_pending (ran : runJobPrefix fuel jobs s = .ok () t)
     (pending : t.jobs ≠ #[]) :
     drainJobs fuel jobs.length s = .fuel ∧
     ∀ obs, ¬ ObservesAt .completed (drainJobs fuel jobs.length s) obs := by
-  have spent := (runJobPrefix_sound ran).2 0
-  simp only [Nat.zero_add, drainJobs, Array.isEmpty_iff, pending, ↓reduceIte] at spent
+  have spent : drainJobs fuel jobs.length s = .fuel := by
+    rw [runJobPrefix_drain ran, if_pos (Nat.le_refl _), Nat.sub_self]
+    simp [drainJobs, Array.isEmpty_iff, pending]
   exact ⟨spent, fun _ seen => seen.not_fuel spent⟩
 
 /-- The handler is invoked after popping the callback. A thrown value is

@@ -65,9 +65,7 @@ def drain (fuel : Nat) (k : BindingSpec) (vs : List Val) (s : State w) :
   let .isTrue empty := (inferInstance : Decidable (t.jobs = #[])) | throw "work remains"
   let .isTrue clean := (inferInstance : Decidable (t.microtaskErrors = #[])) | throw "callback error"
   have done : Machine.drainJobs fuel fuel s = .ok () t := by
-    have h := (Machine.runJobPrefix_sound ok.ran).2 (fuel - s.jobs.toList.length)
-    rw [Nat.sub_add_cancel budget] at h
-    rw [h, Machine.drainJobs_of_empty empty]
+    rw [Machine.runJobPrefix_drain ok.ran fuel, if_pos budget, Machine.drainJobs_of_empty empty]
     exact Machine.finishCheckpoint_ok_iff.mpr ⟨clean, rfl⟩
   return ⟨t, ok, Machine.JobSimulation.of_success _ ok.ran, empty, done⟩
 
