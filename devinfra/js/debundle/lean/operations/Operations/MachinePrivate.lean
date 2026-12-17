@@ -27,6 +27,7 @@ inductive Action where
   | copy (dest : Addr)
   | raiseResult (id : Nat)
   | raiseNull (id : Nat)
+  deriving DecidableEq
 
 inductive Suffix (hidden result : Addr) : List LinkedUnit → Action → Prop where
   | done : Suffix hidden result [] .done
@@ -158,8 +159,7 @@ theorem checkpoint_replay (hidden : Addr) (flag : Val) (r : Res w Unit)
     change Machine.drainJobs (n+1) (n+1) (t.assign hidden flag) =
       replay hidden flag (Machine.drainJobs (n+1) (n+1) t)
     simp only [Machine.drainJobs, M.bind_apply, stepJob, other, jobs, finishCheckpoint]
-    simp only [State.assign]
-    split <;> rfl
+    cases h : t.microtaskErrors.isEmpty <;> simp [State.assign, h, replay, unknown]
   | _ => rfl
 
 theorem Matched.program (ok : Matched hidden a b)
@@ -170,6 +170,34 @@ theorem Matched.program (ok : Matched hidden a b)
     Machine.runProgram w d (n+15) q = replay hidden flag (Machine.runProgram w d (n+15) p) := by
   rw [left.program, right.program, equal, ok.resume flag valid]
   exact checkpoint_replay _ _ _ empty (n+14)
+
+
+def describe (hidden result : Addr) (units : List LinkedUnit) :
+    Option { action : Action // Suffix hidden result units action } :=
+  match units with
+  | [] => some ⟨.done, .done⟩
+  | [(_, .decl .const x (.var y), env)] => do
+    match write : env.vars.lookup x with
+    | some dest =>
+      if read : env.vars.lookup y = some result then
+        if apart : dest ≠ hidden then return ⟨.copy dest, .copy read write apart⟩
+        else none
+      else none
+    | none => none
+  | [(id, .throw (.var x), env)] =>
+    if read : env.vars.lookup x = some result then some ⟨.raiseResult id, .raiseResult read⟩
+    else none
+  | [(id, .throw .null, _)] => some ⟨.raiseNull id, .raiseNull⟩
+  | _ => none
+
+def checkPair (hidden : Addr) (a b : Cut w n .lexical) : Except String (PLift (Matched hidden a b)) := do
+  let .isTrue same := (inferInstance : Decidable (a.callee = b.callee ∧ a.argument = b.argument ∧
+    a.result = b.result ∧ a.result ≠ hidden)) | throw "changed request or private result"
+  let some ⟨x, left⟩ := describe hidden a.result a.rest | throw "unsupported source suffix"
+  let some ⟨y, right⟩ := describe hidden b.result b.rest | throw "unsupported candidate suffix"
+  if eq : x = y then
+    return ⟨⟨same.1, same.2.1, same.2.2.1, same.2.2.2, x, left, eq.symm ▸ right⟩⟩
+  else throw "changed suffix action"
 
 end EsmSplit.Approaches.Operations.MachinePrivate
 

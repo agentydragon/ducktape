@@ -2,6 +2,9 @@ module
 
 import Operations.PrivateRegistrationFixture
 import Operations.MachineDirectCall
+import Operations.MachinePrivate
+import Operations.InteractiveCall
+import EsmSplit.CoreJS.CallIsolation
 import EsmSplit.CoreJS.OpenCall
 import EsmSplit.CoreJS.PrivateCall
 import EsmSplit.CoreJS.StateMatch
@@ -57,6 +60,42 @@ private def sameRest : MatchEq (List LinkedUnit) :=
     let ⟨bindings⟩ ← scalarEq env captured
     return ⟨id ▸ stmt ▸ bindings ▸ rfl⟩
 
+private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+
+open MachinePrivate in
+private def checkMachinePair {p q : Program} {a b : MachineSites.Cut World.probe 85 .lexical}
+    (left : MachineSites.Reached p [] a) (right : MachineSites.Reached q [] b)
+    (hidden : Addr) (expose abrupt : Bool) (suffix : String) : IO Unit := do
+  let isolated := CallIsolation.isolated a.atCall hidden [some a.result] a.callee [a.argument]
+  if expose then
+    if isolated then throw (IO.userError "machine accepted a callback capturing the private cell")
+    return
+  unless isolated do throw (IO.userError "machine rejected a hidden cell")
+  let checked := checkPair hidden a b
+  if suffix == "throw hidden;" then
+    if checked.isOk then throw (IO.userError "machine accepted a private suffix read")
+    return
+  let ⟨pair⟩ ← IO.ofExcept checked
+  let ⟨equal⟩ ← IO.ofExcept (InteractiveCall.checkReply b.production
+    (replay hidden (.bool true) a.production))
+  let valid : PLift (ReturnsTo a.result a.production) ← match ran : a.production with
+    | .ok (.num 7) t => do
+      if abrupt then throw (IO.userError "callback throw became a return")
+      if bound : (t.cellAt a.result).isSome then pure ⟨by rw [ran]; exact bound⟩
+      else throw (IO.userError "return lost the result cell")
+    | .throw (.num 7) _ => do
+      unless abrupt do throw (IO.userError "unexpected registration throw")
+      pure ⟨by rw [ran]; trivial⟩
+    | _ => throw (IO.userError "missing registration answer")
+  let empty : PLift (NoJobs (a.resume a.production)) ← match ran : a.resume a.production with
+    | .ok () t => do
+      if clean : t.jobs.toList = [] then pure ⟨by rw [ran]; exact clean⟩
+      else throw (IO.userError "unexpected jobs after registration")
+    | .throw _ _ => pure ⟨by rw [ran]; trivial⟩
+    | _ => throw (IO.userError "registration suffix stopped")
+  have _program := pair.program left right (.bool true) equal valid.down empty.down
+  pure ()
+
 private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit := do
   let p := (← privateProgram "off(read)" expose abrupt suffix).installed
   let input ← privateProgram "on(read)" expose abrupt suffix
@@ -97,6 +136,7 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit :
   let ⟨before, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 1)
   let ⟨after, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 1)
   have _programs := And.intro left.program right.program
+  checkMachinePair left right l.hidden expose abrupt suffix
   let some _ := StateMatch.probe after.atCall (before.atCall.assign l.hidden (.bool true))
     | throw (IO.userError "the machine changed more than the private cell")
   for (program, flag, site) in [(p, false, before), (moved.layout.installed, true, after)] do
