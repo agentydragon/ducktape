@@ -90,3 +90,16 @@ test("a helper calling an own toString keeps its receiver after the move", async
   assert.equal((await importOutput()).text, "override");
   assert.equal((await importOutput("main/reader.mjs")).fetchValue(), 7);
 });
+
+test("a returned call reading a factory closure's source stops before publication", () => {
+  const { verdict } = runSpec("admission_factory_source", { flags: ["--renames=on"], expected: 1 });
+  assert.equal(verdict.reference.end, "stopped");
+  assert.equal(verdict.reference.reason, "unimplemented host function %Function.prototype.toString%");
+});
+
+test("a returned call keeps the closure receiver and its capture after the factory moves", async () => {
+  const { importOutput } = runSpec("admission_factory_source", { entry: "override.mjs", flags: ["--renames=on"] });
+  assert.equal((await importOutput()).result, 7);
+  const { makeReader } = await importOutput("main/factory.mjs");
+  assert.equal(makeReader(9)(), 9);
+});

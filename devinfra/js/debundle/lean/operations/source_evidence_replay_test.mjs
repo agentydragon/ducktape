@@ -1,25 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { strictRefusal } from "./check_move.mjs";
 
 const root = process.env.TEST_TMPDIR;
 execFileSync(process.env.SOURCE_REPLAY_RUNNER, [root], { stdio: "inherit" });
-
-// Production still refuses the same input and move/rename log.
-const log = path.join(root, "move.json");
-writeFileSync(
-  log,
-  JSON.stringify([
-    { source: "entry.mjs", target: "parts/factory.mjs", units: [1] },
-    { op: "rename", module: "entry.mjs", binding: "marker", to: "shown" },
-  ])
-);
-const refused = strictRefusal([path.join(root, "entry.mjs"), log, path.join(root, "strict")]);
-assert.equal(refused.reference.end, "stopped");
-assert.equal(refused.reference.reason, "unimplemented host function %Function.prototype.toString%");
 
 assert.ok(existsSync(path.join(root, "split", "parts", "factory.mjs")));
 for (const [dir, label] of [
