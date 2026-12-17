@@ -120,31 +120,46 @@ private theorem Insertion.runs (m : Insertion us vs) (n : Nat) (s : State w)
   rw [m.split]
   exact (m.block.cross (n+2) m.pre m.tail m.pivot s low).trans (congrFun (m.ordered.runs w n) s)
 
+/-- Adjacent swaps are self-inverse. A rightward insertion gives a leftward
+insertion on the target when the same positions are replayed last-to-first.
+Both orientations still check the reconstructed rows against the other link. -/
+private def eitherDirection? {R : List LinkedUnit → List LinkedUnit → Prop}
+    (symm : ∀ {a b}, R a b → R b a)
+    (left : (a b : List LinkedUnit) → Option (List Nat) → Option (PLift (R a b)))
+    (us vs : List LinkedUnit) (script : Option (List Nat)) : Option (PLift (R us vs)) :=
+  left us vs script <|> (do
+    let ⟨rev⟩ ← left vs us (script.map List.reverse)
+    return ⟨symm rev⟩)
+
 /-- Replay a supplied insertion at one reached bound. -/
 def check? (initial : State w) (us vs : List LinkedUnit) (n : Nat) (script : Option (List Nat)) :
     Option (PLift (Machine.runUnits (n+2) us initial = Machine.runUnits (n+2) vs initial)) := do
-  let m ← insertion? us vs script
-  let ⟨low⟩ ← low? m.pre m.pivot (n+2) m.cost initial
-  return ⟨m.runs n initial low⟩
+  eitherDirection? (R := fun a b => Machine.runUnits (n+2) a initial = Machine.runUnits (n+2) b initial)
+    Eq.symm (fun a b steps => do
+      let m ← insertion? a b steps
+      let ⟨low⟩ ← low? m.pre m.pivot (n+2) m.cost initial
+      return ⟨m.runs n initial low⟩) us vs script
 
 /-- Supply the original-row comparison for an already admitted placement.
 The prefix and declaration budgets make the low-fuel premise independent of
 world and display. The caller still owns the prepared common suffix. -/
 def prepared? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
     Option (PLift (MachineFamily.PrefixRuns (fun _ => True) work.pair.before.ready work.left work.right)) := do
-  let m ← insertion? work.left work.right plan.get
-  let pre ← MachinePrefix.prefixBudget? work.pair.before.ready m.pre false
-  let decl ← MachineDeclaration.scalar? pre.next m.pivot
-  return ⟨by
-    intro w _ d n
-    apply m.runs
-    intro t ok _
-    rw [pre.run] at ok
-    split at ok <;> cases ok
-    have ran := decl.run (n+2) w trivial d
-    split at ran
-    · exact Or.inl ran
-    · exact Or.inr ⟨_, _, ran⟩⟩
+  eitherDirection? (R := MachineFamily.PrefixRuns (fun _ => True) work.pair.before.ready)
+    (fun eq w hw d n => (eq w hw d n).symm) (fun a b steps => do
+    let m ← insertion? a b steps
+    let pre ← MachinePrefix.prefixBudget? work.pair.before.ready m.pre false
+    let decl ← MachineDeclaration.scalar? pre.next m.pivot
+    return ⟨by
+      intro w _ d n
+      apply m.runs
+      intro t ok _
+      rw [pre.run] at ok
+      split at ok <;> cases ok
+      have ran := decl.run (n+2) w trivial d
+      split at ran
+      · exact Or.inl ran
+      · exact Or.inr ⟨_, _, ran⟩⟩) work.left work.right plan.get
 
 end EsmSplit.Approaches.Operations.MachineLiteralScript
 end
