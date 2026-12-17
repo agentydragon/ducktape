@@ -9,10 +9,10 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
-public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
+public import EsmSplit.CoreJS.UnitMatch
 
 public section
 
@@ -123,11 +123,11 @@ optional machine evidence even for callers that only require layout evidence. -/
 def checkOrderedPlacement (pair : CheckedProbePair a b) (rows : OrderedMachine.ScheduleRows pair)
     (ready : pair.before.ready = pair.after.ready) (diagnoseDifference : Bool) :
     Except ExactProjectedSwap.ExchangeRefusal (OrderedPlacement a b) := do
-  let some ⟨same⟩ := sameUnits? rows.before.units rows.after.units | do
-    let difference := if diagnoseDifference then firstLinkedScheduleDifference rows.before.units rows.after.units else none
+  let ⟨same⟩ ← (compareUnits rows.before.units rows.after.units).mapError fun mismatch =>
+    let difference := if diagnoseDifference then some mismatch.get else none
     let reason := "move changes executable source order or captures"
-    throw { reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
-            scheduleDifference := difference }
+    { reason := (difference.map fun d => s!"{reason} ({d.reason})").getD reason
+      scheduleDifference := difference }
   let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
   have links : HoistedFunctionLink.OrderedLinks a b := .checked pair ready root fullEmpty (by
     rwa [← rows.before.active_eq, ← rows.after.active_eq] at same) exported

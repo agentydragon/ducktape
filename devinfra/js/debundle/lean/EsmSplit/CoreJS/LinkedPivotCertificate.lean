@@ -1046,13 +1046,9 @@ private def checkRuns (promises : List HostPromise) (ready : State World.probe)
   let schedule ←
     checkSchedule promises ready incoming [] (PreparedUnit.ofUnits source)
       (candidate.map LinkedUnit.id)
-  let some ⟨same⟩ :=
-    sameUnits? schedule.units
-      candidate | do
-        let difference := firstLinkedScheduleDifference schedule.units candidate
-        match difference with
-        | some difference => throw (.linkedSchedule difference difference.reason)
-        | none => throw (.unclassified "the linked schedules differ")
+  let ⟨same⟩ ← (compareUnits schedule.units candidate).mapError fun mismatch =>
+    let difference := mismatch.get
+    StructuralRefusal.linkedSchedule difference difference.reason
   return ⟨schedule.stops,
       ⟨by
         have scheduled := schedule.equivalent
