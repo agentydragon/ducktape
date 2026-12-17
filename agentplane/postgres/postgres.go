@@ -12,6 +12,10 @@ import (
 
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // ValidateMaintenanceLockDuration rejects durations that would turn off PostgreSQL's
@@ -60,9 +64,11 @@ func Transaction(ctx context.Context, db *sql.DB, options sql.TxOptions, f func(
 
 type slowTransactionAttributesKey struct{}
 
-// WithSlowTransactionAttributes attaches supplemental attributes to the slow
-// transaction log. The callback runs synchronously after commit or rollback,
-// only when a slow transaction is logged.
+// WithSlowTransactionAttributes attaches supplemental attributes to slow
+// transaction logs and opts the caller into slow or failed transaction spans.
+// The callback runs synchronously after commit or rollback, only when telemetry
+// is recorded. Spans copy only int64 attributes, so use fixed, non-sensitive
+// keys for durations and bounded counters.
 func WithSlowTransactionAttributes(ctx context.Context, attributes func() []slog.Attr) context.Context {
 	return context.WithValue(ctx, slowTransactionAttributesKey{}, attributes)
 }
@@ -95,13 +101,15 @@ func NamedTransactionWithTiming(
 	f func(*sql.Tx) error,
 	observe func(NamedTransactionTiming),
 ) error {
+	attributes, tracingEnabled := ctx.Value(slowTransactionAttributesKey{}).(func() []slog.Attr)
+	tracingEnabled = tracingEnabled && attributes != nil
+	var beginStarted time.Time
+	if observe != nil || tracingEnabled {
+		beginStarted = time.Now()
+	}
 	var started time.Time
 	var pid int
 	var timing NamedTransactionTiming
-	var beginStarted time.Time
-	if observe != nil {
-		beginStarted = time.Now()
-	}
 	err := Transaction(ctx, db, options, func(tx *sql.Tx) error {
 		started = time.Now()
 		if observe != nil {
@@ -121,13 +129,25 @@ func NamedTransactionWithTiming(
 		return f(tx)
 	})
 	ended := time.Now()
+	if observe != nil && !timing.NameAttempted {
+		timing.Begin = ended.Sub(beginStarted)
+	}
 	if observe != nil {
-		if !timing.NameAttempted {
-			timing.Begin = ended.Sub(beginStarted)
-		}
 		observe(timing)
 	}
-	if pid != 0 && ended.Sub(started) >= time.Second {
+	slow := !started.IsZero() && ended.Sub(started) >= time.Second
+	var extra []slog.Attr
+	if (err != nil || slow) && attributes != nil {
+		extra = attributes()
+	}
+	if tracingEnabled && (err != nil || slow) {
+		spanStarted := started
+		if spanStarted.IsZero() {
+			spanStarted = beginStarted
+		}
+		recordTransactionSpan(ctx, operation, pid, spanStarted, ended, timing, err == nil, extra)
+	}
+	if pid != 0 && slow {
 		attrs := []slog.Attr{
 			slog.String("operation", operation),
 			slog.Int("pg_backend_pid", pid),
@@ -136,9 +156,7 @@ func NamedTransactionWithTiming(
 			slog.Int64("duration_ms", ended.Sub(started).Milliseconds()),
 			slog.Bool("succeeded", err == nil),
 		}
-		if extra, ok := ctx.Value(slowTransactionAttributesKey{}).(func() []slog.Attr); ok {
-			attrs = append(attrs, extra()...)
-		}
+		attrs = append(attrs, extra...)
 		slog.LogAttrs(ctx, slog.LevelWarn, "slow PostgreSQL transaction", attrs...)
 	}
 	if err != nil && ctx.Err() != nil {
@@ -152,6 +170,49 @@ func NamedTransactionWithTiming(
 			operation, pid, started.UTC().Format(time.RFC3339Nano), ended.Sub(started).Round(time.Millisecond), ctx.Err(), err)
 	}
 	return err
+}
+
+// recordTransactionSpan exports one retrospective span for a slow or failed
+// transaction. It intentionally omits query text, arguments and error messages.
+func recordTransactionSpan(
+	ctx context.Context,
+	operation string,
+	pid int,
+	started, ended time.Time,
+	timing NamedTransactionTiming,
+	succeeded bool,
+	extra []slog.Attr,
+) {
+	_, span := otel.Tracer("github.com/agentydragon/ducktape/agentplane/postgres").Start(
+		ctx,
+		"postgres.transaction "+operation,
+		trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithTimestamp(started),
+	)
+	defer span.End(trace.WithTimestamp(ended))
+	span.SetAttributes(
+		attribute.String("db.system.name", "postgresql"),
+		attribute.String("db.operation.name", operation),
+		attribute.Bool("db.transaction.succeeded", succeeded),
+	)
+	if timing.NameAttempted {
+		span.SetAttributes(
+			attribute.Int64("db.transaction.begin_ms", timing.Begin.Milliseconds()),
+			attribute.Int64("db.transaction.name_ms", timing.Name.Milliseconds()),
+		)
+	}
+	if pid != 0 {
+		span.SetAttributes(attribute.Int("db.postgresql.backend_pid", pid))
+	}
+	for _, attr := range extra {
+		value := attr.Value.Resolve()
+		if value.Kind() == slog.KindInt64 {
+			span.SetAttributes(attribute.Int64("db.transaction.sampler."+attr.Key, value.Int64()))
+		}
+	}
+	if !succeeded {
+		span.SetStatus(codes.Error, "transaction failed")
+	}
 }
 
 // SnapshotOptions keeps related reads on one read-only PostgreSQL snapshot.

@@ -9,6 +9,10 @@ go_library(
     deps = [
         "@com_github_google_uuid//:uuid",
         "@com_github_lib_pq//:pq",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel//codes",
+        "@io_opentelemetry_go_otel_trace//:trace",
     ],
 )
 
@@ -18,5 +22,11 @@ go_test(
     srcs = ["postgres_test.go"],
     embed = [":postgres"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/testing/postgres",
+        "@io_opentelemetry_go_otel//:otel",
+        "@io_opentelemetry_go_otel//attribute",
+        "@io_opentelemetry_go_otel_sdk//trace",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest",
+    ],
 )

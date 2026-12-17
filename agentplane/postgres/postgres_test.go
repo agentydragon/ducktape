@@ -14,6 +14,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	fixture "github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
 
 var database *fixture.Database
@@ -33,6 +37,17 @@ func TestDriverURLPreservesConnectionParameters(t *testing.T) {
 }
 
 func TestNamedTransaction(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	previousProvider := otel.GetTracerProvider()
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousProvider)
+		_ = provider.Shutdown(context.Background())
+	})
+	parentContext, parent := otel.Tracer("postgres_test").Start(t.Context(), "sampler.turn")
+	parentSpanContext := parent.SpanContext()
+
 	db := fixture.Open(t, fixture.URLWithApplicationName(t, database.URL, "fixture").String())
 	db.SetMaxOpenConns(1)
 	var log bytes.Buffer
@@ -40,7 +55,14 @@ func TestNamedTransaction(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 	t.Cleanup(func() { slog.SetDefault(old) })
 
-	ctx := t.Context()
+	ctx := postgres.WithSlowTransactionAttributes(parentContext, func() []slog.Attr {
+		return []slog.Attr{
+			slog.Int64("conversation_lock_ms", 8),
+			slog.Int64("context_content_queries", 3),
+			slog.Int64("context_content_rows", 5),
+			slog.Int64("context_content_payload_bytes", 2048),
+		}
+	})
 	rollback := errors.New("request rollback")
 	var pid int
 	err := postgres.NamedTransaction(ctx, db, sql.TxOptions{}, "fixture.rollback", func(tx *sql.Tx) error {
@@ -77,6 +99,67 @@ func TestNamedTransaction(t *testing.T) {
 	}
 	if reusedPID != pid || name != "fixture" || count != 0 {
 		t.Fatalf("after rollback: pid=%d, name=%q, rows=%d; want pid=%d, name=fixture, rows=0", reusedPID, name, count, pid)
+	}
+
+	quickFailure := errors.New("private failure detail")
+	if err := postgres.NamedTransaction(ctx, db, sql.TxOptions{}, "fixture.quick_failure", func(*sql.Tx) error {
+		return quickFailure
+	}); !errors.Is(err, quickFailure) {
+		t.Fatalf("quick failed transaction error = %v, want %v", err, quickFailure)
+	}
+	if err := postgres.NamedTransaction(ctx, db, sql.TxOptions{}, "fixture.fast_success", func(*sql.Tx) error {
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	parent.End()
+
+	var slowSpan, failedSpan tracetest.SpanStub
+	for _, span := range exporter.GetSpans() {
+		switch span.Name {
+		case "postgres.transaction fixture.rollback":
+			slowSpan = span
+		case "postgres.transaction fixture.quick_failure":
+			failedSpan = span
+		case "postgres.transaction fixture.fast_success":
+			t.Fatal("fast successful transaction unexpectedly produced a span")
+		}
+	}
+	if slowSpan.Name == "" || failedSpan.Name == "" {
+		t.Fatalf("missing slow or failed transaction span: %v", exporter.GetSpans())
+	}
+	if slowSpan.Parent.SpanID() != parentSpanContext.SpanID() ||
+		slowSpan.SpanContext.TraceID() != parentSpanContext.TraceID() {
+		t.Fatalf("slow transaction span lost its parent: parent=%v span=%v", parentSpanContext, slowSpan)
+	}
+	if slowSpan.EndTime.Sub(slowSpan.StartTime) < time.Second {
+		t.Fatalf("slow transaction span duration %s, want at least one second", slowSpan.EndTime.Sub(slowSpan.StartTime))
+	}
+	if slowSpan.Status.Description != "transaction failed" || failedSpan.Status.Description != "transaction failed" {
+		t.Fatalf("failed transaction statuses: slow=%+v quick=%+v", slowSpan.Status, failedSpan.Status)
+	}
+	for _, span := range []tracetest.SpanStub{slowSpan, failedSpan} {
+		for _, attr := range span.Attributes {
+			if attr.Value.Type() == attribute.STRING &&
+				(strings.Contains(attr.Value.AsString(), "private") || strings.Contains(attr.Value.AsString(), "SELECT pg_sleep")) {
+				t.Errorf("transaction span contains sensitive text in %q: %q", attr.Key, attr.Value.AsString())
+			}
+		}
+	}
+	spanAttributes := make(map[attribute.Key]attribute.Value, len(slowSpan.Attributes))
+	for _, attr := range slowSpan.Attributes {
+		spanAttributes[attr.Key] = attr.Value
+	}
+	for key, want := range map[attribute.Key]int64{
+		"db.postgresql.backend_pid":                            int64(pid),
+		"db.transaction.sampler.conversation_lock_ms":          8,
+		"db.transaction.sampler.context_content_queries":       3,
+		"db.transaction.sampler.context_content_rows":          5,
+		"db.transaction.sampler.context_content_payload_bytes": 2048,
+	} {
+		if got := spanAttributes[key].AsInt64(); got != want {
+			t.Errorf("slow span attribute %q = %d, want %d", key, got, want)
+		}
 	}
 }
 
