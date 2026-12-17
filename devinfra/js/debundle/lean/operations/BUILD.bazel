@@ -7265,9 +7265,44 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.resume",
         "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.segment",
+        "EsmSplit.Approaches.Operations.MachineSourceFactory.Creation.through",
         "EsmSplit.Approaches.Operations.MachineSourceFactory.creation?",
     ],
     deps = [":operations_machine_source_factory"],
+)
+
+lean_library(
+    name = "operations_machine_source_startup",
+    testonly = True,
+    srcs = ["Operations/MachineSourceStartup.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_source_factory",
+        ":operations_machine_source_method",
+        ":operations_machine_source_read",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_source_startup_axioms_test",
+    modules = ["Operations.MachineSourceStartup"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineSourceStartup.Startup.source",
+        "EsmSplit.Approaches.Operations.MachineSourceStartup.Startup.stock",
+        "EsmSplit.Approaches.Operations.MachineSourceStartup.startup?",
+    ],
+    deps = [":operations_machine_source_startup"],
+)
+
+executable_test(
+    name = "machine_source_startup_test",
+    src = "Operations/MachineSourceStartupTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_source_startup",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
 )
 
 executable_test(
@@ -7286,12 +7321,16 @@ assert_no_deps(
     forbidden = [
         "//devinfra/js/debundle/lean/operations:operations_recursive_allocation$",
         "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_call_frame$",
+        "//devinfra/js/debundle/lean/operations:operations_source_read_frame$",
         "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
         "//devinfra/js/debundle/lean/operations:operations_source_startup_origin$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:machine_allocation_test_runner",
+        "//devinfra/js/debundle/lean/operations:machine_source_startup_test_runner",
         "//devinfra/js/debundle/lean/operations:operations_machine_source_factory",
+        "//devinfra/js/debundle/lean/operations:operations_machine_source_startup",
         "//devinfra/js/debundle/lean/operations:operations_source_allocation",
         "//devinfra/js/debundle/lean/operations:operations_source_link_origin",
     ],
