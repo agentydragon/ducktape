@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -307,5 +308,22 @@ func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
 	}
 	if total != 1 {
 		t.Fatalf("stripped-header count = %d, want 1", total)
+	}
+}
+
+// strip_headers removes the named caller headers whatever their spelling, reports each once, and leaves the rest.
+func TestStripHeadersRemovesNamedCallerHeaders(t *testing.T) {
+	attribution := &llmingressconfig.Attribution{
+		Headers:      []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)},
+		StripHeaders: []string{"x-litellm-trace-id", "session-id"},
+	}
+	headers := http.Header{"X-Litellm-Trace-Id": {"forged"}, "Session-Id": {"forged"}, "X-Litellm-Session-Id": {"forged"}, "X-Other": {"kept"}}
+	headers["x-litellm-trace-id"] = []string{"second spelling"}
+	stripped := dropUntrustedRequestHeaders(headers, attribution)
+	if !slices.Equal(stripped, []string{"session-id", "x-litellm-session-id", "x-litellm-trace-id"}) {
+		t.Fatalf("stripped = %v", stripped)
+	}
+	if len(headers) != 1 || headers.Get("x-other") != "kept" {
+		t.Fatalf("remaining headers = %v", headers)
 	}
 }

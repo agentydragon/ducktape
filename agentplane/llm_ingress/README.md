@@ -51,6 +51,12 @@ directly. For example, `{key: x-litellm-session-id, source: session_id}` makes t
 Session on each trace (it writes `session.id` from that header; the JSON and baggage members only become
 `litellm.metadata.*` span attributes). The ingress removes a caller's copy of each configured plain or JSON header, logs a warning naming it, and counts it in `agentplane_llm_ingress_caller_attribution_headers_stripped_total{header}`.
 
+`attribution.strip_headers` lists further caller headers to remove from every request, as lowercase tokens, such as
+`x-litellm-trace-id`. LiteLLM reads that header before `x-litellm-session-id` to choose a request's trace and Session,
+and its other session headers (`x-<vendor>-session-id`, Codex `session-id` and `thread-id`, `x-session-id`) too. It
+is warned about and counted like the configured headers. It covers headers only: a request body's `metadata.session_id`
+reaches LiteLLM untouched. Known open paths: [agentplane/TODO.md](../TODO.md).
+
 Keys are literal, including dots and case. The ingress removes caller copies of configured
 JSON headers and all caller baggage, then constructs the configured values from its
 authenticated principal. It preserves trace context headers so the request stays linked

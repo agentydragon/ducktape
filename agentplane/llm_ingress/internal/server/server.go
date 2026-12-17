@@ -63,7 +63,7 @@ type ingressHandler struct {
 	codex        *codexCatalog
 	logBody      bool
 	logger       *slog.Logger
-	// strippedHeaders counts caller copies of configured attribution headers the ingress removed.
+	// strippedHeaders counts caller copies of configured attribution and strip_headers headers the ingress removed.
 	strippedHeaders metric.Int64Counter
 	pool            chan struct{}
 	poolWaitTimeout time.Duration
@@ -289,7 +289,7 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		Rewrite: func(out *httputil.ProxyRequest) {
 			out.SetURL(h.baseURL)
 			for _, name := range dropUntrustedRequestHeaders(out.Out.Header, h.attribution) {
-				h.logger.Warn("caller sent a header the ingress attributes itself; removed", append(requestLogAttrs(requestID, incoming, caller), "header", name)...)
+				h.logger.Warn("caller sent a header the ingress removes or sets itself; removed", append(requestLogAttrs(requestID, incoming, caller), "header", name)...)
 				h.strippedHeaders.Add(incoming.Context(), 1, metric.WithAttributes(attribute.String("header", name)))
 			}
 			maps.Copy(out.Out.Header, verified)
@@ -432,21 +432,26 @@ func dropUntrustedRequestHeaders(headers http.Header, attribution *llmingresscon
 			delete(headers, name)
 		}
 	}
-	var stripped []string
-	configured := []string{}
+	removed := map[string]struct{}{}
 	for _, header := range attribution.GetJsonHeaders() {
-		configured = append(configured, header.GetName())
+		removed[strings.ToLower(header.GetName())] = struct{}{}
 	}
 	for _, field := range attribution.GetHeaders() {
-		configured = append(configured, field.GetKey())
+		removed[strings.ToLower(field.GetKey())] = struct{}{}
 	}
-	for _, name := range configured {
-		if len(headers.Values(name)) > 0 {
-			stripped = append(stripped, strings.ToLower(name))
+	for _, name := range attribution.GetStripHeaders() {
+		removed[name] = struct{}{}
+	}
+	var stripped []string
+	for name := range headers {
+		lower := strings.ToLower(name)
+		if _, ok := removed[lower]; ok {
+			stripped = append(stripped, lower)
+			delete(headers, name)
 		}
-		headers.Del(name)
 	}
-	return stripped
+	slices.Sort(stripped)
+	return slices.Compact(stripped)
 }
 
 // subjectClaims are the verified claims a caller has. A ServiceAccount caller has no identity
