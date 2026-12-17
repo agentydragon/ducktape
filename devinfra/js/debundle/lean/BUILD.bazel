@@ -4129,6 +4129,26 @@ lean_library(
     ],
 )
 
+# The shared laws also serve the machine. A legacy client may instantiate
+# them with Eval, but it does not need the synchronous scheduler.
+assert_no_deps(
+    name = "corejs_ordered_run_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_ordered_run",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_ordered_rows_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_inert_exchange",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
+    ],
+)
+
 lean_proof_test(
     name = "corejs_ordered_run_axioms_test",
     modules = [

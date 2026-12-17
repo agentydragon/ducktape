@@ -29,7 +29,7 @@ theorem directCalls_filter_inert (dispatch : Nat → Call w) (fuel : Nat) (units
       next => simp_all [Stmt.inert]
       next => simp_all [Stmt.inert]
       next => rfl
-    rw [step, runUnit_inert_succ idle]
+    rw [step, unitStep, runUnit_inert_succ idle]
     cases t
     simp_all
   · intro u t flow next _ ran
