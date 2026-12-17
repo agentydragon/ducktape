@@ -124,6 +124,19 @@ private def queuedLocalThrow (captureFlag : Bool) : IO Unit := do
     let yes ← IO.ofExcept checked
     unless yes.err == .str "failed" && yes.early.jobs.size == 1 && yes.late.jobs.size == 1 do
       throw (IO.userError "lost the job enqueued by the throwing writer")
+    -- Copy the actual handler to a private row. With no incoming edge or
+    -- handed reference to this copy, only the queued callback makes it live.
+    let [.reaction _ _ (some (.obj cb)) _] := yes.late.jobs.toList | throw (IO.userError "missing handler")
+    let some handler := yes.late.objAt cb | throw (IO.userError "missing handler object")
+    let .ok copy isolated := alloc handler {yes.late with jobs := #[], region := hidden.region}
+      | throw (IO.userError "could not allocate private callback")
+    unless copy.region == hidden.region && (MachineLocalThrow.envelope? isolated hidden.region yes.err [] []).isSome do
+      throw (IO.userError "unqueued private callback should be isolated")
+    let queued := {isolated with jobs := #[.microtask (.obj copy)]}
+    unless (MachineLocalThrow.envelope? queued hidden.region yes.err [] []).isNone do
+      throw (IO.userError "ignored a callback reachable only from the FIFO")
+    unless (MachineLocalThrow.envelope? isolated hidden.region (.obj copy) [] []).isNone do
+      throw (IO.userError "ignored a private object exposed only by the throw")
 
 private def exchange (decl rhs : String) : IO (Program × Program) := do
   let p ← exampleSplit decl rhs
