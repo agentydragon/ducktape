@@ -21,15 +21,15 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.fail_provider_command", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockProviderSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
-		if session.ConversationID != owner.ConversationID || session.ActiveCommand == nil || *session.ActiveCommand != commandID ||
+		if session == nil || session.ActiveCommand == nil || *session.ActiveCommand != commandID ||
 			conversation.Pending != nil || conversation.Stopped || session.Blocked ||
 			(session.ActiveTurn != nil && *session.ActiveTurn != commandID) {
 			return protocol.ErrPrecondition
@@ -128,10 +128,6 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 			return err
 		}
 		session.ActiveCommand = nil
-		conversation.Stopped = false
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
-			return err
-		}
 		return persistSession(ctx, tx, session)
 	})
 }

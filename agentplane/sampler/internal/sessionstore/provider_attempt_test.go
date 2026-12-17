@@ -676,10 +676,19 @@ func TestFailProviderCommandPreservesUnrelatedLiveCell(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	corruptTranscriptContent(t, store, owner)
+	current, err := store.CurrentProviderAttempt(t.Context(), owner, session.ID)
+	if err != nil || current == nil || current.IntentID != intentID {
+		t.Fatalf("current provider attempt=%+v err=%v, want %s", current, err, intentID)
+	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
 		Class: ProviderAttemptTransient, Reason: "first response was unavailable",
 	}); err != nil {
 		t.Fatal(err)
+	}
+	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
+	if err != nil || frontier == nil || frontier.IntentID != intentID {
+		t.Fatalf("provider recovery frontier=%+v err=%v, want %s", frontier, err, intentID)
 	}
 	if err := store.CellResult(t.Context(), owner, "unrelated-live-cell", executionstate.CellLive); err != nil {
 		t.Fatal(err)

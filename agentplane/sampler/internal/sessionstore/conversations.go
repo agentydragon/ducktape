@@ -89,6 +89,34 @@ func (s *Store) pgError(err error) error {
 	return err
 }
 
+func setConversationStopped(ctx context.Context, tx *sql.Tx, conversationID string, stopped bool) error {
+	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET stopped=$2 WHERE id=$1`, conversationID, stopped)
+	return err
+}
+
+func persistConversationStatus(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	pendingID, pendingKind := pendingIntentValues(conversation.Pending)
+	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET pending_intent_id=$2,pending_intent_kind=$3,stopped=$4 WHERE id=$1`,
+		conversation.ID, pendingID, pendingKind, conversation.Stopped)
+	return err
+}
+
+// persistConversationAfterStatusChange also checkpoints native changes made by a
+// handoff or recovery when that path loaded the conversation contexts.
+func (s *Store) persistConversationAfterStatusChange(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	if conversation.Transcript == nil {
+		return persistConversationStatus(ctx, tx, conversation)
+	}
+	return s.updateConversation(ctx, tx, conversation)
+}
+
+func pendingIntentValues(pending *PendingIntent) (any, any) {
+	if pending == nil {
+		return nil, nil
+	}
+	return pending.ID, pending.Kind
+}
+
 func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 		return err
@@ -97,11 +125,7 @@ func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation
 	if len(conversation.activeControl) != 0 {
 		activeControl = []byte(conversation.activeControl)
 	}
-	var pendingID, pendingKind any
-	if conversation.Pending != nil {
-		pendingID = conversation.Pending.ID
-		pendingKind = conversation.Pending.Kind
-	}
+	pendingID, pendingKind := pendingIntentValues(conversation.Pending)
 	var contextTokens any
 	if conversation.ContextTokens != nil {
 		contextTokens = *conversation.ContextTokens

@@ -63,7 +63,7 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 	}
 	var updated *Conversation
 	err := s.transaction(ctx, "sampler.drain_notifications", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
@@ -75,12 +75,10 @@ func (s *Store) DrainNotifications(ctx context.Context, owner Owner) (bool, erro
 			return err
 		}
 		drained, err := s.settleNotifications(ctx, tx, conversation, session, true)
-		if err != nil {
+		if err != nil || !drained {
 			return err
 		}
-		if drained {
-			updated = conversation
-		}
+		updated = conversation
 		return s.updateConversation(ctx, tx, conversation)
 	})
 	if err == nil && updated != nil {

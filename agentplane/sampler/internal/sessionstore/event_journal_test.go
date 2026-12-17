@@ -33,7 +33,7 @@ func TestTransactionJournalBatchSupportsReadAfterWrite(t *testing.T) {
 		if _, err := tx.ExecContext(ctx, traceJournalWakeups); err != nil {
 			return err
 		}
-		_, firstSession, err := lockSession(ctx, tx, session.ID)
+		_, firstSession, err := lockSessionHeader(ctx, tx, session.ID)
 		if err != nil {
 			return err
 		}
@@ -121,7 +121,7 @@ func TestTransactionJournalBatchRollsBackWithItsTransaction(t *testing.T) {
 	before := session.Cursor
 	failure := errors.New("rollback journal batch")
 	err := store.transaction(t.Context(), "sampler.test_journal_batch_rollback", func(ctx context.Context, tx *sql.Tx) error {
-		_, locked, err := lockSession(ctx, tx, session.ID)
+		_, locked, err := lockSessionHeader(ctx, tx, session.ID)
 		if err != nil {
 			return err
 		}
@@ -178,7 +178,7 @@ func TestSplitJournalFlush(t *testing.T) {
 					return err
 				}
 			}
-			_, locked, err := lockSession(ctx, tx, session.ID)
+			_, locked, err := lockSessionHeader(ctx, tx, session.ID)
 			if err != nil {
 				return err
 			}

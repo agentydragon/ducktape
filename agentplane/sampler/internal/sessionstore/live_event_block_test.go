@@ -56,7 +56,7 @@ func appendLiveTestEvents(t *testing.T, store *Store, sessionID string, payloads
 	t.Helper()
 	frames := make([][]byte, 0, len(payloads))
 	if err := store.transaction(t.Context(), "sampler.test_live_append", func(ctx context.Context, tx *sql.Tx) error {
-		_, session, err := lockSession(ctx, tx, sessionID)
+		_, session, err := lockSessionHeader(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -384,7 +384,7 @@ func TestPartialJournalSealRollsBackOnShortDelete(t *testing.T) {
 	const pending = 8
 	appendPartial := func() error {
 		return store.transaction(t.Context(), "sampler.test_partial_append", func(ctx context.Context, tx *sql.Tx) error {
-			_, locked, err := lockSession(ctx, tx, session.ID)
+			_, locked, err := lockSessionHeader(ctx, tx, session.ID)
 			if err != nil {
 				return err
 			}

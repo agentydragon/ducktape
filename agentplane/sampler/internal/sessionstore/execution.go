@@ -81,7 +81,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 			return err
 		}
 		session.Configuration = wire
-		if err := persistExecutorSession(ctx, tx, owner.ConversationID, sessionID, shell); err != nil {
+		if err := persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell); err != nil {
 			return err
 		}
 		// Advance History's metadata snapshot together with the new incarnation fence.
@@ -110,13 +110,13 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 				return &protocol.UnknownEffectError{Reason: "executor returned another session; existing handles cannot be replaced"}
 			}
 		}
-		return persistExecutorSession(ctx, tx, owner.ConversationID, sessionID, shell)
+		return persistExecutorSession(ctx, tx, owner.ConversationID, &sessionID, shell)
 	})
 }
 
-func persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID, sessionID string, shell *string) error {
+func persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID string, sessionID, shell *string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET executor_session=$2,executor_shell=$3 WHERE id=$1`,
-		conversationID, sessionID, nullableString(shell))
+		conversationID, nullableString(sessionID), nullableString(shell))
 	return err
 }
 
@@ -173,10 +173,7 @@ func persistSession(ctx context.Context, tx *sql.Tx, session *Session) error {
 
 func (s *Store) PreparedWorkspace(ctx context.Context, owner Owner, sessionID string) error {
 	return s.transaction(ctx, "sampler.prepared_workspace", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
-			return err
-		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockOwnedSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -191,16 +188,12 @@ func (s *Store) PreparedWorkspace(ctx context.Context, owner Owner, sessionID st
 func (s *Store) StartSetup(ctx context.Context, owner Owner, sessionID string) (bool, error) {
 	started := false
 	err := s.transaction(ctx, "sampler.start_setup", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
-		if err != nil {
-			return err
-		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockOwnedSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
 		if session.SetupStarted {
-			return s.settleSetup(ctx, tx, conversation, session, nil)
+			return s.settleSetup(ctx, tx, session, nil)
 		}
 		session.SetupStarted = true
 		if _, err := s.appendEvent(ctx, tx, session, &eventpb.Event{Observation: &eventpb.Event_SetupStarted{SetupStarted: &eventpb.SetupStarted{}}}); err != nil {
@@ -217,10 +210,7 @@ func (s *Store) SetupOutput(ctx context.Context, owner Owner, sessionID, stream 
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.setup_output", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
-			return err
-		}
-		_, session, err := lockSession(ctx, tx, sessionID)
+		session, err := lockOwnedSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
@@ -240,19 +230,15 @@ func (s *Store) SetupOutput(ctx context.Context, owner Owner, sessionID, stream 
 
 func (s *Store) FinishSetup(ctx context.Context, owner Owner, sessionID string, exitCode *int) error {
 	return s.transaction(ctx, "sampler.finish_setup", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		session, err := lockOwnedSession(ctx, tx, owner, sessionID)
 		if err != nil {
 			return err
 		}
-		_, session, err := lockSession(ctx, tx, sessionID)
-		if err != nil {
-			return err
-		}
-		return s.settleSetup(ctx, tx, conversation, session, exitCode)
+		return s.settleSetup(ctx, tx, session, exitCode)
 	})
 }
 
-func (s *Store) settleSetup(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, exitCode *int) error {
+func (s *Store) settleSetup(ctx context.Context, tx *sql.Tx, session *Session, exitCode *int) error {
 	if session.SetupState != sessionpb.SetupState_SETUP_STATE_RUNNING {
 		return protocol.ErrPrecondition
 	}
@@ -288,11 +274,10 @@ func (s *Store) settleSetup(ctx context.Context, tx *sql.Tx, conversation *Conve
 			reason = fmt.Sprintf("setup exited with status %d; inspect retained setup output, correct the setup, and open a new Session because setup attempts are never replayed", *exitCode)
 		}
 		session.BlockedReason = &reason
-		conversation.Stopped = true
 		if err := s.blockQueue(ctx, tx, session, reason); err != nil {
 			return err
 		}
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+		if err := setConversationStopped(ctx, tx, session.ConversationID, true); err != nil {
 			return err
 		}
 	}

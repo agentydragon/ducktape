@@ -283,7 +283,7 @@ func TestReadAuditHistoryEntriesRejectsDuplicateStorage(t *testing.T) {
 func appendAuditEvents(t *testing.T, store *Store, sessionID string, events ...*eventpb.Event) {
 	t.Helper()
 	err := store.transaction(t.Context(), "sampler.test_journal_audit_append", func(ctx context.Context, tx *sql.Tx) error {
-		_, session, err := lockSession(ctx, tx, sessionID)
+		_, session, err := lockSessionHeader(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
