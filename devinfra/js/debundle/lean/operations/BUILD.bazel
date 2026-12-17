@@ -4200,8 +4200,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_base_class",
+        ":operations_machine_mixed_reads",
         ":operations_machine_object",
-        ":operations_machine_read_sequence",
         ":operations_machine_schedule",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
@@ -4240,6 +4240,16 @@ executable_test(
         ":operations_linked_pivot_placement",
         ":operations_schedule",
         "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "linked_padded_pivot_test",
+    src = "Operations/LinkedPaddedPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_schedule",
     ],
 )
 
