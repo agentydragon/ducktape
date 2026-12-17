@@ -5,6 +5,33 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: from layout to startup
+
+At `8e4c6091e2`, [strict startup](Operations/StartupTransfer.lean)
+can use one proof for every budget. The [ordered case](Operations/MachineBeforeJobs.lean)
+needs machine evidence and agreement on the first action. Even an
+unchanged layout must resolve the entry exports. A conditional proof
+applies only in admitted worlds. A saved script still needs a separate
+check. [Projection tests](Operations/MachineProjectionTest.lean)
+exercise the distinction in [CI](https://app.buildbuddy.io/invocation/172dab7e-ba71-53ce-8d06-59230a6bb941).
+
+The [layout constructor](Operations/Schedule.lean) still requires
+`Strength.Holds` for a behavioral move. Moving the theorem that reads
+that field into an audit cannot remove the dependency. Prove each
+decision on the machine and preserve the old guarantee during migration.
+Trace the remaining uses through [staging](Operations/MachineStartup.lean),
+[suspension](Operations/SuspendExchange.lean) and
+[registration](Operations/RegistrationReadback.lean). In particular,
+[the registration test](Operations/RegistrationFrameTest.lean) skips
+the reset case on the machine. Check the same live write on normal
+return and throw at the requested budget.
+
+Work from `devel`. The [executable change](https://github.com/agentydragon/ducktape/pull/24799)
+and [realm, reply and error changes](https://github.com/agentydragon/ducktape/pull/24809)
+landed separately from the old integration branch. Treat old commits
+as examples to compare against current behavior. Record a specific
+missing case in the [inventory](PROOF_INVENTORY.md) before porting code.
+
 ## 2026-12-17: the first machine tick
 
 [OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves
