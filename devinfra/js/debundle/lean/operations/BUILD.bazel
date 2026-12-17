@@ -2194,7 +2194,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_move",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch",
         "//devinfra/js/debundle/lean:corejs_schedule",
     ],
 )
@@ -4326,6 +4325,14 @@ lean_library(
         "@lean4_hash//:fast",
         "@lean4_hash//:hex",
     ],
+)
+
+# The CLI dispatches callbacks through ExternalCall. HostDispatch proves
+# the recursive evaluator's callFn laws for legacy clients.
+assert_no_deps(
+    name = "operations_main_no_host_dispatch_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_main"],
 )
 
 lean_library(

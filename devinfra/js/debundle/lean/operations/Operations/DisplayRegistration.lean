@@ -2,7 +2,6 @@ module
 
 public import Operations.DisplayMove
 public import EsmSplit.CoreJS.Schedule
-public import EsmSplit.CoreJS.HostDispatch
 
 @[expose] public section
 
