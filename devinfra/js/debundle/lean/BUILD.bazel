@@ -3632,23 +3632,28 @@ assert_no_deps(
 
 lean_proof_test(
     name = "corejs_external_call_axioms_test",
-    modules = ["EsmSplit.CoreJS.ExternalCall"],
+    modules = [
+        "EsmSplit.CoreJS.ExternalCall",
+        "ExternalCallTest",
+    ],
     required_theorems = [
         "CoreJS.ExternalCall.dispatch",
         "CoreJS.ExternalCall.machine",
         "CoreJS.ExternalCall.machine_num",
+        "ExternalCallTest.decide_call",
+        "ExternalCallTest.save_call",
     ],
-    deps = [":corejs_external_call"],
+    deps = [
+        ":corejs_external_call",
+        ":corejs_external_call_test_runner_modules",
+    ],
 )
 
 executable_test(
     name = "corejs_external_call_test",
     src = "ExternalCallTest.lean",
     module_system = True,
-    deps = [
-        ":corejs_eval",
-        ":corejs_external_call",
-    ],
+    deps = [":corejs_external_call"],
 )
 
 lean_library(
