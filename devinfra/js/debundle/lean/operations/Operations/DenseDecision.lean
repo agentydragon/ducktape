@@ -180,15 +180,21 @@ private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) 
     | _ => none
   | _ => none
 
+/-- Match the original projection's shape retention: literal tables
+include the empty table. A spread result can supply a later operand only
+when its first string can carry the padding for the remaining strings. -/
+private def reusable (es : List Expr) (vs : List Val) (depth : Nat) : Bool :=
+  es.all (· matches .str _) || (!vs.isEmpty && vs.length + 1 ≤ depth)
+
 private def value? (s : State World.probe) (env : Env) (tables : List Addr) :
     (e : Expr) → Option ((v : Val) × (t : State World.probe) × (n : Nat) × (cost : Nat) ×
-      PLift (Value s env e v t n cost))
-  | .str x => some ⟨_, _, _, 4, ⟨.text x⟩⟩
-  | .num x => some ⟨_, _, _, 4, ⟨.number x⟩⟩
+      Bool × PLift (Value s env e v t n cost))
+  | .str x => some ⟨_, _, _, 4, false, ⟨.text x⟩⟩
+  | .num x => some ⟨_, _, _, 4, false, ⟨.number x⟩⟩
   | .arr es => do
     let ⟨vs, n, frames, need, ⟨args⟩⟩ ← arguments? s env tables es
     match made : alloc (arrayObject vs) s with
-    | .ok a t => return ⟨.obj a, t, n+1, frames+3+max 3 need, ⟨.array args made⟩⟩
+    | .ok a t => return ⟨.obj a, t, n+1, frames+3+max 3 need, reusable es vs n, ⟨.array args made⟩⟩
     | _ => none
   | _ => none
 
@@ -198,13 +204,11 @@ private def step? (s : State World.probe) (tables : List Addr) :
   | (id, .decl .const x e, env) => do
     let some c := (env.vars.lookup x).attach | none
     guard (c.val.region == id+1 && (s.cellAt c.val).isSome)
-    let ⟨v, t, n, cost, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
-    let next := match e with
-      | .arr es => if es.all (· matches .str _) then c.val :: tables else tables
-      | _ => tables
+    let ⟨v, t, n, cost, keep, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
+    let next := if keep then c.val :: tables else tables.filter (· != c.val)
     return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, ⟨.declare c.property value⟩⟩
   | (id, .expr (.arr es), env) => do
-    let ⟨_, t, n, cost, ⟨value⟩⟩ ← value? {s with region := id+1} env [] (.arr es)
+    let ⟨_, t, n, cost, _, ⟨value⟩⟩ ← value? {s with region := id+1} env [] (.arr es)
     return ⟨{t with region := 0}, n+1, cost, tables, ⟨.discard value⟩⟩
   | _ => none
 
@@ -246,23 +250,38 @@ inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
       (left : Trace work.pair.before.ready work.left last n cost)
       (right : Trace work.pair.before.ready work.right last n cost) : Checked ps p q
 
-/-- A single swap of a native copy across a local declaration or discarded
-literal array. All rows are active, so the script selects the same pair
-before and after flattening. Matching the unprojected units checks the
-captured supplier as well as the declaration destinations. The producer
-must already be a literal table on both sides. -/
+/-- One copy crosses a contiguous group of peers. The prefix ends
+at the last displaced row, so the script must enumerate every crossed
+position once, in travel order. No intermediate store is replayed. -/
+private def rotation? (us : List LinkedUnit) (script : List Nat) : Option (List LinkedUnit) := do
+  let width := script.length
+  guard (0 < width && width < us.length)
+  let start := us.length - (width + 1)
+  let positions := (List.range width).map (start + ·)
+  let (pre, group) := us.splitAt start
+  let some first := group.head? | none
+  let later := copy first
+  let some moving := (if later then some first else group.getLast?) | none
+  let peers := if later then group.drop 1 else group.dropLast
+  guard (copy moving && peers.all fun u => u.id != moving.id && !copy u)
+  guard (script == if later then positions else positions.reverse)
+  return pre ++ (if later then peers ++ [moving] else moving :: peers)
+
+/-- All rows are active, so the script selects the same positions
+before and after flattening. Matching the original units checks the
+captured suppliers as well as the declaration destinations. Each producer
+must already be a reusable dense table on both sides. -/
 def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Option (List Nat))
     (boundary : MachineFamily.Boundary work.pair) :
     Option (MachineFamily.Checked p q × PLift (Checked ps p q)) := do
-  let some [index] := plan | none
+  let script ← plan
   let .isTrue offered := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
   guard (work.rows.before.full.all (fun u => !u.stmt.inert) &&
     work.rows.after.full.all (fun u => !u.stmt.inert))
   let us := work.left
   let vs := work.right
-  let pos ← ExchangeScript.position? us index
-  guard (copy pos.left != copy pos.right && pos.left.id != pos.right.id && pos.tail.isEmpty)
-  let _ ← sameUnits? (pos.pre ++ [pos.right, pos.left]) vs
+  let rotated ← rotation? us script
+  let _ ← sameUnits? rotated vs
   guard ((work.rows.before.units.drop work.count).all (literalTail work.pair.before.ready))
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
