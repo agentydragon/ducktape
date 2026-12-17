@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.Web.Window.Storage
 
 public section
@@ -42,18 +42,18 @@ def main : IO Unit := do
     expect (getItem sessionArea key) (.str "system") "local removal changed session storage",
     .expr (.callMethod localArea (.str "setItem") [.num 7, .bool true]),
     expect (getItem localArea (.str "7")) (.str "true") "primitive DOMString conversion"]
-  match runProgram (world empty) [] 1000 (.single statements) with
+  match Machine.runProgram (world empty) [] 1000 (.single statements) with
   | .ok .. => pure ()
   | .throw (.str label) _ => throw (IO.userError (label.toString?.getD "Web Storage assertion failed"))
   | .unknown reason _ => throw (IO.userError reason.message)
   | _ => throw (IO.userError "Web Storage operations on empty areas failed")
 
   let initial : WindowStorage.State := { localStorage := some [("theme", "light")] }
-  match runProgram (world initial) [] 1000
+  match Machine.runProgram (world initial) [] 1000
       (.single [expect (getItem localArea key) (.str "light") "hand-authored initial value"]) with
   | .ok .. => pure ()
   | _ => throw (IO.userError "Web Storage lost the hand-authored initial value")
-  match runProgram (world initial) [] 1000 (.single [.expr (getItem sessionArea key)]) with
+  match Machine.runProgram (world initial) [] 1000 (.single [.expr (getItem sessionArea key)]) with
   | .unknown (.world "Storage call requires an explicit initial area") _ => pure ()
   | _ => throw (IO.userError "Web Storage treated an unspecified area as empty")
 
