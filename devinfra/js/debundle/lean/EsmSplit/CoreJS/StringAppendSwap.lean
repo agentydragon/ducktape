@@ -51,8 +51,10 @@ padded initializer. Neither step allocates, so its region is immaterial. -/
 private theorem project {env : Env} {x : Name} {a : String} {s : State w}
     (linked : env.vars.lookup x = some c) (known : Has s c (some (.str (.text a))))
     (b : String) (id owner n : Nat) :
-    runUnit n env id (appendUnit id env x b).stmt s =
-      runUnit n env owner (projected owner env x a b).stmt s := by
+    let u := appendUnit id env x b
+    let v := projected owner env x a b
+    runUnit n u.env u.id u.stmt s = runUnit n v.env v.id v.stmt s := by
+  dsimp only
   match n with
   | 0 | 1 | 2 => rfl
   | n + 3 =>
