@@ -231,7 +231,8 @@ func (c Config) workloadServerTLSConfig(localURI string, allowNoCertificate, ser
 	if c.WorkloadAPISocket != "" {
 		return nil, errors.New("Workload API server TLS is only supported through Security.Open(ctx)")
 	}
-	if !isWorkloadServiceURI(localURI) {
+	// The standalone Runtime gateway serves with its Runtime proxy SVID.
+	if !isWorkloadServiceURI(localURI) && !(serviceClients && localURI == RuntimeProxyURI) {
 		return nil, errors.New("local URI must name a supported first-party service")
 	}
 	if err := c.Validate(); err != nil {

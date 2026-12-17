@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -30,6 +31,30 @@ func validSettings() *environmentsconfig.RuntimeGatewaySettings {
 			CertFile: proto.String("/run/tls/tls.crt"), KeyFile: proto.String("/run/tls/tls.key"), CaFile: proto.String("/run/tls/ca.crt"),
 		}}},
 		MetricsBindAddress: proto.String(":8080"), HealthProbeBindAddress: proto.String(":8081"),
+	}
+}
+
+func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
+	ca := peertlstesting.NewCA(t)
+	leaf := ca.Issue(t, peertls.RuntimeProxyURI)
+	config := validSettings()
+	config.Rpc.Tls = &listenerconfig.TLS{CertFile: &leaf.CertFile, KeyFile: &leaf.KeyFile}
+	config.Rpc.Spiffe.CaFile = &leaf.CAFile
+	config.EnvironmentsTls = peertlstesting.ClientTLSConfig(peertlstesting.ClientTLS(leaf, peertls.RuntimeProxyURI, peertls.SandboxControllerURI))
+	config.RunnerSecurity.GetMtls().CertFile = &leaf.CertFile
+	config.RunnerSecurity.GetMtls().KeyFile = &leaf.KeyFile
+	config.RunnerSecurity.GetMtls().CaFile = &leaf.CAFile
+	server, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.rpc.Stop()
+	defer server.observer.Close()
+
+	other := ca.Issue(t, peertls.SandboxControllerURI)
+	config.Rpc.Tls = &listenerconfig.TLS{CertFile: &other.CertFile, KeyFile: &other.KeyFile}
+	if _, err := New(config); err == nil {
+		t.Fatal("gateway accepted a Sandbox Controller certificate on its listener")
 	}
 }
 
