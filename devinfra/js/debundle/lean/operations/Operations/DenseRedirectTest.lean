@@ -28,8 +28,10 @@ private def check (a b : Program) (equal : Bool) : IO Unit := do
     let placed := checkDensePlacement? ps pair rows work.initial (Thunk.mk fun _ => plan)
     let shared := DenseDecision.joint? ps work plan ⟨exported, empty⟩
     let expected := equal && native
-    unless old.isSome == expected && placed.isSome == expected && shared.isNone do
-      throw (IO.userError s!"capture {equal} {native}: old {old.isSome} placed {placed.isSome} shared {shared.isSome}")
+    unless old.isSome == expected && placed.isSome == expected && shared.isSome == expected do
+      throw (IO.userError s!"redirect: equal={equal}, native={native}, shared={shared.isSome}")
+    if (DenseDecision.joint? ps work (some [1]) ⟨exported, empty⟩).isSome then
+      throw (IO.userError "redirect accepted an unrelated swap")
 
 public def main : IO Unit := do
   for (second, equal) in [(("a" : JSString), true), ("b", false)] do
