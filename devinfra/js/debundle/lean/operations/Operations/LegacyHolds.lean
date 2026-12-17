@@ -51,8 +51,9 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
       | nil => rfl
       | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
     · intro n
-      simpa only [work.rows.before.active_eq, work.rows.after.active_eq] using
-        placed.runs w (admitted w hw) display (n+1)
+      have ran := placed.runs w (admitted w hw) display (n+1)
+      rw [← work.rows.before.active_eq, ← work.rows.after.active_eq] at ran
+      exact ran
 
 theorem MoveProof.holds (proof : MoveProof ps a b) :
     proof.strength.Holds (HostPromise.Worlds ps) a b := by
