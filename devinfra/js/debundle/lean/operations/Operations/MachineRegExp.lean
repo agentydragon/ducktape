@@ -137,13 +137,15 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
                       (linkState w d s) = .fuel := by
                     unfold start at out
                     simp only [CoreJS.inRegion, modifyState, M.bind_apply, out]
-                    rfl
                   exact Machine.Suspending.unitStep_fuel_of_le (by omega) short
                 rw [ite_eq_right low]
                 obtain ⟨n, rfl⟩ : ∃ n, fuel = n+27 := ⟨fuel-27, by omega⟩
                 have done := callDecl (native w hw) valid noArgs noTarget found plain code entry x n
-                simp only [store, RegExpFactory.allocate, M.bind_apply, bound, built,
-                  SharedPrefix.writeLive dest.property writable] at done
+                have result : RegExpFactory.allocate text data start =
+                    .ok (.obj addr) (linkState w d u) := by
+                  simp only [RegExpFactory.allocate, M.bind_apply, bound, built]
+                  rfl
+                simp only [store, M.bind_apply, result, SharedPrefix.writeLive dest.property writable] at done
                 unfold start at done
                 simp only [CoreJS.inRegion, modifyState, M.bind_apply, done]
                 rfl⟩
