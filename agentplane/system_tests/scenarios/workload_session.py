@@ -72,7 +72,7 @@ async def live_workload_session(
     id_before = await credential_id()
 
     spec = environment_session_spec(
-        view.name, view.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd="/state/work"
+        view.name, view.uid, harness=harness, model=LOCAL_MODEL_MODELS[harness].id, cwd="/state/workspaces/work"
     )
     session = await Session.create(
         platform.dispatcher, platform.history, session_id=uuid4(), identity=subject, spec=spec

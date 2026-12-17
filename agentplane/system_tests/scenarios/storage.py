@@ -30,7 +30,6 @@ from agentplane.system_tests.driver.native_platform import (
     native_platform_clients,
     template_writer_client,
 )
-from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER
 from agentplane.system_tests.driver.session import run_session_setup_script
 from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -40,6 +39,10 @@ from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 BOUND_SECONDS = 300
 DELETE_SECONDS = 120
 RECORD = "agentplane.allegedly.works/workspace-record"
+# The template's workspace claim mount, also Runtime's workspace root.
+WORKSPACE_DIR = "/state/workspaces"
+# Runtime requires a child of its workspace root; the mount root itself is forbidden.
+CWD = f"{WORKSPACE_DIR}/storage-systest-cwd"
 
 
 @dataclass(frozen=True)
@@ -301,24 +304,23 @@ async def _probe(
     name: str,
     sandbox_uid: str,
     identity: identity_pb2.Identity,
-    cwd: str,
-    workspace_dir: str,
     marker: str,
     *,
+    vm: bool,
     initialize: bool = False,
 ) -> dict:
     state = "/state/storage-systest-state"
-    workspace = f"{workspace_dir}/storage-systest-workspace"
+    workspace = f"{WORKSPACE_DIR}/storage-systest-workspace"
     source = "set -eu\n"
     if initialize:
         source += f"echo {shlex.quote(marker)} > {state}\necho {shlex.quote(marker)} > {workspace}\nsync\n"
     source += f'test "$(cat {state})" = {shlex.quote(marker)}\nsha256sum {state}\n'
     source += f'test "$(cat {workspace})" = {shlex.quote(marker)}\nsha256sum {workspace}\n'
-    if workspace_dir == "/workspace":
+    if not vm:
         # The Pod image declares awk/coreutils, but not util-linux's findmnt.
-        source += "awk '$5 == \"/workspace\" { print; found=1 } END { exit !found }' /proc/self/mountinfo\n"
+        source += f"awk '$5 == \"{WORKSPACE_DIR}\" {{ print; found=1 }} END {{ exit !found }}' /proc/self/mountinfo\n"
     else:
-        source += f"findmnt -n -o FSTYPE,SOURCE,TARGET -T {workspace_dir}\n"
+        source += f"findmnt -n -o FSTYPE,SOURCE,TARGET -T {WORKSPACE_DIR}\n"
         home_marker = "/state/home/storage-systest-home"
         source += 'test "$HOME" = /state/home\ntest "$(stat -c \'%u:%g\' "$HOME")" = 107:107\n'
         source += 'test "$(stat -c \'%a\' "$HOME")" = 700\n'
@@ -334,7 +336,7 @@ async def _probe(
         session_id=session,
         harness=session_pb2.HARNESS_CODEX,
         model="chatgpt-sub/oai-responses/gpt-6-luna",
-        cwd=cwd,
+        cwd=CWD,
         setup_script=source,
     )
     assert "STORAGE_PROBE_OK" in stdout
@@ -357,18 +359,8 @@ async def fresh_workspace_storage_survives_replacement(
     stage = partial(_stage, case=case, name=name)
     template = name
     spec = copy.deepcopy(base["spec"])
-    workspace_dir = "/state/workspaces" if vm else "/workspace"
-    # Runtime requires a child of its workspace root; the mount root itself is forbidden.
-    cwd = f"{workspace_dir}/storage-systest-cwd" if vm else workspace_dir
-    if not vm:
-        environment_runtime = next(
-            container
-            for container in spec["pod"]["spec"]["containers"]
-            if container["name"] == ENVIRONMENT_RUNTIME_CONTAINER
-        )
-        environment_runtime["volumeMounts"].append({"name": "workspace", "mountPath": workspace_dir})
     marker = f"storage-test-{uuid4().hex}"
-    bootstrap = f"set -eu\nprintf '%s\\n' {marker} > /state/storage-systest-state\nprintf '%s\\n' {marker} > {workspace_dir}/storage-systest-workspace\n"
+    bootstrap = f"set -eu\nprintf '%s\\n' {marker} > /state/storage-systest-state\nprintf '%s\\n' {marker} > {WORKSPACE_DIR}/storage-systest-workspace\n"
     if vm:
         bootstrap += f"printf '%s\\n' {marker} > /state/home/storage-systest-home\n"
     bootstrap += "sync\n"
@@ -475,9 +467,7 @@ async def fresh_workspace_storage_survives_replacement(
             original_workload_uid=workload_uid,
         )
         with stage("first_probe"):
-            evidence["first_probe"] = await _probe(
-                platform, name, sandbox_uid, identity_ref(identity), cwd, workspace_dir, marker
-            )
+            evidence["first_probe"] = await _probe(platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm)
         if vm:
             assert "\next4 " in evidence["first_probe"]["stdout"]
         save()
@@ -507,9 +497,7 @@ async def fresh_workspace_storage_survives_replacement(
             assert (await cluster.get_object("virtualmachine", name))["metadata"]["uid"] == workload_uid
         evidence.update(after=after, new_incarnation=new_incarnation)
         with stage("resumed_probe"):
-            evidence["resumed_probe"] = await _probe(
-                platform, name, sandbox_uid, identity_ref(identity), cwd, workspace_dir, marker
-            )
+            evidence["resumed_probe"] = await _probe(platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm)
         save()
         if vm:
             await _suspend(environment, target)
@@ -537,7 +525,7 @@ async def fresh_workspace_storage_survives_replacement(
                 "workload_uid": replacement["metadata"]["uid"],
                 "incarnation": replacement_incarnation,
                 "volumes": replacement_volumes,
-                "probe": await _probe(platform, name, sandbox_uid, identity_ref(identity), cwd, workspace_dir, marker),
+                "probe": await _probe(platform, name, sandbox_uid, identity_ref(identity), marker, vm=vm),
             }
         evidence["passed"] = True
         save()
@@ -556,8 +544,6 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
     ):
         environment = platform.environment
         spec = MessageToDict(await templates.get_template(template))["spec"]
-        runtime = next(c for c in spec["pod"]["spec"]["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
-        runtime["volumeMounts"].append({"name": "workspace", "mountPath": "/workspace"})
         created = await templates.create_template(name, spec)
         stack.push_async_callback(templates.delete_template, created)
         identity = await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
@@ -643,9 +629,8 @@ async def retained_volumes_survive_environment_deletion(cluster: Cluster, templa
                     target.name,
                     target.uid,
                     identity_ref(identity),
-                    "/workspace",
-                    "/workspace",
                     marker,
+                    vm=False,
                     initialize=suffix == "original",
                 )
             finally:
