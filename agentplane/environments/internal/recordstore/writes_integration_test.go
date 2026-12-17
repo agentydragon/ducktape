@@ -392,3 +392,23 @@ func TestSpecWritesRequireExactActingIdentity(t *testing.T) {
 		t.Fatal("rejected spec write changed the record")
 	}
 }
+
+func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
+	store := openMigrated(t)
+	sb := create(t, store, "route")
+	sb.Spec.Running = true
+	if err := store.WriteSpec(t.Context(), sb); err != nil {
+		t.Fatal(err)
+	}
+	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: "SERVING"}
+	if err := store.WriteStatus(t.Context(), sb); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RequestDeletion(t.Context(), sb); err != nil {
+		t.Fatal(err)
+	}
+	got := get(t, store, sb).Status.RuntimeAssignment
+	if got == nil || got.Generation != 8 || got.Admission != "DRAINING" || got.IncarnationUID != "pod" {
+		t.Fatal(got)
+	}
+}

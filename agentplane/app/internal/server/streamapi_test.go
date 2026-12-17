@@ -251,6 +251,9 @@ func TestEnvironmentFacadeRequiresAppCallerAndForwardsManagementAndWatch(t *test
 	}
 	for _, methodPath := range []struct{ method, path, wantPath, wantQuery string }{
 		{http.MethodGet, "/upstream/environments/v1/environment-templates", "v1/environment-templates", ""},
+		{http.MethodGet, "/upstream/environments/v1/runtime-assignments?limit=100&page_token=next", "v1/runtime-assignments", "limit=100&page_token=next"},
+		{http.MethodGet, "/upstream/environments/v1/runtime-assignments/selected-uid", "v1/runtime-assignments/selected-uid", ""},
+		{http.MethodGet, "/upstream/environments/v1/runtime-assignments:watch", "v1/runtime-assignments:watch", ""},
 		{http.MethodGet, "/upstream/environments/v1/environment-uids/selected-uid:identity-record", "v1/environment-uids/selected-uid:identity-record", ""},
 		{http.MethodGet, "/upstream/environments/v1/environment-uids/selected-uid:runtime-diagnostics", "v1/environment-uids/selected-uid:runtime-diagnostics", ""},
 		{http.MethodPost, "/upstream/environments/v1/environments", "v1/environments", ""},

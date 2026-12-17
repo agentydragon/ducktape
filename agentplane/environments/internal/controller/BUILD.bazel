@@ -4,6 +4,7 @@ go_library(
     name = "controller",
     srcs = [
         "apply.go",
+        "assignment.go",
         "behavior.go",
         "cache.go",
         "claim.go",
@@ -36,6 +37,7 @@ go_library(
     deps = [
         "//agentplane/env:config_go_proto",
         "//agentplane/env/runtime/control:environment_runtime_go_proto",
+        "//agentplane/environments/internal/compute",
         "//agentplane/environments/internal/kubeobserve",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/runtimecredentials",
@@ -46,6 +48,7 @@ go_library(
         "//agentplane/environments/templatespec",
         "//agentplane/identity/auth",
         "//agentplane/identity/credentials/requester",
+        "//agentplane/identity/credentials/workloadid",
         "//agentplane/policy/identitycache",
         "//agentplane/policy/identityclaims",
         "//agentplane/proto:environment_runtime_state_go_proto",

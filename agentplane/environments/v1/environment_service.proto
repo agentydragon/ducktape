@@ -68,6 +68,15 @@ service EnvironmentService {
       get: "/v1/environment-uids/{environment_uid}:watch"
     };
   }
+  rpc ListRuntimeAssignments(ListRuntimeAssignmentsRequest) returns (ListRuntimeAssignmentsResponse) {
+    option (google.api.http) = {get: "/v1/runtime-assignments"};
+  }
+  rpc GetRuntimeAssignment(GetRuntimeAssignmentRequest) returns (GetRuntimeAssignmentResponse) {
+    option (google.api.http) = {get: "/v1/runtime-assignments/{environment_uid}"};
+  }
+  rpc WatchRuntimeAssignments(google.protobuf.Empty) returns (stream WatchRuntimeAssignmentsResponse) {
+    option (google.api.http) = {get: "/v1/runtime-assignments:watch"};
+  }
   rpc ResumeEnvironment(ResumeEnvironmentRequest) returns (ResumeEnvironmentResponse) {
     option (google.api.http) = {
       post: "/v1/environment-uids/{environment_uid}:resume" body: "*"
@@ -192,6 +201,52 @@ message ListEnvironmentsRequest {
 message ListEnvironmentsResponse {
   repeated EnvironmentDescriptor items = 1;
   string next_page_token = 2;
+}
+
+message ListRuntimeAssignmentsRequest {
+  // Required and bounded to 1..100.
+  uint32 limit = 1;
+  // Opaque lexical cursor from the previous response.
+  string page_token = 2;
+}
+
+message ListRuntimeAssignmentsResponse {
+  repeated RuntimeAssignment items = 1;
+  string next_page_token = 2;
+}
+
+message GetRuntimeAssignmentRequest {
+  string environment_uid = 1;
+}
+
+message GetRuntimeAssignmentResponse {
+  RuntimeAssignment assignment = 1;
+}
+
+// Runtime assignments are read-only discovery data. An empty incarnation_uid means withdrawn;
+// clients must not route to it. The API never grants workload authority.
+message RuntimeAssignment {
+  string environment_uid = 1;
+  string environment_name = 2;
+  uint64 generation = 3;
+  string incarnation_uid = 4;
+  string host = 5;
+  uint32 port = 6;
+  string expected_peer_uri = 7;
+  string admission = 8;
+  string accepted_boot_id = 9;
+}
+
+message RuntimeAssignmentsSnapshot {
+  repeated RuntimeAssignment assignments = 1;
+}
+
+message WatchRuntimeAssignmentsResponse {
+  // Each replacement snapshot ends at snapshot_complete. Reconnect starts a fresh snapshot.
+  oneof frame {
+    RuntimeAssignmentsSnapshot snapshot = 1;
+    google.protobuf.Empty snapshot_complete = 2;
+  }
 }
 
 message WatchEnvironmentsResponse {

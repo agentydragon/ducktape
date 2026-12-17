@@ -13,6 +13,7 @@ import {
   getEnvironmentIdentityRecord,
   setEnvironmentIdentity,
   setEnvironmentIdleSuspend,
+  listRuntimeAssignments,
 } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -264,4 +265,64 @@ it("keeps proxy and backend diagnostics failures readable", async () => {
   const statusTarget = { name: "test", uid: "sandbox-uid" };
   await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ status: 503 });
   await expect(getRuntimeDiagnostics(statusTarget)).rejects.toMatchObject({ status: 503, code: 14 });
+});
+
+it("reads the complete Runtime assignment inventory across tokenized pages", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        items: [
+          {
+            environmentUid: "first-uid",
+            environmentName: "first",
+            generation: "9223372036854775809",
+            incarnationUid: "first-pod",
+            host: "10.0.0.1",
+            port: 7443,
+            expectedPeerUri: "spiffe://agentplane.test/first",
+            admission: "SERVING",
+            acceptedBootId: "first-boot",
+          },
+        ],
+        nextPageToken: "next/page",
+      })
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        items: [
+          {
+            environmentUid: "second-uid",
+            environmentName: "second",
+            generation: "3",
+            incarnationUid: "second-pod",
+            host: "10.0.0.2",
+            port: 7443,
+            expectedPeerUri: "spiffe://agentplane.test/second",
+            admission: "DRAINING",
+            acceptedBootId: "second-boot",
+          },
+        ],
+        nextPageToken: "",
+      })
+    );
+  vi.stubGlobal("fetch", fetchMock);
+
+  const assignments = await listRuntimeAssignments();
+
+  expect(assignments).toHaveLength(2);
+  expect(assignments[0]?.generation).toBe(9223372036854775809n);
+  expect(assignments[1]?.admission).toBe("DRAINING");
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+    "/upstream/environments/v1/runtime-assignments?limit=100",
+    "/upstream/environments/v1/runtime-assignments?limit=100&page_token=next%2Fpage",
+  ]);
+});
+
+it("stops when the Runtime assignment page token repeats", async () => {
+  const fetchMock = vi.fn(() => Promise.resolve(Response.json({ items: [], nextPageToken: "same" })));
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(listRuntimeAssignments()).rejects.toThrow("repeated a Runtime assignment page token");
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });

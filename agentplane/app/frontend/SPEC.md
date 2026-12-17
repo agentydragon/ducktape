@@ -287,6 +287,11 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
+The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
+inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
+URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment
+opens its Sandbox page. The table is a point-in-time read; Refresh requests a new inventory.
+
 ## Policy binding status
 
 A reader's refusal applies only to the binding generation it observed. A condition for another

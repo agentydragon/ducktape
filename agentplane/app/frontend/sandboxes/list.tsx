@@ -35,6 +35,7 @@ import { NewSandboxDefaultsSchema, type NewSandboxDefaults, type SandboxPreset }
 import { IdleSuspendField, IdleSuspendInput } from "./idle_suspend";
 import { ConfirmDelete, deletable, deleting, SuspendResume } from "./lifecycle";
 import { sandboxInventoryFresh, useRequiredSandboxesLive } from "./live";
+import { RuntimeAssignments } from "./runtime_assignments";
 import { placeholderSandboxName, sandboxNameError } from "./sandbox_name";
 import { podIp } from "./sandbox_status";
 import { TopbarTitle } from "../shell/topbar";
@@ -454,6 +455,7 @@ export function SandboxList({ onOpen }: { onOpen: (name: string) => void }): JSX
         </Table.Tbody>
       </Table>
       {live.snapshot === null && <Text c="dimmed">Waiting for the first update…</Text>}
+      <RuntimeAssignments onOpen={onOpen} />
     </Stack>
   );
 }

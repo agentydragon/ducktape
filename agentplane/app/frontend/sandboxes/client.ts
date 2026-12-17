@@ -19,9 +19,11 @@ import {
   CreateEnvironmentResponseSchema,
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
+  type RuntimeAssignment,
   EnvironmentMutationRequestSchema,
   EnvironmentIdentityRecordSchema,
   GetRuntimeDiagnosticsResponseSchema,
+  ListRuntimeAssignmentsResponseSchema,
   ListEnvironmentTemplatesResponseSchema,
   ResumeEnvironmentRequestSchema,
   ResumeEnvironmentResponseSchema,
@@ -31,6 +33,8 @@ import {
   SetEnvironmentWakeOnSendRequestSchema,
 } from "../../../environments/v1/environment_service_pb";
 import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
+
+export type { RuntimeAssignment };
 
 /** One exact Environment incarnation: the UID selects it, the name labels it. A descriptor is one. */
 export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;
@@ -87,6 +91,28 @@ export async function getRuntimeDiagnostics(target: EnvironmentRef): Promise<Env
   )
     throw new Error("EnvironmentService returned incomplete or mismatched Runtime evidence");
   return response.status;
+}
+
+/** Read every page of the EnvironmentService Runtime assignment inventory. */
+export async function listRuntimeAssignments(signal?: AbortSignal): Promise<RuntimeAssignment[]> {
+  const items: RuntimeAssignment[] = [];
+  const seenTokens = new Set<string>();
+  let pageToken = "";
+  do {
+    const query = new URLSearchParams({ limit: "100" });
+    if (pageToken) query.set("page_token", pageToken);
+    const page = fromJson(
+      ListRuntimeAssignmentsResponseSchema,
+      await environmentJSON(`/upstream/environments/v1/runtime-assignments?${query}`, { signal })
+    );
+    items.push(...page.items);
+    pageToken = page.nextPageToken;
+    if (pageToken && seenTokens.has(pageToken)) {
+      throw new Error("EnvironmentService repeated a Runtime assignment page token");
+    }
+    if (pageToken) seenTokens.add(pageToken);
+  } while (pageToken);
+  return items;
 }
 
 const environmentPath = (target: EnvironmentRef): string =>

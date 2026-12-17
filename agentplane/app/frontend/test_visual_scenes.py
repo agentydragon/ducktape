@@ -211,6 +211,20 @@ async def test_sandboxes(view: VisualPage, app: AgentplaneFixture) -> None:
 
 
 @DESKTOP_AND_MOBILE
+async def test_runtime_assignment_inventory(view: VisualPage, app: AgentplaneFixture) -> None:
+    await app.build(Scene.ADD_SUSPENDED_SANDBOXES)
+    await app.mount_app("/sandboxes")
+    section = view.page.locator('[aria-labelledby="runtime-assignments-title"]')
+    table = section.get_by_role("table", name="Runtime assignments")
+    await expect(table).to_contain_text("ready-sandbox")
+    await expect(table).to_contain_text("10.42.0.18:7443")
+    await expect(table).to_contain_text("SERVING")
+    await expect(table).to_contain_text("runtime-boot-12")
+    await section.scroll_into_view_if_needed()
+    await view.capture(target=section)
+
+
+@DESKTOP_AND_MOBILE
 @pytest.mark.parametrize(
     ("sandbox", "pending", "reason"),
     [

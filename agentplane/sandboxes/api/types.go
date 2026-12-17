@@ -144,9 +144,21 @@ func ValidateAutosuspendBlockers(blockers []AutosuspendBlocker) error {
 	return nil
 }
 
+// RuntimeAssignment is the controller's expected endpoint. A generation with
+// no incarnation is a withdrawal, retained across subsequent status updates.
+type RuntimeAssignment struct {
+	Generation      int64  `json:"generation"`
+	IncarnationUID  string `json:"incarnationUid,omitempty"`
+	Host            string `json:"host,omitempty"`
+	ExpectedPeerURI string `json:"expectedPeerUri,omitempty"`
+	Admission       string `json:"admission,omitempty"`
+	AcceptedBootID  string `json:"acceptedBootId,omitempty"`
+}
+
 type SandboxStatus struct {
-	Volumes     *SandboxVolumes `json:"volumes,omitempty"`
-	Incarnation *Incarnation    `json:"incarnation,omitempty"`
+	RuntimeAssignment *RuntimeAssignment `json:"runtimeAssignment,omitempty"`
+	Volumes           *SandboxVolumes    `json:"volumes,omitempty"`
+	Incarnation       *Incarnation       `json:"incarnation,omitempty"`
 	// FirecrackerSuspension retains the admission barrier across controller retries,
 	// checkpoint and thaw. Released keeps the generation for the next attempt.
 	FirecrackerSuspension *FirecrackerSuspension `json:"firecrackerSuspension,omitempty"`
