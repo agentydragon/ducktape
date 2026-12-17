@@ -123,6 +123,10 @@ structure Prepared (p q : Program) where
   initial : Option (PLift (pair.before.ready = pair.after.ready))
   suffix : Thunk (Except String (PLift (Schedule pair count)))
   sameOrder : Bool
+  -- Several joint rules can miss before the machine tries the same rows.
+  -- The pivot filter may need just the source prefix.
+  leftSlice : Thunk {us // us = rows.before.units.take count}
+  rightSlice : Thunk {vs // vs = rows.after.units.take count}
 
 def prepare (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
@@ -133,7 +137,22 @@ def prepare (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
   -- supplying an arbitrary cut needs to compare the prefix IDs again.
   ⟨pair, rows, count, initial, Thunk.mk fun _ => schedule pair count rows initial
     (if zero : count = 0 then .isTrue (by simp [zero])
-     else .isFalse (exchangeCount_changed _ _ rfl zero)), scan.sameOrder⟩
+     else .isFalse (exchangeCount_changed _ _ rfl zero)), scan.sameOrder,
+    Thunk.mk fun _ => ⟨rows.before.units.take count, rfl⟩,
+    Thunk.mk fun _ => ⟨rows.after.units.take count, rfl⟩⟩
+
+def Prepared.left (work : Prepared p q) : List LinkedUnit := work.leftSlice.get.val
+def Prepared.right (work : Prepared p q) : List LinkedUnit := work.rightSlice.get.val
+
+theorem Prepared.left_active (work : Prepared p q) :
+    work.left = (active work.pair.before).take work.count := by
+  rw [work.rows.before.active_eq]
+  exact work.leftSlice.get.property
+
+theorem Prepared.right_active (work : Prepared p q) :
+    work.right = (active work.pair.after).take work.count := by
+  rw [work.rows.after.active_eq]
+  exact work.rightSlice.get.property
 
 theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
     (c : Schedule pair count)
@@ -234,7 +253,7 @@ prefix proof. The machine lift preserves the prefix's world condition. -/
 structure PrefixLift (work : Prepared p q) : Prop where
   schedule : Schedule work.pair work.count
   lift : ∀ worlds, PrefixRuns worlds work.pair.before.ready
-    (work.rows.before.units.take work.count) (work.rows.after.units.take work.count) →
+    work.left work.right →
       CheckedFor worlds p q
 
 def checkedLift (work : Prepared p q) (saved : Option (PLift (Boundary work.pair))) :
@@ -250,7 +269,9 @@ def checkedLift (work : Prepared p q) (saved : Option (PLift (Boundary work.pair
   return ⟨checked, fun _ runs =>
     ⟨boundary.exported, fun w hw d => checked.beforeAllAt boundary.empty
       (by rwa [rows.before.all_eq, rows.after.all_eq]) w d
-      (by rw [rows.before.active_eq, rows.after.active_eq]; exact runs w hw d)⟩⟩
+      (by
+        rw [← work.left_active, ← work.right_active]
+        exact runs w hw d)⟩⟩
 
 /-- Try several prefix rules on the same slices and checked boundary. -/
 def checkWithFor {α : Type} (work : Prepared p q)
@@ -260,7 +281,7 @@ def checkWithFor {α : Type} (work : Prepared p q)
     (saved : Option (PLift (Boundary work.pair)) := none) :
     Except String α := do
   let ⟨proof⟩ ← checkedLift work saved
-  verify (work.rows.before.units.take work.count) (work.rows.after.units.take work.count) proof.lift
+  verify work.left work.right proof.lift
 
 def CheckedFor.unconditional (checked : CheckedFor (fun _ => True) p q) : Checked p q :=
   ⟨checked.sameExports, fun w => checked.before w trivial⟩

@@ -342,7 +342,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         -- The pivot's evaluator proof need not cover every outcome. An empty
         -- object still has an exact machine budget: compare the two actual
         -- prefixes (including the allocated heaps) independently of that proof.
-        if (rows.before.units.take work.get.count).any (fun u => u.stmt matches .decl .const _ (.obj [])) then
+        if work.get.left.any (fun u => u.stmt matches .decl .const _ (.obj [])) then
           if let some saved := boundary then
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked

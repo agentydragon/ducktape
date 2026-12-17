@@ -86,9 +86,10 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     | none => do
       let pair ← (checkProbePair p q).toOption
       pure (MachineFamily.prepare pair (scheduleRows pair))
-  let ⟨pair, rows, count, startProof, suffix, _⟩ := work
-  let ⟨ready⟩ ← startProof
-  if count == 0 then
+  let pair := work.pair
+  let rows := work.rows
+  let ⟨ready⟩ ← work.initial
+  if work.count == 0 then
     -- A bare pair has no saved ordered witness.
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
     return ← ordered pair placement
@@ -98,21 +99,15 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     let plan := Thunk.mk fun _ => match route with
       | some (.script _ plan) => plan
       | _ => ExchangeScript.scriptFor rows.before.units rows.after.units
-    if let .ok ⟨checked⟩ := suffix.get then
-      let us := rows.before.units.take count
-      let vs := rows.after.units.take count
+    if let .ok ⟨checked⟩ := work.suffix.get then
+      have finish (runs : MachineFamily.EqualPrefix pair.before.ready n work.left work.right) :=
+        checked.before (n := n) (by rw [← work.left_active, ← work.right_active]; exact runs) w d
       if ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
           MachineDenseSpread.closedSpread rows.after.units then
-        if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready us vs then
-          return ⟨by
-            unfold us vs at same
-            rw [← rows.before.active_eq, ← rows.after.active_eq] at same
-            exact checked.before (fun w d => same w d (n+8)) w d⟩
-      if let .ok ⟨prefixRuns⟩ := SuspendExchange.checkPrefix pair.before.ready n us vs plan.get then
-        return ⟨by
-          unfold us vs at prefixRuns
-          rw [← rows.before.active_eq, ← rows.after.active_eq] at prefixRuns
-          exact checked.before prefixRuns w d⟩
+        if let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready work.left work.right then
+          return ⟨finish (fun w d => same w d (n+8))⟩
+      if let .ok ⟨runs⟩ := SuspendExchange.checkPrefix pair.before.ready n work.left work.right plan.get then
+        return ⟨finish runs⟩
     let ⟨same⟩ ← reachedFrom pair rows ready l r n plan.get contract
     return ⟨by simp only [beforeJobs, M.bind_apply, l.equation, r.equation, same]⟩
 
