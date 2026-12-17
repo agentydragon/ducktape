@@ -132,9 +132,6 @@ def directInitializer? (s : State w) (u : LinkedUnit) : Option TerminalCall :=
     | _, _, _ => none
   | _ => none
 
-def executableUnits (linked : CheckedLink source w display) : List LinkedUnit :=
-  captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
-
 /-- Check only syntax and linker data. In particular a missing or still
 uninitialized operand cannot pass by raising the same error on both sides. -/
 def terminalCall? (linked : CheckedLink source World.probe []) : Option TerminalCall :=

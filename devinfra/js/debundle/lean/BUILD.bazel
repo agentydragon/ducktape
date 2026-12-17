@@ -4023,6 +4023,7 @@ lean_proof_test(
     modules = [
         "Operations.DeploymentStartup",
         "Operations.Graph",
+        "Operations.GraphOpenCall",
         "Operations.GraphTrace",
         "Operations.Reference",
         "Operations.Rename",
@@ -4092,6 +4093,7 @@ lean_proof_test(
     deps = [
         "//devinfra/js/debundle/lean/operations:operations_deployment_startup",
         "//devinfra/js/debundle/lean/operations:operations_graph",
+        "//devinfra/js/debundle/lean/operations:operations_graph_open_call",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
         "//devinfra/js/debundle/lean/operations:operations_move",
         "//devinfra/js/debundle/lean/operations:operations_reference",

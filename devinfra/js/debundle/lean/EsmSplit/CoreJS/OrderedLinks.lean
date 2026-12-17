@@ -14,6 +14,10 @@ namespace CoreJS.HoistedFunctionLink
 
 open LinkedBehavior
 
+/-- The active statements with exactly the lexical bindings they capture. -/
+def executableUnits (linked : CheckedLink source w display) : List LinkedUnit :=
+  captureUnits ((unitsOf linked.linked).filter fun u => !u.stmt.inert)
+
 /-- Evidence about the actual links, including the zero-fuel distinction
 between an empty schedule and a schedule containing only inert declarations.
 The witnesses are proofs, so retaining them does not retain either heap. -/
