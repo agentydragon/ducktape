@@ -18,6 +18,36 @@ structure OrderedPlacement (source candidate : Program) where
   links : HoistedFunctionLink.OrderedLinks source candidate
   machine : Option (PLift (OrderedMachine.Evidence source candidate))
 
+/-- Reuse the checked scopes at the requested checkpoint. Only one tick
+needs the first actions of the full schedules, including inert rows.
+Structural links alone never authorize machine transfer. -/
+def OrderedPlacement.before? {p q : Program} (saved : OrderedPlacement p q)
+    (pair : CheckedProbePair p q) (fuel : Nat) :
+    Option (PLift (∀ w d, beforeJobs w d fuel p = beforeJobs w d fuel q)) :=
+  match saved.machine with
+  | none => none
+  | some ev =>
+    if safe : (fuel != 1 || OrderedMachine.sameStart (unitsOf pair.before.linked)
+        (unitsOf pair.after.linked)) = true then
+      some ⟨by
+        intro w d
+        have same := ev.down.units (pair.before.forWorld w d) (pair.after.forWorld w d) fuel (by
+          intro one
+          simpa [one, CheckedLink.forWorld] using safe)
+        simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+          link_from_probe pair.after w d, CheckedLink.forWorld] using same⟩
+    else none
+
+theorem OrderedPlacement.before?_isSome_iff {p q : Program} (saved : OrderedPlacement p q)
+    (pair : CheckedProbePair p q) (fuel : Nat) :
+    (saved.before? pair fuel).isSome = true ↔ saved.machine.isSome = true ∧
+      (fuel = 1 → OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true) := by
+  cases h : saved.machine with
+  | none => simp [OrderedPlacement.before?, h]
+  | some ev =>
+    cases start : OrderedMachine.sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) <;>
+      by_cases one : fuel = 1 <;> simp [OrderedPlacement.before?, h, start, one]
+
 /-- The full schedules must agree at the link boundary, including when there are
 no executable rows left after filtering inert declarations. -/
 def checkLinkBoundary (pair : CheckedProbePair a b) (rows : OrderedMachine.ScheduleRows pair) :

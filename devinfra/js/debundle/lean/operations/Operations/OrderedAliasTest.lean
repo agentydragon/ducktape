@@ -80,15 +80,19 @@ private def tinyBounds : IO Unit := do
         | throw (IO.userError "statement performed work below two ticks")
   let p : Program := ⟨"entry", [⟨"entry", [], [pause, idle], []⟩]⟩
   let q : Program := ⟨"entry", [⟨"entry", [], [idle, pause], []⟩]⟩
-  let checked ← IO.ofExcept ((checkMoveSchedule [] p q).mapError (·.reason))
-  let l ← IO.ofExcept (checkLink p)
-  let r ← IO.ofExcept (checkLink q)
+  let pair ← IO.ofExcept (checkProbePair p q)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
   let some ⟨ev⟩ := checked.placement.machine
     | throw (IO.userError "lost the offset proof")
-  if OrderedMachine.sameStart (unitsOf l.linked) (unitsOf r.linked) then
-    throw (IO.userError "claimed every bound after dropping an inert row")
-  -- Both schedules are nonempty. Zero transfers even though the next tick differs.
-  have _atZero := ev.run l r 0 (by omega)
+  have _exact := ev.ends pair World.probe []
+  for fuel in [0, 2, 100] do
+    let some ⟨same⟩ := checked.placement.before? pair fuel
+      | throw (IO.userError s!"missing checkpoint at {fuel} ticks")
+    have _runs := MachineCheckpoint.transfer (same World.probe [])
+  have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+  let _ ← IO.ofExcept (checkBeforeJobs admitted pair.before pair.after 92 (some ⟨pair, checked.proof⟩))
+  if (checked.placement.before? pair 1).isSome then
+    throw (IO.userError "claimed the same first tick after dropping an inert row")
   for program in [p, q] do
     let .fuel := Machine.runProgram World.probe [] 0 program
       | throw (IO.userError "a nonempty schedule ran without fuel")
@@ -96,39 +100,37 @@ private def tinyBounds : IO Unit := do
     | throw (IO.userError "expected the top-level pause to stop")
   let .fuel := Machine.runProgram World.probe [] 1 q
     | throw (IO.userError "inert row did not consume the tick")
+  let .unknown .. := Machine.runProgram World.probe [] 2 q
+    | throw (IO.userError "missing the same stop after the inert row")
   -- The pause itself need not be pure. Moving an inert declaration
   -- behind it leaves the first transition untouched.
   let tail : Nat × Stmt := (2, .expr (.num 1))
   let a : Program := ⟨"entry", [⟨"entry", [], [pause, idle, tail], []⟩]⟩
   let b : Program := ⟨"entry", [⟨"entry", [], [pause, tail, idle], []⟩]⟩
-  let ordered ← IO.ofExcept ((checkMoveSchedule [] a b).mapError (·.reason))
-  let left ← IO.ofExcept (checkLink a)
-  let right ← IO.ofExcept (checkLink b)
-  let some ⟨saved⟩ := ordered.placement.machine
-    | throw (IO.userError "missing ordered proof after an unchanged pause")
-  if h : OrderedMachine.sameStart (unitsOf left.linked) (unitsOf right.linked) = true then
-    have every := saved.schedule ⟨left, right⟩ 0 (.inr h)
-    have _atOne := every.run World.probe [] (fuel := 1) (by decide)
-    for program in [a, b] do
-      let .unknown .. := Machine.runProgram World.probe [] 1 program
-        | throw (IO.userError "the common pause must stop on the first tick")
-  else throw (IO.userError "missed an identical first pause")
-  have _exact := ev.ends ⟨l, r⟩ World.probe []
-  let .unknown .. := Machine.runProgram World.probe [] 2 q
-    | throw (IO.userError "missing the same stop after the inert row")
+  let common ← IO.ofExcept (checkProbePair a b)
+  let ordered ← IO.ofExcept (checkLinkedMove [] common)
+  if OrderedMachine.pureStart (unitsOf common.before.linked) then
+    throw (IO.userError "classified the leading await as pure")
+  let some ⟨same⟩ := ordered.placement.before? common 1
+    | throw (IO.userError "missed an identical first pause")
+  have _atOne := MachineCheckpoint.transfer (same World.probe [])
+  for program in [a, b] do
+    let .unknown .. := Machine.runProgram World.probe [] 1 program
+      | throw (IO.userError "the common pause must stop on the first tick")
 
 /-- An extra import changes the scope, but only the cell read by the declaration
 matters. Redirecting that import to an equal-valued cell must still fail. -/
 private def bareRead : IO Unit := do
   let provider : Module := ⟨"provider", [],
     [(0, .decl .const "a" (.num 7)), (1, .decl .const "b" (.num 7))], [("a", "a"), ("b", "b")]⟩
-  let program (source : Name) (extra : List (Name × Name)) : Program :=
+  let program (rhs : Expr) (source : Name) (extra : List (Name × Name)) : Program :=
     ⟨"entry", [provider, ⟨"entry", [⟨"provider", (source, "picked") :: extra⟩],
-      [(2, .decl .const "snapshot" (.var "picked"))], [("snapshot", "snapshot")]⟩]⟩
-  let left ← IO.ofExcept (checkLink (program "a" []))
+      [(2, .decl .const "snapshot" rhs)], [("snapshot", "snapshot")]⟩]⟩
+  let read := program (.var "picked")
+  let left ← IO.ofExcept (checkLink (read "a" []))
   let added := [("b", "unused")]
-  let right ← IO.ofExcept (checkLink (program "a" added))
-  let shadow ← IO.ofExcept (checkLink (program "b" added))
+  let right ← IO.ofExcept (checkLink (read "a" added))
+  let shadow ← IO.ofExcept (checkLink (read "b" added))
   let readEnv (us : List LinkedUnit) := (us.find? (·.id == 2)).map (·.env)
   let some original := readEnv (OrderedMachine.active left) | throw (IO.userError "missing reader")
   let some wider := readEnv (OrderedMachine.active right) | throw (IO.userError "missing candidate reader")
@@ -143,6 +145,20 @@ private def bareRead : IO Unit := do
     | throw (IO.userError "expected the read of picked to change cells")
   if (transferSchedule [] left shadow 64).isSome then
     throw (IO.userError "bare pair accepted the shadowing cell")
+  -- The same free binding still matches under an await, but the suspended
+  -- declaration could retain the wider scope. No machine rule covers it.
+  let pause := Expr.binary .add (.prim .awaitValue [.var "picked"]) (.num 1)
+  let pair ← IO.ofExcept (checkProbePair (program pause "a" []) (program pause "a" added))
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
+  if checked.placement.machine.isSome then
+    throw (IO.userError "certified a changed suspension frame")
+  for fuel in [0, 1, 2, 100] do
+    if (checked.placement.before? pair fuel).isSome then
+      throw (IO.userError s!"structural links authorized {fuel} machine ticks")
+  have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+  let .error "unsupported machine schedule" :=
+      checkBeforeJobs admitted pair.before pair.after 92 (some ⟨pair, checked.proof⟩)
+    | throw (IO.userError "startup bypassed the missing scope proof")
 
 public def main (args : List String) : IO Unit := do
   emptyAtZero
@@ -159,10 +175,11 @@ public def main (args : List String) : IO Unit := do
   let .ordered saved := next.layout.proof
     | throw (IO.userError "expected an ordered move")
   let world := HostPremises.ecmascript.specialize ECMAScriptStartup.world
-  let checked (p : Program) := (checkLink p).map (·.forWorld world next.startupDisplay)
-  let left ← IO.ofExcept (checked next.installed)
   let output := next.layout.installed
-  let right ← IO.ofExcept (checked output)
+  let pair : CheckedProbePair next.installed output :=
+    ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
+  let left := pair.before.forWorld world next.startupDisplay
+  let right := pair.after.forWorld world next.startupDisplay
   let alias := fun (u : LinkedUnit) => u.stmt matches .decl .const "alias" (.var "seed")
   let [a] := (OrderedMachine.active left).filter alias | throw (IO.userError "missing source alias")
   let [b] := (OrderedMachine.active right).filter alias | throw (IO.userError "missing moved alias")
@@ -171,16 +188,13 @@ public def main (args : List String) : IO Unit := do
   let [call] := (OrderedMachine.active left).filter result | throw (IO.userError "missing source call")
   let [moved] := (OrderedMachine.active right).filter result | throw (IO.userError "missing split call")
   unless call.env != moved.env do throw (IO.userError "the call did not change scope")
-  let some ⟨ev⟩ := saved.machine
-    | throw (IO.userError "missing ordered evidence for the changed alias scope")
-  if h : OrderedMachine.sameStart (unitsOf left.linked) (unitsOf right.linked) = true then
-    have exactRuns := fun n => ev.run left right n (fun _ => h)
-    have _afterDrain := exactRuns 256
-    for fuel in [:8] do
-      have _small := exactRuns fuel
+  for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 256] do
+    let some ⟨same⟩ := saved.before? pair fuel
+      | throw (IO.userError s!"missing split alias checkpoint at {fuel} ticks")
+    have _afterDrain := MachineCheckpoint.transfer (same world next.startupDisplay)
+    if fuel < 8 then
       let .fuel := Machine.runProgram world next.startupDisplay fuel output
         | throw (IO.userError "short bound completed the asynchronous split")
-  else throw (IO.userError "expected exact equivalence for declaration starts")
   let some _ := transferSchedule [.ecmascript] left right 248
     | throw (IO.userError "ordered machine transfer failed")
   checkDelivery left 42
@@ -193,7 +207,7 @@ public def main (args : List String) : IO Unit := do
     if m.name != entry.name then m else
       { m with imports := m.imports.map fun i =>
         { i with names := i.names.map fun (src, dst) => (if dst == localName then other else src, dst) } } }
-  let redirected ← IO.ofExcept (checked wrong)
+  let redirected := (← IO.ofExcept (checkLink wrong)).forWorld world next.startupDisplay
   checkDelivery redirected (if retained then 42 else 12)
   if retained then
     let reader := fun (u : LinkedUnit) => u.stmt matches .decl .const "read" (.func _)

@@ -49,11 +49,10 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
     (r : CheckedLink q w d) (n : Nat) (route : Option (MachineRoute p q) := none)
     (contract : MachineProjection.Contract w := .empty) :
     Option (PLift (beforeJobs w d (n+8) p = beforeJobs w d (n+8) q)) := do
-  let ordered (pair : CheckedProbePair p q) (ev : OrderedMachine.Evidence p q) :=
-    PLift.up ((ev.schedule pair 2 (.inl (by decide))).before w d (fuel := n+8) (by omega))
+  let ordered (pair : CheckedProbePair p q) (saved : OrderedPlacement p q) :=
+    (saved.before? pair (n+8)).map fun same => PLift.up (same.down w d)
   if let some (.ordered pair saved) := route then
-    let ⟨ev⟩ ← saved.machine
-    return ordered pair ev
+    return ← ordered pair saved
   if let some (.certified checked) := route then
     return ⟨checked.before w d (n+8)⟩
   let work ← match route with
@@ -68,8 +67,7 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   if count == 0 then
     -- A bare pair or the initial reflexive layout has no ordered witness.
     let placement ← (checkOrderedPlacement pair rows ready false).toOption
-    let ⟨ev⟩ ← placement.machine
-    return ordered pair ev
+    return ← ordered pair placement
   else
     let plan := match route with
       | some (.script _ plan) => plan
