@@ -49,6 +49,12 @@ type Reader struct {
 // and row validation.
 type ReadTiming struct {
 	Total, ContextRefs, ContentFetch time.Duration
+	// Verification is part of ContentFetch. Count scanned payloads even if
+	// verification fails, but never count reads served from cache.
+	Verification time.Duration
+	Queries      int64
+	Rows         int64
+	PayloadBytes int64
 }
 
 func (s *Reader) SetReadTimingObserver(observe func(ReadTiming)) {
@@ -111,6 +117,7 @@ func (s *Reader) getContent(id content.ContentID) (content.StoredContent, error)
 		return stored, nil
 	}
 	if s.timing != nil {
+		s.timing.Queries++
 		defer accumulateDuration(&s.timing.ContentFetch, time.Now())
 	}
 	stored := content.StoredContent{ID: id}
@@ -124,7 +131,17 @@ func (s *Reader) getContent(id content.ContentID) (content.StoredContent, error)
 }
 
 func (s *Reader) cacheVerified(stored content.StoredContent) error {
-	if err := content.VerifyContent(stored); err != nil {
+	var started time.Time
+	if s.timing != nil {
+		started = time.Now()
+		s.timing.Rows++
+		s.timing.PayloadBytes += int64(len(stored.Payload))
+	}
+	err := content.VerifyContent(stored)
+	if s.timing != nil {
+		accumulateDuration(&s.timing.Verification, started)
+	}
+	if err != nil {
 		return err
 	}
 	s.cache[stored.ID] = stored
@@ -171,6 +188,7 @@ func (s *Reader) Prefetch(ids []content.ContentID) error {
 
 func (s *Reader) fetchBatch(ids []content.ContentID) error {
 	if s.timing != nil {
+		s.timing.Queries++
 		defer accumulateDuration(&s.timing.ContentFetch, time.Now())
 	}
 	rows, err := s.tx.QueryContext(s.ctx, `SELECT id,kind,payload FROM sampler_content WHERE id=ANY($1::text[])`, pq.Array(ids))

@@ -155,8 +155,25 @@ func TestContentAndContextAcrossBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := New(t.Context(), tx, providerrequest.ContentReferences)
+	var timing ReadTiming
+	reader.SetReadTimingObserver(func(result ReadTiming) { timing = result })
+	finish := reader.MeasureReads()
 	if err := reader.Prefetch(ids); err != nil {
 		t.Fatalf("Prefetch(%d roots): %v", len(ids), err)
+	}
+
+	finish()
+	if timing.Queries != 2 || timing.Rows != int64(len(ids)) || timing.PayloadBytes != int64(len(ids)*len(`"value-000"`)) ||
+		timing.Verification <= 0 || timing.Verification > timing.ContentFetch {
+		t.Fatalf("batched prefetch timing = %+v", timing)
+	}
+	finish = reader.MeasureReads()
+	if _, err := reader.GetContent(ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	if timing.Queries != 0 || timing.Rows != 0 || timing.PayloadBytes != 0 || timing.ContentFetch != 0 || timing.Verification != 0 {
+		t.Fatalf("cache hit performed a content fetch: %+v", timing)
 	}
 
 	const api = protocol.APIStyleResponses

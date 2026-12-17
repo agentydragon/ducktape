@@ -27,7 +27,13 @@ var transactionPhaseNames = [transactionPhaseCount]string{
 	contextRestore:      "context_restore",
 }
 
-type transactionPhases [transactionPhaseCount]time.Duration
+type transactionPhases struct {
+	elapsed      [transactionPhaseCount]time.Duration
+	verification time.Duration
+	queries      int64
+	rows         int64
+	payloadBytes int64
+}
 
 type transactionPhasesKey struct{}
 
@@ -38,7 +44,7 @@ func transactionPhasesFrom(ctx context.Context) *transactionPhases {
 
 func recordTransactionPhase(ctx context.Context, phase int, started time.Time) {
 	if phases := transactionPhasesFrom(ctx); phases != nil {
-		phases[phase] += time.Since(started)
+		phases.elapsed[phase] += time.Since(started)
 	}
 }
 
@@ -50,25 +56,37 @@ func queryLockedSession(ctx context.Context, tx *sql.Tx, query string, args ...a
 }
 
 func (p *transactionPhases) recordContextReads(timing contentdb.ReadTiming) {
-	p[contextRefs] += timing.ContextRefs
-	p[contextContentFetch] += timing.ContentFetch
+	p.queries += timing.Queries
+	p.rows += timing.Rows
+	p.payloadBytes += timing.PayloadBytes
+	p.verification += timing.Verification
+	p.elapsed[contextRefs] += timing.ContextRefs
+	p.elapsed[contextContentFetch] += timing.ContentFetch
 	// Reads are synchronous. The remaining time covers reference expansion,
 	// native decoding and context assembly.
-	p[contextRestore] += timing.Total - timing.ContextRefs - timing.ContentFetch
+	p.elapsed[contextRestore] += timing.Total - timing.ContextRefs - timing.ContentFetch
 }
 
 func (p *transactionPhases) logAttributes() []slog.Attr {
 	var attrs []slog.Attr
-	for phase, elapsed := range p {
+	for phase, elapsed := range p.elapsed {
 		if elapsed > 0 {
 			attrs = append(attrs, slog.Int64(transactionPhaseNames[phase]+"_ms", elapsed.Milliseconds()))
 		}
+	}
+	if p.queries > 0 {
+		attrs = append(attrs,
+			slog.Int64("context_content_queries", p.queries),
+			slog.Int64("context_content_rows", p.rows),
+			slog.Int64("context_content_payload_bytes", p.payloadBytes),
+			slog.Int64("context_content_verify_ms", p.verification.Milliseconds()),
+		)
 	}
 	return attrs
 }
 
 func (p *transactionPhases) recordMetrics(ctx context.Context, operation string, err error) {
-	for phase, elapsed := range p {
+	for phase, elapsed := range p.elapsed {
 		if elapsed > 0 {
 			samplermetrics.ContextTransactionPhase(ctx, operation, transactionPhaseNames[phase], elapsed, err)
 		}
