@@ -737,6 +737,7 @@ func (r *Reconciler) updateStatus(ctx context.Context, sandbox *sandboxapi.Sandb
 			ready = bootstrapped
 		}
 	}
+	status.RuntimeAssignment = expectedRuntime(sandbox, w, snapshot, ready.Status == metav1.ConditionTrue && snapshot.fresh(r.Now()))
 	ready.Type = sandboxapi.ConditionReady
 	meta.SetStatusCondition(&status.Conditions, ready)
 	result := ctrl.Result{RequeueAfter: earliest(blocked.retryAfterOrZero(), recheck)}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
@@ -99,4 +101,68 @@ func readLauncher(ctx context.Context, r client.Reader, sandbox *sandboxapi.Sand
 		return nil, nil
 	}
 	return &live[0], nil
+}
+
+// State projects a successful read. Absence in the informer cache alone cannot
+// prove deletion. A stopping VMI remains evidence even without its parent VM.
+func (w Workload) State(a compute.Assignment) compute.ComputeState {
+	s := compute.ComputeState{Assignment: a, Phase: compute.Unknown}
+	pod := w.Pod
+	var credential string
+	if w.VM != nil || w.VMI != nil {
+		if pod != nil {
+			return s
+		}
+		if w.VM == nil {
+			s.Phase = compute.Stopping
+			return s
+		}
+		s.Workload.ResourceUID = string(w.VM.UID)
+		if w.VM.DeletionTimestamp != nil {
+			s.Phase = compute.Stopping
+			return s
+		}
+		if w.VMI == nil {
+			if w.VM.Spec.RunStrategy != nil && *w.VM.Spec.RunStrategy == kubevirtv1.RunStrategyHalted {
+				s.Phase = compute.Stopped
+			} else {
+				s.Phase = compute.Starting
+			}
+			return s
+		}
+		if w.VMI.DeletionTimestamp != nil {
+			s.Phase = compute.Stopping
+			return s
+		}
+		if w.VM.UID == "" || !metav1.IsControlledBy(w.VMI, w.VM) || w.Launcher == nil || !metav1.IsControlledBy(w.Launcher, w.VMI) {
+			return s
+		}
+		pod = w.Launcher
+		credential = w.VMI.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+	} else if pod != nil {
+		s.Workload.ResourceUID = string(pod.UID)
+		credential = pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey]
+	}
+	if pod == nil || pod.UID == "" {
+		return s
+	}
+	s.Workload.IncarnationUID = string(pod.UID)
+	switch {
+	case pod.DeletionTimestamp != nil:
+		s.Phase = compute.Stopping
+	case pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded:
+		s.Phase = compute.Stopped
+	case pod.Status.Phase == corev1.PodRunning:
+		// A retained launcher does not prove that a checkpointed guest is running.
+		if intent, ok := pod.Annotations[sandboxapi.FirecrackerRunningAnnotation]; ok && intent != "true" {
+			return s
+		}
+		s.Phase = compute.Running
+		if pod.Status.PodIP != "" && credential != "" {
+			s.Candidate = &compute.RuntimeCandidate{Address: pod.Status.PodIP, CredentialID: credential}
+		}
+	default:
+		s.Phase = compute.Starting
+	}
+	return s
 }

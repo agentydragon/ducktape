@@ -1174,10 +1174,13 @@ async def test_sandbox_form_test_coder_preset_layout(view: VisualPage, app: Agen
     await expect(view.page.get_by_text("The Pod or VM shape this Sandbox runs on")).to_be_visible()
     await view.page.wait_for_selector('.mantine-Pill-root:has-text("test-pr-failed-jobs")', state="attached")
     await expect(view.page.locator(".mantine-Pill-root")).to_have_count(14)
-    headers = view.page.locator("thead tr th")
+    sandboxes = view.page.get_by_role("table").filter(
+        has=view.page.get_by_role("columnheader", name="Status", exact=True)
+    )
+    headers = sandboxes.locator("thead tr th")
     await expect(headers.nth(0)).to_have_text("Status")
     await expect(headers.nth(1)).to_have_text("Name")
-    rows = view.page.locator("tbody tr")
+    rows = sandboxes.locator("tbody tr")
     await expect(rows).to_have_count(3)
     for row in await rows.all():
         await expect(row.locator("td").nth(0).locator(".agentplane-mark")).to_have_count(1)

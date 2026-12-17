@@ -1719,6 +1719,26 @@ routes.push(
       },
     }),
   ],
+  [
+    "GET",
+    /^\/upstream\/environments\/v1\/runtime-assignments$/,
+    () => ({
+      items: [
+        {
+          environmentUid: "runtime-ready-sandbox-uid",
+          environmentName: "ready-sandbox",
+          generation: "12",
+          incarnationUid: "runtime-ready-sandbox-pod",
+          host: "10.42.0.18",
+          port: 7443,
+          expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
+          admission: "SERVING",
+          acceptedBootId: "runtime-boot-12",
+        },
+      ],
+      nextPageToken: "",
+    }),
+  ],
   ["GET", /^\/upstream\/environments\/v1\/environment-templates$/, () => ({ names: ["runner"] })],
   [
     "GET",
