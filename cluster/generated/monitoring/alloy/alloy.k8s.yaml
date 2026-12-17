@@ -656,10 +656,94 @@ spec:
         runAsUser: 0
       storagePath: /var/lib/alloy-node
     controller:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: node.kubernetes.io/role
+                    operator: NotIn
+                    values:
+                      - roaming
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
           operator: Exists
+      type: daemonset
+      volumes:
+        extra:
+          - hostPath:
+              path: /var/lib/alloy-node
+              type: DirectoryOrCreate
+            name: wal
+          - hostPath:
+              path: /var/log/pods
+              type: Directory
+            name: pod-logs
+    nameOverride: alloy-node
+    serviceMonitor:
+      enabled: true
+---
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: alloy-node-roaming
+  namespace: monitoring
+spec:
+  chart:
+    spec:
+      chart: alloy
+      interval: 12h
+      sourceRef:
+        kind: HelmRepository
+        name: grafana
+        namespace: flux-system
+      version: 1.x
+  install:
+    disableWait: true
+  interval: 30m
+  upgrade:
+    disableWait: true
+  values:
+    alloy:
+      configMap:
+        create: false
+        key: node.alloy
+        name: alloy-node-config
+      extraEnv:
+        - name: MIMIR_PUSH_URL
+          value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
+        - name: LOKI_PUSH_URL
+          value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+      mounts:
+        extra:
+          - mountPath: /var/lib/alloy-node
+            name: wal
+          - mountPath: /var/log/pods
+            name: pod-logs
+            readOnly: true
+      resources:
+        limits:
+          memory: 2Gi
+        requests:
+          cpu: 70m
+          memory: 512Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+        readOnlyRootFilesystem: true
+        runAsUser: 0
+      storagePath: /var/lib/alloy-node
+    controller:
+      nodeSelector:
+        node.kubernetes.io/role: roaming
+      tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/roaming
           operator: Equal

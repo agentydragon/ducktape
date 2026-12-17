@@ -2863,6 +2863,10 @@ spec:
       namespace: monitoring
     - apiVersion: helm.toolkit.fluxcd.io/v2
       kind: HelmRelease
+      name: alloy-node-roaming
+      namespace: monitoring
+    - apiVersion: helm.toolkit.fluxcd.io/v2
+      kind: HelmRelease
       name: alloy-journal
       namespace: monitoring
     - apiVersion: helm.toolkit.fluxcd.io/v2

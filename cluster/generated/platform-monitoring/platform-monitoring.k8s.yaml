@@ -815,11 +815,11 @@ spec:
             max by (node) (kube_node_status_condition{condition="Ready",status="true"} == 1)
             unless on (node)
             max by (node) (
-              kube_pod_info{namespace="monitoring",created_by_kind="DaemonSet",created_by_name="alloy-node"}
+              kube_pod_info{namespace="monitoring",created_by_kind="DaemonSet",created_by_name=~"alloy-node|alloy-node-roaming"}
               * on (namespace, pod) group_left
                 max by (namespace, pod) (kube_pod_status_ready{namespace="monitoring",condition="true"} == 1)
               * on (namespace, pod) group_left
-                max by (namespace, pod) (up{namespace="monitoring",service="alloy-node"} == 1)
+                max by (namespace, pod) (up{namespace="monitoring",service=~"alloy-node|alloy-node-roaming"} == 1)
             )
           for: 10m
           labels:
@@ -830,7 +830,7 @@ spec:
             summary: Node-local Alloy rollout has not reached all online nodes
           expr: |-
             count(max by (node) (kube_node_status_condition{condition="Ready",status="true"} == 1))
-            > scalar(max(kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-node"}))
+            > scalar(sum(kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset=~"alloy-node|alloy-node-roaming"}))
           for: 15m
           labels:
             severity: warning
