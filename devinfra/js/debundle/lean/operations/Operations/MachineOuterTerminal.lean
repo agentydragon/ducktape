@@ -34,24 +34,28 @@ theorem inspectLexical (fn : readVar env f s = .ok callee s) (input : readVar en
   rw [readStep input]
   rfl
 
-/-- A captured singleton with a named call is supported even if the
-original module scope contains more bindings than the captured one. -/
-private theorem compatibleSingleton (l : CheckedLink p w d)
-    (row : executableUnits l = [(id, .decl .const x (.call (.var f) [.var arg]), env)]) :
-    compatible (executableUnits l) (OrderedMachine.active l) = true := by
-  rw [row]
-  change captureUnits (OrderedMachine.active l) = _ at row
-  cases h : OrderedMachine.active l with
-  | nil => simp [h, captureUnits] at row
-  | cons u us =>
-    simp only [h, captureUnits, List.map_cons, List.cons.injEq, List.map_eq_nil_iff] at row
-    rw [row.2]
-    simp [compatible, supported, OrderedCall.simple]
+private theorem compatible_of_supported {us vs : List LinkedUnit} (same : SameUnits us vs)
+    (ok : us.all (fun u => supported u.stmt) = true) : compatible us vs = true := by
+  induction same with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at ok
+    simp only [compatible, ok.1, Bool.or_true, Bool.true_and, ih ok.2]
 
 /-- Execute every linked row with the given outer-call dispatcher.
 The result precedes the job checkpoint. -/
 def linkedRun (p : Program) (d : Display) (dispatch : Nat → Call w) (fuel : Nat) : Res w Unit :=
   (link p >>= fun ms => run dispatch fuel (unitsOf ms)) (initialState w p.regions d)
+
+/-- One check on the captured statements suffices to restore every
+original scope and inert declaration around a reached request. -/
+theorem Hit.linked {dispatch : Nat → Call w} {fuel : Nat} {l : CheckedLink p w d}
+    {a : Pending} (hit : Hit dispatch fuel l a s)
+    (ok : (executableUnits l).all (fun u => supported u.stmt) = true) :
+    linkedRun p d dispatch fuel = a.invoke dispatch fuel s := by
+  have scopes := compatible_of_supported (captured (OrderedMachine.active l)) ok
+  rw [linkedRun, M.bind_apply, l.equation]
+  exact (full dispatch l fuel l.ready_root scopes).symm.trans hit.factor
 
 /-- Factor the complete linked rows, including hoisted declarations, at
 the same pending request. No scope-compatibility premise is needed. -/
@@ -59,8 +63,8 @@ theorem Hit.terminal {dispatch : Nat → Call w} {fuel : Nat} {l : CheckedLink p
     {a : Pending} (hit : Hit dispatch fuel l a s)
     (row : executableUnits l = [(id, .decl .const x (.call (.var f) [.var arg]), env)]) :
     linkedRun p d dispatch fuel = a.invoke dispatch fuel s := by
-  rw [linkedRun, M.bind_apply, l.equation]
-  exact (full dispatch l fuel l.ready_root (compatibleSingleton l row)).symm.trans hit.factor
+  apply hit.linked
+  simp [row, LinkedUnit.stmt, supported, OrderedCall.simple]
 
 /-- The handler sees the actual remaining fuel. Its successor state
 supplies the store for the declaration, even if it changed the result

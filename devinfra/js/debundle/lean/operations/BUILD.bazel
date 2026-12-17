@@ -8673,6 +8673,27 @@ lean_proof_test(
     deps = [":operations_machine_outer_prefix"],
 )
 
+lean_library(
+    name = "operations_machine_outer_lexical",
+    testonly = True,
+    srcs = ["Operations/MachineOuterLexical.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_outer_prefix",
+        ":operations_machine_outer_terminal",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_outer_lexical_axioms_test",
+    modules = ["Operations.MachineOuterLexical"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.lexical",
+        "EsmSplit.Approaches.Operations.MachineOuter.Prefix.lexicalReplies",
+    ],
+    deps = [":operations_machine_outer_lexical"],
+)
+
 assert_no_deps(
     name = "machine_outer_prefix_no_eval_test",
     forbidden = [
@@ -8680,7 +8701,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_eval$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
     ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_outer_prefix"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_lexical",
+        "//devinfra/js/debundle/lean/operations:operations_machine_outer_prefix",
+    ],
 )
 
 executable_test(
@@ -8689,7 +8713,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_machine_outer_prefix",
+        ":operations_machine_outer_lexical",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -8797,6 +8821,7 @@ lean_proof_test(
     name = "machine_outer_terminal_axioms_test",
     modules = ["Operations.MachineOuterTerminal"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.Hit.linked",
         "EsmSplit.Approaches.Operations.MachineOuter.Hit.terminal",
         "EsmSplit.Approaches.Operations.MachineOuter.checkedTerminal",
         "EsmSplit.Approaches.Operations.MachineOuter.inspectLexical",
