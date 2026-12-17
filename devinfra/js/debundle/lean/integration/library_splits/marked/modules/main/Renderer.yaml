@@ -1,5 +1,3 @@
 private_helpers: true
-source_matches:
-  - match: |
-      var Renderer = class { ANYTHING; options; parser; ANYTHING; };
-    bindings: [Renderer]
+members:
+  - selector: { export: Renderer }

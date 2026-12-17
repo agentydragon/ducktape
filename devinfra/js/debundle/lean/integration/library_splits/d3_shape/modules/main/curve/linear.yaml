@@ -1,3 +1,5 @@
+members:
+  - selector: { export: curveLinear }
 source_matches:
   - match: |
       Linear.prototype = { ANYTHING, point: function(x, y) {
@@ -10,5 +12,3 @@ source_matches:
     bindings: [Linear]
   - match: "Linear.prototype = EXPR;"
     claim_statement: true
-  - match: "function curveLinear(context) { return new Linear(context); }"
-    bindings: [curveLinear]

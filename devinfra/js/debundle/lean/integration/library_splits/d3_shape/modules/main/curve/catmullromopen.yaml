@@ -1,3 +1,5 @@
+members:
+  - selector: { export: curveCatmullRomOpen }
 source_matches:
   - match: |
       CatmullRomOpen.prototype = { ANYTHING, lineEnd: function() {
@@ -6,5 +8,3 @@ source_matches:
     bindings: [CatmullRomOpen]
   - match: "CatmullRomOpen.prototype = EXPR;"
     claim_statement: true
-  - match: "var curveCatmullRomOpen = AST_CONTAINS_BINDING(CatmullRomOpen);"
-    bindings: [curveCatmullRomOpen]

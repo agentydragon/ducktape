@@ -1,3 +1,5 @@
+members:
+  - selector: { export: curveBasis }
 source_matches:
   - match: "function basisPoint(s,x,y) { s._context.bezierCurveTo((2 * s._x0 + s._x1) / 3, ARGS); }"
     bindings: [basisPoint]
@@ -5,5 +7,3 @@ source_matches:
     bindings: [Basis]
   - match: "Basis.prototype = EXPR;"
     claim_statement: true
-  - match: "function curveBasis(ctx) { return new Basis(ctx); }"
-    bindings: [curveBasis]

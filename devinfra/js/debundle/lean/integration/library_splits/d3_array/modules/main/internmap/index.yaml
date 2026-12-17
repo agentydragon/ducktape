@@ -1,12 +1,19 @@
 members:
+  - selector: { export: InternMap }
   - selector: { export: InternSet }
 source_matches:
   - match: |
-      class InternMap extends Map {
-        constructor(values, convert = keyOf) { STMT_LIST; }
-        get(key) { return super.get(internGet(this, key)); }
-        ANYTHING;
-        set(key, value) { return super.set(internSet(this, key), value); }
-        delete(key) { return super.delete(internDelete(this, key)); }
+      function internGet({_intern: cache, _key: key}, value) {
+        const token = key(value);
+        return cache.has(token) ? cache.get(token) : value;
       }
-    bindings: [InternMap, keyOf, internGet, internSet, internDelete]
+      function internSet({_intern: cache, _key: key}, value) {
+        const token = key(value);
+        return cache.has(token) ? cache.get(token) : (cache.set(token, value), value);
+      }
+      function internDelete({_intern: cache, _key: key}, value) {
+        const token = key(value);
+        return cache.has(token) && (value = cache.get(token), cache.delete(token)), value;
+      }
+      function keyOf(value) { return EXPR ? value.valueOf() : value; }
+    bindings: [internGet, internSet, internDelete, keyOf]

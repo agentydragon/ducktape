@@ -1,3 +1,6 @@
+members:
+  - selector: { export: curveMonotoneX }
+  - selector: { export: curveMonotoneY }
 source_matches:
   - match: "function sign(x) { return x < 0 ? -1 : 1; }"
     bindings: [sign]
@@ -17,7 +20,3 @@ source_matches:
     claim_statement: true
   - match: "ReflectContext.prototype = EXPR;"
     claim_statement: true
-  - match: "function curveMonotoneX(ctx) { return new MonotoneX(ctx); }"
-    bindings: [curveMonotoneX]
-  - match: "function curveMonotoneY(ctx) { return new MonotoneY(ctx); }"
-    bindings: [curveMonotoneY]
