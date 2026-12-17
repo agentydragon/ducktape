@@ -316,11 +316,19 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
               let ids := refusals.toList.flatMap fun (earlier, later) => [earlier, later]
               return { checked, refusals, units := ids.eraseDups.map locate } })
       let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
-        guard (strength == .allOutcomes)
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
         return ⟨exports, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
-      return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure
-        (planFor promises work.get plan boundary)
+      let route : ExchangePlan promises source candidate := Id.run do
+        if strength == .allOutcomes then return planFor promises work.get plan boundary
+        -- The pivot's evaluator proof need not cover every outcome. An empty
+        -- object still has an exact machine budget: compare the two actual
+        -- prefixes (including the allocated heaps) independently of that proof.
+        if (rows.before.units.take work.get.count).any (fun u => u.stmt matches .decl .const _ (.obj [])) then
+          if let some saved := boundary then
+            if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
+              return .machine checked
+        return .script work.get plan.get
+      return .exchanged allowed ⟨strength, exports, holds⟩ allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))

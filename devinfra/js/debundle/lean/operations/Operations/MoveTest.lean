@@ -459,6 +459,32 @@ private def testDiscardedArrayPrefix : IO Unit := do
   if (MachinePrefix.prefixBudget? linked.ready rows false).isSome then
     throw (IO.userError "accepted a discarded spread without native iteration")
 
+/-- Advancing an allocation across a discarded number uses the real linked
+machine budget, even though the evaluator's generic pivot reports less. -/
+private def testAllocationPivot : IO Unit := do
+  let move := extract "early.mjs" [1]
+  let graph ← graphSource "7; const box = {}; export { box };"
+  let moved ← IO.ofExcept (moveIn graph move)
+  let .behavioral level _ (.machine machine) := moved.layout.proof
+    | throw (IO.userError "allocation pivot did not retain its machine proof")
+  if level == .allOutcomes then
+    throw (IO.userError "changed the evaluator strength of the pivot")
+  let d := moved.startupDisplay
+  for fuel in [0, 1, 3, 4, 5, 6] do
+    have _same := machine.before World.probe d fuel
+    match beforeJobs World.probe d fuel moved.layout.installed with
+    | .fuel => unless fuel < 6 do throw (IO.userError "allocation exhausted at six ticks")
+    | .ok () _ => unless fuel == 6 do throw (IO.userError "allocation finished too early")
+    | _ => throw (IO.userError "unexpected allocation outcome")
+  let deployment : WindowDeployment := {window := {}, startup := {}, checkStartup := true, json := .null}
+  let startup ← IO.ofExcept (moved.checkDeploymentStartup deployment)
+  unless (SyntaxMatch.programEq startup.candidate moved.layout.installed).isSome do
+    throw (IO.userError "deployment checked a different allocation layout")
+  let stop ← graphSource "throw 7; const box = {};"
+  let shifted ← IO.ofExcept (moveIn stop move)
+  if shifted.layout.proof matches .behavioral _ _ (.machine _) then
+    throw (IO.userError "certified different heaps at a throw")
+
 /-- A throw hides the extra private initialization only if it cannot
 observe that binding. Neither outcome permits an exact placement. -/
 private def testPrivatePivot : IO Unit := do
@@ -956,6 +982,7 @@ def test : IO Unit := do
   testDiscardedArrayPrefix
   testSpreadPlacement
   testPrivatePivot
+  testAllocationPivot
   testDirectCallContinuation
   testPrivateCall false false
   testPrivateCall false true
