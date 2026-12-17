@@ -6241,6 +6241,8 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.run",
         "EsmSplit.Approaches.Operations.MachineCallBoundary.Reached.initializer",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Cut.before",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.Cut.program",
     ],
     deps = [":operations_machine_call_boundary"],
 )
@@ -6283,6 +6285,7 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_interactive_call",
+        ":operations_machine_call_boundary",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
