@@ -87,13 +87,10 @@ def step (k : BindingSpec) (obj : Obj) (n : Nat) :
     let s := a.state
     let refused := Interaction.Step.finish (W := w) (Cursor := Turn w n) (Event := Event)
       (Reply := Response) (α := Unit) (.unknown (.model "lost callback binding") s)
-    if s.world.handed.findIdx? (· == k.callback) != some k.slot then refused else
-    match s.objAt k.callback, s.cellAt k.cell with
-    | some actual, some ⟨some value, true⟩ =>
-      if (StateMatch.objMatch actual obj).isSome then
-        .ask ⟨a.op, a.msg, value⟩ (.undef :: value :: s.world.handed.toList.map Val.obj) s (resume k n a)
-      else refused
-    | _, _ => refused
+    match k.retainedValue obj s with
+    | .ok ⟨value, _⟩ =>
+      .ask ⟨a.op, a.msg, value⟩ (.undef :: value :: s.world.handed.toList.map Val.obj) s (resume k n a)
+    | .error _ => refused
 
 def every {P : Response → Prop} (check : (r : Response) → Except String (PLift (P r))) :
     (xs : List Response) → Except String (PLift (∀ r ∈ xs, P r))

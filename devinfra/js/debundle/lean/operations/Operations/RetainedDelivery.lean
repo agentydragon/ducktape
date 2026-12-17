@@ -1,7 +1,6 @@
 module
 
 public import Operations.CallbackBinding
-public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.VisibleCallback
 
 @[expose] public section
@@ -50,17 +49,9 @@ def deliverFor (issue : Nat → CoreJS.Request → M w Told)
     | .ok result next =>
       match reported : toldOf result next with
       | .ok event after =>
-        let .isTrue slotOk := (inferInstance : Decidable
-          (after.world.handed.findIdx? (· == k.callback) = some k.slot)) | throw "lost callback slot"
-        match found : after.objAt k.callback with
-        | some actual =>
-          let some ⟨eq⟩ := StateMatch.objMatch actual o | throw "changed retained closure"
-          match cell : after.cellAt k.cell with
-          | some ⟨some value, true⟩ =>
-            return ⟨receiver, args, entered, asked, held.after_talk asked, result, next,
-              ran, event, after, reported, ⟨slotOk, eq ▸ found⟩, value, cell⟩
-          | _ => throw "missing mutable capture"
-        | none => throw "lost retained object"
+        let ⟨value, ⟨kept, cell⟩⟩ ← k.retainedValue o after
+        return ⟨receiver, args, entered, asked, held.after_talk asked, result, next,
+          ran, event, after, reported, kept, value, cell⟩
       | _ => throw "callback report failed"
     | _ => throw "callback did not return or throw"
   | _ => throw "missing retained delivery"

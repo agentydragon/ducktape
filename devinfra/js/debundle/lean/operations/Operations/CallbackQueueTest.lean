@@ -135,6 +135,13 @@ public def main : IO Unit := do
           if decision == .accept then
             let .ok () paused := beforeJobs w d 100 state.layout.installed
               | throw (IO.userError "missing machine checkpoint")
+            let some originalCallback := site.atCall.objAt address
+              | throw (IO.userError "missing registration closure")
+            let ⟨value, _⟩ ← IO.ofExcept (k.retainedValue originalCallback paused)
+            unless value == .num 1 do throw (IO.userError "lost the callback write before draining")
+            let lost := { paused with world := { paused.world with handed := #[] } }
+            unless k.retainedValue originalCallback lost matches .error "lost callback slot" do
+              throw (IO.userError "restored a dropped callback handle")
             unless CallbackQueue.drain 1 k expected.writes paused matches .error "exhausted job budget" do
               throw (IO.userError "accepted exhausted FIFO")
             unless inspect { k with lexical := "twin" } expected replies matches .error "different captured binding" do

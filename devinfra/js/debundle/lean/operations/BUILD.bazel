@@ -5496,6 +5496,7 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_callback_handle",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -5504,6 +5505,7 @@ lean_proof_test(
     modules = ["Operations.CallbackBinding"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackDelivery.BindingSpec.handoff",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.BindingSpec.retainedValue",
         "EsmSplit.Approaches.Operations.CallbackDelivery.aliases",
         "EsmSplit.Approaches.Operations.handoffWitness",
     ],
@@ -5517,7 +5519,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_callback_binding",
-        "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:corejs_visible_callback",
     ],
 )
