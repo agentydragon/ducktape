@@ -5782,6 +5782,7 @@ executable_test(
     src = "Operations/HostExchangeTest.lean",
     module_system = True,
     deps = [
+        ":operations_callback_binding",
         ":operations_host_exchange",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
