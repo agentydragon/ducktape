@@ -5,7 +5,7 @@ Alloy collects metrics; Mimir stores them and evaluates the alerting/recording r
 
 from __future__ import annotations
 
-from cdk8s import ApiObjectMetadata, App, Chart, JsonPatch
+from cdk8s import App, Chart, JsonPatch
 from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecInstall,
     HelmReleaseSpecInstallCrds,
@@ -15,15 +15,12 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecUpgradeRemediation,
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
-from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
-from python.runfiles import Runfiles
 
 from cluster.cdk8s import node_scheduling, ntfy, piraeus_storage
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
-from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 
 NAME = "monitoring-stack"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/monitoring"
@@ -181,22 +178,6 @@ def _alertmanager_config() -> dict[str, object]:
     }
 
 
-def _runtime_collector() -> dict[str, object]:
-    script = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/monitoring/talos_runtime.py"
-    return {
-        "name": "talos-runtime",
-        "image": "python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd",
-        "command": ["python", "-I", "-B", "-c", script.read_text()],
-        "env": [{"name": "NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}}],
-        # Reuse the chart's sys volume. Only read cgroup statistics and block device symlink names.
-        "volumeMounts": [
-            {"name": "sys", "subPath": "fs/cgroup", "mountPath": "/host/cgroup", "readOnly": True},
-            {"name": "sys", "subPath": "dev/block", "mountPath": "/host/block", "readOnly": True},
-        ],
-        "resources": {"requests": {"cpu": "2m", "memory": "16Mi"}, "limits": {"memory": "48Mi"}},
-    }
-
-
 def _values() -> dict[str, object]:
     return {
         # Owned by the monitoring-crds Kustomization instead, so a ServiceMonitor
@@ -289,8 +270,6 @@ def _values() -> dict[str, object]:
         "prometheus": {"enabled": False, "serviceAccount": {"createTokenSecret": False}},
         "prometheus-node-exporter": {
             "fullnameOverride": "prometheus-node-exporter",
-            "sidecars": [_runtime_collector()],
-            "sidecarVolumeMount": [{"name": "runtime-metrics", "mountPath": "/textfiles", "readOnly": False}],
             # Must match ducktape.raplMetrics.gid on Rugged. The host grants this
             # group read access only to root-owned Intel RAPL energy_uj files; the
             # exporter remains UID 65534 and has no added capabilities.
@@ -299,7 +278,6 @@ def _values() -> dict[str, object]:
             # misses from per-queue imbalance. The collector's read-only ethtool
             # requests work with the existing unprivileged security context.
             "extraArgs": [
-                "--collector.textfile.directory=/textfiles",
                 "--collector.ethtool",
                 "--collector.ethtool.device-include=^eno1$",
                 "--collector.ethtool.metrics-include=^(rx_packets|rx_bytes|rx_missed_errors|rx_no_buffer_count|rx_fifo_errors|rx_queue_[0-9]+_(packets|bytes|drops))$",
@@ -462,25 +440,6 @@ def chart(app: App) -> Chart:
     # because this endpoint is scraped by Alloy without a bearer token. A patch,
     # because synthesis drops a None inside `values`.
     release.add_json_patch(JsonPatch.add("/spec/values/coreDns/serviceMonitor/authorization", None))
-    # A stopped sidecar can leave a valid textfile behind in the shared emptyDir.
-    healthy = (
-        '(talos_runtime_collection_success{job="node-exporter"} == 1) and on (instance) '
-        '(time() - node_textfile_mtime_seconds{job="node-exporter",file="/textfiles/talos_runtime.prom"} < 180)'
-    )
-    missing = Rule.alert(
-        "TalosRuntimeMetricsMissing",
-        f'group by (node) (kube_node_info{{job="kube-state-metrics",os_image=~"Talos.*"}}) unless on (node) ({healthy})',
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="Missing or stale containerd cgroup metrics on {{ $labels.node }}",
-        description="Check the talos-runtime sidecar, /podruntime/runtime and node-exporter's textfile collector.",
-    )
-    PrometheusRule(
-        chart,
-        "talos-runtime-metrics",
-        metadata=ApiObjectMetadata(name="talos-runtime-metrics", namespace=NAMESPACE),
-        spec=PrometheusRuleSpec(groups=[group("talos-runtime", [missing])]),
-    )
     return chart
 
 

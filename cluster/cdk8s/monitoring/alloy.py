@@ -9,6 +9,7 @@ from __future__ import annotations
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
+from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from python.runfiles import Runfiles
 
 from cluster.cdk8s import node_scheduling
@@ -26,6 +27,7 @@ from cluster.cdk8s.monitoring import (
     tempo,
 )
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
+from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/alloy"
 # The chart's default `alloy.listenPort`, serving Alloy's own /metrics.
@@ -147,8 +149,27 @@ def chart(app: App) -> Chart:
             },
             "controller": {
                 "type": "daemonset",
+                # Talos runs CRI containerd outside the pod and kubelet cgroups scraped by cAdvisor.
+                # Only the exporter sees the read-only host cgroup mount. On other hosts the glob matches nothing.
+                "extraContainers": [
+                    {
+                        "name": "talos-runtime",
+                        "image": "ghcr.io/arianvp/cgroup-exporter:0.3.3-amd64@sha256:05d2f08a9eb409b8c569a6049744e478f6e00ec05209a4bfe1104d9b750d1944",
+                        "args": ["-listen-address=127.0.0.1:13232", "-cgroup=podruntime/runtime"],
+                        "volumeMounts": [{"name": "cgroup", "mountPath": "/sys/fs/cgroup", "readOnly": True}],
+                        "securityContext": {
+                            "runAsUser": 65534,
+                            "runAsNonRoot": True,
+                            "allowPrivilegeEscalation": False,
+                            "readOnlyRootFilesystem": True,
+                            "capabilities": {"drop": ["ALL"]},
+                        },
+                        "resources": {"requests": {"cpu": "2m", "memory": "16Mi"}, "limits": {"memory": "48Mi"}},
+                    }
+                ],
                 "volumes": {
                     "extra": [
+                        {"name": "cgroup", "hostPath": {"path": "/sys/fs/cgroup", "type": "Directory"}},
                         {"name": "wal", "hostPath": {"path": _NODE_STORAGE_PATH, "type": "DirectoryOrCreate"}},
                         {"name": "pod-logs", "hostPath": {"path": "/var/log/pods", "type": "Directory"}},
                     ]
@@ -295,6 +316,22 @@ def chart(app: App) -> Chart:
                 ),
             ],
         ),
+    )
+    # A successful scrape can be empty if the Talos cgroup path or hierarchy changes.
+    missing = Rule.alert(
+        "TalosRuntimeMetricsMissing",
+        'group by (node) (kube_node_info{job="kube-state-metrics",os_image=~"Talos.*"}) unless on (node) '
+        'cgroup_memory_pgmajfault{job="talos-runtime",cgroup="podruntime/runtime"}',
+        for_="15m",
+        labels={"severity": "warning"},
+        summary="Missing containerd cgroup metrics on {{ $labels.node }}",
+        description="Check the alloy-node talos-runtime sidecar and whether /podruntime/runtime is still a leaf cgroup.",
+    )
+    PrometheusRule(
+        chart,
+        "talos-runtime-metrics",
+        metadata=ApiObjectMetadata(name="talos-runtime-metrics", namespace=NAMESPACE),
+        spec=PrometheusRuleSpec(groups=[group("talos-runtime", [missing])]),
     )
     return chart
 
