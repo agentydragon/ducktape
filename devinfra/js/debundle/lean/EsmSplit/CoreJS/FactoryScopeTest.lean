@@ -22,7 +22,7 @@ public def main : IO Unit := do
   let some saved := env.vars.lookup "saved" | throw (IO.userError "missing destination")
   let some ⟨factory, _⟩ := FactoryBinding.forReceiver? link.ready units 3 receiver
     | throw (IO.userError "missed the factory with a hoisted closure")
-  let some watch := recordReceiver? link.ready (fun _ => IncomingRegions.prepare? link.ready) units 3 true
+  let some watch := recordReceiver? link.ready (Thunk.mk fun _ => IncomingRegions.prepare? link.ready) units 3 true
     | throw (IO.userError "missing receiver for the projected read")
   unless watch.cell == receiver && watch.factory.isSome && watch.allowed 0 &&
       !watch.allowed receiver.region && !watch.allowed saved.region && !watch.allowed factory.addr.region do
