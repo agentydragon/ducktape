@@ -26,8 +26,8 @@ lean_library(
     module_system = True,
     deps = [
         ":replay",
+        "//devinfra/js/debundle/lean:corejs_external_call",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
     ],
 )
 

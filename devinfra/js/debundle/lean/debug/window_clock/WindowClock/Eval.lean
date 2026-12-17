@@ -2,7 +2,7 @@ module
 
 public import WindowClock.Replay
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.StableIntrinsic
+public import EsmSplit.CoreJS.ExternalCall
 
 @[expose] public section
 
@@ -26,28 +26,37 @@ private theorem resolve (reads : Reads w) (s : State w) :
   · simp only [hostMember, obs, ↓reduceIte, read]
     rfl
   rw [hostMember, ite_eq_right obs]
-  change readHostMember "Date" "now" s = _
-  have err : errorOwnString "Date" (.str "now") s = .ok none s := by
-    unfold errorOwnString
-    cases w.errorInstance "Date" s.world.state <;> rfl
-  simp only [readHostMember, M.bind_apply, err, read]
+  change readObservedRef (.property "Date" "now") s = _
+  rw [read]
   rfl
 
+/-- Evaluate the binding and property before starting the conversation.
+The two final ticks enter the call and consume the deployment reply. -/
+def readNow (env : Env) (n : Nat) : M w Val :=
+  Machine.run (n + 11) (.expr env now, []) >>= Machine.Ret.val?
+
+open Machine in
 private theorem call (env : Env) (n : Nat) (s : State w) (reads : Reads w)
     (route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false) :
-    evalExpr (n + 3) env now s = converse (n + 1) hostCode [] message s := by
-  change ((readObservedRef (.binding "Date") >>= fun base =>
-    getProp (callFn (n + 2)) base (.str "now") >>= fun callee =>
-      callFn (n + 2) callee base []) : M w Val) s = _
-  rw [reads.binding.readObservedRef_eq_pure (by rfl), pure_bind]
-  change ((hostMember "Date" "now" >>= fun callee =>
-    callFn (n + 2) callee (.host "Date") []) : M w Val) s = _
-  simp only [M.bind_apply, resolve reads]
-  change hostInvoke (fun run => run) (converse (n + 1)) IntrinsicName.dateNow (.host "Date") [] s = _
-  simp only [hostInvoke, show CollectionCall.local? IntrinsicName.dateNow (.host "Date") [] = none from rfl,
-    show (IntrinsicName.dateNow == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
-    show (IntrinsicName.dateNow == Object.hasOwnHandle) = false from rfl,
-    M.bind_apply, getState, route, State.programGenerator, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+    readNow env n s =
+      ((Next.over [] <$> guarded (do give (.val (← Machine.converse (n + 1) hostCode [] message)))) >>=
+        Machine.run (n + 2) >>= Machine.Ret.val?) s := by
+  let stack := [Frame.methodBase env (.str "now") []]
+  change (((Next.over stack <$> guarded (do give (.val (← readObservedRef (.binding "Date"))))) >>=
+    Machine.run (n + 7)) >>= Machine.Ret.val?) s = _
+  rw [reads.binding.readObservedRef_eq_pure (by rfl)]
+  change (((Next.over [] <$> guarded (do
+      let callee ← hostMember "Date" "now"
+      pure (.args env [], [.callArgs callee (.host "Date")]))) >>= Machine.run (n + 4)) >>= Machine.Ret.val?) s = _
+  have read : (hostMember "Date" "now" : M w Val) = pure (.host IntrinsicName.dateNow) :=
+    funext (resolve reads)
+  rw [read]
+  change (((Next.over [] <$> guarded (do give (.val (← Machine.call (n + 2)
+      (.host IntrinsicName.dateNow) (.host "Date") [])))) >>= Machine.run (n + 2)) >>= Machine.Ret.val?) s = _
+  have eligible : ExternalCall.eligible s IntrinsicName.dateNow (.host "Date") [] := by
+    simp only [ExternalCall.eligible, route]
+    rfl
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ExternalCall.machine eligible]
   rfl
 
 private theorem finish (env : Env) (n : Nat) (s : State w) (reads : Reads w)
@@ -56,17 +65,19 @@ private theorem finish (env : Env) (n : Nat) (s : State w) (reads : Reads w)
     (reply : w.talk message s.world.state = match entry with
       | some ms => (.done (.prim (.num (Float.ofNat ms))), next)
       | none => (.unknown "Date.now exhausted the deployment input", s.world.state)) :
-    evalExpr (n + 3) env now s = match (generalizing := false) entry with
+    readNow env n s = match (generalizing := false) entry with
       | some ms => .ok (.num (Float.ofNat ms)) {s with world := {s.world with state := next}}
       | none => .unknown (.world "Date.now exhausted the deployment input") s := by
   rw [call env n s reads route]
-  cases entry <;> simp only [converse, conversationStep, M.bind_apply, talk, reply] <;> rfl
+  cases entry <;>
+    simp only [map_eq_pure_bind, Machine.guarded, attempt, Machine.converse, conversationStep,
+      M.bind_apply, talk_apply, reply] <;> rfl
 
 theorem evaluate (d : WindowDeployment) (env : Env) (n : Nat) (s : State d.world)
     (reads : Reads d.world)
     (route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false)
     (declined : Startup.startFunction d.startup message s.world.state.toWindow = none) :
-    evalExpr (n + 3) env now s = match d.replay.now[s.world.state.input.nowConsumed]? with
+    readNow env n s = match d.replay.now[s.world.state.input.nowConsumed]? with
       | some ms => .ok (.num (Float.ofNat ms)) {s with world := {s.world with state := advanced s.world.state}}
       | none => .unknown (.world "Date.now exhausted the deployment input") s :=
   finish env n s reads route _ _ (dispatch d s.world.state declined)
@@ -79,7 +90,7 @@ theorem profile (d : WindowDeployment) (ps : List HostPromise) (env : Env) (n : 
     (included : HostPromise.ecmascript ∈ ps)
     (route : hostAnswers s IntrinsicName.dateNow (.host "Date") [] = false)
     (declined : Startup.startFunction d.startup message s.world.state.toWindow = none) :
-    evalExpr (n + 3) env now s = match d.replay.now[s.world.state.input.nowConsumed]? with
+    readNow env n s = match d.replay.now[s.world.state.input.nowConsumed]? with
       | some ms => .ok (.num (Float.ofNat ms)) {s with world := {s.world with state := advanced s.world.state}}
       | none => .unknown (.world "Date.now exhausted the deployment input") s := by
   have h : HostPremises.ecmascript.Satisfied ((HostPromise.premisesFor ps).specialize d.world) :=

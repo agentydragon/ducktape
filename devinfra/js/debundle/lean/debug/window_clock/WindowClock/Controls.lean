@@ -15,12 +15,12 @@ public def main : IO Unit := do
     calls := #["earlier"]
     input := {randomConsumed := 2, nowConsumed := 1, arraySortsConsumed := 3} }
   let s : State w := {initialState w 0 [] with world := {state := r, handed := #[]}}
-  let .ok (.num ms) t := evalExpr (W := w) 3 env now s
+  let .ok (.num ms) t := readNow (w := w) env 0 s
     | throw (IO.userError "second reading did not complete")
   unless ms == 37 && t.world.state.calls == #["earlier", "Date.now"] do
     throw (IO.userError "wrong reading or call order")
-  let .unknown (.world why) stopped := evalExpr (W := w) 3 env now t
-    | throw (IO.userError "missing clock input did not stop the evaluator")
+  let .unknown (.world why) stopped := readNow (w := w) env 0 t
+    | throw (IO.userError "missing clock input did not stop the machine")
   unless why == "Date.now exhausted the deployment input" do throw (IO.userError why)
   for state in [t, stopped] do
     let cursor := state.world.state.input
@@ -30,7 +30,7 @@ public def main : IO Unit := do
 
   -- A populated tape does not establish the Date binding.
   let .unknown (.unansweredHostRef (.binding "Date")) missing :=
-      evalExpr (W := d.world) 3 env now (initialState d.world 0 [])
+      readNow (w := d.world) env 0 (initialState d.world 0 [])
     | throw (IO.userError "expected a missing binding without the ECMAScript contract")
   unless missing.world.state.input.nowConsumed == 0 do
     throw (IO.userError "an unresolved binding consumed a reading")
