@@ -3681,6 +3681,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachinePrefix.checkBudget?",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexical",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalValue?",
+        "EsmSplit.Approaches.Operations.SharedPrefix.varLiteral",
+        "EsmSplit.Approaches.Operations.SharedPrefix.varStep?",
     ],
     deps = [
         ":operations_machine_initializer",

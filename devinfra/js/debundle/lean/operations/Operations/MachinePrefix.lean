@@ -74,6 +74,17 @@ abbrev ExchangeBudget (s : State World.probe) (us : List LinkedUnit) (n : Nat) :
     Machine.runUnits (k+2) us (linkState w d s) =
       if k < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d next)}
 
+private def prependExchange {s mid : State World.probe} {n id : Nat} {env : Env}
+    {stmt : Stmt} {us : List LinkedUnit}
+    (first : SharedPrefix.Step s n id env stmt mid) (rest : ExchangeBudget mid us n) :
+    ExchangeBudget s ((id, stmt, env) :: us) :=
+  ⟨rest.1, by
+    intro w d k h
+    rw [runCons (id, stmt, env) us (first w d k h)]
+    by_cases short : k < 2
+    · simp [short]
+    · simpa only [short, false_and, ↓reduceIte] using rest.2 w d k h⟩
+
 private def Result (s : State World.probe) (us : List LinkedUnit) : Mode → Type
   | .ordinary => PrefixBudget s us
   | .lexical known => LexicalBudget s us known
@@ -109,12 +120,11 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
   | (id, .decl .const x e, env) :: us, .exchange n => do
     let ⟨mid, first⟩ ← SharedPrefix.step? s n id env x e
     let ⟨last, rest⟩ ← fold? nativeSpread mid us (.exchange n)
-    return ⟨last, by
-      intro w d k h
-      rw [runCons (id, .decl .const x e, env) us (first w d k h)]
-      by_cases short : k < 2
-      · simp [short]
-      · simpa only [short, false_and, ↓reduceIte] using rest w d k h⟩
+    return prependExchange first ⟨last, rest⟩
+  | (id, .decl .var x e, env) :: us, .exchange n => do
+    let ⟨mid, first⟩ ← SharedPrefix.varStep? s n id env x e
+    let ⟨last, rest⟩ ← fold? nativeSpread mid us (.exchange n)
+    return prependExchange first ⟨last, rest⟩
   | _ :: _, _ => none
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
