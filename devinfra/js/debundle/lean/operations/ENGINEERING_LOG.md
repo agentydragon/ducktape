@@ -5,6 +5,21 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: registration at two ticks
+
+[RegistrationFrame.checkAt?](Operations/RegistrationFrame.lean) accepts a
+private `const flag = true` crossing an opaque world operation with no
+operands or exports. At fuel 2 in the probe world, the machine exhausts
+its budget with the declaration first and reports an unknown operation
+with it second. The [executable comparison](https://app.buildbuddy.io/invocation/cae7b040-6fe0-46d7-8d78-130e205a89c7)
+rules out directly substituting the machine in the old all-budget theorem.
+
+R7 covers calls once reached. R8 must also account for executions that
+stop earlier. [Strict startup](Operations/StartupTransfer.lean) checks
+one admitted world and bound. A universal pre-drain equality can transfer
+every checkpoint, but requiring that optional proof would exclude some
+currently certified scripts.
+
 ## 2026-12-17: ownership depends on readers and initialization order
 
 The same layout on [two Marked releases](https://app.buildbuddy.io/invocation/6c93c1ed-2637-4d1e-979c-fe221758d06d)
