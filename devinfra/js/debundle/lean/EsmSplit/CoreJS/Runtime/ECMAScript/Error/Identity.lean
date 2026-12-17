@@ -1,9 +1,10 @@
 module
 
 public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.ClassOrigin
+public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.HostObservation
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Definition
-public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.CoreJS.Runtime.HostInteraction
 
 public section
 
