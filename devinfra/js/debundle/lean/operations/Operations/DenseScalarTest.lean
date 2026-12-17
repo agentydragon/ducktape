@@ -7,14 +7,14 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 private def program (rows : List (Nat × Stmt)) : Program :=
   ⟨"main", [⟨"main", [], rows, []⟩]⟩
 
-private def compare (a b : Program) (expected : Bool) : IO Unit := do
+private def compare (a b : Program) (expected : Bool) (positions : List Nat := [1]) : IO Unit := do
   let ps := [HostPromise.nativeArrayIteration]
   let pair ← IO.ofExcept (checkProbePair a b)
   let rows := OrderedMachine.scheduleRows pair
   let work := MachineFamily.prepare pair rows
   let some ⟨ready⟩ := work.initial | throw (IO.userError "different initial stores")
   let plan := ExactProjectedSwap.scriptFor rows.before.units rows.after.units
-  unless plan == some [1] do throw (IO.userError "unexpected scalar exchange")
+  unless plan == some positions do throw (IO.userError "unexpected scalar exchange")
   let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
   let dense := fun promises => checkDensePlacement? promises pair rows work.initial (Thunk.mk fun _ => plan)
   let joint := DenseDecision.joint? ps work plan ⟨exported, empty⟩
@@ -30,6 +30,9 @@ private def compare (a b : Program) (expected : Bool) : IO Unit := do
     throw (IO.userError "changed linked move")
   if (checkDensePlacement? ps pair rows work.initial (Thunk.mk fun _ => some [0])).isSome then
     throw (IO.userError "accepted the wrong script")
+  for wrong in [positions.dropLast, positions ++ [positions.headD 0, positions.headD 0]] do
+    if (DenseDecision.joint? ps work (some wrong) ⟨exported, empty⟩).isSome then
+      throw (IO.userError "accepted a truncated or redundant script")
   if (dense []).isSome then throw (IO.userError "accepted without native iteration")
 
 public def main : IO Unit := do
@@ -42,3 +45,17 @@ public def main : IO Unit := do
     let dst := program [table, (2,y), (1,x), discarded, copy]
     compare src dst expected
     compare dst src expected
+
+  let x := (1, Stmt.decl .const "text" (.str "ignored"))
+  let y := (2, Stmt.decl .const "number" (.num 7))
+  let z := (5, Stmt.decl .const "another" (.num 9))
+  let src := program [table, x, y, z, discarded, copy]
+  let dst := program [table, z, y, x, discarded, copy]
+  compare src dst true [2,1,2]
+  compare dst src true [2,1,2]
+
+  -- The unchanged copy can also have run before the first swap.
+  let before := program [table, copy, x, y, z, discarded]
+  let after := program [table, copy, z, y, x, discarded]
+  compare before after true [3,2,3]
+  compare after before true [3,2,3]
