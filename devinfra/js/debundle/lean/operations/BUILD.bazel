@@ -4561,6 +4561,8 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DenseDecision.joint?",
+        "EsmSplit.Approaches.Operations.DenseDecision.native_after_writes",
+        "EsmSplit.Approaches.Operations.DenseDecision.joint_without_native",
         "EsmSplit.Approaches.Operations.DenseDecision.Trace.machine",
         "EsmSplit.Approaches.Operations.DenseDecision.Trace.run",
         "EsmSplit.Approaches.Operations.DenseDecision.Checked.holds",

@@ -299,6 +299,49 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
     rw [left.machine, right.machine, same, budget])
   return (saved.checked.unconditional, ⟨.mk work offered saved left (by rw [same, depth, budget]; exact right)⟩)
 
+/-- Filtering host reads can narrow observations, but cannot remove or
+synthesize the separate native iterator contract. -/
+theorem native_after_writes (written : List HostRef) (ps : List HostPromise) :
+    HostPromise.nativeArrayIteration ∈ (HostPromise.withoutReads written ps).1 ↔
+    HostPromise.nativeArrayIteration ∈ ps := by
+  induction ps with
+  | nil => simp [HostPromise.withoutReads]
+  | cons p ps ih =>
+    simp only [HostPromise.withoutReads]
+    cases h : HostPromise.omitReads written p with
+    | none =>
+      have ne : HostPromise.nativeArrayIteration ≠ p := by
+        intro eq
+        subst p
+        simp [HostPromise.omitReads, HostPromise.reads] at h
+      simpa only [List.mem_cons, ne, false_or] using ih
+    | some kept =>
+      have same : HostPromise.nativeArrayIteration = kept.1 ↔ HostPromise.nativeArrayIteration = p := by
+        unfold HostPromise.omitReads at h
+        split at h
+        · cases h
+          exact Iff.rfl
+        · cases p <;> try contradiction
+          dsimp only at h
+          split at h
+          · cases h
+            simp
+          · contradiction
+      simp only [List.mem_cons]
+      exact or_congr same ih
+
+/-- No amount of filtering unrelated host facts licenses a dense
+exchange without the original deployment promise. -/
+theorem joint_without_native (written : List HostRef) {ps : List HostPromise}
+    (missing : HostPromise.nativeArrayIteration ∉ ps) (work : MachineFamily.Prepared p q)
+    (plan : Option (List Nat)) (boundary : MachineFamily.Boundary work.pair) :
+    joint? (HostPromise.withoutReads written ps).1 work plan boundary = none := by
+  cases joint? (HostPromise.withoutReads written ps).1 work plan boundary with
+  | none => rfl
+  | some result =>
+    cases result.2.down with
+    | mk _ offered _ _ _ => exact False.elim (missing ((native_after_writes written ps).mp offered))
+
 end EsmSplit.Approaches.Operations.DenseDecision
 
 end
