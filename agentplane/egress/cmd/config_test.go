@@ -1,6 +1,7 @@
 package main
 
 import (
+	"log/slog"
 	"net/netip"
 	"os"
 	"slices"
@@ -245,6 +246,47 @@ func TestDurationSettingsRejectInvalidForms(t *testing.T) {
 				t.Fatalf("rule IDs %v, want %s", rules, tc.rule)
 			}
 		})
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the log_levels column once the field is reserved.
+func TestLogLevelReadsEitherFormButNotBoth(t *testing.T) {
+	withoutLevels := strings.Replace(validSettings, "log_levels:\n  root: INFO\n", "", 1)
+	load := func(t *testing.T, contents string) (config, error) {
+		t.Helper()
+		return configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
+	}
+	for _, tc := range []struct {
+		legacy, current string
+		want            slog.Level
+	}{
+		{"DEBUG", "LOG_LEVEL_DEBUG", slog.LevelDebug},
+		{"INFO", "LOG_LEVEL_INFO", slog.LevelInfo},
+		{"WARNING", "LOG_LEVEL_WARNING", slog.LevelWarn},
+		{"ERROR", "LOG_LEVEL_ERROR", slog.LevelError},
+	} {
+		for _, form := range []string{"log_levels:\n  root: " + tc.legacy + "\n", "log_level: " + tc.current + "\n"} {
+			c, err := load(t, withoutLevels+form)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := logLevel(c.settings); err != nil || got != tc.want {
+				t.Errorf("%q read as %v, %v; want %v", strings.TrimSpace(form), got, err, tc.want)
+			}
+		}
+	}
+	if got, err := logLevel(nil); err != nil || got != slog.LevelInfo {
+		t.Errorf("absent settings read as %v, %v; want INFO", got, err)
+	}
+	for contents, rule := range map[string]string{
+		validSettings + "log_level: LOG_LEVEL_DEBUG\n":       "message.oneof",
+		withoutLevels + "log_level: 99\n":                    "enum.defined_only",
+		withoutLevels + "log_level: LOG_LEVEL_UNSPECIFIED\n": "enum.not_in",
+	} {
+		_, err := load(t, contents)
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{rule}) {
+			t.Errorf("violated rules %v, want [%s]", got, rule)
+		}
 	}
 }
 

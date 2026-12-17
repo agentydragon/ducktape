@@ -1,0 +1,14 @@
+// The log level an Agentplane service settings file selects.
+edition = "2023";
+
+package agentplane.proto;
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/proto/loglevel;loglevelpb";
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_DEBUG = 1;
+  LOG_LEVEL_INFO = 2;
+  LOG_LEVEL_WARNING = 3;
+  LOG_LEVEL_ERROR = 4;
+}

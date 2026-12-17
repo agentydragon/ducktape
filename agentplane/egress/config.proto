@@ -6,12 +6,14 @@ package agentplane.egress;
 
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/log_level.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/egress/egressconfig";
 
 message Settings {
+  option (buf.validate.message).oneof = {fields: ["log_level", "log_levels"]};
   option (buf.validate.message).cel = {
     id: "settings.github_author_timeout_once"
     message: "set github_author_timeout or github_author_timeout_seconds, not both"
@@ -118,8 +120,15 @@ message Settings {
   string upstream_ca_file = 16;
   // Kubeconfig to use; omit for in-cluster.
   string kubeconfig = 17;
-  // Only the root logger is configurable; absent means INFO.
+  // Absent means INFO.
+  agentplane.proto.LogLevel log_level = 30 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use log_level. Only the root logger is configurable.
+  // CLEANUP(added 2026-12-17): reserve once the producers write log_level (step 2 of the LogLevel enum roll).
   map<string, string> log_levels = 18 [
+    deprecated = true,
     (buf.validate.field).map.keys.string = {
       in: ["root"]
     },

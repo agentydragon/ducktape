@@ -38,6 +38,7 @@ go_library(
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/probes",
+        "//agentplane/proto:log_level_go_proto",
         "//agentplane/protosettings",
         "@io_k8s_client_go//rest",
         "@org_golang_google_grpc//:grpc",
