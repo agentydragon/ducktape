@@ -6,6 +6,7 @@ public import Operations.MachinePrefix
 public import Operations.MachineRegExpDirect
 public import Operations.MachineRegExpReader
 public import Operations.MachineSegments
+import EsmSplit.CoreJS.HostAdmission
 
 public section
 
@@ -131,6 +132,20 @@ def resolveFactory? (ps : List HostPromise) (ready : State World.probe)
       let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
       factory? ps s id env x f text data h read ready readerRegion pivotRegion
   | _ => none
+
+/-- A source write rules out a factory certificate even if an earlier
+reader left a callable object in the reached state. The entry state and
+both crossed regions are arbitrary. -/
+theorem resolveFactory_after_write (ps : List HostPromise) {written : List HostRef}
+    (hit : HostRef.binding "RegExp" ∈ written) (ready s : State World.probe)
+    (readerRegion pivotRegion : Option Nat) (id : Nat) (x f : Name) (text : JSString) (env : Env) :
+    resolveFactory? (HostPromise.withoutReads written ps).1 ready readerRegion pivotRegion s
+      (id, .decl .var x (.call (.var f) [.str text]), env) = none := by
+  rw [resolveFactory?]
+  split
+  · rfl
+  · rw [HostPromise.observedBinding_after_write ps "RegExp" IntrinsicName.regExp hit]
+    rfl
 
 abbrev FactoryReader (ps : List HostPromise) := ReaderSwap ps (FactoryWrite ps)
 
