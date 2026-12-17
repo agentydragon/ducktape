@@ -289,7 +289,7 @@ theorem machineStartup (h : Delivery e.site w [.prim (.bool first)] propagate)
   rw [MachineCheckpoint.finish, h.atCall d route n]
   simp only [M.bind_apply, e.derived.conversation h d n]
   cases propagate
-  · simp only [Bool.false_eq_true, ↓reduceIte, modifyState, M.bind_apply]
+  · simp only [Bool.false_eq_true, ↓reduceIte, modifyState]
     erw [e.snapshot.continueWith {returned with region := 0} first (e.derived.retained h d).1 (n + 33)]
     rfl
   · rfl
