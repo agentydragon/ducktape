@@ -383,6 +383,21 @@ grafana_dashboard_visual_test(
 )
 
 grafana_dashboard(
+    name = "agentplane_go_runtime",
+    srcs = ["agentplane_go_runtime.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_go_runtime_dashboard_visual_test",
+    src = "test_agentplane_go_runtime_dashboard_visual.py",
+    dashboard = ":agentplane-go-runtime.json",
+)
+
+grafana_dashboard(
     name = "agentplane_environments",
     srcs = ["agentplane_environments.py"],
     deps = [

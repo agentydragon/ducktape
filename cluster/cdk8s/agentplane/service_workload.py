@@ -75,6 +75,7 @@ def add_service_workload(
     traffic_distribution: str | None = None,
     placement: node_scheduling.Placement | None = None,
     telemetry_enabled: bool = False,
+    metrics_enabled: bool = False,
     registry_secret_name: str | None = None,
     automount_service_account_token: bool = True,
     read_only_root_filesystem: bool = False,
@@ -121,8 +122,16 @@ def add_service_workload(
         ),
         security_context=PodSecurityContextProps(ensure_non_root=True, user=run_as, group=run_as, fs_group=run_as),
     )
+    if metrics_enabled and not telemetry_enabled:
+        raise ValueError(f"metrics_enabled requires telemetry_enabled: {name}")
     service_environment = (
-        {name: EnvValue.from_value(value) for name, value in telemetry.service_environment(env.namespace, name).items()}
+        {
+            key: EnvValue.from_value(value)
+            for key, value in {
+                **telemetry.service_environment(env.namespace, name),
+                **(telemetry.metrics_environment() if metrics_enabled else {}),
+            }.items()
+        }
         if telemetry_enabled
         else {}
     )

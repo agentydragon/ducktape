@@ -194,6 +194,7 @@ class App(Construct):
             termination_grace=Duration.seconds(60),
             placement=self.placement,
             telemetry_enabled=True,
+            metrics_enabled=True,
             registry_secret_name=self.registry_secret_name,
             go_memory_limit=True,
         )

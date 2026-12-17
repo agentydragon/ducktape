@@ -23,3 +23,13 @@ def service_environment(
         "OTEL_EXPORTER_OTLP_ENDPOINT": endpoint,
         "OTEL_TRACES_SAMPLER": "parentbased_always_on",
     }
+
+
+def metrics_environment() -> dict[str, str]:
+    """Exports the Go runtime and process metrics `agentplane/observability` registers, to Mimir over OTLP.
+
+    Only for long-lived services: each process exports under a fresh `service.instance.id`, so per-sandbox
+    processes would churn series. Services whose `/metrics` a ServiceMonitor scrapes already expose Go and
+    process collectors there and must not also export them over OTLP.
+    """
+    return {"OTEL_METRICS_EXPORTER": "otlp", "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative"}

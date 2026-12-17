@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -119,6 +120,10 @@ func TestOTLPMetricsExporterFlushesRuntimeAndCustomMetricsAtShutdown(t *testing.
 		t.Setenv(name, value)
 	}
 
+	const memoryLimit = 3 << 30
+	previousMemoryLimit := debug.SetMemoryLimit(memoryLimit)
+	t.Cleanup(func() { debug.SetMemoryLimit(previousMemoryLimit) })
+
 	shutdown, err := Init(context.Background(), "fallback-service")
 	if err != nil {
 		t.Fatalf("Init() error = %v", err)
@@ -144,6 +149,7 @@ func TestOTLPMetricsExporterFlushesRuntimeAndCustomMetricsAtShutdown(t *testing.
 	}
 	var foundHistogram bool
 	var foundGoroutines, foundHeapAlloc, foundGCCount, foundGCPause bool
+	var memoryLimitObserved int64
 	var foundProcessCPU, foundProcessRSS, foundProcessFDs bool
 	var instanceID string
 	for _, resourceMetrics := range request.ResourceMetrics {
@@ -169,6 +175,10 @@ func TestOTLPMetricsExporterFlushesRuntimeAndCustomMetricsAtShutdown(t *testing.
 					foundGoroutines = true
 				case "runtime.go.mem.heap_alloc":
 					foundHeapAlloc = true
+				case "runtime.go.mem.limit":
+					if points := item.GetGauge().GetDataPoints(); len(points) == 1 {
+						memoryLimitObserved = points[0].GetAsInt()
+					}
 				case "runtime.go.gc.count":
 					foundGCCount = true
 				case "runtime.go.gc.pause_total":
@@ -209,6 +219,9 @@ func TestOTLPMetricsExporterFlushesRuntimeAndCustomMetricsAtShutdown(t *testing.
 	}
 	if instanceID == "" {
 		t.Error("metric resource lacks a per-process service.instance.id")
+	}
+	if memoryLimitObserved != memoryLimit {
+		t.Errorf("runtime.go.mem.limit = %d, want the configured soft limit %d", memoryLimitObserved, int64(memoryLimit))
 	}
 	if !foundHistogram || !foundGoroutines || !foundHeapAlloc || !foundGCCount || !foundGCPause ||
 		!foundProcessCPU || !foundProcessRSS || !foundProcessFDs {
