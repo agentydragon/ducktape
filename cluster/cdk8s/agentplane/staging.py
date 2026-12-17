@@ -320,7 +320,7 @@ _RUNTIME_CATALOG = runtime_catalog(
     workspace_root_enforced_templates=(environment_vm.NAME, environment_firecracker.NAME),
     central_sampler_enabled=True,
 )
-_ENVIRONMENT_TOOLS_IMAGE = "git.allegedly.works/ducktape-ci/environment-tools"
+_ENVIRONMENT_TOOLS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/environment-tools"
 # The canonical BuildBuddy key, projected into the Environment Runtime workload containers for real `bbr` runs and
 # named there for the harnesses it spawns (agentplane/docs/buildbuddy_remote_auth.md's stopgap). ESO
 # copies the secret below; the egress policy still bounds where the key can travel.

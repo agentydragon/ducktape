@@ -53,7 +53,7 @@
       "smoke": null
     },
     "agentplane-sandbox-build-image": {
-      "repository": "git.allegedly.works/ducktape-ci/agentplane-sandbox-build",
+      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build",
       "paths": [
         "agentplane/cli/package.nix",
         "agentplane/env/images/build.nix",
@@ -97,7 +97,7 @@
       "smoke": null
     },
     "environment-tools-image": {
-      "repository": "git.allegedly.works/ducktape-ci/environment-tools",
+      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools",
       "paths": [
         ".pre-commit-config.yaml",
         "agentplane/env/images/ducktape_image_smoke.sh",

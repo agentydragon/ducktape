@@ -9866,7 +9866,7 @@ spec:
                 value: unused
               - name: TZ
                 value: America/Los_Angeles
-            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            image: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset
             name: environment-runtime
             ports:
               - containerPort: 9090
@@ -9956,7 +9956,7 @@ spec:
                 value: /run/buildbuddy/api-key
               - name: TZ
                 value: America/Los_Angeles
-            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            image: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset
             livenessProbe:
               failureThreshold: 3
               httpGet:
@@ -15460,7 +15460,7 @@ spec:
                 value: unused
               - name: TZ
                 value: America/Los_Angeles
-            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            image: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset
             name: environment-runtime
             ports:
               - containerPort: 9090
@@ -15550,7 +15550,7 @@ spec:
                 value: /run/buildbuddy/api-key
               - name: TZ
                 value: America/Los_Angeles
-            image: git.allegedly.works/ducktape-ci/environment-tools:unset
+            image: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset
             livenessProbe:
               failureThreshold: 3
               httpGet:
@@ -16411,7 +16411,7 @@ template:
             value: http://127.0.0.1:3130
           - name: TZ
             value: America/Los_Angeles
-        image: git.allegedly.works/ducktape-ci/agentplane-sandbox-build:unset
+        image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build:unset
         name: sandbox
         resources:
           limits:
