@@ -1030,7 +1030,6 @@ py_library(
         "//agentplane/egress:config_pb2",
         "//agentplane/env:config_pb2",
         "//agentplane/identity/operator:config_pb2",
-        "//agentplane/identity/operator:token_profile",
         "//agentplane/llm_ingress:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
