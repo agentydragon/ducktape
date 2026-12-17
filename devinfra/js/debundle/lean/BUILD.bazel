@@ -994,13 +994,6 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_schedule",
-    srcs = ["EsmSplit/CoreJS/Schedule.lean"],
-    module_system = True,
-    deps = [":corejs_linked_image"],
-)
-
-lean_library(
     name = "corejs_indep_swap",
     srcs = ["EsmSplit/CoreJS/IndepSwap.lean"],
     module_system = True,
@@ -1284,7 +1277,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_indep_swap",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_pivot",
-        "//devinfra/js/debundle/lean:corejs_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_image",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )
@@ -1734,7 +1727,7 @@ lean_proof_test(
     name = "corejs_local_exchange_axioms_test",
     modules = [
         "EsmSplit.CoreJS.MoveLocal",
-        "EsmSplit.CoreJS.Schedule",
+        "EsmSplit.CoreJS.LinkedImage",
         "EsmSplit.CoreJS.StateImage",
     ],
     required_theorems = [
@@ -1745,8 +1738,8 @@ lean_proof_test(
         "CoreJS.runUnits_pivot",
     ],
     deps = [
+        ":corejs_linked_image",
         ":corejs_move_local",
-        ":corejs_schedule",
         ":corejs_state_image",
     ],
 )
@@ -6994,7 +6987,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.Request.Frame",
         "EsmSplit.CoreJS.Request.Property",
         "EsmSplit.CoreJS.Runtime.ECMAScript.Array.Snapshot",
-        "EsmSplit.CoreJS.Schedule",
+        "EsmSplit.CoreJS.LinkedImage",
         "EsmSplit.CoreJS.Scope",
         "EsmSplit.CoreJS.SetConstructorFrame",
         "EsmSplit.CoreJS.KeyLookup",
@@ -7266,6 +7259,7 @@ lean_proof_test(
         ":corejs_link_allocation",
         ":corejs_link_world",
         ":corejs_linked_cells",
+        ":corejs_linked_image",
         ":corejs_linked_pivot",
         ":corejs_linked_pivot_certificate",
         ":corejs_linked_pivot_check",
@@ -7290,7 +7284,6 @@ lean_proof_test(
         ":corejs_request_frame",
         ":corejs_request_property",
         ":corejs_runtime_ecmascript_array_snapshot",
-        ":corejs_schedule",
         ":corejs_scope",
         ":corejs_set_constructor_frame",
         ":corejs_split",
