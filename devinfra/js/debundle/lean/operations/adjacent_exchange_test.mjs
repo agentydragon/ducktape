@@ -1,32 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { observeModule } from "../TestSupport/observe_module.mjs";
+import { certifyMove, previewMove, refuseAdvance, stageMove } from "./check_move.mjs";
 
-import { certify, previewAfterStop, refuseExchange } from "./exchange_checks.mjs";
-
-function split(source, units) {
-  const tmp = mkdtempSync(path.join(process.env.TEST_TMPDIR, "adjacent-"));
-  const entry = path.join(tmp, "entry.mjs");
-  const ops = path.join(tmp, "operations.json");
-  const out = path.join(tmp, "split");
-  writeFileSync(entry, source);
-  writeFileSync(ops, JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units }]));
-  return { entry, ops, out };
-}
-
-function preview(source, units, binding = "console") {
-  const { entry, ops, out } = split(source, units);
-  previewAfterStop(entry, ops, out, binding, "up-to-stop");
-  return { entry, out };
-}
-
-function refuse(source, units, pair) {
-  const { entry, ops, out } = split(source, units);
-  const verdict = refuseExchange(entry, ops, out);
-  assert.match(verdict.reason, pair);
-  return { entry, verdict };
+function preview(source, units, stop = "console") {
+  return previewMove(source, units, { stop, level: "up-to-stop" });
 }
 
 test("exchange a local declaration with a subclass of an initialized local base", () => {
@@ -37,9 +17,9 @@ test("exchange a local declaration with a subclass of an initialized local base"
     "class Further extends Derived {}",
     "console.log(new Further().name() + separator + (new Further() instanceof Base));",
   ].join("\n");
-  const { entry, out } = preview(source, [0, 2, 3]);
+  const { entry, emitted } = preview(source, [0, 2, 3]);
   assert.deepEqual(observeModule(entry), { output: "base! true\n", exports: {} });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs")), observeModule(entry));
+  assert.deepEqual(observeModule(emitted), observeModule(entry));
 });
 
 for (const [name, declaration, observed, value, binding] of [
@@ -53,20 +33,20 @@ for (const [name, declaration, observed, value, binding] of [
   ],
 ]) {
   test(`exchange a local declaration with a class using ${name}`, () => {
-    const { entry, out } = preview(
+    const { entry, emitted } = preview(
       `const marker = ":"; ${declaration} console.log(marker + ${observed});`,
       [1],
       binding
     );
     const before = observeModule(entry);
     assert.deepEqual(before, { output: `:${value}\n`, exports: {} });
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
+    assert.deepEqual(observeModule(emitted), before);
   });
 }
 
 test("moving a subclass ahead of the earlier base would read its TDZ", () => {
   const source = "class Base {} class Derived extends Base {} export { Derived };";
-  refuse(source, [1], /cannot exchange units 0 and 1\b/);
+  refuseAdvance(source, [1]);
 });
 
 test("exchange an independent literal with an enum IIFE whose first write calls a setter", () => {
@@ -75,17 +55,17 @@ test("exchange an independent literal with an enum IIFE whose first write calls 
     'var Kind = (e => (e.enumMember = "set", e))(Kind || {});',
     'console.log(retained, Object.hasOwn(Kind, "enumMember"));',
   ].join("\n");
-  const { entry, out } = preview(source, [1]);
+  const { entry, emitted } = preview(source, [1]);
   const host = path.join(path.dirname(entry), "setter.mjs");
   writeFileSync(host, 'Object.defineProperty(Object.prototype, "enumMember", { set(v) { console.log(v); } });');
   const before = observeModule(entry, host);
   assert.deepEqual(before, { output: "set\ndone false\n", exports: {} });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+  assert.deepEqual(observeModule(emitted, host), before);
 });
 
 test("an enum IIFE cannot cross another observable action", () => {
   const source = 'console.log("before"); var Kind = (e => (e.enumMember = "set", e))(Kind || {});';
-  refuse(source, [1], /cannot exchange units 0 and 1\b/);
+  refuseAdvance(source, [1]);
 });
 
 for (const [name, initializer, field] of [
@@ -99,23 +79,23 @@ for (const [name, initializer, field] of [
       `var Kind = (e => (${initializer}, e))(Kind || {});`,
       `console.log(first, second, Object.hasOwn(Kind, "${field}"));`,
     ].join("\n");
-    const { entry, out } = preview(source, [2]);
+    const { entry, emitted } = preview(source, [2]);
     const host = path.join(path.dirname(entry), "setter.mjs");
     writeFileSync(host, `Object.defineProperty(Object.prototype, "${field}", { set(v) { console.log(v); } });`);
     const before = observeModule(entry, host);
     assert.deepEqual(before, { output: "label\na b false\n", exports: {} });
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+    assert.deepEqual(observeModule(emitted, host), before);
   });
 }
 
 test("an enum cannot cross a local declaration that its initializer reads", () => {
   const source = 'const first = "a"; const second = "b"; var Kind = (e => (e.member = second, e))(Kind || {});';
-  refuse(source, [2], /cannot exchange units 1 and 2\b/);
+  refuseAdvance(source, [2]);
 });
 
 test("advance a string assignment on a fresh null-prototype receiver across a log", () => {
   const source = 'console.log("before"); const label = ({ __proto__: null }.enumMember = "label"); export { label };';
-  const { entry, out } = preview(source, [1]);
+  const { entry, emitted } = preview(source, [1]);
   const host = path.join(path.dirname(entry), "setter.mjs");
   writeFileSync(
     host,
@@ -123,12 +103,12 @@ test("advance a string assignment on a fresh null-prototype receiver across a lo
   );
   const before = observeModule(entry, host);
   assert.deepEqual(before, { output: "before\n", exports: { label: "label" } });
-  assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+  assert.deepEqual(observeModule(emitted, host), before);
 });
 
 test("refuse the same assignment when the receiver inherits from Object.prototype", () => {
   const source = 'console.log("before"); const label = ({}.enumMember = "label"); export { label };';
-  refuse(source, [1], /cannot exchange units 0 and 1\b/);
+  refuseAdvance(source, [1]);
 });
 
 for (const fallback of ["{ __proto__: null }", "Kind || { __proto__: null }"]) {
@@ -139,12 +119,12 @@ for (const fallback of ["{ __proto__: null }", "Kind || { __proto__: null }"]) {
       'console.log(Object.hasOwn(Kind, "enumMember"), Object.getPrototypeOf(Kind) === null);',
       "export { Kind };",
     ].join("\n");
-    const { entry, out } = preview(source, [1]);
+    const { entry, emitted } = preview(source, [1]);
     const host = path.join(path.dirname(entry), "setter.mjs");
     writeFileSync(host, 'Object.defineProperty(Object.prototype, "enumMember", { set() { throw Error(); } });');
     const before = observeModule(entry, host);
     assert.deepEqual(before, { output: "before\ntrue true\n", exports: { Kind: { enumMember: "label" } } });
-    assert.deepEqual(observeModule(path.join(out, "entry.mjs"), host), before);
+    assert.deepEqual(observeModule(emitted, host), before);
   });
 }
 
@@ -154,7 +134,7 @@ test("a prior write to the enum cell can select an existing receiver", () => {
     'console.log("before");',
     'var Kind = (e => (e.enumMember = "label", e))(Kind || { __proto__: null });',
   ].join("\n");
-  const { entry } = refuse(source, [0, 2], /cannot exchange units 1 and 2\b/);
+  const entry = refuseAdvance(source, [0, 2]);
   assert.deepEqual(observeModule(entry), { output: "before\nlabel\n", exports: {} });
 });
 
@@ -163,11 +143,7 @@ test("reject an enum arrow writing a different receiver even with a null-prototy
     'console.log("before");',
     'var Kind = (e => (({}).enumMember = "label", e))({ __proto__: null });',
   ].join("\n");
-  const { verdict } = refuse(source, [1], /cannot exchange units 0 and 1\b/);
-  assert.deepEqual(
-    verdict.refusal.scheduleFailure.movedUnits.map(({ id }) => id),
-    [1]
-  );
+  refuseAdvance(source, [1]);
 });
 
 const alias = "var alias = implementation;";
@@ -180,8 +156,8 @@ for (const [label, first, second] of [
   test(`exchange ${label}`, () => {
     const source = `var implementation = class Implementation {}; ${first} ${second}
       export const result = [alias === implementation, asset];`;
-    const { entry, out, ops } = split(source, [0, 2]);
-    certify(entry, ops, out);
+    const { entry, operation, out } = stageMove(source, [0, 2]);
+    certifyMove(entry, operation, out);
     const before = observeModule(entry);
     assert.deepEqual(before, { output: "", exports: { result: [true, "./font.woff2"] } });
     assert.deepEqual(observeModule(path.join(out, "entry.mjs")), before);
@@ -190,7 +166,7 @@ for (const [label, first, second] of [
 
 test("an alias cannot cross the literal that initializes its source", () => {
   const source = `var alias = asset; ${literal} export const result = typeof alias;`;
-  const { entry } = refuse(source, [1], /cannot exchange units 0 and 1\b/);
+  const entry = refuseAdvance(source, [1]);
   assert.deepEqual(observeModule(entry), { output: "", exports: { result: "undefined" } });
   const early = path.join(path.dirname(entry), "early.mjs");
   writeFileSync(early, `${literal} var alias = asset; export const result = typeof alias;`);

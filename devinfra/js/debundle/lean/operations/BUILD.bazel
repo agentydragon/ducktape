@@ -156,7 +156,6 @@ js_test(
     name = "adjacent_exchange_test",
     data = [
         "check_move.mjs",
-        "exchange_checks.mjs",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
@@ -1255,6 +1254,7 @@ js_test(
 js_test(
     name = "symbol_keys_test",
     data = [
+        "check_move.mjs",
         "fixtures/symbol_keys/advance.mjs",
         "fixtures/symbol_keys/consumer.mjs",
         "fixtures/symbol_keys/entry.mjs",

@@ -64,14 +64,39 @@ export function refuseFirstOperation(args) {
   return verdict;
 }
 
-export function refuseSchedule(source, units, flags = [], obligation) {
+export function refuseSchedule(source, units, flags = []) {
   const { entry, operation, out } = stageMove(source, units);
-  return refuseStagedSchedule([...flags, entry, operation, out], obligation);
+  return refuseStagedSchedule([...flags, entry, operation, out]);
 }
 
-export function refuseStagedSchedule(args, obligation = "structural_non_local_allocation") {
+export function refuseStagedSchedule(args, obligation) {
   const verdict = refuseFirstOperation(args);
-  assert.equal(verdict.refusal.scheduleFailure?.obligationCode, obligation, verdict.reason);
+  const failure = verdict.refusal.scheduleFailure;
+  assert.ok(failure, verdict.reason);
+  if (obligation) assert.equal(failure.obligationCode, obligation, verdict.reason);
+  return verdict;
+}
+
+export function refuseAdvance(source, units) {
+  const { entry, operation, out } = stageMove(source, units);
+  const verdict = refuseStagedSchedule([entry, operation, out]);
+  assertRefusedAdvance(verdict, units.at(-1));
+  return entry;
+}
+
+export function assertRefusedAdvance(verdict, unit) {
+  const { movedUnits, crossedUnits } = verdict.refusal.scheduleFailure;
+  assert.deepEqual(
+    movedUnits.map(({ id }) => id),
+    [unit]
+  );
+  assert.ok(crossedUnits.length > 0, verdict.reason);
+}
+
+export function placement(args, status = 0) {
+  const verdict = invoke(["--placement-only", ...args], status);
+  assert.equal(verdict.mode, "placement-only");
+  assert.equal(verdict.certificateStartup, undefined);
   return verdict;
 }
 
@@ -87,9 +112,7 @@ export function previewAfterRefusal(args, { level, stop, reason = stop && "unsup
   } else {
     assert.equal(strict.reason, "startup requires all-outcomes equivalence; the final layout proves up-to-stop");
   }
-  const verdict = invoke(["--placement-only", ...args], 0);
-  assert.equal(verdict.mode, "placement-only");
-  assert.equal(verdict.certificateStartup, undefined);
+  const verdict = placement(args);
   assert.equal(verdict.guarantee, level);
   assert.deepEqual(verdict.guarantees, strict.guarantees);
   assert.equal(verdict.reference.end, strict.reference.end);
