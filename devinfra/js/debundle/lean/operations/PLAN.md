@@ -167,6 +167,9 @@ flowchart LR
   A1 --> A4[A4 Infer private helpers]
   A1 --> A5[A5 Resolve public export names]
   A5 --> V
+  A5 --> L6[L6 Reuse vacated names]
+  L1 --> L6
+  L6 --> V
   A4 --> V
   A2[A2 CLI controls and holdouts] --> F3
   F1[F1 Framed declaration theorem] --> F3
@@ -293,6 +296,13 @@ other callers of each law.
       widths. Produce positions on demand, including grouped lookahead.
       Preserve ID multiplicities, explicit scripts, projected retries
       and the first refusal. Measure positions forced before fallback.
+- [ ] **L6** Replace the [blanket ban](Operations/Rename.lean) on reusing
+      original spellings. Permit a vacated name only if the binding that
+      owned it has moved and every final spelling remains unique. Prove
+      inverse lookup and absence of capture, including when restoring a
+      name. Check untouched bindings, nested parameters and globals.
+      [Recheck D3 Shape](ENGINEERING_LOG.md#2026-12-17-reusing-a-vacated-name)
+      with and without identifier minification.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
@@ -330,7 +340,9 @@ other callers of each law.
       inert declaration ahead exhausts fuel. Use the strict startup
       witness to exclude that case. For larger budgets, handle changed
       scopes at the outer call, including arguments and the residual
-      budget. Requiring optional machine evidence would narrow coverage.
+      budget. Compare dispatch at the same input within each semantics:
+      [residual budgets differ](ENGINEERING_LOG.md#2026-12-17-a-dispatcher-can-observe-its-remaining-fuel).
+      Requiring optional machine evidence would narrow coverage.
 - [ ] **R7** Derive the isolated-call law for [private chains](../EsmSplit/CoreJS/PrivateChain.lean)
       and [host exchange](Operations/HostExchange.lean). Supply entry and
       resume to [the machine step induction](../EsmSplit/CoreJS/MachineUnwindFrame.lean).

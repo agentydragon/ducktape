@@ -5,6 +5,35 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: reusing a vacated name
+
+[Rebuilding D3 Shape](https://app.buildbuddy.io/invocation/7817845b-1c19-4183-9638-21f0d7bc0252)
+with esbuild 0.28.2 and identifier minification off changed all 132 input
+spellings. The same spec selected the same 151 units, 52 owners and 132
+alias targets. Operation 57 refused `path_default → path` even after
+`path → createPath`. [Disabling renames](https://app.buildbuddy.io/invocation/7f21d3af-ddde-458d-8e3b-1aa21e3c4610)
+allowed strict publication and the full consumer passed.
+
+[Small CLI control](https://app.buildbuddy.io/invocation/791c417c-3984-4d4a-ad8e-d77c95ef73fd):
+rename `x → y`, then `z → x` in a module with `const x = 2; const z = 7;`
+and `export function pick(second) { return second ? z : x; }`.
+The first edit succeeds. The second still fails because `x` occurs in the
+original binding table. L6 must preserve the two results 2 and 7. Refuse
+if the first edit is omitted, if a parameter named `x` would capture the
+use of `z`, or if a later edit tries to restore the first binding to `x`.
+
+## 2026-12-17: a dispatcher can observe its remaining fuel
+
+[An accepted graph batch](https://app.buildbuddy.io/invocation/42ef4066-911f-44d0-8dc1-b9c7be522002)
+moves `function f() { return 42; }` to another module, leaving
+`export const x = f();` in the entry. Let the dispatcher return its fuel
+as a string. At input 12 both recursive schedules export `"10"` and
+both machine schedules export `"6"`. The machine charges separately for
+the call, lookup and argument transitions before dispatch. The existing
+universal contract admits this dispatcher. R6 must compare the original
+and installed schedules within each semantics. Equal residual budgets
+across the two interpreters would be a false premise.
+
 ## 2026-12-17: registration at two ticks
 
 [RegistrationFrame.checkAt?](Operations/RegistrationFrame.lean) accepts a
