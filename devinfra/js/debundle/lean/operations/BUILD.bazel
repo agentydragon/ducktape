@@ -4418,6 +4418,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_record_rotation",
+        "//devinfra/js/debundle/lean:corejs_captured_run",
         "//devinfra/js/debundle/lean:corejs_eval_literal_value",
         "//devinfra/js/debundle/lean:corejs_record_initializer",
         "//devinfra/js/debundle/lean:corejs_schedule",
