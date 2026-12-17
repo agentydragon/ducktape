@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ConfigMap, k8s
+from flux_helm.io.fluxcd.toolkit.helm import HelmReleaseSpecInstall, HelmReleaseSpecUpgrade
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthChecks
 from python.runfiles import Runfiles
 
@@ -63,8 +64,8 @@ def chart(app: App) -> Chart:
     syslog_config_map = make_config_map(endpoints.SYSLOG_NAME, _SYSLOG_CONFIG_KEY)
     journal_config_map = make_config_map(endpoints.JOURNAL_NAME, _JOURNAL_CONFIG_KEY)
 
-    def release(name: str, *, values: dict[str, object]) -> None:
-        # All four collectors run the same chart and publish their own scrape target.
+    def release(name: str, *, values: dict[str, object], wait: bool = True) -> None:
+        # All five collectors run the same chart and publish their own scrape target.
         helm_release(
             chart,
             name,
@@ -74,6 +75,8 @@ def chart(app: App) -> Chart:
             version="1.x",
             interval="30m",
             chart_interval="12h",
+            install=None if wait else HelmReleaseSpecInstall(disable_wait=True),
+            upgrade=None if wait else HelmReleaseSpecUpgrade(disable_wait=True),
             values={**values, "serviceMonitor": {"enabled": True}},
         )
 
@@ -103,47 +106,87 @@ def chart(app: App) -> Chart:
             },
         },
     )
-    release(
+
+    def node_release(name: str, *, wait: bool, placement: dict[str, object], tolerations: list[k8s.Toleration]) -> None:
+        release(
+            name,
+            wait=wait,
+            values={
+                # Its own name label, so neither the central release's selectors nor the OTLP
+                # NetworkPolicy below match these pods. The roaming release shares it, so that
+                # NetworkPolicy and `endpoints.NODE` select both.
+                "nameOverride": endpoints.NODE_NAME,
+                "alloy": {
+                    "configMap": {"name": node_config_map.name, "key": _NODE_CONFIG_KEY, "create": False},
+                    "storagePath": _NODE_STORAGE_PATH,
+                    "mounts": {
+                        "extra": [
+                            {"name": "wal", "mountPath": _NODE_STORAGE_PATH},
+                            {"name": "pod-logs", "mountPath": "/var/log/pods", "readOnly": True},
+                        ]
+                    },
+                    "securityContext": {
+                        "runAsUser": 0,
+                        "allowPrivilegeEscalation": False,
+                        "readOnlyRootFilesystem": True,
+                        "capabilities": {"drop": ["ALL"]},
+                    },
+                    "extraEnv": [
+                        {"name": "MIMIR_PUSH_URL", "value": mimir.PUSH_URL},
+                        {"name": "LOKI_PUSH_URL", "value": loki_endpoints.PUSH_URL},
+                        {"name": "NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}},
+                    ],
+                    # Keep both the metrics working set and Promtail's measured page-cache
+                    # headroom; never reinstate its etcd-starving 128Mi cap (2026_06_19 incident).
+                    "resources": {"requests": {"cpu": "70m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
+                },
+                "controller": {
+                    "type": "daemonset",
+                    "volumes": {
+                        "extra": [
+                            {"name": "wal", "hostPath": {"path": _NODE_STORAGE_PATH, "type": "DirectoryOrCreate"}},
+                            {"name": "pod-logs", "hostPath": {"path": "/var/log/pods", "type": "Directory"}},
+                        ]
+                    },
+                    "tolerations": tolerations,
+                    **placement,
+                },
+            },
+        )
+
+    # Helm waits for a DaemonSet to have every node's pod updated and ready. A laptop that is
+    # offline never gets there, so the roaming nodes' collector is its own release that Helm
+    # does not wait on: the DaemonSet controller rolls each pod out whenever its node returns.
+    # The two node sets must not overlap, or a node would ship its logs twice.
+    node_release(
         endpoints.NODE_NAME,
-        values={
-            # Its own name label, so neither the central release's selectors nor the OTLP
-            # NetworkPolicy below match these pods.
-            "nameOverride": endpoints.NODE_NAME,
-            "alloy": {
-                "configMap": {"name": node_config_map.name, "key": _NODE_CONFIG_KEY, "create": False},
-                "storagePath": _NODE_STORAGE_PATH,
-                "mounts": {
-                    "extra": [
-                        {"name": "wal", "mountPath": _NODE_STORAGE_PATH},
-                        {"name": "pod-logs", "mountPath": "/var/log/pods", "readOnly": True},
-                    ]
-                },
-                "securityContext": {
-                    "runAsUser": 0,
-                    "allowPrivilegeEscalation": False,
-                    "readOnlyRootFilesystem": True,
-                    "capabilities": {"drop": ["ALL"]},
-                },
-                "extraEnv": [
-                    {"name": "MIMIR_PUSH_URL", "value": mimir.PUSH_URL},
-                    {"name": "LOKI_PUSH_URL", "value": loki_endpoints.PUSH_URL},
-                    {"name": "NODE_NAME", "valueFrom": {"fieldRef": {"fieldPath": "spec.nodeName"}}},
-                ],
-                # Keep both the metrics working set and Promtail's measured page-cache
-                # headroom; never reinstate its etcd-starving 128Mi cap (2026_06_19 incident).
-                "resources": {"requests": {"cpu": "70m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}},
-            },
-            "controller": {
-                "type": "daemonset",
-                "volumes": {
-                    "extra": [
-                        {"name": "wal", "hostPath": {"path": _NODE_STORAGE_PATH, "type": "DirectoryOrCreate"}},
-                        {"name": "pod-logs", "hostPath": {"path": "/var/log/pods", "type": "Directory"}},
-                    ]
-                },
-                "tolerations": [node_scheduling.CONTROL_PLANE_TOLERATION, node_scheduling.ROAMING_TOLERATION],
-            },
+        wait=True,
+        placement={
+            "affinity": {
+                "nodeAffinity": {
+                    "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "nodeSelectorTerms": [
+                            {
+                                "matchExpressions": [
+                                    {
+                                        "key": node_scheduling.ROAMING_NODE_LABEL,
+                                        "operator": "NotIn",
+                                        "values": list(node_scheduling.ROAMING_NODE_SELECTOR.values()),
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
         },
+        tolerations=[node_scheduling.CONTROL_PLANE_TOLERATION],
+    )
+    node_release(
+        endpoints.NODE_ROAMING_NAME,
+        wait=False,
+        placement={"nodeSelector": node_scheduling.ROAMING_NODE_SELECTOR},
+        tolerations=[node_scheduling.ROAMING_TOLERATION],
     )
     # Journal paths and root journal-reader permissions stay off Talos nodes. A
     # separate Alloy is necessary because host mounts are a Pod-template property.
