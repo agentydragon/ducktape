@@ -89,7 +89,7 @@ prometheus.relabel "dns_probes" {
   forward_to = [prometheus.remote_write.mimir.receiver]
   rule {
     source_labels = ["__name__"]
-    regex         = "probe_success|probe_duration_seconds|probe_dns_query_succeeded|up"
+    regex         = "probe_(success|duration_seconds|dns_query_succeeded)|up"
     action        = "keep"
   }
 }

@@ -280,7 +280,7 @@ def _values() -> dict[str, object]:
             "extraArgs": [
                 "--collector.ethtool",
                 "--collector.ethtool.device-include=^eno1$",
-                "--collector.ethtool.metrics-include=^(rx_packets|rx_bytes|rx_missed_errors|rx_no_buffer_count|rx_fifo_errors|rx_queue_[0-9]+_(packets|bytes|drops))$",
+                "--collector.ethtool.metrics-include=^rx_(packets|bytes|(missed|fifo)_errors|no_buffer_count|queue_[0-9]+_(packets|bytes|drops))$",
             ],
         },
         "nodeExporter": {"enabled": True},
