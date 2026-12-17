@@ -104,6 +104,11 @@ func (c Config) validate() error {
 			return err
 		}
 	}
+	if exchange := federation.GetExchange(); exchange != nil {
+		if err := validateHTTPSOrLoopbackURL("action_federation.exchange.token_endpoint", exchange.GetTokenEndpoint()); err != nil {
+			return err
+		}
+	}
 	frontend := s.GetFrontendConfig()
 	for name, raw := range map[string]string{
 		"frontend_config.trace_search.grafana_base_url": frontend.GetTraceSearch().GetGrafanaBaseUrl(),

@@ -311,11 +311,27 @@ message Settings {
 // Operator-action federation: how a login token becomes an Action Service token.
 message ActionFederation {
   option (buf.validate.message).oneof = {fields: ["login_profile", "login_token_profile"]};
+  option (buf.validate.message).oneof = {
+    fields: [
+      "mode",
+      "exchange",
+      "direct"
+    ]
+    required: true
+  };
   option (buf.validate.message).cel = {
     id: "action_federation.token_endpoint"
-    message: "action_federation.token_endpoint is required in exchange mode and refused in direct mode"
+    message: "action_federation.token_endpoint is required with mode exchange and refused otherwise"
     expression: "(this.mode == 'exchange') == has(this.token_endpoint)"
   };
+
+  // Exchanges the operator's login token at token_endpoint for a target token.
+  message Exchange {
+    // HTTPS, or HTTP on a loopback host.
+    string token_endpoint = 1 [(buf.validate.field).required = true];
+  }
+  // Presents the operator's login token to the Action Service unchanged.
+  message Direct {}
 
   string service_url = 1 [(buf.validate.field).required = true];
   string login_jwks_uri = 2 [
@@ -344,8 +360,16 @@ message ActionFederation {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
+  // How the app obtains the Action Service token. Named `flow` because `mode` holds the deprecated string form.
+  oneof flow {
+    Exchange exchange = 9;
+    Direct direct = 10;
+  }
+  // Deprecated: use exchange or direct.
+  // CLEANUP(added 2026-12-17): step 2, producers write exchange/direct once every app runs this release;
+  //   step 3, reserve mode and token_endpoint and drop the action_federation.token_endpoint rule.
   string mode = 6 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "exchange",
@@ -353,8 +377,8 @@ message ActionFederation {
       ]
     }
   ];
-  // HTTPS, or HTTP on a loopback host.
-  string token_endpoint = 7;
+  // Deprecated: use exchange.token_endpoint.
+  string token_endpoint = 7 [deprecated = true];
 }
 
 // The Sandbox Controller's EnvironmentService, reached with the app SVID.

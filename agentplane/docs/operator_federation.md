@@ -140,10 +140,11 @@ configures the app's public origin; the client ID, client secret, and session si
 Secret-backed runtime inputs. Token profiles default to Authentik; the pins below are descriptions, not
 deployable defaults:
 
-- `mode`: `exchange` for the staging Authentik provider boundary; `direct` only when the login token
-  already has the target issuer, audience, and subject format.
+- `exchange: {token_endpoint: …}` for the staging Authentik provider boundary, where `token_endpoint` is
+  Authentik's shared HTTPS token endpoint (loopback HTTP is accepted for tests only); `direct: {}` only
+  when the login token already has the target issuer, audience, and subject format. Deprecated form:
+  `mode: exchange|direct` plus a top-level `token_endpoint`.
 - `service_url`: canonical Action Service base URL; use a trusted internal route or HTTPS.
-- `token_endpoint`: Authentik's shared HTTPS token endpoint. Loopback HTTP is accepted for tests only.
 - `login_jwks_uri`: pinned JWKS URI for the configured `oidc.issuer` login provider.
 - `login_token_profile`: `authentik` (default) or `dex`; selected by reviewed configuration,
   never inferred from a presented token.

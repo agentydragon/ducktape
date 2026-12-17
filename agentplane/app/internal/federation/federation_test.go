@@ -305,6 +305,61 @@ func TestLoginProfileRefusesBothFormsAndUndefinedValues(t *testing.T) {
 	}
 }
 
+// flowConfig moves provider.config's deprecated mode and token_endpoint into the exchange/direct oneof.
+// CLEANUP(added 2026-12-17): fold into provider.config once mode and token_endpoint are reserved.
+func flowConfig(t *testing.T, provider *testProvider, mode string) *appconfig.ActionFederation {
+	t.Helper()
+	settings := provider.config(mode, profileAuthentik, profileAuthentik)
+	if mode == modeExchange {
+		settings.Flow = &appconfig.ActionFederation_Exchange_{Exchange: &appconfig.ActionFederation_Exchange{TokenEndpoint: settings.TokenEndpoint}}
+	} else {
+		settings.Flow = &appconfig.ActionFederation_Direct_{Direct: &appconfig.ActionFederation_Direct{}}
+	}
+	settings.Mode, settings.TokenEndpoint = nil, nil
+	if err := protovalidate.Validate(settings); err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
+func TestFlowOneofReadsLikeTheModeString(t *testing.T) {
+	provider := newTestProvider(t)
+	loginToken := provider.sign(provider.login, "login-kid", claims(provider.issuer, testClientID, testSubject, true, time.Now().Add(time.Minute)))
+	row := loginRow(provider.issuer, loginToken, time.Now().Add(time.Minute), "")
+
+	exchanged, err := newClient(t, provider, flowConfig(t, provider, modeExchange), provider.loginOIDC(30)).Exchange(context.Background(), row)
+	if err != nil || exchanged == loginToken || provider.lastForm.Get("client_assertion") != loginToken {
+		t.Fatalf("exchange = (%q, %v), form %#v; want a target token minted for the login token", exchanged, err, provider.lastForm)
+	}
+	direct, err := newClient(t, provider, flowConfig(t, provider, modeDirect), provider.loginOIDC(30)).Exchange(context.Background(), row)
+	if err != nil || direct != loginToken {
+		t.Fatalf("direct = (%q, %v), want the login token", direct, err)
+	}
+}
+
+func TestFlowRefusesBothFormsNeitherAndAnEmptyExchange(t *testing.T) {
+	provider := newTestProvider(t)
+	for name, tc := range map[string]struct {
+		change func(*appconfig.ActionFederation)
+		rule   string
+	}{
+		"mode and exchange": {func(s *appconfig.ActionFederation) { s.Mode = proto.String(modeDirect) }, "message.oneof"},
+		"neither":           {func(s *appconfig.ActionFederation) { s.Flow = nil }, "message.oneof"},
+		"exchange without endpoint": {func(s *appconfig.ActionFederation) {
+			s.Flow = &appconfig.ActionFederation_Exchange_{Exchange: &appconfig.ActionFederation_Exchange{}}
+		}, "required"},
+		"exchange with the deprecated endpoint": {func(s *appconfig.ActionFederation) {
+			s.TokenEndpoint = proto.String(provider.issuer + "/token")
+		}, "action_federation.token_endpoint"},
+	} {
+		settings := flowConfig(t, provider, modeExchange)
+		tc.change(settings)
+		if got := settingstest.RuleIDs(t, protovalidate.Validate(settings)); !slices.Equal(got, []string{tc.rule}) {
+			t.Errorf("%s: violated rules %v, want [%s]", name, got, tc.rule)
+		}
+	}
+}
+
 func TestNewDefersLoginProviderDiscoveryUntilRefresh(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
