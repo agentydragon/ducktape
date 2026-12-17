@@ -1,8 +1,7 @@
 module
 
-import Operations.ArgumentSource
-import Operations.ImplicitSource
-import Operations.SourceReplayWorld
+import Operations.MachineArgumentSource
+import Operations.SourceInstallation
 import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -13,15 +12,6 @@ private def entry := "entry.mjs"
 private def target := "factory.mjs"
 private def world := HostPremises.ecmascript.specialize World.probe
 
-private def expectRoute {p tree} (view : LiveClosureSource.View p tree) (op : BinOp)
-    (expectMachine : Bool) (x y : Val) : M world Val := fun s =>
-  match ImplicitSource.machine? view 99 op x y s with
-  | some result =>
-    if expectMachine then result.val else unknown "unexpected machine conversion" s
-  | none =>
-    if expectMachine then unknown "missing machine conversion" s
-    else applyBinary (RecursiveSource.call (some view) 99) op x y s
-
 private instance : DecidableEq world.σ := inferInstanceAs (DecidableEq Unit)
 
 private def sameResult : Res world Val → Res world Val → Bool
@@ -29,56 +19,47 @@ private def sameResult : Res world Val → Res world Val → Bool
   | .unknown a s, .unknown b t => a == b && (StateMatch.state s t).isSome
   | _, _ => false
 
-private def checkArgument {p tree} (view : LiveClosureSource.View p tree) (site : ArgumentSource.Site)
-    (id : Nat) (env : Env) (control : String) (pre : List LinkedUnit) (ready audit : State world) : IO Unit := do
-  let .ok () s := Machine.runUnits 100 pre ready | throw (IO.userError s!"{control}: machine setup stopped")
-  unless (StateMatch.state s audit).isSome do throw (IO.userError s!"{control}: setup mismatch")
-  let result := inRegion id (site.machine (some view) env 100) s
-  unless sameResult result (inRegion id (site.run (some view) env 100) audit) do
-    throw (IO.userError s!"{control}: argument result or state mismatch")
-  if control == "plain" || control == "spread" then
-    -- The first argument puts one frame on the stack in both fixtures.
-    let dispatch : Nat → Call world := fun n f base args =>
-      if n == 80 then LiveClosureSource.dispatchWith view n f base args else unknown "wrong conversion budget"
-    unless sameResult result (inRegion id (site.machineWith dispatch env 100) s) do
-      throw (IO.userError "lost the conversion budget")
-    let .unknown (.model "stale callable display") _ :=
-        inRegion id (site.machine (some view) env 100) {s with display := []}
-      | throw (IO.userError "machine ignored stale display")
-    let stock := inRegion id (site.machine (p := p) (tree := tree) none env 100) s
-    let .unknown (.world "host function %Function.prototype.toString% is called") _ := stock
-      | throw (IO.userError "machine skipped stock refusal")
-    for i in [0, 2] do
-      let wrong := ArgumentSource.seek (W := world) i (LiveClosureSource.dispatchWith view) 100 (.expr env site.expr, [])
-      unless sameResult stock (inRegion id (wrong >>= Machine.Ret.val?) s) do
-        throw (IO.userError "machine enabled the wrong argument")
+/-- Only the selected conversion receives the authenticated call. A spread
+leaves one preceding argument frame, regardless of the number of values. -/
+private def checkPosition {p tree} (view : LiveClosureSource.View p tree)
+    (id : Nat) (env : Env) (expr : Expr) (s : State world) (pos : ArgumentSource.Position)
+    (result : Res world Val) : IO Unit := do
+  let run := fun position (dispatch : Nat → Call world) =>
+    inRegion id (ArgumentSource.seek position dispatch 100 (.expr env expr, []) >>= Machine.Ret.val?)
+  let (budget, others) : Nat × List ArgumentSource.Position := match pos with
+    | .root => (95, [.argument 0, .argument 1])
+    | .argument _ => (80, [.root, .argument 0, .argument 2])
+  let dispatch : Nat → Call world := fun n f base args =>
+    if n == budget then LiveClosureSource.dispatchWith view n f base args else unknown "wrong conversion budget"
+  unless sameResult result (run pos dispatch s) do throw (IO.userError "lost the conversion budget")
+  let .unknown (.model "stale callable display") _ :=
+      run pos (LiveClosureSource.dispatchWith view) {s with display := []}
+    | throw (IO.userError "machine ignored stale display")
+  let stock := inRegion id (Machine.run 100 (.expr env expr, []) >>= Machine.Ret.val?) s
+  let .unknown (.world "host function %Function.prototype.toString% is called") _ := stock
+    | throw (IO.userError "machine skipped stock refusal")
+  for other in others do
+    unless sameResult stock (run other (LiveClosureSource.dispatchWith view) s) do
+      throw (IO.userError "source dispatch escaped the selected conversion")
 
-/-- Run through the last declaration with the ordinary linker and evaluator;
-only the binary site in its initializer receives the opt-in call. -/
 private def observe {p tree} (view : LiveClosureSource.View p tree) (program : Program)
     (control : String) : IO String := do
   let .ok linked ready := link program (initialState world program.regions p.final.startupDisplay)
     | throw (IO.userError "link failed")
   let (id, .decl .const _ expr, env) :: prior := (unitsOf linked).reverse
     | throw (IO.userError "expected const initializer")
-  let .ok () s := runUnits 100 prior.reverse ready | throw (IO.userError s!"{control}: setup stopped")
-  let run : Option (LiveClosureSource.View p tree) → M world Val ← match expr with
-    | .binary op l r =>
-      let expectMachine := ["plain", "alias", "other", "missing"].contains control
-      pure fun source => inRegion id (match source with
-        | some v => ImplicitSource.operands 99 env l r (expectRoute v op expectMachine)
-        | none => ImplicitSource.binary (p := p) (tree := tree) none 99 env op l r)
+  let .ok () s := Machine.runUnits 100 prior.reverse ready | throw (IO.userError s!"{control}: setup stopped")
+  let (pos, run) : ArgumentSource.Position × M world Val ← match expr with
+    | .binary .. =>
+      let convert := ArgumentSource.seek (W := world) .root (LiveClosureSource.dispatchWith view) 100 (.expr env expr, [])
+      pure (.root, convert >>= Machine.Ret.val?)
     | .call f (first :: .binary op l r :: rest) =>
       let site : ArgumentSource.Site := ⟨f, [first], op, l, r, rest⟩
-      checkArgument view site id env control prior.reverse ready s
-      pure fun source => inRegion id (site.run source env 100)
+      pure (.argument 1, site.machine (some view) env 100)
     | _ => throw (IO.userError "expected a root or second argument binary expression")
-  if control == "plain" then
-    let .unknown (.world "host function %Function.prototype.toString% is called") _ := run none s
-      | throw (IO.userError "expected stock source refusal")
-    let .unknown (.model "stale callable display") _ := run (some view) { s with display := [] }
-      | throw (IO.userError "expected stale display refusal")
-  let result ← match run (some view) s with
+  let outcome := inRegion id run s
+  if control == "plain" || control == "spread" then checkPosition view id env expr s pos outcome
+  let result ← match outcome with
     | .ok (.str (.text text)) after => pure ("return:" ++ text, after)
     | .throw (.str (.text text)) after => pure ("throw:" ++ text, after)
     | .unknown (.model why) _ =>

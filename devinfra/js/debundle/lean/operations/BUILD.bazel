@@ -10176,9 +10176,8 @@ test_runner(
     src = "Operations/ImplicitSourceTest.lean",
     module_system = True,
     deps = [
-        ":operations_argument_source",
-        ":operations_implicit_source",
-        ":operations_source_replay_world",
+        ":operations_machine_argument_source",
+        ":operations_source_installation",
         "//devinfra/js/debundle/lean:corejs_state_match",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -10214,6 +10213,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ArgumentSource.conversion",
         "EsmSplit.Approaches.Operations.ArgumentSource.machine_stock",
         "EsmSplit.Approaches.Operations.ArgumentSource.prior_count",
+        "EsmSplit.Approaches.Operations.ArgumentSource.root_conversion",
         "EsmSplit.Approaches.Operations.ArgumentSource.seek_stock",
     ],
     deps = [":operations_machine_argument_source"],
@@ -10227,7 +10227,10 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
         "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
     ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_argument_source"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:implicit_source_runner",
+        "//devinfra/js/debundle/lean/operations:operations_machine_argument_source",
+    ],
 )
 
 lean_library(
