@@ -983,13 +983,20 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_schedule",
-    srcs = ["EsmSplit/CoreJS/Schedule.lean"],
+    name = "corejs_linked_image",
+    srcs = ["EsmSplit/CoreJS/LinkedImage.lean"],
     module_system = True,
     deps = [
         ":corejs_linked_step",
         ":corejs_state_image",
     ],
+)
+
+lean_library(
+    name = "corejs_schedule",
+    srcs = ["EsmSplit/CoreJS/Schedule.lean"],
+    module_system = True,
+    deps = [":corejs_linked_image"],
 )
 
 lean_library(
@@ -1760,11 +1767,28 @@ lean_library(
         ":corejs_inert_exchange",
         ":corejs_inert_step",
         ":corejs_link_allocation",
+        ":corejs_linked_image",
         ":corejs_move_local",
-        ":corejs_schedule",
         ":corejs_split",
         ":semantics",
     ],
+)
+
+assert_no_deps(
+    name = "corejs_move_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_move"],
+)
+
+lean_proof_test(
+    name = "move_image_axioms_test",
+    modules = ["EsmSplit.CoreJS.Move"],
+    required_theorems = [
+        "CoreJS.Img.fold",
+        "CoreJS.reorder_units_of_commute",
+        "CoreJS.runUnits_img",
+    ],
+    deps = [":corejs_move"],
 )
 
 lean_library(
