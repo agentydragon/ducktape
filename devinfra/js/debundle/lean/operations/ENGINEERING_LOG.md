@@ -5,6 +5,24 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: reversing independent declarations
+
+In a [512-row linked reversal](https://app.buildbuddy.io/invocation/17f78fe3-742e-4198-9d40-a3cb719cc52d),
+three classifications per write walked 395,520 binding entries. Building
+one scope index and resolving each row once took 512 lookups. Both
+versions made 2,304 sort comparisons and checked all 512 target rows.
+
+The [batch CLI](https://app.buildbuddy.io/invocation/65acf7c8-4002-4f54-84fd-60299d058ff2)
+took the lexical route before reaching that scan. Move each declaration
+into a separate module and reverse the imports. At 128 declarations,
+8,256 source binding visits became 128 inserts and 128 lookups. All
+128 singleton target lookups stayed direct. With 128 pairs of constants
+and aliases, each target scope had two bindings. Building indexes there
+cost 256 inserts and 384 lookups instead of 512 list visits. L8 keeps
+those small scopes on direct lookup. These are operation counts.
+All ten cases checked the actual order on both sides, certified startup
+and compared every export.
+
 ## 2026-12-17: reusing a vacated name
 
 [Rebuilding D3 Shape](https://app.buildbuddy.io/invocation/7817845b-1c19-4183-9638-21f0d7bc0252)
@@ -21,6 +39,16 @@ The first edit succeeds. The second still fails because `x` occurs in the
 original binding table. L6 must preserve the two results 2 and 7. Refuse
 if the first edit is omitted, if a parameter named `x` would capture the
 use of `z`, or if a later edit tries to restore the first binding to `x`.
+
+After [allowing vacated names](https://github.com/agentydragon/ducktape/pull/26102),
+six other requests still collided with nested function names. An outer
+function declaration binds its name outside its own body. A call inside
+the body, however, might refer to that outer binding. Check the resolved
+references when writing and restoring capture lists: restoring by spelling
+alone also rewrote a nested function's reference to itself.
+[Both builds](https://app.buildbuddy.io/invocation/2f7b4b38-98bf-47c1-96dc-66fb8a397537)
+then certified with all 75 rename edits. The proof for recording module
+uses relies on correct resolution and traversal of the syntax tree.
 
 ## 2026-12-17: a dispatcher can observe its remaining fuel
 

@@ -185,7 +185,10 @@ flowchart LR
   L5[L5 Stream exchange positions] --> L3
   A3 --> L4[L4 Split catchall intervals]
   L1 --> L4
-  L4 --> V
+  L4 --> L7[L7 Mix fixed and inferred imports]
+  L7 --> V
+  L2 --> L8[L8 Index shared scopes]
+  L8 --> L3
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
   R7[R7 Frame isolated calls] --> R2
   R8[R8 Reconcile registration budgets] --> R2
@@ -235,10 +238,10 @@ real bundles or by specialized machinery they retire.
       all mandatory anchors first. Never claim shared, exported or mutated
       functions. Check aliases, conflicting owners and long chains. Use
       Marked 18.4.0 as the control and 16.4.2 to measure selector misses.
-- [ ] **A5** [Resolve public names](https://github.com/agentydragon/ducktape/pull/26092)
-      from the input ESM export table before local ownership checks. Replace
-      redundant structural selectors in D3 Array. Compare every emitted file
-      and readable alias. Refuse a missing export even when a local has its name.
+- [x] **A5** [Resolve public names](https://github.com/agentydragon/ducktape/pull/26092)
+      from the input ESM export table. The D3 Array spec pins 74 local
+      declarations by public name. A missing export still fails even when
+      a local has its name. Compare emitted aliases and bytes in V.
 
 **F · Compose proofs.** One rule per semantic operation, independent of
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
@@ -278,31 +281,36 @@ other callers of each law.
       Replacing a whole dynamic import argument lost comments and
       parentheses. Replace only the specifier and check the installed
       slices without `renderSlice`.
-- [ ] **L2** Prove the location scan equivalent to preserving all pairwise
-      conflicts. Cover read-modify-write and repeated accesses in one row.
+- [x] **L2** [Prove the location scan](../EsmSplit/LocationOrder.lean)
+      equivalent to preserving every conflicting pair. Coalesce repeated
+      touches in a row before scanning. [Static segments](Operations/StaticSegment.lean)
+      use the theorem for ranks and barriers.
 - [ ] **L3** Replace per-inversion [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean)
       for stable segments with the scan and frame transport proof. Integrate
       bounded graph search and actual entry traversal. Compare costs on A1
       and reversed independent writes. Check cycles from different roots
       and interleaved owners, including an impossible effect order.
-- [ ] **L4** Replace the single catchall file when named code must execute
-      between two stretches of unassigned code. Try contiguous intervals
-      on request. Preserve each named owner and check exact startup order.
-      Derive the required intervals independently at readback. Reject
-      missing, duplicate or colliding parts. Verify the full Zod split.
-- [ ] **L5** [YAML and Zod](https://app.buildbuddy.io/invocation/02527d8e-63db-4017-a52a-983577dcf519)
-      generate 11,782 positions between them before rejecting the first
-      exchange in each. Replace eager expansion with validated insertion
-      widths. Produce positions on demand, including grouped lookahead.
-      Preserve ID multiplicities, explicit scripts, projected retries
-      and the first refusal. Measure positions forced before fallback.
-- [ ] **L6** Replace the [blanket ban](Operations/Rename.lean) on reusing
-      original spellings. Permit a vacated name only if the binding that
-      owned it has moved and every final spelling remains unique. Prove
-      inverse lookup and absence of capture, including when restoring a
-      name. Check untouched bindings, nested parameters and globals.
-      [Recheck D3 Shape](ENGINEERING_LOG.md#2026-12-17-reusing-a-vacated-name)
-      with and without identifier minification.
+- [x] **L4** [Split catchall intervals](https://github.com/agentydragon/ducktape/pull/26090)
+      on request. Check the parts independently at readback and preserve
+      exact startup order. [Zod](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+      rose from 433 to 445 specifically owned units out of 1,070.
+- [x] **L5** [Produce positions on demand](https://github.com/agentydragon/ducktape/pull/26095)
+      from validated insertion widths. The [YAML and Zod comparison](https://app.buildbuddy.io/invocation/02527d8e-63db-4017-a52a-983577dcf519)
+      forced two positions instead of 11,782 before the same first refusals.
+      Explicit scripts still need full validation.
+- [ ] **L6** [Reuse vacated names](https://github.com/agentydragon/ducktape/pull/26102)
+      with unique final spellings and checked inverse lookup. Preserve
+      actual references in nested scopes when [restoring captures](https://github.com/agentydragon/ducktape/pull/26105).
+      Check the [D3 Shape holdout](ENGINEERING_LOG.md#2026-12-17-reusing-a-vacated-name)
+      and a recursive call whose result changes under capture.
+- [ ] **L7** Replace the restriction to inferred import lists in interval
+      mode. Keep authored lists fixed, sort inferred requests by first
+      source ordinal, then validate actual entry traversal. Refuse a fixed
+      list that prevents preserving startup order.
+- [ ] **L8** [Index shared scopes](https://github.com/agentydragon/ducktape/pull/26104)
+      in both lexical and segment checks. Prove each lookup agrees with
+      lexical resolution. Count index construction, reused lookups and
+      direct walks in [both paths](ENGINEERING_LOG.md#2026-12-17-reversing-independent-declarations).
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
