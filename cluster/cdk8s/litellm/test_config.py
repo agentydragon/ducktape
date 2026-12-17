@@ -219,6 +219,9 @@ def test_agentplane_header_metadata_is_promoted_to_otel_baggage() -> None:
         "agentplane.pod_name": "agentplane-test-7f9c8",
         "agentplane.pod_uid": "00000000-0000-4000-8000-000000000001",
         "agentplane.session_id": "00000000-0000-4000-8000-000000000002",
+        "agentplane.step_id": "00000000-0000-4000-8000-000000000004",
+        "agentplane.attempt_id": "00000000-0000-4000-8000-000000000005",
+        "agentplane.attempt_no": "2",
         "agentplane.debug": "unlisted-agentplane-value",
         "operator_debug": "unlisted-value",
     }
@@ -261,6 +264,9 @@ def test_agentplane_header_metadata_is_promoted_to_otel_baggage() -> None:
         "litellm.metadata.spend_logs_metadata.agentplane.pod_name": "agentplane-test-7f9c8",
         "litellm.metadata.spend_logs_metadata.agentplane.pod_uid": "00000000-0000-4000-8000-000000000001",
         "litellm.metadata.spend_logs_metadata.agentplane.session_id": "00000000-0000-4000-8000-000000000002",
+        "litellm.metadata.spend_logs_metadata.agentplane.step_id": "00000000-0000-4000-8000-000000000004",
+        "litellm.metadata.spend_logs_metadata.agentplane.attempt_id": "00000000-0000-4000-8000-000000000005",
+        "litellm.metadata.spend_logs_metadata.agentplane.attempt_no": "2",
     }
     assert {key: promoted.get(key) for key in expected_baggage} == expected_baggage
     assert "litellm.metadata.spend_logs_metadata.agentplane.debug" not in promoted

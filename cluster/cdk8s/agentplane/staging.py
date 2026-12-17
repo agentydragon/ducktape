@@ -723,6 +723,15 @@ _SPEND_LOGS_FIELDS = {
     "agentplane.session_id": VerifiedClaim.SESSION_ID,
 }
 
+# What a delegated central-sampler call says about its provider call: the request shared by its retries,
+# this attempt and its number. They have no `source` string, only the `claim` enum. LiteLLM must list each
+# key in `baggage_metadata_keys` or its exporter drops it.
+_PROVIDER_CALL_FIELDS = {
+    "agentplane.step_id": config_pb2.VERIFIED_CLAIM_STEP_ID,
+    "agentplane.attempt_id": config_pb2.VERIFIED_CLAIM_ATTEMPT_ID,
+    "agentplane.attempt_no": config_pb2.VERIFIED_CLAIM_ATTEMPT_NO,
+}
+
 
 def _anthropic_auto_compact_tokens(route: Route) -> int:
     limits = route.model.limits
@@ -956,10 +965,14 @@ def environment() -> Environment:
             attribution=config_pb2.Attribution(
                 # LiteLLM spend logs are disabled (`disable_spend_logs`), so no JSON header is sent. To record
                 # these fields in its spend logs again, add a `config_pb2.JsonHeader` named
-                # `x-litellm-spend-logs-metadata` here, with one `Field` per `_SPEND_LOGS_FIELDS` entry.
+                # `x-litellm-spend-logs-metadata` here, with one `Field` per `_SPEND_LOGS_FIELDS` and `_PROVIDER_CALL_FIELDS` entry.
                 baggage=[
                     config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", source=source)
                     for key, source in _SPEND_LOGS_FIELDS.items()
+                ]
+                + [
+                    config_pb2.Field(key=f"litellm.metadata.spend_logs_metadata.{key}", claim=claim)
+                    for key, claim in _PROVIDER_CALL_FIELDS.items()
                 ],
                 # LiteLLM's Langfuse exporter reports this header as the trace's Session.
                 headers=[config_pb2.Field(key="x-litellm-session-id", source=VerifiedClaim.SESSION_ID)],
