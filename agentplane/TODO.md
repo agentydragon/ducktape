@@ -1,5 +1,14 @@
 # Agentplane TODOs
 
+- [ ] Follow up on shared storage contention when interpreting Agentplane latency and
+      archive headroom. Track the [DRBD read-ahead change](https://github.com/agentydragon/ducktape/pull/25929)
+      and [DNS loss](https://github.com/agentydragon/ducktape/issues/25665) (capture both
+      ends of a failed exchange and evaluate a reversible RX ring trial on one worker).
+      Check [heartbeat loss](https://github.com/agentydragon/ducktape/issues/24930) and
+      [volume server OOMs](https://github.com/agentydragon/ducktape/issues/25209) before
+      resuming [sparse volume consolidation](https://github.com/agentydragon/ducktape/issues/25207).
+      Keep operational findings in the linked infrastructure issues.
+
 - [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
       Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a
       Sandbox leaves a Released PV whose LINSTOR resource keeps disk and a per-node DRBD port. On
