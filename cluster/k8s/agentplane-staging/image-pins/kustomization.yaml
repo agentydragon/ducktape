@@ -2,7 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
-    newTag: devel-20261217040534-e9387fd # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
+    newTag: devel-20261217050025-b3c4326 # {"$imagepolicy": "flux-system:agentplane-frontend:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
     newTag: devel-20261217045951-b3c4326 # {"$imagepolicy": "flux-system:agentplane-policy-controller:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments
@@ -28,7 +28,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
     newTag: devel-20261217045941-b3c4326 # {"$imagepolicy": "flux-system:agentplane-mcp-edge:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service
-    newTag: devel-20261217045034-7cf7327 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
+    newTag: devel-20261217045959-b3c4326 # {"$imagepolicy": "flux-system:agentplane-action-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service
     newTag: devel-20261217044824-7cf7327 # {"$imagepolicy": "flux-system:agentplane-notification-service:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
