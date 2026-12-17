@@ -39,7 +39,7 @@ job drain. A saved script may itself be absent; that is distinct from an
 initial pair for which the checker still has to compute a script. -/
 inductive MachineRoute (p q : Program) where
   | ordered (pair : CheckedProbePair p q) (saved : OrderedPlacement p q)
-  | checked (proof : MachineFamily.Checked p q)
+  | certified (proof : MachineFamily.Checked p q)
   | script (work : MachineFamily.Prepared p q) (steps : Option (List Nat))
   | initial (pair : CheckedProbePair p q)
 
@@ -54,7 +54,7 @@ def MachineRoute.before? (ps : List HostPromise) (l : CheckedLink p w d)
   if let some (.ordered pair saved) := route then
     let ⟨ev⟩ ← saved.machine
     return ordered pair ev
-  if let some (.checked checked) := route then
+  if let some (.certified checked) := route then
     return ⟨checked.before w d (n+8)⟩
   let work ← match route with
     | some (.script work _) => some work

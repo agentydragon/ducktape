@@ -16,7 +16,7 @@ is consumed when checking equality before the job drain. -/
 def CheckedSchedule.machineRoute (layout : CheckedSchedule ps p q) : MachineRoute p q :=
   match layout.proof with
   | .ordered saved => .ordered layout.pair saved
-  | .behavioral _ _ (.machine checked) => .checked checked
+  | .behavioral _ _ (.machine checked) => .certified checked
   | .behavioral _ _ (.script work plan) => .script work plan
   | .behavioral _ _ .initial => .initial layout.pair
 
