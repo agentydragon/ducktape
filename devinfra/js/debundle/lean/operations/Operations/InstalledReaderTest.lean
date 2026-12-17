@@ -141,6 +141,6 @@ private def rejectWriter (body after expected : String) (handlerReplaced : Bool)
 
 public def main : IO Unit := IO.FS.withTempDir fun root => do
   rejectWriter "live = value; throw 3;" "" "writer threw" false
-  rejectWriter "live = value;" "write = (value) => { live = value; };" "wrong writer or argument" true
+  rejectWriter "live = value;" "write = (value) => { live = 99; };" "wrong writer or argument" true
   let redirected ← stage (root / "redirected") none
   discard <| stage (root / "original") (some redirected)
