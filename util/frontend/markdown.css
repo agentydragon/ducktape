@@ -158,6 +158,10 @@
   margin-block: 0.75em;
 }
 
+.ui-mermaid-stage {
+  position: relative;
+}
+
 .ui-mermaid-image {
   overflow-x: auto;
 }
@@ -174,21 +178,27 @@
   );
 }
 
-.ui-mermaid-open {
-  display: block;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: zoom-in;
+.ui-mermaid-fullscreen-toggle {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
 }
 
-.ui-mermaid-full-frame {
-  overflow-x: auto;
+/* Fullscreen shows the diagram at natural size on the body background; margin auto centers it
+   while keeping oversized diagrams scrollable from their first pixel. */
+.ui-mermaid-stage:fullscreen {
+  background: var(--mantine-color-body);
+  display: flex;
+  overflow: auto;
 }
 
-.ui-mermaid-full {
-  display: block;
-  max-width: none;
+.ui-mermaid-stage:fullscreen .ui-mermaid-image {
+  margin: auto;
+  overflow: visible;
+}
+
+.ui-mermaid-stage:fullscreen img {
+  width: calc(var(--mermaid-width) * 1px);
 }
 
 .ui-mermaid summary {

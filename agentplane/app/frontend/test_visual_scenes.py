@@ -765,6 +765,8 @@ async def test_session_mermaid_diagrams(view: VisualPage, app: AgentplaneFixture
     await view.page.wait_for_function(
         "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
     )
+    # The fullscreen toggle is offered even when the diagram already fits at natural size.
+    await expect(view.page.locator(".ui-mermaid-fullscreen-toggle")).to_have_count(2)
     # A loaded SVG can still lose its labels during sanitization.
     labels = await diagrams.evaluate_all(
         """images => images.map(img => {
@@ -798,7 +800,8 @@ async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneF
         "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
     )
     # Both overflow their natural size: the wide one the message, the tall one the viewport height.
-    await expect(view.page.locator(".ui-mermaid-open")).to_have_count(2)
+    toggles = view.page.locator(".ui-mermaid-fullscreen-toggle")
+    await expect(toggles).to_have_count(2)
     sizes = await view.page.locator(".ui-mermaid-image").evaluate_all(
         """frames => frames.map(frame => {
           const img = frame.querySelector('img');
@@ -814,12 +817,14 @@ async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneF
         if size["scrolls"]:
             assert size["shown"] == pytest.approx(size["natural"] * 0.6, abs=1), size
     await view.capture(name="inline", target=view.page.get_by_test_id("history-row-frame"))
-    await view.page.locator(".ui-mermaid-open").first.click()
-    dialog = view.page.get_by_role("dialog")
-    full = dialog.locator("img.ui-mermaid-full")
+    await toggles.first.click()
+    await view.page.wait_for_function("() => document.fullscreenElement !== null")
+    full = view.page.locator(".ui-mermaid-stage:fullscreen img")
     await expect(full).to_be_visible()
     assert await full.evaluate("img => img.getBoundingClientRect().width") == pytest.approx(sizes[0]["natural"], abs=1)
     await view.capture(name="full_size")
+    await toggles.first.click()
+    await view.page.wait_for_function("() => document.fullscreenElement === null")
 
 
 async def test_session_mermaid_untrusted_link(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
