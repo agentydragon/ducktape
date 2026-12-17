@@ -82,7 +82,7 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 		return reject("compaction must produce exactly one signed compaction message")
 	}
 	fields := messageFields(records[0])
-	if err := (&toolIndex{}).validate(fields, 1); err != nil {
+	if err := (&toolIndex{}).validate(fields, 1, 0); err != nil {
 		return reject("compaction response is not a valid native message")
 	}
 	if roleOf(fields) != RoleAssistant || stopReasonOf(fields) != StopCompaction {

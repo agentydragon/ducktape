@@ -219,10 +219,25 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		if err := s.recordEvidence(ctx, tx, conversation, session, intentID, intent.Kind.progressKind(), eventpb.ExecutionProgress_PHASE_RESULT, result); err != nil {
 			return err
 		}
+		firstNew := conversation.boundary.Count + conversation.Transcript.RecordCount()
 		if err := appendResult(conversation); err != nil {
 			return err
 		}
 		if intent.Kind == IntentSampling {
+			if conversation.boundary.Head != "" {
+				var added []protocol.ToolInvocation
+				for call := range conversation.Transcript.Calls() {
+					if call.SourceRecord > firstNew {
+						added = append(added, call)
+					}
+				}
+				if err := checkArchivedCalls(ctx, tx, conversation.ID, added); err != nil {
+					if sampling != nil && errors.As(err, new(*protocol.UnknownEffectError)) {
+						return &InvalidSamplingContinuationError{Cause: err}
+					}
+					return err
+				}
+			}
 			conversation.ContextTokens = contextTokens
 		}
 		conversation.Pending = nil
@@ -454,7 +469,13 @@ func (s *Store) FinishCompaction(ctx context.Context, owner Owner, intentID stri
 		if err := snapshotObjects.Save(); err != nil {
 			return err
 		}
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+		if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
+			return err
+		}
+		if err := conversation.sealTranscript(ctx, tx); err != nil {
+			return err
+		}
+		if err := persistConversationWithContextRefs(ctx, tx, conversation); err != nil {
 			return err
 		}
 		return s.completeCompactionCommand(ctx, tx, session, sources)

@@ -4,6 +4,7 @@ go_library(
     name = "sessionstore",
     srcs = [
         "admission.go",
+        "archived_calls.go",
         "bulk_reclaim_journal.go",
         "commands.go",
         "compact_journal.go",
@@ -97,6 +98,7 @@ go_test(
     size = "medium",
     srcs = [
         "admission_test.go",
+        "archived_calls_test.go",
         "baseline_migration_test.go",
         "bulk_reclaim_journal_test.go",
         "compact_journal_test.go",

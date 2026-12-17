@@ -28,7 +28,9 @@ type Conversation struct {
 	Generation int
 	Owner      *string
 	API        protocol.APIStyle
-	// Transcript retains the full native conversation across compaction.
+	// Transcript is the original (unprojected) tail after the last settled
+	// boundary. Tool source positions remain absolute. Context returns the
+	// model-visible replacement plus subsequent records.
 	Transcript      protocol.Context
 	Pending         *PendingIntent
 	Stopped         bool
@@ -40,12 +42,22 @@ type Conversation struct {
 	ExecutorShell *string
 	// EnvironmentContext is the last model-visible environment context.
 	EnvironmentContext  *environmentcontext.Context
+	boundary            transcriptBoundary
 	transcriptContextID string
 	activeContextID     string
 	transcriptControl   json.RawMessage
 	activeControl       json.RawMessage
 	storedContexts      map[protocol.Context]contextCheckpoint
 	executionSnapshots  map[protocol.Context]*modelExecutionSnapshot
+}
+
+// TurnComplete preserves the last real turn's state across a replacement.
+// Summary and inventory records in the active context do not end a turn.
+func (c *Conversation) TurnComplete() bool {
+	if c.Transcript.RecordCount() == 0 && c.boundary.Head != "" {
+		return c.boundary.TurnComplete
+	}
+	return c.Transcript.TurnComplete()
 }
 
 func (c *Conversation) Context() protocol.Context {

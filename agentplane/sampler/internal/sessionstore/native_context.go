@@ -1,6 +1,8 @@
 package sessionstore
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
 
 type contextCheckpoint struct {
@@ -16,7 +19,17 @@ type contextCheckpoint struct {
 	Count int
 }
 
+// A boundary is committed with the replacement and its answered call index.
+// The original chain remains intact for explicit historical inspection.
+type transcriptBoundary struct {
+	Head         string   `json:"head"`
+	Count        int      `json:"count"`
+	TurnComplete bool     `json:"turn_complete,omitempty"`
+	LateCalls    []string `json:"late_calls,omitempty"`
+}
+
 type nativeControl struct {
+	Boundary          *transcriptBoundary     `json:"boundary,omitempty"`
 	PendingEffort     *string                 `json:"pending_effort,omitempty"`
 	ExecutionSnapshot *modelExecutionSnapshot `json:"execution_snapshot,omitempty"`
 	SettledHead       string                  `json:"settled_head,omitempty"`
@@ -75,7 +88,11 @@ func (conversation *Conversation) storeContext(store *contentdb.Store, native pr
 		}
 		ids = append(ids, id)
 	}
-	head, err := store.AppendContextIDs(native.API(), base.Head, base.Count, ids)
+	count := base.Count
+	if native == conversation.Transcript {
+		count += conversation.boundary.Count
+	}
+	head, err := store.AppendContextIDs(native.API(), base.Head, count, ids)
 	if err != nil {
 		return "", err
 	}
@@ -89,6 +106,9 @@ func (conversation *Conversation) contextControl(native protocol.Context) (json.
 
 func (conversation *Conversation) checkpointControl(native protocol.Context, head string) (json.RawMessage, error) {
 	control := conversation.nativeControl(native)
+	if native == conversation.Transcript && conversation.boundary.Head != "" {
+		control.Boundary = &conversation.boundary
+	}
 	// Scope this proof to the immutable head that was inspected. Frozen provider
 	// requests omit the proof, which is only needed by recovery writers.
 	if calls, err := native.PendingCalls(); head != "" && err == nil && len(calls) == 0 {
@@ -107,7 +127,7 @@ func (conversation *Conversation) nativeControl(native protocol.Context) nativeC
 	return control
 }
 
-func (conversation *Conversation) loadNativeContext(store *contentdb.Store, api protocol.APIStyle, id string, control json.RawMessage) (protocol.Context, error) {
+func (conversation *Conversation) loadNativeContext(ctx context.Context, tx *sql.Tx, store *contentdb.Store, id string, control json.RawMessage, tail bool) (protocol.Context, error) {
 	defer store.MeasureReads()()
 	var state nativeControl
 	if len(control) > 0 {
@@ -115,13 +135,47 @@ func (conversation *Conversation) loadNativeContext(store *contentdb.Store, api 
 			return nil, err
 		}
 	}
-	records, err := loadContextRecords(store, api, id)
+	var boundary transcriptBoundary
+	if tail && state.Boundary != nil {
+		boundary = *state.Boundary
+		if boundary.Head == "" || boundary.Count <= 0 || len(conversation.activeControl) == 0 {
+			return nil, fmt.Errorf("invalid transcript boundary: %w", protocol.ErrInvalid)
+		}
+		conversation.boundary = boundary
+	}
+	records, err := loadContextRecords(store, conversation.API, id, boundary)
 	if err != nil {
 		return nil, err
 	}
-	native, err := newNativeContext(api)
+	native, err := newNativeContext(conversation.API)
 	if err != nil {
 		return nil, err
+	}
+	if boundary.Head != "" {
+		if err := native.SetRecordOffset(boundary.Count); err != nil {
+			return nil, err
+		}
+		// Responses retains repeated outputs as native tool results. Only seed
+		// answered calls referenced by such outputs in this suffix.
+		if len(boundary.LateCalls) > 0 {
+			response, ok := native.(*responses.Context)
+			if !ok {
+				return nil, protocol.ErrInvalid
+			}
+			calls, err := archivedCalls(ctx, tx, conversation.ID, boundary.LateCalls)
+			if err != nil {
+				return nil, err
+			}
+			for _, id := range boundary.LateCalls {
+				call, ok := calls[id]
+				if !ok || call.SourceRecord > boundary.Count {
+					return nil, protocol.ErrInvalid
+				}
+				if err := response.SeedAnsweredCall(call); err != nil {
+					return nil, err
+				}
+			}
+		}
 	}
 	if err := native.AppendContextRecords(records); err != nil {
 		return nil, err
@@ -206,8 +260,8 @@ func (conversation *Conversation) appendSettledRecoveryNotice(store *contentdb.S
 
 // nativeContextReferences unwraps source-bearing entries. Bare native references
 // are also valid and represent records with unknown origin.
-func nativeContextReferences(store *contentdb.Store, head string) ([]storedContextRecord, error) {
-	ids, err := store.LoadContext(head)
+func nativeContextReferences(store *contentdb.Store, head string, boundary transcriptBoundary) ([]storedContextRecord, error) {
+	ids, err := store.LoadContextAfter(head, boundary.Head, boundary.Count)
 	if err != nil {
 		return nil, err
 	}
@@ -234,8 +288,8 @@ func nativeContextReferences(store *contentdb.Store, head string) ([]storedConte
 	return refs, nil
 }
 
-func loadContextRecords(store *contentdb.Store, api protocol.APIStyle, head string) ([]protocol.ContextRecord, error) {
-	refs, err := nativeContextReferences(store, head)
+func loadContextRecords(store *contentdb.Store, api protocol.APIStyle, head string, boundary transcriptBoundary) ([]protocol.ContextRecord, error) {
+	refs, err := nativeContextReferences(store, head, boundary)
 	if err != nil {
 		return nil, err
 	}
@@ -255,11 +309,11 @@ func loadContextRecords(store *contentdb.Store, api protocol.APIStyle, head stri
 }
 
 func sameNativeContextRefs(store *contentdb.Store, left, right string) (bool, error) {
-	first, err := nativeContextReferences(store, left)
+	first, err := nativeContextReferences(store, left, transcriptBoundary{})
 	if err != nil {
 		return false, err
 	}
-	second, err := nativeContextReferences(store, right)
+	second, err := nativeContextReferences(store, right, transcriptBoundary{})
 	if err != nil {
 		return false, err
 	}
@@ -272,4 +326,33 @@ func sameNativeContextRefs(store *contentdb.Store, left, right string) (bool, er
 		}
 	}
 	return true, nil
+}
+
+// sealTranscript runs after checkpointing the replacement, its environment
+// and all queued notices. The index and boundary commit with the new heads.
+// Only the next load starts at the boundary. This transaction's native
+// objects still describe the window it originally loaded.
+func (conversation *Conversation) sealTranscript(ctx context.Context, tx *sql.Tx) error {
+	if conversation.transcriptContextID == "" {
+		return nil
+	}
+	if err := conversation.ActiveContext.CheckSettled(); err != nil {
+		return err
+	}
+	if err := archiveCalls(ctx, tx, conversation.ID, conversation.Transcript); err != nil {
+		return err
+	}
+	control := conversation.nativeControl(conversation.Transcript)
+	control.SettledHead = conversation.transcriptContextID
+	control.Boundary = &transcriptBoundary{
+		Head:         conversation.transcriptContextID,
+		Count:        conversation.boundary.Count + conversation.Transcript.RecordCount(),
+		TurnComplete: conversation.TurnComplete(),
+	}
+	wire, err := json.Marshal(control)
+	if err != nil {
+		return err
+	}
+	conversation.transcriptControl = wire
+	return nil
 }

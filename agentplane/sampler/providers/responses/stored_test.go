@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
@@ -241,6 +242,9 @@ func TestIncrementalProjectionRecognizesOutputsInRetainedPrefix(t *testing.T) {
 		for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingJSON, protocol.ExecEncodingFreeform} {
 			t.Run(string(dialect)+"/"+string(encoding), func(t *testing.T) {
 				state := &Context{}
+				if err := state.SetRecordOffset(35); err != nil {
+					t.Fatal(err)
+				}
 				if err := state.AppendRecords([]json.RawMessage{
 					json.RawMessage(`{"type":"function_call","call_id":"call_1","name":"exec","arguments":"{}"}`),
 					json.RawMessage(`{"type":"function_call_output","call_id":"call_1","output":[{"type":"input_text","text":"first"}]}`),
@@ -269,5 +273,96 @@ func TestIncrementalProjectionRecognizesOutputsInRetainedPrefix(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestArchivedToolOutputsReloadAndProjectAsRepeated(t *testing.T) {
+	for _, tc := range []struct {
+		encoding protocol.ExecEncoding
+		call     json.RawMessage
+		wrong    json.RawMessage
+	}{
+		{protocol.ExecEncodingJSON, json.RawMessage(`{"type":"function_call","call_id":"old","name":"exec","arguments":"{}"}`), json.RawMessage(`{"type":"custom_tool_call_output","call_id":"old","output":[]}`)},
+		{protocol.ExecEncodingFreeform, json.RawMessage(`{"type":"custom_tool_call","call_id":"old","name":"exec","input":"text(1)"}`), json.RawMessage(`{"type":"function_call_output","call_id":"old","output":[]}`)},
+	} {
+		t.Run(string(tc.encoding), func(t *testing.T) {
+			full := &Context{}
+			if err := full.AppendRecords([]json.RawMessage{tc.call}); err != nil {
+				t.Fatal(err)
+			}
+			call, err := full.FindCall("old")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, text := range []string{"first", "later"} {
+				if err := full.AppendToolResult(call, []protocol.ContentPart{{Type: "input_text", Text: text}}, protocol.RecordOrigin{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			archived := protocol.ToolInvocation{CallID: "old", Encoding: tc.encoding, SourceRecord: 1}
+			suffix := &Context{}
+			if err := suffix.SetRecordOffset(2); err != nil {
+				t.Fatal(err)
+			}
+			if err := suffix.AppendArchivedOutput(archived, []protocol.ContentPart{{Type: "input_text", Text: "later"}}); err != nil {
+				t.Fatal(err)
+			}
+			records, err := suffix.Records()
+			if err != nil || len(records) != 1 {
+				t.Fatalf("archived output records = %s, err=%v", records, err)
+			}
+			wantRecords, err := full.RecordsFrom(2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jsonassert.RequireEqual(t, records[0], wantRecords[0])
+
+			reloaded := &Context{}
+			if err := reloaded.SetRecordOffset(2); err != nil {
+				t.Fatal(err)
+			}
+			var unknown *protocol.UnknownEffectError
+			if err := reloaded.AppendRecords(records); !errors.As(err, &unknown) {
+				t.Fatalf("unseeded output error = %v, want unknown effect", err)
+			}
+			if err := reloaded.SeedAnsweredCall(archived); err != nil {
+				t.Fatal(err)
+			}
+			for _, record := range []json.RawMessage{tc.call, tc.wrong} {
+				if err := reloaded.AppendRecords([]json.RawMessage{record}); !errors.As(err, &unknown) {
+					t.Fatalf("invalid record %s error = %v, want unknown effect", record, err)
+				}
+			}
+			if err := reloaded.AppendRecords(records); err != nil {
+				t.Fatal(err)
+			}
+			if err := reloaded.CheckSettled(); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := reloaded.FindCall("old"); !errors.Is(err, protocol.ErrMissing) {
+				t.Fatalf("FindCall exposed archived call, err=%v", err)
+			}
+			for _, dialect := range []Dialect{DialectLite, DialectStandard} {
+				got, err := reloaded.ProjectRecords(0, dialect, tc.encoding)
+				if err != nil || len(got) != 1 {
+					t.Fatalf("%s archived projection = %s, err=%v", dialect, got, err)
+				}
+				want, err := full.ProjectRecords(2, dialect, tc.encoding)
+				if err != nil {
+					t.Fatal(err)
+				}
+				jsonassert.RequireEqual(t, got[0], want[0])
+			}
+			if err := reloaded.AppendArchivedOutput(archived, []protocol.ContentPart{{Type: "input_text", Text: "again"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := reloaded.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"new","name":"exec","arguments":"{}"}`)}); err != nil {
+				t.Fatal(err)
+			}
+			all := slices.Collect(reloaded.Calls())
+			if len(all) != 1 || all[0].SourceRecord != 5 || all[0].CallID != "new" {
+				t.Fatalf("retained calls = %+v, want new call at record 5", all)
+			}
+		})
 	}
 }

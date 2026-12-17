@@ -311,6 +311,9 @@ func TestBuildAnthropicRequestReplaysSignedThinkingBlockUnchanged(t *testing.T) 
 
 func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 	context := &Context{}
+	if err := context.SetRecordOffset(30); err != nil {
+		t.Fatal(err)
+	}
 	assistant := json.RawMessage(`{"id":"msg_tools","type":"message","role":"assistant","content":[{"type":"text","text":"running"},{"type":"tool_use","id":"call_1","name":"exec","input":{"code":"text(1)"},"vendor_field":"kept"}],"stop_reason":"tool_use","usage":{"input_tokens":2,"output_tokens":3},"vendor_metadata":{"fixture":true}}`)
 	if err := context.AppendRecords([]json.RawMessage{assistant}); err != nil {
 		t.Fatal(err)
@@ -320,7 +323,7 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(calls) != 1 || calls[0].Encoding != protocol.ExecEncodingJSON || calls[0].CallID != "call_1" || calls[0].Name != "exec" ||
-		calls[0].Input != `{"code":"text(1)"}` || calls[0].SourceRecord != 1 {
+		calls[0].Input != `{"code":"text(1)"}` || calls[0].SourceRecord != 31 {
 		t.Fatalf("native tool_use was not the execution source: %+v", calls)
 	}
 	records, err := context.Records()
@@ -333,12 +336,28 @@ func TestAnthropicContextUsesNativeRecordsForToolCallsAndResults(t *testing.T) {
 	if err := context.CheckSettled(); err != nil {
 		t.Fatalf("tool result did not settle the call: %v", err)
 	}
-	if err := context.AppendToolResult(calls[0], []protocol.ContentPart{{Type: "input_text", Text: "later"}}, protocol.RecordOrigin{}); err != nil {
+	if all := slices.Collect(context.Calls()); !slices.Equal(all, calls) {
+		t.Fatalf("saved calls = %+v, want %+v", all, calls)
+	}
+	later := []protocol.ContentPart{{Type: "input_text", Text: "later"}}
+	if err := context.AppendToolResult(calls[0], later, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	suffix := &Context{}
+	if err := suffix.SetRecordOffset(32); err != nil {
+		t.Fatal(err)
+	}
+	archived := protocol.ToolInvocation{CallID: "call_1", Encoding: protocol.ExecEncodingJSON, SourceRecord: 31}
+	if err := suffix.AppendArchivedOutput(archived, later); err != nil {
 		t.Fatal(err)
 	}
 	records, err = context.Records()
 	if err != nil || len(records) != 3 {
 		t.Fatalf("native result/notification records=%d err=%v", len(records), err)
+	}
+	archivedRecords, err := suffix.RecordsFrom(0)
+	if err != nil || len(archivedRecords) != 1 || !bytes.Equal(archivedRecords[0], records[2]) {
+		t.Fatalf("archived output = %s, want %s, err=%v", archivedRecords, records[2], err)
 	}
 	var firstResult, repeatedOutput struct {
 		Role    string `json:"role"`

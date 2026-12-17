@@ -324,7 +324,7 @@ func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, 
 	for i, call := range s.calls {
 		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
 	}
-	if err := inspect(&protocol.CallIndex{}, []message{m}, 0); err != nil {
+	if err := inspect(&protocol.CallIndex{}, []message{m}, 0, 0); err != nil {
 		return nil, malformed(err.Error())
 	}
 	record, err := json.Marshal(m)

@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"iter"
 	"slices"
 	"sync/atomic"
 
@@ -44,6 +45,10 @@ type indexedCall struct {
 	answeredAt int
 }
 
+// An archived answer precedes every retained record.
+const archivedAnswer = -1
+
+// Lookup returns the local position of the first output (zero if pending, negative if archived).
 func (index CallIndex) Lookup(id string) (ToolInvocation, int, bool) {
 	if index.byID == nil {
 		return ToolInvocation{}, 0, false
@@ -53,11 +58,21 @@ func (index CallIndex) Lookup(id string) (ToolInvocation, int, bool) {
 }
 
 func (index CallIndex) Find(id string) (ToolInvocation, error) {
-	call, _, ok := index.Lookup(id)
-	if !ok {
+	call, answeredAt, ok := index.Lookup(id)
+	if !ok || answeredAt == archivedAnswer {
 		return ToolInvocation{}, ErrMissing
 	}
 	return call, nil
+}
+
+func (index CallIndex) Calls() iter.Seq[ToolInvocation] {
+	return func(yield func(ToolInvocation) bool) {
+		if index.byID != nil {
+			index.byID.Root().Walk(func(_ []byte, entry indexedCall) bool {
+				return entry.answeredAt != archivedAnswer && !yield(entry.call)
+			})
+		}
+	}
 }
 
 func (index CallIndex) Pending() []ToolInvocation { return slices.Clone(index.pending) }
@@ -65,15 +80,28 @@ func (index CallIndex) HasPending() bool          { return len(index.pending) !=
 
 // Add rejects duplicate IDs even when the earlier call has already been answered.
 func (index *CallIndex) Add(call ToolInvocation) bool {
+	if !index.insert(indexedCall{call: call}) {
+		return false
+	}
+	index.pending = index.tail.Append(index.pending, call)
+	return true
+}
+
+// SeedAnswered makes the call available to output validation through Lookup.
+// It remains outside the retained calls and can never become pending.
+func (index *CallIndex) SeedAnswered(call ToolInvocation) bool {
+	return index.insert(indexedCall{call: call, answeredAt: archivedAnswer})
+}
+
+func (index *CallIndex) insert(entry indexedCall) bool {
 	if index.byID == nil {
 		index.byID = iradix.New[indexedCall]()
 	}
-	tree, _, duplicate := index.byID.Insert([]byte(call.CallID), indexedCall{call: call})
+	tree, _, duplicate := index.byID.Insert([]byte(entry.call.CallID), entry)
 	if duplicate {
 		return false
 	}
 	index.byID = tree
-	index.pending = index.tail.Append(index.pending, call)
 	return true
 }
 

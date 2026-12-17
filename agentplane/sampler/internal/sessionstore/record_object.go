@@ -46,15 +46,22 @@ func putRecordObject(store content.ContentWriter, object RecordObject) (string, 
 func (s *Store) ReadRecordObject(ctx context.Context, owner Owner, transcript bool, index int) (RecordObject, error) {
 	var object RecordObject
 	err := s.transaction(ctx, "sampler.read_record_object", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
+		conversation, err := lockOwnerWithContextRefs(ctx, tx, owner)
 		if err != nil {
 			return err
 		}
-		state := conversation.Context()
-		if transcript {
-			state = conversation.Transcript
+		head := conversation.transcriptContextID
+		if !transcript && len(conversation.activeControl) > 0 {
+			head = conversation.activeContextID
 		}
-		origin := state.OriginAt(index)
+		refs, err := nativeContextReferences(newContentDB(ctx, tx), head, transcriptBoundary{})
+		if err != nil {
+			return err
+		}
+		if index < 0 || index >= len(refs) {
+			return protocol.ErrMissing
+		}
+		origin := refs[index].Origin
 		if origin.ObjectID == "" {
 			return protocol.ErrMissing
 		}

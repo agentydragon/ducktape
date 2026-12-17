@@ -180,14 +180,14 @@ func loadConversationContexts(ctx context.Context, tx *sql.Tx, conversation *Con
 		conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
 		conversation.storedContexts = map[protocol.Context]contextCheckpoint{}
 		var err error
-		conversation.Transcript, err = conversation.loadNativeContext(store, conversation.API, conversation.transcriptContextID, conversation.transcriptControl)
+		conversation.Transcript, err = conversation.loadNativeContext(ctx, tx, store, conversation.transcriptContextID, conversation.transcriptControl, true)
 		if err != nil {
 			return err
 		}
 	}
 	if includeActive && conversation.ActiveContext == nil && len(conversation.activeControl) > 0 {
 		var err error
-		conversation.ActiveContext, err = conversation.loadNativeContext(store, conversation.API, conversation.activeContextID, conversation.activeControl)
+		conversation.ActiveContext, err = conversation.loadNativeContext(ctx, tx, store, conversation.activeContextID, conversation.activeControl, false)
 		return err
 	}
 	return nil

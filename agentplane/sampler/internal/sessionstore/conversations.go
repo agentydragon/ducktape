@@ -118,8 +118,16 @@ func pendingIntentValues(pending *PendingIntent) (any, any) {
 }
 
 func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	// A pre-upgrade compacted conversation has no boundary. Establish one
+	// on its first settled write, using the history we already had to read.
+	bootstrap := conversation.boundary.Head == "" && len(conversation.activeControl) != 0 && conversation.ActiveContext != nil
 	if err := s.checkpointConversationContexts(ctx, tx, conversation); err != nil {
 		return err
+	}
+	if bootstrap && conversation.Transcript.CheckSettled() == nil && conversation.ActiveContext.CheckSettled() == nil {
+		if err := conversation.sealTranscript(ctx, tx); err != nil {
+			return err
+		}
 	}
 	return persistConversationWithContextRefs(ctx, tx, conversation)
 }

@@ -107,6 +107,102 @@ func TestContentAndContextShareHashesAndFollowCallerRollback(t *testing.T) {
 	}
 }
 
+func TestLoadContextAfterStopsBeforeCorruptedPrefix(t *testing.T) {
+	db := openTestDB(t)
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	store := New(t.Context(), tx, providerrequest.ContentReferences)
+	ids := make([]content.ContentID, 520)
+	for index := range ids {
+		id, err := store.PutContent(content.ContentText, json.RawMessage(fmt.Sprintf(`"context-%03d"`, index)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids[index] = id
+	}
+	const api = protocol.APIStyleResponses
+	root, err := store.StoreContext(api, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const boundaryCount = 400
+	boundary := contextChain(api, "", ids)[boundaryCount]
+	if _, err := tx.ExecContext(t.Context(), `UPDATE sampler_context SET content_id=$2 WHERE id=$1`, contextChain(api, "", ids)[1], ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	reader := New(t.Context(), tx, providerrequest.ContentReferences)
+	got, err := reader.LoadContextAfter(root, boundary, boundaryCount)
+	if err != nil || !reflect.DeepEqual(got, ids[boundaryCount:]) {
+		t.Fatalf("LoadContextAfter() = %d records, %v; want %d suffix records", len(got), err, len(ids)-boundaryCount)
+	}
+	got, err = reader.LoadContextAfter(boundary, boundary, boundaryCount)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("LoadContextAfter(head == boundary) = %v, %v; want empty suffix", got, err)
+	}
+	if _, err := reader.LoadContext(root); err == nil || !strings.Contains(err.Error(), "invalid provider context") {
+		t.Fatalf("LoadContext() error = %v, want corrupted prefix rejection", err)
+	}
+}
+
+func TestLoadContextAfterRejectsIncorrectBoundaryAndCount(t *testing.T) {
+	db := openTestDB(t)
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	store := New(t.Context(), tx, providerrequest.ContentReferences)
+	storeTexts := func(prefix string) []content.ContentID {
+		t.Helper()
+		ids := make([]content.ContentID, 6)
+		for index := range ids {
+			id, err := store.PutContent(content.ContentText, json.RawMessage(fmt.Sprintf(`"%s-%d"`, prefix, index)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ids[index] = id
+		}
+		return ids
+	}
+	const api = protocol.APIStyleResponses
+	ids := storeTexts("first")
+	root, err := store.StoreContext(api, ids)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherIDs := storeTexts("other")
+	if _, err := store.StoreContext(api, otherIDs); err != nil {
+		t.Fatal(err)
+	}
+	chain := contextChain(api, "", ids)
+	otherChain := contextChain(api, "", otherIDs)
+	reader := New(t.Context(), tx, providerrequest.ContentReferences)
+	for _, check := range []struct {
+		name          string
+		boundary      string
+		boundaryCount int
+	}{
+		{name: "not an ancestor", boundary: otherChain[3], boundaryCount: 3},
+		{name: "incorrect count", boundary: chain[3], boundaryCount: 2},
+		{name: "missing boundary", boundary: "missing-boundary", boundaryCount: 3},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			if _, err := reader.LoadContextAfter(root, check.boundary, check.boundaryCount); err == nil {
+				t.Fatalf("LoadContextAfter(%q, %d) succeeded; want rejection", check.boundary, check.boundaryCount)
+			}
+		})
+	}
+	if _, err := tx.ExecContext(t.Context(), `UPDATE sampler_context SET item_count=item_count+1 WHERE id=$1`, root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.LoadContextAfter(root, chain[3], 3); err == nil {
+		t.Fatal("LoadContextAfter() accepted a chain with an invalid head count")
+	}
+}
+
 func TestContentReadsVerifyStoredHash(t *testing.T) {
 	db := openTestDB(t)
 	tx, err := db.BeginTx(t.Context(), nil)

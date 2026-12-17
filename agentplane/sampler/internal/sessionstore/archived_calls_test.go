@@ -1,0 +1,96 @@
+package sessionstore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+)
+
+func TestArchiveCalls(t *testing.T) {
+	store, session, _ := claimedSession(t)
+	conversationID := session.ConversationID
+	other := openSessionForStore(t, store, "").ConversationID
+	longID := strings.Repeat("call-id/", 512) + "\x00end"
+	first := responses.Item{Type: responses.ItemFunctionCall, CallID: longID, Name: "exec", Arguments: "{}"}
+	second := responses.Item{Type: responses.ItemCustomToolCall, CallID: "custom", Name: "exec", Input: "text(1)"}
+	appendAnswered := func(native *responses.Context, items ...responses.Item) {
+		t.Helper()
+		for _, item := range items {
+			wire, err := json.Marshal(item)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := native.AppendRecords([]json.RawMessage{wire}); err != nil {
+				t.Fatal(err)
+			}
+			call, err := native.FindCall(item.CallID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := native.AppendToolResult(call, nil, protocol.RecordOrigin{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	withTx := func(run func(context.Context, *sql.Tx) error) error {
+		return store.transaction(t.Context(), "sampler.test_archive_calls", run)
+	}
+	archive := func(native *responses.Context) error {
+		return withTx(func(ctx context.Context, tx *sql.Tx) error {
+			return archiveCalls(ctx, tx, conversationID, native)
+		})
+	}
+	suffix := &responses.Context{}
+	if err := suffix.SetRecordOffset(10); err != nil {
+		t.Fatal(err)
+	}
+	appendAnswered(suffix, first)
+	if err := archive(suffix); err != nil {
+		t.Fatal(err)
+	}
+	// An older writer can restore the whole transcript before the next compaction.
+	whole := &responses.Context{}
+	for range 10 {
+		if err := whole.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "prefix"}}, protocol.RecordOrigin{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appendAnswered(whole, first, second)
+	if err := archive(whole); err != nil {
+		t.Fatalf("rearchive with initial and new calls: %v", err)
+	}
+	changed := &responses.Context{}
+	appendAnswered(changed, first)
+	if err := archive(changed); !errors.As(err, new(*protocol.UnknownEffectError)) {
+		t.Fatalf("rearchive accepted changed source records: %v", err)
+	}
+	wantFirst := protocol.ToolInvocation{CallID: longID, Encoding: protocol.ExecEncodingJSON, SourceRecord: 11}
+	wantSecond := protocol.ToolInvocation{CallID: "custom", Encoding: protocol.ExecEncodingFreeform, SourceRecord: 13}
+	if err := withTx(func(ctx context.Context, tx *sql.Tx) error {
+		calls, err := archivedCalls(ctx, tx, conversationID, []string{longID, "custom", "missing", strings.TrimSuffix(longID, "end")})
+		if err != nil {
+			return err
+		}
+		if len(calls) != 2 || calls[longID] != wantFirst || calls["custom"] != wantSecond {
+			t.Errorf("wrong archived projection, got %d calls with source records %d and %d", len(calls), calls[longID].SourceRecord, calls["custom"].SourceRecord)
+		}
+		if call, err := archivedCall(ctx, tx, conversationID, "custom"); err != nil || call != wantSecond {
+			t.Errorf("point lookup returned %v, %v", call, err)
+		}
+		if _, err := archivedCall(ctx, tx, other, longID); !errors.Is(err, protocol.ErrMissing) {
+			t.Errorf("call leaked into a different conversation: %v", err)
+		}
+		if err := checkArchivedCalls(ctx, tx, conversationID, []protocol.ToolInvocation{{CallID: "new"}, {CallID: longID}}); !errors.As(err, new(*protocol.UnknownEffectError)) {
+			t.Errorf("reused archived call ID was accepted: %v", err)
+		}
+		return checkArchivedCalls(ctx, tx, other, []protocol.ToolInvocation{{CallID: longID}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

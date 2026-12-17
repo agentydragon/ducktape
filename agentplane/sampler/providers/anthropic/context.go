@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"slices"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 // JSON so provider-owned fields, content block boundaries, signatures, and usage survive replay.
 type Context struct {
 	messages      []protocol.ContextRecord
+	recordOffset  int
 	tail          protocol.RecordTail[protocol.ContextRecord]
 	tools         toolIndex
 	PendingEffort *string `json:"pending_effort,omitempty"`
@@ -23,6 +25,14 @@ type Context struct {
 func (*Context) API() protocol.APIStyle { return protocol.APIStyleAnthropicMessages }
 
 func (c *Context) RecordCount() int { return len(c.messages) }
+
+func (c *Context) SetRecordOffset(offset int) error {
+	if c == nil || c.RecordCount() != 0 || offset < 0 {
+		return protocol.ErrInvalid
+	}
+	c.recordOffset = offset
+	return nil
+}
 
 func (c *Context) Clone() protocol.Context {
 	clone := *c
@@ -92,7 +102,7 @@ func (c *Context) AppendContextRecords(records []protocol.ContextRecord) error {
 	}
 	tools := c.tools
 	for i, record := range records {
-		if err := tools.validate(messageFields(record.Native), len(c.messages)+i+1); err != nil {
+		if err := tools.validate(messageFields(record.Native), len(c.messages)+i+1, c.recordOffset); err != nil {
 			return fmt.Errorf("Anthropic record %d: %w", i+1, err)
 		}
 	}
@@ -164,14 +174,38 @@ func (c *Context) AppendToolResult(call protocol.ToolInvocation, parts []protoco
 	}
 	_, answeredAt, _ := c.tools.calls.Lookup(call.CallID)
 	if answeredAt != 0 {
-		encoded, err := json.Marshal(blocks)
+		return c.appendAsyncOutput(call.CallID, blocks, origin)
+	}
+	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}}, origin)
+}
+
+func (c *Context) AppendArchivedOutput(call protocol.ToolInvocation, parts []protocol.ContentPart) error {
+	if c == nil || call.Encoding != protocol.ExecEncodingJSON || !call.HasValidArchivedReference() {
+		return protocol.ErrInvalid
+	}
+	if _, err := c.FindCall(call.CallID); !errors.Is(err, protocol.ErrMissing) {
 		if err != nil {
 			return err
 		}
-		text := "Asynchronous output from exec call " + call.CallID + ":\n" + string(encoded)
-		return c.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: text}}, origin)
+		return protocol.ErrInvalid
 	}
-	return c.appendInput(inputMessage{Role: RoleUser, Content: []inputBlock{newToolResultBlock(call.CallID, blocks)}}, origin)
+	if err := c.tools.checkResults(); err != nil {
+		return err
+	}
+	blocks, err := anthropicParts(parts)
+	if err != nil {
+		return err
+	}
+	return c.appendAsyncOutput(call.CallID, blocks, protocol.RecordOrigin{})
+}
+
+func (c *Context) appendAsyncOutput(id string, blocks []inputBlock, origin protocol.RecordOrigin) error {
+	encoded, err := json.Marshal(blocks)
+	if err != nil {
+		return err
+	}
+	text := "Asynchronous output from exec call " + id + ":\n" + string(encoded)
+	return c.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: text}}, origin)
 }
 
 func (c *Context) ChangeEffort(effort string) error {
@@ -213,6 +247,10 @@ func (c *Context) FindCall(callID string) (protocol.ToolInvocation, error) {
 		return protocol.ToolInvocation{}, c.tools.callError
 	}
 	return c.tools.calls.Find(callID)
+}
+
+func (c *Context) Calls() iter.Seq[protocol.ToolInvocation] {
+	return c.tools.calls.Calls()
 }
 
 func (c *Context) PendingCalls() ([]protocol.ToolInvocation, error) {
@@ -356,7 +394,7 @@ func (c *Context) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (tools *toolIndex) validate(fields map[string]json.RawMessage, record int) error {
+func (tools *toolIndex) validate(fields map[string]json.RawMessage, record, offset int) error {
 	if fields == nil {
 		return errors.New("message must be an object")
 	}
@@ -396,7 +434,7 @@ func (tools *toolIndex) validate(fields map[string]json.RawMessage, record int) 
 				if err := json.Unmarshal(block["input"], &input); err != nil || input == nil {
 					return fmt.Errorf("content block %d tool_use input must be an object", index+1)
 				}
-				tools.add(protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, CallID: rawString(block, "id"), Name: rawString(block, "name"), Input: string(bytes.TrimSpace(block["input"])), SourceRecord: record})
+				tools.add(protocol.ToolInvocation{Encoding: protocol.ExecEncodingJSON, CallID: rawString(block, "id"), Name: rawString(block, "name"), Input: string(bytes.TrimSpace(block["input"])), SourceRecord: offset + record})
 			case BlockToolResult:
 				if role != RoleUser || rawString(block, "tool_use_id") == "" || len(block["content"]) == 0 {
 					return fmt.Errorf("content block %d has invalid tool_result", index+1)
