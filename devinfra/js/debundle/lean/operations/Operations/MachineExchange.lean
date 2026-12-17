@@ -46,13 +46,25 @@ theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = some v) :
 
 /-- A resolved alias still depends on the reached state. Only the
 literal branch supplies an unconditional write. -/
-def write? : (u : LinkedUnit) → Option (Write u)
-  | (id, .decl kind x e, env) => do
+def writeWith? : (u : LinkedUnit) → (lookup : Name → Option Addr) →
+    (∀ x, lookup x = u.env.vars.lookup x) → Option (Write u)
+  | (id, .decl kind x e, env), lookup, exactLookup => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let ⟨dest, bound, .literal v lit⟩ ← SharedPrefix.resolve? env x e | none
-    return ⟨dest, v, literalPrimitive lit, fun _ n s =>
-      SharedPrefix.literalWrite (s := s) (id := id) lex bound lit n⟩
-  | _ => none
+    let some v := e.literalValue?.attach | none
+    let some dest := (lookup x).attach | none
+    return ⟨dest.val, v.val, literalPrimitive v.property, fun _ n s =>
+      SharedPrefix.literalWrite (s := s) (id := id) lex
+        ((exactLookup x).symm.trans dest.property) v.property n⟩
+  | _, _, _ => none
+
+def write? (u : LinkedUnit) : Option (Write u) :=
+  writeWith? u (fun x => u.env.vars.lookup x) (fun _ => rfl)
+
+theorem writeWith_eq (u : LinkedUnit) (lookup : Name → Option Addr)
+    (correct : ∀ x, lookup x = u.env.vars.lookup x) : writeWith? u lookup correct = write? u := by
+  have h : (fun x => u.env.vars.lookup x) = lookup := (funext correct).symm
+  cases h
+  rfl
 
 /-- A closed scalar initializer leaves every machine state untouched, including
 the continuation and pending jobs. Count its exact cost so a crossing cannot

@@ -64,11 +64,24 @@ theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
       rw [rest.run fuel w]
       simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]⟩
 
+/-- Keep direct lookup for one or two bindings. Build an index only when
+the next row shares this scope; reuse it while the bindings stay equal. -/
+private def lexicalIndex? (env : Env) (prev : Option ScopeIndex) (rest : List LinkedUnit) :
+    Option (SharedPrefix.IndexFor env) := do
+  let _ :: _ :: _ :: _ := env.vars | none
+  let same (xs ys : List (Name × Addr)) : Decidable (xs = ys) :=
+    withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) xs ys (fun _ => inferInstance)
+  if let some idx := prev then
+    if let .isTrue h := same idx.vars env.vars then return ⟨idx, h⟩
+  let next :: _ := rest | none
+  let .isTrue _ := same env.vars next.env.vars | none
+  return ScopeIndex.of env.vars none
+
 /-- Only lexical mode tracks prior writes. Exchange mode checks const
 rows at the caller's bound, including calls with a minimum budget. -/
 private inductive Mode where
   | ordinary
-  | lexical (known : List Addr)
+  | lexical (known : List Addr) (index : Option ScopeIndex)
   | exchange (n : Nat)
 
 abbrev ExchangeBudget (s : State World.probe) (us : List LinkedUnit) (n : Nat) :=
@@ -89,13 +102,13 @@ private def prependExchange {s mid : State World.probe} {n id : Nat} {env : Env}
 
 private def Result (s : State World.probe) (us : List LinkedUnit) : Mode → Type
   | .ordinary => PrefixBudget s us
-  | .lexical known => LexicalBudget s us known
+  | .lexical known _ => LexicalBudget s us known
   | .exchange n => ExchangeBudget s us n
 
 private def fold? (nativeSpread : Bool) (s : State World.probe) :
     (us : List LinkedUnit) → (mode : Mode) → Option (Result s us mode)
   | [], .ordinary => some (PrefixBudget.empty s)
-  | [], .lexical known => some (show LexicalBudget s [] known from ⟨PrefixBudget.empty s, known, .nil s known⟩)
+  | [], .lexical known _ => some (show LexicalBudget s [] known from ⟨PrefixBudget.empty s, known, .nil s known⟩)
   | [], .exchange _ => some ⟨s, by
       intro w d k _
       simp [Machine.runUnits] <;> rfl⟩
@@ -110,13 +123,14 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
       <|> MachineDeclaration.function? s u
     let rest ← fold? nativeSpread first.next us .ordinary
     return PrefixBudget.prepend first rest
-  | (id, .decl kind x e, env) :: us, .lexical known => do
+  | (id, .decl kind x e, env) :: us, .lexical known prev => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
-    let r ← SharedPrefix.resolve? env x e
+    let index := lexicalIndex? env prev us
+    let r ← SharedPrefix.resolve? env x e index
     let .isTrue reads := (inferInstance : Decidable (∀ a ∈ r.source.reads, a ∈ known)) | none
     let ⟨first, present, value⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     let rest : LexicalBudget first.next us (r.dest :: known) ←
-      fold? nativeSpread first.next us (.lexical (r.dest :: known))
+      fold? nativeSpread first.next us (.lexical (r.dest :: known) (index.map Subtype.val))
     return ⟨PrefixBudget.prepend first rest.toPrefixBudget, rest.known, by
       obtain ⟨v, hit, eq⟩ := value
       refine Lexical.cons r lex present reads hit ?_
@@ -126,7 +140,7 @@ private def fold? (nativeSpread : Bool) (s : State World.probe) :
     let ⟨mid, first⟩ ← SharedPrefix.exchangeStep? s n id env stmt
     let rest : ExchangeBudget mid us n ← fold? nativeSpread mid us (.exchange n)
     return prependExchange first rest
-  | _ :: _, .lexical _ => none
+  | _ :: _, .lexical _ _ => none
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=
@@ -134,7 +148,7 @@ def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread :
 
 /-- Start with no known writes, even when the supplied state has live cells. -/
 def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (LexicalBudget s us) :=
-  fold? false s us (.lexical [])
+  fold? false s us (.lexical [] none)
 
 /-- Static exchange prefixes must agree even below eight ticks when n is zero. -/
 def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
