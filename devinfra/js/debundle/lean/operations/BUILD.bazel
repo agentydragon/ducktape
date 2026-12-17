@@ -2038,6 +2038,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_capture",
+        ":operations_machine_exchange_plan",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
         ":operations_schedule_evidence",
@@ -3476,10 +3477,12 @@ assert_no_deps(
     name = "operations_machine_schedule_no_eval_test",
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
+        "//devinfra/js/debundle/lean/operations:operations_exchange_transfer",
         "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",
         "//devinfra/js/debundle/lean/operations:operations_machine_capture",
         "//devinfra/js/debundle/lean/operations:operations_machine_construction",
         "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
+        "//devinfra/js/debundle/lean/operations:operations_machine_exchange_plan",
         "//devinfra/js/debundle/lean/operations:operations_machine_family",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",
@@ -3849,26 +3852,50 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_machine_exchange_plan",
+    testonly = False,
+    srcs = ["Operations/MachineExchangePlan.lean"],
+    module_system = True,
+    deps = [":operations_machine_schedule"],
+)
+
+lean_library(
+    name = "operations_exchange_transfer",
+    testonly = False,
+    srcs = ["Operations/ExchangeTransfer.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_before_jobs",
+        ":operations_machine_exchange_plan",
+    ],
+)
+
+lean_library(
     name = "operations_startup_transfer",
     testonly = False,
     srcs = ["Operations/StartupTransfer.lean"],
     module_system = True,
     deps = [
+        ":operations_exchange_transfer",
         ":operations_graph_trace",
-        ":operations_machine_before_jobs",
     ],
 )
 
 lean_proof_test(
     name = "operations_startup_transfer_axioms_test",
     modules = [
+        "Operations.ExchangeTransfer",
         "Operations.MachineBeforeJobs",
         "Operations.MachineDeclaration",
+        "Operations.MachineExchangePlan",
         "Operations.MachinePrefix",
         "Operations.OrderedPlacement",
         "Operations.StartupTransfer",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?",
+        "EsmSplit.Approaches.Operations.ExchangePlan.machineRoute",
+        "EsmSplit.Approaches.Operations.ExchangePlan.mono",
         "EsmSplit.Approaches.Operations.MachineDeclaration.emptyObject?",
         "EsmSplit.Approaches.Operations.MachineDeclaration.scalar?",
         "EsmSplit.Approaches.Operations.MachinePrefix.prefixBudget?",
