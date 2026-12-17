@@ -15,6 +15,7 @@ import EsmSplit.CoreJS.LinkedInput
 import EsmSplit.CoreJS.SyntaxMatch
 import EsmSplit.ESTree.Node
 import NativeJs.Input
+import EsmSplit.CoreJS.OrderedRunComparison
 
 
 open CoreJS CoreJS.LinkedBehavior ESTree

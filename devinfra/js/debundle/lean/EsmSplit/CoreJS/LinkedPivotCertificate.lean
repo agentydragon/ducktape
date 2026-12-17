@@ -14,7 +14,6 @@ public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.ThrowPivot
-import EsmSplit.CoreJS.InertExchange
 
 public section
 
@@ -64,31 +63,6 @@ private theorem pivotAgree {promises : List HostPromise} {ready : State World.pr
   intro w display
   let empty : CheckedReads _ _ _ _ [] _ := ⟨checks.forWorld w display, fun _ h => by simp at h⟩
   exact ⟨_, _, empty.window, fun _ _ _ _ h => by simp at h⟩
-
-/-- An inert pivot leaves every reset state as it is. -/
-private theorem inertAgree {promises : List HostPromise} {ready : State World.probe}
-    {pre crossed suffix : List LinkedUnit} {pivot : LinkedUnit} (inert : pivot.stmt.inert = true)
-    (region0 : ready.region = 0) :
-    Agrees true promises ready (pre ++ crossed ++ [pivot] ++ suffix)
-      (pre ++ [pivot] ++ crossed ++ suffix) := by
-  refine ⟨⟨fun w hw display n final => ?_, 1, fun w hw display n hn ⟨v, out, world, view⟩ => ?_⟩,
-    fun _ => ⟨1, fun w hw display n hn ⟨out, world, view⟩ => ?_⟩⟩
-  · apply Iff.symm
-    apply
-      runUnits_pivot n _ _ _ pivot (fun _ => True) _ _ (fun _ _ => trivial)
-        (fun _ _ _ _ _ _ _ => trivial)
-    intro u _
-    exact ⟨fun s _ => inert_commute inert s, fun s _ => commute_inert inert s⟩
-  · have idle := fun (t : State w) (ht : t.region = 0) => inert_idle inert hn t ht
-    have e1 := runUnits_idle idle (pre ++ crossed) suffix (linkState w display ready) region0
-    have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w display ready) region0
-    simp only [List.append_assoc] at e1 e2 ⊢
-    simp only [ThrowsAt, e1, e2]
-  · have idle := fun (t : State w) (ht : t.region = 0) => inert_idle inert hn t ht
-    have e1 := runUnits_idle idle (pre ++ crossed) suffix (linkState w display ready) region0
-    have e2 := runUnits_idle idle pre (crossed ++ suffix) (linkState w display ready) region0
-    simp only [List.append_assoc] at e1 e2 ⊢
-    simp only [StopsAt, e1, e2]
 
 private theorem rotateLocal (n : Nat) (s final : State w) (pre group suffix : List LinkedUnit)
     (b : LinkedUnit) (hb : PivotLocal w n b)
@@ -531,8 +505,8 @@ private def checkDirectMove (promises : List HostPromise) (ready : State World.p
     throw (.unclassified "the linked state does not start between units")
   if inert : pivot.unit.stmt.inert = true then
     return ⟨by
-        simpa only [List.map_append, List.map_cons, List.map_nil] using
-          inertAgree (suffix := original suffix) inert region0⟩
+      apply agrees_of_same_active (by simp) (by simp)
+      simp [List.map_append, List.filter_append, inert]⟩
   let notCompleted :=
     StructuralRefusal.unclassified
       s!"unit {pivot.unit.id} may not complete ahead of crossed units: its initializer is outside the fragment proven to complete, or it may use a binding before its initialization"

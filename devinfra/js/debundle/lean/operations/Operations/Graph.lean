@@ -642,10 +642,6 @@ structure CheckedLayout (promises : List HostPromise) (baseline : Program)
 def CheckedLayout.strength {ps baseline originals} (layout : CheckedLayout ps baseline originals) : Strength :=
   layout.proof.strength
 
-theorem CheckedLayout.holds {ps baseline originals} (layout : CheckedLayout ps baseline originals) :
-    layout.strength.Holds (HostPromise.Worlds ps) baseline layout.installed :=
-  layout.proof.holds
-
 /-- The link of the original graph, and its incoming-region index once a check
 needs it: every check links the same original program. -/
 structure OriginalLink (p : Program) where
@@ -703,11 +699,6 @@ def GraphState.locateUnitSource (state : GraphState) (unit : GraphUnitId) : Exce
   let some node := part.file.nodes[ordinal.toNat]?
     | throw "invalid source ordinal"
   return { module := part.file.name, ordinal, node }
-
-/-- Every accepted operation, a batch included, preserves the original graph. -/
-theorem GraphState.preservesBaseline (state : GraphState) :
-    Preserves (HostPromise.Worlds state.promises) state.installed state.layout.installed :=
-  state.layout.holds.preserves
 
 /-- Generated modules can export internal binding cells. Every original
 module retains its public export names and the live cell of each name. -/

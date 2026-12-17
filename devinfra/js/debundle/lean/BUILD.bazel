@@ -3698,7 +3698,6 @@ lean_library(
         ":corejs_exact_projected_swap",
         ":corejs_fresh_enum",
         ":corejs_hidden_region",
-        ":corejs_inert_exchange",
         ":corejs_kept_pivot",
         ":corejs_link_world",
         ":corejs_linked_pivot_check",
@@ -3923,10 +3922,20 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_inert_step",
-        ":corejs_linked_run",
-        ":corejs_ordered_links",
         ":corejs_schedule",
         ":corejs_schedule_laws",
+    ],
+)
+
+lean_library(
+    name = "corejs_ordered_run_comparison",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/OrderedRunComparison.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_linked_run",
+        ":corejs_ordered_links",
+        ":corejs_ordered_run",
     ],
 )
 
@@ -4149,6 +4158,7 @@ lean_proof_test(
     modules = [
         "EsmSplit.CoreJS.HoistedFunctionLink",
         "EsmSplit.CoreJS.OpenCall",
+        "EsmSplit.CoreJS.OrderedRunComparison",
     ],
     required_theorems = [
         "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
@@ -4162,6 +4172,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_open_call",
+        ":corejs_ordered_run_comparison",
         ":hoisted_function_link",
     ],
 )
@@ -4240,6 +4251,7 @@ lean_proof_test(
         "Operations.DeploymentStartup",
         "Operations.Graph",
         "Operations.GraphOpenCall",
+        "Operations.LegacyHolds",
         "Operations.MachineExportRead",
         "Operations.GraphTrace",
         "Operations.Reference",
@@ -4283,6 +4295,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.preservesPublicExports",
         "EsmSplit.Approaches.Operations.GraphState.readback",
         "EsmSplit.Approaches.Operations.Checked.orderedLinks",
+        "EsmSplit.Approaches.Operations.CheckedLayout.holds",
         "EsmSplit.Approaches.Operations.MoveProof.holds",
         "EsmSplit.Approaches.Operations.GraphState.rename_programs",
         "EsmSplit.Approaches.Operations.GraphState.rename_sequence",
@@ -4313,6 +4326,7 @@ lean_proof_test(
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_graph_open_call",
         "//devinfra/js/debundle/lean/operations:operations_graph_trace",
+        "//devinfra/js/debundle/lean/operations:operations_legacy_holds",
         "//devinfra/js/debundle/lean/operations:operations_machine_export_read",
         "//devinfra/js/debundle/lean/operations:operations_move",
         "//devinfra/js/debundle/lean/operations:operations_reference",
