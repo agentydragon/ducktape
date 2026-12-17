@@ -52,7 +52,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
       sourceSha256 := some digest }).mapError (·.reason))
   let (single, receipt) ← resolve a
   let (placement, bothReceipt) ← resolve both
-  let chunk : ChunkPlacement := ⟨"main", entry, placement⟩
+  let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input #[both] chunk bothReceipt)
   let checkSingle := fun candidate =>
     SelectorResolution.certify input #[a] { chunk with placement := candidate } receipt
@@ -85,7 +85,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
       sourceSha256 := some digest }).mapError (·.reason))
-  let chunk : ChunkPlacement := ⟨"main", entry, placement⟩
+  let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
   let attempts := steps.flatMap (·.moves)

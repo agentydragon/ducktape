@@ -52,7 +52,9 @@ def requestedOwners (sources : List (SelectorResolution.Checked input)) : List O
   sources.flatMap fun source =>
     let direct := (SelectorResolution.pins source.modules).map (·.owner)
     let structural := (SelectorResolution.targets source.modules).map (·.owner)
-    let residual := if source.remaining.isEmpty then [] else source.receipt.mode.catchall.toList
+    let residual := match source.receipt.mode.intervalCatchall with
+      | some owner => (residualRuns owner source.remaining).toList.map Prod.fst
+      | none => if source.remaining.isEmpty then [] else source.receipt.mode.catchall.toList
     (direct ++ structural ++ residual).map (source.chunk.chunk, ·)
 
 def excludedKeys (excluded : List ChunkOwner) : List Owner :=
@@ -100,10 +102,24 @@ def membersAgree (chunks : List ChunkPlacement) (move : Move) : Bool :=
       let names := chunk.placement.members[i]?.getD []
       if names.isEmpty then none else some (i, names)
 
+/-- Authorize physical intervals only for the configured catchall, and only
+for the resolver's exact unclaimed rows. No part may take an authored owner. -/
+def intervalsAgree (source : SelectorResolution.Checked input) : Bool := Id.run do
+  unless source.chunk.intervalCatchall == source.receipt.mode.intervalCatchall do return false
+  let some owner := source.chunk.intervalCatchall | return true
+  let rows := source.chunk.placement.ownership.units.toList.filterMap fun row =>
+    if row.owner == some owner then some row.ordinal else none
+  let reserved := Std.HashSet.ofList (source.modules.toList.map (·.path))
+  return rows == source.remaining && !reserved.contains owner &&
+    (residualRuns owner rows).all fun (path, _) => !reserved.contains path
+
 /-- Retry may change imports, but neither the first attempt nor a refused
 singleton can use a different route, unit list or readable name. -/
 structure Covers (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
     (attempts : List Move) (selection : Selection initial existing mode) (failed : Refusals selection) : Prop where
+  intervals : sources.all intervalsAgree = true
+  completeIntervals : (sources.any (·.chunk.intervalCatchall.isSome)) = true →
+    excluded.isEmpty && failed.moves.isEmpty && !mode
   owners : Partition (requestedOwners sources) (excludedKeys excluded) (attempts.map key)
     (failed.moves.map key) (selection.moves.map key)
   rows : requested (sources.map (·.chunk)) (attempts ++ failed.moves) =
@@ -113,6 +129,11 @@ structure Covers (sources : List (SelectorResolution.Checked input)) (excluded :
 def check (sources : List (SelectorResolution.Checked input)) (excluded : List ChunkOwner)
     (attempts : List Move) (selection : Selection initial existing mode) (failed : Refusals selection) :
     Except String (PLift (Covers sources excluded attempts selection failed)) := do
+  let .isTrue intervals := (inferInstance : Decidable (sources.all intervalsAgree = true)) |
+    throw "physical catchall intervals differ from authored residual ownership"
+  let .isTrue complete := (inferInstance : Decidable (sources.any (·.chunk.intervalCatchall.isSome) = true →
+      (excluded.isEmpty && failed.moves.isEmpty && !mode) = true)) |
+    throw "catchall intervals require a complete batch without exclusions"
   let ⟨owners⟩ ← partition (requestedOwners sources) (excludedKeys excluded) (attempts.map key)
     (failed.moves.map key) (selection.moves.map key)
   let chunks := sources.map (·.chunk)
@@ -122,7 +143,7 @@ def check (sources : List (SelectorResolution.Checked input)) (excluded : List C
   | .ok expected =>
     if exactRows : expected = ((moves.map (·.operation)).map PlacementIntent.selection) then
       if members : (moves ++ selection.moves).all (membersAgree chunks) = true then
-        return ⟨⟨owners, rows.trans (congrArg Except.ok exactRows), members⟩⟩
+        return ⟨⟨intervals, complete, owners, rows.trans (congrArg Except.ok exactRows), members⟩⟩
       throw "selector member names differ from resolved ownership"
     throw "attempted or refused selection differs from resolved ownership"
 

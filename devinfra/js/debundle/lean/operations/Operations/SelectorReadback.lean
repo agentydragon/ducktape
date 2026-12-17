@@ -153,6 +153,20 @@ theorem Decided.exact {n final : Names start facts claims} {rs ds} (proof : Deci
     simp [ih.1, ih.2, pushed, retainedEdits]
   | refused _ _ ih => simp [ih.1, ih.2, retainedEdits]
 
+/-- Read the physical routes from a source-ordered list of residual ordinals.
+A gap starts a new file; named selections never pass through this function. -/
+def residualRuns (owner : String) (ordinals : List Nat) : Array (String × Array Nat) := Id.run do
+  let mut runs := #[]
+  let mut next := none
+  for i in ordinals do
+    if next == some i then
+      runs := runs.modify (runs.size - 1) fun (path, rows) => (path, rows.push i)
+    else
+      let path := if runs.isEmpty then owner else s!"{owner}-part-{i}"
+      runs := runs.push (path, #[i])
+    next := some (i + 1)
+  return runs
+
 /-- Project the resolver's original rows in accepted owner order. Conversion
 can regroup or refuse owners, but cannot choose the source, route or ordinals
 for a retained owner. In particular, do not read these from the move log. -/
@@ -168,6 +182,11 @@ def requested (chunks : List ChunkPlacement) (moves : List Move) :
       unless row.ordinal == i do throw s!"stale ordinal in resolved chunk {chunk.chunk}"
       if let some owner := row.owner then
         units := units.insert owner ((units.getD owner #[]).push i)
+    if let some catchall := chunk.intervalCatchall then
+      for (path, part) in residualRuns catchall (units.getD catchall #[]).toList do
+        if path != catchall && units.contains path then
+          throw s!"{chunk.chunk}::{path}: catchall interval collides with a resolved owner"
+        units := units.insert path part
     index := index.insert chunk.chunk (chunk.file, units)
   moves.mapM fun move => do
     let some (file, units) := index[move.chunk]? | throw s!"unknown resolved chunk {move.chunk}"

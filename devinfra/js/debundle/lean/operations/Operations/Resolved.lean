@@ -105,6 +105,8 @@ structure ChunkPlacement where
   chunk : String
   file : String
   placement : Placement
+  /-- The logical residual owner whose source intervals may move separately. -/
+  intervalCatchall : Option String := none
 
 structure ChunkModule where
   chunk : String
@@ -140,6 +142,22 @@ private def importPath (chunk file : String) (chunkModules : List ChunkModule) (
     if let .qualified _ owner := entry then
       return moduleTarget module id owner
     return module
+
+/-- Partition the sorted residual ordinals before computing dependencies. Keep
+the original route for the first run, including the single-run case. -/
+def intervals (owner : String) (units : List Nat) : List (String × List Nat) := Id.run do
+  let mut runs : Array (String × List Nat) := #[]
+  let mut current : List Nat := []
+  let mut name := owner
+  for i in units do
+    if let last :: _ := current then
+      if last + 1 != i then
+        runs := runs.push (name, current.reverse)
+        current := []
+        name := s!"{owner}-part-{i}"
+    current := i :: current
+  if !current.isEmpty then runs := runs.push (name, current.reverse)
+  return runs.toList
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
 each step to `accept`, which returns its refusal, or `none` once applied. Even when a cycle fails on its first
@@ -198,15 +216,21 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
             |>.mapError EsmSplit.PlacementError.display
       return names
     let authored := placement.imports
-    let order := placement.ownership.owners.filter fun owner =>
-      !excluded.contains { chunk, owner }
+    let selections := placement.ownership.owners.flatMap fun owner =>
+      let units := (spec.modules.lookup (owner ++ ".mjs")).getD []
+      if excluded.contains { chunk, owner } then []
+      else if chunkPlacement.intervalCatchall == some owner then intervals owner units
+      else [(owner, units)]
+    let order := selections.map Prod.fst
+    unless order.Nodup do throw s!"chunk {chunk}: catchall interval collides with a selected owner"
+    let units := Std.HashMap.ofList selections
     let chunkImports ← placement.chunkImports.mapM (m := Except String) fun entries =>
       entries.mapM (importPath chunk file chunkModules)
     if order.isEmpty then
       if let some requests := chunkImports then
         let _ ← accept { moves := [], imports := [(file, requests)] }
     let selectedOf (owner : String) : List Nat :=
-      (spec.modules.lookup (owner ++ ".mjs")).getD []
+      units.getD owner []
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
     let target (k : Nat) := moduleTarget file chunk order[k]!

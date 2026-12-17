@@ -92,6 +92,63 @@ function moduleImports(names) {
   return JSON.stringify(names.map((module) => ({ module })));
 }
 
+test("catchall intervals surround named owners without changing startup order", async () => {
+  const root = path.join(tmp, "intervals");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  const config = `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
+import_order: {main: [rest, left, right]}
+`;
+  writeFileSync(spec, config);
+  for (const name of ["left", "right"]) {
+    writeFileSync(
+      path.join(owners, "main", name + ".yaml"),
+      `members: [{selector: {binding: {name: ${name}, kind: variable_declarator}}}]`
+    );
+  }
+  writeFileSync(
+    entry,
+    "const a = 1; const left = a + 1; const b = left + 1; const c = b + 1; const right = c + 1; export const result = right + 1;"
+  );
+  const split = (name) => run(name, { entry, owners, spec });
+  const good = split("split-runs");
+  certified(good);
+  assert.deepEqual(Object.fromEntries(good.verdict.moves.map(({ owner, units }) => [owner, units])), {
+    rest: [0],
+    left: [1],
+    "rest-part-2": [2, 3],
+    right: [4],
+    "rest-part-5": [5],
+  });
+  assert.equal((await load(good.out, "main.js")).result, 6);
+
+  writeFileSync(spec, config + "chunk_imports: {main: []}\n");
+  const explicit = split("explicit-interval-imports");
+  assert.equal(explicit.status, 1);
+  assert.match(explicit.verdict.reason, /requires inferred imports/);
+  assert.equal(existsSync(explicit.out), false);
+
+  // The two equal literals in left cannot straddle right in one physical module.
+  writeFileSync(spec, config);
+  writeFileSync(entry, "const a = 7; const left = 7; const right = 7; export const end = 7;");
+  writeFileSync(
+    path.join(owners, "main/left.yaml"),
+    `members:
+  - selector: {binding: {name: left, kind: variable_declarator}}
+  - selector: {binding: {name: end, kind: variable_declarator}}
+`
+  );
+  const interleaved = split("interleaved-named-owner");
+  assert.equal(interleaved.status, 1);
+  assert.match(interleaved.verdict.reason, /could not preserve exact startup order/);
+  assert.equal(existsSync(interleaved.out), false);
+});
+
 function registrationCycle(label, order) {
   const root = path.join(tmp, label);
   const entry = path.join(root, "main.js");

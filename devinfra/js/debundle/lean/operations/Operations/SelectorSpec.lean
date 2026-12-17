@@ -230,6 +230,7 @@ def parseModule (source : String) : Except String Module := do
 inductive UnassignedMode where
   | inlineInEntry
   | catchallFile (target : String)
+  | catchallIntervals (target : String)
   | perAtomicGroup
   | coarseAtomicGroups (complete : Array String)
   deriving Repr, Inhabited, BEq
@@ -239,7 +240,11 @@ inductive UnassignedMode where
   | _ => false
 
 @[expose] def UnassignedMode.catchall : UnassignedMode → Option String
-  | .catchallFile owner => some owner
+  | .catchallFile owner | .catchallIntervals owner => some owner
+  | _ => none
+
+@[expose] def UnassignedMode.intervalCatchall : UnassignedMode → Option String
+  | .catchallIntervals owner => some owner
   | _ => none
 
 structure AuthoringConfig where
@@ -273,10 +278,11 @@ private def parseUnassignedModes (value : Yaml) : Except String (Array (String �
       knownKeys mode "unassigned_mode[]" ["kind"]
       return (chunk, if kind == "inline_in_entry" then .inlineInEntry else .perAtomicGroup)
     | "catchall_file" =>
-      knownKeys mode "unassigned_mode[]" ["kind", "target"]
+      knownKeys mode "unassigned_mode[]" ["kind", "target", "split_intervals"]
       let target := (← optionalString mode "target").getD "residual/unhandled"
       let owner ← (canonicalModulePath target).mapError fun why => s!"{chunk}: catchall_file target: {why}"
-      return (chunk, .catchallFile owner)
+      let split ← optionalBool mode "split_intervals" false
+      return (chunk, if split then .catchallIntervals owner else .catchallFile owner)
     | "coarse_atomic_groups" =>
       knownKeys mode "unassigned_mode[]" ["kind", "complete_partial_atomic_groups_for"]
       let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with

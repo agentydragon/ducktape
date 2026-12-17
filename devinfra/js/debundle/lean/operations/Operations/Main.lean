@@ -611,6 +611,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
   let chunks := authored.map (·.chunk)
+  let intervals := chunks.any (·.intervalCatchall.isSome)
+  if intervals then
+    if sequentialMode || keepGoing || !excluded.isEmpty then
+      throw (IO.userError "split_intervals requires one complete batch without exclusions")
+    if chunks.any fun c => !c.placement.imports.isEmpty || c.placement.chunkImports.isSome then
+      throw (IO.userError "split_intervals requires inferred imports throughout the batch")
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let index := Receipt.index steps
   let resolved := steps.flatMap (·.moves)
@@ -633,6 +639,8 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (run : SelectorReadback.Selection init existing mode)
       (failed : SelectorCoverage.Refusals run)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
+    if intervals && run.state.startupUnits != init.startupUnits then
+      throw (IO.userError "split_intervals could not preserve exact startup order")
     let names := plan.names
     let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
@@ -783,7 +791,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
           throw (IO.userError s!"{chunk}::{owner}: complete_partial_atomic_groups_for names a missing selector module (.yaml)")
   for (chunk, owners) in tree.config.importOrder do
     for owner in owners do
-      unless loaded.contains (chunk, owner) || modes[chunk]? == some (.catchallFile owner) do
+      unless loaded.contains (chunk, owner) || (modes[chunk]?.bind (·.catchall)) == some owner do
         throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
     tree.config.routingChunks.toList).eraseDups
@@ -823,7 +831,9 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       | .error failure => do
         selectorFailure.set failure.selectorFailure
         throw (IO.userError failure.reason)
-    let checked ← IO.ofExcept (SelectorResolution.certify files modules { chunk, file, placement := resolved } matched)
+    let intervalCatchall := matched.mode.intervalCatchall
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules
+      { chunk, file, placement := resolved, intervalCatchall } matched)
     chunks := chunks ++ [checked]
   applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
