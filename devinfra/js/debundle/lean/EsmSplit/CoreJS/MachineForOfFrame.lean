@@ -17,7 +17,7 @@ variable (away : Away r R A) (h : Hooks W) (framed : CallFramed G r R cells A h.
   (env : Env) (kind : DeclKind) (pattern : BindingPattern) (body : Stmt)
   (cursor : IteratorCursor) (safe : cursor.Safe A)
 
-include away framed objectRoot arrayRoot intrinsic arrayIteratorRoot safe
+include away framed objectRoot arrayRoot intrinsic safe
 
 /-- A successful yield installs a guard for the successor cursor before binding.
 Exhaustion returns normally; a failing iterator step never installs this guard. -/
@@ -34,6 +34,8 @@ theorem enterForOfNext_reachFrame :
   | some pair =>
     obtain ⟨value, next⟩ := pair
     exact reachFrame_pure r R cells A _ (.inr ⟨value, next, ok.1, ok.2, rfl⟩)
+
+include arrayIteratorRoot
 
 /-- Unlabeled continue and normal completion take another turn. Every other
 jump closes the iterator, converting only the local break to normal. -/
