@@ -26,6 +26,11 @@ func (r reportRow) scanned() int {
 	return r.verdicts[candidate] + r.verdicts[keep] + r.verdicts[review]
 }
 
+func (r reportRow) eligibleRemaining() int {
+	// Keep completed removals in their own displayed category.
+	return max(0, r.verdicts[candidate]-r.removals[removed])
+}
+
 type baseReport struct {
 	out                 io.Writer
 	progressOut         io.Writer
@@ -256,7 +261,7 @@ func (r *baseReport) finish(interrupted bool) {
 	for _, kind := range progressKinds {
 		if row, ok := r.rows[kind]; ok {
 			fmt.Fprintf(r.out, "%s %d/%d inspected · %d eligible · %d kept · %d review",
-				kind, row.scanned(), row.total, row.verdicts[candidate], row.verdicts[keep], row.verdicts[review])
+				kind, row.scanned(), row.total, row.eligibleRemaining(), row.verdicts[keep], row.verdicts[review])
 			if r.prune {
 				fmt.Fprintf(r.out, " · %d removed · %d skipped", row.removals[removed], row.removals[skipped])
 				if kind == bazelBases || row.removals[pending] != 0 {

@@ -22,23 +22,54 @@ const (
 	reviewColor   = lipgloss.Yellow
 )
 
+const (
+	maxProgressBarWidth = 12
+	minProgressBarWidth = 4
+	progressBarGap      = 2
+	tableColumnPadding  = 1
+)
+
+type progressTableColumn struct {
+	header       string
+	color        color.Color
+	value        func(progressRow) string
+	rightAligned bool
+	paddingLeft  int
+	width        int
+}
+
+type progressCategory struct {
+	header    string
+	color     color.Color
+	count     func(progressRow) int
+	pruneOnly bool
+}
+
 type progressRow struct {
 	kind                                        itemKind
 	total, eligible, kept, needsReview, removed int
 }
 
+// Shared by the table and bar so category order, counts, and colors stay aligned.
+var progressCategories = [...]progressCategory{
+	{header: "Eligible", color: eligibleColor, count: func(row progressRow) int { return row.eligible }},
+	{header: "Kept", color: keptColor, count: func(row progressRow) int { return row.kept }},
+	{header: "Review", color: reviewColor, count: func(row progressRow) int { return row.needsReview }},
+	{header: "Removed", color: removedColor, count: func(row progressRow) int { return row.removed }, pruneOnly: true},
+}
+
 func (r progressRow) scanned() int {
-	return r.eligible + r.kept + r.needsReview
+	var scanned int
+	for _, category := range progressCategories {
+		scanned += category.count(r)
+	}
+	return scanned
 }
 
 func (r progressRow) renderBar(width int, colors bool) string {
 	if width <= 0 || r.total <= 0 {
 		return ""
 	}
-	removedCount := min(r.removed, r.eligible)
-	keptEnd := r.kept * width / r.total
-	removedEnd := (r.kept + removedCount) * width / r.total
-	eligibleEnd := (r.kept + r.eligible) * width / r.total
 	bar := progress.New(
 		progress.WithFillCharacters('━', '─'),
 		progress.WithoutPercentage(),
@@ -47,16 +78,19 @@ func (r progressRow) renderBar(width int, colors bool) string {
 				return nil
 			}
 			cell := int(math.Round(current * float64(width)))
-			switch {
-			case cell < keptEnd:
-				return keptColor
-			case cell < removedEnd:
-				return removedColor
-			case cell < eligibleEnd:
-				return eligibleColor
-			default:
-				return reviewColor
+			var scanned int
+			var lastColor color.Color
+			for _, category := range progressCategories {
+				count := category.count(r)
+				if count > 0 {
+					lastColor = category.color
+				}
+				scanned += count
+				if cell < scanned*width/r.total {
+					return category.color
+				}
 			}
+			return lastColor
 		}),
 	)
 	bar.SetWidth(width)
@@ -85,12 +119,40 @@ func (r *baseReport) progressFrame(title string) progressFrame {
 		row, ok := r.rows[kind]
 		if ok {
 			frame.rows = append(frame.rows, progressRow{
-				kind: kind, total: row.total, eligible: row.verdicts[candidate],
+				kind: kind, total: row.total, eligible: row.eligibleRemaining(),
 				kept: row.verdicts[keep], needsReview: row.verdicts[review], removed: row.removals[removed],
 			})
 		}
 	}
 	return frame
+}
+
+func (f progressFrame) tableColumns(countWidth, barWidth int, colors bool) []progressTableColumn {
+	columns := []progressTableColumn{
+		{value: func(row progressRow) string { return string(row.kind) }},
+		{
+			header: "Inspected", value: func(row progressRow) string { return fmt.Sprintf("%d/%d", row.scanned(), row.total) },
+			rightAligned: true, paddingLeft: tableColumnPadding, width: countWidth + tableColumnPadding,
+		},
+	}
+	for _, category := range progressCategories {
+		if category.pruneOnly && !f.prune {
+			continue
+		}
+		category := category
+		columns = append(columns, progressTableColumn{
+			header: category.header, color: category.color,
+			value:        func(row progressRow) string { return strconv.Itoa(category.count(row)) },
+			rightAligned: true, paddingLeft: tableColumnPadding,
+		})
+	}
+	if barWidth > 0 {
+		columns = append(columns, progressTableColumn{
+			value:       func(row progressRow) string { return row.renderBar(barWidth, colors) },
+			paddingLeft: progressBarGap,
+		})
+	}
+	return columns
 }
 
 func (f progressFrame) render(width int) string {
@@ -112,56 +174,47 @@ func (f progressFrame) render(width int) string {
 	countWidth := len("Inspected")
 	for _, row := range f.rows {
 		// Reserve room for the completed count so the columns stay put while scanning.
-		countWidth = max(countWidth, len(strconv.Itoa(row.total))*2+1, len(fmt.Sprintf("%d/%d", row.scanned(), row.total)))
-	}
-	headers := []string{"", "Inspected", "Eligible", "Kept", "Review"}
-	if f.prune {
-		headers = append(headers, "Removed")
+		countWidth = max(
+			countWidth,
+			len(fmt.Sprintf("%d/%d", row.total, row.total)),
+			len(fmt.Sprintf("%d/%d", row.scanned(), row.total)),
+		)
 	}
 	makeTable := func(barWidth int) string {
+		columns := f.tableColumns(countWidth, barWidth, colors)
+		headers := make([]string, len(columns))
+		for i, column := range columns {
+			headers[i] = column.header
+		}
 		t := table.New().Border(lipgloss.HiddenBorder()).BorderTop(false).BorderBottom(false).
 			BorderLeft(false).BorderRight(false).BorderHeader(false).BorderColumn(false).
 			Headers(headers...).StyleFunc(func(row, col int) lipgloss.Style {
+			if col < 0 || col >= len(columns) {
+				return style
+			}
+			column := columns[col]
 			cell := style
 			if row == table.HeaderRow {
 				cell = subtle
-				if colors && col < len(headers) {
-					switch headers[col] {
-					case "Eligible":
-						cell = style.Foreground(eligibleColor)
-					case "Kept":
-						cell = style.Foreground(keptColor)
-					case "Review":
-						cell = style.Foreground(reviewColor)
-					case "Removed":
-						cell = style.Foreground(removedColor)
-					}
+				if colors && column.color != nil {
+					cell = style.Foreground(column.color)
 				}
 			}
-			if col > 0 {
-				cell = cell.Align(lipgloss.Right).PaddingLeft(1)
+			if column.rightAligned {
+				cell = cell.Align(lipgloss.Right)
 			}
-			if col == 1 {
-				cell = cell.Width(countWidth + 1)
+			if column.paddingLeft > 0 {
+				cell = cell.PaddingLeft(column.paddingLeft)
 			}
-			if col == len(headers) {
-				cell = cell.Align(lipgloss.Left).PaddingLeft(2)
+			if column.width > 0 {
+				cell = cell.Width(column.width)
 			}
 			return cell
 		})
-		if barWidth > 0 {
-			t.Headers(append(headers, "")...)
-		}
 		for _, row := range f.rows {
-			cells := []string{
-				string(row.kind), fmt.Sprintf("%d/%d", row.scanned(), row.total),
-				strconv.Itoa(row.eligible), strconv.Itoa(row.kept), strconv.Itoa(row.needsReview),
-			}
-			if f.prune {
-				cells = append(cells, strconv.Itoa(row.removed))
-			}
-			if barWidth > 0 {
-				cells = append(cells, row.renderBar(barWidth, colors))
+			cells := make([]string, len(columns))
+			for i, column := range columns {
+				cells[i] = column.value(row)
 			}
 			t.Row(cells...)
 		}
@@ -169,8 +222,8 @@ func (f progressFrame) render(width int) string {
 	}
 	if len(f.rows) > 0 {
 		content := makeTable(0)
-		barWidth := min(12, width-lipgloss.Width(content)-2)
-		if barWidth >= 4 {
+		barWidth := min(maxProgressBarWidth, width-lipgloss.Width(content)-progressBarGap)
+		if barWidth >= minProgressBarWidth {
 			lines = append(lines, makeTable(barWidth))
 		} else {
 			for _, row := range f.rows {
@@ -179,9 +232,9 @@ func (f progressFrame) render(width int) string {
 				if f.prune {
 					line += fmt.Sprintf(" · %d removed", row.removed)
 				}
-				barWidth := min(12, width-lipgloss.Width(line)-2)
-				if barWidth >= 4 && row.total > 0 {
-					line += "  " + row.renderBar(barWidth, colors)
+				barWidth := min(maxProgressBarWidth, width-lipgloss.Width(line)-progressBarGap)
+				if barWidth >= minProgressBarWidth && row.total > 0 {
+					line += strings.Repeat(" ", progressBarGap) + row.renderBar(barWidth, colors)
 				}
 				lines = append(lines, style.MaxWidth(width).Render(line))
 			}
