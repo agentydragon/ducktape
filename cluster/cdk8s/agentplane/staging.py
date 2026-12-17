@@ -98,9 +98,9 @@ from cluster.cdk8s.agentplane.actions_staging_policies import (
     ASSIGNABLE_EGRESS_RULES,
     CLAUDE_AI,
     HAKU_AGENT,
+    LEGACY_CLUSTER_DIAGNOSTICS_SET,
     add_staging_action_policies,
     caller_role_sets,
-    legacy_identity_set_name,
 )
 from cluster.cdk8s.agentplane.app_settings import runtime_catalog
 from cluster.cdk8s.agentplane.chart import environment_chart
@@ -1246,7 +1246,11 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             ),
         )
         if name in ASSIGNABLE_EGRESS_RULES:
-            for policy_name in (name, legacy_identity_set_name(name)):
+            for policy_name in (
+                (name, LEGACY_CLUSTER_DIAGNOSTICS_SET)
+                if name == agent_access_profiles.CLUSTER_DIAGNOSTICS_POLICY
+                else (name,)
+            ):
                 PolicySet(
                     chart,
                     f"policy-set-{policy_name}",

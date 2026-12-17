@@ -255,8 +255,7 @@ policy and projected workload-token route are retired. The rendered contract doe
 prove that the launch change has rolled out.
 
 Every Flux `PolicyBinding` names an `Identity`. Each assignable set's Kubernetes rules live in
-a same-named `KubernetesRoleSet`; the same-named `PolicySet` holds its egress rules. Each
-egress set also still renders as `<name>-identity` until Sandboxes launched before the rename are gone.
+a same-named `KubernetesRoleSet`; the same-named `PolicySet` holds its egress rules.
 
 The chart renders a ServiceAccount, Flux-owned grant, credential and one-rule use set `k8s-account-<name>` for each:
 
