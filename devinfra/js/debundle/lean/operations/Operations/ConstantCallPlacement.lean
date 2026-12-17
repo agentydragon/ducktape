@@ -70,45 +70,84 @@ private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Ru
   direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
     ⟨⟨fun w d n => (r.eval w d n).symm, fun w d n => (r.machine w d n).symm⟩⟩
 
-/-- Inspect the callee after the copy, so calling the saved binding is
-handled by the same check as calling the original one. Both schedules
-must subsequently agree on the actual target captures, including the copy. -/
+/-- The same realized store after an unchanged row, with separate
+fuel thresholds for recursive evaluation and machine execution. -/
+private structure Row (s : State World.probe) (u : LinkedUnit) where
+  budget : MachineDeclaration.Budget s u
+  cost : Nat
+  eval : ∀ w d n, unitStep n u (linkState w d s) =
+    if n < cost then .fuel else .ok .normal (linkState w d budget.next)
+
+private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
+  | (id, .decl kind x e, env) => do
+    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
+    let r ← SharedPrefix.resolve? env x e
+    let ⟨budget, written⟩ ← MachineDeclaration.lexicalBudget? s id lex r
+    return ⟨budget, 2, by
+      intro w d n
+      obtain ⟨v, value, next⟩ := written.2
+      rw [next]
+      exact LexicalExchange.postWrite (id := id) r lex value w d n⟩
+  | (id, .expr (.assign (.var x) rhs), env) => do
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    let ⟨v, lit⟩ ← rhs.literalValue?.attach
+    match live : s.cellAt dest with
+    | some ⟨some old, true⟩ =>
+      let next : State World.probe := {s.assign dest v with region := 0}
+      return ⟨⟨8, next, by
+        intro fuel w _ d
+        let t := {linkState w d s with region := id+1}
+        have machine := SharedPrefix.assignBudget (s := t) bound live lit fuel
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState,
+          M.bind_apply, machine]
+        by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩, 3, by
+        intro w d n
+        match n with
+        | 0 | 1 | 2 => rfl
+        | k+3 =>
+          have write := SharedPrefix.writeLive (s := {linkState w d s with region := id+1}) bound live v
+          simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, CoreJS.inRegion, execStmt, evalExpr,
+            evalTarget, evalExpr_literalValue lit, pure_bind, putRef, M.bind_apply, modifyState, write,
+            ite_eq_right (show ¬k+3 < 3 by omega)]
+          rfl⟩
+    | _ => none
+  | _ => none
+
+private theorem Row.prepend {s : State World.probe} {u : LinkedUnit} {us vs : List LinkedUnit}
+    (r : Row s u) (rest : Runs r.budget.next us vs) : Runs s (u :: us) (u :: vs) := by
+  refine ⟨?_, ?_⟩
+  · intro w d n
+    rw [runUnits_cons_apply n u us, runUnits_cons_apply n u vs, r.eval]
+    by_cases low : n < r.cost <;> simp only [low, ↓reduceIte] <;> first | rfl | exact rest.eval w d n
+  · intro w d n
+    obtain ⟨id, stmt, env⟩ := u
+    have ran := r.budget.run (n+2) w trivial d
+    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran
+    simp only [Machine.runUnits, M.bind_apply, ran]
+    by_cases low : n+2 < r.budget.threshold <;> simp only [low, ↓reduceIte] <;>
+      first | rfl | exact rest.machine w d n
+
+/-- Only the last two rows of the displaced prefix may exchange. Pass the
+store actually established by each preceding row to the callee check. -/
 private def saved? (s : State World.probe) : (us : List LinkedUnit) →
     Option ((out : List LinkedUnit) × PLift (Runs s us out))
   | [a,b] => do
     return ⟨[b,a], ← pair? s a b⟩
-  | [(id, .decl .const x (.var f), env), a, b] => do
-    let r ← SharedPrefix.resolve? env x (.var f)
-    let ⟨budget, written⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
-    let ⟨swapped⟩ ← pair? budget.next a b
-    let row : LinkedUnit := (id, .decl .const x (.var f), env)
-    return ⟨[row,b,a], ⟨⟨by
-      intro w d n
-      obtain ⟨v, value, next⟩ := written.2
-      have ran := LexicalExchange.postWrite (id := id) r (by decide : DeclKind.const ≠ .var) value w d n
-      rw [← next] at ran
-      rw [runUnits_cons_apply n _ [a,b], runUnits_cons_apply n _ [b,a], ran]
-      by_cases low : n < 2 <;> simp only [low, ↓reduceIte] <;> first | rfl | exact swapped.eval w d n
-    , by
-      intro w d n
-      have ran := budget.run (n+2) w trivial d
-      change ((inRegion id (Machine.execStmt (n+2) env (.decl .const x (.var f))) >>= fun _ =>
-        Machine.runUnits (n+2) [a,b]) (linkState w d s)) = _
-      change _ = ((inRegion id (Machine.execStmt (n+2) env (.decl .const x (.var f))) >>= fun _ =>
-        Machine.runUnits (n+2) [b,a]) (linkState w d s))
-      simp only [M.bind_apply, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran ⊢
-      rw [ran]
-      by_cases low : n+2 < budget.threshold <;> simp only [low, ↓reduceIte] <;>
-        first | rfl | exact swapped.machine w d n⟩⟩⟩
+  | row :: a :: b :: tail => do
+    let r ← row? s row
+    let ⟨out, ⟨rest⟩⟩ ← saved? r.budget.next (a :: b :: tail)
+    return ⟨row :: out, ⟨r.prepend rest⟩⟩
   | _ => none
 
 private def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
+  -- Most moves contain no local call: do not resolve their prefix bindings.
+  guard (us.any fun u => u.stmt matches .decl .const _ (.call (.var _) []))
   let ⟨out, ⟨step⟩⟩ ← saved? s us
   let ⟨ordered⟩ ← (MachineExchange.checkOrdered out vs).toOption
   return ⟨⟨fun w d n => (step.eval w d n).trans (congrFun (runUnits_same n ordered.same) _),
     fun w d n => (step.machine w d n).trans (congrFun (ordered.runs w n) _)⟩⟩
 
-/-- Only the call and its marker may move, optionally after a saved binding. The checked suffix covers
+/-- Only the call and its marker may move after the checked prefix. The checked suffix covers
 every remaining row, including scope changes and abrupt completions. -/
 def check? (work : MachineFamily.Prepared p q) (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (MachineFamily.Checked p q × PLift (∀ w d fuel,

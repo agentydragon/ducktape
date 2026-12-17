@@ -396,6 +396,60 @@ private def testSavedCallPlacement : IO Unit := do
       if accepted.proof.strength == .allOutcomes then
         throw (IO.userError "certified a saved callee which reads the displaced binding")
 
+private def testWriteBeforeCallPlacement : IO Unit := do
+  let marker := "const moved = 'marker';"
+  let call := "const retained = make();"
+  for (rows, units) in [(call ++ marker, [1,2,4]), (marker ++ call, [0,1,2,4])] do
+    let text := "function make(){ return 1; } let count=0; count=2;" ++ rows ++ "export { count, retained, moved };"
+    let graph ← graphSource text
+    let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" units))
+    let .behavioral .allOutcomes _ (.machine proof) := moved.layout.proof
+      | throw (IO.userError "lost the call checkpoint after a separate assignment")
+    let p := moved.layout.installed
+    let link ← IO.ofExcept (checkLink p)
+    let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
+    let some count := cells.lookup "count" | throw (IO.userError "missing count export")
+    let some result := cells.lookup "retained" | throw (IO.userError "missing call export")
+    let .fuel := beforeJobs World.probe [] 12 p | throw (IO.userError "call completed early")
+    let .ok () final := beforeJobs World.probe [] 13 p | throw (IO.userError "call after assignment failed")
+    unless (final.cellAt count).bind Binding.value == some (.num 2) &&
+        (final.cellAt result).bind Binding.value == some (.num 1) do
+      throw (IO.userError "assignment or function result lost in placement")
+    let [init, write, _, _] := OrderedMachine.active link | throw (IO.userError "wrong active prefix")
+    let .ok () first := Machine.runUnits 4 [init] link.ready | throw (IO.userError "count not initialized")
+    let .fuel := Machine.runUnits 7 [write] first | throw (IO.userError "assignment returned early")
+    let .ok () second := Machine.runUnits 8 [write] first | throw (IO.userError "assignment failed at its bound")
+    unless (second.cellAt count).bind Binding.value == some (.num 2) do
+      throw (IO.userError "assignment wrote the wrong cell")
+    have _ := proof.before World.probe [] 13
+  let changed ← graphSource ("function make(){ return 1; } make=()=>moved;" ++ call ++ marker ++ "export { moved, retained };")
+  if let .ok moved := moveIn changed (extract "moved.mjs" [3]) then
+    if moved.layout.proof.strength == .allOutcomes then
+      throw (IO.userError "reused a callee before its replacement")
+
+  -- This prefix passes the literal-assignment check. Dispatch must inspect
+  -- its post-state: treating the original hoisted closure as live masks the throw.
+  let fn : Nat × CoreJS.Stmt := (0, .funDecl (.mk (.fixed "make") .normal false [] [.ret (.num 1)] none))
+  let replace : Nat × CoreJS.Stmt := (1, .expr (.assign (.var "make") (.num 0)))
+  let invoke : Nat × CoreJS.Stmt := (2, .decl .const "result" (.call (.var "make") []))
+  let mark : Nat × CoreJS.Stmt := (3, .decl .const "marker" (.str "moved"))
+  let pair ← IO.ofExcept (checkProbePair (placementEntry [fn, replace, invoke, mark])
+    (placementEntry [fn, replace, mark, invoke]))
+  let rows := OrderedMachine.scheduleRows pair
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+  if (ConstantCallPlacement.check? (MachineFamily.prepare pair rows)
+      (Thunk.mk fun _ => some ⟨exported, empty⟩)).isSome then
+    throw (IO.userError "reused the hoisted closure after assigning a number to its binding")
+  for (link, first) in [(pair.before.linked, false), (pair.after.linked, true)] do
+    let some (_, env) := link.head? | throw (IO.userError "missing module environment")
+    let some dst := env.vars.lookup "marker" | throw (IO.userError "missing marker")
+    let some supplier := env.vars.lookup "make" | throw (IO.userError "missing supplier")
+    let .throw _ stopped := Machine.runUnits 32 (unitsOf link) pair.before.ready
+      | throw (IO.userError "calling the numeric replacement did not throw")
+    unless (stopped.cellAt supplier).bind Binding.value == some (.num 0) &&
+        (stopped.cellAt dst).bind Binding.value == (if first then some (.str "moved") else none) do
+      throw (IO.userError "lost the state at the failed call")
+
 private def testSpreadPlacement : IO Unit := do
   -- The CLI moves the producer and its spread together across an allocation.
   -- Inspect the installed graph's saved proof, without checking the move again.
@@ -884,6 +938,7 @@ def test : IO Unit := do
   testInitializerPlacement
   testConstantPlacement
   testSavedCallPlacement
+  testWriteBeforeCallPlacement
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation

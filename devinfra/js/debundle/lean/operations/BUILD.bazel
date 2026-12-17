@@ -3673,6 +3673,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
+        "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
