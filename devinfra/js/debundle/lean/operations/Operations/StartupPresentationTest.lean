@@ -1,7 +1,6 @@
 module
 
 import Operations.MachinePresentedCall
-import Operations.StartupPresentation
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -73,53 +72,38 @@ private def stage (root : System.FilePath) (name : String) (author p : CallableR
     if kind == .stripped then
       let some file := tree.files.get? target | throw (IO.userError "missing moved file")
       let stripped := { tree with files := tree.files.insert target { file with sourceText := none } }
-      return (check p stripped key 200).map fun _ => ()
-    let fuel := if kind == .fuel then 0 else 200
-    let checked := check p tree key fuel
-    let accept := checked.map fun _ => ()
+      return (prepare p stripped key).map fun _ => ()
+    let prepared := prepare p tree key
     if kind == .tamper then
       discard <| IO.ofExcept (GraphRealization.check p.input p.initial p.final tree)
-      let .error "physical presentation mismatch" := accept | throw (IO.userError "expected stale comment")
-      return accept
-    let v ← IO.ofExcept (prepare p tree key)
-    for program in [p.initial.installed, p.final.layout.installed] do
-      let execute := LiveClosureSource.run (invoke (W := World.probe) (some v))
-      let result := execute p.final.startupDisplay fuel program
-      let machine := machineRun (some v) World.probe p.final.startupDisplay fuel program
-      if kind == .wrong then
-        let .unknown (.model "unverified startup receiver") _ := result |
-          throw (IO.userError "wrong lexical site did not stop")
-        let .unknown (.model "unverified startup receiver") _ := machine |
-          throw (IO.userError "machine used another lexical site")
-      if kind == .fuel then
-        let .fuel := machine | throw (IO.userError "machine missed exhaustion")
-        let .fuel := result | throw (IO.userError "expected exhaustion")
-    if kind == .wrong || kind == .fuel then return accept
-    let witness ← IO.ofExcept checked
-    if kind == .stale then
-      let stale := LiveClosureSource.run (invoke (W := World.probe) (some v)) [] fuel p.final.layout.installed
-      let .unknown (.model "unverified startup receiver") _ := stale |
-        throw (IO.userError "expected stale display refusal")
-      let .unknown (.model "unverified startup receiver") _ :=
-          machineRun (some v) World.probe [] fuel p.final.layout.installed |
-        throw (IO.userError "machine accepted stale display")
-      return (SourceEvidenceReplay.agree (.ok () witness.state) stale).map fun _ => ()
-    let expected := "function fetchValue() { /* 🌱 A */ return initial + \"seed\"; }"
-    for program in [p.initial.installed, p.final.layout.installed] do
-      budget v program
-      let .ok () state := machineRun (some v) World.probe p.final.startupDisplay fuel program |
-        throw (IO.userError "machine did not finish with the verified presentation")
-      unless (StateMatch.probe state witness.state).isSome do
-        throw (IO.userError "machine and recursive startup states differ")
-      let .unknown .. := CoreJS.runProgram World.probe p.final.startupDisplay fuel program |
-        throw (IO.userError "stock evaluator unexpectedly answered the call")
-      let .unknown .. := Machine.runProgram World.probe p.final.startupDisplay fuel program |
-        throw (IO.userError "stock machine unexpectedly answered the call")
-      for (field, value) in [("text", expected), ("branch", "final"), ("custom", "override"),
-          ("answer", "7seed"), ("label", "fetchValue")] do
-        let actual := observe program witness.state field
-        unless actual == some value do throw (IO.userError s!"{field}: {repr actual}")
-    return accept
+      let .error "physical presentation mismatch" := prepared | throw (IO.userError "expected stale comment")
+      return prepared.map fun _ => ()
+    let v ← IO.ofExcept prepared
+    let ⟨candidate, _, _⟩ ← IO.ofExcept v.realized.output
+    let fuel := if kind == .fuel then 0 else 200
+    let display := if kind == .stale then [] else p.final.startupDisplay
+    let run := machineRun (some v) World.probe display fuel
+    match run p.initial.installed, run candidate with
+    | .fuel, .fuel =>
+      unless kind == .fuel do throw (IO.userError "unexpected exhaustion")
+      return .error "startup exhausted"
+    | .unknown (.model "unverified startup receiver") _, .unknown (.model "unverified startup receiver") _ =>
+      unless kind == .wrong || kind == .stale do throw (IO.userError "unexpected receiver refusal")
+      return .error "unverified startup receiver"
+    | .ok () before, .ok () after =>
+      unless (StateMatch.probe before after).isSome do throw (IO.userError "startup states differ")
+      let expected := "function fetchValue() { /* 🌱 A */ return initial + \"seed\"; }"
+      for (program, state) in [(p.initial.installed, before), (candidate, after)] do
+        budget v program
+        let .unknown (.world "host function %Function.prototype.toString% is called") _ :=
+            Machine.runProgram World.probe display fuel program |
+          throw (IO.userError "missing stock source refusal")
+        for (field, value) in [("text", expected), ("branch", "final"), ("custom", "override"),
+            ("answer", "7seed"), ("label", "fetchValue")] do
+          let actual := observe program state field
+          unless actual == some value do throw (IO.userError s!"{field}: {repr actual}")
+      return .ok ()
+    | _, _ => throw (IO.userError s!"{name}: unexpected machine outcomes")
   let expected := kind == .normal
   unless verdict.isOk == expected && (← out.pathExists) == expected do
     throw (IO.userError s!"{name}: unexpected promotion {repr verdict}")
