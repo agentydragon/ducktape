@@ -15,6 +15,7 @@ function split(source, operations, out, expectedExit, flags = []) {
 }
 
 const registrations = path.join(import.meta.dirname, "fixtures/factory_registration");
+const accessorOrder = path.join(registrations, "accessor_order");
 
 test("move complete factory installations and keep the sibling and cache in the entry", () => {
   const source = path.join(registrations, "entry.mjs");
@@ -39,6 +40,55 @@ test("move complete factory installations and keep the sibling and cache in the 
     assert.ifError(run.error);
     assert.equal(run.status, 0, run.stderr);
   }
+});
+
+test("keep native captured accessor registrations in same-target key order", () => {
+  const source = path.join(accessorOrder, "entry.mjs");
+  const consumer = path.join(accessorOrder, "consumer.mjs");
+  const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "accessor-order-")), "out");
+  const verdict = split(source, path.join(accessorOrder, "operations.json"), out, 0, ["--host-promise", "ecmascript"]);
+  assert.equal(verdict.status, "accepted");
+  const emittedConsumer = path.join(out, "consumer.mjs");
+  copyFileSync(consumer, emittedConsumer);
+  for (const file of [consumer, emittedConsumer]) {
+    const run = spawnSync(process.execPath, [file], { encoding: "utf8" });
+    assert.ifError(run.error);
+    assert.equal(run.status, 0, run.stderr);
+  }
+});
+
+test("refuse reversing registrations that mutate the same registry", () => {
+  const source = path.join(accessorOrder, "entry.mjs");
+  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "reversed-accessor-order-"));
+  const request = path.join(root, "operations.json");
+  const out = path.join(root, "out");
+  writeFileSync(
+    request,
+    JSON.stringify([
+      {
+        op: "batch",
+        imports: { "entry.mjs": ["accessors.mjs", "second.mjs", "first.mjs"] },
+        moves: [
+          { source: "entry.mjs", target: "accessors.mjs", units: [0, 1], importOrder: [] },
+          {
+            source: "entry.mjs",
+            target: "first.mjs",
+            units: [2],
+            importOrder: ["accessors.mjs", "entry.mjs"],
+          },
+          {
+            source: "entry.mjs",
+            target: "second.mjs",
+            units: [3],
+            importOrder: ["accessors.mjs", "entry.mjs"],
+          },
+        ],
+      },
+    ])
+  );
+  const verdict = split(source, request, out, 1, ["--host-promise", "ecmascript"]);
+  assert.match(JSON.stringify(verdict), /source order/);
+  assert.equal(existsSync(out), false);
 });
 
 test("refuse an installation whose callback would write through a worker import", () => {
