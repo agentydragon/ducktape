@@ -87,7 +87,7 @@
       "smoke": null
     },
     "cpap-gateway-container-disk": {
-      "repository": "git.allegedly.works/ducktape-ci/cpap-gateway",
+      "repository": "registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway",
       "paths": [
         "cpap/gateway/**",
         "nix/artifact-pins.json",

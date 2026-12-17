@@ -122,7 +122,6 @@ def chart(app: App) -> Chart:
             # keep-sorted start
             "agentplane-staging",
             "buildbuddy-executor",  # prebuilt KVM worker containerDisks
-            "cpap-sync",
             "flux-system",
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
             "public-coder-agent",

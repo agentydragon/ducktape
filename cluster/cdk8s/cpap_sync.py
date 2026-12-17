@@ -36,7 +36,7 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling, public_web_pki
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import image_automation, pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import alloy_endpoints
@@ -53,7 +53,7 @@ NAMESPACE = "cpap-sync"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cpap-sync"
 # The tags come from image-pins/kustomization.yaml.
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/cpap-sync:unset"
-_GATEWAY_IMAGE = "git.allegedly.works/ducktape-ci/cpap-gateway:unset"
+_GATEWAY_IMAGE = f"{image_automation.GITLAB_REGISTRY}/cpap-gateway:unset"
 _SYNC = Pods(namespace=NAMESPACE, labels=(("app.kubernetes.io/name", NAME), ("app.kubernetes.io/component", "sync")))
 _GATEWAY = "cpap-gateway"
 _GUEST_METRICS = Port(name="node-metrics", number=9100)
@@ -130,17 +130,12 @@ def namespace_chart(app: App) -> Chart:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     # The GitLab Workspace reflects the project writer into this namespace.
     k8s.KubeServiceAccount(
         chart,
         "default-service-account",
         metadata=k8s.ObjectMeta(name="default", namespace=NAMESPACE),
-        # The cpap-gateway VM disk is on Forgejo; the cpap-sync image is on GitLab.
-        image_pull_secrets=[
-            k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME),
-            k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET),
-        ],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
     )
     k8s.KubeCronJob(
         chart,
