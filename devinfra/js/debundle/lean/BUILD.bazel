@@ -3498,16 +3498,27 @@ lean_library(
     deps = [
         ":corejs_argument_read",
         ":corejs_evaluator_frame",
+        ":corejs_linked_step",
         ":corejs_opaque_frame",
-        ":corejs_schedule",
         ":corejs_scope",
+        ":corejs_state_image",
     ],
+)
+
+assert_no_deps(
+    name = "read_argument_frame_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_read_argument_frame"],
 )
 
 lean_proof_test(
     name = "read_argument_frame_axioms_test",
     modules = ["EsmSplit.CoreJS.ReadArgumentFrame"],
-    required_theorems = ["CoreJS.readArgumentCall_frame"],
+    required_theorems = [
+        "CoreJS.checkCallAliasAt?",
+        "CoreJS.checkReadArgumentAt?",
+        "CoreJS.readArgumentCall_frame",
+    ],
     deps = [":corejs_read_argument_frame"],
 )
 
