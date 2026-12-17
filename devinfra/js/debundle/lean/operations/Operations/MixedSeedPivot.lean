@@ -52,6 +52,21 @@ private def insert? (s : State World.probe) (incoming : Thunk (Option (IncomingR
       else none
     else none
 
+/-- A record moving from the end to just after the seed crosses all the
+intervening reads. Check their linked cells and the entire insertion script. -/
+private def recordWindow? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s)))
+    (plan : List Nat) : (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
+  | (seed,.decl .const x (.num v),writer) :: first :: tail, vs => do
+    let (id,.decl .const name (.obj [.init (.str key) (.num k)]),env) :: rev := h : tail.reverse | none
+    let rest := rev.reverse
+    guard (plan == (List.range (rest.length+1)).reverse.map (·+1))
+    let pivot : LinkedUnit := (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)
+    have split : tail = rest ++ [pivot] := by simpa [rest, pivot] using congrArg List.reverse h
+    let ⟨hit⟩ ← insert? s incoming seed x v writer first rest id .const name
+      (.obj [.init (.str key) (.num k)]) env vs
+    return ⟨by simpa only [List.cons_append, ← split] using hit⟩
+  | _, _ => none
+
 /-- Keep the script length tied to the full linked window; never treat a
 partial insertion as the complete before/after schedule. -/
 def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))) :
@@ -66,19 +81,12 @@ def rows? (s : State World.probe) (incoming : Thunk (Option (IncomingRegions s))
       (id,.decl .const name (.regexp data),env)], vs =>
     insert? s incoming seed x v writer (peer,.expr (.seq (.num k) (.var y)),reader) [] id .const name (.regexp data) env vs
   | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.var y),reader),
-      (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)], vs =>
-    insert? s incoming seed x v writer (peer,.expr (.var y),reader) [] id .const name
-      (.obj [.init (.str key) (.num k)]) env vs
-  | [2,1], [(seed,.decl .const x (.num v),writer),(i,.expr (.var y),r),(j,.expr (.var z),t),
-      (id,.decl .const name (.obj [.init (.str key) (.num k)]),env)], vs =>
-    insert? s incoming seed x v writer (i,.expr (.var y),r) [(j,.expr (.var z),t)] id .const name (.obj [.init (.str key) (.num k)]) env vs
-  | [1], [(seed,.decl .const x (.num v),writer),(peer,.expr (.var y),reader),
       (id,.decl .let_ name (.cls (.fixed label) false (.mk (.fixed ctor) .classCtor false [] [] none)
         [.field true (.str key) (.num k)]),env)], vs => do
     guard (name == label && ctor == label)
     insert? s incoming seed x v writer (peer,.expr (.var y),reader) [] id .let_ name
       (.cls (.fixed label) false (.mk (.fixed ctor) .classCtor false [] [] none) [.field true (.str key) (.num k)]) env vs
-  | _, _, _ => none
+  | plan, us, vs => recordWindow? s incoming plan us vs
 
 theorem Rows.machine (h : Rows s us vs) : MachineFamily.PrefixRuns (fun _ => True) s us vs := by
   cases h with
