@@ -110,11 +110,18 @@ type Compute interface {
     Reconcile(ctx context.Context, intent ComputeIntent) (Progress, error)
 }
 
+// Explicit volumes survive a cold restart through Storage. Compute describes
+// what else must survive suspend and resume. Firecracker preserves both.
+type Continuity struct {
+    WritableFilesystem bool // writes outside explicitly attached volumes
+    LiveProcesses      bool // running processes and their memory
+}
+
 type ComputeIntent struct {
     Assignment
     Generation uint64
     Goal       Goal             // Running, Suspended or Removed
-    Preserve   Continuity       // DurableFiles or LiveProcesses
+    Preserve   Continuity       // zero permits a cold restart
     Launch     *Launch          // fresh start only
     Expected   *WorkloadRef     // pins existing workload and incarnation
     Permit     *StopPermit      // required before disruptive steps
