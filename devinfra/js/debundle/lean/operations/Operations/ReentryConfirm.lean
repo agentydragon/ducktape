@@ -65,42 +65,41 @@ def captures (k : Contract) (o : Obj) : Bool :=
   | some (.closure _ env _) => env.vars.lookup "live" == some k.live
   | _ => false
 
-def Tail (r : Route) (c : Cursor p q (h.world r.path) d n k.registration)
+def Tail (r : Route) (c : Shared p q (h.world r.path) d n k "register")
     (sent : Handoff c) (t : State (h.world r.path)) (xs : Trace) : Prop :=
   match r.answer with
   | none => xs.confirmation = none
   | some answer =>
-    Handles c.toRequest (.returned (.bool true)) t ∧
+    c.site.production = .ok (.bool true) t ∧
     ∃ key, xs.confirmation = some key ∧ Confirmation c sent.obj t r.value r.history (some answer) key
 
 def Valid (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat) (k : Contract)
     (r : Route) (xs : Trace) : Prop :=
-  ∃ (c : Cursor p q (h.world r.path) d n k.registration) (sent : Handoff c) (t : State (h.world r.path)),
-    xs.args = r.args ∧ xs.callbacks.1 = (point c, snapshot sent.handed) ∧
+  ∃ (c : Shared p q (h.world r.path) d n k "register") (sent : Handoff c) (t : State (h.world r.path)),
+    xs.args = r.args ∧ xs.callbacks.1 = (c.point, snapshot sent.handed) ∧
     captures k sent.obj ∧
-    ReentryTree.Walk k sent.obj r.stop (n + 1) k.message sent.handed .null [] r.args xs.callbacks.2 t ∧
+    ReentryTree.Walk k sent.obj r.stop (n + 4) k.message sent.handed .null [] r.args xs.callbacks.2 t ∧
     AtBoundary k sent.obj t r.value r.history ∧ Tail r c sent t xs
 
-def runRoute (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
+def runRoute (cut : CheckedProbePair p q) (h : TreePrefix.Host) (d : Display)
     (n count : Nat) (k : Contract) (r : Route) :
     Except String (Σ xs, PLift (Valid p q h d n k r xs)) := do
-  let c ← root cut (h.world r.path) d n count k.registration
+  let c ← registration cut (h.world r.path) d n count k
   let sent ← handoff c
   let .isTrue live := (inferInstance : Decidable (captures k sent.obj = true))
     | throw "wrong captured live cell"
-  let ⟨ticks, t, ⟨ran⟩⟩ ← ReentryTree.walk k sent.obj r.stop (n + 1) k.message sent.handed .null [] r.args
+  let ⟨ticks, t, ⟨ran⟩⟩ ← ReentryTree.walk k sent.obj r.stop (n + 4) k.message sent.handed .null [] r.args
   let ⟨final⟩ ← boundary k sent.obj t r.value r.history
-  let first : ReentryTree.Trace := ((point c, snapshot sent.handed), ticks)
+  let first : ReentryTree.Trace := ((c.point, snapshot sent.handed), ticks)
   match answer : r.answer with
   | none =>
     return ⟨⟨first, r.args, none⟩, ⟨c, sent, t, rfl, rfl, live, ran, final, by simp [Tail, answer]⟩⟩
   | some a =>
-    have completed : RetainedReply k.slot (n + 1) k.message sent.handed (outcome false) t := by
+    have returned : c.site.production = .ok (.bool true) t := by
       have done := ran.finish
       rw [Route.stop, answer] at done
-      exact done
-    have returned := sent.handles completed
-    let ⟨key, ⟨valid⟩⟩ ← confirm cut c sent.obj returned r.value r.history (some a)
+      exact sent.handles done
+    let ⟨key, ⟨valid⟩⟩ ← confirm c sent.obj returned r.value r.history (some a)
     return ⟨⟨first, r.args, some key⟩,
       ⟨c, sent, t, rfl, rfl, live, ran, final, by
         rw [Tail, answer]
@@ -111,7 +110,7 @@ def Covered (p q : Program) (h : TreePrefix.Host) (d : Display) (n : Nat)
   ∃ traces : List Trace, traces.Pairwise Agree ∧
     ∀ r ∈ routes scripts, ∃ xs ∈ traces, Valid p q h d n k r xs
 
-def check (cut : ExchangeCut.Checked p q) (h : TreePrefix.Host) (d : Display)
+def check (cut : CheckedProbePair p q) (h : TreePrefix.Host) (d : Display)
     (n count : Nat) (k : Contract) (scripts : List (List Bool)) (cases : List (List Reply)) :
     Except String (PLift (Covered p q h d n k scripts)) := do
   if scripts.isEmpty then throw "empty protocol"
@@ -130,8 +129,8 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
     (same : Aliases k cells) :
     Published state.installed original.name k ∧ Published output original.name k ∧
     Covered state.installed output h state.startupDisplay n k scripts ∧
-    ∀ r ∈ routes scripts, TreePrefix.Correspond state.installed output (h.world r.path)
-      state.startupDisplay n none := by
+    ∀ r ∈ routes scripts, Complete state.installed output (h.world r.path)
+      state.startupDisplay n := by
   rw [files.target]
   obtain ⟨table, right, perm⟩ :=
     state.layout.publicExports pair.before pair.after original member cells resolved
@@ -140,12 +139,13 @@ theorem Covered.installed {state : GraphState} {actual : Except String Program} 
   intro r mem
   obtain ⟨_, _, covered⟩ := all
   obtain ⟨_, _, c, sent, t, _, _, _, walk, _, tail⟩ := covered r mem
-  simp only [TreePrefix.Correspond]
+  simp only [Complete]
   cases answer : r.answer with
   | none =>
     obtain ⟨left, right⟩ := walk.finish.runs sent
     rw [left, right]
-    simp [ReentryTree.result, Route.stop, answer, Observed]
+    rw [Route.stop, answer]
+    exact ⟨True.intro, True.intro, fun _ => Iff.rfl⟩
   | some a =>
     rw [Tail, answer] at tail
     obtain ⟨_, _, _, valid⟩ := tail
