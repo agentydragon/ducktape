@@ -3701,6 +3701,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.beforeAll",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
         "EsmSplit.Approaches.Operations.MachineFamily.checkWith",
+        "EsmSplit.Approaches.Operations.MachineFamily.checkWithFor",
         "EsmSplit.Approaches.Operations.MachineFamily.checkPair",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
         "EsmSplit.Approaches.Operations.MachineFamily.observe",
