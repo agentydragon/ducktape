@@ -55,8 +55,7 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
     | .ok () s, .ok () legacy =>
       -- The ordered-link refusal still uses the evaluator. Its proof must
       -- describe the very same state reached after machine reentry.
-      letI : DecidableEq world.σ := inferInstanceAs (DecidableEq (Option Nat))
-      let some ⟨same⟩ := StateMatch.state legacy s
+      let some ⟨same⟩ := @StateMatch.state world (inferInstanceAs (DecidableEq (Option Nat))) legacy s
         | throw (IO.userError "the refusal proof and machine disagree after registration")
       unless (show Option Nat from s.world.state) == some 0 && s.cellAt live == some ⟨some (.bool true), true⟩ &&
           s.cellAt snapshot == some ⟨some (.bool false), false⟩ do
