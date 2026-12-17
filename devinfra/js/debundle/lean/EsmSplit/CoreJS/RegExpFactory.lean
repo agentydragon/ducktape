@@ -108,40 +108,23 @@ private structure ResolvedCall (ready : State World.probe) (pre : List LinkedUni
     evalExpr fuel env (.call (.var f) [.str text]) { s with region := r } =
       if fuel < 7 then .fuel else allocate text data { s with region := r }
 
-private def checkCall (ready : State World.probe) (pre : List LinkedUnit)
-    (env : Env) (f : Name) (text : JSString) (data : RegExpData)
-    (valid : regexpConstructorData [.str text] = .ok data) :
-    Option (PLift (ResolvedCall ready pre env f text data)) := do
-  match linked : env.vars.lookup f with
-  | some src =>
-    match binding : ready.cellAt src with
-    | some ⟨some (.obj fn), mutability⟩ =>
-      if safe : pre.all (CalleeReadPrefix.checkUnit src fn) then
-        match found : ready.objAt fn with
-        | some o =>
-          match plain : o.proxy, code : o.code with
-          | none, some (.closure (.mk label .normal self [p] [.ret
-              (.new (.prim (.globalRef "RegExp") []) [.var x])] site) closed []) =>
-            if ok : x = p ∧ "arguments" ∉ freeStmts [.ret (body p)] ∧
-                newTargetName ∉ freeStmts [.ret (body p)] then
-              return ⟨by
-                obtain ⟨rfl, noArgs, noTarget⟩ := ok
-                constructor
-                intro w read display n s r run sized fuel
-                obtain ⟨cell, obj⟩ := CalleeReadPrefix.preserves safe run
-                let active := { s with region := r }
-                have readFn : readVar env f active = .ok (.obj fn) active := by
-                  have atCell : active.cellAt src = some ⟨some (.obj fn), mutability⟩ := cell.trans binding
-                  simp [readVar, linked, M.bind_apply, getState, atCell]; rfl
-                obtain ⟨_, _, made, _⟩ := total_newCell ⟨some (.str text), true⟩ active sized
-                exact evalCall (s := active) read valid noArgs noTarget (obj.trans found)
-                  plain code made readFn fuel⟩
-            else none
-          | _, _ => none
-        | none => none
-      else none
-    | _ => none
-  | none => none
+private theorem Callee.resolve {ready : State World.probe} {pre : List LinkedUnit}
+    {env : Env} {f : Name} {text : JSString} {data : RegExpData}
+    (callee : Callee ready env f) (valid : regexpConstructorData [.str text] = .ok data)
+    (safe : pre.all (CalleeReadPrefix.checkUnit callee.src callee.fn) = true) :
+    ResolvedCall ready pre env f text data := by
+  obtain ⟨mutability, binding⟩ := callee.binding
+  obtain ⟨o, label, self, p, site, closed, found, plain, code, noArgs, noTarget⟩ := callee.closure
+  constructor
+  intro w read display n s r run sized fuel
+  obtain ⟨cell, obj⟩ := CalleeReadPrefix.preserves safe run
+  let active := { s with region := r }
+  have readFn : readVar env f active = .ok (.obj callee.fn) active := by
+    have atCell : active.cellAt callee.src = some ⟨some (.obj callee.fn), mutability⟩ := cell.trans binding
+    simp [readVar, callee.linked, M.bind_apply, getState, atCell]; rfl
+  obtain ⟨_, _, made, _⟩ := total_newCell ⟨some (.str text), true⟩ active sized
+  exact evalCall (s := active) read valid noArgs noTarget (obj.trans found)
+    plain code made readFn fuel
 
 private def store (env : Env) (x : Name) (text : JSString) (data : RegExpData) : M w Flow := do
   let v ← allocate text data
@@ -268,11 +251,17 @@ def check? (ps : List HostPromise) : ExactProjectedSwap.RuleFor (HostPromise.Wor
       match valid : regexpConstructorData [.str text] with
       | .error _ => none
       | .ok data =>
-        let ⟨before⟩ ← checkCall ready pre env f text data valid
-        let ⟨after⟩ ← checkCall ready (pre ++ [b]) env f text data valid
-        let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
-        return ⟨fun w hw d n => swap ok.1 ok.2.1 first before after
-          (read w hw) d n (settles w n d)⟩
+        let callee ← callee? ready env f
+        let preserves := CalleeReadPrefix.checkUnit callee.src callee.fn
+        if safe : pre.all preserves = true ∧ preserves b = true then
+          let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+          have before := callee.resolve valid safe.1
+          have after := callee.resolve (pre := pre ++ [b]) valid (by
+            change (pre ++ [b]).all preserves = true
+            simp [List.all_append, safe.1, safe.2])
+          return ⟨fun w hw d n => swap ok.1 ok.2.1 first before after
+            (read w hw) d n (settles w n d)⟩
+        else none
     else none
   | _, _, _, _ => none
 

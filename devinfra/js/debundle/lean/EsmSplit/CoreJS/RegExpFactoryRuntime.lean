@@ -19,6 +19,35 @@ def body (p : Name) : Expr :=
 def factory (label : DisplayName) (self : Bool) (p : Name) (site : Option (Nat × Nat)) : Func :=
   .mk label .normal self [p] [.ret (body p)] site
 
+/-- The live binding and heap object justify this exact factory shape.
+Only the two addresses are needed to check interference. -/
+structure Callee (s : State w) (env : Env) (f : Name) where
+  src : Addr
+  fn : Addr
+  linked : env.vars.lookup f = some src
+  binding : ∃ mutability, s.cellAt src = some ⟨some (.obj fn), mutability⟩
+  closure : ∃ o label self p site closed,
+    s.objAt fn = some o ∧ o.proxy = none ∧
+    o.code = some (.closure (factory label self p site) closed []) ∧
+    "arguments" ∉ freeStmts [.ret (body p)] ∧ newTargetName ∉ freeStmts [.ret (body p)]
+
+def callee? (s : State w) (env : Env) (f : Name) : Option (Callee s env f) := do
+  let some src := (env.vars.lookup f).attach | none
+  match binding : s.cellAt src.val with
+  | some ⟨some (.obj fn), mutability⟩ =>
+    let some o := (s.objAt fn).attach | none
+    match plain : o.val.proxy, code : o.val.code with
+    | none, some (.closure (.mk label .normal self [p] [.ret
+        (.new (.prim (.globalRef "RegExp") []) [.var x])] site) closed []) =>
+      if ok : x = p ∧ "arguments" ∉ freeStmts [.ret (body p)] ∧
+          newTargetName ∉ freeStmts [.ret (body p)] then
+        return ⟨src.val, fn, src.property, ⟨mutability, binding⟩, by
+          obtain ⟨rfl, noArgs, noTarget⟩ := ok
+          exact ⟨o.val, label, self, _, site, closed, o.property, plain, code, noArgs, noTarget⟩⟩
+      else none
+    | _, _ => none
+  | _ => none
+
 theorem enter (closed : Env) (label : DisplayName) (self : Bool) (p : Name)
     (site : Option (Nat × Nat)) (text : JSString)
     (noArgs : "arguments" ∉ freeStmts [.ret (body p)])
