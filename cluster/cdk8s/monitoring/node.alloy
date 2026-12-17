@@ -164,7 +164,7 @@ prometheus.scrape "talos_runtime" {
 prometheus.relabel "talos_runtime" {
   rule {
     source_labels = ["__name__"]
-    regex         = "up|cgroup_memory_(pgmajfault|workingset_refault_file|(anon|file|file_mapped)_bytes)|cgroup_io_(pressure_(waiting|stalled)_seconds|(read|write)_(bytes|operations))_total"
+    regex         = "up|cgroup_memory_(pgmajfault|pg(scan|steal)(_(kswapd|direct|khugepaged))?|pressure_(waiting|stalled)_seconds_total|workingset_refault_file|(anon|file|file_mapped)_bytes)|cgroup_io_(pressure_(waiting|stalled)_seconds|(read|write)_(bytes|operations))_total"
     action        = "keep"
   }
   forward_to = [prometheus.remote_write.mimir.receiver]
