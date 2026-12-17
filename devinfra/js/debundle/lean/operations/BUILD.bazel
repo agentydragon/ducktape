@@ -5389,6 +5389,7 @@ executable_test(
         ":operations_graph_readback_trace",
         ":operations_graph_trace",
         ":operations_machine_direct_call",
+        ":operations_machine_terminal_export",
         ":operations_reference",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
@@ -5585,7 +5586,7 @@ lean_proof_test(
 
 lean_library(
     name = "operations_machine_direct_call",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/MachineDirectCall.lean"],
     module_system = True,
     deps = [
@@ -5593,6 +5594,24 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_external_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
+)
+
+lean_library(
+    name = "operations_machine_terminal_export",
+    testonly = False,
+    srcs = ["Operations/MachineTerminalExport.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_machine_direct_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_terminal_export_axioms_test",
+    modules = ["Operations.MachineTerminalExport"],
+    required_theorems = ["EsmSplit.Approaches.Operations.GraphState.applyAll_machineTerminalExport"],
+    deps = [":operations_machine_terminal_export"],
 )
 
 lean_proof_test(
