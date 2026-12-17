@@ -450,6 +450,12 @@ private def testSavedCallPlacement : IO Unit := do
     let checked ← IO.ofExcept (checkLinkedMove [] pair true)
     let .behavioral .allOutcomes _ (.machine _) := checked.proof
       | throw (IO.userError "saved call fell back to a bounded startup check")
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let some (saved, ⟨exchange⟩) := ConstantCallPlacement.check? work (Thunk.mk fun _ => some ⟨exported, empty⟩)
+      | throw (IO.userError "copied callee and marker not certified")
+    have _ := saved.extendRuns (fun w _ => exchange.runs w) World.probe trivial []
     let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
     let some supplier := env.vars.lookup "make" | throw (IO.userError "missing supplier")
     let some alias := env.vars.lookup "alias" | throw (IO.userError "missing alias")
@@ -478,7 +484,7 @@ private def testWriteBeforeCallPlacement : IO Unit := do
     let graph ← graphSource text
     let moved ← IO.ofExcept (moveIn graph (extract "moved.mjs" units))
     let .behavioral .allOutcomes _ (.machine proof) := moved.layout.proof
-      | throw (IO.userError "lost the call checkpoint after a separate assignment")
+      | throw (IO.userError "lost the checked call placement after a separate assignment")
     let p := moved.layout.installed
     let link ← IO.ofExcept (checkLink p)
     let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)

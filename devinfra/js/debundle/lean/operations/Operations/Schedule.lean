@@ -1,7 +1,6 @@
 module
 
 public import Operations.JointDecision
-public import Operations.ConstantCallPlacement
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
@@ -148,7 +147,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
     let ⟨empty, _, exported⟩ ← boundary.get.toOption
     return ⟨exported, empty⟩
-  let finishLegacy (saved : Option (ExchangePlan promises source candidate))
+  let finishLegacy
       (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds promises) pair.before.ready first second) :
       Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
     let ⟨fullEmpty, root, exported⟩ ← boundary.get
@@ -163,11 +162,11 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
         have ran := runs w hw display (n+1)
         unfold first second at ran
         rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran)⟩ none (match saved with
-          | some checked => checked
-          | none => planFor promises work plan (some ⟨exported, fullEmpty⟩))
-  if let some (machine, ⟨same⟩) := ConstantCallPlacement.check? work savedBoundary then
-    return ← finishLegacy (some (.machine machine)) (fun w _ => same w)
+        exact ran)⟩ none (planFor promises work plan (some ⟨exported, fullEmpty⟩))
+  if let some (saved, ⟨call⟩) := ConstantCallPlacement.check? work savedBoundary then
+    let machine := saved.checked.unconditional
+    return .exchanged swap ⟨.allOutcomes, machine.sameExports, .placed ⟨saved, .constant call⟩ (fun _ _ => trivial)⟩
+      none (.machine machine)
   if let some placed := JointDecision.capture? promises work savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩ none
@@ -177,7 +176,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return .exchanged swap ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩ none
       (.machine checked)
   let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-  finishLegacy none runs
+  finishLegacy runs
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/
