@@ -22,24 +22,68 @@ produce the value, resume the statement frame and return. -/
 def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
   | (id, .decl kind x e, env) => do
     let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
-    let some v := e.literalValue?.attach | none
     let some dest := (env.vars.lookup x).attach | none
     guard (s.cellAt dest.val).isSome
-    return ⟨4, {s.assign dest.val v.val with region := 0}, by
+    let ⟨next, step⟩ ← SharedPrefix.lexicalValue? s id env kind x e dest.val lexical dest.property
+    return ⟨4, next, by
       intro fuel w _ d
       match fuel with
       | 0 | 1 => rfl
       | n + 2 =>
-        have run := SharedPrefix.lexical (s := linkState w d s) (id := id) (kind := kind)
-          (e := e) (v := v.val) lexical dest.property n
-          (congrFun (OrderedMachine.literalTwo v.property env kind x n) _)
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
-        exact run⟩
+        exact step w d n⟩
   | (id, .expr (.str _), env) | (id, .expr (.num _), env) =>
     some ⟨4, {s with region := 0}, by
       intro fuel w _ d
       match fuel with
       | 0 | 1 | 2 | 3 | _ + 4 => rfl⟩
+  | _ => none
+
+open CoreJS.Machine
+
+/-- ObjectLiteral Evaluation allocates before evaluating the properties.
+Even an empty list returns through objectDone before the binding frame. -/
+private theorem emptyRun {w : World} {s t : State w} {env : Env} {x : Name} {a dest : Addr}
+    (bound : env.vars.lookup x = some dest)
+    (made : alloc { proto := some objectProto, props := [] } s = .ok a t) (n : Nat) :
+    Machine.execStmt (n+2) env (.decl .const x (.obj [])) s =
+      if n < 4 then .fuel else .ok .normal (t.assign dest (.obj a)) := by
+  let enter : M w Next := do
+    let addr ← alloc { proto := some objectProto, props := [] }
+    pure (.props env addr [], [.objectDone addr])
+  change ((Next.over [.declStmt env .const x] <$> guarded enter) >>= Machine.run n >>= Ret.flow?) s = _
+  simp only [enter, map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
+  match n with
+  | 0 | 1 | 2 => rfl
+  | k + 3 =>
+    change ((Next.over [] <$> guarded (do
+        initVar env x (.obj a)
+        give (.flow .normal))) >>= Machine.run k >>= Ret.flow?) t = _
+    simp only [initVar, bound]
+    cases k <;> rfl
+
+/-- A missing allocation region is a model stop, not fuel exhaustion.
+Only a successful allocation supplies a six-tick certificate. -/
+def emptyObject? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
+  | (id, .decl .const x (.obj []), env) => do
+    let some dest := (env.vars.lookup x).attach | none
+    guard (s.cellAt dest.val).isSome
+    match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
+    | .ok a t =>
+      return ⟨6, {t.assign dest.val (.obj a) with region := 0}, by
+        intro fuel w _ d
+        match fuel with
+        | 0 | 1 => rfl
+        | n + 2 =>
+          have linked : alloc { proto := some objectProto, props := [] }
+              {linkState w d s with region := id+1} = .ok a (linkState w d t) := by
+            simp only [alloc, linkState] at made ⊢
+            cases found : s.heap[id+1]? <;> rw [found] at made <;> cases made
+            rfl
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
+            modifyState, M.bind_apply, emptyRun dest.property linked n, show n+2 < 6 ↔ n < 4 by omega]
+          by_cases low : n < 4 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+    | _ => none
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineDeclaration

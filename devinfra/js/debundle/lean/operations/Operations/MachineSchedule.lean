@@ -127,21 +127,14 @@ def checkWith (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (by rwa [rows.before.all_eq, rows.after.all_eq])
     (by rwa [rows.before.active_eq, rows.after.active_eq])⟩
 
-/-- Scalar placement needs no host promise. Array placement is restricted
-to closed spread schedules with native iteration on both sides. The budget
-proof still checks the live descriptors at each spread. -/
+/-- Only spreads need native iteration. The prefix check itself
+validates each lexical read and allocation in the reached state. -/
 def checkPair (pair : CheckedProbePair p q) (rows : ScheduleRows pair) (ps : List HostPromise) :
     Except String (Checked p q) :=
   checkWith pair rows fun us vs => do
-    let scalar := fun (u : LinkedUnit) => match u.stmt with
-      | .decl kind _ e => kind != .var && e.literalValue?.isSome
-      | .expr (.str _) | .expr (.num _) => true
-      | _ => false
-    unless (us.all scalar && vs.all scalar) ||
-        (ps.contains .nativeArrayIteration && MachineDenseSpread.closedSpread rows.before.units &&
-          MachineDenseSpread.closedSpread rows.after.units) do
-      throw "expected scalar initializers or a closed native array spread"
-    let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready us vs
+    let nativeSpread := ps.contains .nativeArrayIteration &&
+      MachineDenseSpread.closedSpread rows.before.units && MachineDenseSpread.closedSpread rows.after.units
+    let some ⟨same⟩ := MachinePrefix.compare? pair.before.ready us vs nativeSpread
       | throw "incompatible machine prefix budgets"
     return ⟨fun w d n => same w d (n+2)⟩
 

@@ -42,6 +42,46 @@ private def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
     inRegion id (Machine.execStmt (k+2) env stmt) (linkState w d s) =
       if k < 2 then .fuel else .ok .normal (linkState w d next)
 
+/-- A literal or a live lexical read leaves the same value on the declaration
+frame after two ticks. Read the cell in the state reached by earlier rows. -/
+def lexicalValue? (s : State World.probe) (id : Nat) (env : Env) (kind : DeclKind)
+    (x : Name) (e : Expr) (dest : Addr) (lex : kind ≠ .var) (bound : env.vars.lookup x = some dest) :
+    Option {next : State World.probe // ∀ w d k,
+      inRegion id (Machine.execStmt (k+2) env (.decl kind x e)) (linkState w d s) =
+        if k < 2 then .fuel else .ok .normal (linkState w d next)} := do
+  let write := fun v => {s.assign dest v with region := 0}
+  match he : e with
+  | .var f =>
+    match linked : env.vars.lookup f with
+    | some src =>
+      match cell : s.cellAt src with
+      | some ⟨some v, mutable⟩ =>
+        return ⟨write v, by
+          intro w d k
+          rw [he]
+          let localState := {linkState w d s with region := id + 1}
+          have live : readVar env f localState = .ok v localState := by
+            have stored : localState.cellAt src = some ⟨some v, mutable⟩ := cell
+            simp only [readVar, linked, M.bind_apply, getState, stored]
+            rfl
+          refine lexical (s := linkState w d s) (id := id) (kind := kind) (e := .var f)
+            (v := v) lex bound k ?_
+          let stack := [Frame.declStmt env kind x]
+          change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
+            Machine.run k >>= Ret.flow?) localState = _
+          simp only [M.bind_apply, value_ok live] <;> rfl⟩
+      | _ => none
+    | none => none
+  | other =>
+    match lit : other.literalValue? with
+    | some v =>
+      return ⟨write v, by
+        intro w d k
+        rw [he]
+        exact lexical (s := linkState w d s) (v := v) (id := id) (kind := kind) (e := other) lex bound k
+          (congrFun (OrderedMachine.literalTwo lit env kind x k) _)⟩
+    | _ => none
+
 private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
     Option {next // Step s n id env (.decl .const x e) next} := do
   match bound : env.vars.lookup x with
@@ -49,27 +89,6 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
   | some dest =>
     let write := fun v => {s.assign dest v with region := 0}
     match he : e with
-    | .var f =>
-      match linked : env.vars.lookup f with
-      | some src =>
-        match cell : s.cellAt src with
-        | some ⟨some v, mutable⟩ =>
-          return ⟨write v, by
-            intro w d k _
-            rw [he]
-            let localState := {linkState w d s with region := id + 1}
-            have live : readVar env f localState = .ok v localState := by
-              have stored : localState.cellAt src = some ⟨some v, mutable⟩ := cell
-              simp only [readVar, linked, M.bind_apply, getState, stored]
-              rfl
-            refine lexical (s := linkState w d s) (id := id) (kind := .const) (e := .var f)
-              (v := v) (by decide) bound k ?_
-            let stack := [Frame.declStmt env .const x]
-            change ((Next.over stack <$> guarded (do give (.val (← readVar env f)))) >>=
-              Machine.run k >>= Ret.flow?) localState = _
-            simp only [M.bind_apply, value_ok live] <;> rfl⟩
-        | _ => none
-      | none => none
     | .call (.var f) [] =>
       match linked : env.vars.lookup f with
       | some src =>
@@ -97,15 +116,9 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
           | _ => none
         | _ => none
       | _ => none
-    | other =>
-      match lit : other.literalValue? with
-      | some v =>
-        return ⟨write v, by
-          intro w d k _
-          rw [he]
-          exact lexical (s := linkState w d s) (v := v) (id := id) (kind := .const) (e := other) (by decide) bound k
-            (congrFun (OrderedMachine.literalTwo lit env .const x k) _)⟩
-      | _ => none
+    | _ => do
+      let ⟨next, run⟩ ← lexicalValue? s id env .const x e dest (by decide) bound
+      return ⟨next, fun w d k _ => run w d k⟩
 
 /-- Construct a single post-state that describes the machine run for
 every instantiation of a link snapshot. Check each read in the state left

@@ -241,6 +241,7 @@ private def arrayStep? (peer : Nat) (s : State w) :
   | (id, .decl .const x (.arr es), env) => do
     if LinkedBehavior.inRegion (id+1) env x then
       let some dest := (env.vars.lookup x).attach | none
+      guard (s.cellAt dest.val).isSome
       let args ← elements? peer s env es
       return ⟨arrayObject args.values, some dest.val, args.frames, args.need, by
         intro _ t stable n

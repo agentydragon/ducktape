@@ -18,11 +18,17 @@ structure PrefixBudget (s : State World.probe) (us : List LinkedUnit) where
   run : ∀ fuel w d, Machine.runUnits fuel us (linkState w d s) =
     if fuel < threshold then .fuel else .ok () (linkState w d next)
 
-def prefixBudget? (s : State World.probe) : (us : List LinkedUnit) → Option (PrefixBudget s us)
+def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
+    Option (PrefixBudget s us) :=
+  match us with
   | [] => some ⟨0, s, by intro fuel w d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
   | u :: us => do
-    let first ← MachineDeclaration.scalar? s u <|> MachineDenseSpread.arrayBudget? s u
-    let rest ← prefixBudget? first.next us
+    let literalArray := match u.stmt with
+      | .decl .const _ (.arr es) => es.all fun e => e.literalValue?.isSome
+      | _ => false
+    let first ← MachineDeclaration.scalar? s u <|> MachineDeclaration.emptyObject? s u <|>
+      (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
+    let rest ← prefixBudget? first.next us nativeSpread
     return ⟨max first.threshold rest.threshold, rest.next, by
       intro fuel w d
       rw [Machine.runUnits, M.bind_apply, first.run fuel w trivial]
@@ -35,11 +41,11 @@ def prefixBudget? (s : State World.probe) : (us : List LinkedUnit) → Option (P
 
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/
-def compare? (s : State World.probe) (us vs : List LinkedUnit) :
+def compare? (s : State World.probe) (us vs : List LinkedUnit) (nativeSpread := true) :
     Option (PLift (∀ w d fuel, Machine.runUnits fuel us (linkState w d s) =
       Machine.runUnits fuel vs (linkState w d s))) := do
-  let left ← prefixBudget? s us
-  let right ← prefixBudget? s vs
+  let left ← prefixBudget? s us nativeSpread
+  let right ← prefixBudget? s vs nativeSpread
   if matchBudget : left.threshold = right.threshold then
     let ⟨same⟩ ← StateMatch.probe left.next right.next
     return ⟨by
