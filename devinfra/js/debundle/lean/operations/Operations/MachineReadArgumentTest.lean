@@ -32,7 +32,7 @@ private def exercise (abrupt : Bool) : IO Unit := do
   let stack := [Frame.exprStmt]
   let call := Expr.call (.var "keep") (.var "first" :: tail)
   have _same := hit.run agree stack 122
-  let last ← match abrupt, hit.rest closed stack 122 with
+  let last ← match abrupt, hit.rest closed stack 122 s with
     | false, .ok (.flow .normal) t | true, .throw (.str "stop") t => pure t
     | _, _ => throw (IO.userError "wrong continuation or lost throw")
   unless last.cellAt fn == some ⟨some (.num 9), true⟩ do
