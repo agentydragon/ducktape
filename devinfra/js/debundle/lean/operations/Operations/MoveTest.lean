@@ -924,7 +924,7 @@ private def registration {p : Program} (link : CheckedLink p World.probe []) :
     throw (IO.userError "registration result already initialized")
   return (site.result, next)
 
-private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO Unit := do
+private def testPrivateCall (expose abrupt : Bool) (suffix : String) : IO Unit := do
   let p := (← privateProgram "off(read)" expose abrupt suffix).installed
   let input ← privateProgram "on(read)" expose abrupt suffix
   let moved ← IO.ofExcept (moveIn input (extract "worker.mjs" [3]))
