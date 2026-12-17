@@ -485,7 +485,7 @@ assert.match(wrongAlias.stderr, /readback mismatch in entry/);
 // registration and keep the native thrown value, even for a failing first call.
 const guarded = program.replace("update(bit) {", 'update(bit) { if (typeof bit === "string") throw bit;');
 writeFileSync(file, guarded);
-async function deliverNative(entryFile, label, first, schedule, resume = false) {
+async function deliverNative(entryFile, label, first, schedule, fresh, continueBatch = false) {
   let retained;
   globalThis.listen = (fn) => {
     assert.equal(retained, undefined);
@@ -505,34 +505,41 @@ async function deliverNative(entryFile, label, first, schedule, resume = false) 
         trace.push([retained(arg), mod.current]);
       } catch (error) {
         pending = error;
-        if (!resume) break;
+        if (!continueBatch) break;
       }
     }
+    const last = mod.current;
+    const freshTrace = fresh.map((bit) => [retained(bit), mod.current]);
     assert.equal(mod.snapshot, first);
     assert.equal(retained, mod[host.callback]);
     assert.equal(retained.name, "update");
-    return { calls, trace, pending, last: mod.current };
+    return { calls, trace, pending, last, freshTrace, live: mod.current };
   } finally {
     delete globalThis.listen;
   }
 }
 
 // Vary the snapshot and repeat an argument before the throw.
-for (const [label, first, prior, later] of [
-  ["first", true, [], [false, true]],
-  ["middle", true, [false, false, true, false], [false]],
-  ["last", false, [false, true], []],
+for (const [label, first, prior, later, fresh] of [
+  ["first", true, [], [false, true], [false]],
+  ["middle", true, [false, false, true, false], [false], [true, false, true]],
+  ["last", false, [false, true], [], []],
 ]) {
   registration(label, { ...host, first }, true);
   const reason = "halt:" + label;
   const schedule = [...prior, reason, ...later];
-  const audit = [file, settings, "abrupt-audit", JSON.stringify({ prior, reason, later })];
-  const native = await deliverNative(file, label, first, schedule);
-  const emitted = await deliverNative(path.join(reentry, label, "entry.mjs"), label, first, schedule);
+  const audit = [file, settings, "abrupt-audit", JSON.stringify({ prior, reason, later, fresh })];
+  const native = await deliverNative(file, label, first, schedule, fresh);
+  const emitted = await deliverNative(path.join(reentry, label, "entry.mjs"), label, first, schedule, fresh);
   assert.deepEqual(emitted, native);
   assert.deepEqual(native.calls, [...prior, reason]);
   assert.equal(native.pending, reason);
   assert.equal(native.last, prior.at(-1) ?? first);
+  assert.equal(native.live, fresh.at(-1) ?? native.last);
+  assert.deepEqual(
+    native.freshTrace,
+    fresh.map((bit) => [first, bit])
+  );
   assert.deepEqual(
     native.trace,
     prior.map((bit) => [first, bit])
@@ -548,10 +555,13 @@ for (const [label, first, prior, later] of [
       { ...native, calls: [...native.calls, ...later] },
       { ...native, pending: "other" },
       { ...native, calls: [...prior, "other"] },
-      await deliverNative(file, "different", first, [...prior, "other", ...later]),
-      await deliverNative(file, "resumed", first, schedule, true),
+      await deliverNative(file, "different", first, [...prior, "other", ...later], fresh),
+      await deliverNative(file, "resumed", first, schedule, fresh, true),
+      // Only the middle write of the new batch differs. Every return still agrees.
+      await deliverNative(file, "wrong-retry", first, schedule, [true, true, true]),
     ]) {
       assert.equal(wrong.last, native.last);
+      assert.equal(wrong.live, native.live);
       const rejected = run(wrong);
       assert.equal(rejected.status, 1);
       assert.match(rejected.stderr, /different abrupt observations/);
