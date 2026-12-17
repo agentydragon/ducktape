@@ -3392,6 +3392,28 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_initializer_gate",
+    testonly = False,
+    srcs = ["Operations/InitializerGate.lean"],
+    module_system = True,
+    deps = [
+        ":operations_initializer_outcome",
+        ":operations_startup_transfer",
+    ],
+)
+
+lean_proof_test(
+    name = "initializer_gate_axioms_test",
+    modules = ["Operations.InitializerGate"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InitializerStartup.Completed.strict_iff",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Completed.transfer_refused",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.strictSource_refused",
+    ],
+    deps = [":operations_initializer_gate"],
+)
+
+lean_library(
     name = "operations_initializer_outcome",
     testonly = False,
     srcs = ["Operations/InitializerOutcome.lean"],
@@ -3406,7 +3428,10 @@ lean_proof_test(
     name = "initializer_outcome_axioms_test",
     modules = ["Operations.InitializerOutcome"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.covered_iff",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.drainReason",
         "EsmSplit.Approaches.Operations.InitializerStartup.Halt.run",
+        "EsmSplit.Approaches.Operations.InitializerStartup.Halt.suffixUnit",
         "EsmSplit.Approaches.Operations.InitializerStartup.Stopped.noCompletion",
     ],
     deps = [":operations_initializer_outcome"],
@@ -5359,6 +5384,7 @@ lean_proof_test(
         "Operations.StartupTransfer",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.ReferenceRun.strictSource_iff",
         "EsmSplit.Approaches.Operations.ExchangePlan.checkedFor?",
         "EsmSplit.Approaches.Operations.ExchangePlan.machineRoute",
         "EsmSplit.Approaches.Operations.ExchangePlan.mono",
@@ -5720,6 +5746,7 @@ executable_test(
     deps = [
         ":operations_graph",
         ":operations_initializer_equivalence",
+        ":operations_initializer_gate",
         ":operations_initializer_output",
         ":operations_initializer_startup",
         ":operations_initializer_wrapper_cut",

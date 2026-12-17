@@ -54,6 +54,58 @@ theorem Halt.run {p w d c s phase} (h : Halt p w d c s phase) :
   | suffix ended => rw [ended]; cases c <;> rfl
   | drain ready ended => rw [ready]; exact ended
 
+def Cause.traceStop : Cause → GraphTraceStop
+  | .raised v => .threw v
+  | .model m => .unknown (.model m)
+  | .world m => .unknown (.world m)
+  | .unanswered r => .unknown (.unansweredHostRef r)
+
+/-- Recover the synchronous unit and its exact stopped state from the
+production trace. A saved job can remain in that state. -/
+theorem Halt.suffixUnit {p w d c s} (h : Halt p w d c s .suffix) (link : CheckedLink p w d) :
+    ∃ n u, machineTrace referenceFuel 0 (unitsOf link.linked) link.ready =
+      .stopped n s u c.traceStop := by
+  cases h with
+  | suffix ended =>
+    rw [← machineTrace_beforeJobs link] at ended
+    cases trace : machineTrace referenceFuel 0 (unitsOf link.linked) link.ready with
+    | normal n t =>
+      rw [trace] at ended
+      cases c <;> cases ended
+    | stopped n t u stop =>
+      rw [trace] at ended
+      refine ⟨n, u, ?_⟩
+      cases c <;> cases stop <;> simp_all [GraphTrace.thenRun, Cause.result, Cause.traceStop]
+
+/-- A checkpoint stop has no failing unit in the production reference trace. -/
+theorem Halt.drainReason {p w d c s} (h : Halt p w d c s .drain) (link : CheckedLink p w d) :
+    traceStartup link referenceFuel = .drain c.traceStop := by
+  have ran := h.run
+  cases h with
+  | drain ready _ =>
+    apply (traceStartup_drain_iff link _).mpr
+    refine ⟨⟨_, ready⟩, ?_⟩
+    cases c <;> exact ⟨s, ran⟩
+
+theorem Halt.schedule_iff {p w d c s phase} (h : Halt p w d c s phase) :
+    (∃ paused, beforeJobs w d referenceFuel p = .ok () paused) ↔ phase = .drain := by
+  cases h with
+  | suffix ended =>
+    rw [ended]
+    cases c <;> simp [Cause.result]
+  | drain ready _ => exact ⟨fun _ => rfl, fun _ => ⟨_, ready⟩⟩
+
+/-- The CLI's selected world matters: only when the certificate names that
+world may it classify a nonempty set of known units as fully covered. -/
+theorem Halt.covered_iff {p d c phase} (link : CheckedLink p World.probe []) (ps : List HostPromise)
+    (base : World) {s : State (ReferenceRun.select link ps base).1} (h : Halt p (ReferenceRun.select link ps base).1 d c s phase) (ids : List Nat) :
+    let run := ReferenceRun.of link ps base d
+    run.coverage ids = .covered ↔ ids ≠ [] ∧ (ids.mapM run.positions.get?).isSome ∧ phase = .drain := by
+  dsimp only
+  have known := ReferenceRun.covered_iff link ps base d ids
+  dsimp only at known
+  rw [known, h.schedule_iff]
+
 inductive Reached (p : Program) (w : World) (d : Display) where
   | normal (final : State w) (ran : Machine.runProgram w d referenceFuel p = .ok () final)
   | stopped (phase : Phase) (cause : Cause) (final : State w) (halt : Halt p w d cause final phase)

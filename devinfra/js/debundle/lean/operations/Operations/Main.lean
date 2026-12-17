@@ -191,9 +191,7 @@ private def ReportSink.checkRun {ps before after w} (sink : ReportSink) (display
   if preview : sink.placementOnly then return ⟨fun h => by simp [preview] at h⟩
   -- A stopped execution is a startup failure at every proof strength.
   -- Report the unsupported operation even when the layout is also too weak.
-  let ⟨completed⟩ ← IO.ofExcept run.certificate
-  let .isTrue exactProof := (inferInstance : Decidable (strength = .allOutcomes)) |
-    throw (IO.userError s!"startup requires all-outcomes equivalence; the final layout proves {strength.label}")
+  let ⟨completed, exactProof⟩ ← IO.ofExcept (run.strictSource strength)
   -- A conditional exchange can run its prefix; bound that work too.
   let installed ← IO.ofExcept candidate
   let transfer := Task.spawn (prio := .dedicated) fun _ =>
