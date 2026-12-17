@@ -27,7 +27,7 @@ func archiveCalls(ctx context.Context, tx *sql.Tx, conversationID string, native
 	result, err := tx.ExecContext(ctx, `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
 		SELECT $1,call_id,encoding,source_record
 		FROM unnest($2::bytea[],$3::text[],$4::bigint[]) AS calls(call_id,encoding,source_record)
-		ON CONFLICT (conversation_id,call_id_hash) DO NOTHING`, conversationID, ids, encodings, sourceRecords)
+		ON CONFLICT (conversation_id,call_id) DO NOTHING`, conversationID, ids, encodings, sourceRecords)
 	if err != nil {
 		return err
 	}
@@ -74,10 +74,8 @@ func readArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, i
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT archived.call_id,archived.encoding,archived.source_record
-		FROM unnest($2::bytea[]) AS wanted(call_id)
-		JOIN sampler_archived_call AS archived ON archived.conversation_id=$1
-		AND archived.call_id_hash=sha256(wanted.call_id) AND archived.call_id=wanted.call_id`, conversationID, ids)
+	rows, err := tx.QueryContext(ctx, `SELECT call_id,encoding,source_record FROM sampler_archived_call
+		WHERE conversation_id=$1 AND call_id=ANY($2::bytea[])`, conversationID, ids)
 	if err != nil {
 		return nil, err
 	}
