@@ -529,7 +529,6 @@ spec:
               - cdviz
               - claude-session-sync
               - flux-system
-              - forgejo
               - gatus
               - gitlab
               - haku-console
@@ -559,7 +558,6 @@ spec:
               - cdviz
               - claude-session-sync
               - flux-system
-              - forgejo
               - gatus
               - gitlab
               - haku-console
@@ -589,7 +587,6 @@ spec:
               - cdviz
               - claude-session-sync
               - flux-system
-              - forgejo
               - gatus
               - gitlab
               - haku-console

@@ -107,10 +107,6 @@ TENANTS = {
     "cdviz",  # cdviz/database.py
     "claude-session-sync",  # claude_session_sync.py
     "flux-system",  # seaweedfs/pr_visuals_bucket.py
-    # CLEANUP(added 2026-12-17): Remove once the forgejo and forgejo-db-backups Buckets,
-    #   S3Identities and S3Credentials are gone (`kubectl get bucket,s3identity,s3credentials -n forgejo`
-    #   finds none); the operator resolves their seaweedRef through this grant while deleting them.
-    "forgejo",
     "gatus",  # gatus/app.py
     "gitlab",  # gitlab/dependencies.py
     "haku-console",  # haku/database.py
