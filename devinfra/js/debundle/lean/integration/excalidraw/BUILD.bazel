@@ -417,7 +417,7 @@ executable_test(
     module_system = True,
     deps = [
         ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 
@@ -437,7 +437,7 @@ executable_test(
     module_system = True,
     deps = [
         ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 
@@ -458,7 +458,7 @@ executable_test(
     module_system = True,
     deps = [
         ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 
@@ -468,7 +468,7 @@ executable_test(
     module_system = True,
     deps = [
         ":editor_init_page",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 

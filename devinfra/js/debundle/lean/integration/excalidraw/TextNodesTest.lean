@@ -1,7 +1,7 @@
 module
 
 import EditorInit.Page
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -11,7 +11,7 @@ private def world := EditorInit.page "https://example.test" {}
 private def document : Val := .host "document"
 
 private def roundTrip : M world (List Val) := do
-  let call := callFn 100
+  let call := Machine.call 100
   let method ← getProp call document (.str "createTextNode")
   let first ← call method document [.str ""]
   let second ← call method document [.str ""]
@@ -23,7 +23,7 @@ private def roundTrip : M world (List Val) := do
   return [.bool same, original, updated, other]
 
 private def wrongReceiver : M world Val := do
-  let call := callFn 100
+  let call := Machine.call 100
   let method ← getProp call document (.str "createTextNode")
   call method (.host "window") [.str "ignored"]
 

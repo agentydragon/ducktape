@@ -1,7 +1,7 @@
 module
 
 import EditorInit.Page
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -9,7 +9,8 @@ open CoreJS
 
 private def world := EditorInit.page "https://example.test" {}
 
-private def eval := evalExpr (W := world) 200 ⟨[], .undef, none⟩
+private def eval (expr : Expr) : M world Val :=
+  Machine.run 200 (.expr ⟨[], .undef, none⟩ expr, []) >>= Machine.Ret.val?
 
 private def newObserver (callback : Expr) : M world Val :=
   eval (.new (.get (.host "window") (.str "MutationObserver")) [callback])
@@ -18,7 +19,7 @@ private def callback : Expr :=
   .func (.mk (.fixed "onMutation") .normal false [] [.throw (.str "callback ran during setup")])
 
 private def observe (observer : Val) (target : Val) (options : Expr) : M world Val := do
-  let call := callFn 200
+  let call := Machine.call 200
   let method ← getProp call observer (.str "observe")
   call method observer [target, ← eval options]
 

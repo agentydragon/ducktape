@@ -1,7 +1,7 @@
 module
 
 import EditorInit.Page
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -9,14 +9,17 @@ open CoreJS
 
 private def world := EditorInit.page "https://example.test" {}
 
+private def eval (expr : Expr) : M world Val :=
+  Machine.run 100 (.expr ⟨[], .undef, none⟩ expr, []) >>= Machine.Ret.val?
+
 private def readPromise : M world Val :=
-  evalExpr 100 {vars := [], this := .undef} (.prim (.globalRef "Promise") [])
+  eval (.prim (.globalRef "Promise") [])
 
 private def closure (params : List Name) (body : List Stmt) : M world Val :=
-  evalExpr 100 {vars := [], this := .undef} (.func (.mk (.fixed "") .normal false params body))
+  eval (.func (.mk (.fixed "") .normal false params body))
 
 private def callMethod (receiver : Val) (key : String) (args : List Val) : M world Val := do
-  let call := callFn 100
+  let call := Machine.call 100
   call (← getProp call receiver (.str key)) receiver args
 
 private def expectSlot (value : Val) (slot : PromiseSlot) : M world Unit := do
@@ -31,11 +34,11 @@ private def scenario : M world Unit := do
     .expr (.call (.var "resolve") [.num 1]),
     .expr (.call (.var "reject") [.num 2]),
     .throw (.num 3)]
-  let first ← construct 100 ctor [executor]
+  let first ← Machine.construct 100 ctor ctor [executor]
   expectSlot first (.fulfilled (.num 1))
 
   let throwing ← closure [] [.throw (.num 4)]
-  let second ← construct 100 ctor [throwing]
+  let second ← Machine.construct 100 ctor ctor [throwing]
   expectSlot second (.rejected (.num 4))
 
   let fulfilled ← callMethod ctor "resolve" [.num 5]
@@ -67,7 +70,7 @@ private def scenario : M world Unit := do
   unless reaction.onFulfilled == none && reaction.onRejected == some handler &&
       (reaction.capability.map (·.promise)) == some last do
     unknown "unexpected pending reaction"
-  let _ ← callFn 100 resolveNext .undef [.num 7]
+  let _ ← Machine.call 100 resolveNext .undef [.num 7]
   expectSlot next (.fulfilled (.num 7))
   match (← getState).jobs.toList.getLast? with
   | some (.reaction .fulfill (some forLast) none argument) =>
@@ -81,7 +84,7 @@ private def wrongBrand : M world Val := do
 private def changedSpecies : M world Val := do
   let promise ← callMethod (← readPromise) "resolve" []
   let ctor ← alloc {proto := some objectProto, props := []}
-  let _ ← setProp (callFn 100) promise (.str "constructor") (.obj ctor)
+  let _ ← setProp (Machine.call 100) promise (.str "constructor") (.obj ctor)
   callMethod promise "then" []
 
 def main : IO Unit := do
@@ -93,7 +96,8 @@ def main : IO Unit := do
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "synchronous Promise scenario failed")
   for check in [
-      (do callFn 100 (← readPromise) .undef []), (do construct 100 (← readPromise) [.num 1]), wrongBrand] do
+      (do Machine.call 100 (← readPromise) .undef []),
+      (do let ctor ← readPromise; Machine.construct 100 ctor ctor [.num 1]), wrongBrand] do
     match check state with
     | .throw _ _ => pure ()
     | _ => throw (IO.userError "expected a synchronous Promise exception")
