@@ -15,7 +15,8 @@ variable {ps : List HostPromise} {entry : String} {input : GraphInput}
 /-- The names in the callback proof are those from the emitter's single
 renamed part. Both namespaces must resolve the configured alias, even when
 the graph scan chose a different name for the registered function. Each
-finite Boolean delivery sequence starts at the programs' own final states. -/
+Boolean prefix starts at the respective startup result. For a guarded
+writer, both programs support fresh calls from the caught string throw. -/
 def Pair (v : Validated state spec) (source output : Program) : Prop :=
   let e := v.evidence
   let c := e.checked

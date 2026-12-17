@@ -123,7 +123,12 @@ sequence of Boolean calls through the retained handle returns the original
 snapshot on each call and writes each argument to the live export. For the
 checked guard `if (typeof bit === "string") throw bit;`, `Validated.abrupt`
 proves that the first string after a Boolean prefix is thrown before assignment.
-The delivery loop skips the suffix; the function itself remains callable.
+The delivery loop skips the suffix. If the host catches that string and
+starts a fresh Boolean sequence, the first call sees the store left by the
+throw. [Validated.observeBoth](Operations/CallbackStartup.lean) tracks the
+same retained handle, snapshot and live export through both sequences on
+the source and reinstalled output. An empty second sequence preserves
+the last value written before the throw.
 
 The [test runner](Operations/DisplayMoveTest.lean) evaluates both linked
 programs and checks parameter allocations, returns, live writes, callback
