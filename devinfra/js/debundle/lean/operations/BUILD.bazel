@@ -4584,12 +4584,36 @@ test_runner(
     ],
 )
 
+lean_library(
+    name = "operations_machine_publication",
+    testonly = True,
+    srcs = ["Operations/MachinePublication.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_publication_axioms_test",
+    modules = ["Operations.MachinePublication"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePublication.Certificate.outcomes",
+        "EsmSplit.Approaches.Operations.MachinePublication.Run.event",
+        "EsmSplit.Approaches.Operations.MachinePublication.Run.raised",
+        "EsmSplit.Approaches.Operations.MachinePublication.Run.reply",
+        "EsmSplit.Approaches.Operations.MachinePublication.Run.returned",
+    ],
+    deps = [":operations_machine_publication"],
+)
+
 executable_test(
     name = "operations_ordered_publication_test",
     src = "Operations/OrderedPublicationTest.lean",
     module_system = True,
     deps = [
-        ":operations_machine_call_boundary",
+        ":operations_machine_publication",
         ":operations_machine_reply_prefix",
         ":operations_ordered_publication",
         "//devinfra/js/debundle/lean:corejs_machine",
