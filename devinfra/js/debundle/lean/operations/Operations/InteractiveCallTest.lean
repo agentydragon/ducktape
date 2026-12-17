@@ -56,8 +56,10 @@ private def comparePrograms : IO Unit := do
   unless right.request.spare < left.request.spare do
     throw (IO.userError "computed argument did not consume machine fuel")
   for spare in [left.request.spare, right.request.spare] do
-    let .ok (.bool true) _ := Machine.call (spare+3) left.request.callee .undef left.request.args left.request.state
+    let .ok (.bool true) t := Machine.call (spare+3) left.request.callee .undef left.request.args left.request.state
       | throw (IO.userError "allowed source reply unavailable at one dispatch budget")
+    unless (StateMatch.state left.request.state t).isSome do
+      throw (IO.userError "source reply changed the captured state")
   let _forward := accepted.equivalent
   let _reverse := accepted.equivalent.symm
   let .ok () _ := Machine.runProgram host [] 100 a.installed | throw (IO.userError "ordinary startup stopped")
