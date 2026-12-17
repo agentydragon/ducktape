@@ -99,7 +99,7 @@ theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
 
 /-- Below the cost of an inert row, compare the original schedules.
 Only then can an exchange proof on the active prefixes take over. -/
-theorem Schedule.beforeAll {pair : CheckedProbePair p q} {count : Nat}
+theorem Schedule.beforeAllAt {pair : CheckedProbePair p q} {count : Nat}
     (c : Schedule pair count)
     (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
     (start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true)
@@ -113,6 +113,17 @@ theorem Schedule.beforeAll {pair : CheckedProbePair p q} {count : Nat}
   simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
     link_from_probe pair.after w d, ← c.ready] at higher ⊢
   exact runUnits_from_two empty higher fuel (fun _ => start)
+
+theorem Schedule.beforeAll {pair : CheckedProbePair p q} {count : Nat}
+    (c : Schedule pair count)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true)
+    (exchanged : ∀ w d n,
+      Machine.runUnits (n+2) ((active pair.before).take count) (linkState w d pair.before.ready) =
+      Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready))
+    (w : World) (d : Display) (fuel : Nat) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  exact c.beforeAllAt empty start w d (exchanged w d) fuel
 
 structure Checked (p q : Program) : Type where
   sameExports : SameExports p q
@@ -168,9 +179,9 @@ def checkWithFor (worlds : World → Prop) (work : Prepared p q)
   let .isTrue start := (inferInstance : Decidable (sameStart left right = true))
     | throw "unsupported initial machine transition"
   let ⟨runs⟩ ← verify (rows.before.units.take count) (rows.after.units.take count)
-  return ⟨⟨boundary.exported, fun w hw d => checked.beforeAll boundary.empty
+  return ⟨⟨boundary.exported, fun w hw d => checked.beforeAllAt boundary.empty
     (by rwa [rows.before.all_eq, rows.after.all_eq]) w d
-    (by rw [rows.before.active_eq, rows.after.active_eq] at runs; exact runs w hw d)⟩⟩
+    (by rw [rows.before.active_eq, rows.after.active_eq]; exact runs w hw d)⟩⟩
 
 def checkWith (work : Prepared p q)
     (verify : ∀ us vs : List LinkedUnit, Except String (PLift (∀ w d n,
