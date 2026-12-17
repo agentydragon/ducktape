@@ -35,48 +35,94 @@ private theorem writeStep (made : createData a (.str key) v s = .ok () t)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
 
-private theorem initStep (hit : text.toString? = some key) (lit : rhs.literalValue? = some v)
-    (made : createData a (.str key) v s = .ok () t)
-    (env : Env) (ps : List PropDef) (k : List Frame) (n : Nat) :
+/-- A function literal captures bindings without reading their values.
+Its allocation must be visible when the property is defined. -/
+private structure Value (s : State World.probe) (env : Env) (rhs : Expr) where
+  result : Val
+  next : State World.probe
+  step : ∀ w d k n, Machine.run (n+1) (.expr env rhs, k) (linkState w d s) =
+    Machine.run n (.ret (.val result), k) (linkState w d next)
+
+private def value? (s : State World.probe) (env : Env) : (rhs : Expr) → Option (Value s env rhs)
+  | .func f =>
+    match made : makeFunc env f f.display s with
+    | .ok v t => some ⟨v, t, by
+        intro w d k n
+        have linked := makeFunc_from_probe made w d
+        change ((Next.over k <$> guarded (do
+          give (.val (← makeFunc env f)))) >>= Machine.run n) (linkState w d s) = _
+        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, linked]
+        rfl⟩
+    | _ => none
+  | rhs => do
+    let some v := rhs.literalValue?.attach | none
+    return ⟨v.val, s, fun _ _ => MachineProjection.Reads.literal v.property⟩
+
+private theorem initStep {mid : State w} (hit : text.toString? = some key)
+    (read : ∀ k n, Machine.run (n+1) (.expr env rhs, k) s = Machine.run n (.ret (.val v), k) mid)
+    (made : createData a (.str key) v mid = .ok () t) (ps : List PropDef) (k : List Frame) (n : Nat) :
     Machine.run n (.props env a (.init (.str text) rhs :: ps), k) s =
       if n < 6 then .fuel else Machine.run (n-6) (.props env a ps, k) t := by
   match n with
   | 0 | 1 | 2 => rfl
   | 3 => rw [keyStep hit]; rfl
-  | 4 => rw [keyStep hit, MachineProjection.Reads.literal lit]; rfl
-  | 5 => rw [keyStep hit, MachineProjection.Reads.literal lit, writeStep made]; rfl
+  | 4 => rw [keyStep hit, read]; rfl
+  | 5 => rw [keyStep hit, read, writeStep made]; rfl
   | n+6 =>
-    rw [ite_eq_right (by omega), keyStep hit, MachineProjection.Reads.literal lit, writeStep made]
+    rw [ite_eq_right (by omega), keyStep hit, read, writeStep made]
     rfl
+
+/-- The declaration publishes the finished object. A var declaration
+needs an existing writable binding, checked after allocating the properties. -/
+private def publish? (s : State World.probe) (kind : DeclKind) (env : Env)
+    (x : Name) (dest a : Addr) (bound : env.vars.lookup x = some dest) :
+    Option {u : Unit // ∀ w d,
+      (if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a))
+        (linkState w d s) = .ok u (linkState w d (s.assign dest (.obj a)))} :=
+  if mutable : kind == .var then
+    match cell : s.cellAt dest with
+    | some ⟨some old, true⟩ => some ⟨(), by
+        intro w d
+        rw [ite_eq_left mutable]
+        have live : (linkState w d s).cellAt dest = some ⟨some old, true⟩ := cell
+        exact SharedPrefix.writeLive bound live _⟩
+    | _ => none
+  else some ⟨(), by
+      intro w d
+      rw [ite_eq_right mutable]
+      simp only [initVar, bound]
+      rfl⟩
 
 /-- Check each write against the object left by the preceding property.
 The empty tail consumes four ticks: props, objectDone, the declaration and return. -/
-private def properties? (env : Env) (x : Name) (dest a : Addr)
+private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
     (bound : env.vars.lookup x = some dest) (own : a.region ≠ 0) (s : State World.probe) :
     (ps : List PropDef) → Option {t : State World.probe //
-      ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env .const x]) >>=
+      ∀ w d n, (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>=
         Ret.flow?) (linkState w d s) =
         if n < ps.length * 6 + 4 then .fuel else .ok .normal (linkState w d t)}
-  | [] => some ⟨s.assign dest (.obj a), by
+  | [] => do
+    let some ⟨_, written⟩ := publish? s kind env x dest a bound | none
+    return ⟨s.assign dest (.obj a), by
       intro w d n
       match n with
       | 0 | 1 | 2 => rfl
       | k + 3 =>
         change ((Next.over [] <$> guarded (do
-          initVar env x (.obj a)
+          if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a)
           give (.flow .normal))) >>= Machine.run k >>= Ret.flow?) (linkState w d s) = _
-        simp only [initVar, bound]
+        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, written w d]
         cases k <;> rfl⟩
   | .init (.str text) rhs :: ps => do
     let some key := text.toString?.attach | none
-    let some value := rhs.literalValue?.attach | none
-    match made : createData a (.str key.val) value.val s with
+    let value ← value? s env rhs
+    match made : createData a (.str key.val) value.result value.next with
     | .ok () mid =>
-      let some ⟨t, tail⟩ := properties? env x dest a bound own mid ps | none
+      let some ⟨t, tail⟩ := properties? kind env x dest a bound own mid ps | none
       return ⟨t, by
         intro w d n
         have written := createData_from_probe own made w d
-        rw [M.bind_apply, initStep key.property value.property written]
+        rw [M.bind_apply, initStep key.property (value.step w d) written]
         simp only [List.length_cons]
         by_cases short : n < 6
         · rw [ite_eq_left short, ite_eq_left (by omega)]
@@ -85,26 +131,26 @@ private def properties? (env : Env) (x : Name) (dest a : Addr)
     | _ => none
   | _ => none
 
-private theorem objectRun {ps : List PropDef} {x : Name}
+private theorem objectRun {kind : DeclKind} {ps : List PropDef} {x : Name}
     (made : alloc { proto := some objectProto, props := [] } s = .ok a t) (n : Nat) :
-    Machine.execStmt (n+2) env (.decl .const x (.obj ps)) s =
-      (Machine.run n (.props env a ps, [.objectDone a, .declStmt env .const x]) >>= Ret.flow?) t := by
+    Machine.execStmt (n+2) env (.decl kind x (.obj ps)) s =
+      (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>= Ret.flow?) t := by
   let enter : M w Next := do
     let addr ← alloc { proto := some objectProto, props := [] }
     pure (.props env addr ps, [.objectDone addr])
-  change ((Next.over [.declStmt env .const x] <$> guarded enter) >>= Machine.run n >>= Ret.flow?) s = _
+  change ((Next.over [.declStmt env kind x] <$> guarded enter) >>= Machine.run n >>= Ret.flow?) s = _
   simp only [enter, map_eq_pure_bind, guarded, attempt, M.bind_apply, made]
   rfl
 
 /-- Two entry ticks, six per property and four for the final continuation. -/
 def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclaration.Budget s u)
-  | (id, .decl .const x (.obj ps), env) => do
+  | (id, .decl kind x (.obj ps), env) => do
     let some dest := (env.vars.lookup x).attach | none
     guard (s.cellAt dest.val).isSome
     match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
     | .ok a t =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
-      let ⟨u, done⟩ ← properties? env x dest.val a dest.property own t ps
+      let ⟨u, done⟩ ← properties? kind env x dest.val a dest.property own t ps
       return ⟨ps.length * 6 + 6, {u with region := 0}, by
         intro fuel w _ d
         match fuel with
@@ -113,9 +159,9 @@ def check? (s : State World.probe) : (u : LinkedUnit) → Option (MachineDeclara
           have linked := wi_alloc (display := d) w { proto := some objectProto, props := [] }
             {s with region := id+1}
           rw [made, transportResult] at linked
-          have ran := objectRun (env := env) (ps := ps) (x := x) linked n
+          have ran := objectRun (kind := kind) (env := env) (ps := ps) (x := x) linked n
           rw [done] at ran
-          change Machine.execStmt (n+2) env (.decl .const x (.obj ps))
+          change Machine.execStmt (n+2) env (.decl kind x (.obj ps))
             {linkState w d s with region := id+1} = _ at ran
           simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion,
             modifyState, M.bind_apply, ran, show n+2 < ps.length * 6 + 6 ↔ n < ps.length * 6 + 4 by omega]
