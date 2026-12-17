@@ -4204,8 +4204,18 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_interactive_path",
-        ":corejs_open_call",
+        ":corejs_link_world",
+        ":corejs_schedule",
     ],
+)
+
+assert_no_deps(
+    name = "interactive_schedule_no_open_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_interactive_schedule"],
 )
 
 lean_proof_test(
