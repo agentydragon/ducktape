@@ -10,28 +10,6 @@ namespace EsmSplit.Approaches.Operations.MachineCapture
 
 open CoreJS CoreJS.LinkedBehavior
 
-structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : LinkedUnit) where
-  threshold : Nat
-  next : State World.probe
-  run : ∀ fuel w, HostPromise.Worlds ps w → ∀ d,
-    Machine.runUnits fuel [a,b] (linkState w d s) =
-      if fuel < threshold then .fuel else .ok () (linkState w d next)
-
-@[expose] def pair {ps : List HostPromise} {s : State World.probe} {a b : LinkedUnit}
-    (left : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s a)
-    (right : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) left.next b) :
-    PairBudget ps s a b :=
-  ⟨max left.threshold right.threshold, right.next, by
-    intro fuel w hw d
-    rw [MachinePrefix.runCons a [b] (left.run fuel w hw d)]
-    by_cases short : fuel < left.threshold
-    · rw [ite_eq_left short, ite_eq_left (show fuel < max left.threshold right.threshold by omega)]
-    · rw [ite_eq_right short, MachinePrefix.runCons b [] (right.run fuel w hw d)]
-      by_cases late : fuel < right.threshold
-      · rw [ite_eq_left late, ite_eq_left (show fuel < max left.threshold right.threshold by omega)]
-      · rw [ite_eq_right late, ite_eq_right (show ¬ fuel < max left.threshold right.threshold by omega)]
-        rfl⟩
-
 /-- Compare linked addresses, including aliases, at the reached store. -/
 inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit → LinkedUnit → Prop where
   | read {i j : Nat} {env scope : Env} {x y : Name} {kind peerKind : DeclKind} {e rhs : Expr}
@@ -126,11 +104,7 @@ theorem Walk.machine {ps us vs s pre} (walk : Walk ps us vs s pre) :
   | swap tail => exact tail.machine w hw d n
   | @step s env x e kind i pre row _ ih =>
     let head := frame i row hw d
-    have step := head.step (n+2) _ (CellsAgree.refl _ _) rfl
-    simp only [List.cons_append, MachinePrefix.runCons _ _ step]
-    split
-    · rfl
-    · exact ih
+    exact MachinePrefix.congrCons _ (head.step (n+2) _ (CellsAgree.refl _ _) rfl) ih
 
 theorem Prefixed.machine {ps s us vs} (rows : Prefixed ps s us vs) :
     ∀ w, HostPromise.Worlds ps w → ∀ d n,

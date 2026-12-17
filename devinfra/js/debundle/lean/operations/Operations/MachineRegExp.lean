@@ -180,14 +180,12 @@ def factorySwap? (ps : List HostPromise) (s : State World.probe) :
     let moved ← directWith? ps native s c
     let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
     let ⟨last, finalCall⟩ ← resolveFactoryWith? ps s native none none moved.budget.next d
-    let left := MachineCapture.pair call lit.budget
-    let right := MachineCapture.pair moved.budget last
-    let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
-    let ⟨same⟩ ← StateMatch.probe left.next right.next
+    let left := MachinePrefix.pair call lit.budget
+    let right := MachinePrefix.pair moved.budget last
+    let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
     return ⟨⟨⟨a,b,c,d,call.next,moved.budget.next,left.next,rfl,rfl,first,
-      literal ▸ lit.write, literal' ▸ moved.write, same.symm ▸ finalCall⟩, by
-      intro w hw display n
-      rw [left.run _ w hw display, right.run _ w hw display, cost, same]⟩⟩
+      literal ▸ lit.write, literal' ▸ moved.write, same.symm ▸ finalCall⟩,
+      fun w hw display n => runs w hw display (n+2)⟩⟩
   | _, _, _ => none
 
 /-- No pivot, reached reader, candidate schedule or script can turn a
@@ -214,54 +212,24 @@ theorem factoryReader_after_write (ps : List HostPromise) {written : List HostRe
   intro t
   exact resolveFactory_after_write ps hit s t _ _ id x f text env
 
-private structure Budget (ps : List HostPromise) (s : State World.probe) (us : List LinkedUnit) where
-  threshold : Nat
-  next : State World.probe
-  run : ∀ fuel w, HostPromise.Worlds ps w → ∀ d,
-    Machine.runUnits fuel us (linkState w d s) =
-      if fuel < threshold then .fuel else .ok () (linkState w d next)
-
-private def singleton? (ps : List HostPromise) (s : State World.probe) (u : LinkedUnit) :
-    Option (Budget ps s [u]) := do
-  if let some first := row? ps s u then
-    return ⟨first.threshold, first.next, by
-      intro fuel w hw d
-      rw [MachinePrefix.runCons u [] (first.run fuel w hw d)]
-      rfl⟩
-  let ordinary ← MachinePrefix.prefixBudget? s [u] false
-  return ⟨ordinary.threshold, ordinary.next, fun fuel w _ => ordinary.run fuel w⟩
-
 /-- Other initializers still need the ordinary budget proof at the
 reached state. No array iterator assumption is introduced here. -/
-private def budget? (ps : List HostPromise) (s : State World.probe) :
-    (us : List LinkedUnit) → Option (Budget ps s us)
-  | [] => some ⟨0, s, by intro fuel w _ d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
-  | u :: us => do
-    let first ← singleton? ps s u
-    let rest ← budget? ps first.next us
-    return ⟨max first.threshold rest.threshold, rest.next, by
-      intro fuel w hw d
-      rw [← List.singleton_append, MachineExchange.append, M.bind_apply, first.run fuel w hw d]
-      by_cases h : fuel < first.threshold
-      · rw [ite_eq_left h, ite_eq_left (show fuel < max first.threshold rest.threshold by omega)]
-      rw [ite_eq_right h]
-      simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]
-      exact rest.run fuel w hw d⟩
+private def budget? (ps : List HostPromise) :=
+  MachinePrefix.prefixBudgetFor? (worlds := HostPromise.Worlds ps) fun s u =>
+    row? ps s u <|> (MachinePrefix.ordinary? false s u).map fun r =>
+      ⟨r.threshold, r.next, fun fuel w _ => r.run fuel w trivial⟩
 
 def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (∀ w, HostPromise.Worlds ps w → ∀ d n,
-      Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s))) := do
+      Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s))) := do
   guard (us.any fun u => match u.stmt with
     | .decl .var _ (.call (.var _) [.str _]) => true
     | .decl .var _ (.new (.prim (.globalRef "RegExp") []) [.str _]) => true
     | _ => false)
   let left ← budget? ps s us
   let right ← budget? ps s vs
-  let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
-  let ⟨same⟩ ← StateMatch.probe left.next right.next
-  return ⟨by
-    intro w hw d n
-    rw [left.run _ w hw d, right.run _ w hw d, cost, same]⟩
+  let ⟨_, runs⟩ ← MachinePrefix.compareBudgets? left right
+  return ⟨runs⟩
 
 end EsmSplit.Approaches.Operations.MachineRegExp
 

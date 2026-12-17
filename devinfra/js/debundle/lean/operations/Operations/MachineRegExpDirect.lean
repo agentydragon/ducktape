@@ -1,7 +1,7 @@
 module
 
 public import Operations.MachineConstruction
-public import Operations.MachineCapture
+public import Operations.MachineExchange
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
 import EsmSplit.CoreJS.HostAdmission
@@ -176,11 +176,11 @@ structure DirectSwap (ps : List HostPromise) (s : State World.probe) (us vs : Li
 
 private def pair? (ps : List HostPromise) (native : NativeRead ps)
     (s : State World.probe) (a b : LinkedUnit) :
-    Option {budget : MachineCapture.PairBudget ps s a b // Writes ps s [a,b] budget.next} := do
+    Option {budget : MachinePrefix.PrefixBudgetFor (HostPromise.Worlds ps) s [a,b] // Writes ps s [a,b] budget.next} := do
   let first ← directWith? ps native s a
   let second ← directWith? ps native first.budget.next b
   if different : first.native ≠ second.native then
-    return ⟨MachineCapture.pair first.budget second.budget, .pair first.write second.write different⟩
+    return ⟨MachinePrefix.pair first.budget second.budget, .pair first.write second.write different⟩
   else none
 
 /-- Keep the locality and region bounds of the projected independence
@@ -204,11 +204,9 @@ def directSwap? (ps : List HostPromise) (s : State World.probe) :
     guard (plan.get == some [0])
     let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
     let ⟨right, after⟩ ← pair? ps native s c d
-    let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
-    let ⟨same⟩ ← StateMatch.probe left.next right.next
-    return ⟨⟨⟨left.next, before, same.symm ▸ after⟩, by
-      intro w hw display n
-      rw [left.run _ w hw display, right.run _ w hw display, cost, same]⟩⟩
+    let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
+    return ⟨⟨⟨left.next, before, same.symm ▸ after⟩,
+      fun w hw display n => runs w hw display (n+2)⟩⟩
   | _, _, _ => none
 
 /-- A valid partner cannot rescue a stale constructor by running first.

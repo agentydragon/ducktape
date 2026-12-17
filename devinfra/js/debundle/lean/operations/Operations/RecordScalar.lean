@@ -2,7 +2,7 @@ module
 
 public import Operations.ReachedRecord
 public import Operations.JointPlacementMachine
-public import Operations.MachineCapture
+public import Operations.MachinePrefix
 
 public section
 
@@ -66,10 +66,10 @@ theorem First.machine {s r m} (h : First s r m) (w : World) (d : Display) (fuel 
   cases h with
   | @mk dest v mid addr marker first second =>
     have hw : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-    let left := MachineCapture.pair (budget first) (marker.budget mid)
-    let right := MachineCapture.pair (marker.budget s) (budget second)
+    let left := MachinePrefix.pair (budget first) (marker.budget mid)
+    let right := MachinePrefix.pair (marker.budget s) (budget second)
     rw [left.run fuel w hw d, right.run fuel w hw d]
-    simp only [left, right, MachineCapture.pair, budget, Marker.budget, Nat.max_comm]
+    simp only [left, right, MachinePrefix.pair, MachinePrefix.PrefixBudgetFor.prepend, budget, Marker.budget, Nat.max_comm]
 
 inductive Witness : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
   | swap {s a b vs} (seen : First s a b ∨ First s b a) (ordered : MachineExchange.Ordered [b,a] vs) :
@@ -112,7 +112,7 @@ theorem Witness.machine {s us vs} (h : Witness s us vs) :
 
   | @afterPrefix s pre us rest vs budget tail ordered ih =>
     intro w _ d n
-    rw [← ordered.runs w n, MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, budget.run]
+    rw [← ordered.runs w n, MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, budget.run _ w trivial d]
     by_cases low : n+2 < budget.threshold <;> simp only [low, ↓reduceIte]
     exact ih w trivial d n
 

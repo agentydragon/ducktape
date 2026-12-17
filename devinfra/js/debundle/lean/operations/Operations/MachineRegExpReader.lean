@@ -35,21 +35,6 @@ private abbrev RowBudget (ps : List HostPromise) :=
 private def worldBudget (reader : MachineDeclaration.Budget s a) : RowBudget ps s a :=
   ⟨reader.threshold, reader.next, fun fuel w _ => reader.run fuel w trivial⟩
 
-private theorem triple (first : RowBudget ps s a) (second : RowBudget ps first.next b)
-    (third : RowBudget ps second.next c) (fuel : Nat) (w : World) (hw : HostPromise.Worlds ps w)
-    (d : Display) :
-    Machine.runUnits fuel [a,b,c] (linkState w d s) =
-      if fuel < max first.threshold (max second.threshold third.threshold) then .fuel
-      else .ok () (linkState w d third.next) := by
-  rw [MachinePrefix.runCons a [b,c] (first.run fuel w hw d)]
-  by_cases short : fuel < first.threshold
-  · rw [ite_eq_left short, ite_eq_left (by omega)]
-  rw [ite_eq_right short, (MachineCapture.pair second third).run fuel w hw d]
-  simp only [MachineCapture.pair,
-    show fuel < max first.threshold (max second.threshold third.threshold) ↔
-      fuel < max second.threshold third.threshold by omega]
-  rfl
-
 /-- Move only the literal, one exchange at a time, preserving captures
 and checking the actual destination in both orders. -/
 def readerSwap? (ps : List HostPromise) (M : Middle) (resolve : NativeRead ps → Resolve ps M)
@@ -70,17 +55,12 @@ def readerSwap? (ps : List HostPromise) (M : Middle) (resolve : NativeRead ps �
     let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
     let ⟨again, next⟩ ← MachineObject.reader? moved.budget.next y
     let ⟨last, finalCall⟩ ← resolve native none none again.next z
-    let .isTrue cost := (inferInstance : Decidable
-      (max reader.threshold (max call.threshold lit.budget.threshold) =
-        max moved.budget.threshold (max again.threshold last.threshold))) | none
-    let ⟨same⟩ ← StateMatch.probe lit.budget.next last.next
-    return ⟨⟨⟨a,b,c,x,y,z,reader.next,call.next,moved.budget.next,again.next,lit.budget.next,rfl,rfl,
-      first,mid,literal ▸ lit.write,literal' ▸ moved.write,next,same.symm ▸ finalCall⟩, by
-      intro w hw d n
-      rw [triple (worldBudget (ps := ps) reader) call lit.budget _ w hw,
-        triple moved.budget (worldBudget (ps := ps) again) last _ w hw]
-      simp only [worldBudget, cost, same]
-      rfl⟩⟩
+    let left := MachinePrefix.PrefixBudgetFor.prepend (worldBudget reader) (MachinePrefix.pair call lit.budget)
+    let right := MachinePrefix.PrefixBudgetFor.prepend moved.budget (MachinePrefix.pair (worldBudget again) last)
+    let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
+    return ⟨⟨⟨a,b,c,x,y,z,reader.next,call.next,moved.budget.next,again.next,left.next,rfl,rfl,
+      first,mid,literal ▸ lit.write,literal' ▸ moved.write,next,same.symm ▸ finalCall⟩,
+      fun w hw d n => runs w hw d (n+2)⟩⟩
   | _, _, _ => none
 
 /-- A failed middle check at every reached state rules out the exchange,

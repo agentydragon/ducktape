@@ -131,11 +131,11 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
 
 private def trace? (s : State World.probe) : (us : List LinkedUnit) →
     Option {b : MachinePrefix.PrefixBudget s us // Trace s us b.next}
-  | [] => some ⟨MachinePrefix.PrefixBudget.empty s, .nil⟩
+  | [] => some ⟨MachinePrefix.PrefixBudgetFor.empty s, .nil⟩
   | u :: us => do
     let ⟨head, row⟩ ← row? s u
     let ⟨tail, trace⟩ ← trace? head.next us
-    return ⟨MachinePrefix.PrefixBudget.prepend head tail, .cons row trace⟩
+    return ⟨MachinePrefix.PrefixBudgetFor.prepend head tail, .cons row trace⟩
 
 /-- Only move a closure across independent string initialization or append
 rows. Replay the proposed positions and check the target syntax and scopes. -/
@@ -205,7 +205,7 @@ private def window? (s : State World.probe) : (index : Nat) → (us vs : List Li
       intro n world d
       subst vs
       change Machine.runUnits n ([u,v,w] ++ us) _ = Machine.runUnits n ([x,y,z] ++ us) _
-      rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, placed]⟩⟩
+      rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, placed world trivial]⟩⟩
   | n+1, u :: us, v :: vs => do
     let ⟨sameHead⟩ ← identical u v
     let ⟨head, row⟩ ← row? s u
@@ -213,8 +213,7 @@ private def window? (s : State World.probe) : (index : Nat) → (us vs : List Li
     return ⟨⟨by subst v; obtain ⟨next, a, b⟩ := tail.rows; exact ⟨next, .cons row a, .cons row b⟩, by
       intro fuel world d
       subst v
-      rw [MachinePrefix.runCons u us (head.run fuel world trivial d),
-        MachinePrefix.runCons u vs (head.run fuel world trivial d), tail.runs]⟩⟩
+      exact MachinePrefix.congrCons u (head.run fuel world trivial d) (tail.runs fuel world d)⟩⟩
   | _, _, _ => none
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) : Type where
@@ -239,7 +238,7 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
   let ⟨right, after⟩ ← trace? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
   let rows := And.intro before (same.symm ▸ after)
-  return ⟨⟨left.next, rows⟩, cost, runs⟩
+  return ⟨⟨left.next, rows⟩, cost, fun w => runs w trivial⟩
 
 /-- Original unconditional startup input. -/
 def check? := compare? false
