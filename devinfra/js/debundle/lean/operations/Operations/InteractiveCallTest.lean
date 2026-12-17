@@ -32,17 +32,15 @@ private def graph (arg denial : String) : IO (GraphInput × GraphState) := do
   let input ← IO.ofExcept (({} : GraphInput).push file)
   return (input, ← IO.ofExcept (GraphState.init [] "entry.mjs" input))
 
-private def machineCall (g : GraphState) : IO (MachineCallBoundary.Cut g.installed host [] 98) := do
-  let link := (← IO.ofExcept g.originalLink).link.forWorld host []
-  let cut ← IO.ofExcept (MachineCallBoundary.findCall link 98 1)
+private def machineCall {p : Program} (cut : MachineCallBoundary.Cut p host [] 98) : IO Unit := do
   unless cut.request.callee == .host "choose" && cut.request.args == [.num 2] do
     throw (IO.userError "unexpected machine request")
   let _program := cut.program
-  let ⟨_⟩ ← IO.ofExcept (checkEnd (Machine.runProgram host [] 100 g.installed)
+  let ⟨_⟩ ← IO.ofExcept (checkEnd (Machine.runProgram host [] 100 p)
     (MachineSites.checkpoint 100 (cut.resume cut.request.dispatch)))
   let ⟨_⟩ ← IO.ofExcept (checkEnd (cut.resume (answer (.error (.str "offline"))))
     (.throw (.str "offline") cut.request.state))
-  return cut
+  pure ()
 
 private def comparePrograms : IO Unit := do
   let (_, a) ← graph "2" "value = 2;"
@@ -50,13 +48,16 @@ private def comparePrograms : IO Unit := do
     let (_, b) ← graph arg denial
     return (check a.installed b.installed host [] 98 1 1 spec).map fun _ => ()
   let (_, b) ← graph "1 + 1" "value = 2;"
-  let left ← machineCall a
-  let right ← machineCall b
+  let accepted ← IO.ofExcept (check a.installed b.installed host [] 98 1 1 both)
+  let left := accepted.source.reached
+  let right := accepted.target.reached
+  machineCall left
+  machineCall right
   unless right.request.spare < left.request.spare do
     throw (IO.userError "computed argument did not consume machine fuel")
-  for reply in both.answers do
-    let ⟨_⟩ ← IO.ofExcept (checkEnd (left.resume (answer reply)) (right.resume (answer reply)))
-  let accepted ← IO.ofExcept (check a.installed b.installed host [] 98 1 1 both)
+  for spare in [left.request.spare, right.request.spare] do
+    let .ok (.bool true) _ := Machine.call (spare+3) left.request.callee .undef left.request.args left.request.state
+      | throw (IO.userError "allowed source reply unavailable at one dispatch budget")
   let _forward := accepted.equivalent
   let _reverse := accepted.equivalent.symm
   let .ok () _ := Machine.runProgram host [] 100 a.installed | throw (IO.userError "ordinary startup stopped")

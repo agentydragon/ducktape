@@ -6347,8 +6347,8 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_machine_call_boundary",
         "//devinfra/js/debundle/lean:corejs_interaction_laws",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
