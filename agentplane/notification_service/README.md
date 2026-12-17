@@ -83,7 +83,6 @@ The file is the sole source for static settings; other environment variables can
 webhook secret are read explicitly from their Secret-backed environment inputs; the same keys in the file are ignored.
 Configuration changes require a service restart.
 
-The deprecated `actions` setting is optional and ignored.
 The required `session_dispatcher` setting contains a `target` and optional `request_timeout_s`.
 Its `tls` block verifies the server SPIFFE URI (`spiffe://agentplane/session-dispatcher`)
 and CA, and presents Notifications' exact service SVID through

@@ -797,7 +797,6 @@ def add_backend_services(
             "notifications",
             env,
             database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
-            actions=actions.service(NAMESPACE),
             dispatcher=runner_gateway.sessions_service(NAMESPACE),
             callers=list(notification_callers),
             placement=None,

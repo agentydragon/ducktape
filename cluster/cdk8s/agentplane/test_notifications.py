@@ -83,7 +83,7 @@ def test_notifications_use_the_configured_backend_targets(staging_manifests: lis
     assert settings["operator_reader_services"] == [APP_URI]
     assert [auth["mode"] for auth in settings["rpc"]["auth"]] == ["spiffe"]
     actions = action_service.service(staging.ENV.namespace)
-    assert settings["actions"]["url"] == f"https://{actions.authority}/"
+    assert "actions" not in settings
     dispatcher = runner_gateway.sessions_service(staging.ENV.namespace)
     assert settings["session_dispatcher"]["target"] == dispatcher.authority
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", notifications.NAME)["spec"]
@@ -92,7 +92,8 @@ def test_notifications_use_the_configured_backend_targets(staging_manifests: lis
         for rule in policy["egress"]
         for endpoint in rule.get("toEndpoints", [])
     }
-    assert {actions.name, dispatcher.name, "policy-controller"} <= egress_services
+    assert actions.name not in egress_services
+    assert {dispatcher.name, "policy-controller"} <= egress_services
     deployment = find_resource(staging_manifests, "Deployment", notifications.NAME)
     pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
     # Include staging policies with broader label selectors, such as telemetry egress.
