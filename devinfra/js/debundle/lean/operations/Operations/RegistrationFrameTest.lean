@@ -244,6 +244,50 @@ private def nontrivialReset {p : Program} (source : CheckedLink p World.probe []
   if (MachineExchange.checkSchedule? early late 92 written).isSome then
     throw (IO.userError "accepted a nontrivial reset across a throw")
 
+-- The callback writes the reset cell itself. A delayed reset would
+-- erase that write on return. A throw skips it and leaves the same job.
+private def callbackReset : IO Unit := do
+  let p ← exampleSplit ("async function later() { await 0; write(flag); } " ++
+    "const pending = later(); var flag = undefined;") "flag = next"
+  let probe ← IO.ofExcept (checkLink p)
+  for fail in [false, true] do
+    let link := probe.forWorld (host fail) []
+    let _ :: call :: reset :: earlier := (unitsOf link.linked).reverse
+      | throw (IO.userError "missing reset pair")
+    let .decl .var x .undef := reset.stmt | throw (IO.userError "missing reset")
+    let some flag := reset.env.vars.lookup x | throw (IO.userError "missing flag")
+    let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
+    let some live := cells.lookup "live" | throw (IO.userError "missing live")
+    let .ok () s := Machine.runUnits 100 earlier.reverse link.ready
+      | throw (IO.userError "failed to reach reset")
+    unless s.jobs.size == 1 && s.cellAt flag == some ⟨some .undef, true⟩ do
+      throw (IO.userError "expected one suspended reader and an untouched flag")
+    let early := [reset, call]
+    let late := [call, reset]
+    for fuel in [0, 1, 2, 3] do
+      let some ⟨_⟩ := MachineExchange.checkResetCall? fuel s reset call
+        | throw (IO.userError "missed matching short budgets")
+      for order in [early, late] do
+        let .fuel := Machine.runUnits fuel order s | throw (IO.userError "expected exhaustion")
+    let .ok () first := Machine.runUnits 4 [reset] s
+      | throw (IO.userError "reset failed at its minimum budget")
+    unless first.jobs == s.jobs do throw (IO.userError "reset changed pending work")
+    let accepts := (MachineExchange.checkSchedule? early late 92 s).isSome
+    unless accepts == fail do throw (IO.userError "wrong reset decision after a callback write")
+    for (order, expected) in [(early, Val.bool true), (late, Val.undef)] do
+      match Machine.runUnits 100 order s with
+      | .ok () t =>
+        unless !fail && t.jobs == s.jobs && NormalExport.value t flag == some expected do
+          throw (IO.userError "unexpected flag after return")
+        let .ok () final := Machine.drainJobs 100 100 t
+          | throw (IO.userError "pending reader failed")
+        unless final.jobs.isEmpty && NormalExport.value final live == some expected do
+          throw (IO.userError "reader missed the reset difference")
+      | .throw (.str "failed") t =>
+        unless fail && t.jobs == s.jobs && NormalExport.value t flag == some (.bool true) do
+          throw (IO.userError "lost the pending reader or callback write on throw")
+      | _ => throw (IO.userError "unexpected reset outcome")
+
 private def stagedCrossing (layout : LayoutCase) : IO Unit := do
   let (input, state) ← stage layout
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
@@ -333,6 +377,7 @@ private def composed : IO Unit := do
 
 public def main : IO Unit := do
   localThrow
+  callbackReset
   composed
   stagedCrossing .ordered
   stagedCrossing .reset

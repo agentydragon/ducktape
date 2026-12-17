@@ -547,43 +547,71 @@ private def writerPair? (n : Nat) (s : State w) (a b : LinkedUnit) :
   let ⟨free⟩ ← MachineWriter.check? x.cell {s with region := b.id+1} n b.env b.stmt
   return ⟨commuteWriter x free⟩
 
-/-- At the reached state even the region reset must be a no-op. -/
-private def skipUndefined? (n : Nat) (s : State w) (u : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [u] s = .ok () s)) := do
-  let .decl .var _ .undef := u.stmt | none
-  let x ← effect? n s u
-  if ok : s.region = 0 ∧ x.value = .undef ∧ s.cellAt x.cell = some ⟨some .undef, true⟩ then
-    return ⟨by
-      have step := x.step s (.refl _ _) rfl
-      rw [ok.2.1, State.assign_same ok.2.2 (value := .undef) rfl] at step
-      have reset : {s with region := 0} = s := by rw [← ok.1]
-      rw [reset] at step
-      obtain ⟨id, stmt, env⟩ := u
-      simp only [LinkedUnit.id, LinkedUnit.stmt, LinkedUnit.env] at step
-      simp only [Machine.runUnits, M.bind_apply, step]
-      rfl⟩
-  else none
+/-- The reset is an identity only at the root, on a live mutable binding
+that still holds undefined. The queue and the rest of the state are arbitrary. -/
+abbrev ResetAt (cell : Addr) (t : State w) : Prop :=
+  t.region = 0 ∧ t.cellAt cell = some ⟨some .undef, true⟩
 
-/-- Run the call once. On return, recheck the reset in the actual state,
-including any queued continuation. A throw skips the trailing reset. -/
-private def skipAcrossCall? (n : Nat) (s : State w) (a b : LinkedUnit) :
-    Option (PLift (Machine.runUnits (n+8) [a, b] s =
-      Machine.runUnits (n+8) [b, a] s)) := do
-  let .decl _ _ (.call (.var _) _) := b.stmt | none
-  let ⟨before⟩ ← skipUndefined? n s a
-  match ran : Machine.runUnits (n+8) [b] s with
-  | .ok () t =>
-    let ⟨after⟩ ← skipUndefined? n t a
-    return ⟨by
-      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
-      rw [append, append]
-      simp only [M.bind_apply, before, ran, after]⟩
-  | .throw _ _ =>
-    return ⟨by
-      change Machine.runUnits (n+8) ([a] ++ [b]) s = Machine.runUnits (n+8) ([b] ++ [a]) s
-      rw [append, append]
-      simp only [M.bind_apply, before, ran]⟩
-  | _ => none
+theorem resetStep {env : Env} {x : Name} {cell : Addr}
+    (bound : env.vars.lookup x = some cell) (ready : ResetAt cell s) (id fuel : Nat) :
+    Machine.runUnits fuel [(id, .decl .var x .undef, env)] s =
+      if fuel < 4 then .fuel else .ok () s := by
+  match fuel with
+  | 0 | 1 => rfl
+  | n + 2 =>
+    have step := SharedPrefix.varLiteral (id := id) (e := .undef) (v := .undef)
+      bound ready.2 rfl n
+    have root : {s with region := 0} = s := by rw [← ready.1]
+    rw [State.assign_same ready.2 (value := .undef) rfl, root] at step
+    by_cases short : n < 2 <;>
+      simp only [Machine.runUnits, M.bind_apply, step, show n+2 < 4 ↔ n < 2 by omega,
+        short, ↓reduceIte] <;> rfl
+
+/-- Move a redundant reset over a whole segment at the reached state.
+Below four ticks the segment must also exhaust. Otherwise only a normal
+return reaches the delayed write; a throw can even change the cell. -/
+theorem commuteReset {env : Env} {x : Name} {cell : Addr} (id fuel : Nat)
+    (us : List LinkedUnit) (bound : env.vars.lookup x = some cell) (ready : ResetAt cell s)
+    (low : fuel < 4 → Machine.runUnits fuel us s = .fuel)
+    (keeps : ∀ t, Machine.runUnits fuel us s = .ok () t → ResetAt cell t) :
+    Machine.runUnits fuel ([(id, .decl .var x .undef, env)] ++ us) s =
+      Machine.runUnits fuel (us ++ [(id, .decl .var x .undef, env)]) s := by
+  rw [append, append, M.bind_apply, M.bind_apply, resetStep bound ready]
+  by_cases short : fuel < 4
+  · simp only [short, ↓reduceIte, low short]
+  rw [if_neg short]
+  cases ran : Machine.runUnits fuel us s with
+  | ok u t =>
+    cases u
+    exact ((resetStep bound (keeps t ran) id fuel).trans (if_neg short)).symm
+  | _ => rfl
+
+/-- Inspect the actual call once, keeping the same linked destination
+before and after dispatch. Short budgets need a matching fuel result;
+diagnostics never supply a successful placement check. -/
+def checkResetCall? (fuel : Nat) (s : State w) : (a b : LinkedUnit) →
+    Option (PLift (Machine.runUnits fuel [a, b] s =
+      Machine.runUnits fuel [b, a] s))
+  | (id, .decl .var x .undef, env), b => do
+    let .decl _ _ (.call (.var _) _) := b.stmt | none
+    let ⟨cell, bound⟩ ← (env.vars.lookup x).attach
+    let .isTrue ready := (inferInstance : Decidable (ResetAt cell s)) | none
+    match ran : Machine.runUnits fuel [b] s with
+    | .fuel =>
+      guard (fuel < 4)
+      return ⟨commuteReset id fuel [b] bound ready (fun _ => ran) (by simp [ran])⟩
+    | .ok () t =>
+      let .isTrue enough := (inferInstance : Decidable (¬ fuel < 4)) | none
+      let .isTrue after := (inferInstance : Decidable (ResetAt cell t)) | none
+      return ⟨commuteReset id fuel [b] bound ready (fun h => (enough h).elim) (by
+        intro u eq
+        cases ran.symm.trans eq
+        exact after)⟩
+    | .throw _ _ =>
+      let .isTrue enough := (inferInstance : Decidable (¬ fuel < 4)) | none
+      return ⟨commuteReset id fuel [b] bound ready (fun h => (enough h).elim) (by simp [ran])⟩
+    | _ => none
+  | _, _ => none
 
 /-- Only the two exchanged units have to be total. The surrounding
 schedule can suspend, throw, stop or leave work in the FIFO. -/
@@ -657,8 +685,8 @@ private def reachedStep? (contract : MachineProjection.Contract w) (rows : Optio
         ((bindingPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
       writerPair? n reached a b <|>
         ((writerPair? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩) <|>
-        skipAcrossCall? n reached a b <|>
-        (skipAcrossCall? n reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
+        checkResetCall? (n+8) reached a b <|>
+        (checkResetCall? (n+8) reached b a).map fun ⟨swap⟩ => ⟨swap.symm⟩)
     return ⟨by
       change Machine.runUnits (n+8) (pre ++ ([a, b] ++ tail)) initial =
         Machine.runUnits (n+8) (pre ++ ([b, a] ++ tail)) initial
