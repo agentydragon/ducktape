@@ -123,3 +123,14 @@
 - [ ] Consider packaging `agentplane/skills/approval_friction` (`skill_package` in a `BUILD.bazel` plus a
       `skills/skills_registry.json` entry, per [skills README](../skills/README.md)) so Nix installs it into
       agent homes. Until then it is read from the repository.
+
+- [ ] Consider Agentplane debug tooling that opens one request/response pair in Langfuse with a click.
+      Each sampler provider call now reaches Langfuse with `agentplane.step_id` (the request across its
+      retries), `agentplane.attempt_id` (one attempt, the `sampler_intent` ID) and
+      `agentplane.attempt_no`, under `attributes.litellm.metadata.spend_logs_metadata.` beside
+      `session_id`. Candidates: a per-step or per-attempt link from the Session view that extends
+      `frontend_config.langfuse_search` (today it filters by Session only; see the
+      [app README](app/README.md)), and a `central-sampler` CLI or journal view that prints the link
+      for an intent. Langfuse shows only attempts that reached LiteLLM, so a cut-off attempt has no
+      generation to open. Decide first whether a Langfuse metadata filter is enough or a native link
+      needs the trace ID. Attribution contract: [LLM ingress README](llm_ingress/README.md).
