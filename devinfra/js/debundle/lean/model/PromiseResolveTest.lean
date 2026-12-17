@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
@@ -8,7 +8,7 @@ public section
 open CoreJS
 
 private def checkReuse : M ECMAScriptStartup.world Unit := do
-  let call := callFn 100
+  let call := Machine.call 100
   let resolve := call (.host Promise.resolve) (.host Promise.identity)
   let fulfilled ← resolve [.num 5]
   let rejected ← call (.host Promise.reject) (.host Promise.identity) [fulfilled]

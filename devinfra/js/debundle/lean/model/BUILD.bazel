@@ -279,7 +279,7 @@ executable_test(
     src = "PromiseResolveTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
     ],
 )
@@ -990,7 +990,7 @@ test_runner(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_async_prefix",
-        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
     ],
 )
 
@@ -1006,12 +1006,11 @@ test_runner(
     src = "LinkedAsyncTest.lean",
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        "//devinfra/js/debundle/lean:corejs_checked_link",
         "//devinfra/js/debundle/lean:corejs_linked_input",
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_scope",
         "//devinfra/js/debundle/lean:estree_decode",
+        "//devinfra/js/debundle/lean/operations:operations_machine_scope_check",
     ],
 )
 
