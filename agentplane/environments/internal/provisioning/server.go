@@ -3,6 +3,9 @@
 package provisioning
 
 import (
+	"context"
+	"time"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	pb "github.com/agentydragon/ducktape/agentplane/environments/provisioning/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -14,19 +17,27 @@ import (
 // Server serves one existing controller namespace to one direct service peer.
 type Server struct {
 	pb.UnimplementedProvisioningServiceServer
-	Records   *recordstore.Store
-	Namespace string
-	Caller    string
+	Records       *recordstore.Store
+	VolumeRefresh time.Duration
+	Namespace     string
+	Caller        string
 }
 
-func (s *Server) WatchInventory(_ *pb.WatchInventoryRequest, stream grpc.ServerStreamingServer[pb.WatchInventoryResponse]) error {
-	ctx := stream.Context()
+func (s *Server) authorize(ctx context.Context) error {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
 	if peer, ok := admitted.(auth.ServiceAdmission); !ok || s.Caller == "" || peer.Caller.SPIFFEID != s.Caller {
 		return status.Error(codes.PermissionDenied, "provisioner required")
+	}
+	return nil
+}
+
+func (s *Server) WatchInventory(_ *pb.WatchInventoryRequest, stream grpc.ServerStreamingServer[pb.WatchInventoryResponse]) error {
+	ctx := stream.Context()
+	if err := s.authorize(ctx); err != nil {
+		return err
 	}
 	// Subscribe before reading so changes during the scan or a blocked Send
 	// leave a pending wakeup. A listener reconnect also triggers a full read.

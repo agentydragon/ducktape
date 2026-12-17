@@ -2,13 +2,17 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "provisioning",
-    srcs = ["server.go"],
+    srcs = [
+        "server.go",
+        "volumes.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/provisioning",
     visibility = ["//agentplane/environments:__subpackages__"],
     deps = [
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/provisioning/v1:provisioning_go_proto",
         "//agentplane/identity/auth",
+        "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
@@ -22,9 +26,11 @@ go_test(
     embed = [":provisioning"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/recordstore/testing",
         "//agentplane/environments/provisioning",
         "//agentplane/environments/provisioning/v1:provisioning_go_proto",
+        "//agentplane/environments/templatespec",
         "//agentplane/identity/auth",
         "//agentplane/net/peertls",
         "//agentplane/sandboxes/api",
