@@ -8519,7 +8519,9 @@ data:
     task calls for one. A preset or selectable grant catalog does not prove current access.
 
     For user-authorized work, use standing access when it safely suffices. Otherwise check an
-    appropriate auto-approved Action before submitting an Action requiring manual approval.
+    appropriate auto-approved Action before submitting an Action requiring manual approval. When the
+    task needs a missing verb repeatedly, request a temporary binding to another Kubernetes account
+    (below) instead of one approval per call.
 
     ## Kubernetes admin Actions
 
@@ -8573,9 +8575,11 @@ data:
     sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
     `SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)).
 
-    Your kubectl access is an egress grant. Each account in the Kubernetes accounts namespace has a
-    `k8s-account-<name>` use set whose one rule names that account's credential. To act as another
-    account, request an expiring binding of its use set to your Identity. `agentplane egress rules` then
+    Your kubectl access is an egress grant: a PolicySet whose egress rule names a credential that acts as
+    a Kubernetes account. Other accounts with other roles may each have such a set. Find them among the
+    policy namespace's PolicySets, by an egress rule whose credential's description names a Kubernetes
+    account and its purpose; set names are deployment-specific, so do not guess them. To act as another
+    account, request an expiring binding of its set to your Identity. `agentplane egress rules` then
     lists that credential with its own placeholder; pass it as `--token` on the commands that need the
     account, and keep your preset account for the rest. Choose the account whose roles cover the missing
     verb most narrowly. Only GitOps changes an account's roles. If no account fits, use a
