@@ -53,7 +53,16 @@ theorem Reached.initializer {env : Env} {x : Name} {f : Expr} {args : List Expr}
   have cut : Machine.execStmt fuel env (.decl .const x (.call f args)) s =
       (Machine.run (a.spare + 4) a.config >>= Ret.flow?) a.state := by
     simp only [Machine.execStmt, M.bind_apply, h.run]
-  exact cut.trans (congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state)
+  -- A singleton argument list can also precede an await. Here the next
+  -- frame is callArgs, so the machine always takes the dispatch step.
+  have running : a.config.stop? = (none : Option (M w Ret)) := by
+    unfold Request.config
+    cases a.args with
+    | nil => rfl
+    | cons _ rest => cases rest <;> rfl
+  refine cut.trans ?_
+  rw [Machine.run, running]
+  exact congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state
 
 def boundary : (n : Nat) → (c : Config) → (s : State w) →
     Option { a : Request w // Reached a n c s }
