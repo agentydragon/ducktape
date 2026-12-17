@@ -47,36 +47,6 @@ abbrev finishFinally {m : Type → Type} [Monad m] (cleanup : m Flow) (throw : V
   | jump =>
     pure jump
 
-/-- Class construction after the inner lexical name has been allocated. -/
-@[inline] abbrev buildBaseClass (eval : Env → Expr → M W Val)
-    (install : Env → Addr → Addr → List ClassMember → M W (List (Bool × PropertyKey)))
-    (env : Env) (name : DisplayName) (self : Bool) (ctor : Func)
-    (members : List ClassMember) : M W Val := do
-  let proto ← alloc { proto := some objectProto, props := [] }
-  let closed := { env with home := some proto }.capture (ctor.free ++ freeMembers members)
-  let c ←
-    alloc
-        { proto := some functionProto, code := some (.closure ctor closed []),
-          props :=
-            [("length", .data (.num (Float.ofNat ctor.length)) false false true),
-              ("name", name.property),
-              ("prototype", .data (.obj proto) false false false)] }
-  initializeObj proto fun o => { o with props := [("constructor", .data (.obj c) true false true)] }
-  -- methods and accessors in order; then the class has its name; then the static fields in order
-  let keys ← install env proto c members
-  let fields := keys.zip (fieldInits members)
-  let perInstance :=
-    fields.filterMap fun ((static, k), init) => if static then none else some (k, init)
-  modifyObj c fun o => { o with code := some (.closure ctor closed perInstance) }
-  initSelf env self name.spelling (.obj c)
-  evalStaticInitializers
-      (eval
-        { env with
-          this := .obj c, home := some c })
-      c (staticInitializers members keys)
-  pure (.obj c)
-
-
 /-- A property step gets the value of the reference and retains its base for EvaluateCall.
 A call produces a value with no receiver. After a nullish guard, the next parenthesis
 boundary resumes evaluation with the value undefined and no receiver. -/
