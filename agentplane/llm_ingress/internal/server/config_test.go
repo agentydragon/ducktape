@@ -252,9 +252,19 @@ func TestSharedListenerRequiresTLS(t *testing.T) {
 	}
 }
 
-func TestSamplerIdentityDelegationRequiresServiceActors(t *testing.T) {
-	if _, err := loadSettings(t, validSettings+"central_sampler_identity_callers: true\n"); err == nil {
-		t.Fatal("sampler Identity delegation accepted without a service actor")
+// CLEANUP(added 2026-12-17): drop the central_sampler_identity_callers forms once the field is reserved.
+func TestSamplerDelegationIsGrantedByTheServiceList(t *testing.T) {
+	const services = "central_sampler_services: [spiffe://agentplane/central-sampler]\n"
+	for _, form := range []string{services, services + "central_sampler_identity_callers: true\n", "central_sampler_identity_callers: false\n"} {
+		if _, err := loadSettings(t, validSettings+form); err != nil {
+			t.Errorf("%q: %v", form, err)
+		}
+	}
+	for _, form := range []string{"central_sampler_identity_callers: true\n", services + "central_sampler_identity_callers: false\n"} {
+		err := protosettings.Load(configtest.WriteSettings(t, validSettings+form), &llmingressconfig.Settings{})
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{"settings.central_sampler_delegation"}) {
+			t.Errorf("%q violated rules %v, want [settings.central_sampler_delegation]", form, got)
+		}
 	}
 }
 

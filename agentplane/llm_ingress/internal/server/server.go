@@ -70,7 +70,7 @@ type ingressHandler struct {
 }
 
 // newIngressHandler serves inference for the subjects resolver authenticates. identities, required
-// by central_sampler_identity_callers, reads the live Identities the central samplers may act for.
+// when central_sampler_services is non-empty, reads the live Identities the central samplers may act for.
 func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.IdentityUIDReader, logger *slog.Logger) (*ingressHandler, error) {
 	settings := c.settings
 	baseURL, err := url.Parse(settings.GetLitellmUrl())
@@ -78,15 +78,13 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		return nil, errors.New("invalid LiteLLM URL")
 	}
 	admission := auth.AnySubject(resolver)
-	if settings.GetCentralSamplerIdentityCallers() {
-		if services := settings.GetCentralSamplerServices(); len(services) > 0 {
-			actors := make([]auth.ServiceDelegator, 0, len(services))
-			for _, id := range services {
-				actors = append(actors, auth.ServiceDelegator{SPIFFEID: id})
-			}
-			if admission, err = admission.AllowServiceDelegationFrom(actors, identities); err != nil {
-				return nil, err
-			}
+	if services := settings.GetCentralSamplerServices(); len(services) > 0 {
+		actors := make([]auth.ServiceDelegator, 0, len(services))
+		for _, id := range services {
+			actors = append(actors, auth.ServiceDelegator{SPIFFEID: id})
+		}
+		if admission, err = admission.AllowServiceDelegationFrom(actors, identities); err != nil {
+			return nil, err
 		}
 	}
 	transport, ok := http.DefaultTransport.(*http.Transport)

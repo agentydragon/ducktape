@@ -169,7 +169,8 @@ bbr test //agentplane/llm_ingress/...
 ## Trusted central Session attribution
 
 `central_sampler_services` grants exact service SPIFFE IDs typed Identity-and-Session delegation on
-inference and requires `central_sampler_identity_callers: true`. The sampler proves its actor with
+inference; an empty list grants none. The deprecated `central_sampler_identity_callers` is not read and,
+when set, must agree with the list. The sampler proves its actor with
 its service certificate. The `agentplane-delegation-bin` envelope names the effective Identity's
 name and UID and the Session it serves. A fresh Identity lookup refuses stale or missing
 incarnations. The actor contributes no effective-caller grant and no fabricated Pod claims.

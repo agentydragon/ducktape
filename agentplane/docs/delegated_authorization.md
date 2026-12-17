@@ -181,7 +181,7 @@ with the Session as provenance; neither JavaScript nor tool arguments can name o
 Session's environment attachments do not establish its effective caller. Each consumer applies
 its own contract to the retained execution Identity; missing proof never becomes the actor's
 Identity or a same-named successor. History's sampler grant is `ingress.sampler_service_actor`;
-LLM ingress separately grants `central_sampler_services` and `central_sampler_identity_callers`.
+LLM ingress separately grants `central_sampler_services`.
 Neither grant is a requirement that all Sessions or retained History records have a Sandbox,
 a single environment attachment or an execution Identity. Do not add speculative generic grants,
 a delegation-chain service or arbitrary provenance maps ahead of a consumer.
