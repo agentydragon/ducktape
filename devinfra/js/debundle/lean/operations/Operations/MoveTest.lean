@@ -1,6 +1,7 @@
 module
 
 import Operations.Move
+import Operations.MachineExportRead
 import Operations.MachineDirectCall
 import Operations.HostBranch
 import Operations.Graph
@@ -784,15 +785,20 @@ private def testExportReads (abrupt : Bool) : IO Unit := do
       | .ok cells =>
         let .isTrue alias := (inferInstance : Decidable (("seen", live) ∈ cells))
           | throw (IO.userError "the entry did not re-export the live binding")
-        have _published := GraphState.applyAll_exportCell (GraphState.applyKeepGoing_accepted run)
-          ordered (linked := probe) resolved alias World.probe
         let pair ← IO.ofExcept (checkProbePair graph.installed output)
         -- After live and twin, suspend invoke(bump) at the same 64-tick bound as the full run.
         let n := 49
         let ⟨sourceSite, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before n 2)
         let ⟨movedSite, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after n 2)
         let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts sourceSite movedSite right)
-        have _runs := And.intro left.before shared.before
+        have checked := GraphState.applyKeepGoing_machineExportRead run ordered
+          (probe := probe) resolved alias (left.before.trans shared.before.symm)
+        let observed : { obs // (∃ published, exports World.probe output = some published ∧ ("seen", live) ∈ published) ∧
+            machineExitRead live (Machine.runProgram World.probe [] 64 output) = obs } :=
+          ⟨machineExitRead live (Machine.runProgram World.probe [] 64 graph.installed), checked⟩
+        match abrupt, observed.val with
+        | false, some (.ok (), .ok (.num 1) _) | true, some (.error .null, .ok (.num 1) _) => pure ()
+        | _, _ => throw (IO.userError "the machine did not transfer the live read at the callback exit")
         for (program, site) in [(graph.installed, sourceSite), (output, movedSite)] do
           let some names := exports World.probe program | throw (IO.userError "missing entry exports")
           unless names.lookup "seen" == some live && names.lookup "result" == some site.result do
