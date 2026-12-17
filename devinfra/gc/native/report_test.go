@@ -293,8 +293,8 @@ func TestStalledSizeMeasurementDoesNotBlockGitLaneAndCancels(t *testing.T) {
 func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testing.T) {
 	var output bytes.Buffer
 	report := newReport(&output, &output, true, false, false)
-	report.addInventory(bazelBases, 4)
-	for _, verdict := range []verdict{candidate, keep} {
+	report.addInventory(bazelBases, 5)
+	for _, verdict := range []verdict{candidate, candidate, candidate, candidate, keep} {
 		report.inspected(context.Background(), baseFinding{verdict: verdict})
 	}
 	for _, status := range []removalStatus{removed, skipped, pending, failed} {
@@ -303,21 +303,23 @@ func TestNonTerminalSummaryUsesInventoryOrderAndPreservesCleanupCounts(t *testin
 
 	for _, kind := range []itemKind{gitWorktrees, gitBranches, gitForeignClones} {
 		report.addInventory(kind, 2)
+		report.gitInspected(gitFinding{kind: kind, item: "eligible", verdict: candidate})
 		report.gitInspected(gitFinding{kind: kind, item: "kept", verdict: keep})
 		report.gitFinished(gitOutcome{kind: kind, item: "removed", status: removed})
 	}
 	report.addInventory(repoCacheEntries, 2)
+	report.cacheInspected(context.Background(), repoCacheFinding{path: "/repo-cache/eligible", verdict: candidate})
 	report.cacheInspected(context.Background(), repoCacheFinding{path: "/repo-cache/kept", verdict: keep})
 	report.cacheFinished(repoCacheOutcome{removalResult: removalResult{path: "/repo-cache/removed", status: removed}})
 
 	report.finish(false)
 
 	wantRows := []string{
-		"Bazel bases 2/4 inspected · 1 eligible · 1 kept · 0 review · 1 removed · 1 skipped · 1 awaiting recovery · 1 failed",
-		"Worktrees 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
-		"Branches 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
-		"Foreign clones 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
-		"Repo cache 1/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Bazel bases 5/5 inspected · 3 eligible · 1 kept · 0 review · 1 removed · 1 skipped · 1 awaiting recovery · 1 failed",
+		"Worktrees 2/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Branches 2/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Foreign clones 2/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
+		"Repo cache 2/2 inspected · 0 eligible · 1 kept · 0 review · 1 removed · 0 skipped · 0 failed",
 	}
 	got := output.String()
 	previous := -1

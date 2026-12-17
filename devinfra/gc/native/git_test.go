@@ -948,20 +948,21 @@ func TestTerminalProgressAlignsLargeCounts(t *testing.T) {
 }
 
 func TestProgressBarColorsMatchCleanupFates(t *testing.T) {
-	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
+	row := progressRow{total: 12, kept: 4, eligible: 2, needsReview: 2, removed: 2}
 	style := lipgloss.NewStyle()
-	want := strings.Repeat(style.Foreground(lipgloss.Blue).Render("━"), 4) +
-		strings.Repeat(style.Foreground(lipgloss.Green).Render("━"), 2) +
-		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 2) +
+	want := strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 2) +
+		strings.Repeat(style.Foreground(lipgloss.Blue).Render("━"), 4) +
 		strings.Repeat(style.Foreground(lipgloss.Yellow).Render("━"), 2) +
+		strings.Repeat(style.Foreground(lipgloss.Green).Render("━"), 2) +
 		"──"
 	if got := row.renderBar(12, true); got != want || lipgloss.Width(got) != 12 {
 		t.Fatalf("bar = %q, want %q", got, want)
 	}
 
 	row.removed = 0
-	want = strings.Repeat(style.Foreground(lipgloss.Blue).Render("━"), 4) +
-		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 4) +
+	row.eligible = 4
+	want = strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 4) +
+		strings.Repeat(style.Foreground(lipgloss.Blue).Render("━"), 4) +
 		strings.Repeat(style.Foreground(lipgloss.Yellow).Render("━"), 2) +
 		"──"
 	if got := row.renderBar(12, true); got != want {
@@ -987,7 +988,7 @@ func TestProgressHeadersMatchBarColors(t *testing.T) {
 }
 
 func TestProgressBarWithoutColorsHasNoAnsi(t *testing.T) {
-	row := progressRow{total: 12, kept: 4, eligible: 4, needsReview: 2, removed: 2}
+	row := progressRow{total: 12, kept: 4, eligible: 2, needsReview: 2, removed: 2}
 	got := row.renderBar(12, false)
 	if got != "━━━━━━━━━━──" || strings.ContainsRune(got, '\x1b') {
 		t.Fatalf("monochrome bar = %q", got)
@@ -995,11 +996,12 @@ func TestProgressBarWithoutColorsHasNoAnsi(t *testing.T) {
 }
 
 func TestProgressBarColorsPreserveCumulativeRounding(t *testing.T) {
-	row := progressRow{total: 12, kept: 2, eligible: 5, needsReview: 2, removed: 1}
+	row := progressRow{total: 12, kept: 2, eligible: 4, needsReview: 2, removed: 1}
 	style := lipgloss.NewStyle()
-	want := style.Foreground(lipgloss.Blue).Render("━") +
-		strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 3) +
+	want := strings.Repeat(style.Foreground(lipgloss.Cyan).Render("━"), 2) +
+		style.Foreground(lipgloss.Blue).Render("━") +
 		style.Foreground(lipgloss.Yellow).Render("━") +
+		style.Foreground(lipgloss.Green).Render("━") +
 		"──"
 	if got := row.renderBar(7, true); got != want || lipgloss.Width(got) != 7 {
 		t.Fatalf("fractional fate bar = %q, want %q", got, want)
@@ -1008,7 +1010,7 @@ func TestProgressBarColorsPreserveCumulativeRounding(t *testing.T) {
 
 func TestProgressBarFitsWhenFatesRoundToFractionalCells(t *testing.T) {
 	t.Setenv("NO_COLOR", "1")
-	row := progressRow{kind: gitWorktrees, total: 12, kept: 2, eligible: 5, needsReview: 2, removed: 1}
+	row := progressRow{kind: gitWorktrees, total: 12, kept: 2, eligible: 4, needsReview: 2, removed: 1}
 	frame := progressFrame{title: "Workspace cleanup", prune: true, rows: []progressRow{row}}
 	// The row has space for a seven-cell bar. Individual fate counts don't
 	// divide evenly, but 9/12 inspected still fills five cells.
