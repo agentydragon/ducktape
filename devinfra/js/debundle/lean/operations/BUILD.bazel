@@ -362,6 +362,8 @@ lean_proof_test(
     name = "host_stop_crossing_axioms_test",
     modules = ["Operations.HostStopCrossing"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.HostStopCrossing.hidden",
+        "EsmSplit.Approaches.Operations.HostStopCrossing.quietSnapshot",
         "EsmSplit.Approaches.Operations.HostStopCrossing.notAllOutcomes",
         "EsmSplit.Approaches.Operations.HostStopCrossing.refute?",
         "EsmSplit.Approaches.Operations.HostStopCrossing.savedCellMismatch",
@@ -500,16 +502,30 @@ lean_library(
     srcs = ["Operations/LiteralHostCrossing.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior",
+        ":operations_host_stop_crossing",
+        ":operations_machine_checkpoint",
     ],
 )
 
 lean_proof_test(
     name = "literal_host_crossing_axioms_test",
     modules = ["Operations.LiteralHostCrossing"],
-    required_theorems = ["EsmSplit.Approaches.Operations.LiteralHostCrossing.notAllOutcomes"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralHostCrossing.run",
+        "EsmSplit.Approaches.Operations.LiteralHostCrossing.sameStop",
+        "EsmSplit.Approaches.Operations.LiteralHostCrossing.notAllOutcomes",
+        "EsmSplit.Approaches.Operations.LiteralHostCrossing.noCutoff",
+    ],
     deps = [":operations_literal_host_crossing"],
+)
+
+assert_no_deps(
+    name = "host_stop_crossing_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_host_stop_crossing",
+        "//devinfra/js/debundle/lean/operations:operations_literal_host_crossing",
+    ],
 )
 
 js_test(
@@ -517,11 +533,15 @@ js_test(
     data = [
         "check_move.mjs",
         "exchange_checks.mjs",
+        ":host_stop_evidence",
         "//devinfra/js/debundle/lean:observe_module",
         "//devinfra/js/debundle/lean:operations",
     ],
     entry_point = "literal_host_crossing_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
+    env = {
+        "HOST_STOP_EVIDENCE": "$(rootpath :host_stop_evidence)",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
 )
 
 js_test(

@@ -798,7 +798,10 @@ IDs, actual checks and final imports in replayable receipts (Q4–Q9).
 **Retiring previews.** The [four initializer previews](initializer_effects_test.mjs)
 each require a strict refusal. The [enum and spread witnesses](Operations/HostStopCrossing.lean)
 refute `all-outcomes` even with the promised absent keys or native iteration.
-The crossing tests stop at an unanswered hook. Separate splits record the
+The [literal witness](Operations/LiteralHostCrossing.lean) also separates
+a changed declaration cell from a shared stop observation. The
+[parsed move](literal_host_crossing_test.mjs) checks the same export
+through an alias. These crossings stop at an unanswered hook. Separate splits record the
 calls locally and certify when they preserve the order. Under review,
 [#24674](https://github.com/agentydragon/ducktape/pull/24674) certifies an ordered public field with a fresh callback key.
 The original callback write and moving the record ahead of installation

@@ -24,16 +24,6 @@ private def parseMove (text : String) (move : MoveOperation) (ps : List HostProm
   let moved ← IO.ofExcept ((graph.apply (.move move) []).mapError (·.reason))
   return (graph.installed, moved.layout.installed)
 
-private theorem hidden {w : World} {s : State w} (empty : s.world.handed = #[]) :
-    View s .undef = fun _ => none := by
-  have absent {node} (h : Exposed s .undef node) : False := by
-    induction h with
-    | handed h => simp [empty] at h
-    | thrown h => simp [Val.nodes] at h
-    | edge _ _ ih => exact ih
-  funext node
-  exact ite_eq_right absent
-
 private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
     IO {s : State w // checkpointRun .completed w [] 128 p = .unknown (.unansweredHostRef (.binding "hook")) s ∧
       s.out = #[] ∧ s.world = ⟨w.init, #[]⟩ ∧ View s .undef = fun _ => none} := do
@@ -42,9 +32,49 @@ private def atHook (w : World) [Subsingleton w.σ] (p : Program) :
     if quiet : s.out = #[] ∧ s.world.handed = #[] then
       return ⟨s, run, quiet.1, by
         change Host.mk s.world.state s.world.handed = _
-        rw [quiet.2, Subsingleton.elim s.world.state w.init], hidden quiet.2⟩
+        rw [quiet.2, Subsingleton.elim s.world.state w.init], HostStopCrossing.hidden quiet.2⟩
     throw (IO.userError "unexpected output or handed object before hook")
   | _ => throw (IO.userError "expected the unanswered hook binding")
+
+private def quietPair (w : World) [Subsingleton w.σ] (a b : Program) :
+    IO {states : State w × State w // snapshot states.1 .undef = snapshot states.2 .undef} := do
+  let ⟨s, _, left⟩ ← atHook w a
+  let ⟨t, _, right⟩ ← atHook w b
+  let .isTrue empty := (inferInstance : Decidable (s.jobs = #[] ∧ t.jobs = #[]))
+    | throw (IO.userError "unexpected queued work at the hook")
+  return ⟨(s, t), (HostStopCrossing.quietSnapshot left.1 left.2.1 empty.1).trans
+    (HostStopCrossing.quietSnapshot right.1 right.2.1 empty.2).symm⟩
+
+/-- The parsed move can re-export the tag under a different public
+name. Resolve that name on both sides before inspecting the stopped cell. -/
+private def checkLiteral (a b : Program) (name : String) : IO Unit := do
+  have admitted : HostPromise.Worlds [] World.probe := by simp [HostPromise.Worlds]
+  let check := HostStopCrossing.refute? admitted
+  let expected := HostStopCrossing.Published.string "y"
+  for fuel in [5, 128] do
+    let some ⟨_different⟩ := check .tdz expected "hook" a b name fuel
+      | throw (IO.userError s!"missing literal crossing at {fuel} ticks")
+  for fuel in [:5] do
+    for p in [a, b] do
+      let .fuel := Machine.runProgram World.probe [] fuel p
+        | throw (IO.userError "hook resolved before its fifth tick")
+  for (why, hit) in [
+      ("exhaustion", (check .tdz expected "hook" a b name 4).isSome),
+      ("unchanged schedule", (check .tdz expected "hook" a a name 128).isSome),
+      ("reversed crossing", (check .tdz expected "hook" b a name 128).isSome),
+      ("unrelated hook", (check .tdz expected "other" a b name 128).isSome),
+      ("missing export", (check .tdz expected "hook" a b "missing" 128).isSome),
+      ("wrong initial binding", (check .undefined expected "hook" a b name 128).isSome),
+      ("object instead of string", (check .tdz .object "hook" a b name 128).isSome),
+      ("different string", (check .tdz (.string "x") "hook" a b name 128).isSome)] do
+    if hit then throw (IO.userError s!"unexpected literal crossing witness for {why}")
+  letI : Subsingleton World.probe.σ := inferInstanceAs (Subsingleton Unit)
+  let ⟨(s, t), _same⟩ ← quietPair World.probe a b
+  let some ⟨cell, _⟩ := NormalExport.sharedAddress? World.probe a b name
+    | throw (IO.userError "lost the public tag cell")
+  unless s.region == 1 && t.region == 1 && s.cellAt cell == some ⟨none, false⟩ &&
+      t.cellAt cell == some ⟨some (.str "y"), false⟩ do
+    throw (IO.userError "unexpected stopped region or tag binding")
 
 private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w)
     (a b : Program) : IO Unit := do
@@ -52,24 +82,18 @@ private def checkSpread {w : World} (hw : HostPromise.Worlds [.nativeArrayIterat
     let linked ← IO.ofExcept (LinkedBehavior.checkLink p)
     let some ⟨_native⟩ := nativeArrayIteration? (linked.forWorld w []).ready
       | throw (IO.userError "missing native iterator or next descriptor")
-  let some ⟨_proof⟩ := HostStopCrossing.refute? hw .tdz "hook" a b "prefixes" 128
+  let some ⟨_proof⟩ := HostStopCrossing.refute? hw .tdz .object "hook" a b "prefixes" 128
     | throw (IO.userError "expected TDZ versus the spread object at hook")
 
 private def checkRoots {w : World} (hw : HostPromise.Worlds [.nativeArrayIteration] w) [Subsingleton w.σ]
     (a b : Program) : IO Unit := do
   checkSpread hw a b
-  let ⟨s, _, left⟩ ← atHook w a
-  let ⟨t, _, right⟩ ← atHook w b
+  let ⟨(s, t), _same⟩ ← quietPair w a b
   let some ⟨cell, _⟩ := NormalExport.sharedAddress? w a b "prefixes"
     | throw (IO.userError "missing prefixes")
   unless (s.cellAt cell).isSome && NormalExport.value s cell == none &&
       (NormalExport.value t cell matches some (.obj _)) do
     throw (IO.userError "expected an uninitialized binding versus an allocation")
-  let .isTrue empty := (inferInstance : Decidable (s.jobs = #[] ∧ t.jobs = #[]))
-    | throw (IO.userError "spread queued work")
-  have _same : snapshot s .undef = snapshot t .undef :=
-    (snapshot_empty.mpr ⟨left.1, left.2.1, empty.1, left.2.2⟩).trans
-      (snapshot_empty.mpr ⟨right.1, right.2.1, empty.2, right.2.2⟩).symm
 
   -- The host cannot see live directly. Only the saved reaction reaches it.
   let program (body : String) : IO Program := do
@@ -109,13 +133,16 @@ public def main (args : List String) : IO Unit := do
   let [.move move] ← IO.ofExcept (Operation.parseLog json) | throw (IO.userError "expected one move")
   let programs := parseMove (← IO.FS.readFile entry) move
   match kind, keys with
+  | "literal", [name] =>
+    let (a, b) ← programs []
+    checkLiteral a b name
   | "enum", _ =>
     let (a, b) ← programs (EnumCrossing.promises keys)
-    let some ⟨_proof⟩ := HostStopCrossing.refute? (EnumCrossing.admitted keys) .undefined "hook" a b "Kind" 128
+    let some ⟨_proof⟩ := HostStopCrossing.refute? (EnumCrossing.admitted keys) .undefined .object "hook" a b "Kind" 128
       | throw (IO.userError "expected undefined versus the enum object at hook")
   | "spread", [] =>
     let (a, b) ← programs [.nativeArrayIteration]
     checkSpread (nativeIteration_sealed ECMAScriptStartup.world) a b
     letI : Subsingleton World.probe.σ := inferInstanceAs (Subsingleton Unit)
     checkRoots (nativeIteration_sealed World.probe) a b
-  | _, _ => throw (IO.userError "expected enum with absent keys or spread")
+  | _, _ => throw (IO.userError "expected a literal export, enum with absent keys or spread")
