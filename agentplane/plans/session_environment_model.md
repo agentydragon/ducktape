@@ -42,6 +42,11 @@ Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cut
 
 ## Session placement rollout
 
+**Current native recovery.** See [Moving a shared HarnessStore](#moving-a-shared-harnessstore)
+for the implemented per-Session handoff after host deletion and the proposed
+Environment-level move. The generation-one checks below describe the earlier
+fixed-host rollout; they no longer apply after the first transfer.
+
 **Fixed-host rollout.** The Dispatcher creates a generation-one placement with each
 Session and validates it against the immutable creation receipt. A delivery lease captures
 that generation. The worker resolves the host after acquisition and the router checks
@@ -125,8 +130,8 @@ meanings. There is no separate Agent object that owns this sequence.
   can [change over time](identity_ownership.md#changing-identity-together) is a separate question.
 - **Central execution.** The target is many-to-many: a central Session can attach to zero
   or more Environments, each usable by many Sessions. V1 requires one fixed executor.
-- **Hosted execution.** Today native Sessions require one fixed Environment. The target
-  binds each Session to a HarnessStore Volume UID and harness kind. Once the harness
+- **Native harness placement.** A native Session runs on one Environment at a time.
+  Its continuation identifies the HarnessStore Volume UID and harness kind. Once the harness
   assigns a native ID, retain it to select the individual conversation within that store.
   Two Codex Sessions can share the same Volume and app-server but resume different threads.
   An unavailable store makes continuation unavailable. Never substitute an empty store.
@@ -226,6 +231,38 @@ an authorized wake can supply one without changing either relationship.
   Never replay an uncertain in-flight command on E2.
 
 Use _Session owner_, _native harness placement_ and _central environment attachment_ as domain concepts; the chosen Dispatcher PostgreSQL direction does not by itself require new Kubernetes CRDs, COSI resources, or network services. A normalized read-only view may show both environment relationships, but their write APIs and semantics differ.
+
+### Moving a shared HarnessStore
+
+**Today.** After E1 is deleted, the Dispatcher keeps its last placement for provenance.
+For native Sessions, `detached` means there is no current host. An open, accepted
+Session with retained admission can have `accepts_detached_input=true` even before
+we know whether its conversation can be restored. A closed Session can be detached
+but cannot queue input. Neither flag describes central sampler execution access.
+The [explicit AttachSession operation](../session_dispatcher/README.md#reattaching-a-native-session)
+checks one Session's continuation and seal and advances its placement generation.
+Booting E2 alone does not move Sessions today.
+
+**Proposed: authorize the move when assigning H to E2.** If eleven native Sessions
+share H, moving one must never implicitly shut down the other ten. Make the scope
+visible at the Environment boundary:
+
+1. Request shutdown and release of H on E1. Show all affected Sessions. Hold new
+   deliveries and automatic wakes while continuing to queue eligible input. Ordinary
+   suspension keeps H reserved for E1.
+2. Quiesce E1. Interrupt active turns, stop and fence the writers, seal the journals
+   and wait for History acknowledgement. Report a failed interrupt separately from
+   a clean interruption. Require proof of shutdown and exclusive storage release
+   before handing H to another writer.
+3. On boot, E2 reconciles the authorized assignment of H with the Dispatcher.
+   Verify the exact host, Identity, exclusive ownership and each continuation.
+   Resume delivery only after the corresponding journal transfer and placement
+   commit. Keep unverified Sessions pending with a reason. Retrying a partial
+   move must never split H across hosts or replay uncertain work.
+
+A proposed `NativeHostState` (`ASSIGNED`, `RELEASING`, `UNASSIGNED`, `ACQUIRING`)
+would supersede `detached` for new readers. A suspended E1 is still `ASSIGNED`.
+Keep input eligibility separate. A central Session using E1 for tools does not follow H.
 
 <a id="objects"></a>
 
@@ -394,12 +431,12 @@ Derive the current host from the store reservation. For a common UI or read API,
 
 **Structure removes invalid representations, not all validation.** The owner validates the placement variant, exact store UID and applicable harness kind when reserving the Session. A single domain operation enforces immutable native placement across every write path; the receiving Runtime rechecks exact UID and authority. A protobuf `oneof` alone does not enforce required fields, immutability, authorization, or distributed fencing.
 
-| Operation          | Environment-hosted native Session                                                                                      | Central sampler Session                                                                       |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Create             | Reserve a specific HarnessStore Volume and harness kind. A harness-assigned native ID can be populated later.          | Reserve independently of an environment; initial attachments are optional.                    |
-| Attach / detach    | Not supported for now. An attempt returns an explicit unsupported or failed-precondition result.                       | Explicit, authorized change of a named attachment, subject to implementation capabilities.    |
-| Change environment | Not a generic spec edit. A future migration would need explicit semantics for native state, authorization and fencing. | Attach/detach changes optional targets; never silently retarget an old UID or in-flight work. |
-| Suspend / resume   | The same logical environment can stop and later get a new Runtime incarnation; the store UID stays the same.           | An attachment may become unavailable while the central Session continues.                     |
+| Operation          | Environment-hosted native Session                                                                             | Central sampler Session                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Create             | Reserve a specific HarnessStore Volume and harness kind. A harness-assigned native ID can be populated later. | Reserve independently of an environment; initial attachments are optional.                    |
+| Attach / detach    | Host deletion detaches the Session. Explicit recovery requires a retained native continuation.                | Explicit, authorized change of a named attachment, subject to implementation capabilities.    |
+| Change environment | Transfer a sealed conversation to a compatible host with the same store and Identity.                         | Attach/detach changes optional targets; never silently retarget an old UID or in-flight work. |
+| Suspend / resume   | The same logical environment can stop and later get a new Runtime incarnation; the store UID stays the same.  | An attachment may become unavailable while the central Session continues.                     |
 
 **For central attachments:** use stable Session-local attachment IDs, target UIDs and revisions; reusing a name after detach creates a new attachment identity. Desired attachment state is distinct from reachability and a live connection. Operations capture attachment ID, revision and target fences, and explicit detachment prevents new calls without claiming an in-flight effect was undone.
 
