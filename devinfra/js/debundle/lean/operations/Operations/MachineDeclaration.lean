@@ -71,8 +71,8 @@ def scalar? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
     let ⟨budget, _⟩ ← lexicalBudget? s id lexical resolved
     return budget
   | (id, .expr (.assign (.var x) rhs), env) => assignment? s id env x rhs
-  | u@(_, .expr (.assignOp ..), _) => do
-    let write ← MachineStringAppend.write? s u
+  | (id, .expr (.assignOp target op rhs), env) => do
+    let write ← MachineStringAppend.write? s (id, .expr (.assignOp target op rhs), env)
     return ⟨8, {s.assign write.cell write.value with region := 0}, fun fuel w _ d =>
       write.run (linkState w d s) rfl fuel⟩
   | (id, .expr e, env) => do
