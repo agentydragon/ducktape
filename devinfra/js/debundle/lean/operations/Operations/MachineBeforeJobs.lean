@@ -40,18 +40,40 @@ def reachedFrom (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (n : Nat) (plan : Option (List Nat)) (contract : MachineProjection.Contract w) :
     Option (PLift (Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
-      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := do
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) | none
+      Machine.runUnits (n+8) (unitsOf r.linked) r.ready)) := by
   let initial := linkState w d pair.before.ready
-  let ⟨runs⟩ ← MachineExchange.checkSchedule? rows.before.units rows.after.units n initial plan contract
-  have rootBefore : initial.region = 0 := root
-  return ⟨by
-    rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
-    simp only [CheckedLink.forWorld, ← readySame]
-    rw [filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
-      filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
-    rw [← rows.before.active_eq, ← rows.after.active_eq] at runs
-    exact runs⟩
+  let runs? : Option (PLift (Machine.runUnits (n+8) rows.before.full initial =
+      Machine.runUnits (n+8) rows.after.full initial)) :=
+    match MachineExchange.checkAfterCommonPrefix?
+        rows.before.full rows.after.full n initial contract with
+    | some ⟨fullRuns⟩ => some ⟨fullRuns⟩
+    | none =>
+      match MachineExchange.checkSchedule?
+          rows.before.units rows.after.units n initial plan contract with
+      | none => none
+      | some ⟨activeRuns⟩ =>
+        if root : pair.before.ready.region = 0 then
+          have rootBefore : initial.region = 0 := root
+          have activeRuns : Machine.runUnits (n+8) (active pair.before) initial =
+              Machine.runUnits (n+8) (active pair.after) initial := by
+            rw [rows.before.active_eq, rows.after.active_eq]
+            exact activeRuns
+          have fullRuns : Machine.runUnits (n+8) rows.before.full initial =
+              Machine.runUnits (n+8) rows.after.full initial := by
+            rw [← rows.before.all_eq, ← rows.after.all_eq,
+              filter_inert (n+6) (unitsOf pair.before.linked) initial rootBefore,
+              filter_inert (n+6) (unitsOf pair.after.linked) initial rootBefore]
+            exact activeRuns
+          some ⟨fullRuns⟩
+        else none
+  exact match runs? with
+  | none => none
+  | some ⟨runs⟩ =>
+    some ⟨by
+      rw [unique l (pair.before.forWorld w d), unique r (pair.after.forWorld w d)]
+      simp only [CheckedLink.forWorld, ← readySame]
+      rw [rows.before.all_eq, rows.after.all_eq]
+      exact runs⟩
 
 /-- Only the machine evidence from a checked layout is needed before the
 job drain. An unchanged layout carries program equality directly. A caller

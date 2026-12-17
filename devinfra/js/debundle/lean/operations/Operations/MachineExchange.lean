@@ -700,6 +700,76 @@ def checkSchedule? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
     (contract : MachineProjection.Contract w := .empty) :=
   schedule? contract none us vs n initial plan
 
+/-- A candidate split point based on unit identity only. The caller must
+still establish full linked-unit agreement for the prefix before using it. -/
+def commonPrefixLength : List LinkedUnit → List LinkedUnit → Nat
+  | u :: us, v :: vs => if u.id == v.id then 1 + commonPrefixLength us vs else 0
+  | _, _ => 0
+
+/-- Compare an exactly shared linked prefix first, then check the remaining
+exchange at the state that prefix actually reaches. Full scope agreement is
+required at the split; a failed comparison cannot be repaired by unit IDs. -/
+def checkAfterCommonPrefix? (us vs : List LinkedUnit) (n : Nat) (initial : State w)
+    (contract : MachineProjection.Contract w := .empty) :
+    Option (PLift (Machine.runUnits (n+8) us initial = Machine.runUnits (n+8) vs initial)) := do
+  let count := commonPrefixLength us vs
+  let before := us.take count
+  let candidateBefore := vs.take count
+  let left := us.drop count
+  let right := vs.drop count
+  let some ⟨orderedPrefix⟩ := (checkOrdered before candidateBefore).toOption | none
+  let fuel := n + 8
+  let prefixSame : Machine.runUnits fuel before initial = Machine.runUnits fuel candidateBefore initial :=
+    congrFun (orderedPrefix.runs w (n+6)) initial
+  let leftShape : before ++ left = us := List.take_append_drop count us
+  let rightShape : candidateBefore ++ right = vs := List.take_append_drop count vs
+  let appendSame (suffix : List LinkedUnit) :
+      Machine.runUnits fuel (before ++ suffix) initial =
+        Machine.runUnits fuel (candidateBefore ++ suffix) initial := by
+    rw [append, append, M.bind_apply, M.bind_apply, prefixSame]
+  let prefixRun := Machine.runUnits fuel before initial
+  let afterFailure (notReached : ∀ state, prefixRun ≠ Res.ok () state) :
+      PLift (Machine.runUnits fuel us initial = Machine.runUnits fuel vs initial) := by
+    let combined := afterPrefix fuel initial before left right (by
+      intro state hit
+      exact False.elim (notReached state hit))
+    exact ⟨by
+      rw [← leftShape, ← rightShape]
+      exact combined.trans (appendSame right)⟩
+  match reached : prefixRun with
+  | .ok () mid => do
+    let ⟨tailSame⟩ ← checkSchedule? left right n mid (contract := contract)
+    let suffixSame : ∀ state, Machine.runUnits fuel before initial = .ok () state →
+        Machine.runUnits fuel left state = Machine.runUnits fuel right state := by
+      intro state hit
+      have equal : state = mid := (Res.ok.inj (hit.symm.trans reached)).2
+      subst state
+      exact tailSame
+    let combined := afterPrefix fuel initial before left right suffixSame
+    return ⟨by
+      rw [← leftShape, ← rightShape]
+      exact combined.trans (appendSame right)⟩
+  | Res.throw value state =>
+    return afterFailure (by
+      intro mid hit
+      have impossible : Res.throw value state = Res.ok () mid := reached.symm.trans hit
+      cases impossible)
+  | Res.unknown why state =>
+    return afterFailure (by
+      intro mid hit
+      have impossible : Res.unknown why state = Res.ok () mid := reached.symm.trans hit
+      cases impossible)
+  | Res.fuel =>
+    return afterFailure (by
+      intro mid hit
+      have impossible : Res.fuel = Res.ok () mid := reached.symm.trans hit
+      cases impossible)
+  | Res.violated promise =>
+    return afterFailure (by
+      intro mid hit
+      have impossible : Res.violated promise = Res.ok () mid := reached.symm.trans hit
+      cases impossible)
+
 /-- Universal literal exchange script, checked against final captures and
 suffix scopes. Conditional reads use `checkSchedule?` instead. -/
 def checkStatic? (us vs : List LinkedUnit) (plan : Option (List Nat) := ExchangeScript.scriptFor us vs) :
