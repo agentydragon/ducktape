@@ -29,11 +29,16 @@ def _proxy() -> Proxy:
     )
 
 
-def _route(prefix: str = "/rules.Service/", **transport: str) -> PlatformRoute:
+def _route(
+    prefix: str = "/rules.Service/",
+    mode: str = "plaintext",
+    token_file: str | None = None,
+    server_uri: str | None = None,
+) -> PlatformRoute:
     return PlatformRoute(
         service_prefixes=[prefix],
         upstream="rules.test:8081",
-        transport=RouteTransport(**transport or {"mode": "plaintext"}),
+        transport=RouteTransport(mode=mode, token_file=token_file, server_uri=server_uri),
     )
 
 
