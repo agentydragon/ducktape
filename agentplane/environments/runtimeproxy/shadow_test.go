@@ -1,39 +1,260 @@
 package runtimeproxy
 
 import (
+	"context"
 	"io"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/harness_host"
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+func assignmentChunk(uid string, generation uint64) *environmentpb.WatchRuntimeAssignmentsResponse {
+	return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{
+		Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{{EnvironmentUid: uid, Generation: generation}}},
+	}}
+}
+
+func assignmentComplete() *environmentpb.WatchRuntimeAssignmentsResponse {
+	return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
+}
+
+// Sample before the next receive, while the completed snapshot is still synchronized.
+func replayAssignments(inventory *ShadowInventory, sample func(), frames ...*environmentpb.WatchRuntimeAssignmentsResponse) error {
+	return inventory.Follow(func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+		if len(frames) == 0 {
+			sample()
+			return nil, io.EOF
+		}
+		frame := frames[0]
+		frames = frames[1:]
+		return frame, nil
+	})
+}
 
 func TestShadowStagesReplacementUntilComplete(t *testing.T) {
 	var inventory ShadowInventory
 	proxy := &Server{connections: newConnections()}
-	chunk := func(uid string) *environmentpb.WatchRuntimeAssignmentsResponse {
-		return &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_Snapshot{Snapshot: &environmentpb.RuntimeAssignmentsSnapshot{Assignments: []*environmentpb.RuntimeAssignment{{EnvironmentUid: uid, Generation: 1}}}}}
-	}
-	end := &environmentpb.WatchRuntimeAssignmentsResponse{Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}}}
-	follow := func(frames ...*environmentpb.WatchRuntimeAssignmentsResponse) {
-		err := inventory.Follow(func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
-			if len(frames) == 0 {
-				return nil, io.EOF
-			}
-			frame := frames[0]
-			frames = frames[1:]
-			return frame, nil
-		})
-		if err != io.EOF {
-			t.Fatalf("Follow: %v", err)
+	check := func(synced bool, generation uint64) {
+		t.Helper()
+		got := proxy.ShadowReport(&inventory)
+		if got.Synchronized != synced || len(got.Observations) != 1 || got.Observations[0].EnvironmentUid != "env" || got.Observations[0].AssignmentGeneration != generation {
+			t.Fatalf("want sync=%v generation=%d, got %v", synced, generation, got)
 		}
 	}
-	follow(chunk("old"), end, chunk("partial"))
-	if got := proxy.ShadowReport(&inventory); got.Synchronized || len(got.Observations) != 1 || got.Observations[0].EnvironmentUid != "old" {
-		t.Fatalf("partial snapshot: %v", got)
+	if err := replayAssignments(&inventory, func() { check(true, 1) }, assignmentChunk("env", 1), assignmentComplete(), assignmentChunk("partial", 2)); err != io.EOF {
+		t.Fatal(err)
 	}
-	follow(end)
-	if got := proxy.ShadowReport(&inventory); len(got.Observations) != 0 {
-		t.Fatalf("withdrawal: %v", got)
+	check(false, 1)
+	for _, bad := range []*environmentpb.WatchRuntimeAssignmentsResponse{
+		assignmentChunk("env", 3), assignmentChunk("", 3), assignmentChunk("other", 0), {},
+	} {
+		err := replayAssignments(&inventory, func() { t.Fatal("accepted malformed snapshot") }, assignmentChunk("env", 2), bad, assignmentComplete())
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("bad frame %v: %v", bad, err)
+		}
+		check(false, 1)
 	}
+	if err := replayAssignments(&inventory, func() { check(true, 4) }, assignmentChunk("env", 4), assignmentComplete()); err != io.EOF {
+		t.Fatal(err)
+	}
+	check(false, 4)
+}
+
+type shadowHost struct {
+	harnesshostpb.UnimplementedHarnessHostServer
+	pulses  chan struct{}
+	watches atomic.Int32
+}
+
+func (h *shadowHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream harnesshostpb.HarnessHost_WatchSessionsServer) error {
+	h.watches.Add(1)
+	if err := stream.SendHeader(metadata.Pairs(harnesshost.SessionVersionMetadataKey, harnesshost.SessionVersion)); err != nil {
+		return err
+	}
+	for {
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case <-h.pulses:
+			if err := stream.Send(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_CaughtUp{CaughtUp: &harnesshostpb.CaughtUp{}}}); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+type shadowRuntime struct {
+	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
+	boots   chan string
+	watches atomic.Int32
+}
+
+func (r *shadowRuntime) WatchState(req *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
+	r.watches.Add(1)
+	for {
+		select {
+		case <-stream.Context().Done():
+			return stream.Context().Err()
+		case boot := <-r.boots:
+			if err := stream.Send(&environmentruntimepb.WatchStateResponse{
+				SandboxUid: req.SandboxUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: boot,
+			}); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func TestShadowOutageDoesNotInterruptSessionsOrMaskRuntimeFailure(t *testing.T) {
+	f := newSandboxFixture(t)
+	server := f.newServer(t)
+	d, err := server.runtimeDestination(t.Context(), f.sandbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials, err := f.runtimeTLS.ServerCredentials(peertls.RuntimeProxyURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend := grpc.NewServer(grpc.Creds(credentials))
+	runtime := &shadowRuntime{boots: make(chan string, 1)}
+	host := &shadowHost{pulses: make(chan struct{}, 1)}
+	environmentruntimepb.RegisterEnvironmentRuntimeServer(backend, runtime)
+	harnesshostpb.RegisterHarnessHostServer(backend, host)
+	d.target = grpcserver.Serve(t, backend)
+	uid := string(f.sandbox.UID)
+	var inventory ShadowInventory
+	start := func(boot string) (*runtimeConnection, <-chan struct{}, <-chan error) {
+		t.Helper()
+		runtime.boots <- boot
+		_, done, result := runObserver(t, server, d)
+		return awaitConnection(t, server, uid, boot, done), done, result
+	}
+	original, done, result := start("first")
+	proxy := serveServer(t, server, server.RegisterProxy)
+	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SessionsURI), 15*time.Second)
+	defer cancel()
+	watch, err := harnesshostpb.NewHarnessHostClient(proxy).WatchSessions(ctx, &harnesshostpb.WatchSessionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulse := func() {
+		t.Helper()
+		host.pulses <- struct{}{}
+		if update, err := watch.Recv(); err != nil || update.GetCaughtUp() == nil {
+			t.Fatalf("session stream: %v, %v", update, err)
+		}
+	}
+	pulse()
+	observation := func(synced bool, generation uint64) *environmentpb.RuntimeObservation {
+		t.Helper()
+		report := server.ShadowReport(&inventory)
+		if report.Synchronized != synced || len(report.Observations) != 1 {
+			t.Fatalf("report: %v", report)
+		}
+		o := report.Observations[0]
+		if o.AssignmentGeneration != generation || o.EnvironmentUid != uid || o.Endpoint != d.target || o.PeerUri != d.peerURI || o.IncarnationUid != d.podUID {
+			t.Fatalf("assignment or destination mismatch: %v", o)
+		}
+		return o
+	}
+	connected := func(synced bool, generation uint64, boot string) uint64 {
+		t.Helper()
+		// The connection becomes callable just before its first contact is recorded.
+		ticker := time.NewTicker(time.Millisecond)
+		defer ticker.Stop()
+		for {
+			o := observation(synced, generation)
+			if o.State == environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_CONNECTED {
+				if o.BootId != boot || !o.LastContact.IsValid() || o.ConnectionGeneration == 0 {
+					t.Fatalf("bad contact: %v", o)
+				}
+				return o.ConnectionGeneration
+			}
+			select {
+			case <-ctx.Done():
+				t.Fatalf("no contact: %v", o)
+			case <-ticker.C:
+			}
+		}
+	}
+	var first uint64
+	err = replayAssignments(&inventory, func() {
+		first = connected(true, 1, "first")
+		pulse()
+	}, assignmentChunk(uid, 1), assignmentComplete(), assignmentChunk(uid, 2))
+	if err != io.EOF {
+		t.Fatal(err)
+	}
+	if got := connected(false, 1, "first"); got != first {
+		t.Fatalf("attempt changed on outage: %d -> %d", first, got)
+	}
+	pulse()
+	err = replayAssignments(&inventory, func() {
+		if got := server.ShadowReport(&inventory); !got.Synchronized || len(got.Observations) != 0 {
+			t.Fatalf("withdrawal: %v", got)
+		}
+		pulse()
+	}, assignmentComplete())
+	if err != io.EOF {
+		t.Fatal(err)
+	}
+	if got, err := server.connections.holder(uid); err != nil || got != original || host.watches.Load() != 1 || runtime.watches.Load() != 1 {
+		t.Fatalf("shadow replaced live traffic: holder=%p, err=%v, sessions=%d, observers=%d", got, err, host.watches.Load(), runtime.watches.Load())
+	}
+
+	// Reintroduce the assignment, then change the actual boot on the existing stream.
+	err = replayAssignments(&inventory, func() {
+		if got := connected(true, 3, "first"); got != first {
+			t.Fatalf("new attempt after resync: %d", got)
+		}
+	}, assignmentChunk(uid, 3), assignmentComplete())
+	if err != io.EOF {
+		t.Fatal(err)
+	}
+	failed := func(code codes.Code, generation uint64) *environmentpb.RuntimeObservation {
+		t.Helper()
+		waitObserver(t, done)
+		if err := <-result; status.Code(err) != code {
+			t.Fatalf("observer: %v, want %v", err, code)
+		}
+		if _, err := server.connections.holder(uid); err == nil {
+			t.Fatal("failed Runtime still callable")
+		}
+		o := observation(false, 3)
+		if o.ConnectionGeneration != generation || o.BootId != "" || o.LastContact != nil || o.State == environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_CONNECTED {
+			t.Fatalf("failed attempt retained contact: %v", o)
+		}
+		return o
+	}
+	runtime.boots <- "second"
+	if o := failed(codes.Aborted, first); o.State != environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_BOOT_CHANGED {
+		t.Fatalf("boot change: %v", o)
+	}
+	_, done, result = start("second")
+	second := connected(false, 3, "second")
+	if second <= first {
+		t.Fatalf("replacement reused generation %d", second)
+	}
+	pod := f.pod.DeepCopy()
+	pod.Labels[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = "test-replacement-credential"
+	if _, err := api.Clientset.CoreV1().Pods(f.namespace).Update(t.Context(), pod, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	runtime.boots <- "second"
+	failed(codes.PermissionDenied, second)
 }
