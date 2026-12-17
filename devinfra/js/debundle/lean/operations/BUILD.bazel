@@ -3135,6 +3135,7 @@ lean_library(
     deps = [
         ":operations_machine_checkpoint",
         ":operations_machine_segments",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
     ],
 )
 
