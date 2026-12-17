@@ -1,7 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.InteractivePath
-public import EsmSplit.CoreJS.OpenCall
+public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.Schedule
 
 @[expose] public section
 
@@ -10,7 +11,7 @@ units before each selected site. It supplies no values or states. -/
 
 namespace CoreJS.InteractivePath.Schedule
 
-open LinkedBehavior HoistedFunctionLink
+open LinkedBehavior
 
 variable {W : World}
 
