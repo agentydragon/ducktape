@@ -89,6 +89,9 @@ Two regressions constrain what can replace evaluator equality:
   [`AtRequest.thrown`](Operations/HostExchangeWriter.lean) derives a
   machine throw at each separately reached call. The retained writer
   updates both names of one exported cell; an equal-valued twin fails.
+  For a primitive return, `WriterWindow.joined` checks both remaining
+  schedules and proves the same pre-drain state. A suspended observer
+  reads the result after both writes on return and stays queued on throw.
   [Isolation](Operations/HostIsolation.lean) checks the exports, queued
   roots, heap and call operands at the machine cut. The separate open
   exchange still uses the recursive evaluator to realize replies.

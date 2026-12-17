@@ -4,6 +4,8 @@ public import Operations.CallbackBinding
 public import Operations.DisplayWriter
 public import Operations.HostIsolation
 public import Operations.MachineDirectCall
+public import Operations.SharedPrefix
+public import EsmSplit.CoreJS.CellFootprint
 
 @[expose] public section
 
@@ -35,6 +37,8 @@ structure WriterWindow (p q : Program) (w : World) (d : Display) (n : Nat)
   early : AtRequest p d n (state.assign cell (.bool flag)) operation argument result
   late : AtRequest q d n state operation argument result
   safe : Isolation state cell entries (.host operation) argument
+  terminal : MachineExchange.Ordered early.cut.rest []
+  remaining : MachineExchange.Ordered late.cut.rest [(id, .decl .const x (.bool flag), env)]
 
 /-- Run the installed prefixes on the machine. Require the complete
 dispatch states to agree after accounting for exactly the private write. -/
@@ -55,8 +59,11 @@ def checkWriter (p q : Program) (w : World) [DecidableEq w.σ] (d : Display) (n 
   if route : ExternalCall.eligible written op .undef [b.argument] ∧
       ExternalCall.eligible b.atCall op .undef [b.argument] then
     let ⟨safe⟩ ← checkIsolation b.atCall swap.cell swap.entries (.host op) b.argument
+    let ⟨terminal⟩ ← MachineExchange.checkOrdered a.rest []
+    let ⟨remaining⟩ ← MachineExchange.checkOrdered b.rest
+      [(swap.id, .decl .const swap.x (.bool swap.flag), swap.env)]
     return ⟨swap, op, b.argument, b.result, distinct, b.atCall, pending,
-      ⟨a, left, early, dest, same, route.1⟩, ⟨b, right, late, rfl, rfl, route.2⟩, safe⟩
+      ⟨a, left, early, dest, same, route.1⟩, ⟨b, right, late, rfl, rfl, route.2⟩, safe, terminal, remaining⟩
   throw "not a host conversation"
 
 /-- Two public spellings resolve to the writer's one captured cell. -/
@@ -139,27 +146,69 @@ theorem WriterWindow.writerAfterThrow (c : WriterWindow p q w d n)
 
 variable {arg e : Primitive} {next : w.σ}
 
+namespace AtRequest
+
+variable {program : Program} {s : State w} {op : String} {argument : Val} {result : Addr}
+
+theorem dispatch (a : AtRequest program d n s op argument result) (primitive : argument = arg.val) :
+    a.cut.production = Machine.converse (n+4) hostCode []
+      (.host op (.prim .undef) [.prim arg] false) s := by
+  change Machine.call (n+5) a.cut.callee .undef [a.cut.argument] a.cut.atCall = _
+  rw [a.operands.1, a.operands.2, a.state, ExternalCall.machine a.route (n+4), primitive]
+  cases arg <;> rfl
+
 /-- One primitive host throw bypasses both the initializer's assignment
 and the rest of the program. Derive the final state from dispatch. -/
-theorem AtRequest.thrown {program : Program} {s : State w} {op : String} {argument : Val} {result : Addr}
-    (a : AtRequest program d n s op argument result)
-    (primitive : argument = arg.val)
+theorem thrown (a : AtRequest program d n s op argument result) (primitive : argument = arg.val)
     (reply : w.talk (.host op (.prim .undef) [.prim arg] false) s.world.state =
       (.throw (.prim e), next)) :
     Machine.runProgram w d (n+15) program = .throw e.val (update s next) := by
-  let msg := Told.host op (.prim .undef) [.prim arg] false
-  have dispatch : a.cut.production = Machine.converse (n+4) hostCode [] msg s := by
-    change Machine.call (n+5) a.cut.callee .undef [a.cut.argument] a.cut.atCall = _
-    rw [a.operands.1, a.operands.2, a.state, ExternalCall.machine a.route (n+4), primitive]
-    cases arg <;> rfl
-  have ask : talk msg s = .ok (.throw (.prim e)) (update s next) := by
-    rw [talk_apply, show w.talk msg s.world.state = _ from reply]
-    rfl
   have threw : a.cut.production = .throw e.val (update s next) := by
-    rw [dispatch, Machine.converse]
-    simp only [conversationStep, M.bind_apply, ask]
+    rw [a.dispatch primitive, Machine.converse]
+    simp only [conversationStep, M.bind_apply, talk_apply, reply]
     rfl
   exact (a.reached.thrown threw).2
+
+/-- A return initializes the result before running the actual remaining
+units at the original statement budget, with the queue still intact. -/
+theorem returned (a : AtRequest program d n s op argument result) {v : Primitive}
+    (primitive : argument = arg.val)
+    (reply : w.talk (.host op (.prim .undef) [.prim arg] false) s.world.state =
+      (.done (.prim v), next)) :
+    beforeJobs w d (n+15) program =
+      Machine.runUnits (n+15) a.cut.rest { (update s next).assign result v.val with region := 0 } := by
+  have ok : a.cut.production = .ok v.val (update s next) := by
+    rw [a.dispatch primitive, Machine.converse]
+    simp only [conversationStep, M.bind_apply, talk_apply, reply]
+    rfl
+  rw [(a.reached.returned ok).2.2.2, MachineSites.Cut.after, a.destination]
+
+end AtRequest
+
+/-- The two schedules rejoin before any job runs. Even when the prefix
+queued work, both production runs use the same state for the FIFO drain. -/
+theorem WriterWindow.joined (c : WriterWindow p q w d n) {v : Primitive}
+    (primitive : c.argument = arg.val)
+    (reply : w.talk (.host c.operation (.prim .undef) [.prim arg] false) c.state.world.state =
+      (.done (.prim v), next)) :
+    let t := { ((update c.state next).assign c.result v.val).assign c.cell (.bool c.flag) with region := 0 }
+    beforeJobs w d (n+15) p = .ok () t ∧ beforeJobs w d (n+15) q = .ok () t ∧
+      Machine.runProgram w d (n+15) p = Machine.drainJobs (n+15) (n+15) t ∧
+      Machine.runProgram w d (n+15) q = Machine.drainJobs (n+15) (n+15) t := by
+  intro t
+  have left : beforeJobs w d (n+15) p = .ok () t := by
+    rw [c.early.returned primitive reply, c.terminal.runs w (n+13)]
+    change Res.ok () { ((update c.state next).assign c.cell (.bool c.flag)).assign c.result v.val with region := 0 } = _
+    rw [State.assign_comm _ _ _ _ _ c.distinct]
+  have right : beforeJobs w d (n+15) q = .ok () t := by
+    let s := { (update c.state next).assign c.result v.val with region := 0 }
+    have write := SharedPrefix.literalWrite (s := s) (id := c.id) (kind := .const)
+      (e := .bool c.flag) (v := .bool c.flag) (by decide) c.link rfl (n+13)
+    rw [c.late.returned primitive reply, c.remaining.runs w (n+13), Machine.runUnits,
+      M.bind_apply, write, ite_eq_right (by omega)]
+    rfl
+  exact ⟨left, right, MachineCheckpoint.production (error := none) left,
+    MachineCheckpoint.production (error := none) right⟩
 
 /-- The source has initialized the flag and the installed program has
 not. Both dispatches see the same host state, so one reply suffices. -/
