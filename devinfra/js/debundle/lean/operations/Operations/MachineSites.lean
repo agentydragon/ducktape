@@ -163,6 +163,16 @@ def locate (n count : Nat) (units : List LinkedUnit) (s : State w) (k : Kind := 
     | _, _ => throw "missing result cell or incomplete prefix"
   | _ => throw "expected a direct call with one lexical argument"
 
+/-- A completed prefix may be proved separately. Keep the actual call
+and suffix, including the state in which the operands were evaluated. -/
+def Found.prepend {units pre tail : List LinkedUnit} {s t : State w}
+    (a : Found n tail t k) (split : units = pre ++ tail)
+    (ran : Machine.runUnits (n+15) pre s = .ok () t) : Found n units s k :=
+  { a with
+    pre := pre ++ a.pre
+    split := by rw [split, List.append_assoc]; exact congrArg (pre ++ ·) a.split
+    ran := by rw [MachineExchange.append, M.bind_apply, ran]; exact a.ran }
+
 theorem Found.run {units} {s : State w} (a : Found n units s k) :
     Machine.runUnits (n+15) units s = a.cut.resume a.cut.production := by
   conv => lhs; rw [a.split, MachineExchange.append, M.bind_apply, a.ran]
