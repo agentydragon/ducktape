@@ -51,7 +51,7 @@ func runJournalMaintenance(ctx context.Context, command string, args []string) e
 		return fmt.Errorf("load sampler settings: %w", err)
 	}
 	destination := settings.GetHistoryTarget()
-	conn, err := historyexport.OpenJournalMaintenanceConn(destination, settings.GetHistoryTokenFile(), peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
+	conn, err := historyexport.OpenJournalMaintenanceConn(destination, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), settings.HistoryExportTimeout())
 	if err != nil {
 		return err
 	}

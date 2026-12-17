@@ -19,25 +19,25 @@ type HTTPBodyHandoffProbe struct {
 
 // OpenJournalMaintenanceConn dials History ingress as the Sampler service. Journal
 // maintenance authenticates the service directly even after the execution Identity retires.
-func OpenJournalMaintenanceConn(target, tokenFile string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
+func OpenJournalMaintenanceConn(target string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
 	if !tls.UsesSVID() {
 		return nil, errors.New("journal maintenance requires the Sampler service SVID")
 	}
-	return dialHistoryIngress(target, tokenFile, tls, timeout)
+	return dialHistoryIngress(target, tls, timeout)
 }
 
-func dialHistoryIngress(target, tokenFile string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
+func dialHistoryIngress(target string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
 	if tls == nil || tls.ServerURI != peertls.HistoryIngressURI {
 		return nil, errors.New("journal maintenance requires verified History ingress TLS")
 	}
-	if err := tls.ValidateCaller(tokenFile, peertls.CentralSamplerURI); err != nil {
+	if err := tls.ValidateCaller("", peertls.CentralSamplerURI); err != nil {
 		return nil, err
 	}
-	return bearer.Dial(target, tokenFile, timeout, tls)
+	return bearer.Dial(target, "", timeout, tls)
 }
 
-func OpenHTTPBodyHandoffProbe(target, tokenFile string, tls *peertls.ClientTLS, timeout time.Duration) (*HTTPBodyHandoffProbe, error) {
-	history, err := dialHistoryIngress(target, tokenFile, tls, timeout)
+func OpenHTTPBodyHandoffProbe(target string, tls *peertls.ClientTLS, timeout time.Duration) (*HTTPBodyHandoffProbe, error) {
+	history, err := dialHistoryIngress(target, tls, timeout)
 	if err != nil {
 		return nil, err
 	}

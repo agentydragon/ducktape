@@ -293,7 +293,7 @@ func startSamplerExport(ctx context.Context, f samplerExportFixture, sessionID s
 func startSamplerExportWithPaging(ctx context.Context, f samplerExportFixture, sessionID string, paging historyexport.Paging) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, "", f.tls, paging)
+		done <- historyexport.ExportSession(ctx, f.source.Outbox(), sessionID, f.target, f.tls, paging)
 	}()
 	return done
 }
@@ -458,7 +458,7 @@ func TestBulkJournalReclamationWithHistory(t *testing.T) {
 	}
 	tail := uint64(len(original))
 	exportSamplerHistoryThrough(t, f, id, tail)
-	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, "", f.tls, callDeadline)
+	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, f.tls, callDeadline)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +519,7 @@ func TestRestoredHistoryReconcilesReclaimedSamplerJournal(t *testing.T) {
 	tail := uint64(len(original))
 	exportSamplerHistoryThrough(t, f, id, tail)
 	restoreUnprotected := integrationDatabase.DumpClone(t, f.historyDB)
-	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, "", f.tls, callDeadline)
+	conn, err := historyexport.OpenJournalMaintenanceConn(f.target, f.tls, callDeadline)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -645,7 +645,7 @@ func testLegacyHTTPPruning(t *testing.T, retire bool) {
 		t.Fatal(err)
 	}
 	f.source = f.source.WithHTTPBodyPolicy(f.target, false)
-	probe, err := historyexport.OpenHTTPBodyHandoffProbe(f.target, "", f.tls, callDeadline)
+	probe, err := historyexport.OpenHTTPBodyHandoffProbe(f.target, f.tls, callDeadline)
 	if err != nil {
 		t.Fatal(err)
 	}

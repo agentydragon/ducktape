@@ -191,8 +191,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
     assert llm_connection["auth"] == {"type": "agentplane_ingress"}
-    assert "history_token_file" not in config
-    assert "gateway_token_file" not in config
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
     mounts = {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in container["volumeMounts"]}
     for tls, server_uri in (

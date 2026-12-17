@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,7 +42,6 @@ import (
 var fixturePaging = historyexport.Paging{PageEntries: 16, PagesPerTurn: 16}
 
 type fixtureHistory struct {
-	serviceSVID bool
 	ingresspb.UnimplementedSessionJournalIngressServer
 	mu                  sync.Mutex
 	entries             map[uint64]*eventlogpb.EventEntry
@@ -73,11 +70,8 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 	if identity == nil || identity.GetName() == "" || identity.GetUid() == "" {
 		return status.Error(codes.Unauthenticated, "fixture announcement has no execution Identity")
 	}
-	authenticated := len(authorization) == 1 && authorization[0] == workloadauth.DelegatedScheme+" test-history-token"
-	if h.serviceSVID {
-		authenticated = len(authorization) == 0
-	}
-	if !authenticated || len(delegations) != 1 {
+	// The Sampler SVID authenticates the service; the call carries only the Delegation envelope.
+	if len(authorization) != 0 || len(delegations) != 1 {
 		return status.Error(codes.Unauthenticated, "fixture delegated service bearer refused")
 	}
 	envelope := new(delegationpb.Delegation)
@@ -157,16 +151,17 @@ func (h *fixtureHistory) Push(stream grpc.BidiStreamingServer[ingresspb.PushFram
 	}
 }
 
-func startFixtureHistory(t *testing.T, h *fixtureHistory) (string, string) {
+// startFixtureHistory serves h over mutual TLS and returns the central Sampler's client TLS for it.
+func startFixtureHistory(t *testing.T, h *fixtureHistory) (string, *peertls.ClientTLS) {
 	t.Helper()
-	server := grpc.NewServer()
-	ingresspb.RegisterSessionJournalIngressServer(server, h)
-	target := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "history-token")
-	if err := os.WriteFile(tokenFile, []byte("test-history-token"), 0600); err != nil {
+	ca := peertlstesting.NewCA(t)
+	creds, err := ca.Issue(t, peertls.HistoryIngressURI).ServerCredentials(peertls.CentralSamplerURI)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return target, tokenFile
+	server := grpc.NewServer(grpc.Creds(creds))
+	ingresspb.RegisterSessionJournalIngressServer(server, h)
+	return grpcserver.Serve(t, server), ca.IssueClientTLS(t, peertls.CentralSamplerURI, peertls.HistoryIngressURI)
 }
 
 func exportFixtureSession(t *testing.T, store *Store) *Session {
@@ -356,13 +351,13 @@ func TestHistoryExportReconcilesLostAcknowledgementAndConcurrentCommits(t *testi
 		_, err := store.CompactJournal(t.Context(), session.ID, true)
 		return err
 	}
-	target, token := startFixtureHistory(t, history)
+	target, tls := startFixtureHistory(t, history)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err == nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err == nil {
 		t.Fatal("first export did not observe the lost acknowledgement")
 	}
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	current, err := store.GetSession(ctx, session.ID, "")
@@ -393,7 +388,7 @@ func TestHistoryExportReconcilesLostAcknowledgementAndConcurrentCommits(t *testi
 	if _, err := store.DB().ExecContext(ctx, "DELETE FROM sampler_export_checkpoint"); err != nil {
 		t.Fatal(err)
 	}
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	checkpoint, err = store.Checkpoint(ctx, session.ID, target)
@@ -406,7 +401,7 @@ func TestHistoryExporterWakesForAnotherWriterAndListenerReconnect(t *testing.T) 
 	store, databaseURL := newTestStoreWithDSN(t)
 	session := exportFixtureSession(t, store)
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 1024)}
-	target, token := startFixtureHistory(t, history)
+	target, tls := startFixtureHistory(t, history)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	dsn := postgres.URLWithApplicationName(t, databaseURL, "central-sampler-export-fixture")
@@ -417,7 +412,7 @@ func TestHistoryExporterWakesForAnotherWriterAndListenerReconnect(t *testing.T) 
 	defer hub.Close()
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- historyexport.Run(ctx, store, target, token, OutboxChannel, hub, nil, fixturePaging)
+		stopped <- historyexport.Run(ctx, store, target, OutboxChannel, hub, tls, fixturePaging)
 	}()
 	defer func() {
 		cancel()
@@ -474,10 +469,10 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 		t.Fatal(err)
 	}
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 1024)}
-	target, token := startFixtureHistory(t, history)
+	target, tls := startFixtureHistory(t, history)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, paging); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, paging); err != nil {
 		t.Fatal(err)
 	}
 	history.mu.Lock()
@@ -504,7 +499,7 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 	}
 	defer hub.Close()
 	stopped := make(chan error, 1)
-	go func() { stopped <- historyexport.Run(ctx, store, target, token, OutboxChannel, hub, nil, paging) }()
+	go func() { stopped <- historyexport.Run(ctx, store, target, OutboxChannel, hub, tls, paging) }()
 	defer func() {
 		cancel()
 		if err := <-stopped; err != nil && !errors.Is(err, context.Canceled) {
@@ -525,7 +520,7 @@ func TestHistoryExporterRotatesOneSessionAcrossFiniteQuanta(t *testing.T) {
 
 func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 1024)}
-	target, token := startFixtureHistory(t, history)
+	target, tls := startFixtureHistory(t, history)
 	store := newTestStore(t)
 	store.httpBodyReleaseTarget = target
 	store.httpBodyDeleteBatch = 1
@@ -636,14 +631,14 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A pre-handoff receiver cannot safely accept the new representation.
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err == nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err == nil {
 		t.Fatal("sent a detached body to a legacy receiver")
 	}
 	checkPending(2)
 	history.mu.Lock()
 	history.httpBodyHandoff, history.loseAcknowledgement = true, true
 	history.mu.Unlock()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, fixturePaging); err == nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err == nil {
 		t.Fatal("expected a lost acknowledgement")
 	}
 	checkPending(2)
@@ -664,7 +659,7 @@ func TestHTTPBodiesWaitForDurableHandoff(t *testing.T) {
 	if pending, err := restarted.PendingSessions(ctx, target, "", 10, false); err != nil || len(pending) != 1 || pending[0].ID != session.ID {
 		t.Fatalf("missing pending cleanup after restart: sessions=%v err=%v", pending, err)
 	}
-	if err := historyexport.ExportSession(ctx, restarted, session.ID, target, token, nil, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, restarted, session.ID, target, tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	checkPending(0)
@@ -718,7 +713,7 @@ func TestLegacyHTTPBodyRowsRemainReadable(t *testing.T) {
 
 func TestHTTPBodyHandoffDuringPartialExport(t *testing.T) {
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 1024), httpBodyHandoff: true}
-	target, token := startFixtureHistory(t, history)
+	target, tls := startFixtureHistory(t, history)
 	store := newTestStore(t)
 	session := exportFixtureSession(t, store)
 	ctx := t.Context()
@@ -744,7 +739,7 @@ func TestHTTPBodyHandoffDuringPartialExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	paging := historyexport.Paging{PageEntries: first, PagesPerTurn: 1}
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, token, nil, paging); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, paging); err != nil {
 		t.Fatal(err)
 	}
 	if cp, err := store.Checkpoint(ctx, session.ID, target); err != nil || cp != nil {
@@ -838,7 +833,6 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	session := exportFixtureSession(t, store)
 	appendAPBTestJournalThrough(t, store, session.ID, 6)
 	history := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
-	history.serviceSVID = true
 	ca := peertlstesting.NewCA(t)
 	creds, err := ca.Issue(t, peertls.HistoryIngressURI).ServerCredentials(peertls.CentralSamplerURI)
 	if err != nil {
@@ -879,7 +873,7 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 			t.Fatalf("reclaim: %+v %v", r, err)
 		}
 	}}
-	if err := historyexport.ExportSession(ctx, outbox, session.ID, target, "", tls, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, outbox, session.ID, target, tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	history.mu.Lock()
@@ -892,11 +886,11 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 		t.Fatalf("idle protection reconciliation: %+v %v", pending, err)
 	}
 	protected.Store(1)
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err == nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err == nil {
 		t.Fatal("accepted restored History with ACK but insufficient protection")
 	}
 	protected.Store(2)
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	history.mu.Lock()
@@ -910,7 +904,7 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 		history.mu.Lock()
 		history.snapshots = []*sessionpb.Attached{{LastCursor: snapshotCursor}}
 		history.mu.Unlock()
-		if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {
+		if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err != nil {
 			t.Fatal(err)
 		}
 		history.mu.Lock()
@@ -926,7 +920,7 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	history.snapshots = []*sessionpb.Attached{{LastCursor: 2}}
 	clear(history.entries)
 	history.mu.Unlock()
-	if err := historyexport.ExportSession(ctx, store, session.ID, target, "", tls, fixturePaging); err != nil {
+	if err := historyexport.ExportSession(ctx, store, session.ID, target, tls, fixturePaging); err != nil {
 		t.Fatal(err)
 	}
 	history.mu.Lock()
@@ -940,12 +934,12 @@ func TestExportReannouncesAfterConcurrentReclamation(t *testing.T) {
 	history.initialACK = &staleACK
 	history.mu.Unlock()
 	mustNotRead := &advancingJournal{Store: store, advance: func() { t.Fatal("stale receiver triggered a journal read") }}
-	if err := historyexport.ExportSession(ctx, mustNotRead, session.ID, target, "", tls, fixturePaging); err == nil || !strings.Contains(err.Error(), "History cursor 1 below reclaimed journal floor 2") {
+	if err := historyexport.ExportSession(ctx, mustNotRead, session.ID, target, tls, fixturePaging); err == nil || !strings.Contains(err.Error(), "History cursor 1 below reclaimed journal floor 2") {
 		t.Fatalf("receiver ACK below reclaimed floor: %v", err)
 	}
 	stale := &fixtureHistory{entries: map[uint64]*eventlogpb.EventEntry{}, received: make(chan uint64, 8)}
-	staleTarget, staleToken := startFixtureHistory(t, stale)
-	if err := historyexport.ExportSession(ctx, store, session.ID, staleTarget, staleToken, nil, fixturePaging); err == nil || !strings.Contains(err.Error(), "requires its original History destination") {
+	staleTarget, staleTLS := startFixtureHistory(t, stale)
+	if err := historyexport.ExportSession(ctx, store, session.ID, staleTarget, staleTLS, fixturePaging); err == nil || !strings.Contains(err.Error(), "requires its original History destination") {
 		t.Fatalf("changed History destination: %v", err)
 	}
 }

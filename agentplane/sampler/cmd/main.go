@@ -182,7 +182,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	running.Go(func() error { return runtime.Run(runningCtx, hub) })
 	if settings.HistoryTarget != nil {
 		running.Go(func() error {
-			return historyexport.Run(runningCtx, store, settings.GetHistoryTarget(), settings.GetHistoryTokenFile(), sessionstore.OutboxChannel, hub, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), historyexport.Paging{
+			return historyexport.Run(runningCtx, store, settings.GetHistoryTarget(), sessionstore.OutboxChannel, hub, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), historyexport.Paging{
 				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(), Timeout: settings.HistoryExportTimeout(),
 				PendingScanInterval: settings.HTTPBodyGCInterval(),
 				CoalesceWindow:      settings.ExportCoalesceWindow(),

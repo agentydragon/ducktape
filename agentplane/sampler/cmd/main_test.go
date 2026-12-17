@@ -81,7 +81,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"executor_codex": "/usr/local/bin/codex",
 		"logs": "/tmp/sampler-logs",
 		"gateway_target": "runner-gateway.fixture.svc:8080",
-		"gateway_token_file": "/var/run/secrets/gateway/token",
+		"gateway_tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/session-dispatcher", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"},
 		"max_live_sessions": 1,
 		"rpc_timeout_seconds": 1,
 		"lease_seconds": 60

@@ -43,13 +43,13 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.history_target"
-    message: "history_token_file and history_tls require history_target"
-    expression: "has(this.history_target) || !(has(this.history_token_file) || has(this.history_tls))"
+    message: "history_tls requires history_target"
+    expression: "has(this.history_target) || !has(this.history_tls)"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_caller"
-    message: "history_target needs either history_tls with the central Sampler SVID or history_token_file"
-    expression: "!has(this.history_target) || (has(this.history_tls.client_uri) ? this.history_tls.client_uri == 'spiffe://agentplane/central-sampler' && !has(this.history_token_file) : has(this.history_token_file))"
+    message: "history_target needs history_tls with the central Sampler SVID"
+    expression: "!has(this.history_target) || this.history_tls.client_uri == 'spiffe://agentplane/central-sampler'"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_server"
@@ -58,13 +58,13 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_target"
-    message: "gateway_token_file and gateway_tls require gateway_target"
-    expression: "has(this.gateway_target) || !(has(this.gateway_token_file) || has(this.gateway_tls))"
+    message: "gateway_tls requires gateway_target"
+    expression: "has(this.gateway_target) || !has(this.gateway_tls)"
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_caller"
-    message: "gateway_target needs either gateway_tls with the central Sampler SVID or gateway_token_file"
-    expression: "!has(this.gateway_target) || (has(this.gateway_tls.client_uri) ? this.gateway_tls.client_uri == 'spiffe://agentplane/central-sampler' && !has(this.gateway_token_file) : has(this.gateway_token_file))"
+    message: "gateway_target needs gateway_tls with the central Sampler SVID"
+    expression: "!has(this.gateway_target) || this.gateway_tls.client_uri == 'spiffe://agentplane/central-sampler'"
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_server"
@@ -204,10 +204,10 @@ message Settings {
   // Skip raw capture when both the sampler and History explicitly discard bodies.
   bool omit_http_body_capture = 20;
   string history_target = 21 [(buf.validate.field).string.min_len = 1];
-  string history_token_file = 22 [(buf.validate.field).string.min_len = 1];
+  reserved 22, 24;
+  reserved history_token_file, gateway_token_file;
   // A fixed address; placeholders are not supported.
   string gateway_target = 23 [(buf.validate.field).string.pattern = "^[^{}]+$"];
-  string gateway_token_file = 24 [(buf.validate.field).string.min_len = 1];
   string direct_executor_target = 25 [(buf.validate.field).string.min_len = 1];
   bool direct_executor_insecure_localtest = 26;
   int32 max_live_sessions = 27 [
