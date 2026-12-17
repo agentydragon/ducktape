@@ -91,7 +91,36 @@ private def nested : IO Unit := do
   if ← accepts (.obj [.proto ui]) "first" then
     throw (IO.userError "projected an inherited property")
 
+private def strings : IO Unit := do
+  let label := Expr.binary .add (.str "p:") (.unary .toString (.var "x"))
+  let p := Program.single [.decl .let_ "x" (.str "q"), .decl .const "spare" (.num 1),
+    .decl .const "label" label]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link strings")
+  let [seed, spare, use] := unitsOf linked | throw (IO.userError "string schedule")
+  let .ok () reached := Machine.runUnits 64 [seed] ready | throw (IO.userError "string prefix")
+  let project := fun s e => MachineProjection.project .empty s use.env e
+  let some projected := project reached label | throw (IO.userError "string projection")
+  unless projected.cost == 7 && projected.value == .str "p:q" do throw (IO.userError "wrong string read")
+  let run := fun n => Machine.run n (.expr use.env label, []) reached
+  let .fuel := run 7 | throw (IO.userError "string returned before observation step")
+  let .ok (.val (.str text)) _ := run 8 | throw (IO.userError "string observation")
+  unless text == "p:q" do throw (IO.userError "wrong machine string")
+  let nested := Expr.binary .add label (.str "!")
+  let some longer := project reached nested | throw (IO.userError "nested string projection")
+  unless longer.cost == 11 && longer.value == .str "p:q!" do throw (IO.userError "nested string read")
+  let swap := fun prior peer =>
+    (MachineExchange.checkSchedule? (prior ++ [peer, use]) (prior ++ [use, peer]) 64 ready).isSome
+  unless swap [seed] spare do throw (IO.userError "string exchange")
+  if (project ready label).isSome || swap [] spare then throw (IO.userError "string read through TDZ")
+  let write : LinkedUnit := (spare.id, .expr (.assign (.var "x") (.str "changed")), spare.env)
+  if swap [seed] write then throw (IO.userError "string exchange crossed a write to its operand")
+  let obj : LinkedUnit := (seed.id, .decl .let_ "x" (.obj []), seed.env)
+  let .ok () objectState := Machine.runUnits 64 [obj] ready | throw (IO.userError "object prefix")
+  if (project objectState label).isSome || swap [obj] spare then
+    throw (IO.userError "treated object conversion as an unchanged string")
+
 public def main : IO Unit := do
   promised
   fields
   nested
+  strings

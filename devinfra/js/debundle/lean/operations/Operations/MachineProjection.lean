@@ -25,6 +25,20 @@ private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
   rfl
 
+theorem Reads.literal (hit : a.literalValue? = some v) : Reads s env a 1 v := by
+  intro k n
+  cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
+    subst v <;> rfl
+
+/-- ToString on a String is identity. Entering the operand and resuming its
+frame still consume two transitions. -/
+theorem Reads.toString {text : JSString} (arg : Reads s env a i (.str text)) :
+    Reads s env (.unary .toString a) (i + 2) (.str text) := by
+  intro k n
+  rw [show n + (i + 2) = n + 1 + i + 1 by omega]
+  change Machine.run (n + 1 + i) (.expr env a, .unaryOperand .toString :: k) s = _
+  rw [arg] <;> rfl
+
 theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads s env (.var name) 1 v :=
   fun k n => resumeValue live k n
 
@@ -168,15 +182,34 @@ private def projectPath (s : State w) (env : Env) (e : Expr) : Option (Projectio
   return ⟨[path.root], path.value, pathExtra e + 1, fun t agree heap =>
     path.replay t (agree path.root (by simp)) fun _ _ => by simp only [State.objAt, heap]⟩
 
-private def atom (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+private def binary? (op : BinOp) (left : Projection s env a) (right : Projection s env b) :
+    Option (Projection s env (.binary op a b)) := do
+  let ⟨value, ok⟩ ← directBinary? w op left.value right.value
+  return ⟨left.cells ++ right.cells, value, left.cost + right.cost + 3, by
+    intro t agree heap
+    exact Reads.binary (left.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
+      (right.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)
+      fun n => congrFun (ok (Machine.call n)) t⟩
+
+/-- Besides atomic operands, recognize the nested String additions and
+ToString operations used by untagged templates. -/
+private def operand (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .var name => projectPath s env (.var name)
-  | e =>
-    match lit : e.literalValue? with
-    | some v => some ⟨[], v, 1, by
-        intro t _ _ k n
-        cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
-          subst v <;> rfl⟩
-    | none => none
+  | .unary .toString arg => do
+    let p ← operand s env arg
+    match h : p.value with
+    | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
+        Reads.toString (h ▸ p.replay t agree heap)⟩
+    | _ => none
+  | .binary .add a b => do
+    let left ← operand s env a
+    let right ← operand s env b
+    guard (left.value matches .str _)
+    guard (right.value matches .str _)
+    binary? .add left right
+  | e => do
+    let ⟨v, hit⟩ ← e.literalValue?.attach
+    return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
 
 private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
     Option (Projection s env e) :=
@@ -192,15 +225,9 @@ def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → O
   | .get (.prim (.globalRef name) []) (.str key) =>
     host contract s env (.get (.prim (.globalRef name) []) (.str key))
   | .get base key => projectPath s env (.get base key)
+  | .unary .toString arg => operand s env (.unary .toString arg)
   | .binary op left right => do
-    let a ← atom s env left
-    let b ← atom s env right
-    let ⟨value, ok⟩ ← directBinary? w op a.value b.value
-    return ⟨a.cells ++ b.cells, value, a.cost + b.cost + 3, by
-      intro t agree heap
-      exact Reads.binary (a.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
-        (b.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)
-        fun n => congrFun (ok (Machine.call n)) t⟩
+    binary? op (← operand s env left) (← operand s env right)
   | _ => none
 
 end EsmSplit.Approaches.Operations.MachineProjection
