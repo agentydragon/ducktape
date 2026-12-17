@@ -1606,8 +1606,7 @@ def generate_manifests(root: Path) -> None:
     crossplane_litellm_provider_kustomization = crossplane.provider_kustomization(
         flux_chart,
         write_directory(root, crossplane_litellm_provider_artifact, crossplane.litellm_provider_chart),
-        depends_on=(crossplane_kustomization, external_secrets_operator_kustomization, forgejo_images_kustomization),
-        extra_health_check_exprs=(crossplane.FORGEJO_PULL_SECRET_HEALTH,),
+        depends_on=(crossplane_kustomization,),
         description="Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.",
     )
     forgejo_images_workspace_artifact = artifact(forgejo_images.WORKSPACE_NAME, forgejo_images.WORKSPACE_DIR)
