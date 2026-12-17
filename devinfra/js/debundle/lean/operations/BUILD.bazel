@@ -2398,6 +2398,7 @@ lean_library(
         ":operations_ordered_placement",
         ":operations_property_read",
         ":operations_schedule_evidence",
+        ":operations_seed_read_pivot",
         ":operations_stable_read",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
         "//devinfra/js/debundle/lean:corejs_host_promise",
@@ -2549,6 +2550,7 @@ lean_library(
         ":operations_record_rotation_audit",
         ":operations_regexp_audit",
         ":operations_regexp_factory_audit",
+        ":operations_seed_read_pivot_audit",
         ":operations_stable_projection_audit",
         ":operations_string_append_audit",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
@@ -3853,6 +3855,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_prefix",
+        ":operations_machine_region",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
     ],
@@ -3876,6 +3879,7 @@ lean_proof_test(
         "Operations.StringAppendAudit",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.appendAfterRetained",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.check?",
         "EsmSplit.Approaches.Operations.MachineStringAppendPlacement.Comparison.runs",
     ],
@@ -3891,6 +3895,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_schedule",
+        ":operations_startup_transfer",
         ":operations_string_append_audit",
     ],
 )
@@ -4132,6 +4137,60 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
+)
+
+lean_library(
+    name = "operations_seed_read_pivot",
+    testonly = False,
+    srcs = ["Operations/SeedReadPivot.lean"],
+    module_system = True,
+    deps = [
+        ":operations_linked_pivot_read",
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
+    ],
+)
+
+lean_library(
+    name = "operations_seed_read_pivot_audit",
+    srcs = ["Operations/SeedReadPivotAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_seed_read_pivot",
+        "//devinfra/js/debundle/lean:corejs_captured_run",
+        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+executable_test(
+    name = "seed_read_pivot_test",
+    src = "Operations/SeedReadPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        ":operations_seed_read_pivot_audit",
+    ],
+)
+
+lean_proof_test(
+    name = "seed_read_pivot_audit_axioms_test",
+    modules = ["Operations.SeedReadPivotAudit"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SeedReadPivot.Rows.runs",
+        "EsmSplit.Approaches.Operations.SeedReadPivot.Checked.holds",
+    ],
+    deps = [":operations_seed_read_pivot_audit"],
+)
+
+lean_proof_test(
+    name = "seed_read_pivot_axioms_test",
+    modules = ["Operations.SeedReadPivot"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SeedReadPivot.Rows.machine",
+        "EsmSplit.Approaches.Operations.SeedReadPivot.check?",
+    ],
+    deps = [":operations_seed_read_pivot"],
 )
 
 lean_library(

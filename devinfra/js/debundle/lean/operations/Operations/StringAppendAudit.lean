@@ -42,6 +42,17 @@ private theorem Row.step {s u t} (row : Row s u t) (w : World) (d : Display) (n 
         simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result,
           execStmt, evalExpr, M.bind_apply, alloc, initVar, bound]
         rfl
+  | @retained id env code decls funs free fs mid _ made =>
+    match n with
+    | 0 => rfl
+    | k+1 =>
+      have hit := wi_initClosures (display := d) w code (opaqueCells env decls funs free) env decls fs
+        (funs.length+1) {s with region := id+1}
+      rw [made, transportResult] at hit
+      change initClosures _ _ _ _ _ _ {linkState w d s with region := id+1} = _ at hit
+      simp only [unitStep, LinkedUnit.env, LinkedUnit.id, runUnit, inRegion_result,
+        execStmt, M.bind_apply, hit]
+      rfl
   | append write =>
     cases write with
     | @append id env x c a b bound live =>
