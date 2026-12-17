@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.ReachedStringEval
 public import EsmSplit.CoreJS.StringAppendPrefix
