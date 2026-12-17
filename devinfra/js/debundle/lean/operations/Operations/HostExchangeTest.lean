@@ -1,6 +1,7 @@
 module
 
 import Operations.DisplayMove
+import Operations.HostExchange
 import Operations.HostExchangeWriter
 import NativeJs.Input
 
@@ -72,10 +73,13 @@ private def refused (decl callback : String) : IO Unit := do
   let .error "exposed initializer" := checkInstalled split candidate (host true) 96 2
     | throw (IO.userError "did not reject the exposed private cell")
 
+  let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
+  let .error "exposed initializer" := checkWriter split.installed output (host true) split.startupDisplay 85 2
+    | throw (IO.userError "machine accepted an exported or captured private cell")
+
   -- Both schedules return the same result on the ordinary branch. Only
   -- the throw leaves the retained callback with different reads.
   if callback == "flag" then
-    let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
     let invokeSaved (p : Program) : IO (Res (host true) Val) := do
       let .throw (.str "offline") t := Machine.runProgram (host true) split.startupDisplay 100 p
         | throw (IO.userError "did not throw after registration")
@@ -84,17 +88,6 @@ private def refused (decl callback : String) : IO Unit := do
     let .ok (.bool true) _ ← invokeSaved split.installed | throw (IO.userError "missing earlier write")
     let .throw (.error .reference _) _ ← invokeSaved output | throw (IO.userError "missed callback TDZ")
 
-private def request {p q r : Program} {d : Display} {n : Nat}
-    (c : Certificate p q (host true) d n) (link : CheckedLink r (host true) d)
-    (count : Nat) (s : State (host true)) : Except String (AtRequest c r 85 s) := do
-  let ⟨cut, reached⟩ ← MachineDirectCall.locate link 85 count
-  let ⟨operands⟩ ← cut.expect c.site.callee c.site.argument
-  let ⟨result⟩ ← DisplayMove.verify (cut.result = c.site.result) "different destination"
-  let some ⟨state⟩ := StateMatch.state cut.atCall s | throw "wrong state at dispatch"
-  let ⟨route⟩ ← DisplayMove.verify (ExternalCall.eligible s c.operation .undef [c.site.argument])
-    "not a host conversation"
-  return ⟨cut, reached, operands, result, state, route⟩
-
 -- Both schedules publish the same namespace, even in the bad pair. The
 -- twin agrees at the throw and only misses the subsequent retained write.
 open DisplayMove (inspectValue verify) in
@@ -102,8 +95,11 @@ private def writerAfterThrow (redirect : Bool) : IO Unit := do
   let target := if redirect then "twin" else "live"
   let bindings := "export let live = false; let twin = false; export { " ++ target ++ " as alias }; "
   let (split, candidate) ← exampleGraph "const flag = true;" "live = true;" bindings
-  let checked ← IO.ofExcept (checkInstalled split candidate (host true) 96 4)
-  let c := checked.proof
+  let output ← IO.ofExcept (LinkedInput.installTemplates candidate split.templates)
+  let c ← IO.ofExcept (checkWriter split.installed output (host true) split.startupDisplay 85 4)
+  let .error "different captured schedule" :=
+      checkWriter split.installed split.installed (host true) split.startupDisplay 85 4
+    | throw (IO.userError "accepted a missing exchange")
   let ⟨some fn, held⟩ := inspectValue c.state.world.handed[0]? | throw (IO.userError "missing registration")
   let ⟨some obj, found⟩ := inspectValue (c.state.objAt fn) | throw (IO.userError "missing writer")
   let some live := c.entries.lookup "live" | throw (IO.userError "missing live export")
@@ -120,29 +116,26 @@ private def writerAfterThrow (redirect : Bool) : IO Unit := do
     have writes := c.writerAfterThrow (k := k) (key := key) (site := site) (old := false)
       (show ("live" : String) ≠ "alias" by decide) unique same held found plain code capture initial rfl rfl
       ["registered", "throw"] (.str "offline") 84
-    let pair ← IO.ofExcept (checkProbePair split.installed checked.output)
-    let atFlag := c.state.assign c.cell (.bool c.flag)
-    let early ← IO.ofExcept (request c (pair.before.forWorld (host true) split.startupDisplay) 5 atFlag)
-    let late ← IO.ofExcept (request c (pair.after.forWorld (host true) split.startupDisplay) 4 c.state)
-    let .error "different call state" := MachineDirectCall.compareCuts early.cut late.cut late.reached
+    let .error "different call state" :=
+        MachineDirectCall.compareCuts c.early.cut c.late.cut c.late.reached
       | throw (IO.userError "the private write must preclude a shared cut")
     let ⟨⟨op, phase, arg⟩⟩ ← IO.ofExcept (verify (c.operation = "choose" ∧
-      c.state.world.state = ["registered"] ∧ c.site.argument = .bool true) "wrong host request")
+      c.state.world.state = ["registered"] ∧ c.argument = .bool true) "wrong host request")
     have reply : (host true).talk (.host c.operation (.prim .undef) [.prim (.bool true)] false)
         c.state.world.state = (.throw (.prim (.str "offline")), ["registered", "throw"]) := by
       rw [op, phase]
       rfl
-    have _both := c.machineWriter (arg := .bool true) early late arg reply writes
+    have _both := c.machineWriter (arg := .bool true) arg reply writes
     pure ()
   | .error "different public cell", true => pure ()
   | _, _ => throw (IO.userError "wrong writer alias verdict")
-  for (program, flag) in [(split.installed, some (Val.bool true)), (checked.output, none)] do
+  for (program, flag) in [(split.installed, some (Val.bool true)), (output, none)] do
     let some rows := exports (host true) program | throw (IO.userError "missing exports")
     let some alias := rows.lookup "alias" | throw (IO.userError "missing alias")
     let .throw (.str "offline") s := Machine.runProgram (host true) split.startupDisplay 100 program
       | throw (IO.userError "expected a throw after registration")
     unless s.world.state == ["registered", "throw"] && s.cellAt c.cell == some ⟨flag, false⟩ &&
-        s.world.handed == #[fn] && s.cellAt c.site.result == some ⟨none, false⟩ &&
+        s.world.handed == #[fn] && s.cellAt c.result == some ⟨none, false⟩ &&
         s.cellAt live == some ⟨some (.bool false), true⟩ && s.cellAt alias == s.cellAt live do
       throw (IO.userError "wrong state before retained write")
     let .ok (.obj saved) u := fromW (.handle k.slot) s | throw (IO.userError "lost writer")

@@ -5896,18 +5896,42 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_host_isolation",
+    testonly = True,
+    srcs = ["Operations/HostIsolation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_call_isolation",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_visible_frame",
+    ],
+)
+
+lean_proof_test(
+    name = "host_isolation_axioms_test",
+    modules = ["Operations.HostIsolation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.HostExchange.Isolation.exported",
+        "EsmSplit.Approaches.Operations.HostExchange.Isolation.frame",
+        "EsmSplit.Approaches.Operations.HostExchange.outsideVal",
+    ],
+    deps = [":operations_host_isolation"],
+)
+
+lean_library(
     name = "operations_host_exchange",
     testonly = True,
     srcs = ["Operations/HostExchange.lean"],
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_host_isolation",
         ":operations_registration_frame",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_interaction_laws",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_private_call",
-        "//devinfra/js/debundle/lean:corejs_visible_frame",
     ],
 )
 
@@ -5916,8 +5940,6 @@ lean_proof_test(
     modules = ["Operations.HostExchange"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.equivalent",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.exported",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.frame",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.matched",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.realize",
         "EsmSplit.Approaches.Operations.HostExchange.Certificate.returns",
@@ -5937,7 +5959,7 @@ lean_library(
     deps = [
         ":operations_callback_binding",
         ":operations_display_writer",
-        ":operations_host_exchange",
+        ":operations_host_isolation",
         ":operations_machine_direct_call",
     ],
 )
@@ -5947,11 +5969,20 @@ lean_proof_test(
     modules = ["Operations.HostExchangeWriter"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.HostExchange.AtRequest.thrown",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.aliases",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.machineWriter",
-        "EsmSplit.Approaches.Operations.HostExchange.Certificate.writerAfterThrow",
+        "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.aliases",
+        "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.machineWriter",
+        "EsmSplit.Approaches.Operations.HostExchange.WriterWindow.writerAfterThrow",
     ],
     deps = [":operations_host_exchange_writer"],
+)
+
+assert_no_deps(
+    name = "host_exchange_writer_no_private_call_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_private_call$",
+        "//devinfra/js/debundle/lean/operations:operations_host_exchange$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_host_exchange_writer"],
 )
 
 executable_test(
@@ -5960,6 +5991,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_display_move",
+        ":operations_host_exchange",
         ":operations_host_exchange_writer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],

@@ -2761,10 +2761,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_call_isolation",
+    srcs = ["EsmSplit/CoreJS/CallIsolation.lean"],
+    module_system = True,
+    deps = [":corejs_reachability"],
+)
+
+lean_library(
     name = "corejs_private_call",
     srcs = ["EsmSplit/CoreJS/PrivateCall.lean"],
     module_system = True,
     deps = [
+        ":corejs_call_isolation",
         ":corejs_cell_footprint",
         ":corejs_evaluator_frame",
         ":corejs_open_call",
