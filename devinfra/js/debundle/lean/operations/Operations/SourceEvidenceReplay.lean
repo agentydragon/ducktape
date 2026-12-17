@@ -1,6 +1,7 @@
 module
 
 public import Operations.RecursiveSource
+public import Operations.SourceIsolation
 public import EsmSplit.CoreJS.StateMatch
 
 public section
@@ -42,78 +43,25 @@ def check (p : CallableReceiver.Plan) (tree : Readback) (fuel : Nat) :
 
 variable {p : CallableReceiver.Plan} {tree : Readback} {fuel : Nat}
 
-/-- A private row can be replaced before or after this call. Check the stored
-graph as well as all three call inputs; a visible capture can expose a hidden
-binding even when the callee address itself is outside the row. -/
-def isolated {W : World} (s : State W) (r : Nat) (callee this : Val) (args : List Val) : Bool :=
-  let allowed := fun node : HeapNode => node.addr.region != r
-  r != 0 && s.region != r && accessOk s [] allowed &&
-    callee.nodes.all allowed && this.nodes.all allowed && args.all fun v => v.nodes.all allowed
-
 theorem isolated_frame {W : World} {s : State W} {r callee this args}
     (view : LiveClosureSource.View p tree) (n : Nat) (ok : isolated s r callee this args) :
     FramesAt r (fun _ => False) (RecursiveSource.call (some view) n callee this args) s := by
-  simp only [isolated, Bool.and_eq_true, bne_iff_ne, List.all_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨root, region⟩, graph⟩, hc⟩, ht⟩, ha⟩ := ok
-  have access := accessOk_sound graph
-  simp only [bne_iff_ne] at access
-  have away : Away r (fun _ => False) (fun node => node.addr.region ≠ r) :=
-    ⟨fun _ h => h, fun _ _ h => h⟩
-  have frame := RecursiveSource.call_frame (W := W) (cells := []) (G := fun _ => True)
+  apply isolated_frame_of ok
+  intro away root hc ht ha
+  exact RecursiveSource.call_frame (W := W) (cells := []) (G := fun _ => True)
     away (fun _ h => ⟨h.1, h.1⟩) (fun _ => Ne.symm root) (some view) n callee this args hc ht ha
-  exact frame.framesAt s access ⟨region, trivial⟩
-
-/-- Advance an already evaluated write across a successful recursive call.
-All checks are on the incoming graph and call inputs. An abrupt call does
-not license a speculative write. -/
-def canAdvance {W : World} (s : State W) (a : Addr) (callee this : Val) (args : List Val) : Bool :=
-  writableAt s a && isolated s a.region callee this args
-
-private theorem write_ready {W : World} {s : State W} {a : Addr} (ready : Writable s a) (v : Val) :
-    writeCell a v s = .ok () (s.assign a v) := by
-  obtain ⟨old, found⟩ := ready
-  simp only [writeCell, M.bind_apply, getState, found]
-  rfl
 
 theorem advance_write {W : World} (view : LiveClosureSource.View p tree) (n : Nat)
     (a : Addr) (v callee this : Val) (args : List Val) :
     CommuteOn (fun s : State W => canAdvance s a callee this args)
-      (RecursiveSource.call (some view) n callee this args) (writeCell a v) := by
-  intro s ok t final result _ ran wrote
-  simp only [canAdvance, Bool.and_eq_true] at ok
-  obtain ⟨ready, outside⟩ := ok
-  have frame := isolated_frame view n outside
-  have keep := frame.preserves
-  rw [ran] at keep
-  change Preserves a.region (fun _ => False) s t at keep
-  have before := writable_of_writableAt ready
-  have after : Writable t a := by
-    simpa only [Writable, State.cellAt, ← keep.cells] using before
-  rw [write_ready after] at wrote
-  cases wrote
-  refine ⟨s.assign a v, write_ready before v, ?_⟩
-  have replace := frame.replace (s.heap[a.region]?.getD #[])
-    ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v })
-  rw [ran] at replace
-  have put (u : State W) (h : Preserves a.region (fun _ => False) s u) :
-      u.put a.region (s.heap[a.region]?.getD #[])
-        ((s.cells[a.region]?.getD #[]).modify a.index fun b => { b with value := some v }) =
-        u.assign a v := by
-    simp only [State.put, State.assign, ← h.heap, ← h.cells, set!_same rfl]
-    rw [modify_eq_set! _ _ _ #[]]
-  simpa only [Res.put, put s (Preserves.refl _ _ _), put t keep] using replace
+      (RecursiveSource.call (some view) n callee this args) (writeCell a v) :=
+  advance_write_of a v callee this args _ (fun ok => isolated_frame view n ok)
 
 /-- Run once and certify the complete reply under any replacement of the private row. -/
 def Checked.privateCall? (c : Checked p tree fuel) (s : State World.probe)
     (r : Nat) (callee this : Val) (args : List Val) :
-    Option { result : Res World.probe Val //
-      invoke c.view fuel callee this args s = result ∧
-      result.Preserves r (fun _ => False) s ∧
-      ∀ H C, invoke c.view fuel callee this args (s.put r H C) = result.put r H C } :=
-  if ok : isolated s r callee this args then
-    let frame := isolated_frame c.view fuel ok
-    some ⟨invoke c.view fuel callee this args s, rfl, frame.preserves, frame.replace⟩
-  else none
+    Option (PrivateResult s r (invoke c.view fuel callee this args)) :=
+  privateCallWith? s r callee this args _ (isolated_frame c.view fuel)
 
 /-- The same dispatcher, final spellings and bound executed both actual
 installations before the staging callback could return success. -/

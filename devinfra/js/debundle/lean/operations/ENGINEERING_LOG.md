@@ -285,6 +285,21 @@ uses the schedule. [RecursiveSource](Operations/RecursiveSource.lean)
 owns the comparison with stock recursive evaluation, including the
 proof that substituting the stock dispatcher recovers every outcome.
 
+## 2026-12-17: replacing a private row during a source read
+
+[SourceIsolation](Operations/SourceIsolation.lean) checks the stored
+graph, handed objects and evaluated operands before replacing a region.
+At positive fuel the intrinsic reads only the method, receiver and
+display. The [machine test](Operations/SourceIsolationTest.lean) replaces
+both objects and bindings on each installation. A stale display or
+edited closure still stops with the same reason.
+
+An initialized mutable cell admits an earlier write if the read succeeded.
+A visible capture pointing into the private row rules out the swap.
+[Recursive replay](Operations/SourceEvidenceReplay.lean) supplies its
+own call frame to the same proof. The machine proof covers only the
+intrinsic after operand evaluation.
+
 ## 2026-12-17: dispatch budgets for checked jobs
 
 [CallbackQueue.drain](Operations/CallbackQueue.lean) and
