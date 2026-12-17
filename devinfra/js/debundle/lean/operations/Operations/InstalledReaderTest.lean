@@ -106,6 +106,41 @@ private def stage (root : System.FilePath) (other : Option Readback) : IO Readba
         return .ok tree
       IO.ofExcept verdict
 
+/-! Both controls finish with the same public read as the successful writer,
+but their checked reaction history is different. -/
+private def rejectWriter (body after expected : String) (handlerReplaced : Bool) : IO Unit := do
+  let text := "let live = 1; const read = () => live; let write = (value) => { " ++ body ++
+    " }; const done = Promise.resolve(2).then(write); " ++ after ++ " export { read, write };"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let entry ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program)
+  let input ← IO.ofExcept (({} : GraphInput).push entry)
+  let graph ← IO.ofExcept (GraphState.init [.ecmascript] entry.name input)
+  let originalLink := (← IO.ofExcept graph.originalLink).link
+  let world := (ReferenceRun.select originalLink graph.promises (referenceWorld graph.promises)).1
+  let source := originalLink.forWorld world graph.startupDisplay
+  let exports ← IO.ofExcept (EntryExports.resolve entry.name source.linked)
+  let some writeSlot := exports.lookup "write" | throw (IO.userError "missing writer export")
+  let .ok () paused := beforeJobs world graph.startupDisplay 256 graph.installed
+    | throw (IO.userError "control checkpoint did not complete")
+  let .ok (.obj exportedWriter) _ := readCell writeSlot paused
+    | throw (IO.userError "missing checkpoint writer")
+  let [.reaction .fulfill (some _) (some (.obj queuedWriter)) (.num 2)] := paused.jobs.toList
+    | throw (IO.userError "control did not queue the expected fulfillment")
+  unless (queuedWriter != exportedWriter) == handlerReplaced do
+    throw (IO.userError "unexpected relationship between the exported writer and queued handler")
+  let .error reason := InstalledReader.check source entry.name "read" "write" 255 (.num 1) (.num 2)
+    | throw (IO.userError "accepted a writer job outside the normal captured-value case")
+  unless reason == expected do
+    throw (IO.userError s!"wrong writer refusal: expected {expected}, got {reason}")
+  let some readSlot := exports.lookup "read" | throw (IO.userError "missing reader export")
+  let .ok () final := Machine.runProgram world graph.startupDisplay 256 graph.installed
+    | throw (IO.userError "control startup did not complete")
+  let .ok (.obj reader) _ := readCell readSlot final | throw (IO.userError "missing final reader")
+  let .ok (.num 2) _ := Machine.call 7 (.obj reader) .undef [] final
+    | throw (IO.userError "control did not preserve the final reader value")
+
 public def main : IO Unit := IO.FS.withTempDir fun root => do
+  rejectWriter "live = value; throw 3;" "" "writer threw" false
+  rejectWriter "live = value;" "write = (value) => { live = value; };" "wrong writer or argument" true
   let redirected ← stage (root / "redirected") none
   discard <| stage (root / "original") (some redirected)
