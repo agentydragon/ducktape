@@ -1,11 +1,10 @@
 module
 
-public import Operations.EffectBridge
 public import Operations.LexicalWriteAudit
 public import Operations.MachinePrefix
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
-public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.LinkedImage
 
 public section
 
@@ -27,25 +26,25 @@ structure Step (u : LinkedUnit) where
     ∃ v, ∀ t : State w, CellsAgree (· ∈ reads) t s →
       unitStep (n+2) u t = .ok .normal {t.assign dest v with region := 0}
 
-private def step? : (u : LinkedUnit) → Option (Step u)
-  | (id, .decl kind x e, env) => do
-    let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
-    let ⟨dest, target, rhs⟩ ← SharedPrefix.resolve? env x e
-    return ⟨dest, rhs.reads, fun n s h => short n s h, by
-      intro w n s live
-      cases rhs with
-      | literal v lit =>
-        exact ⟨v, fun t _ => write ⟨dest, target, .literal v lit⟩ lexical rfl n⟩
-      | alias input src source =>
-        obtain ⟨v, hv⟩ := live src (by simp [SharedPrefix.Source.reads])
-        obtain ⟨⟨val, mutable⟩, found, value⟩ := Option.bind_eq_some_iff.mp hv
-        cases val with
-        | none => contradiction
-        | some a =>
-          cases value
-          refine ⟨v, fun t same => write ⟨dest, target, .alias input src source⟩ lexical ?_ n⟩
-          exact ⟨mutable, (same src (by simp [SharedPrefix.Source.reads])).trans found⟩⟩
-  | _ => none
+/-- Interpret a resolved write from the recorded lexical step. -/
+@[expose] def ofWrite {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
+    (r : SharedPrefix.ResolvedWrite env x e) (lexical : kind ≠ .var) :
+    Step (id, .decl kind x e, env) :=
+  ⟨r.dest, r.source.reads, fun n s h => short n s h, by
+    intro w n s live
+    obtain ⟨dest, target, rhs⟩ := r
+    cases rhs with
+    | literal v lit =>
+      exact ⟨v, fun t _ => write ⟨dest, target, .literal v lit⟩ lexical rfl n⟩
+    | alias input src source =>
+      obtain ⟨v, hv⟩ := live src (by simp [SharedPrefix.Source.reads])
+      obtain ⟨⟨val, mutable⟩, found, value⟩ := Option.bind_eq_some_iff.mp hv
+      cases val with
+      | none => contradiction
+      | some a =>
+        cases value
+        refine ⟨v, fun t same => write ⟨dest, target, .alias input src source⟩ lexical ?_ n⟩
+        exact ⟨mutable, (same src (by simp [SharedPrefix.Source.reads])).trans found⟩⟩
 
 def Live (s : State w) (xs : List Addr) : Prop :=
   ∀ a ∈ xs, ∃ v, (s.cellAt a).bind Binding.value = some v
@@ -83,30 +82,23 @@ theorem lexicalRun {s last : State World.probe} {known out : List Addr}
     · simp only [small, false_and, ↓reduceIte] at ih ⊢
       exact ih
 
-/-- Validate both footprints and discharge the TDZ obligations from the
-current schedule. The equal result includes the prefix's abrupt states. -/
-def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (ExactProjectedSwap.EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]))) := do
-  let left ← EffectBridge.derive? a.stmt
-  let right ← EffectBridge.derive? b.stmt
-  let x ← step? a
-  let y ← step? b
-  let ⟨safe⟩ ← EffectBridge.check? [left,right] 0 1 a b x.dest y.dest x.reads y.reads
-  let budget ← MachinePrefix.lexicalBudget? ready pre
-  if live : ∀ c ∈ x.reads ++ y.reads, c ∈ budget.known ∧
-      ((budget.next.cellAt c).bind Binding.value).isSome then
-    return ⟨by
-      intro w display n
-      simp only [runUnits_append, M.bind_apply]
-      cases ran : runUnits n pre (linkState w display ready) with
-      | ok _ s =>
-        rw [lexicalRun budget.lexical] at ran
-        split at ran <;> cases ran
-        exact commute x y safe n _
-          (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_left _ h)).2)
-          (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_right _ h)).2)
-      | _ => rfl⟩
-  else none
+/-- The accepted pair has equal runs in every world, including fuel
+exhaustion in the prefix before either write can execute. -/
+theorem runs {ready next : State World.probe} {pre : List LinkedUnit} {known : List Addr}
+    (x : Step a) (y : Step b)
+    (safe : x.dest ≠ y.dest ∧ y.dest ∉ x.reads ∧ x.dest ∉ y.reads)
+    (prefixRun : MachinePrefix.Lexical ready [] pre next known)
+    (live : ∀ c ∈ x.reads ++ y.reads, c ∈ known ∧ ((next.cellAt c).bind Binding.value).isSome)
+    (w : World) (display : Display) (n : Nat) :
+    runUnits n (pre ++ [a,b]) (linkState w display ready) =
+      runUnits n (pre ++ [b,a]) (linkState w display ready) := by
+  rw [runUnits_append, runUnits_append, M.bind_apply, M.bind_apply, lexicalRun prefixRun]
+  by_cases low : n < 2 ∧ pre.isEmpty = false
+  · rw [ite_eq_left low]
+  · rw [ite_eq_right low]
+    exact commute x y safe n _
+      (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_left _ h)).2)
+      (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_right _ h)).2)
 
 end EsmSplit.Approaches.Operations.LexicalExchange
 
