@@ -112,7 +112,7 @@ async def two_harness_threads_keep_their_context_after_sandbox_suspend_resume(wo
             control,
             case.sandboxes,
             worker.scripted,
-            Executor(template=POD_TEMPLATE, cwd="/state/work"),
+            Executor(template=POD_TEMPLATE, cwd="/state/workspaces/work"),
         )
 
 

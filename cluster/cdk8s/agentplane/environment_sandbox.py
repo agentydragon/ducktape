@@ -188,8 +188,8 @@ class EnvironmentSandboxTemplate(Construct):
         self.spec = self._add_environment_template()
 
     def _execution_mounts(self) -> list[k8s.VolumeMount]:
+        """What commands need. Runtime and harness state (the state claim) stays out of the executor."""
         return [
-            k8s.VolumeMount(name=template_storage.STATE, mount_path=_STATE_DIR),
             k8s.VolumeMount(name=template_storage.WORKSPACE, mount_path=_WORKSPACE_DIR),
             k8s.VolumeMount(name=_ENVIRONMENT_VOLUME_NAME, mount_path=_ENVIRONMENT_DIR, read_only=True),
             *self.trust_mounts,
@@ -226,7 +226,7 @@ class EnvironmentSandboxTemplate(Construct):
                 "--binary",
                 _EXECUTION_SERVICE_BINARY,
             ],
-            working_dir=_STATE_DIR,
+            working_dir=_WORKSPACE_DIR,
             security_context=sandbox_pod.workload_security_context(),
             env=sandbox_pod.workload_environment(
                 self.env, [*sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)]
@@ -264,6 +264,8 @@ class EnvironmentSandboxTemplate(Construct):
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
+            # Session working directories must be on the workspace claim: the executor sees no other claim.
+            workspace_root=_WORKSPACE_DIR,
             initialization_cwd=_STATE_DIR,
             control=config_pb2.EnvironmentRuntimeControl(
                 listen_address=f"0.0.0.0:{ENVIRONMENT_RUNTIME_SERVICE_PORT}",
@@ -345,6 +347,7 @@ class EnvironmentSandboxTemplate(Construct):
             or container_resources(cpu="50m", memory="256Mi", cpu_limit="1", memory_limit="2Gi"),
             ports=[k8s.ContainerPort(name="env-runtime", container_port=ENVIRONMENT_RUNTIME_SERVICE_PORT)],
             volume_mounts=[
+                k8s.VolumeMount(name=template_storage.STATE, mount_path=_STATE_DIR),
                 *self._execution_mounts(),
                 k8s.VolumeMount(
                     name=_CONFIG_VOLUME, mount_path=CONFIG_FILE, sub_path="environment-runtime.json", read_only=True

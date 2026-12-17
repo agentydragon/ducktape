@@ -419,7 +419,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             uid,
             harness=session_pb2.HARNESS_CODEX,
             model="chatgpt-sub/oai-responses/gpt-6-luna",
-            cwd="/state/work",
+            cwd="/state/workspaces/work",
         )
         created = await stub.CreateSession(
             pb.CreateSessionRequest(session_id=session, spec=spec, identity=identity_ref(identity)), timeout=15
@@ -839,7 +839,7 @@ async def _wakes_only_opted_in_sandbox(
                             uid,
                             harness=session_pb2.HARNESS_CODEX,
                             model="chatgpt-sub/oai-responses/gpt-6-luna",
-                            cwd="/state/work",
+                            cwd="/state/workspaces/work",
                             instructions=f"EARLY_DIAGNOSTIC_PAYLOAD_{sandbox}",
                         ),
                     ),

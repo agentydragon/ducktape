@@ -317,7 +317,6 @@ SSD_POD_TEMPLATE = "environment-tools-ssd"
 _RUNTIME_CATALOG = runtime_catalog(
     STAGING_APP_MODELS,
     templates=(POD_TEMPLATE, SSD_POD_TEMPLATE, environment_vm.NAME, environment_firecracker.NAME),
-    workspace_root_enforced_templates=(environment_vm.NAME, environment_firecracker.NAME),
     central_sampler_enabled=True,
 )
 _ENVIRONMENT_TOOLS_IMAGE = "git.allegedly.works/ducktape-ci/environment-tools"

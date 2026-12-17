@@ -124,12 +124,15 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     for probe in ("livenessProbe", "readinessProbe"):
         assert executor[probe]["httpGet"] == {"path": "/healthz", "port": health_port}
     assert executor["image"] == runner["image"]
-    assert executor["workingDir"] == runner["workingDir"] == "/state"
+    assert runner["workingDir"] == "/state"
+    assert executor["workingDir"] == "/state/workspaces"
 
     runner_mounts = {mount["mountPath"]: mount["name"] for mount in runner["volumeMounts"]}
     executor_mounts = {mount["mountPath"]: mount["name"] for mount in executor["volumeMounts"]}
+    # Runtime and harness state (journals, CODEX_HOME, Claude config) stays out of reach of commands.
+    assert runner_mounts["/state"] == "state"
+    assert "state" not in executor_mounts.values()
     for path in (
-        "/state",
         "/state/workspaces",
         "/run/agentplane/environment",
         "/home/runner",
