@@ -3424,6 +3424,7 @@ assert_no_deps(
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",
+        "//devinfra/js/debundle/lean/operations:operations_machine_capture",
         "//devinfra/js/debundle/lean/operations:operations_machine_construction",
         "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
         "//devinfra/js/debundle/lean/operations:operations_machine_family",

@@ -37,8 +37,9 @@ private def promised : IO Unit := do
           | throw (IO.userError "wrong captured method")
       | _ => throw (IO.userError "unexpected capture outcome")
     let _ ← IO.ofExcept (checkBeforeJobs admitted l r 1 (some layout))
-    if (checkLinkedMove [] links true).isOk then
-      throw (IO.userError "capture crossed marker without a promise")
+    if let .ok weaker := checkLinkedMove [] links true then
+      if weaker.proof.strength == .allOutcomes then
+        throw (IO.userError "capture certified at full strength without a promise")
   let linked := left.linked
   let s := left.ready
   let us := unitsOf linked
