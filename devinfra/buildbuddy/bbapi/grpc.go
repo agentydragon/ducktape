@@ -17,7 +17,10 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-const eventLogIndexLimitExceededMessage = "Log index limit exceeded"
+// BuildBuddy's GetEventLogChunk answers chunk ID "ffff" (an in-progress invocation's
+// last_chunk_id before completion) with exactly this message, trailing period included:
+// https://github.com/buildbuddy-io/buildbuddy/blob/master/server/eventlog/eventlog.go
+const eventLogIndexLimitExceededMessage = "Log index limit exceeded."
 
 func isEventLogIndexLimitExceeded(err error) bool {
 	return status.Code(err) == codes.ResourceExhausted && status.Convert(err).Message() == eventLogIndexLimitExceededMessage

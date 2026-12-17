@@ -40,7 +40,12 @@ invocation status is observed, while keeping the live log on stdout. Log
 streaming continues after that status is recorded.`,
 		Args: cobra.ExactArgs(1),
 		RunE: withClient(func(c *client, args []string) error {
-			return watchInvocation(c, args[0], os.Stdout, pollInterval, failOnTestFailure, resultFile)
+			if pollInterval <= 0 {
+				return fmt.Errorf("poll interval must be positive")
+			}
+			ticker := time.NewTicker(pollInterval)
+			defer ticker.Stop()
+			return watchInvocation(c, args[0], os.Stdout, ticker.C, failOnTestFailure, resultFile)
 		}),
 	}
 	cmd.Flags().DurationVar(&pollInterval, "poll-interval", 2*time.Second, "How often to check for new log chunks")
@@ -176,10 +181,29 @@ func isRecoverableEventLogReadError(err error) bool {
 	}
 }
 
-func watchInvocation(c *client, invocationID string, out io.Writer, pollInterval time.Duration, failFast bool, resultFile string) error {
-	if pollInterval <= 0 {
-		return fmt.Errorf("poll interval must be positive")
+// newLogBytes returns the part of a re-read chunk not yet written. BuildBuddy
+// renders a live chunk as a terminal screen, so Bazel's progress lines are
+// rewritten in place rather than appended. Output resumes at the start of the
+// first changed line; a live chunk's unterminated last line is held back
+// until it ends or the chunk is final.
+func newLogBytes(written, buffer []byte, live bool) (out, consumed []byte) {
+	common := 0
+	for common < len(written) && common < len(buffer) && written[common] == buffer[common] {
+		common++
 	}
+	if common < len(written) {
+		common = bytes.LastIndexByte(buffer[:common], '\n') + 1
+	}
+	end := len(buffer)
+	if live {
+		end = max(common, bytes.LastIndexByte(buffer, '\n')+1)
+	}
+	return buffer[common:end], buffer[:end]
+}
+
+// watchInvocation polls once per tick, and reads ahead without waiting only
+// while BuildBuddy links to a different chunk.
+func watchInvocation(c *client, invocationID string, out io.Writer, tick <-chan time.Time, failFast bool, resultFile string) error {
 	// Replace any previous result before the first API call so a failed lookup
 	// cannot leave a stale terminal result for callers to mistake as current.
 	if err := recordInvocationWatchOutcome(resultFile, c, invocationID, "pending", "watching", false, ""); err != nil {
@@ -220,8 +244,6 @@ func watchInvocation(c *client, invocationID string, out io.Writer, pollInterval
 	var deferredLogErr error
 	lastChunkBuffer := []byte(nil)
 	consoleOffset := 0
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
 	for {
 		inv, err = getInvocation(c, invocationID)
 		if err != nil {
@@ -268,17 +290,14 @@ func watchInvocation(c *client, invocationID string, out io.Writer, pollInterval
 			}
 		}
 		if chunk != nil {
-			buffer := chunk.GetBuffer()
-			if !bytes.HasPrefix(buffer, lastChunkBuffer) {
-				lastChunkBuffer = nil
-			}
-			if len(buffer) > len(lastChunkBuffer) {
-				if _, err := out.Write(buffer[len(lastChunkBuffer):]); err != nil {
+			fresh, consumed := newLogBytes(lastChunkBuffer, chunk.GetBuffer(), chunk.GetLive())
+			if len(fresh) > 0 {
+				if _, err := out.Write(fresh); err != nil {
 					return fmt.Errorf("write BuildBuddy log: %w", err)
 				}
 				logBytesWritten = true
 			}
-			lastChunkBuffer = append(lastChunkBuffer[:0], buffer...)
+			lastChunkBuffer = append(lastChunkBuffer[:0], consumed...)
 		} else if chunkID == "" && !inv.GetHasChunkedEventLogs() {
 			console := []byte(inv.GetConsoleBuffer())
 			if len(console) > consoleOffset {
@@ -304,7 +323,8 @@ func watchInvocation(c *client, invocationID string, out io.Writer, pollInterval
 			}
 		}
 
-		if nextChunkID := chunk.GetNextChunkId(); nextChunkID != "" {
+		// A live chunk names itself as next: wait for the tick before re-reading it.
+		if nextChunkID := chunk.GetNextChunkId(); nextChunkID != "" && nextChunkID != chunkID {
 			chunkID = nextChunkID
 			lastChunkBuffer = nil
 			continue
@@ -322,6 +342,6 @@ func watchInvocation(c *client, invocationID string, out io.Writer, pollInterval
 			}
 			return fmt.Errorf("BuildBuddy invocation %s disconnected before completion", invocationID)
 		}
-		<-ticker.C
+		<-tick
 	}
 }

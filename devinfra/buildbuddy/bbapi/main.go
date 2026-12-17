@@ -30,6 +30,9 @@ Potentially useful unimplemented RPCs:
 Full service definition:
   https://github.com/buildbuddy-io/buildbuddy/blob/master/proto/buildbuddy_service.proto`,
 	}
+	// Arguments and flags are parsed before this hook, so their errors still show usage;
+	// a failed API call does not.
+	root.PersistentPreRun = func(cmd *cobra.Command, _ []string) { cmd.SilenceUsage = true }
 	root.PersistentFlags().BoolVar(&jsonOutput, "json", false, "Output raw JSON")
 
 	root.PersistentFlags().DurationVar(&requestTimeout, "timeout", 120*time.Second, "API request timeout")
