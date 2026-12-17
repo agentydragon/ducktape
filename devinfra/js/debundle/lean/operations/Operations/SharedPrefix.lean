@@ -34,6 +34,15 @@ theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name
     simp only [initVar, bound]
     cases k <;> rfl
 
+/-- A primitive literal reads no cells, so the declaration law holds
+even in an arbitrary state reached after suspension. -/
+theorem literalWrite {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name}
+    {e : Expr} {v : Val} {dest : Addr} (lex : kind ≠ .var)
+    (bound : env.vars.lookup x = some dest) (lit : e.literalValue? = some v) (n : Nat) :
+    inRegion id (Machine.execStmt (n+2) env (.decl kind x e)) s =
+      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} :=
+  lexical lex bound n (congrFun (OrderedMachine.literalTwo lit env kind x n) _)
+
 /-- At the minimum exchange budget we also record exact exhaustion,
 since the family checker must compare the two prefixes below eight. -/
 @[expose] def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
@@ -89,8 +98,7 @@ def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKin
   match e, resolved with
   | _, ⟨dest, bound, .literal v lit⟩ =>
     some ⟨{s.assign dest v with region := 0}, ⟨v, rfl, rfl⟩, fun w d k =>
-      lexical (s := linkState w d s) (v := v) (id := id) (kind := kind) lex bound k
-        (congrFun (OrderedMachine.literalTwo lit env kind x k) _)⟩
+      literalWrite (s := linkState w d s) (id := id) lex bound lit k⟩
   | .var f, ⟨dest, bound, .alias _ src linked⟩ =>
     match cell : s.cellAt src with
     | some ⟨some v, mutable⟩ =>

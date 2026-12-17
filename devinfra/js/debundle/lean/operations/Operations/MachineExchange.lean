@@ -70,17 +70,14 @@ private theorem literalPrimitive {e : Expr} {v : Val} (lit : e.literalValue? = s
   cases e <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
     subst v <;> simp
 
+/-- A resolved alias still depends on the reached state. Only the
+literal branch supplies an unconditional write. -/
 private def write? : (u : LinkedUnit) → Option (Write u)
   | (id, .decl kind x e, env) => do
-    if lexical : kind ≠ .var then
-      match lit : e.literalValue?, dest : env.vars.lookup x with
-      | some v, some a =>
-        return ⟨a, v, literalPrimitive lit, by
-          intro w n s
-          exact SharedPrefix.lexical (s := s) (id := id) (e := e) (v := v) lexical dest n
-            (congrFun (OrderedMachine.literalTwo lit env kind x n) _)⟩
-      | _, _ => none
-    else none
+    let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
+    let ⟨dest, bound, .literal v lit⟩ ← SharedPrefix.resolve? env x e | none
+    return ⟨dest, v, literalPrimitive lit, fun _ n s =>
+      SharedPrefix.literalWrite (s := s) (id := id) lex bound lit n⟩
   | _ => none
 
 /-- A closed scalar initializer leaves every machine state untouched, including
