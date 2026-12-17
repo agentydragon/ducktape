@@ -1,6 +1,7 @@
 module
 
 import Operations.InteractiveCall
+import Operations.InteractivePair
 import Operations.MachineCallBoundary
 import Operations.StartupTransfer
 import Operations.GraphRealization
@@ -114,6 +115,7 @@ private def thrownReply : IO Unit := do
 
 private def readback : IO Unit := do
   let (input, initial) ← graph "1 + 1" "value = 2;"
+    "const receipt = f(value === 1 ? 2 : 0); export const result = receipt ? 3 : 4;"
   let move := Operation.move ⟨"entry.mjs", "choice.mjs", [0], .exact []⟩
   let state ← IO.ofExcept ((applyAll (·.apply · []) initial [move]).mapError toString)
   let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
@@ -126,6 +128,17 @@ private def readback : IO Unit := do
   let (pair, ⟨startup⟩) ← IO.ofExcept (state.checkSavedStartup allowed strength)
   let cert ← IO.ofExcept (checkLinked pair host state.startupDisplay 98 1 1 both)
   let ⟨_realized⟩ ← IO.ofExcept (cert.checkRealization yes (by simp [both]))
+  -- The value declaration and conditional separate the two calls.
+  let twice ← IO.ofExcept (Two.checkLinked pair host state.startupDisplay 98 (1, 2) (1, 2) ⟨both, both⟩)
+  let approved : Two.Reply both := ⟨yes, by simp [both]⟩
+  let ⟨left⟩ ← IO.ofExcept (twice.source.checkReplies yes (some approved))
+  let ⟨right⟩ ← IO.ofExcept (twice.target.checkReplies yes (some approved))
+  let .waiting denied ← IO.ofExcept (twice.target.advance (.ok (.bool false)))
+    | throw (IO.userError "denial skipped the second call")
+  unless denied.request.args == [.num 0] do
+    throw (IO.userError "second call missed the denial write")
+  let .throw (.str "offline") _ := denied.call.dispatch denied.call.state
+    | throw (IO.userError "expected the second handler to throw after denial")
   let checked := state.checked
   let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
   for part in checked.parts do
@@ -151,7 +164,14 @@ private def readback : IO Unit := do
         let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
         have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
         have _matched := cert.installed files.certified
-        pure (.ok ())
+        match rebuilt : reinstall actual state.templates with
+        | .error reason => throw (IO.userError reason)
+        | .ok output =>
+          have strict : state.CertifiedOutput actual output := ⟨files, rebuilt⟩
+          have _matchedPair := twice.installedRuns strict approved (some approved) left right
+          let ⟨_⟩ ← IO.ofExcept (checkEnd (Machine.runProgram host state.startupDisplay 100 state.installed)
+            (Machine.runProgram host state.startupDisplay 100 output))
+          pure (.ok ())
     IO.ofExcept result
 
 public def main : IO Unit := do

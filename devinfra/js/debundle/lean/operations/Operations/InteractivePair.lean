@@ -251,19 +251,38 @@ def checkHandles [DecidableEq w.σ] {spec : Protocol} (r : Option (Reply spec)) 
     checkReply (s.call.dispatch s.call.state) (answer v.val s.call.state)
   | .initial, _ => .error "first request still pending"
 
+/-- Retain the actual handler replies as well as the final outcome.
+The reply at the second request is checked in the continuation reached
+from this particular first reply. -/
+def Start.serves (a : Start p w d n) (first : Answer) {spec : Protocol}
+    (second : Option (Reply spec)) : Prop :=
+  Answers a.cut.call first ∧ ∃ x, a.advance first = .ok x ∧ x.handles second
+
+def Start.checkReplies [DecidableEq w.σ] (a : Start p w d n) (first : Answer)
+    {spec : Protocol} (second : Option (Reply spec)) :
+    Except String (PLift (a.serves first second)) := do
+  let call := a.cut.call
+  let ⟨initial⟩ ← checkReply (call.dispatch call.state) (answer first call.state)
+  match reached : a.advance first with
+  | .ok x =>
+    let ⟨later⟩ ← checkHandles second x
+    return ⟨initial, x, reached, later⟩
+  | .error reason => throw reason
+
+theorem Certificate.runs (cert : Certificate p q w d n plan)
+    (first : Reply plan.first) (second : Option (Reply plan.second))
+    (a : cert.source.serves first.val second) (b : cert.target.serves first.val second) :
+    SameEnd (Machine.runProgram w d (n+2) p) (Machine.runProgram w d (n+2) q) := by
+  obtain ⟨source, _, left, l⟩ := a
+  obtain ⟨target, _, right, r⟩ := b
+  exact cert.realize first second source target left right l r
+
 def Certificate.checkRealization [DecidableEq w.σ] (cert : Certificate p q w d n plan)
     (first : Reply plan.first) (second : Option (Reply plan.second)) :
     Except String (PLift (SameEnd (Machine.runProgram w d (n+2) p) (Machine.runProgram w d (n+2) q))) := do
-  let a := cert.source.cut.call
-  let b := cert.target.cut.call
-  let ⟨source⟩ ← checkReply (a.dispatch a.state) (answer first.val a.state)
-  let ⟨target⟩ ← checkReply (b.dispatch b.state) (answer first.val b.state)
-  match left : cert.source.advance first.val, right : cert.target.advance first.val with
-  | .ok x, .ok y =>
-    let ⟨l⟩ ← checkHandles second x
-    let ⟨r⟩ ← checkHandles second y
-    return ⟨cert.realize first second source target left right l r⟩
-  | .error reason, _ | _, .error reason => throw reason
+  let ⟨a⟩ ← cert.source.checkReplies first.val second
+  let ⟨b⟩ ← cert.target.checkReplies first.val second
+  return ⟨cert.runs first second a b⟩
 
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
     (cert : Certificate state.installed state.layout.installed w state.startupDisplay n plan)
@@ -273,6 +292,23 @@ theorem Certificate.installed {state : GraphState} {actual : Except String Progr
       Equivalent plan.contract b.step a.step .initial .initial := by
   rw [files.target]
   exact ⟨cert.source, cert.target, cert.equivalent, cert.equivalent.symm⟩
+
+/-- The independently reinstalled output serves the checked replies
+at the same sites used for the all-branches equivalence. The machine
+conclusion keeps the chosen world, display and statement budget. -/
+theorem Certificate.installedRuns {state : GraphState} {actual : Except String Program}
+    (cert : Certificate state.installed state.layout.installed w state.startupDisplay n plan)
+    {output : Program} (files : state.CertifiedOutput actual output)
+    (first : Reply plan.first) (second : Option (Reply plan.second))
+    (a : cert.source.serves first.val second) (b : cert.target.serves first.val second) :
+    SameEnd (Machine.runProgram w state.startupDisplay (n+2) state.installed)
+      (Machine.runProgram w state.startupDisplay (n+2) output) ∧
+    ∃ target : Start output w state.startupDisplay n,
+      target.serves first.val second ∧
+      Equivalent plan.contract cert.source.step target.step .initial .initial ∧
+      Equivalent plan.contract target.step cert.source.step .initial .initial := by
+  rw [files.target]
+  exact ⟨cert.runs first second a b, cert.target, b, cert.equivalent, cert.equivalent.symm⟩
 
 end EsmSplit.Approaches.Operations.InteractiveCall.Two
 
