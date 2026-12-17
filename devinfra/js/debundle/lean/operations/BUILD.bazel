@@ -6789,6 +6789,7 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_fresh_source",
+        ":operations_implicit_source",
         ":operations_return_argument",
         ":operations_source_allocation",
         ":operations_source_evidence_replay",

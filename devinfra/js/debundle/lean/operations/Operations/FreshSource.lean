@@ -176,43 +176,24 @@ theorem Ordinary.result {e : Entry c program k} {text} (h : Ordinary e text) :
   change Res.ok (Val.str (.text (text ++ ""))) e.state = _
   rw [String.append_empty]
 
-def observe? (e : Entry c program k) : Option { text // Ordinary e text } := do
-  let ⟨hook⟩ ← returns? (lookup e (.symbol (.wellKnown .toPrimitive))) e.state .undef e.state
-  let ⟨value⟩ ← returns? (lookup e (.str "valueOf")) e.state
-    (.host (IntrinsicName.prototypeMethod "Object.prototype" "valueOf")) e.state
-  let ⟨string⟩ ← returns? (lookup e (.str "toString")) e.state (.obj functionToString) e.state
+/-- The resolved descriptors certify both the evaluator reads and their
+independence of the dispatcher. No second pass over the heap is needed. -/
+structure Independent (e : Entry c program k) (text : String) : Prop where
+  ordinary : Ordinary e text
+  standard : ImplicitSource.Standard e.addr e.state
+
+def independent? (e : Entry c program k) : Option { text // Independent e text } := do
+  let ⟨standard⟩ ← ImplicitSource.standard? e.addr e.state
   match found : e.state.objAt functionToString, row : c.view.input.entries.lookup e.key with
   | some m, some text =>
     if plain : m.proxy = none then
       let ⟨code⟩ ← SyntaxMatch.optionEq StateMatch.codeMatch m.code
         (some (.host IntrinsicName.functionPrototypeToString))
-      return ⟨text, row, hook, value, string, m, found, plain, code⟩
+      let call := RecursiveSource.call (W := World.probe) (some c.view) (k + 1)
+      return ⟨text, ⟨row, standard.hook call, standard.value call, standard.string call,
+        m, found, plain, code⟩, standard⟩
     else none
   | _, _ => none
-
-/-- The resolved descriptor, including inherited properties, determines
-the read without invoking any getter. Equal observed values alone do not. -/
-def Stable (a : Addr) (s : S) (key : PropertyKey) : Prop :=
-  ∀ left right : Call World.probe,
-    getOrdinaryFromWith (fun x => x) left a (.obj a) key s =
-    getOrdinaryFromWith (fun x => x) right a (.obj a) key s
-
-def stable? (a : Addr) (s : S) (key : PropertyKey) : Option (PLift (Stable a s key)) := do
-  let ⟨_, law⟩ ← ImplicitSource.read? a s key
-  return ⟨fun left right => (law left).trans (law right).symm⟩
-
-structure Independent (e : Entry c program k) (text : String) : Prop where
-  ordinary : Ordinary e text
-  hookStable : Stable e.addr e.state (.symbol (.wellKnown .toPrimitive))
-  valueStable : Stable e.addr e.state (.str "valueOf")
-  stringStable : Stable e.addr e.state (.str "toString")
-
-def independent? {e : Entry c program k} {text} (h : Ordinary e text) :
-    Option (PLift (Independent e text)) := do
-  let ⟨hook⟩ ← stable? e.addr e.state (.symbol (.wellKnown .toPrimitive))
-  let ⟨value⟩ ← stable? e.addr e.state (.str "valueOf")
-  let ⟨string⟩ ← stable? e.addr e.state (.str "toString")
-  return ⟨h, hook, value, string⟩
 
 def Entry.machineConversion (e : Entry c program k) : Res World.probe Val :=
   applyBinary (dispatch c.view (k + 1)) .add (.obj e.addr) (.str "") e.state
@@ -223,11 +204,7 @@ theorem Independent.result {e : Entry c program k} {text} (h : Independent e tex
     e.machineConversion =
       rhs (invoke c) (k + 6) e.caller (expression e.name e.f) e.start := by
   rw [e.conversion]
-  let old := RecursiveSource.call (W := World.probe) (some c.view) (k + 1)
-  exact ImplicitSource.conversion_eq c.view k (a := e.addr) (s := e.state)
-    ⟨fun call => (h.hookStable call old).trans h.ordinary.hook,
-     fun call => (h.valueStable call old).trans h.ordinary.value,
-     fun call => (h.stringStable call old).trans h.ordinary.string⟩
+  exact ImplicitSource.conversion_eq c.view k h.standard
 
 end EsmSplit.Approaches.Operations.FreshSource
 
