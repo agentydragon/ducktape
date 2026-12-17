@@ -3134,11 +3134,22 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_prepared_unit",
+    srcs = ["EsmSplit/CoreJS/PreparedUnit.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_heap_graph",
+        ":corejs_program_link",
+    ],
+)
+
+lean_library(
     name = "corejs_linked_pivot_structure",
     srcs = ["EsmSplit/CoreJS/LinkedPivotStructure.lean"],
     module_system = True,
     deps = [
         ":corejs_fragment",
+        ":corejs_prepared_unit",
         ":corejs_reachability",
         ":corejs_region_local",
         ":corejs_request_allocation",
@@ -4770,6 +4781,7 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean:corejs_class_alias_call_shape",
+        "//devinfra/js/debundle/lean:corejs_class_alias_cross_shape",
         "//devinfra/js/debundle/lean:corejs_class_alias_owner_shape",
     ],
 )
@@ -4796,11 +4808,28 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "corejs_class_alias_cross_shape",
+    srcs = ["EsmSplit/CoreJS/ClassAliasCrossShape.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_class_alias_call_shape",
+        ":corejs_prepared_unit",
+    ],
+)
+
+executable_test(
+    name = "class_alias_cross_test",
+    src = "EsmSplit/CoreJS/ClassAliasCrossTest.lean",
+    module_system = True,
+    deps = [":corejs_class_alias_cross_shape"],
+)
+
+lean_library(
     name = "corejs_class_alias_window",
     srcs = ["EsmSplit/CoreJS/ClassAliasWindow.lean"],
     module_system = True,
     deps = [
-        ":corejs_class_alias_call_shape",
+        ":corejs_class_alias_cross_shape",
         ":corejs_class_alias_owner_shape",
         ":corejs_class_binding_access",
         ":corejs_linked_pivot_init",
