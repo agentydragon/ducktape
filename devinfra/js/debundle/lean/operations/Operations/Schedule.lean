@@ -64,6 +64,7 @@ structure CheckedSchedule (ps : List HostPromise) (p q : Program) where
 
 variable {ps : List HostPromise} {a b : Program} {allow : Bool}
 
+@[expose]
 def MoveProof.strength : MoveProof ps a b → Strength
   | .ordered _ => .allOutcomes
   | .behavioral level .. => level
