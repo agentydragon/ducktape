@@ -698,36 +698,36 @@ private def testMovedPrefix : IO Unit := do
       | throw (IO.userError "the first call lost ordered links")
     unless (moved.layout.installed.find "call.mjs").map (fun m => m.body.map Prod.fst) == some [2] do
       throw (IO.userError "the first call did not move")
-    let linked ← IO.ofExcept (checkLink state.installed)
-    let .isTrue root := (inferInstance : Decidable (linked.ready.region = 0))
-      | throw (IO.userError "link did not finish in the root region")
-    match cut : executableUnits linked with
-    | [a, b] =>
-      match found : directInitializer? linked.ready a with
-      | none => throw (IO.userError "missing first initializer")
-      | some first =>
-        let dispatch : Nat → Call World.probe := fun _ _ _ _ s =>
-          if ((s.cellAt first.result).bind Binding.value).isSome then .ok (.num 22) s else .ok (.num 11) s
-        have start : AfterPrefix state.installed [] dispatch 20 [a, b] linked.ready := by
-          rw [← cut]
-          exact .start linked root
-        match reply : first.pending.invoke (dispatch 22) { linked.ready with region := first.id + 1 } with
-        | .ok () after =>
-          have cursor := GraphState.apply_afterPrefix accepted ordered (start.resume found reply)
-          match second : directInitializer? after b with
-          | some site =>
-            have _next := cursor.reaches second
-            let output ← IO.ofExcept (checkLink moved.layout.installed)
-            let .ok () final := DirectCallSchedule.run dispatch 24 (unitsOf output.linked) output.ready
-              | throw (IO.userError "the moved calls did not complete")
-            let some cells := exports World.probe moved.layout.installed | throw (IO.userError "missing exports")
-            unless cells.lookup "first" == some first.result && cells.lookup "result" == some site.result &&
-                (final.cellAt first.result).bind Binding.value == some (.num 11) &&
-                (final.cellAt site.result).bind Binding.value == some (.num 22) do
-              throw (IO.userError "dispatch observed the wrong live cells")
-          | none => throw (IO.userError "missing second initializer after the reply")
-        | _ => throw (IO.userError "the first reply failed")
-    | _ => throw (IO.userError "expected two executable calls")
+    have _links := GraphState.apply_orderedLinks accepted ordered
+    let pair ← IO.ofExcept (checkProbePair state.installed moved.layout.installed)
+    letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+    let ⟨first, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 0)
+    let ⟨movedFirst, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 0)
+    let ⟨shared⟩ ← IO.ofExcept (MachineDirectCall.compareCuts first movedFirst right)
+    have _runs := And.intro left.before shared.before
+    for (program, call) in [(state.installed, first), (moved.layout.installed, movedFirst)] do
+      let some cells := exports World.probe program | throw (IO.userError "missing exports")
+      let some result := cells.lookup "result" | throw (IO.userError "missing second result")
+      unless cells.lookup "first" == some call.result && call.rest.length == 1 do
+        throw (IO.userError "expected the first call followed by the second")
+      let .throw .null stopped := call.resume (.throw .null call.atCall)
+        | throw (IO.userError "lost the first throw")
+      unless stopped.cellAt call.result == some ⟨none, false⟩ && stopped.cellAt result == some ⟨none, false⟩ do
+        throw (IO.userError "a throwing first call initialized an export")
+      let reply := fun (s : State World.probe) =>
+        if ((s.cellAt call.result).bind Binding.value).isSome then Val.num 22 else Val.num 11
+      let after := call.after (reply call.atCall) call.atCall
+      let second ← IO.ofExcept (MachineSites.locate 85 0 call.rest after .lexical)
+      have _next := second.run
+      let site := second.cut
+      unless site.result == result && site.atCall.cellAt call.result == some ⟨some (.num 11), false⟩ &&
+          site.atCall.cellAt result == some ⟨none, false⟩ do
+        throw (IO.userError "the second call did not see the first reply")
+      let .ok () final := site.resume (.ok (reply site.atCall) site.atCall)
+        | throw (IO.userError "the calls did not complete")
+      unless final.cellAt call.result == some ⟨some (.num 11), false⟩ &&
+          final.cellAt result == some ⟨some (.num 22), false⟩ do
+        throw (IO.userError "dispatch observed the wrong live cells")
 
 /-- The entry re-exports a library binding under a different name. A call
 back into the moved function updates it even when dispatch then throws. -/
