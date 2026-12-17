@@ -21,25 +21,9 @@ theorem ReaderSwap.runs (swap : ReaderSwap ps M s us vs) (cost : Nat)
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) s us vs := by
   obtain ⟨a,b,c,x,y,z,l,m,r,q,t,rfl,rfl,first,mid,lit,moved,again,last⟩ := swap.rows
   intro w hw d n
-  have left := lit.run hw d n
-  have right := moved.run hw d n
-  simp only [Bool.false_eq_true, ↓reduceIte] at left right
-  rw [runUnits_cons_apply _ a [b,c], runUnits_cons_apply _ x [y,z], first.run w, right]
-  by_cases early : n < 2
-  · rw [ite_eq_left early, ite_eq_left (show n < 4 by omega)]
-  rw [ite_eq_right early]
-  change _ = runUnits n [y,z] (linkState w d r)
-  rw [runUnits_cons_apply, again.run w]
-  by_cases short : n < 4
-  · simp only [short, ↓reduceIte]
-  rw [ite_eq_right short, ite_eq_right short]
-  change runUnits n [b,c] (linkState w d l) = runUnits n [z] (linkState w d q)
-  rw [runUnits_cons_apply, runUnits_cons_apply _ z [], run mid w hw, run last w hw]
-  by_cases low : n < cost
-  · simp only [low, ↓reduceIte]
-  rw [ite_eq_right low, ite_eq_right low]
-  change runUnits n [c] (linkState w d m) = _
-  rw [runUnits_cons_apply, left, ite_eq_right early]
+  rw [runWithHead (first.run w d n) (runPair (run mid w hw d n) (lit.run hw d n)),
+    runWithHead (moved.run hw d n) (runPair (again.run w d n) (run last w hw d n)),
+    ← Nat.max_assoc, Nat.max_comm (max 4 cost)]
 
 theorem ReaderSwap.directRuns (swap : DirectReader ps s us vs) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) s us vs :=
