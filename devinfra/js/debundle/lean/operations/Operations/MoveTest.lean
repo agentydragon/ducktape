@@ -634,9 +634,19 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO 
       else unless suffix == "throw hidden;" do throw (IO.userError "rejected public suffix")
     else throw (IO.userError "changed dispatch")
   else unless expose do throw (IO.userError "rejected an inaccessible cell")
-  for (program, flag) in [(p, false), (moved.layout.installed, true)] do
+  -- Re-run the private initializer on each actual layout before register(read).
+  let pair ← IO.ofExcept (checkProbePair p moved.layout.installed)
+  let ⟨before, left⟩ ← IO.ofExcept (MachineDirectCall.locate pair.before 85 1)
+  let ⟨after, right⟩ ← IO.ofExcept (MachineDirectCall.locate pair.after 85 1)
+  have _programs := And.intro left.program right.program
+  let some _ := StateMatch.probe after.atCall (before.atCall.assign l.hidden (.bool true))
+    | throw (IO.userError "the machine changed more than the private cell")
+  for (program, flag, site) in [(p, false, before), (moved.layout.installed, true, after)] do
     let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
-    unless cell == l.site.result do throw (IO.userError "changed public root")
+    unless cell == l.site.result && site.result == cell && site.callee == l.site.callee &&
+        site.argument == l.site.argument do throw (IO.userError "changed registration or public root")
+    unless site.atCall.cellAt l.hidden == some ⟨some (.bool flag), false⟩ do
+      throw (IO.userError "wrong private value at registration")
     let expected := if expose then Val.bool flag else .num 7
     match abrupt, Machine.runProgram World.probe [] 100 program with
     | false, .ok () s =>
