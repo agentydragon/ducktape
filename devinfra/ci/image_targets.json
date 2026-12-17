@@ -244,6 +244,11 @@
       "test": "//agentplane/environments/...",
       "registries": ["gitlab"]
     },
+    "agentplane-runtime-gateway": {
+      "target": "//agentplane/environments:runtime_gateway_image",
+      "test": "//agentplane/environments/...",
+      "registries": ["gitlab"]
+    },
     "agentplane-sessions": {
       "target": "//agentplane/session_dispatcher:image",
       "test": "//agentplane/session_dispatcher/...",

@@ -6,52 +6,27 @@ import (
 	"testing"
 )
 
-const validEnvironmentsSettings = `runner_gateway_tls:
+const validRuntimeGatewaySettings = `rpc:
+  listen_address: ":8083"
+  tls:
+    cert_file: /run/tls/tls.crt
+    key_file: /run/tls/tls.key
+  spiffe:
+    ca_file: /run/tls/ca.crt
+environments_target: environments.agentplane.svc:8082
+environments_tls:
   ca_file: /run/tls/ca.crt
   server_uri: spiffe://agentplane/sandbox-controller
   cert_file: /run/tls/tls.crt
   key_file: /run/tls/tls.key
-  client_uri: spiffe://agentplane/sandbox-controller
+  client_uri: spiffe://agentplane/runtime-proxy
 runner_security:
-  insecure: {}
-policy_service:
-  target: policy-controller.agentplane.svc:8443
-  tls:
-    ca_file: /run/tls/ca.crt
-    server_uri: spiffe://agentplane/policy-controller
+  mtls:
     cert_file: /run/tls/tls.crt
     key_file: /run/tls/tls.key
-    client_uri: spiffe://agentplane/sandbox-controller
-identity_claims:
-  mode: disabled
-namespace: test-environments
-runner_gateway_target: environments.agentplane.svc:8082
-record_store:
-  database_max_connections: 4
-`
-
-const validRuntimeGatewaySettings = validEnvironmentsSettings + `runtime_gateway:
-  rpc:
-    listen_address: ":8083"
-    tls:
-      cert_file: /run/tls/tls.crt
-      key_file: /run/tls/tls.key
-    spiffe:
-      ca_file: /run/tls/ca.crt
-  environments_target: environments.agentplane.svc:8082
-  environments_tls:
     ca_file: /run/tls/ca.crt
-    server_uri: spiffe://agentplane/sandbox-controller
-    cert_file: /run/tls/tls.crt
-    key_file: /run/tls/tls.key
-    client_uri: spiffe://agentplane/runtime-proxy
-  runner_security:
-    mtls:
-      cert_file: /run/tls/tls.crt
-      key_file: /run/tls/tls.key
-      ca_file: /run/tls/ca.crt
-  metrics_bind_address: ":8080"
-  health_probe_bind_address: ":8081"
+metrics_bind_address: ":8080"
+health_probe_bind_address: ":8081"
 `
 
 func TestLoadConfigReadsRuntimeGatewaySettingsFile(t *testing.T) {
@@ -66,12 +41,12 @@ func TestLoadConfigReadsRuntimeGatewaySettingsFile(t *testing.T) {
 	}
 }
 
-func TestLoadConfigRequiresSettingsPathAndRuntimeGatewayBlock(t *testing.T) {
+func TestLoadConfigRequiresSettingsPathAndGatewaySettings(t *testing.T) {
 	t.Setenv(configFileEnv, " \t")
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("loaded without the settings path")
 	}
-	t.Setenv(configFileEnv, writeSettings(t, validEnvironmentsSettings))
+	t.Setenv(configFileEnv, writeSettings(t, "{}"))
 	if _, err := loadConfig(); err == nil {
 		t.Fatal("loaded without runtime_gateway settings")
 	}

@@ -10,33 +10,32 @@ This stage does not serve Runtime proxy, HarnessHost or Executor methods. The co
 
 ## Settings
 
-The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The `runtime_gateway` block contains the gRPC health listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional report timing. Report defaults are five seconds between snapshots and a thirty-second timeout.
+The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC health listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional report timing. Report defaults are five seconds between snapshots and a thirty-second timeout.
 
 ```yaml
-runtime_gateway:
-  rpc:
-    listen_address: ":8083"
-    tls:
-      cert_file: /run/agentplane/runtime-gateway/tls.crt
-      key_file: /run/agentplane/runtime-gateway/tls.key
-    spiffe:
-      ca_file: /run/agentplane/workload-trust/ca.crt
-  environments_target: environments.agentplane.svc:8082
-  environments_tls:
-    ca_file: /run/agentplane/workload-trust/ca.crt
-    server_uri: spiffe://agentplane/sandbox-controller
+rpc:
+  listen_address: ":8083"
+  tls:
     cert_file: /run/agentplane/runtime-gateway/tls.crt
     key_file: /run/agentplane/runtime-gateway/tls.key
-    client_uri: spiffe://agentplane/runtime-proxy
-  runner_security:
-    mtls:
-      cert_file: /run/agentplane/runtime-gateway/tls.crt
-      key_file: /run/agentplane/runtime-gateway/tls.key
-      ca_file: /run/agentplane/workload-trust/ca.crt
-  metrics_bind_address: ":8080"
-  health_probe_bind_address: ":8081"
-  report_interval: 5s
-  report_timeout: 30s
+  spiffe:
+    ca_file: /run/agentplane/workload-trust/ca.crt
+environments_target: environments.agentplane.svc:8082
+environments_tls:
+  ca_file: /run/agentplane/workload-trust/ca.crt
+  server_uri: spiffe://agentplane/sandbox-controller
+  cert_file: /run/agentplane/runtime-gateway/tls.crt
+  key_file: /run/agentplane/runtime-gateway/tls.key
+  client_uri: spiffe://agentplane/runtime-proxy
+runner_security:
+  mtls:
+    cert_file: /run/agentplane/runtime-gateway/tls.crt
+    key_file: /run/agentplane/runtime-gateway/tls.key
+    ca_file: /run/agentplane/workload-trust/ca.crt
+metrics_bind_address: ":8080"
+health_probe_bind_address: ":8081"
+report_interval: 5s
+report_timeout: 30s
 ```
 
 The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to `WatchRuntimeAssignments` and `ReportRuntimeObservations`. The Runtime assignment watch remains read-only. The gateway does not call any binding or lifecycle mutation API.
