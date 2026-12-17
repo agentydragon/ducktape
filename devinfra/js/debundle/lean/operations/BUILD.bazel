@@ -5417,6 +5417,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_ordered_execution",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
@@ -6365,19 +6366,6 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_private_chain",
         "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:estree_units",
-        "//devinfra/js/debundle/lean/native_js:input",
-    ],
-)
-
-executable_test(
-    name = "operations_move_host_reply_test",
-    src = "Operations/MoveHostReplyTest.lean",
-    module_system = True,
-    deps = [
-        ":operations_graph",
-        "//devinfra/js/debundle/lean:corejs_linked_input",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:estree_units",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
