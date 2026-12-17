@@ -14,16 +14,14 @@ import (
 // GatewaySuspender fences Runtime admission through the Runner Gateway. Generations survive
 // controller restarts and distinguish delayed calls from a later attempt.
 type GatewaySuspender struct {
-	TLS       *peertls.ClientTLS
-	Target    string
-	TokenFile string
+	TLS    *peertls.ClientTLS
+	Target string
 }
 
 func (g GatewaySuspender) withClient(ctx context.Context, sandbox *sandboxapi.Sandbox, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) error) error {
 	return environmentruntimeclient.WithClient(ctx, environmentruntimeclient.Config{
-		Target:    environmentruntimeclient.ExpandTarget(g.Target, sandbox.Namespace),
-		TokenFile: g.TokenFile, TLS: g.TLS, Timeout: quiesceTimeout,
-		EnvironmentUID: string(sandbox.UID),
+		Target: environmentruntimeclient.ExpandTarget(g.Target, sandbox.Namespace),
+		TLS:    g.TLS, Timeout: quiesceTimeout, EnvironmentUID: string(sandbox.UID),
 	}, call)
 }
 

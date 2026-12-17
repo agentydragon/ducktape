@@ -70,7 +70,7 @@ func validateConfig(c config) error {
 		return fmt.Errorf("runner_security: %w", err)
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	if err := gatewayTLS.ValidateCaller(s.GetRunnerGatewayTokenFile(), peertls.SandboxControllerURI); err != nil {
+	if err := gatewayTLS.ValidateCaller("", peertls.SandboxControllerURI); err != nil {
 		return fmt.Errorf("runner_gateway caller authentication: %w", err)
 	}
 	return nil
