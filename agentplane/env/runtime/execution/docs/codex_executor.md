@@ -29,7 +29,8 @@ for it on port 0 is refused. Pods keep a fixed port.
 
 `EnvironmentSandboxTemplate.executor_resources` overrides only the companion's Kubernetes
 requests and limits. Runtime's overrides apply to its own container. Both run as UID and GID 1000
-and share writable Sandbox state, workspace, home and temporary paths. They also mount the same
+and share writable Sandbox state, workspace and `/tmp`, and the same `HOME` and `TMPDIR` on the workspace
+claim. No harness passes a `/tmp` path between them; sharing it only keeps one size bound. They also mount the same
 read-only runner disk and use the same proxy and trust settings. The companion shares the optional BuildBuddy key.
 Model credentials are withheld from the executor, and projected workload tokens stay with the
 egress sidecar. Both containers act as the same Sandbox principal, and files writable by the

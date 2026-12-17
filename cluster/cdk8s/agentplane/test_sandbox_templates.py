@@ -104,8 +104,8 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
     assert pod["securityContext"]["runAsUser"] == pod["securityContext"]["runAsGroup"] == 1000
     assert executor["securityContext"] == runner["securityContext"]
     assert [container["name"] for container in pod["containers"]] == ["environment-runtime", "codex-executor"]
-    assert [container["name"] for container in pod["initContainers"]] == ["egress-sidecar"]
-    assert pod["initContainers"][0]["restartPolicy"] == "Always"
+    assert [container["name"] for container in pod["initContainers"]] == ["scratch-directories", "egress-sidecar"]
+    assert pod["initContainers"][1]["restartPolicy"] == "Always"
     assert runner["command"] == ["/run/agentplane/environment/bin/agentplane-environment-runtime"]
     assert runner["args"] == ["--config", CONFIG_FILE, "--launch-file", LAUNCH_FILE]
     config = _runner_configuration(staging_manifests, pod)
@@ -132,7 +132,6 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
         "/state",
         "/state/workspaces",
         "/run/agentplane/environment",
-        "/home/runner",
         "/tmp",
         "/run/agentplane/executor",
         "/etc/ssl/certs/ca-certificates.crt",
@@ -147,7 +146,7 @@ def test_runner_pod_gives_codex_a_private_executor_with_shared_paths(
         for volume in volumes.values()
         for source in volume.get("projected", {}).get("sources", [])
     ), "command box workloads must not receive a ServiceAccount token projection"
-    for path in ("/home/runner", "/tmp", "/run/agentplane/executor"):
+    for path in ("/tmp", "/run/agentplane/executor"):
         assert "emptyDir" in volumes[runner_mounts[path]]
 
     executor_mount_names = set(executor_mounts.values())
@@ -185,7 +184,35 @@ def test_environment_can_keep_codex_execution_inside_the_runner(scratch_chart: C
     containers = {container["name"]: container for container in pod["containers"]}
     assert "codex-executor" not in containers
     assert containers["environment-runtime"]["args"] == ["--config", CONFIG_FILE, "--launch-file", LAUNCH_FILE]
-    assert {"home", "tmp", "codex-executor"}.isdisjoint({volume["name"] for volume in pod["volumes"]})
+    assert {"tmp", "codex-executor"}.isdisjoint({volume["name"] for volume in pod["volumes"]})
+
+
+@pytest.mark.parametrize("isolated_executor", [True, False])
+def test_home_and_scratch_live_on_the_workspace_claim(scratch_chart: Chart, isolated_executor: bool) -> None:
+    """Every workload container resolves HOME and TMPDIR on the workspace claim, and an init container
+    mounting that claim creates both before any workload starts."""
+    pod = _runner_pod(scratch_chart, isolated_executor=isolated_executor)
+    workspace_root = "/state/workspaces"
+    init = one(container for container in pod["initContainers"] if container["name"] == "scratch-directories")
+    assert {"name": "workspace", "mountPath": workspace_root} in init["volumeMounts"]
+    for container in pod["containers"]:
+        environment = {item["name"]: item["value"] for item in container["env"]}
+        assert {"name": "workspace", "mountPath": workspace_root} in container["volumeMounts"]
+        for name in ("HOME", "TMPDIR"):
+            assert environment[name].startswith(f"{workspace_root}/")
+            assert environment[name] in init["command"]
+
+
+def test_harnesses_use_the_workload_home_and_scratch(
+    staging_manifests: list[dict[str, Any]], staging_runner_pod: dict[str, Any]
+) -> None:
+    runner = one(
+        container for container in staging_runner_pod["containers"] if container["name"] == "environment-runtime"
+    )
+    runner_env = {item["name"]: item["value"] for item in runner["env"]}
+    harness_values = _runner_configuration(staging_manifests, staging_runner_pod)["harness_environment"]["values"]
+    for name in ("HOME", "TMPDIR"):
+        assert harness_values[name] == runner_env[name]
 
 
 def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> None:

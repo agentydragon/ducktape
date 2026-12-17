@@ -83,8 +83,13 @@ _ENVIRONMENT_RUNTIME_BINARY = f"{_ENVIRONMENT_DIR}/bin/agentplane-environment-ru
 _EXECUTION_SERVICE_BINARY = f"{_ENVIRONMENT_DIR}/bin/agentplane-execution-service"
 _STATE_DIR = "/state"
 _WORKSPACE_DIR = WORKSPACE_ROOT
-_HOME_VOLUME_NAME = "home"
-_HOME_DIR = "/home/runner"
+# Agent homes and scratch (task checkouts, caches, Bazel output bases) grow to tens of GiB, too much
+# for node-local ephemeral storage, so both live on the workspace claim. Harness state stays under
+# `/state` (`CODEX_HOME`, per-Session `CLAUDE_CONFIG_DIR`).
+_HOME_DIR = f"{_WORKSPACE_DIR}/.home"
+_SCRATCH_DIR = f"{_WORKSPACE_DIR}/.tmp"
+_SCRATCH_ENV = {"HOME": _HOME_DIR, "TMPDIR": _SCRATCH_DIR}
+# `/tmp` holds only what ignores `TMPDIR` (Codex app-server sockets, JVM perf data).
 _TMP_VOLUME_NAME = "tmp"
 _TMP_DIR = "/tmp"
 _EXECUTOR_VOLUME_NAME = "codex-executor"
@@ -102,6 +107,10 @@ _SVID_ROUTE_AUTH_VALUE = "unused"
 def _empty_dir(size_limit: str) -> k8s.EmptyDirVolumeSource:
     """Exceeding `size_limit` evicts the Pod, so the bound must sit well above observed use."""
     return k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string(size_limit))
+
+
+def _scratch_environment() -> list[k8s.EnvVar]:
+    return [k8s.EnvVar(name=name, value=value) for name, value in _SCRATCH_ENV.items()]
 
 
 @dataclass(frozen=True)
@@ -197,7 +206,6 @@ class EnvironmentSandboxTemplate(Construct):
 
     def _isolated_executor_mounts(self) -> list[k8s.VolumeMount]:
         return [
-            k8s.VolumeMount(name=_HOME_VOLUME_NAME, mount_path=_HOME_DIR),
             k8s.VolumeMount(name=_TMP_VOLUME_NAME, mount_path=_TMP_DIR),
             k8s.VolumeMount(name=_EXECUTOR_VOLUME_NAME, mount_path=_EXECUTOR_DIR),
         ]
@@ -229,7 +237,8 @@ class EnvironmentSandboxTemplate(Construct):
             working_dir=_STATE_DIR,
             security_context=sandbox_pod.workload_security_context(),
             env=sandbox_pod.workload_environment(
-                self.env, [*sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)]
+                self.env,
+                [*_scratch_environment(), *sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)],
             ),
             resources=self.executor_resources
             or container_resources(
@@ -287,8 +296,7 @@ class EnvironmentSandboxTemplate(Construct):
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
             platform_instructions=platform_instructions(self.env, session_runtime=SessionRuntime.NATIVE_HARNESS),
             harness_environment=config_pb2.EnvironmentVariables(
-                inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *harness_env))),
-                values={"HOME": _HOME_DIR},
+                inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *harness_env))), values=_SCRATCH_ENV
             ),
             claude=config_pb2.Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
             codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
@@ -323,6 +331,8 @@ class EnvironmentSandboxTemplate(Construct):
             env=sandbox_pod.workload_environment(
                 self.env,
                 [
+                    # For commands exec'd into this container; harnesses get theirs from the config above.
+                    *_scratch_environment(),
                     *(
                         k8s.EnvVar(name=key, value=value)
                         for key, value in telemetry.service_environment(
@@ -400,11 +410,23 @@ class EnvironmentSandboxTemplate(Construct):
             ),
         )
 
+    def _scratch_directories_container(self) -> k8s.Container:
+        # The workload claim exists before the Pod; HOME and TMPDIR must exist before any process uses them.
+        return k8s.Container(
+            name="scratch-directories",
+            image=f"{self.image}:{_PLACEHOLDER_TAG}",
+            command=["/bin/mkdir", "-p", *_SCRATCH_ENV.values()],
+            security_context=sandbox_pod.workload_security_context(),
+            resources=container_resources(cpu="10m", memory="16Mi", cpu_limit="100m", memory_limit="64Mi"),
+            volume_mounts=[k8s.VolumeMount(name=template_storage.WORKSPACE, mount_path=_WORKSPACE_DIR)],
+        )
+
     def _add_environment_template(self) -> EnvironmentTemplateSpecForProvider:
         pod = sandbox_pod.render_pod_template(
             ENVIRONMENT_RUNTIME_LABELS,
             sandbox_pod.pod_spec(
                 self.env,
+                init_containers=[self._scratch_directories_container()],
                 workload=self._environment_runtime_container(),
                 sidecar_settings=self.sidecar_settings,
                 additional_workloads=([self._executor_container()] if self.env.isolated_codex_executor else []),
@@ -419,8 +441,7 @@ class EnvironmentSandboxTemplate(Construct):
                     k8s.Volume(name=_CONFIG_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=self.config_map_name)),
                     *(
                         [
-                            k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=_empty_dir("5Gi")),
-                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=_empty_dir("20Gi")),
+                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=_empty_dir("2Gi")),
                             k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=_empty_dir("1Gi")),
                         ]
                         if self.env.isolated_codex_executor

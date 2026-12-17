@@ -202,12 +202,15 @@ The paths consumed by Runtime and tools are identical.
 
 The Pod also mounts the CA at the system trust location for clients which do not read CA environment
 variables. Its environment config is a per-template ConfigMap, including specializations such as the
-BuildBuddy-enabled tools image. The Execution Service companion mounts workspace/home/tmp and tool
+BuildBuddy-enabled tools image. The Execution Service companion mounts state, workspace, `/tmp` and tool
 configuration; it does not mount environment configuration, provider token variables or projected
 sidecar tokens.
 
-Home persistence is explicit template policy. Pod configuration uses `/home/runner`, shared through
-an `emptyDir` in isolated mode. VM configuration uses `/state/home` on the state PVC. Before Runtime
+Home and scratch placement is explicit template policy. Pods set `HOME=/state/workspaces/.home` and
+`TMPDIR=/state/workspaces/.tmp` on the workspace PVC, for harnesses and every workload container; the
+`scratch-directories` init container creates both. `/tmp` is a 2 GiB `emptyDir` for writers that
+ignore `TMPDIR`; exceeding it evicts the Pod. Harness state stays on the state PVC (`CODEX_HOME`,
+per-Session `CLAUDE_CONFIG_DIR`). VM configuration uses `/state/home` on the state PVC. Before Runtime
 starts, the guest moves an existing `/state/workspaces/.home` there when the canonical path is
 absent; if both paths exist, either is not a real directory, or the move fails, startup stops without
 merging or replacing data. The home shares the state's 10 GiB staging claim with journals and native
