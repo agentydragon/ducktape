@@ -10,13 +10,20 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/lib/pq"
 )
 
 func TestArchiveCalls(t *testing.T) {
 	store, session, _ := claimedSession(t)
 	conversationID := session.ConversationID
 	other := openSessionForStore(t, store, "").ConversationID
-	longID := strings.Repeat("call-id/", 512) + "\x00end"
+	longID := strings.Repeat("é", 126) + "\x00end"
+	_, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
+		VALUES ($1,$2,'json',1)`, conversationID, []byte(longID+"x"))
+	var constraint *pq.Error
+	if !errors.As(err, &constraint) || constraint.Code != "23514" {
+		t.Fatalf("expected a check violation for a 257-byte ID, got %v", err)
+	}
 	first := responses.Item{Type: responses.ItemFunctionCall, CallID: longID, Name: "exec", Arguments: "{}"}
 	second := responses.Item{Type: responses.ItemCustomToolCall, CallID: "custom", Name: "exec", Input: "text(1)"}
 	appendAnswered := func(native *responses.Context, items ...responses.Item) {

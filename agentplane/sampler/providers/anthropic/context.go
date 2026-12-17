@@ -427,7 +427,7 @@ func (tools *toolIndex) validate(fields map[string]json.RawMessage, record, offs
 					return fmt.Errorf("content block %d image is only valid on a user message", index+1)
 				}
 			case BlockToolUse:
-				if role != RoleAssistant || rawString(block, "id") == "" || rawString(block, "name") == "" {
+				if role != RoleAssistant || !protocol.ValidCallID(rawString(block, "id")) || rawString(block, "name") == "" {
 					return fmt.Errorf("content block %d has invalid tool_use identity", index+1)
 				}
 				var input map[string]json.RawMessage

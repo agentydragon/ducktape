@@ -364,12 +364,38 @@ func fullTranscript(t *testing.T, store *Store, conversation *Conversation) prot
 	return native
 }
 
-func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testing.T) {
-	for api, modelCall := range map[protocol.APIStyle]json.RawMessage{
+func modelCallsForTest() map[protocol.APIStyle]json.RawMessage {
+	return map[protocol.APIStyle]json.RawMessage{
 		protocol.APIStyleResponses:         json.RawMessage(`{"type":"function_call","call_id":"async-call","name":"exec","arguments":"{\"code\":\"text(1)\"}"}`),
 		protocol.APIStyleAnthropicMessages: json.RawMessage(`{"id":"msg_async","role":"assistant","content":[{"type":"tool_use","id":"async-call","name":"exec","input":{"code":"text(1)"}}],"stop_reason":"tool_use"}`),
 		protocol.APIStyleChatCompletions:   json.RawMessage(`{"role":"assistant","tool_calls":[{"id":"async-call","type":"function","function":{"name":"exec","arguments":"{\"code\":\"text(1)\"}"}}]}`),
-	} {
+	}
+}
+
+func TestToolCallIDByteLimit(t *testing.T) {
+	for api, modelCall := range modelCallsForTest() {
+		t.Run(string(api), func(t *testing.T) {
+			native, err := newNativeContext(api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			appendCall := func(id []byte) error {
+				record := bytes.ReplaceAll(modelCall, []byte("async-call"), id)
+				return native.AppendContextRecords([]protocol.ContextRecord{{Native: record}})
+			}
+			id := bytes.Repeat([]byte("é"), 128)
+			if err := appendCall(append(id, 'x')); err == nil || native.RecordCount() != 0 {
+				t.Fatal("accepted a 257-byte call ID or modified the context")
+			}
+			if err := appendCall(id); err != nil {
+				t.Fatalf("rejected a 256-byte call ID: %v", err)
+			}
+		})
+	}
+}
+
+func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testing.T) {
+	for api, modelCall := range modelCallsForTest() {
 		t.Run(string(api), func(t *testing.T) {
 			ctx := t.Context()
 			store, dsn := newTestStoreWithDSN(t)
