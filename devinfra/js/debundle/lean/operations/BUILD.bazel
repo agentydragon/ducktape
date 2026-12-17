@@ -6745,6 +6745,27 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_outer",
+    testonly = True,
+    srcs = ["Operations/MachineOuter.lean"],
+    module_system = True,
+    deps = [":operations_machine_sites"],
+)
+
+lean_proof_test(
+    name = "machine_outer_axioms_test",
+    modules = ["Operations.MachineOuter"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.CallSite.resume_eq",
+        "EsmSplit.Approaches.Operations.MachineOuter.append",
+        "EsmSplit.Approaches.Operations.MachineOuter.exec_machine",
+        "EsmSplit.Approaches.Operations.MachineOuter.run_machine",
+        "EsmSplit.Approaches.Operations.MachineOuter.seek_machine",
+    ],
+    deps = [":operations_machine_outer"],
+)
+
+lean_library(
     name = "operations_machine_call_boundary",
     testonly = True,
     srcs = ["Operations/MachineCallBoundary.lean"],
