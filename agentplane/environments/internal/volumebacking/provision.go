@@ -8,7 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/google/uuid"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -31,13 +31,12 @@ func Provision(ctx context.Context, rows *recordstore.Store, reader client.Reade
 			Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: *resource.NewQuantity(v.CapacityBytes, resource.BinarySI)}},
 		}}
 		key := client.ObjectKeyFromObject(pvc)
-		err := writer.Create(ctx, pvc)
-		if apierrors.IsAlreadyExists(err) {
-			pvc = &corev1.PersistentVolumeClaim{}
-			err = reader.Get(ctx, key, pvc)
-		}
+		pvc, err := CreateClaim(ctx, reader, writer, pvc)
 		if err != nil {
 			return recordstore.ClaimPin{}, err
+		}
+		if pvc == nil {
+			return recordstore.ClaimPin{}, recordstore.ErrVolumeConflict
 		}
 		spec := pvc.Spec
 		if pvc.UID == "" || client.ObjectKeyFromObject(pvc) != key || !pvc.DeletionTimestamp.IsZero() || len(pvc.OwnerReferences) != 0 ||

@@ -29,17 +29,10 @@ the same nested-KVM node affinity, and the same 8080 readiness probe with the
 `server-type: buildbuddy-executor` header. Readiness is registered executor
 health, not merely a running VM. Guest egress permits DNS, the BuildBuddy scheduler, Zot, and NTP to
 `time.cloudflare.com` on UDP/123. KubeVirt pulls
-the private Forgejo containerDisk with `containerDisk.imagePullSecret`. The
-namespace-scoped ExternalSecret reads the existing, controller-owned
-`forgejo-images-creds` from `kubernetes-forgejo-images-secret-store`; no token is
-copied into the image or manifest. Its local ExternalSecret and target Secret
-are named `buildbuddy-kvm-worker-nixos-spike-pull`, keeping canary cleanup
-independent of the production pool's Flux-owned `forgejo-images-creds`.
-
-The store must explicitly allow `buildbuddy-executor` before qualification.
-[PR #17092](https://github.com/agentydragon/ducktape/pull/17092) provides that
-reviewed prerequisite. Reconcile the declarative owner before retrying; do not
-copy registry credentials or patch the shared allowlist to bypass that boundary.
+the private GitLab containerDisk with `containerDisk.imagePullSecret`, using
+`ducktape-images-gitlab`, the read-only pull secret that `tf/gitops/gitlab`
+reflects into `buildbuddy-executor`; no token is copied into the image or
+manifest.
 
 The [qualification results](results.md) include the original seven-case run,
 the corrected production candidate's retained-disk transition, and in-flight
@@ -50,7 +43,7 @@ From the repo root, with a pushed candidate digest and a task scratch directory:
 
 ```bash
 scratch=${TMPDIR:-/tmp}/agents/2026_11_16/nixos-kvm-worker-spike
-image=git.allegedly.works/ducktape-ci/buildbuddy-kvm-worker-spike@sha256:<64-hex-digest>
+image=registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-kvm-worker-spike@sha256:<64-hex-digest>
 bb run //devinfra/buildbuddy/kvm/x/nixos_worker_qualification:render -- \
   --image "$image" \
   --output "$scratch/canary.k8s.yaml"
@@ -104,4 +97,4 @@ kubectl delete -f "$scratch/canary.k8s.yaml"
 
 Confirm no canary VM, VMI, or PVC remains after cleanup. The candidate image
 is published by the repository's `nix-images` workflow using its managed
-Forgejo credential; this experiment does not create registry credentials.
+GitLab credential; this experiment does not create registry credentials.
