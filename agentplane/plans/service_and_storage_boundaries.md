@@ -321,8 +321,7 @@ must not append a second entry. A temporary provider outage leaves the request p
 If cancellation or expiry wins the race, a late acknowledgment cannot activate it.
 
 **Staging cutover.** Start Dispatcher with no subscriptions. Once the new path works
-end to end, retire the old watches and send each ongoing Session a one-time message
-asking it to resubscribe to anything it still needs. Preserve existing inbox entries.
+end to end, retire the old watches and preserve existing inbox entries.
 Sessions should check current source state when resubscribing because they may miss
 updates during the gap.
 

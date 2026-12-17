@@ -90,15 +90,6 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 	s := c.settings
 	timing := c.durations()
 	queueStore := store.NewStore(db, int(s.GetMaxQueuedPerSession()))
-	if cutover := s.GetSubscriptionCutoverBefore(); cutover != nil {
-		before := cutover.AsTime()
-		if before.After(time.Now()) || s.GetSubscriptionLimits() == nil {
-			return errors.New("subscription_cutover_before requires a past timestamp and subscription_limits")
-		}
-		if err := queueStore.AnnounceSubscriptionCutover(ctx, before, store.ServiceCaller{SPIFFEID: peertls.SessionsURI}); err != nil {
-			return fmt.Errorf("announce subscription cutover: %w", err)
-		}
-	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)

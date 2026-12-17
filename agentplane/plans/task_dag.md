@@ -214,8 +214,6 @@ flowchart LR
     SCHEDULED_AGENT_WAKE[Unscheduled: blocked on design and operator selection]
     SCHEDULED_AGENT_WAKE_DESIGN --> SCHEDULED_AGENT_WAKE
     SUBSCRIPTION_DISPATCHER_CUTOVER[Step 3 configured in devel: verify staging rollout]
-    SUBSCRIPTION_CUTOVER_NOTICE[Pending: one-time resubscription notice]
-    SUBSCRIPTION_DISPATCHER_CUTOVER --> SUBSCRIPTION_CUTOVER_NOTICE
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
@@ -351,16 +349,7 @@ This split no longer decides whether Dispatcher owns subscription records.
 Follow the [cutover runbook](../notification_service/README.md#dispatcher-subscription-cutover):
 confirm the staged settings have applied, cycle every running Environment so its CLI uses the
 Dispatcher backend, then verify new subscriptions, app visibility, and that no legacy writer remains.
-The canary and code checks are recorded in the merged change. The one-time notice is a separate
-follow-up.
-
-### `SUBSCRIPTION_CUTOVER_NOTICE` — ask existing Sessions to resubscribe
-
-**Pending after `SUBSCRIPTION_DISPATCHER_CUTOVER`.** Set `subscription_cutover_before` to a fixed
-RFC3339 instant so the Dispatcher sends one idempotent notice to each still-open Session created
-before that point. Remove the setting after rollout and verify the notice and subsequent source
-reads; changes during the gap may require a fresh source read. The [cutover runbook](../notification_service/README.md#dispatcher-subscription-cutover)
-owns the steps.
+The canary and code checks are recorded in the merged change.
 
 ### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
 

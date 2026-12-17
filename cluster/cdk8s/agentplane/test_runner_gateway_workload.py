@@ -1,7 +1,6 @@
 """The Dispatcher listener and its Environments/sampler mTLS client credentials."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -169,11 +168,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
-def test_subscription_rollout_keeps_announcement_separate(scratch_app: App) -> None:
-    with pytest.raises(ValueError, match="subscription notice"):
-        replace(
-            staging.ENV, subscription_rollout="providers", subscription_cutover_before=datetime(2026, 1, 1, tzinfo=UTC)
-        )
+def test_provider_rollout_enables_subscription_limits(scratch_app: App) -> None:
     env = replace(staging.ENV, subscription_rollout="providers")
     chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
     config = one(
@@ -183,7 +178,6 @@ def test_subscription_rollout_keeps_announcement_separate(scratch_app: App) -> N
     )
     settings = yaml.safe_load(config.data["settings.yaml"])
     assert settings["subscription_limits"] == {"active_per_session": 64, "sessions_per_identity": 64}
-    assert "subscription_cutover_before" not in settings
 
 
 @pytest.mark.parametrize("service_profile", [False, True])
