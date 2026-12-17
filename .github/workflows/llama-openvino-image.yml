@@ -7,7 +7,7 @@
 # Intel's bundled NPU driver stack: the Docker path benchmarked in
 # nix/debug/rugged/hw/llm_npu.md. Take its digest from the job summary.
 #
-# GHCR, not the Forgejo registry: no Flux-tracked cluster workload consumes it (see
+# GHCR, not the GitLab registry: no Flux-tracked cluster workload consumes it (see
 # container-images.yml's header comment for the split).
 #
 # LLAMA_CPP_REF is the only thing that needs to change to pick up a newer

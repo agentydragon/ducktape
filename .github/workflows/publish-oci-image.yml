@@ -15,7 +15,7 @@ on:
       registry:
         description: Registry key from devinfra.ci.image_registry
         type: string
-        default: forgejo
+        required: true
       publish_branch:
         description: Admitted source branch and prefix of the pinned registry tag
         type: string
@@ -37,10 +37,6 @@ on:
         required: true
       REPO_TOKEN:
         description: Fetch credential for callers with private repositories
-      FORGEJO_IMAGES_USERNAME:
-        required: false
-      FORGEJO_IMAGES_PASSWORD:
-        required: false
       GITLAB_IMAGES_USERNAME:
         required: false
       GITLAB_IMAGES_PASSWORD:
@@ -80,19 +76,6 @@ jobs:
           rbe_container_image: ${{ inputs.rbe_container_image }}
 
       - uses: imjasonh/setup-crane@v0.7
-
-      - name: Authenticate to Forgejo registry
-        if: inputs.registry == 'forgejo'
-        shell: bash
-        env:
-          FORGEJO_IMAGES_USERNAME: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          FORGEJO_IMAGES_PASSWORD: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
-        run: |
-          set -euo pipefail
-          test -n "$FORGEJO_IMAGES_USERNAME"
-          test -n "$FORGEJO_IMAGES_PASSWORD"
-          printf '%s\n' "$FORGEJO_IMAGES_PASSWORD" |
-            crane auth login git.allegedly.works -u "$FORGEJO_IMAGES_USERNAME" --password-stdin
 
       - if: inputs.registry == 'gitlab'
         uses: ./.github/actions/gitlab-registry-login

@@ -129,11 +129,11 @@ def test_an_image_whose_gate_push_ci_already_failed_gets_no_job() -> None:
 
 
 def test_the_matrix_serializes_the_registry_as_the_name_the_workflow_compares() -> None:
-    """`push-images.yml` gates its credential step on `matrix.registry == 'forgejo'`,
+    """`publish-oci-image.yml` gates its credential step on `inputs.registry == 'gitlab'`,
     so the enum must reach GitHub as its bare value, not its member name."""
-    forgejo = Image(name="example", target="//example:image", test=None, registry=Registry.FORGEJO)
-    decision = decide(forgejo, {"example": "sha256:new"}, FakeCrane({}))
-    assert json.loads(json.dumps(matrix_include([decision], NO_CI)))[0]["registry"] == "forgejo"
+    gitlab = Image(name="example", target="//example:image", test=None, registry=Registry.GITLAB)
+    decision = decide(gitlab, {"example": "sha256:new"}, FakeCrane({}))
+    assert json.loads(json.dumps(matrix_include([decision], NO_CI)))[0]["registry"] == "gitlab"
 
 
 def test_never_published_image_is_pushed() -> None:
@@ -186,7 +186,7 @@ def test_load_images_rejects_an_unknown_registry(tmp_path: Path) -> None:
         load_images(spec)
 
 
-@pytest.mark.parametrize("registries", [[], ["forgejo", "forgejo"]])
+@pytest.mark.parametrize("registries", [[], ["gitlab", "gitlab"]])
 def test_load_images_rejects_empty_or_repeated_registries(tmp_path: Path, registries: list[str]) -> None:
     spec = tmp_path / "image_targets.json"
     spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": registries}}}))
@@ -198,7 +198,7 @@ def test_each_registry_is_planned_against_its_own_latest(tmp_path: Path, monkeyp
     """Publishing to a second registry backfills it: the image is unchanged on the
     first registry, but the second has never seen it."""
     spec = tmp_path / "images.json"
-    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["forgejo", "gitlab"]}}}))
+    spec.write_text(json.dumps({"images": {"a": {"target": "//a:image", "registries": ["ghcr", "gitlab"]}}}))
     images = load_images(spec)
     crane = FakeCrane({images[0].repo: {"latest": "sha256:same"}})
     decisions = [decide(subject, {"a": "sha256:same"}, crane) for subject in images]
