@@ -35,8 +35,8 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  bool discover_dispatcher_watches = 2;
-  bool dispatcher_subscriptions = 3;
+  reserved 2, 3;
+  reserved discover_dispatcher_watches, dispatcher_subscriptions;
   int32 source_workers = 4 [
     default = 4,
     (buf.validate.field).int32 = {

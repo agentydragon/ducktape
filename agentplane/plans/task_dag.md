@@ -213,7 +213,7 @@ flowchart LR
     SCHEDULED_AGENT_WAKE_DESIGN[Unscheduled proposal: persistent agents and scheduled wake]
     SCHEDULED_AGENT_WAKE[Unscheduled: blocked on design and operator selection]
     SCHEDULED_AGENT_WAKE_DESIGN --> SCHEDULED_AGENT_WAKE
-    SUBSCRIPTION_DISPATCHER_CUTOVER[Step 3 configured in devel: verify staging rollout]
+    SUBSCRIPTION_DISPATCHER_CUTOVER[Dispatcher owns subscriptions in staging]
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
@@ -311,11 +311,11 @@ accepted.
 ### `NOTIFICATION_SERVICE_SPLIT` — split, move or rename the Notification Service's responsibilities
 
 **Unscheduled; operator, 2026-10-17 PDT.** The Dispatcher owns mailbox entries, direct messages,
-notices and, in Dispatcher mode, subscription records and delivery eligibility. The Notification
+notices, subscription records and delivery eligibility. The Notification
 Service still runs provider scheduling and matching, including GitHub webhooks, and keeps source
 progress. Staging is configured for Dispatcher subscriptions by
-[#25335](https://github.com/agentydragon/ducktape/pull/25335); verify its rollout and current
-clients under [`SUBSCRIPTION_DISPATCHER_CUTOVER`](#subscription_dispatcher_cutover--finish-the-staging-dispatcher-phase).
+[#25335](https://github.com/agentydragon/ducktape/pull/25335); see the staging checks
+under [`SUBSCRIPTION_DISPATCHER_CUTOVER`](#subscription_dispatcher_cutover--finish-the-staging-dispatcher-phase).
 Decide whether to separate the GitHub actor and what to call the remaining service.
 The operator also asked on 2026-10-21 to review naming and inbox vocabulary together, including
 messages, provider events, subscriptions and notices.
@@ -345,11 +345,11 @@ This split no longer decides whether Dispatcher owns subscription records.
 
 ### `SUBSCRIPTION_DISPATCHER_CUTOVER` — finish the staging Dispatcher phase
 
-**Step 3 configured in devel by [#25335](https://github.com/agentydragon/ducktape/pull/25335); deployment verification remains.**
-Follow the [cutover runbook](../notification_service/README.md#dispatcher-subscription-cutover):
-confirm the staged settings have applied, cycle every running Environment so its CLI uses the
-Dispatcher backend, then verify new subscriptions, app visibility, and that no legacy writer remains.
-The canary and code checks are recorded in the merged change.
+**Staging cut over.** [#25335](https://github.com/agentydragon/ducktape/pull/25335) records the provider
+canary. Running Environment Runtimes selected Dispatcher, new subscriptions reached both providers,
+and the legacy inventory had no uncancelled watches. Follow the
+[rollout checks](../notification_service/README.md#dispatcher-subscription-cutover) when removing
+compatibility settings, including checking the App and rollback images.
 
 ### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
 

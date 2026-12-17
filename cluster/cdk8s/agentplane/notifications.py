@@ -115,8 +115,6 @@ class Notifications(Construct):
         settings_model = config_pb2.Settings(
             namespace=env.namespace,
             # False is the default and stays unrendered.
-            dispatcher_subscriptions=(env.subscription_rollout == "dispatcher") or None,
-            discover_dispatcher_watches=(env.subscription_rollout != "legacy") or None,
             source_workers=4,
             database_max_open=16,
             database_max_idle=8,
