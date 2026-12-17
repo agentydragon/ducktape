@@ -8,9 +8,9 @@ open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 private def capture := Expr.get (.prim (.globalRef "Object") []) (.str "defineProperty")
 
-private def program (flip : Bool) (peer : Stmt) (read := capture) : Program :=
+private def program (flip : Bool) (peer : Stmt) (read := capture) (kind := DeclKind.var) : Program :=
   let a : Nat × Stmt := (0, peer)
-  let b : Nat × Stmt := (1, .decl .var "saved" read)
+  let b : Nat × Stmt := (1, .decl kind "saved" read)
   ⟨"entry", [⟨"entry", [], if flip then [b,a] else [a,b], [("out","saved")]⟩]⟩
 
 public def main : IO Unit := do
@@ -64,3 +64,32 @@ public def main : IO Unit := do
     let pair ← IO.ofExcept (checkProbePair (program flip write) (program (!flip) write))
     if let .ok checked := checkLinkedMove [.ecmascript] pair true then
       if checked.proof.strength == .allOutcomes then throw (IO.userError "crossed a conflicting host write")
+
+  -- The const capture uses its TDZ cell as an initializer, not a var write.
+  let angle := Expr.get (.prim (.globalRef "Math") []) (.str "PI")
+  let spacing := Stmt.decl .const "spacing" (.num 3)
+  for flip in [false,true] do
+    let pair ← IO.ofExcept (checkProbePair (program flip spacing angle .const) (program (!flip) spacing angle .const))
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
+    let start := linkState w [] pair.before.ready
+    if (StableRead.check [] pair.before.ready work.left work.right (some [0])).isOk ||
+        (ExactProjectedSwap.checkSchedule pair.before.ready work.left work.right (some [0])).isOk then
+      throw (IO.userError "Math.PI exchange no longer requires projection")
+    unless (StableRead.check [.ecmascript] pair.before.ready work.left work.right (some [0])).isOk do
+      throw (IO.userError "missing lexical property projection")
+    let some (saved, ⟨facts⟩) := PropertyRead.check? [.ecmascript] work boundary
+      | throw (IO.userError "lexical property was not certified")
+    have _ := saved.extendRuns facts.runs w admitted []
+    let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
+    let some addr := env.vars.lookup "saved" | throw (IO.userError "missing angle")
+    for units in [work.left,work.right] do
+      let .fuel := Machine.runUnits 9 units start | throw (IO.userError "early lexical machine write")
+      let .ok () t := Machine.runUnits 10 units start | throw (IO.userError "missing lexical machine write")
+      let .fuel := runUnits 3 units start | throw (IO.userError "early lexical evaluator write")
+      let .ok () u := runUnits 4 units start | throw (IO.userError "missing lexical evaluator write")
+      for cell in [t.cellAt addr,u.cellAt addr] do
+        unless (cell.bind Binding.value) == some StableIntrinsic.standardMathPI.property.value.val do
+          throw (IO.userError "wrong value for Math.PI")

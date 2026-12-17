@@ -108,12 +108,12 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
 here, independently of the ten-tick machine budget. Both orders run out
 of fuel before returning a pair of successful declarations below four. -/
 private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
-    {x y : Name} {env scope : Env} {dest marker : Addr} {old : Val}
+    {x y : Name} {env scope : Env} {dest marker : Addr} {kind : DeclKind}
     (promised : entry.Satisfied w) (direct : entry.DirectRead)
-    (bound : env.vars.lookup x = some dest) (live : s.cellAt dest = some ⟨some old, true⟩)
+    (bound : env.vars.lookup x = some dest) (access : MachineIntrinsicBudget.Access s dest kind)
     (target : scope.vars.lookup y = some marker) (apart : dest ≠ marker)
     {rhs : Expr} {value : Val} (literalValue : rhs.literalValue? = some value) (i j fuel : Nat) :
-    let capture : LinkedUnit := (i, .decl .var x entry.readExpr, env)
+    let capture : LinkedUnit := (i, .decl kind x entry.readExpr, env)
     let literal : LinkedUnit := (j, .decl .const y rhs, scope)
     runUnits fuel [capture, literal] s = runUnits fuel [literal, capture] s := by
   intro capture literal
@@ -123,27 +123,33 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
       execStmt, evalExpr_literalValue literalValue, pure_bind, initVar, target]
     rfl
   let v := entry.property.value.val
-  have save (n : Nat) (t : State w) (cell : t.cellAt dest = some ⟨some old, true⟩) :
+  have save (n : Nat) (t : State w) (cell : t.cellAt dest = s.cellAt dest) :
       unitStep (n+4) capture t = .ok .normal {t.assign dest v with region := 0} := by
-    have active : ({t with region := i+1} : State w).cellAt dest = some ⟨some old, true⟩ := cell
-    simp only [capture, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-      execStmt, StableIntrinsic.evalRead_ok promised direct, pure_bind, writeVar, bound,
-      M.bind_apply, getState, modifyState, active]
-    rfl
+    cases access with
+    | var live =>
+      have active : ({t with region := i+1} : State w).cellAt dest = _ := cell.trans live
+      simp only [capture, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+        execStmt, StableIntrinsic.evalRead_ok promised direct, pure_bind, writeVar, bound,
+        M.bind_apply, getState, modifyState, active]
+      rfl
+    | lexical lex _ =>
+      cases kind <;> first | contradiction | simp only [capture, unitStep, LinkedUnit.id,
+        LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, StableIntrinsic.evalRead_ok promised direct,
+        pure_bind, initVar, bound]; rfl
   match fuel with
-  | 0 | 1 => rfl
+  | 0 | 1 => cases kind <;> rfl
   | 2 | 3 =>
     rw [runUnits_cons_apply _ literal, mark]
-    rfl
+    cases kind <;> rfl
   | n+4 =>
     have kept : ({s.assign marker value with region := 0} : State w).cellAt dest =
-        some ⟨some old, true⟩ := (s.cellAt_assign_other marker value dest apart).trans live
+        s.cellAt dest := s.cellAt_assign_other marker value dest apart
     have states :
         {({s.assign dest v with region := 0}).assign marker value with region := 0} =
           {({s.assign marker value with region := 0}).assign dest v with region := 0} := by
       simpa only [State.assign] using congrArg (fun t : State w => {t with region := 0})
         (s.assign_comm dest marker v value apart)
-    simp only [runUnits_cons_apply, save n s live, mark (n+2), save n _ kept, states]
+    simp only [runUnits_cons_apply, save n s rfl, mark (n+2), save n _ kept, states]
 
 theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
@@ -151,11 +157,14 @@ theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : Lin
   cases first with
   | read capture literal marker apart =>
     intro w hw d n
-    obtain ⟨old, live⟩ := capture.live
     obtain ⟨entry, mem, same, direct⟩ := capture.descriptor
     rw [same]
+    have access : MachineIntrinsicBudget.Access (linkState w d ready) capture.dest _ := by
+      cases capture.access with
+      | var live => exact .var live
+      | lexical lex present => exact .lexical lex present
     exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) direct capture.bound
-      (old := old) live marker apart literal _ _ n
+      access marker apart literal _ _ n
 
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
