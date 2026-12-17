@@ -23,8 +23,8 @@ const policyServiceSettings = `policy_service:
 
 const identityClaimsOffSettings = `identity_claims:
   mode: "off"
-  call_timeout_seconds: 5
-  sync_period_seconds: 60
+  call_timeout: 5s
+  sync_period: 60s
 `
 
 // actionsSVIDSettings is the edge's Action Service caller identity, which OAuth requires.
@@ -38,7 +38,7 @@ const actionsSVIDSettings = `actions_tls:
 
 const settingsWithoutPolicyService = `actions_target: actions:8080
 docs_url: http://docs:8080
-docs_timeout_seconds: 10
+docs_timeout: 10s
 rpc_tls:
   listen: 0.0.0.0:8443
   cert_file: /etc/agentplane/tls/tls.crt
@@ -102,7 +102,7 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
 docs_url: http://docs:8080
-docs_timeout_seconds: 10
+docs_timeout: 10s
 operator_oidc:
   issuer: https://operator.example
   audience: edge
@@ -159,7 +159,7 @@ operator_services: [spiffe://agentplane/not-a-service]
 func TestIdentityClaimsModeSelectsClaiming(t *testing.T) {
 	for mode, enabled := range map[string]bool{"off": false, "on": true} {
 		t.Run(mode, func(t *testing.T) {
-			claims := fmt.Sprintf("identity_claims:\n  mode: %q\n  call_timeout_seconds: 5\n  sync_period_seconds: 60\n", mode)
+			claims := fmt.Sprintf("identity_claims:\n  mode: %q\n  call_timeout: 5s\n  sync_period: 60s\n", mode)
 			settingsFile(t, strings.Replace(testSettings, identityClaimsOffSettings, claims, 1))
 			c, err := loadConfig()
 			if err != nil {
