@@ -164,16 +164,19 @@ def function? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
 
 /-- Use the same live mutable write as the shared exchange prefix,
 including exhaustion below the four-tick threshold. -/
+def varBudget? (s : State World.probe) (id : Nat) (env : Env) (x : Name) (e : Expr) :
+    Option {b : Budget s (id, .decl .var x e, env) // b.threshold = 4} := do
+  let ⟨next, run⟩ ← SharedPrefix.varValue? s id env x e
+  return ⟨⟨4, next, by
+    intro fuel w _ d
+    match fuel with
+    | 0 | 1 => rfl
+    | n+2 =>
+      simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
+      exact run w d n⟩, rfl⟩
+
 def varLiteral? (s : State World.probe) : (u : LinkedUnit) → Option (Budget s u)
-  | (id, .decl .var x e, env) => do
-    let ⟨next, run⟩ ← SharedPrefix.varValue? s id env x e
-    return ⟨4, next, by
-      intro fuel w _ d
-      match fuel with
-      | 0 | 1 => rfl
-      | n+2 =>
-        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
-        exact run w d n⟩
+  | (id, .decl .var x e, env) => (varBudget? s id env x e).map Subtype.val
   | _ => none
 
 /-- ObjectLiteral Evaluation allocates before evaluating the properties.

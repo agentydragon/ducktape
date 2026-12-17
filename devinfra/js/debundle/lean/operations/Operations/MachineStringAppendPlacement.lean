@@ -18,6 +18,10 @@ inductive Row (s : State World.probe) : LinkedUnit → State World.probe → Pro
       (lex : kind ≠ .var) (r : SharedPrefix.ResolvedWrite env x (.str a)) {v : Val}
       (value : SharedPrefix.Source.Value s r.source v) :
       Row s (id, .decl kind x (.str a), env) {s.assign r.dest v with region := 0}
+  | varSeed {id : Nat} {env : Env} {x : Name} {a : JSString} {t : State World.probe}
+      (wrote : ∀ w d, inRegion id (writeVar env x (.str a) >>= fun _ => pure Flow.normal)
+        (linkState w d s) = .ok .normal (linkState w d t)) :
+      Row s (id, .decl .var x (.str a), env) t
   | closure {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {f : Func}
       {dest : Addr} {v : Val} {t : State World.probe} (lex : kind ≠ .var)
       (bound : env.vars.lookup x = some dest) (made : makeFunc env f f.display {s with region := id+1} = .ok v t) :
@@ -35,6 +39,15 @@ private def row? (s : State World.probe) : (u : LinkedUnit) →
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let ⟨b, facts⟩ ← MachineDeclaration.lexicalFunction? s id lex env x f
     return ⟨b, by obtain ⟨dest, v, t, bound, made, eq⟩ := facts; rw [eq]; exact .closure lex bound made⟩
+  | (id, .decl .var x (.str a), env) => do
+    let ⟨b, cost⟩ ← MachineDeclaration.varBudget? s id env x (.str a)
+    return ⟨b, .varSeed (by
+      intro w d
+      have ran := b.run 5 w trivial d
+      rw [cost] at ran
+      change inRegion id (Machine.execStmt (3+2) env (.decl .var x (.str a))) _ = .ok .normal _ at ran
+      rw [OrderedMachine.literalTwo (v := .str a) rfl env .var x 3, SharedPrefix.finish env .var x (.str a) 0] at ran
+      exact ran)⟩
   | (id, .decl kind x (.str a), env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let r ← SharedPrefix.resolve? env x (.str a)

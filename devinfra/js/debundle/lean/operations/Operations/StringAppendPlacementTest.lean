@@ -76,3 +76,17 @@ public def main : IO Unit := do
     (Thunk.mk fun _ => some [0])).isSome
   unless replay reached do throw (IO.userError "refused already-initialized text")
   if replay (reached.assign addr (.num 1)) then throw (IO.userError "reused a stale text binding")
+  -- A hoisted var already contains undefined at link time. It must be
+  -- writable when the initializer executes in either order.
+  let hoisted : Nat × Stmt := (seed.1, .decl .var "trace" (.str "start"))
+  let hoistedPair ← IO.ofExcept (checkProbePair (graph [capture, hoisted, append, helper, twin])
+    (split [capture, helper] [hoisted, append, twin]))
+  let hw := MachineFamily.prepare hoistedPair (OrderedMachine.scheduleRows hoistedPair)
+  let hp := Thunk.mk fun _ => ExchangeScript.scriptFor hw.rows.before.units hw.rows.after.units
+  let accepts := fun ready => (MachineStringAppendPlacement.check? ready hw.left hw.right hp).isSome
+  unless accepts hoistedPair.before.ready do throw (IO.userError "refused a writable var initializer")
+  let _ :: initVarRow :: _ := hw.left | throw (IO.userError "missing var initializer")
+  let some varAddr := initVarRow.env.vars.lookup "trace" | throw (IO.userError "missing var binding")
+  let ready := hoistedPair.before.ready
+  let locked := {ready with cells := ready.cells.modify varAddr.region (·.modify varAddr.index fun b => {b with mutable := false})}
+  if accepts locked then throw (IO.userError "accepted an immutable var initializer")
