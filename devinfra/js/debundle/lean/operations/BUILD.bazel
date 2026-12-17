@@ -3477,7 +3477,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_cells_agree",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
+        "//devinfra/js/debundle/lean:corejs_unit_match",
     ],
 )
 

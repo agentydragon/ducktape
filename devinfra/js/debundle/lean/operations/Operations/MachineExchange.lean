@@ -13,7 +13,7 @@ public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.ExchangeScript
-public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.UnitMatch
 
 public section
 
