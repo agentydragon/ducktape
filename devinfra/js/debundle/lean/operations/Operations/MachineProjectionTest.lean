@@ -1,6 +1,5 @@
 module
 
-import Operations.LegacyHolds
 import Operations.StartupTransfer
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -66,18 +65,21 @@ private def promised : IO Unit := do
       if (JointDecision.capture? [] work boundary).isSome then
         throw (IO.userError "joint capture without a descriptor")
       if let some placed := result then
+        have _machine : ∀ world, HostPromise.Worlds [.ecmascript] world → ∀ d fuel,
+            Machine.runProgram world d fuel (layout flip 2) = Machine.runProgram world d fuel (layout (!flip) last) :=
+          fun world hw d fuel => MachineCheckpoint.transfer (placed.saved.checked.before world hw d fuel)
         let ready := linkState w [] pair.before.ready
-        for fuel in [3, 4] do
-          have _same := placed.runs w admitted [] fuel
-          match runUnits fuel rows.before.units ready with
-          | .fuel => unless fuel == 3 do throw (IO.userError "evaluator exhausted at four")
-          | .ok () final =>
-            let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
-            let some addr := env.vars.lookup "tail" | throw (IO.userError "missing suffix cell")
-            unless fuel == 4 do throw (IO.userError "evaluator completed early")
-            let some ⟨some (.num value), _⟩ := final.cellAt addr | throw (IO.userError "suffix did not run")
-            unless value == 2 do throw (IO.userError "wrong suffix value")
-          | _ => throw (IO.userError "unexpected evaluator result")
+        for units in [rows.before.units, rows.after.units] do
+          let some tail := units.getLast? | throw (IO.userError "missing suffix row")
+          let some addr := tail.env.vars.lookup "tail" | throw (IO.userError "missing suffix cell")
+          for fuel in [3, 4] do
+            match runUnits fuel units ready with
+            | .fuel => unless fuel == 3 do throw (IO.userError "evaluator exhausted at four")
+            | .ok () final =>
+              unless fuel == 4 do throw (IO.userError "evaluator completed early")
+              let some ⟨some (.num value), _⟩ := final.cellAt addr | throw (IO.userError "suffix did not run")
+              unless value == 2 do throw (IO.userError "wrong suffix value")
+            | _ => throw (IO.userError "unexpected evaluator result")
   let linked := left.linked
   let s := left.ready
   let us := unitsOf linked

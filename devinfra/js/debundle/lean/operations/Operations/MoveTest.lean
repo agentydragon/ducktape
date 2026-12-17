@@ -1,8 +1,9 @@
 module
 
+import Operations.ConstantCallAudit
+import Operations.JointPlacement
 import Operations.Move
 import Operations.PrivateRegistrationFixture
-import Operations.LegacyHolds
 import Operations.MachineExportRead
 import Operations.MachineDirectCall
 import Operations.HostBranch
@@ -375,13 +376,15 @@ private def testInitializerPlacement : IO Unit := do
     let joint := JointDecision.lexical? work boundary
     unless joint.isSome == (n == 7 && tail == 1) do throw (IO.userError "wrong lexical exchange")
     if let some placed := joint then
+      have _machine : ∀ w d fuel, Machine.runProgram w d fuel original =
+          Machine.runProgram w d fuel candidate := fun w d fuel =>
+        MachineCheckpoint.transfer (placed.saved.checked.before w trivial d fuel)
       for fuel in [0, 1, 2, 3, 4] do
-        have _before := placed.saved.checked.before World.probe trivial [] fuel
-        have _same := placed.runs World.probe trivial [] fuel
-        match runUnits fuel rows.after.units (linkState World.probe [] pair.before.ready) with
-        | .fuel => unless fuel < 2 do throw (IO.userError "alias exhausted at two")
-        | .ok () _ => unless fuel ≥ 2 do throw (IO.userError "alias completed too early")
-        | _ => throw (IO.userError "unexpected alias outcome")
+        for units in [rows.before.units, rows.after.units] do
+          match runUnits fuel units (linkState World.probe [] pair.before.ready) with
+          | .fuel => unless fuel < 2 do throw (IO.userError "alias exhausted at two")
+          | .ok () _ => unless fuel ≥ 2 do throw (IO.userError "alias completed too early")
+          | _ => throw (IO.userError "unexpected alias outcome")
   for (rhs, fuel) in [(CoreJS.Expr.var "seed", 4), (.obj [], 6), (.arr [], 6),
       (.arr [.num 1, .num 2], 14)] do
     let pair ← IO.ofExcept (checkProbePair (source rhs) (target rhs))
