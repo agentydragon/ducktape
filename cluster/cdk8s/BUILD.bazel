@@ -2011,6 +2011,27 @@ py_library(
 )
 
 py_library(
+    name = "langfuse_clickhouse_retention",
+    srcs = ["langfuse_clickhouse_retention.py"],
+    data = ["langfuse-clickhouse-retention.sh"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        ":cilium",
+        ":container_resources",
+        ":node_scheduling",
+        ":pod_policy",
+        ":secret_ref",
+        ":service_ref",
+        "//cluster/cdk8s/clickhouse:client",
+        "//cluster/cdk8s/providers/cilium:network_policy",
+        "@pypi//cdk8s",
+        "@pypi//cdk8s_plus_34",
+        "@pypi//constructs",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
     name = "langfuse_archive",
     srcs = ["langfuse_archive.py"],
     deps = [
@@ -2042,6 +2063,7 @@ py_library(
         ":gateway",
         ":helm",
         ":langfuse_archive",
+        ":langfuse_clickhouse_retention",
         ":manifest_roots",
         ":namespaces",
         ":node_scheduling",

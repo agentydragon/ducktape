@@ -20,7 +20,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import langfuse_archive, namespaces, node_scheduling, piraeus_storage
+from cluster.cdk8s import langfuse_archive, langfuse_clickhouse_retention, namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
@@ -50,6 +50,7 @@ WEB = ServiceRef(
 _SECRETS = SecretRef(namespace=_NAMESPACE, name="langfuse-secrets")
 _OIDC = SecretRef(namespace=_NAMESPACE, name="langfuse-oidc-config")
 _VALKEY = "langfuse-valkey-ovh"
+_CLICKHOUSE_CREDENTIALS = SecretRef(namespace=_NAMESPACE, name="clickhouse-langfuse-credentials")
 DATABASE = cluster.PostgresRef.generated(name="langfuse-db", namespace=_NAMESPACE)
 
 
@@ -217,7 +218,7 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
             "database": "langfuse",
             "auth": {
                 "username": "langfuse",
-                "existingSecret": "clickhouse-langfuse-credentials",
+                "existingSecret": _CLICKHOUSE_CREDENTIALS.name,
                 "existingSecretKey": "password",
             },
             "migration": {
@@ -301,6 +302,7 @@ def chart(app: App) -> Chart:
     )
     _helm_release(chart, storage=storage)
     langfuse_archive.archiver(chart, namespace=_NAMESPACE, bucket=_NAME)
+    langfuse_clickhouse_retention.retention(chart, credentials=_CLICKHOUSE_CREDENTIALS)
     return chart
 
 

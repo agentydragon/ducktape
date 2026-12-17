@@ -696,6 +696,16 @@ spec:
           protocol: TCP
         - port: 9000
           protocol: TCP
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: langfuse
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: langfuse-clickhouse-retention
+      ports:
+        - port: 9000
+          protocol: TCP
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: clickhouse
