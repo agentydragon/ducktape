@@ -14,7 +14,14 @@ private def check (src dst : List (Nat × Stmt)) (expected : Bool) : IO Unit := 
   let work := MachineFamily.prepare pair rows
   let script := ExchangeScript.scriptFor rows.before.units rows.after.units
   let ps := [HostPromise.nativeArrayIteration]
-  let ⟨_, boundary⟩ := (← IO.ofExcept (MachineFamily.checkedSuffix work none)).down
+  -- Supply only the export and emptiness boundary. A changed tail must
+  -- reach the joint suffix check rather than failing in test setup.
+  let .isTrue exported := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
+    | throw (IO.userError "changed exports")
+  let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty))
+    | throw (IO.userError "changed emptiness")
+  have boundary : MachineFamily.Boundary work.pair :=
+    ⟨pair.sameExports exported, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
   let result := DenseDecision.joint? ps work script boundary
   unless result.isSome == expected do throw (IO.userError "wrong dense decision")
   if expected then
