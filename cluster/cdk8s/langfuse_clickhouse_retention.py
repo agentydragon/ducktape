@@ -21,7 +21,7 @@ from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods
 
-NAME = "langfuse-clickhouse-retention"
+NAME = "clickhouse-retention"
 PODS = Pods.for_app(namespace="langfuse", name=NAME)
 _RETENTION_MONTHS = 3  # the current month plus 3 full months: 90-123 days
 _SCRIPT_KEY = "retention.sh"

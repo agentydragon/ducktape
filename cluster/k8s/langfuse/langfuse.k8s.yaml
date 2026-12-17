@@ -669,7 +669,7 @@ spec:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: langfuse-clickhouse-retention
+  name: clickhouse-retention
   namespace: langfuse
 data:
   retention.sh: |
@@ -726,8 +726,8 @@ metadata:
   annotations:
     description: "Drops Langfuse ClickHouse event partitions (events_full, events_core) older than the current month minus 3 months. Dry run: only lists them."
   labels:
-    app.kubernetes.io/name: langfuse-clickhouse-retention
-  name: langfuse-clickhouse-retention
+    app.kubernetes.io/name: clickhouse-retention
+  name: clickhouse-retention
   namespace: langfuse
 spec:
   concurrencyPolicy: Forbid
@@ -739,7 +739,7 @@ spec:
       template:
         metadata:
           labels:
-            app.kubernetes.io/name: langfuse-clickhouse-retention
+            app.kubernetes.io/name: clickhouse-retention
         spec:
           automountServiceAccountToken: false
           containers:
@@ -800,7 +800,7 @@ spec:
               type: RuntimeDefault
           volumes:
             - configMap:
-                name: langfuse-clickhouse-retention
+                name: clickhouse-retention
               name: script
             - emptyDir: {}
               name: tmp
@@ -810,7 +810,7 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
-  name: langfuse-clickhouse-retention
+  name: clickhouse-retention
   namespace: langfuse
 spec:
   egress:
@@ -837,6 +837,6 @@ spec:
               protocol: TCP
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: langfuse-clickhouse-retention
+      app.kubernetes.io/name: clickhouse-retention
       k8s:io.kubernetes.pod.namespace: langfuse
   ingress: []

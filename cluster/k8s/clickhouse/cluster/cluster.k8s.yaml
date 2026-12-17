@@ -702,7 +702,7 @@ spec:
               kubernetes.io/metadata.name: langfuse
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: langfuse-clickhouse-retention
+              app.kubernetes.io/name: clickhouse-retention
       ports:
         - port: 9000
           protocol: TCP
