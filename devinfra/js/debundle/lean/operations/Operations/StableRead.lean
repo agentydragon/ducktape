@@ -26,7 +26,6 @@ inductive Step (ps : List HostPromise) (ready : State World.probe) :
   | append {pre a b} (cert : AppendExchange.Certificate ready pre a b) :
       Step ps ready (pre ++ [a,b]) (pre ++ [b,a])
   | capture {a b} (first : MachineCapture.First ps ready a b) : Step ps ready [a,b] [b,a]
-  | reverseCapture {a b} (first : MachineCapture.First ps ready a b) : Step ps ready [b,a] [a,b]
 
 abbrev Trace (ps : List HostPromise) (ready : State World.probe) :=
   ExactProjectedSwap.ExchangeTrace (Step ps ready)
@@ -36,25 +35,13 @@ inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List
   | projected (saved : ∃ left right, ProjectionRows ps a left ∧
       ProjectionRows ps b right ∧ Trace ps ready left right)
 
-private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
-    (a b : LinkedUnit) → Option (PLift (MachineCapture.First ps ready a b))
-  | (i, .decl .var x e, env), (_, .decl .const y (.num _), scope) => do
-    let capture ← MachineIntrinsicBudget.capture? ps ready i env x e
-    let some marker := (scope.vars.lookup y).attach | none
-    let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ marker.val)) | none
-    return ⟨.read capture rfl marker.property apart⟩
-  | _, _ => none
-
 /-- Discharge this exchange on the original rows without synthesizing
 padded expressions. Only the initial pair has the checked link state. -/
 def capture? (ps : List HostPromise) : (ready : State World.probe) → (pre : List LinkedUnit) →
     (a b : LinkedUnit) → Option (PLift (Step ps ready (pre ++ [a,b]) (pre ++ [b,a])))
-  | ready, [], a, b =>
-    match captureFirst? ps ready a b with
-    | some ⟨first⟩ => some ⟨.capture first⟩
-    | none => do
-      let ⟨back⟩ ← captureFirst? ps ready b a
-      return ⟨.reverseCapture back⟩
+  | ready, [], a, b => do
+    let ⟨seen⟩ ← MachineCapture.first? ps ready a b
+    return ⟨.capture seen⟩
   | _, _ :: _, _, _ => none
 
 /-- Retry the exact checker on proof-only projections. Preserve the original

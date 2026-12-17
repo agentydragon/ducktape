@@ -466,16 +466,9 @@ def framed? (contract : MachineProjection.Contract w) (s : State w) :
     (u : LinkedUnit) → Option (Framed u s)
   | (id, .decl kind x e, env) => do
     let p ← MachineProjection.project contract s env e
-    let ⟨dest, linked⟩ ← (env.vars.lookup x).attach
-    guard (s.cellAt dest).isSome
+    let ⟨dest, linked, access⟩ ← MachineProjection.destination? s env x kind
     if primitive : (p.value matches .obj _) = false then
-      let ⟨live⟩ ← (show Option (PLift (kind = .var → ∃ old, s.cellAt dest = some ⟨some old, true⟩)) from
-        if var : kind = .var then
-          match s.cellAt dest with
-          | some ⟨some old, true⟩ => some ⟨fun _ => ⟨old, rfl⟩⟩
-          | _ => none
-        else some ⟨fun h => (var h).elim⟩)
-      return Framed.declaration p linked live (by
+      return Framed.declaration p linked access.live (by
         intro a h
         rw [h] at primitive
         contradiction)

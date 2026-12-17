@@ -32,81 +32,60 @@ structure PairBudget (ps : List HostPromise) (s : State World.probe) (a b : Link
       · rw [ite_eq_right late, ite_eq_right (show ¬ fuel < max left.threshold right.threshold by omega)]
         rfl⟩
 
-/-- The descriptor and target cells from the capture-first execution.
-The recursive evaluator can reuse this witness without resolving the read again. -/
+/-- Both initializers are closed in every admitted world. Only assignment
+to a hoisted var needs the original contents of its own destination. -/
 inductive First (ps : List HostPromise) (s : State World.probe) : LinkedUnit → LinkedUnit → Prop where
-  | read {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind} {e : Expr} {rhs : Expr} {value : Val} {dest : Addr}
-      (capture : MachineIntrinsicBudget.Capture ps s i env x e kind)
-      (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest) (apart : capture.dest ≠ dest) :
-      First ps s (i, .decl kind x e, env) (j, .decl .const y rhs, scope)
+  | read {i j : Nat} {env scope : Env} {x y : Name} {kind peerKind : DeclKind} {e rhs : Expr}
+      (capture : MachineIntrinsicBudget.Capture ps s env x e kind)
+      (peer : MachineIntrinsicBudget.Capture ps s scope y rhs peerKind)
+      (apart : capture.dest ≠ peer.dest) :
+      First ps s (i, .decl kind x e, env) (j, .decl peerKind y rhs, scope)
 
-/-- Reuse the audit's admitted read in each world. The only possible
-binding read is the var destination; the literal has no inputs. -/
-private theorem exchange {ps s} {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind}
-    {e rhs : Expr} {value : Val} {dest : Addr}
-    (capture : MachineIntrinsicBudget.Capture ps s i env x e kind)
-    (primitive : (capture.source.value matches .obj _) = false)
-    (literal : rhs.literalValue? = some value) (marker : scope.vars.lookup y = some dest)
-    (apart : capture.dest ≠ dest) :
+private def frame {ps s env x e kind} (id : Nat)
+    (c : MachineIntrinsicBudget.Capture ps s env x e kind)
+    {w : World} (hw : HostPromise.Worlds ps w) (d : Display) :
+    MachineExchange.Framed (id, .decl kind x e, env) (linkState w d s) :=
+  MachineExchange.Framed.declaration
+    ⟨[], c.source.value, c.source.cost, fun t _ _ =>
+      c.source.read w (HostPromise.intrinsics_worlds hw) t env⟩
+    c.bound c.access.live (fun a h => (c.primitive a h).elim)
+
+theorem First.machine {ps s a b} (seen : First ps s a b) :
     ∀ w, HostPromise.Worlds ps w → ∀ d fuel,
-      Machine.runUnits fuel [(i, .decl kind x e, env), (j, .decl .const y rhs, scope)] (linkState w d s) =
-        Machine.runUnits fuel [(j, .decl .const y rhs, scope), (i, .decl kind x e, env)] (linkState w d s) := by
-  apply MachineExchange.commuteFramedFor
-  intro w hw d
-  let read : MachineProjection.Projection (linkState w d s) env e :=
-    ⟨[], capture.source.value, capture.source.cost, fun t _ _ =>
-      capture.source.read w (HostPromise.intrinsics_worlds hw) t env⟩
-  let lit : MachineProjection.Projection (linkState w d s) scope rhs :=
-    ⟨[], value, 1, fun _ _ _ => MachineProjection.Reads.literal literal⟩
-  have live : kind = .var → ∃ old, (linkState w d s).cellAt capture.dest = some ⟨some old, true⟩ := by
-    cases capture.access with
-    | var cell => exact fun _ => ⟨_, cell⟩
-    | lexical lex _ => exact fun h => (lex h).elim
-  refine ⟨MachineExchange.Framed.declaration read capture.bound live ?_,
-    MachineExchange.Framed.declaration lit marker (by simp) ?_, ?_⟩
-  · intro a h
-    change capture.source.value = .obj a at h
-    rw [h] at primitive
-    contradiction
-  · exact fun a h => (MachineExchange.literalPrimitive literal a h).elim
-  · exact ⟨apart, by
-      change dest ∉ (if kind == .var then [capture.dest] else [])
-      split <;> simp [Ne.symm apart], by
-      change capture.dest ∉ ([] : List Addr)
-      simp⟩
+      Machine.runUnits fuel [a,b] (linkState w d s) = Machine.runUnits fuel [b,a] (linkState w d s) := by
+  cases seen with
+  | @read i j env scope x y kind peerKind e rhs capture peer apart =>
+    apply MachineExchange.commuteFramedFor
+    intro w hw d
+    refine ⟨frame i capture hw d, frame j peer hw d, apart, ?_, ?_⟩
+    · change peer.dest ∉ (if kind == .var then [capture.dest] else [])
+      split <;> simp [Ne.symm apart]
+    · change capture.dest ∉ (if peerKind == .var then [peer.dest] else [])
+      split <;> simp [apart]
 
-private def captureFirst? (ps : List HostPromise) (s : State World.probe) :
-    (a b : LinkedUnit) → Option (PLift (First ps s a b ∧ ∀ w, HostPromise.Worlds ps w → ∀ d n,
-      Machine.runUnits (n+2) [a,b] (linkState w d s) = Machine.runUnits (n+2) [b,a] (linkState w d s)))
-  | (i, .decl kind x e, env), (j, .decl .const y rhs, scope) => do
-    let ⟨_, literal⟩ ← rhs.literalValue?.attach
-    let capture ← MachineIntrinsicBudget.capture? ps s i env x e kind
-    let some dest := (scope.vars.lookup y).attach | none
-    let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ dest.val)) | none
-    guard (s.cellAt dest.val).isSome
-    if primitive : (capture.source.value matches .obj _) = false then
-      return ⟨⟨.read capture literal dest.property apart, fun w hw d n =>
-        exchange (j := j) capture primitive literal dest.property apart w hw d (n+2)⟩⟩
-    else none
+def first? (ps : List HostPromise) (s : State World.probe) :
+    (a b : LinkedUnit) → Option (PLift (First ps s a b))
+  | (_, .decl kind x e, env), (_, .decl peerKind y rhs, scope) => do
+    let capture ← MachineIntrinsicBudget.capture? ps s env x e kind
+    let peer ← MachineIntrinsicBudget.capture? ps s scope y rhs peerKind
+    -- Keep unconditional exchanges on the ordinary machine path.
+    guard (capture.source.usesHost || peer.source.usesHost)
+    let .isTrue apart := (inferInstance : Decidable (capture.dest ≠ peer.dest)) | none
+    return ⟨.read capture peer apart⟩
   | _, _ => none
 
 structure Comparison (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) : Prop where
-  rows : ∃ a b, us = [a,b] ∧ (First ps s a b ∨ First ps s b a) ∧ SameUnits [b,a] vs
+  rows : ∃ a b, us = [a,b] ∧ First ps s a b ∧ SameUnits [b,a] vs
   machine : ∀ w, HostPromise.Worlds ps w → ∀ d n,
     Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s)
 
 def compared? (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Option (PLift (Comparison ps s us vs))
   | [a,b], vs => do
-    let ⟨⟨seen, swapped⟩⟩ ← (show Option (PLift ((First ps s a b ∨ First ps s b a) ∧
-        ∀ w, HostPromise.Worlds ps w → ∀ d n, Machine.runUnits (n+2) [a,b] (linkState w d s) =
-          Machine.runUnits (n+2) [b,a] (linkState w d s))) from do
-      if let some ⟨⟨first, ran⟩⟩ := captureFirst? ps s a b then return ⟨⟨Or.inl first, ran⟩⟩
-      let ⟨⟨back, ran⟩⟩ ← captureFirst? ps s b a
-      return ⟨⟨Or.inr back, fun w hw d n => (ran w hw d n).symm⟩⟩)
+    let ⟨seen⟩ ← first? ps s a b
     let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
     return ⟨⟨⟨a, b, rfl, seen, ordered.same⟩, fun w hw d n =>
-      (swapped w hw d n).trans (congrFun (ordered.runs w n) _)⟩⟩
+      (seen.machine w hw d (n+2)).trans (congrFun (ordered.runs w n) _)⟩⟩
   | _, _ => none
 
 /-- The common lexical prefix can exhaust the fuel. On success, the
@@ -148,20 +127,18 @@ def compare? (ps : List HostPromise) (s : State World.probe) (us vs : List Linke
       Machine.runUnits (n+2) us (linkState w d s) = Machine.runUnits (n+2) vs (linkState w d s))) :=
   (compared? ps s us vs).map fun h => ⟨h.down.machine⟩
 
-/-- A property read cannot be the literal marker. Hence either orientation
-of an accepted pair must carry the actual capture, even for two consts. -/
+/-- Both orders retain the checked destination and source for each row. -/
 theorem Comparison.capture {ps : List HostPromise} {s : State World.probe}
     {us vs : List LinkedUnit} {i j : Nat} {env scope : Env} {x y : Name} {kind : DeclKind}
-    {e rhs : Expr} (seen : Comparison ps s us vs) (notLiteral : e.literalValue? = none)
+    {e rhs : Expr} {peerKind : DeclKind} (seen : Comparison ps s us vs)
     (order : let read : LinkedUnit := (i, .decl kind x e, env)
-             let marker : LinkedUnit := (j, .decl .const y rhs, scope)
+             let marker : LinkedUnit := (j, .decl peerKind y rhs, scope)
              us = [read, marker] ∨ us = [marker, read]) :
-    Nonempty (MachineIntrinsicBudget.Capture ps s i env x e kind) := by
+    Nonempty (MachineIntrinsicBudget.Capture ps s env x e kind) := by
   obtain ⟨a, b, rows, first, _⟩ := seen.rows
   dsimp only at order
   rw [rows] at order
-  rcases order with h | h <;> cases h <;> rcases first with f | f <;> cases f
-  all_goals first | exact ⟨by assumption⟩ | simp_all
+  rcases order with h | h <;> cases h <;> cases first <;> exact ⟨by assumption⟩
 
 /-- The startup comparison maps the saved result, so it cannot recover
 an observed member removed by a write to this receiver. -/
@@ -170,16 +147,16 @@ theorem compare_after_member_write (ps : List HostPromise) {written : List HostR
     (receiver : w.StableRead (.binding binding) (.identity owner))
     (observed : observedHostProperty owner key = true) (hit : HostRef.property owner key ∈ written)
     (s : State World.probe) {us : List LinkedUnit} (vs : List LinkedUnit)
-    {i j : Nat} {env scope : Env} {x y : Name} {n : Float}
-    (order : let read : LinkedUnit := (i, .decl .var x (.get (.prim (.globalRef binding) []) (.str key)), env)
-             let marker : LinkedUnit := (j, .decl .const y (.num n), scope)
+    {i j : Nat} {env scope : Env} {x y : Name} {kind peerKind : DeclKind} {rhs : Expr}
+    (order : let read : LinkedUnit := (i, .decl kind x (.get (.prim (.globalRef binding) []) (.str key)), env)
+             let marker : LinkedUnit := (j, .decl peerKind y rhs, scope)
              us = [read, marker] ∨ us = [marker, read]) :
     compare? (HostPromise.withoutReads written ps).1 s us vs = none := by
   unfold compare?
   cases compared? (HostPromise.withoutReads written ps).1 s us vs with
   | none => rfl
   | some result =>
-    obtain ⟨capture⟩ := result.down.capture (e := .get (.prim (.globalRef binding) []) (.str key)) rfl order
+    obtain ⟨capture⟩ := result.down.capture (e := .get (.prim (.globalRef binding) []) (.str key)) order
     exact (MachineIntrinsicBudget.noCapture_after_member_write ps hw receiver observed hit capture).elim
 
 end EsmSplit.Approaches.Operations.MachineCapture

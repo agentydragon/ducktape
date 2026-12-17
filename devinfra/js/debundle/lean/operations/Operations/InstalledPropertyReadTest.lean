@@ -8,8 +8,7 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def movePair (readFirst numeric lexical : Bool) (read : String) (prefixed := false) : IO GraphState := do
-  let markerDecl := if numeric then "const marker = 1; " else "const marker = true; "
+private def movePair (readFirst lexical : Bool) (read markerDecl : String) (prefixed := false) : IO GraphState := do
   let captureDecl := (if lexical then "const" else "var") ++ " saved = " ++ read ++ "; "
   let decls := if readFirst then captureDecl ++ markerDecl else markerDecl ++ captureDecl
   let source := if prefixed then "const seed = 42; " ++ decls ++ "export {seed,marker,saved};"
@@ -32,7 +31,7 @@ private def installed (moved : GraphState) :
 /-- Exercise the installed rows and export boundary with the precise host
 reads kept after a write. A surviving observation group is not sufficient. -/
 private def check (readFirst numeric lexical : Bool) (read : String) (casesToCheck : List (List HostRef × Bool)) : IO Unit := do
-  let moved ← movePair readFirst numeric lexical read
+  let moved ← movePair readFirst lexical read (if numeric then "const marker = 1; " else "const marker = true; ")
   let layout ← installed moved
   let rows := OrderedMachine.scheduleRows layout.pair
   let work := MachineFamily.prepare layout.pair rows
@@ -43,14 +42,17 @@ private def check (readFirst numeric lexical : Bool) (read : String) (casesToChe
   let plan := ExactProjectedSwap.scriptFor us vs
   unless plan == some [0] do throw (IO.userError "missing installed property exchange")
   let markerFirst := if readFirst then work.left.reverse else work.left
-  let [marker, (id, .decl kind x e, env)] := markerFirst | throw (IO.userError "expected a declaration read")
-  let some first := MachineIntrinsicBudget.capture? moved.promises layout.pair.before.ready id env x e kind
+  let [marker, (_, .decl kind x e, env)] := markerFirst | throw (IO.userError "expected a declaration read")
+  let capture := fun s => MachineIntrinsicBudget.capture? moved.promises s env x e kind
+  let some first := capture layout.pair.before.ready
     | throw (IO.userError "missing initial descriptor")
   let .ok () reached := Machine.runUnits 10 [marker] layout.pair.before.ready
     | throw (IO.userError "marker failed")
-  unless (first.after? reached).isSome do throw (IO.userError "lost descriptor after marker")
+  unless (capture reached).isSome do throw (IO.userError "lost descriptor after marker")
   let cells := reached.cells.modify first.dest.region (·.modify first.dest.index fun b => {b with mutable := false})
-  unless (first.after? {reached with cells}).isSome == lexical do
+  let frozen := {reached with cells}
+  unless (capture frozen).isSome == lexical &&
+      (MachineCapture.compare? moved.promises frozen work.left work.right).isSome == lexical do
     throw (IO.userError "confused lexical initialization with writable assignment")
   for (writes, expected) in casesToCheck do
     let ⟨ps, _⟩ := HostPromise.withoutReads writes moved.promises
@@ -76,11 +78,26 @@ public def main : IO Unit := do
   let owner := StableIntrinsic.objectDefineProperty.binding.identity.handle
   let math := StableIntrinsic.standardMathPI.binding.identity.handle
   for readFirst in [false, true] do
+    -- Both cells are live var bindings. Either initializer can be the
+    -- longer one, and freezing either cell must block the exchange.
+    for peer in ["var marker = 9; ", "var marker = Math.PI * 2; "] do
+      let layout ← installed (← movePair readFirst false "Math.PI - 1" peer)
+      unless layout.checkedFor?.isSome && layout.proof.strength == .allOutcomes do
+        throw (IO.userError "missing independent var transfer")
+      let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
+      let checkPair := fun s => MachineCapture.compare? [.ecmascript] s work.left work.right
+      let ready := layout.pair.before.ready
+      unless (checkPair ready).isSome do throw (IO.userError "missing var exchange")
+      for u in work.left do
+        let (_, .decl _ x _, env) := u | throw (IO.userError "expected declaration")
+        let some dest := env.vars.lookup x | throw (IO.userError "missing var")
+        let cells := ready.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
+        if (checkPair {ready with cells}).isSome then throw (IO.userError "accepted frozen var")
     -- A bounded script cannot supply this certificate. Check the actual
     -- installed layout for a division crossing a Boolean declaration.
     for lexical in [false, true] do
       for prefixed in [false, true] do
-        let moved ← movePair readFirst false lexical "Math.PI / 2" prefixed
+        let moved ← movePair readFirst lexical "Math.PI / 2" "const marker = true; " prefixed
         let layout ← installed moved
         unless layout.checkedFor?.isSome do throw (IO.userError "missing all-fuel division transfer")
     for numeric in [false, true] do

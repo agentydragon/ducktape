@@ -2440,6 +2440,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineCapture.compare?",
         "EsmSplit.Approaches.Operations.MachineCapture.compare_after_member_write",
         "EsmSplit.Approaches.Operations.MachineCapture.compared?",
+        "EsmSplit.Approaches.Operations.MachineCapture.First.machine",
+        "EsmSplit.Approaches.Operations.MachineCapture.first?",
     ],
     deps = [":operations_machine_capture"],
 )
@@ -4340,6 +4342,7 @@ lean_proof_test(
     name = "operations_machine_projection_axioms_test",
     modules = ["Operations.MachineProjection"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineProjection.Access.live",
         "EsmSplit.Approaches.Operations.MachineProjection.Contract.after_write",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.binary",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.conditional",
@@ -4349,6 +4352,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.member",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.named",
         "EsmSplit.Approaches.Operations.MachineProjection.Reads.stableBinding",
+        "EsmSplit.Approaches.Operations.MachineProjection.destination?",
         "EsmSplit.Approaches.Operations.MachineProjection.directBinary?",
         "EsmSplit.Approaches.Operations.MachineProjection.intrinsic?",
         "EsmSplit.Approaches.Operations.MachineProjection.path?",
@@ -4914,7 +4918,6 @@ lean_library(
     srcs = ["Operations/MachineIntrinsicBudget.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_declaration",
         ":operations_machine_projection",
         "//devinfra/js/debundle/lean:corejs_host_admission",
     ],
@@ -4927,7 +4930,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?",
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture_after_member_write",
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture_after_write",
-        "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.Capture.after?_eq_capture?",
     ],
     deps = [":operations_machine_intrinsic_budget"],
 )
@@ -4936,7 +4938,10 @@ executable_test(
     name = "operations_machine_intrinsic_budget_test",
     src = "Operations/MachineIntrinsicBudgetTest.lean",
     module_system = True,
-    deps = [":operations_machine_intrinsic_budget"],
+    deps = [
+        ":operations_machine_intrinsic_budget",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+    ],
 )
 
 lean_library(
