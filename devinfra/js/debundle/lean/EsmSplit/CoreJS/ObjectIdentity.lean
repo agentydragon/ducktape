@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.ClassOrigin
@@ -36,15 +35,15 @@ theorem hostAnswers_object (s : State W) (this : Val) (args : List Val) :
 /-- The actual ordinary dispatcher returns the first argument unchanged,
 without even handing the world a handle. Otherwise it runs the original
 conversation with the full receiver and argument list. -/
-theorem callFn_object (s : State W) (n : Nat) (this : Val) (args : List Val) :
-    callFn (n + 1) (.host IntrinsicName.object) this args s =
+theorem Machine.call_object (s : State W) (n : Nat) (this : Val) (args : List Val) :
+    Machine.call (n + 1) (.host IntrinsicName.object) this args s =
       if objectIdentityEligible s (args.headD .undef) then .ok (args.headD .undef) s
       else (do
         let receiver ← toW this
         let argv ← args.mapM toW
-        converse n hostCode [] (.host IntrinsicName.object receiver argv false)) s := by
+        Machine.converse n hostCode [] (.host IntrinsicName.object receiver argv false)) s := by
   have other : CollectionCall.local? IntrinsicName.object this args = none := by cases this <;> rfl
-  change hostInvoke (fun run => run) (converse n) IntrinsicName.object this args s = _
+  change hostInvoke (fun run => run) (Machine.converse n) IntrinsicName.object this args s = _
   simp only [hostInvoke, other, M.bind_apply, getState, hostAnswers_object,
     show IntrinsicName.resumesGenerator IntrinsicName.object = false from rfl, Bool.and_false,
     show (IntrinsicName.object == Object.getOwnPropertyDescriptorsHandle) = false from rfl,
@@ -56,25 +55,24 @@ theorem callFn_object (s : State W) (n : Nat) (this : Val) (args : List Val) :
 
 /-- The state is the one after evaluating every argument. No prototype,
 descriptor, getter, host handle or fresh object is needed for this call. -/
-theorem callFn_object_ordinary {s : State W} {a : Addr} {o : Obj}
-    (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
-    (n : Nat) (this : Val) (rest : List Val) :
-    callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s = .ok (.obj a) s := by
-  rw [callFn_object]
-  simp [objectIdentityEligible, found, ordinary, Obj.proxy, ObjKind.proxy?]
+theorem Machine.call_object_live {s : State W} {a : Addr} {o : Obj}
+    (found : s.objAt a = some o) (n : Nat) (this : Val) (rest : List Val) :
+    Machine.call (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s = .ok (.obj a) s := by
+  rw [Machine.call_object]
+  simp [objectIdentityEligible, found]
 
 /-- Resolve the original operations first. Preventing extensions through
 the returned alias changes the object at the original address. Reading
 through that address observes the change. The write is in a non-root
 region, so it cannot violate a sealed intrinsic or root-key promise. -/
-theorem callFn_object_preventExtensions {s : State W} {a : Addr} {o : Obj}
+theorem Machine.call_object_preventExtensions {s : State W} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (ordinary : o.kind = .ordinary)
     (outside : a.region ≠ 0) (n : Nat) (this : Val) (rest : List Val) :
     ∃ t, (do
-      let alias ← callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
-      callFn (n + 1) (.host Object.preventExtensionsHandle) (.host IntrinsicName.object) [alias] : M W Val) s =
+      let alias ← Machine.call (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
+      Machine.call (n + 1) (.host Object.preventExtensionsHandle) (.host IntrinsicName.object) [alias] : M W Val) s =
         .ok (.obj a) t ∧
-      callFn (n + 1) (.host Object.isExtensibleHandle) (.host IntrinsicName.object) [.obj a] t =
+      Machine.call (n + 1) (.host Object.isExtensibleHandle) (.host IntrinsicName.object) [.obj a] t =
         .ok (.bool false) t ∧
       t.objAt a = some (o.withWrite Obj.preventExtensions) ∧ t.cells = s.cells ∧ t.world = s.world ∧
       ∀ b, b ≠ a → t.objAt b = s.objAt b := by
@@ -83,7 +81,7 @@ theorem callFn_object_preventExtensions {s : State W} {a : Addr} {o : Obj}
   have after := modifyObj_self found write
   have plain : o.proxy = none := by simp [Obj.proxy, ordinary, ObjKind.proxy?]
   refine ⟨t, ?_, ?_, after, rfl, rfl, objAt_modify _ _ _⟩
-  · rw [M.bind_apply, callFn_object_ordinary found ordinary]
+  · rw [M.bind_apply, Machine.call_object_live found]
     change integrityCall (.preventExtensions false) (.obj a) s = _
     simp only [integrityCall, M.bind_apply, getNonProxyObj, found, plain, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte, writeObj_of_region outside, write]
@@ -98,46 +96,42 @@ theorem callFn_object_preventExtensions {s : State W} {a : Addr} {o : Obj}
 
 /-- Construction of an ambient host value sends the actual new target and all arguments to
 the world even when the first argument qualifies for ordinary identity. -/
-theorem constructTarget_object (n : Nat) (target : Val) (args : List Val) :
-    constructTarget (W := W) (n + 1) target (.host IntrinsicName.object) args =
+theorem Machine.construct_object (n : Nat) (target : Val) (args : List Val) :
+    Machine.construct (W := W) (n + 1) target (.host IntrinsicName.object) args =
       (do
         let receiver ← toW target
         let argv ← args.mapM toW
         hostConstructed IntrinsicName.object
-          (← converse n hostCode [] (.host IntrinsicName.object receiver argv true))) := by
+          (← Machine.converse n hostCode [] (.host IntrinsicName.object receiver argv true))) := by
   have original : hostNewTarget W.errorRealm IntrinsicName.object target = target := by
     cases W.errorRealm <;> rfl
-  change hostNew (converse n) IntrinsicName.object target args = _
+  change hostNew (Machine.converse n) IntrinsicName.object target args = _
   rw [hostNew, original]
 
-/-- The two evaluators select the direct case by heap identity. Even a
+/-- The machine selects the direct case by heap identity. Even a
 host target with the very same code name, or another heap function with
 that code, goes through the original conversation with the actual target. -/
 theorem construct_heap_object {s : State W} {a : Addr} {o : Obj}
     (found : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object))
     (n : Nat) (target : Val) (args : List Val) :
-    constructTarget (n + 1) target (.obj a) args s =
-      (if target = .obj a then constructDirectObject a args
-       else hostNew (converse n) IntrinsicName.object target args) s ∧
     Machine.construct (n + 1) target (.obj a) args s =
       (if target = .obj a then constructDirectObject a args
        else hostNew (Machine.converse n) IntrinsicName.object target args) s := by
   have notCollection : (IntrinsicName.object == CollectionKind.map.identity ||
       IntrinsicName.object == CollectionKind.set.identity) = false := by decide
-  simp only [constructTarget, Machine.construct, dispatchConstruct, M.bind_apply, getNonProxyObj, found, plain, code,
+  simp only [Machine.construct, dispatchConstruct, M.bind_apply, getNonProxyObj, found, plain, code,
     Option.isSome_none, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.true_and, beq_iff_eq,
-    notCollection, and_self]
+    notCollection]
 
 /-- The evaluated argument list may include effects such as replacing the
-global Object. Neither evaluator rereads that binding, allocates a receiver
+global Object. The machine neither rereads that binding nor allocates a receiver
 or changes any part of the post-argument state for a live object. -/
 theorem construct_object_alias {s : State W} {o value : Obj} {a : Addr}
     (found : s.objAt (SpecRealm.addr IntrinsicName.object) = some o) (plain : o.proxy = none)
     (code : o.code = some (.host IntrinsicName.object)) (live : s.objAt a = some value)
     (n : Nat) (rest : List Val) :
     let ctor := Val.obj (SpecRealm.addr IntrinsicName.object)
-    constructTarget (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s ∧
     Machine.construct (n + 1) ctor ctor (.obj a :: rest) s = .ok (.obj a) s := by
   have direct : constructDirectObject (SpecRealm.addr IntrinsicName.object) (.obj a :: rest) s =
       .ok (.obj a) s := by
@@ -156,7 +150,7 @@ theorem construct_object_nullish {s : State W} {o : Obj} {row : Array Obj}
     (nullish : args.headD .undef = .undef ∨ args.headD .undef = .null) :
     let ctor := Val.obj (SpecRealm.addr IntrinsicName.object)
     ∃ a, ∃ t : State W, s.objAt a = none ∧ t.objAt a = some { proto := some objectProto, props := [] } ∧
-      Extends s t ∧ constructTarget (n + 1) ctor ctor args s = .ok (.obj a) t ∧
+      Extends s t ∧
       Machine.construct (n + 1) ctor ctor args s = .ok (.obj a) t := by
   let obj : Obj := { proto := some objectProto, props := [] }
   let a : Addr := ⟨s.region, row.size⟩
@@ -175,21 +169,21 @@ theorem construct_object_nullish {s : State W} {o : Obj} {row : Array Obj}
 /-- A default derived constructor keeps the original new target, including
 a further subclass. Even if an explicit new target is the parent itself,
 the comparison happens against the resolved parent, never the child. -/
-theorem constructTarget_derived_object {s : State W} {child parent : Addr} {c p : Obj}
+theorem Machine.construct_derived_object {s : State W} {child parent : Addr} {c p : Obj}
     (classAt : s.objAt child = some c) (plain : c.proxy = none) (derived : c.code = some .derived)
     (link : c.proto = some parent) (baseAt : s.objAt parent = some p) (direct : p.proxy = none)
     (base : p.code = some (.host IntrinsicName.object)) (n : Nat) (target : Val) (args : List Val) :
-    constructTarget (n + 2) target (.obj child) args s =
+    Machine.construct (n + 2) target (.obj child) args s =
       (if target = .obj parent then constructDirectObject parent args
-       else constructTarget (n + 1) target (.host IntrinsicName.object) args) s := by
+       else Machine.construct (n + 1) target (.host IntrinsicName.object) args) s := by
   have capable : isConstructor (.obj parent) s = .ok true s := by
     simp only [isConstructor, M.bind_apply, getNonProxyObj, baseAt, direct, Option.isSome_none,
       Bool.false_eq_true, ↓reduceIte, base]
     rfl
-  rw [constructTarget, dispatchConstruct, M.bind_apply]
+  rw [Machine.construct, dispatchConstruct, M.bind_apply]
   simp only [getNonProxyObj, classAt, plain, derived, Option.isSome_none, Bool.false_eq_true,
     ↓reduceIte, link, constructParent, M.bind_apply, capable]
-  exact (construct_heap_object baseAt direct base n target args).1
+  exact construct_heap_object baseAt direct base n target args
 
 /-- This concerns the resolved intrinsic, independently of a later read of
 the writable property. Conversion preserves the full post-argument state,
@@ -199,26 +193,26 @@ theorem object_defineProperty (s : State W) (n : Nat) (this : Val) (rest : List 
     (∀ other, (intrinsicType? other).isSome = true →
       strictEq (.host Object.definePropertyHandle) (.host other) W.hostObject =
         .ok (Object.definePropertyHandle == other)) ∧
-    callFn (n + 1) (.host IntrinsicName.object) this (.host Object.definePropertyHandle :: rest) s =
+    Machine.call (n + 1) (.host IntrinsicName.object) this (.host Object.definePropertyHandle :: rest) s =
       .ok (.host Object.definePropertyHandle) s := by
   have known : intrinsicType? Object.definePropertyHandle = some .function := rfl
   refine ⟨rfl, ?_, ?_⟩
   · intro other classified
     simp [strictEq, known, classified]
     rfl
-  · rw [callFn_object]
+  · rw [Machine.call_object]
     simp [objectIdentityEligible, known]
 
 /-- Even a world that reports "function" for an unclassified handle must
 still answer the Object call. Keep the receiver and all evaluated arguments. -/
-theorem callFn_object_unclassified (s : State W) (n : Nat) (this : Val) (rest : List Val)
+theorem Machine.call_object_unclassified (s : State W) (n : Nat) (this : Val) (rest : List Val)
     {name : String} (unknown : intrinsicType? name = none) :
-    callFn (n + 1) (.host IntrinsicName.object) this (.host name :: rest) s =
+    Machine.call (n + 1) (.host IntrinsicName.object) this (.host name :: rest) s =
       (do
         let receiver ← toW this
         let argv ← (Val.host name :: rest).mapM toW
-        converse n hostCode [] (.host IntrinsicName.object receiver argv false)) s := by
-  rw [callFn_object]
+        Machine.converse n hostCode [] (.host IntrinsicName.object receiver argv false)) s := by
+  rw [Machine.call_object]
   simp [objectIdentityEligible, unknown]
 
 end CoreJS
