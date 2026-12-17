@@ -7109,6 +7109,27 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_reply_self_read",
+    testonly = True,
+    srcs = ["Operations/ReplySelfRead.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+    ],
+)
+
+lean_proof_test(
+    name = "reply_self_read_axioms_test",
+    modules = ["Operations.ReplySelfRead"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.SelfRead.Site.masked",
+        "EsmSplit.Approaches.Operations.MachineCallBoundary.SelfRead.Site.selected",
+    ],
+    deps = [":operations_reply_self_read"],
+)
+
+lean_library(
     name = "operations_reply_successor",
     testonly = True,
     srcs = ["Operations/ReplySuccessor.lean"],
@@ -7141,7 +7162,10 @@ executable_test(
     name = "first_reply_test",
     src = "Operations/FirstReplyTest.lean",
     module_system = True,
-    deps = [":operations_reply_successor"],
+    deps = [
+        ":operations_reply_self_read",
+        ":operations_reply_successor",
+    ],
 )
 
 lean_library(
