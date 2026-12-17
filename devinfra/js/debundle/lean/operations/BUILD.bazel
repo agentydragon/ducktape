@@ -6412,6 +6412,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
+        ":operations_machine_direct_call",
         ":operations_move",
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
