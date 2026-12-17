@@ -1,7 +1,7 @@
 module
 
 import Operations.Reference
-import Operations.SharedPresentation
+import Operations.RecursiveSharedPresentation
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 

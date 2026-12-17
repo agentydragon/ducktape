@@ -6062,8 +6062,9 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_move",
-        ":operations_source_replay_world",
-        ":operations_startup_presentation",
+        ":operations_machine_checkpoint",
+        ":operations_ordered_placement",
+        ":operations_presented_call",
     ],
 )
 
@@ -6072,13 +6073,63 @@ lean_proof_test(
     modules = ["Operations.SharedPresentation"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPresentation.check",
-        "EsmSplit.Approaches.Operations.SharedPresentation.Checked.preserves",
-        "EsmSplit.Approaches.Operations.SharedPresentation.inspect",
-        "EsmSplit.Approaches.Operations.SharedPresentation.orderedReadback",
+        "EsmSplit.Approaches.Operations.SharedPresentation.Checked.links",
+        "EsmSplit.Approaches.Operations.SharedPresentation.Checked.checkpoint",
+        "EsmSplit.Approaches.Operations.SharedPresentation.inspectWith",
+        "EsmSplit.Approaches.Operations.SharedPresentation.inspectMachine",
         "EsmSplit.Approaches.Operations.SharedPresentation.stale",
         "EsmSplit.Approaches.Operations.SharedPresentation.Client.reflection",
     ],
     deps = [":operations_shared_presentation"],
+)
+
+executable_test(
+    name = "machine_presentation_test",
+    src = "Operations/MachinePresentationTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_shared_presentation",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+    ],
+)
+
+assert_no_deps(
+    name = "shared_presentation_no_replay_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_recursive_shared_presentation$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_source$",
+        "//devinfra/js/debundle/lean/operations:operations_source_evidence_replay$",
+        "//devinfra/js/debundle/lean/operations:operations_source_replay_world$",
+        "//devinfra/js/debundle/lean/operations:operations_startup_presentation$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:machine_presentation_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_shared_presentation",
+    ],
+)
+
+lean_library(
+    name = "operations_recursive_shared_presentation",
+    testonly = True,
+    srcs = ["Operations/RecursiveSharedPresentation.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_presentation",
+        ":operations_source_replay_world",
+        ":operations_startup_presentation",
+    ],
+)
+
+lean_proof_test(
+    name = "recursive_shared_presentation_axioms_test",
+    modules = ["Operations.RecursiveSharedPresentation"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPresentation.Checked.preserves",
+        "EsmSplit.Approaches.Operations.SharedPresentation.inspect",
+        "EsmSplit.Approaches.Operations.SharedPresentation.orderedReadback",
+    ],
+    deps = [":operations_recursive_shared_presentation"],
 )
 
 test_runner(
@@ -6086,8 +6137,8 @@ test_runner(
     src = "Operations/SharedPresentationTest.lean",
     module_system = True,
     deps = [
+        ":operations_recursive_shared_presentation",
         ":operations_reference",
-        ":operations_shared_presentation",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
     ],

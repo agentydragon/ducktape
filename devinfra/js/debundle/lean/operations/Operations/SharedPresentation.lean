@@ -1,8 +1,9 @@
 module
 
 public import Operations.DisplayMove
-public import Operations.SourceReplayWorld
-public import Operations.StartupPresentation
+public import Operations.MachineCheckpoint
+public import Operations.OrderedPlacement
+public import Operations.PresentedCall
 
 public section
 
@@ -24,7 +25,8 @@ structure Checked (p : Plan) (tree : Readback) (unit : Nat) where
   original : String
   declared : declaration? source.input = some original
   printed : declaration? source.output = some (p.final.startupDisplay.render ⟨unit, original⟩)
-  links : HoistedFunctionLink.OrderedLinks p.initial.installed p.final.layout.installed
+  placement : OrderedPlacement p.final.installed p.final.layout.installed
+  ordered : p.final.layout.proof = .ordered placement
 
 open DisplayMove (inspectValue verify)
 
@@ -33,42 +35,16 @@ def check (p : Plan) (tree : Readback) (unit : Nat) : Except String (Checked p t
   let ⟨some name, declared⟩ := inspectValue (declaration? v.input) | throw "expected a function declaration"
   let ⟨printed⟩ ← verify (declaration? v.output = some (p.final.startupDisplay.render ⟨unit, name⟩))
     "physical name differs from the accepted display"
-  if tag : (p.final.layout.proof matches .ordered _) = true then
-    return ⟨v, name, declared, printed, GraphState.applyAll_orderedLinks p.moved (by
-      cases h : p.final.layout.proof <;> simp [h] at tag ⊢)⟩
-  else throw "shared presentation requires ordered links"
+  match ordered : p.final.layout.proof with
+  | .ordered saved => return ⟨v, name, declared, printed, saved, ordered⟩
+  | .behavioral .. => throw "shared presentation requires ordered links"
 
 variable {p : Plan} {tree : Readback} {unit : Nat} {W : World}
 
-@[expose] def Checked.start (c : Checked p tree unit) (w : World) (fuel : Nat) : Program → Res w Unit :=
-  LiveClosureSource.run (StartupPresentation.invoke (some c.source)) p.final.startupDisplay fuel
-
-/-- Also usable by clients of selector readback. Keep the reinstallation
-inside the conclusion so the caller cannot substitute a planned program. -/
-theorem orderedReadback {input initial final ops}
-    (physical : GraphRealization.Realized input initial final ops tree)
-    (links : HoistedFunctionLink.OrderedLinks initial.installed final.layout.installed) :
-    ∃ candidate, reinstall (GraphRealization.decode input final tree) final.templates = .ok candidate ∧
-      SameExports initial.installed candidate ∧
-      ∀ (w : World) (call : Nat → Call w) (fuel : Nat),
-        let start := LiveClosureSource.run call final.startupDisplay fuel
-        start initial.installed = start candidate :=
-  ⟨_, physical.installed, links.sameExports, fun _ _ _ => SourceReplayWorld.ordered _ links _ _⟩
-
-/-- The shared spelling can change control flow relative to the old text.
-Even independently verified readbacks of this plan give the same result,
-including stops. Constructing the certificate requires neither execution. -/
-theorem Checked.preserves (c : Checked p tree unit) :
-    ∃ candidate, reinstall (GraphRealization.decode p.input p.final tree) p.final.templates = .ok candidate ∧
-      SameExports p.initial.installed candidate ∧
-      ∀ {other : Readback} (reference : Checked p other unit) w fuel,
-        reference.start w fuel p.initial.installed = c.start w fuel candidate := by
-  obtain ⟨candidate, decoded, same, ordered⟩ := orderedReadback c.source.realized c.links
-  refine ⟨candidate, decoded, same, ?_⟩
-  intro other reference w fuel
-  unfold start
-  rw [StartupPresentation.invoke_unique (W := w) reference.source c.source]
-  exact ordered w _ fuel
+theorem Checked.links (c : Checked p tree unit) :
+    HoistedFunctionLink.OrderedLinks p.initial.installed p.final.layout.installed := by
+  rw [← (GraphState.applyAll_context p.moved).1]
+  exact c.placement.links
 
 /-- Syntax can still agree after a comment changes. Such a file cannot
 supply this certificate, even if no execution would read the comment. -/
@@ -91,10 +67,11 @@ abbrev Completion := Except { v : Val // v.engineError = false } Unit
 
 /-- Only the source run is inspected. The export can be an alias. Check
 the live receiver and its actual descriptor after startup, even on throw. -/
-structure Client (c : Checked p tree unit) (w : World) (fuel : Nat) (name : String) where
+structure Client (c : Checked p tree unit) (w : World) (start : Program → Res w Unit) (name : String) where
+  same : start p.initial.installed = start p.final.layout.installed
   state : State w
   ending : Completion
-  reached : c.start w fuel p.initial.installed = finish state ending
+  reached : start p.initial.installed = finish state ending
   idle : state.jobs.isEmpty = true
   cell : Addr
   exported : ∃ cells, exports w p.initial.installed = some cells ∧ (name, cell) ∈ cells
@@ -115,11 +92,12 @@ private def completed (result : Res W Unit) :
     else .error "opaque engine error"
   | _ => .error "startup did not complete or throw"
 
-def inspect (c : Checked p tree unit) (w : World) (fuel : Nat) (name : String) :
-    Except String (Client c w fuel name) := do
-  let ⟨(s, ending), reached⟩ ← completed (c.start w fuel p.initial.installed)
+def inspectWith (c : Checked p tree unit) (start : Program → Res W Unit)
+    (sameRun : start p.initial.installed = start p.final.layout.installed) (name : String) :
+    Except String (Client c W start name) := do
+  let ⟨(s, ending), reached⟩ ← completed (start p.initial.installed)
   let ⟨idle⟩ ← verify (s.jobs.isEmpty = true) "pending jobs at synchronous exit"
-  let ⟨some cells, resolved⟩ := inspectValue (exports w p.initial.installed) | throw "missing exports"
+  let ⟨some cells, resolved⟩ := inspectValue (exports W p.initial.installed) | throw "missing exports"
   let ⟨some cell, found⟩ := inspectValue (cells.lookup name) | throw "missing public name"
   let ⟨some ⟨some (.obj addr), mutable⟩, live⟩ := inspectValue (s.cellAt cell) | throw "expected a live object"
   let ⟨site⟩ ← verify (keyAt? s addr = some (unit, 1)) "wrong callable origin"
@@ -130,13 +108,13 @@ def inspect (c : Checked p tree unit) (w : World) (fuel : Nat) (name : String) :
   let ⟨same⟩ ← verify (key = ⟨unit, c.original⟩) "wrong display key"
   let ⟨method⟩ ← verify (SourcePresentation.authentic s = true) "inauthentic intrinsic"
   let ⟨shown⟩ ← verify (s.display = p.final.startupDisplay) "stale display"
-  return ⟨s, ending, reached, idle, cell, ⟨cells, resolved, lookup_mem found⟩, addr, ⟨mutable, live⟩,
+  return ⟨sameRun, s, ending, reached, idle, cell, ⟨cells, resolved, lookup_mem found⟩, addr, ⟨mutable, live⟩,
     ⟨obj, present, plain, by rw [field, same]⟩, site, method, shown⟩
 
 /-- The physically decoded program has the same ending and live export.
 The two reads on that cell recover the physical declaration's identifier
 and exact UTF-16 slice, with the latter independently predicted from input. -/
-theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W fuel name) :
+theorem Client.reflection {c : Checked p tree unit} {start name} (r : Client c W start name) :
     ∃ candidate src dst label text,
       reinstall (GraphRealization.decode p.input p.final tree) p.final.templates =
         .ok candidate ∧
@@ -146,26 +124,47 @@ theorem Client.reflection {c : Checked p tree unit} {fuel name} (r : Client c W 
       SourcePresentation.expected? p .final (unit, 1) = some text ∧
       CallableSource.raw? dst unit 1 = some text ∧
       ∀ program ∈ [p.initial.installed, candidate],
-        c.start W fuel program = finish r.state r.ending ∧
+        start program = finish r.state r.ending ∧
         (∃ cells, exports W program = some cells ∧ (name, r.cell) ∈ cells) ∧
         ∀ n, c.source.reflect n r.cell r.state = .ok (.str label, .str text) r.state := by
-  obtain ⟨candidate, decoded, same, runs⟩ := c.preserves
-  obtain ⟨a, b, source, target, perm⟩ := same W
+  obtain ⟨a, b, source, target, perm⟩ := c.links.sameExports W
   obtain ⟨cells, resolved, member⟩ := r.exported
   cases source.symm.trans resolved
-  refine ⟨candidate, _, _, _, _, decoded, c.source.located, c.declared, c.printed, rfl,
+  refine ⟨_, _, _, _, _, c.source.realized.installed, c.source.located, c.declared, c.printed, rfl,
     c.source.derived, c.source.raw, ?_⟩
   intro program mem
-  have both : c.start W fuel program = finish r.state r.ending ∧
+  have both : start program = finish r.state r.ending ∧
       ∃ cells, exports W program = some cells ∧ (name, r.cell) ∈ cells := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl
     · exact ⟨r.reached, r.exported⟩
-    · exact ⟨(runs c W fuel).symm.trans r.reached, b, target, perm.mem_iff.mp member⟩
+    · exact ⟨r.same.symm.trans r.reached, b, target, perm.mem_iff.mp member⟩
   refine ⟨both.1, both.2, fun n => ?_⟩
   obtain ⟨mutable, binding⟩ := r.live
   obtain ⟨o, present, plain, field⟩ := r.descriptor
   exact c.source.reflect_at binding present plain field ⟨r.shown, r.method, r.site⟩ n
+
+/-- Reuse the machine evidence saved by the accepted placement. The
+one-tick case needs the first actions of the full schedules to agree.
+The physical text and matching exports alone cannot prove this step. -/
+def Checked.checkpoint (c : Checked p tree unit) (fuel : Nat) :
+    Except String (PLift (∀ w d, beforeJobs w d fuel p.initial.installed =
+      beforeJobs w d fuel p.final.layout.installed)) := do
+  let original ← p.final.originalLink
+  let pair : CheckedProbePair p.final.installed p.final.layout.installed :=
+    ⟨original.link, ← p.final.layout.link⟩
+  let some ⟨same⟩ := c.placement.before? pair fuel | throw "missing machine checkpoint"
+  return ⟨by
+    rw [← (GraphState.applyAll_context p.moved).1]
+    exact same⟩
+
+/-- Run stock startup once. Only the later reflection uses the verified
+slice. Source-sensitive calls during startup need their own dispatcher. -/
+def inspectMachine (c : Checked p tree unit) (w : World) (fuel : Nat) (name : String) :
+    Except String (Client c w (Machine.runProgram w p.final.startupDisplay fuel) name) := do
+  let ⟨same⟩ ← c.checkpoint fuel
+  inspectWith c (Machine.runProgram w p.final.startupDisplay fuel)
+    (MachineCheckpoint.transfer (same w p.final.startupDisplay)) name
 
 end EsmSplit.Approaches.Operations.SharedPresentation
 

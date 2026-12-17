@@ -733,10 +733,13 @@ presentation or proving the differences cannot affect behavior.
 [SharedPresentation](Operations/SharedPresentation.lean) proves a test-only
 case for one ordinary function declaration in a fully decoded, ordered graph.
 It derives the final text from the accepted edits and checks the identifier
-and exact slice in the reread file. Both installations use the same display
-and [startup dispatcher](Operations/StartupPresentation.lean) in any world
-at any fuel. One completed or throwing source run with no pending jobs can
-then witness both reads on the live export. The [Node control](shared_presentation_test.mjs)
+and exact slice in the reread file. Both installations use the final display.
+For reflection after machine startup, the saved placement must certify
+the machine checkpoint at the requested fuel. A separate
+[recursive comparison](Operations/RecursiveSharedPresentation.lean) allows
+a helper to inspect source during startup in any world at any fuel.
+Either path uses one completed or throwing source run with no pending jobs
+to witness both reads on the live export. The [Node control](shared_presentation_test.mjs)
 checks a shadowed parameter, a branch on source text and a thrown TypeError.
 The stack label is a Node observation only.
 
