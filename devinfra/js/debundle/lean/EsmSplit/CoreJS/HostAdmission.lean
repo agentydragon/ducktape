@@ -131,6 +131,59 @@ theorem StartupAdmission.reject_replacement {w : World} {ps : List HostPromise}
         (promise := (objectPrototypeOwnAbsent k).id) found (h.admitted _ member) guard
       exact False.elim (present allowed.2.2.2)
 
+private theorem filtered_reads {written : List HostRef} {r : HostRef} (hit : r ∈ written)
+    (ps : List HostPromise) : ∀ p ∈ (withoutReads written ps).1, ∀ v, (r,v) ∉ p.reads := by
+  induction ps with
+  | nil => simp [withoutReads]
+  | cons p ps ih =>
+    simp only [withoutReads]
+    cases h : omitReads written p with
+    | none => exact ih
+    | some retained =>
+      intro q member v found
+      rcases List.mem_cons.mp member with eq | tail
+      · subst q
+        unfold omitReads at h
+        split at h
+        · rename_i untouched
+          cases h
+          simp at untouched
+          exact untouched r v found hit
+        · cases p <;> try contradiction
+          dsimp only at h
+          split at h
+          · cases h
+            simp only [reads] at found
+            have absent := (List.mem_filter.mp found).2
+            simp [hit] at absent
+          · contradiction
+      · exact ih q tail v found
+
+private theorem no_match {α β : Type} {f : α → Option β} (xs : List α)
+    (miss : ∀ x, f x = none) : xs.findSome? f = none := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp [List.findSome?, miss, ih]
+
+/-- After a source write, no later observation table can authorize the
+constructor again, even if several promises originally described it. -/
+theorem observedBinding_after_write (ps : List HostPromise) (binding identity : String)
+    {written : List HostRef} (hit : HostRef.binding binding ∈ written) :
+    observedBinding? (withoutReads written ps).1 binding identity = none := by
+  unfold observedBinding?
+  apply no_match
+  rintro ⟨p, member⟩
+  have missing := filtered_reads hit ps p member (.identity identity)
+  cases p with
+  | observations name facts =>
+    have absent : facts.refs.lookup (.binding binding) ≠ some (.identity identity) := by
+      intro found
+      obtain ⟨pre, post, eq, _⟩ := List.lookup_eq_some_iff.mp found
+      apply missing
+      simp [reads, eq]
+    simp [readEvidence, absent]
+  | _ => rfl
+
 end HostPromise
 
 end CoreJS
