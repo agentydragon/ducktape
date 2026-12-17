@@ -6173,6 +6173,7 @@ lean_library(
     deps = [
         ":operations_reply_tree",
         ":operations_retained_delivery",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
     ],
 )
 
