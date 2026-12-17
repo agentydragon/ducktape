@@ -1,6 +1,5 @@
 """Langfuse's raw-event archiver (`llm_archive`): a suspended CronJob, its Borg repository volume, its
-S3 identity and egress policy, plus a one-off Job archiving a retired prefix into the same repository
-(`_trace_legacy`). Trigger a run by hand: `kubectl -n langfuse create job --from=cronjob/<NAME>`.
+S3 identity and egress policy. Trigger a run by hand: `kubectl -n langfuse create job --from=cronjob/<NAME>`.
 
 Rendered into the `langfuse` unit; the bucket grants `IDENTITY` read-write (SeaweedFS's `Write`
 covers delete).
@@ -22,7 +21,7 @@ from cluster.cdk8s.seaweedfs import s3
 from cluster.cdk8s.seaweedfs.endpoints import S3, S3_HTTP_URL
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods
-from llm_archive.settings import PrefixSettings, Settings
+from llm_archive.settings import Settings
 from util.settings_contract import env_name
 
 NAME = "langfuse-archive"
@@ -31,8 +30,6 @@ IDENTITY = NAME
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/llm-archive:unset"
 _DATA = PurePosixPath("/var/lib/llm-archive")
 _UID = 1000
-_TRACE_LEGACY = "langfuse-trace-legacy"
-_TRACE_LEGACY_PREFIX = "events/langfuse-litellm-project/trace/"
 
 
 def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
@@ -57,8 +54,8 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
                 "description": (
                     "Borg repository of archived Langfuse raw events, and Borg's cache. Archives "
                     "`langfuse-otel-YYYY-MM-DD`: one UTC day of OTel raw events each. Archive "
-                    f"`{_TRACE_LEGACY}`: the trace-create events Langfuse wrote under "
-                    f"`{_TRACE_LEGACY_PREFIX}` from 2026-06-05 to 2026-10-22 (240k files, 68 GB), "
+                    "`langfuse-trace-legacy`: the trace-create events Langfuse wrote under "
+                    "`events/langfuse-litellm-project/trace/` from 2026-06-05 to 2026-10-22 (240k files, 68 GB), "
                     "deleted from the bucket after archiving; they repeat data in the OTel events. "
                     "Keys are the S3 keys; each archive's `llm-archive-manifest.jsonl` lists each "
                     "object's size, ETag and LastModified."
@@ -119,7 +116,6 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
     )
     pod_policy.harden(job)
     pod_policy.place(job, node_scheduling.HIL_OVH)
-    _trace_legacy(scope, namespace=namespace, bucket=bucket, pods=pods, credentials=credentials, volume=volume)
     NetworkPolicy(
         scope,
         "archive-network-policy",
@@ -128,64 +124,6 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         ingress=[],
         egress=[cilium.dns_egress(), S3.egress()],
     )
-
-
-def _trace_legacy(
-    scope: Construct,
-    *,
-    namespace: str,
-    bucket: str,
-    pods: Pods,
-    credentials: SecretRef,
-    volume: k8s.KubePersistentVolumeClaim,
-) -> None:
-    """One-off: Langfuse wrote trace-create events to `events/<project>/trace/<traceId>/` until
-    2026-10-22. They have no day folders, so the CronJob cannot take them; this Job archives the
-    whole prefix once into the CronJob's repository and deletes it from the bucket. Borg locks the
-    repository, and the volume is ReadWriteOnce: don't trigger the CronJob while this runs."""
-    settings = {
-        "s3_endpoint_url": S3_HTTP_URL,
-        "bucket": bucket,
-        "prefix": _TRACE_LEGACY_PREFIX,
-        "archive": _TRACE_LEGACY,
-        "repository": str(_DATA / "repository"),
-        "delete_source": "true",
-    }
-    # CLEANUP(added 2026-12-17): remove this Job once it has completed and `borg list` on the
-    #   repository shows `langfuse-trace-legacy`.
-    job = k8s.KubeJob(
-        scope,
-        "trace-legacy-job",
-        metadata=k8s.ObjectMeta(
-            name=f"{_TRACE_LEGACY}-archive",
-            namespace=namespace,
-            labels=pods.selector,
-            annotations={
-                "description": (
-                    f"One-off: archives Langfuse's retired trace-create events into PVC `{NAME}`'s Borg repository, "
-                    "then deletes them from the bucket."
-                ),
-                # A Job's pod template is immutable: Flux recreates the Job when image automation
-                # bumps the tag. The first Job, created before the image with `cli prefix` is
-                # pinned, fails settings validation (no `LLM_ARCHIVE_LABEL`) without touching the
-                # bucket; reruns are idempotent (`run_prefix`).
-                "kustomize.toolkit.fluxcd.io/force": "enabled",
-            },
-        ),
-        spec=k8s.JobSpec(
-            backoff_limit=1,
-            active_deadline_seconds=2 * 86400,
-            template=_pod_template(
-                pods=pods,
-                credentials=credentials,
-                command="prefix",
-                env={env_name(PrefixSettings, field): value for field, value in settings.items()},
-                claim_name=volume.name,
-            ),
-        ),
-    )
-    pod_policy.harden(job)
-    pod_policy.place(job, node_scheduling.HIL_OVH)
 
 
 def _pod_template(
