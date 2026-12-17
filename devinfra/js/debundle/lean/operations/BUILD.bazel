@@ -3341,6 +3341,13 @@ lean_proof_test(
     deps = [":operations_machine_read_argument"],
 )
 
+executable_test(
+    name = "machine_read_argument_test",
+    src = "Operations/MachineReadArgumentTest.lean",
+    module_system = True,
+    deps = [":operations_machine_read_argument"],
+)
+
 lean_library(
     name = "operations_machine_scope_call",
     testonly = False,
