@@ -1,4 +1,4 @@
-load("@io_bazel_rules_go//go:def.bzl", "go_library")
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "listener",
@@ -9,5 +9,17 @@ go_library(
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
         "@org_golang_google_grpc//credentials",
+    ],
+)
+
+go_test(
+    name = "listener_test",
+    srcs = ["config_test.go"],
+    embed = [":listener"],
+    deps = [
+        "//agentplane/identity/auth:listener_go_proto",
+        "//agentplane/net/peertls",
+        "//agentplane/protosettings/settingstest",
+        "@build_buf_go_protovalidate//:protovalidate",
     ],
 )
