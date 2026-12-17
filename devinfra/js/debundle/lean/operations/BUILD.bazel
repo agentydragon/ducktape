@@ -4373,6 +4373,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineLiteralScript.Block.cross",
         "EsmSplit.Approaches.Operations.MachineLiteralScript.check?",
         "EsmSplit.Approaches.Operations.MachineLiteralScript.prepared?",
+        "EsmSplit.Approaches.Operations.MachineLiteralScript.before",
     ],
     deps = [":operations_machine_literal_script"],
 )
