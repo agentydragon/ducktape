@@ -1589,11 +1589,34 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_binding_update",
+    srcs = ["EsmSplit/CoreJS/BindingUpdate.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_cell_assignment",
+        ":corejs_frame",
+        ":corejs_region_local",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_binding_update_axioms_test",
+    modules = ["EsmSplit.CoreJS.BindingUpdate"],
+    required_theorems = [
+        "CoreJS.State.assign_comm",
+        "CoreJS.State.assign_put",
+        "CoreJS.State.assign_same",
+        "CoreJS.State.cellAt_assign_other",
+    ],
+    deps = [":corejs_binding_update"],
+)
+
+lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
     deps = [
-        ":corejs_cell_assignment",
+        ":corejs_binding_update",
         ":corejs_heap_graph",
         ":corejs_opaque_frame",
     ],
