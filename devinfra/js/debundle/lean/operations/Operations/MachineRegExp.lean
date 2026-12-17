@@ -93,7 +93,9 @@ constructor. A literal never looks up the global binding. -/
 private def row? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
   | (id, .decl .var x (.regexp data), env) =>
-    allocation? ps s id env x (.regexp data) data 2 (fun _ {_ _ _} made => literal made env)
+    allocation? ps s id env x (.regexp data) data 2 (by
+      intro w _ r t a made k n
+      exact literal made env k n)
   | (id, .decl .var x (.new (.prim (.globalRef "RegExp") []) [.str text]), env) => do
     match h : regexpConstructorData [.str text] with
     | .error _ => none
@@ -101,7 +103,9 @@ private def row? (ps : List HostPromise) (s : State World.probe) :
       | ⟨.observations _ obs, mem⟩ => do
         let ⟨read⟩ ← HostPromise.readEvidence obs (.binding "RegExp") (.identity IntrinsicName.regExp)
         allocation? ps s id env x (.new (.prim (.globalRef "RegExp") []) [.str text]) data 12
-          (fun hw {_ _ _} made => constructed (read _ (hw _ mem)) h made env)
+          (by
+            intro w hw r t a made k n
+            exact constructed (read w (hw _ mem)) h made env k n)
       | _ => none
   | _ => none
 
