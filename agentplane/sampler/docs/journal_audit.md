@@ -30,8 +30,8 @@ The audit opens independent repeatable-read, read-only transactions against both
 the Session's History source ID, central Sampler writer SPIFFE ID, execution Identity name and UID,
 executor Environment name and UID, seal state, event cursors, and every protobuf field (including opaque
 payload and unknown fields). A missing, settled, removed, corrupt, or mismatched History entry stops
-the verified prefix. It rounds down at physical Sampler blocks and stops at gaps, unsupported rows,
-pending HTTP-body rows, or inline diagnostic payloads. A Session with a
+the verified prefix. It rounds down at physical Sampler blocks and stops at gaps, unsupported rows
+or inline diagnostic payloads. A Session with a
 live owner, active turn or command, setup, recovery block, queued command, unresolved intent, live
 cell/process, or pending interrupt is marked non-quiescent.
 
@@ -59,7 +59,7 @@ The preview uses read-only snapshots and emits aggregate counts and bytes. Each 
 complete standalone rows and APB blocks through all prior bounds. The local coverage stage
 requires a gap-free, nonoverlapping journal from cursor 1 through the logical tail. The later
 bounds account for the recent tail, the completed checkpoint, the matching History source and
-cursor, History settlement and removal, pending Sampler HTTP bodies, and local work. The
+cursor, History settlement and removal, and local work. The
 quiescence counts can overlap. A block that crosses a bound stays local in its entirety.
 
 The quiescent stage is a metadata upper bound. The bounded exact audit above checks the
@@ -139,7 +139,7 @@ reduced every row to **zero bytes**.
 
 A separate replica comparison examined complete Sampler records ending within the first
 256 cursors of each Session. Of 133 Sessions, 132 matched the current writer and source.
-The remaining source matched a [former writer](../../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount).
+The remaining source matched a [former writer](../../plans/storage_representations.md#complete-the-historical-http-body-migration).
 This comparison counted entries across the sample, including entries past the first audit
 stop. The earlier audit counted Sessions by first stop.
 

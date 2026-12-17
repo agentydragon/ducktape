@@ -302,7 +302,7 @@ func TestStoreFencesEveryWriteToTheLiveLeaseGeneration(t *testing.T) {
 		t.Fatalf("generation=%d old=%d", newOwner.Generation, owner.Generation)
 	}
 	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}
-	frame := protocol.WireBytes{Bytes: []byte("late bytes")}
+	frame := providerTestFrame{Delta: "late bytes"}
 	if err := evidence.Record(t.Context(), frame, true); !errors.As(err, new(*LostOwnershipError)) {
 		t.Fatalf("stale generation recorded provider evidence: %v", err)
 	}
@@ -392,7 +392,7 @@ func TestResponseEvidenceRejectsLateRecordsForClosedIntent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late provider bytes")}, true,
+			err = (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(), providerTestFrame{Delta: "late provider bytes"}, true,
 				&eventpb.Event{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{ItemId: "late-output", Text: "must not be committed"}}})
 			if !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("late evidence for %s intent error=%v, want ErrPrecondition", scenario, err)
@@ -776,7 +776,7 @@ func TestStoreRecoverSessionAbandonsSoleUnresolvedSamplingIntent(t *testing.T) {
 	}
 	const partialItemID = "interrupted-sampling-item"
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
-		protocol.WireBytes{Bytes: []byte("provider response prefix")}, true,
+		providerTestFrame{Delta: "provider response prefix"}, true,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialItemID}}}); err != nil {
 		t.Fatal(err)
 	}

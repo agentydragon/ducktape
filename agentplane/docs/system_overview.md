@@ -144,7 +144,7 @@ flowchart LR
     sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
     sampler -->|Executor gRPC via environments:8082, sampler SVID mTLS| sandboxctl
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
-    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| hs
+    cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| hs
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
@@ -458,14 +458,15 @@ flowchart LR
     runtime -->|direct Executor calls| execution
     execution -->|loopback gRPC or Codex WebSocket| executor
     sampler -->|mTLS sampler SVID + typed Session delegation: acknowledged journal outbox| history
-    cleanup[Manual HTTP body cleanup Job] -->|sampler SVID mTLS for read-only handoff| history
+    cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| history
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
     cleanup -->|monitor queries disk capacity over HTTP| mimir[Mimir gateway]
     sampler -->|Responses HTTPS: sampler SVID mTLS + typed Identity/Session delegation| llm -->|model API| responses
     sampler -->|Anthropic Messages API| anthropic
 ```
 
-The [bulk cleanup Job](../httpbody/maintenance/README.md) runs only on operator request.
+The [journal Job](../journalmaintenance/README.md) runs only on operator request.
+Preview reads History through a read-only SQL connection. Staging journal deletion is on hold.
 Its monitor uses a separate database login. The serving processes do not query Mimir.
 
 The App measures Sampler and History journal storage every five minutes. The System page reads

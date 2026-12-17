@@ -6,9 +6,6 @@ type ProviderHooks struct {
 	ExtraHeaders    map[string]string
 	BatchEvents     int
 	ReadBufferBytes int
-	// OmitHTTPBodyCapture disables raw HTTP response body evidence. Parsed provider records,
-	// observations, status metadata, and transport behavior remain unchanged.
-	OmitHTTPBodyCapture bool
 	// ResponseHeadRecorded starts the semantic-idle phase after HTTP response evidence is durable.
 	ResponseHeadRecorded func()
 	// Progress observes a valid semantic event once it is durably recorded and starts a fresh

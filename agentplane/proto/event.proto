@@ -215,9 +215,8 @@ message DebugCheckpoint {
   string command_id = 2;
 }
 
-// Exact payload observed at a sampler boundary. Authentication headers are not payload.
-// An unavailable HTTP body fragment has a digest and an empty payload. Other payloads
-// remain available independently of the frontend projection.
+// Payload observed at a sampler boundary. Legacy provider_wire fragments
+// retain their identity and digest after removal of the raw HTTP bytes.
 message BoundaryRecord {
   string boundary = 1;
   string direction = 2;
@@ -232,8 +231,7 @@ message BoundaryRecord {
   string record_id = 7;
   uint32 fragment_index = 8;
   uint32 fragment_count = 9;
-  // SHA-256 of this fragment's exact payload bytes when those bytes are stored separately.
-  // The digest remains in the immutable journal entry after the payload is released.
+  // SHA-256 of a retired provider_wire fragment. Its payload is empty.
   bytes http_body_sha256 = 10;
 }
 
@@ -259,8 +257,7 @@ message ExecutionProgress {
     KIND_INTERRUPT_PROCESS = 13;
     KIND_JAVASCRIPT = 14;
     KIND_PROCESS = 15;
-    // Provider adapter evidence: raw transport bytes, the HTTP response head, and one Responses or
-    // Anthropic Messages stream event.
+    // Retained for historical events. New attempts omit raw transport bytes.
     KIND_PROVIDER_WIRE = 16;
     KIND_PROVIDER_HTTP = 17;
     KIND_PROVIDER = 18;

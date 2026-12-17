@@ -29,7 +29,7 @@ func Do(client *http.Client, request *http.Request, requestIDHeader string, sink
 		return nil, ProviderTransportError(ctx, err)
 	}
 	if sink == nil {
-		response.Body = cancelOnCloseReadCloser{ReadCloser: response.Body, cancel: cancel}
+		response.Body = providerBody(response.Body, cancel)
 		return response, nil
 	}
 	head := protocol.HTTPResponseHead{
@@ -45,31 +45,20 @@ func Do(client *http.Client, request *http.Request, requestIDHeader string, sink
 	if hooks.ResponseHeadRecorded != nil {
 		hooks.ResponseHeadRecorded()
 	}
-	body := response.Body
-	response.Body = capturedBody{Reader: body, ctx: ctx, sink: sink, omitWireCapture: hooks.OmitHTTPBodyCapture, close: sync.OnceValue(func() error {
-		cancel()
-		return body.Close()
-	})}
+	response.Body = providerBody(response.Body, cancel)
 	return response, nil
 }
 
-// Capture raw reads before parsing, including incomplete SSE records and error bodies.
-type capturedBody struct {
-	io.Reader
-	close           func() error
-	ctx             context.Context
-	sink            protocol.EvidenceSink
-	omitWireCapture bool
+type providerResponseBody struct {
+	io.ReadCloser
+	close func() error
 }
 
-func (b capturedBody) Close() error { return b.close() }
+func (b *providerResponseBody) Close() error { return b.close() }
 
-func (b capturedBody) Read(buffer []byte) (int, error) {
-	n, err := b.Reader.Read(buffer)
-	if n > 0 && !b.omitWireCapture {
-		if e := protocol.RecordProviderEvidence(b.ctx, b.sink, protocol.WireBytes{Bytes: buffer[:n]}, false); e != nil {
-			return 0, e
-		}
-	}
-	return n, err
+func providerBody(body io.ReadCloser, cancel context.CancelFunc) io.ReadCloser {
+	return &providerResponseBody{ReadCloser: body, close: sync.OnceValue(func() error {
+		cancel()
+		return body.Close()
+	})}
 }

@@ -179,18 +179,21 @@ func TestProtectedNativeFramePreventsLaterSettlementAndRemoval(t *testing.T) {
 	}
 }
 
-func TestProtectPrefixRefusesSealAndInlineDiagnostics(t *testing.T) {
+func TestProtectPrefixUsesCanonicalProviderReferenceAndRefusesSeal(t *testing.T) {
 	ctx := t.Context()
 	diagnostic := samplerHTTPBodyEntry(1, bytes.Repeat([]byte{0, 0xff}, 64), false, time.Now().Add(-time.Hour))
 	events := []*eventlogpb.EventEntry{diagnostic}
 	store, j, storeID := protectionFixture(t, events)
+	legacyWire, err := marshal(diagnostic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE session_event SET payload=$3 WHERE session_id=$1 AND cursor=$2", j.SessionID, 1, legacyWire); err != nil {
+		t.Fatal(err)
+	}
 	p, verified, err := store.ProtectPrefix(ctx, j, storeID, 0, entryDigests(t, events))
 	if err != nil || verified != 0 || p.ProtectedThrough != 0 {
-		t.Fatalf("inline diagnostic protected: %+v, verified %d, err %v", p, verified, err)
-	}
-	pruner := newPruneHTTPBodyTestStore(t, store, "none")
-	if result, err := pruner.PruneLegacyHTTPBodies(ctx, j.SessionID, nil, true, allowPruneHTTPBodyBatch); err != nil || result.Bodies != 1 {
-		t.Fatalf("prune = %+v, err %v", result, err)
+		t.Fatalf("legacy raw event digest unexpectedly protected: %+v, verified %d, err %v", p, verified, err)
 	}
 	reference, err := canonicalHTTPBodyEntry(diagnostic)
 	if err != nil {
@@ -198,8 +201,19 @@ func TestProtectPrefixRefusesSealAndInlineDiagnostics(t *testing.T) {
 	}
 	digests := entryDigests(t, []*eventlogpb.EventEntry{reference})
 	p, verified, err = store.ProtectPrefix(ctx, j, storeID, 0, digests)
+	if err != nil || verified != 0 || p.ProtectedThrough != 0 {
+		t.Fatalf("synthesized reference proof crossed legacy inline storage: %+v, verified %d, err %v", p, verified, err)
+	}
+	referenceWire, err := marshal(reference)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, "UPDATE session_event SET payload=$3 WHERE session_id=$1 AND cursor=$2", j.SessionID, 1, referenceWire); err != nil {
+		t.Fatal(err)
+	}
+	p, verified, err = store.ProtectPrefix(ctx, j, storeID, 0, digests)
 	if err != nil || verified != 1 || p.ProtectedThrough != 1 {
-		t.Fatalf("reference proof = %+v, verified %d, err %v", p, verified, err)
+		t.Fatalf("persisted reference proof = %+v, verified %d, err %v", p, verified, err)
 	}
 	if err := store.RecordFeedState(ctx, j.SessionID, &historypb.SessionFeedState{
 		Attached: &sessionpb.Attached{SessionId: j.SessionID.String(), LastCursor: 1}, Sealed: &sessionpb.Sealed{Cursor: 1},
@@ -262,27 +276,5 @@ func TestProtectPrefixRejectsSwappedRowPayloads(t *testing.T) {
 	p, verified, err := store.ProtectPrefix(t.Context(), j, storeID, 0, entryDigests(t, events))
 	if err == nil || verified != 0 || p.ProtectedThrough != 0 {
 		t.Fatalf("swapped rows produced a proof: %+v, verified %d, err %v", p, verified, err)
-	}
-}
-
-func TestHTTPPruneRechecksProtectionAfterPreparingBatch(t *testing.T) {
-	for _, packed := range []bool{false, true} {
-		body := samplerHTTPBodyEntry(1, []byte("diagnostic"), false, time.Now().Add(-time.Hour))
-		store, j, _ := protectionFixture(t, []*eventlogpb.EventEntry{body})
-		if packed {
-			seedBlockFromRows(t, store.db, j.SessionID, []int64{1}, false)
-		}
-		before := logicalFrames(t, store.db, j.SessionID)
-		pruner := newPruneHTTPBodyTestStore(t, store, "none")
-		result, err := pruner.PruneLegacyHTTPBodies(t.Context(), j.SessionID, nil, true, func(ctx context.Context, _ int64) error {
-			// Simulate a future proof version accepting an inline body after
-			// the pruner planned its replacement but before it took the lock.
-			_, err := store.db.ExecContext(ctx, "UPDATE session_history SET protected_through=1 WHERE id=$1", j.SessionID)
-			return err
-		})
-		if err != nil || result.Bodies != 0 || result.SkippedChangedBodies != 1 {
-			t.Fatalf("packed %v: prune = %+v, err %v", packed, result, err)
-		}
-		assertLogicalFrames(t, logicalFrames(t, store.db, j.SessionID), before)
 	}
 }

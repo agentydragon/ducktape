@@ -62,13 +62,8 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 			return nil
 		}
 		last := min(state.verified, state.tail-options.RecentTail, state.reclaimed+uint64(options.MaxEntries))
-		last, err = reclaimBoundary(readCtx, tx, state, last)
-		if err != nil {
+		if err := requireQuiescentJournal(readCtx, tx, sessionID); err != nil {
 			return err
-		}
-		if last == state.reclaimed {
-			result.Stopped = "pending HTTP body"
-			return nil
 		}
 		page, err = prepareJournalProofPage(readCtx, tx, state.binding, state.reclaimed+1, last)
 		return err
@@ -112,12 +107,8 @@ func (s *Store) ReclaimJournalPrefix(ctx context.Context, client ingresspb.Sampl
 		if err := lockJournalProtectionState(ctx, tx, state, destination, result.Through); err != nil {
 			return err
 		}
-		bound, err := reclaimBoundary(ctx, tx, state, result.Through)
-		if err != nil {
+		if err := requireQuiescentJournal(ctx, tx, sessionID); err != nil {
 			return err
-		}
-		if bound != result.Through {
-			return ErrJournalBatchChanged
 		}
 		current, err := journalProofSources(ctx, tx, sessionID, state.reclaimed+1, result.Through)
 		if err != nil {
@@ -169,25 +160,13 @@ func (page journalProofPage) wholeRecords(after uint64) (JournalReclaimResult, e
 	return result, nil
 }
 
-func reclaimBoundary(ctx context.Context, tx *sql.Tx, state journalProtectionState, last uint64) (uint64, error) {
-	id := state.binding.GetSessionId()
+func requireQuiescentJournal(ctx context.Context, tx *sql.Tx, id string) error {
 	header, err := readAuditHeader(ctx, tx, id)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if reasons := auditQuiescenceReasons(header); len(reasons) > 0 {
-		return 0, fmt.Errorf("Session is not quiescent: %v", reasons)
+		return fmt.Errorf("Session is not quiescent: %v", reasons)
 	}
-	// The old target may still need the original reference after a target change.
-	var pending sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT min(sequence) FROM sampler_http_body WHERE session_id=$1 AND sequence<=$2`, id, last).Scan(&pending); err != nil {
-		return 0, err
-	}
-	if pending.Valid {
-		if pending.Int64 <= int64(state.reclaimed) {
-			return 0, errors.New("pending HTTP body below journal floor")
-		}
-		return uint64(pending.Int64) - 1, nil
-	}
-	return last, nil
+	return nil
 }

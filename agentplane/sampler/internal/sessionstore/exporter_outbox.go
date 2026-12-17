@@ -37,7 +37,7 @@ func (s *Store) HistoryExportBacklog(ctx context.Context, target string) (Export
 	return backlog, err
 }
 
-// PendingSessions includes outstanding handoffs even when a peer has completed the snapshot.
+// PendingSessions also checks idle reclaimed Sessions during reconciliation.
 func (s *Store) PendingSessions(ctx context.Context, target, after string, limit int, reconcile bool) ([]historyexport.PendingSession, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
@@ -49,9 +49,8 @@ func (s *Store) PendingSessions(ctx context.Context, target, after string, limit
 		FROM sampler_session ss
 		LEFT JOIN sampler_export_checkpoint cp ON cp.session_id=ss.id AND cp.destination=$1
 		WHERE ss.id>$2 AND (cp.cursor IS NULL OR cp.cursor<ss.cursor
-			OR ($5 AND EXISTS (SELECT 1 FROM sampler_journal_protection p WHERE p.session_id=ss.id AND p.reclaimed_through>0))
-			OR ($4 AND EXISTS (SELECT 1 FROM sampler_http_body b WHERE b.session_id=ss.id AND b.destination=$1)))
-		ORDER BY ss.id LIMIT $3`, target, after, limit, target == s.httpBodyReleaseTarget && target != "", reconcile)
+			OR ($4 AND EXISTS (SELECT 1 FROM sampler_journal_protection p WHERE p.session_id=ss.id AND p.reclaimed_through>0)))
+		ORDER BY ss.id LIMIT $3`, target, after, limit, reconcile)
 	if err != nil {
 		return nil, err
 	}
@@ -100,11 +99,7 @@ func (s *Store) ExportSnapshot(ctx context.Context, sessionID string) (historyex
 			result.Pin = &historyexport.JournalPin{Destination: destination, StoreID: state.storeID.UUID.String(), Binding: state.binding}
 			if state.checkpoint == session.Cursor {
 				// Reconciliation of an idle Session needs only the service identity.
-				err := tx.QueryRowContext(ctx, `SELECT NOT EXISTS (SELECT FROM sampler_http_body WHERE session_id=$1 AND destination=$2)`,
-					sessionID, destination).Scan(&result.ProtectionOnly)
-				if err != nil {
-					return err
-				}
+				result.ProtectionOnly = true
 			}
 		}
 		return nil

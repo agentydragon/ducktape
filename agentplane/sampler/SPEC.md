@@ -472,8 +472,8 @@ The native API packages receive a provider-neutral evidence sink. Each
 stream event and its derived History observations commit atomically before parsing continues;
 evidence failure stops the stream without acknowledging the pending effect.
 After the first projection commits, a drained HTTP stream buffer allows one read to overlap
-a parsed batch write. Ready raw bytes may commit at the end of that batch. The parser sees
-those bytes only after commit. If the write fails, the sampler cancels and joins the read
+a parsed batch write. The read stays in memory until the previous batch commits.
+Only then can the parser consume it. If the write fails, the sampler cancels and joins the read
 and discards any uncommitted bytes.
 Each provider-evidence write also requires its sampling or compaction intent to remain the current
 open intent under the owner fence, so late stream evidence from a settled or superseded intent is rejected.
@@ -931,22 +931,18 @@ initial context renders an update; Codex resolves the shell before its first ren
 
 ## Evidence and continuation
 
-Provider requests/responses, tool intents/results, commands and context checkpoints commit in the
-sampler DB. Each provider intent commits immutable context/profile references before dispatch.
+Provider request recipes, parsed results, tool intents and outcomes, commands and context
+checkpoints commit in the sampler DB. Each provider intent commits immutable context/profile references before dispatch.
 Preparation returns the rendered bytes directly to the dispatcher; provider objects and rendered
 bytes are absent from the persisted intent. The retained contract is equivalent provider JSON.
 Dispatch boundaries expose the request ID and route. The profile and context references
 stay private to Sampler, which reconstructs the request internally for retries.
 The sampler retains HTTP status and request ID, ordered native events, errors, final content and
 usage. Credentials and authentication headers are excluded. A response stream past 64 MiB fails
-permanently, without resampling. When [HTTP capture](README.md#provider-http-diagnostics) is
-enabled, the sampler also records received bytes before parsing, including incomplete SSE tails.
-A provider attempt uses the same capture setting throughout the call. Errors retain status metadata
-without a second copy of the HTTP body. New `provider_wire/received` boundaries use `application/octet-stream`.
-Their payload is the original HTTP response read, including any incomplete UTF-8 sequence.
-Sampler hashes and exports those bytes directly. Older `application/json` boundaries still
-contain the original base64 wrapper. Detached rows use `payload_format` to distinguish standard
-zstd frames from older uncompressed rows. Reads check the original size and journal digest.
+permanently, without resampling. [HTTP diagnostics](README.md#provider-http-diagnostics)
+exclude raw response bodies, including error bodies and incomplete SSE tails. The parser can
+preserve the JSON of a complete provider event without recording its HTTP or SSE framing.
+
 Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
@@ -988,34 +984,9 @@ sampler journal. The exporter validates newer cursors against a fresh source rea
 remains separate from the acknowledged cursor: entries within one stream stay consecutive even
 when a peer advances History ahead of it. Gaps and conflicting retained entries remain errors.
 
-With `keep_http_bodies_after_export: false`, each captured `provider_wire/received` fragment
-commits in `sampler_http_body` alongside its immutable journal entry. The entry contains the
-SHA-256 digest of the exact fragment payload. The exporter attaches
-the verified bytes while available. A digest with an absent payload identifies an unavailable
-fragment. When capture is skipped there is no wire record. Recovery uses the original source links,
-request recipe and parsed observations regardless of byte availability.
-
-A validated `http_body_handoff` acknowledgement from the configured destination permits deletion
-through its cursor, including on reconnect. Each deletion batch is bounded by
-`http_body_gc_batch_size`, which falls back to `history_export_page_entries`. Pending fragments
-survive an interrupted cleanup and the startup scan retries them even if another exporter has
-completed the snapshot. When release is configured, `http_body_gc_interval_s` periodically rescans
-the same pending export queue in case a notification was missed. Validated acknowledgements still
-drive deletion. A receiver without handoff support cannot accept detached entries. Restoring
-History behind a released cursor can recover the journal references without their diagnostic bytes.
-
-Ordinary manual pruning of inline bodies requires a live, read-only handoff lookup by the Sampler
-service. History verifies the original writer, Session, source, executor and execution Identity
-against the retained journal. Retirement of that Identity does not invalidate an existing handoff.
-The lookup cannot upload events, bind a Session, change a seal or authorize a normal export.
-A failed lookup leaves the inline bytes in Sampler.
-
-For a journal written under a former ServiceAccount, the operator can explicitly pin that
-writer's namespace, name and UID and one Session. This temporary maintenance mode requires
-a full comparison with the History primary, an exact checkpoint for the configured destination,
-an unsealed journal and an idle Sampler Session. Each inline body must match History before
-release. Under lock Sampler rechecks local state and replaces the verified bodies with digests
-in one transaction. The comparison grants no authority to write History or remove journal entries.
+Legacy `provider_wire/received` fragments keep the SHA-256 digest of the original fragment
+payload after cleanup. Sampler exports the retained journal entries without reattaching
+bodies. Recovery uses source links, the request recipe and parsed observations.
 
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor
@@ -1031,7 +1002,7 @@ Bounded pages and concurrent send/ack handling apply backpressure independently 
 The exporter reuses its connection for pending pages. Optional collection delays queue admission
 for short backlogs on active turns after the first completed snapshot. The deadline starts at the
 first pending scan and stays fixed across wakeups. Startup and recovery scans, first snapshots,
-terminal and idle work, body-only recovery, and incomplete snapshots bypass collection. A finished
+terminal and idle work and incomplete snapshots bypass collection. A finished
 snapshot advances the checkpoint before new commits become eligible for their own window.
 Cancellation leaves durable pending work for the next replica to catch up.
 Bounded exporter scheduling quanta share exporter capacity between Sessions, independently of

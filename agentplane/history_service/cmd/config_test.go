@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
-	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
@@ -138,96 +137,6 @@ func TestNativeFrameReadBatchSizeLoadsFromFileAndIgnoresEnvironment(t *testing.T
 	}
 }
 
-func TestHTTPBodyRetentionAcceptsItsSupportedValuesAndRejectsInvalidDurations(t *testing.T) {
-	for _, value := range []string{"none", "indefinite", "24h", "7d", "30m", "60s"} {
-		c, err := loadTestConfig(t, requiredFile+"  http_body_retention: "+value+"\n")
-		if err != nil || c.httpBodyRetention == nil || c.settings.GetIngress().GetHttpBodyRetention() != value {
-			t.Errorf("http_body_retention %q: config=%v, err=%v", value, c.settings.GetIngress(), err)
-		}
-	}
-	for _, value := range []string{"", "0s", "-1h", "1.5h", "1d2h", "1w", "9223372036854775807d"} {
-		if _, err := loadTestConfig(t, requiredFile+"  http_body_retention: \""+value+"\"\n"); err == nil {
-			t.Errorf("accepted invalid http_body_retention %q", value)
-		}
-	}
-	c, err := loadTestConfig(t, requiredFile)
-	if err != nil || c.httpBodyRetention != nil {
-		t.Fatalf("omitted http_body_retention = %v, error = %v", c.httpBodyRetention, err)
-	}
-}
-
-// CLEANUP(added 2026-12-17): drop the legacy column once http_body_retention is reserved.
-func TestHTTPBodyRetentionReadsEitherFormButNotBoth(t *testing.T) {
-	for _, tc := range []struct {
-		legacy, current string
-		want            storage.HTTPBodyRetentionPolicy
-	}{
-		{"none", "{duration: 0s}", storage.HTTPBodyRetentionPolicy{}},
-		{"indefinite", "{indefinite: {}}", storage.HTTPBodyRetentionPolicy{Retain: true}},
-		{"30m", "{duration: 1800s}", storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 30 * time.Minute}},
-		{"7d", "{duration: 604800s}", storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 7 * 24 * time.Hour}},
-	} {
-		for _, form := range []string{"  http_body_retention: " + tc.legacy + "\n", "  retain_http_bodies: " + tc.current + "\n"} {
-			c, err := loadTestConfig(t, requiredFile+form)
-			if err != nil || c.httpBodyRetention == nil || *c.httpBodyRetention != tc.want {
-				t.Errorf("%q read as %v, %v; want %+v", form, c.httpBodyRetention, err, tc.want)
-			}
-		}
-	}
-	for form, rule := range map[string]string{
-		"  http_body_retention: none\n  retain_http_bodies: {duration: 0s}\n": "message.oneof",
-		"  retain_http_bodies: {}\n":                                          "required",
-		"  retain_http_bodies: {duration: -1s}\n":                             "duration.gte",
-	} {
-		if got := violatedRules(t, requiredFile+form); !slices.Equal(got, []string{rule}) {
-			t.Errorf("%q violated rules %v, want [%s]", form, got, rule)
-		}
-	}
-}
-
-func TestHTTPBodyGCSettingsOverrideFoldFallbacks(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := c.httpBodyGCBatchSize(); got != 1000 {
-		t.Fatalf("default HTTP body GC batch=%d, want the fold page size 1000", got)
-	}
-	if got := c.httpBodyGCInterval(); got != 2*time.Second {
-		t.Fatalf("default HTTP body GC interval=%s, want fold interval 2s", got)
-	}
-
-	configured, err := loadTestConfig(t, requiredFile+"  http_body_gc_batch_size: 64\n  http_body_gc_interval_s: 1.5\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if configured.httpBodyGCBatchSize() != 64 || configured.httpBodyGCInterval() != 1500*time.Millisecond {
-		t.Fatalf("HTTP body GC overrides were not applied: %v", configured.settings.GetIngress())
-	}
-
-	for name, value := range map[string]string{
-		"zero batch":        "  http_body_gc_batch_size: 0\n",
-		"oversize batch":    "  http_body_gc_batch_size: 1001\n",
-		"zero interval":     "  http_body_gc_interval_s: 0\n",
-		"sub-millisecond":   "  http_body_gc_interval_s: 0.0005\n",
-		"NaN interval":      "  http_body_gc_interval_s: NaN\n",
-		"infinite interval": "  http_body_gc_interval_s: .Inf\n",
-		"long interval":     "  http_body_gc_interval_s: 86401\n",
-		"overflow interval": "  http_body_gc_interval_s: 1e100\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := loadTestConfig(t, requiredFile+value); err == nil {
-				t.Fatalf("accepted HTTP body GC setting %q", strings.TrimSpace(value))
-			}
-		})
-	}
-	for _, value := range []string{"NaN", "1e100", "1e-10"} {
-		if _, err := loadTestConfig(t, requiredFile+"fold_interval_s: "+value+"\n"); err == nil {
-			t.Errorf("accepted unsafe fold_interval_s %q used as the HTTP body GC fallback", value)
-		}
-	}
-}
-
 func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+"migration_timeout_s: 45\n", settingPrefix+"MIGRATION_TIMEOUT_S=90")
 	if err != nil || c.settings.GetMigrationTimeoutS() != 45 {
@@ -299,7 +208,6 @@ func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
 		{"migration_timeout_s: 1.5\n", "migration_timeout: 1.5s\n", "migration_timeout: 0.0005s\n", "duration.gte_lte", config.migrationTimeout},
 		{"fold_interval_s: 1.5\n", "fold_interval: 1.5s\n", "fold_interval: 0s\n", "duration.gte_lte", config.foldInterval},
 		{"watch_lease_s: 1.5\n", "watch_lease: 1.5s\n", "watch_lease: -1s\n", "duration.gt", config.watchLease},
-		{"  http_body_gc_interval_s: 1.5\n", "  http_body_gc_interval: 1.5s\n", "  http_body_gc_interval: 86401s\n", "duration.gte_lte", config.httpBodyGCInterval},
 	} {
 		t.Run(strings.TrimSpace(tc.duration), func(t *testing.T) {
 			for _, form := range []string{tc.legacy, tc.duration} {

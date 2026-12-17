@@ -143,7 +143,7 @@ func TestPreparedSamplingParity(t *testing.T) {
 				observation := &eventpb.Event{Observation: &eventpb.Event_TextDelta{
 					TextDelta: &eventpb.TextDelta{ItemId: "fixture-item", Text: "sampled text"},
 				}}
-				if err := evidence.Record(t.Context(), protocol.WireBytes{Bytes: []byte("fixture provider frame")}, true, observation); err != nil {
+				if err := evidence.Record(t.Context(), providerTestFrame{Delta: "fixture provider frame"}, true, observation); err != nil {
 					t.Fatal(err)
 				}
 				tokens := 42

@@ -11,18 +11,15 @@ spec:
     metadata:
       labels:
         # Reuse the service's network policy, without its Service selector.
-{{- $owner := or .First .Main}}
-        app.kubernetes.io/name: {{$owner.Service}}
-{{- if .Main.Bulk}}
+        app.kubernetes.io/name: central-sampler
         agentplane.allegedly.works/http-body-monitor: "true"
-{{- end}}
     spec:
       restartPolicy: Never
       # The network-policy label also selects the serving disruption budget.
       # Never count this Pod as an available replica.
       readinessGates:
         - conditionType: agentplane.allegedly.works/serving
-      serviceAccountName: {{$owner.Service}}
+      serviceAccountName: central-sampler
       automountServiceAccountToken: false
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
@@ -36,11 +33,10 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       volumes:
-{{- if .First}}
-{{- template "settings" .First}}
-{{- end}}
-{{- template "settings" .Main}}
-{{- if and $owner.Sampler .Main.Apply (not $owner.LegacyWriter)}}
+        - name: sampler-settings
+          configMap:
+            name: central-sampler-settings
+{{- if .Apply}}
         - name: workload-tls
           secret:
             secretName: central-sampler-workload-tls
@@ -48,19 +44,16 @@ spec:
           configMap:
             name: agentplane-workload-ca-bundle
 {{- end}}
-{{- if .Main.Bulk}}
         - name: health
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
-{{- end}}
-{{- if or .Main.Apply .Main.Bulk}}
         - name: control
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
       initContainers:
-        # Manual pause switch. In bulk mode this container cannot write health.
+        # Manual pause switch. This container cannot write health.
         - name: control
           restartPolicy: Always
           image: busybox:1.38
@@ -80,13 +73,12 @@ spec:
             limits:
               cpu: 100m
               memory: 32Mi
-{{- if .Main.Bulk}}
         - name: monitor
           restartPolicy: Always
-          image: {{$owner.Image}}
-          args: ["monitor-http-body-prune", "--disk-max-age={{.DiskMaxAge}}"]
+          image: {{.Image}}
+          args: ["monitor-journal-maintenance", "--disk-max-age={{.DiskMaxAge}}"]
           env:
-            - name: HTTP_BODY_MONITOR_DATABASE_URL
+            - name: JOURNAL_MONITOR_DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: postgres-http-body-monitor
@@ -106,23 +98,10 @@ spec:
             limits:
               cpu: 200m
               memory: 128Mi
-{{- end}}
-{{- if .First}}
-{{- template "phase" .First}}
-{{- end}}
-{{- end}}
       containers:
-{{- template "phase" .Main}}
-{{- define "settings"}}
-        - name: {{.Name}}-settings
-          configMap:
-            name: {{if .Sampler}}central-sampler-settings{{else}}history-service-config{{end}}
-{{- end}}
-{{- define "phase"}}
-        - name: {{.Name}}
+        - name: sampler
           image: {{.Image}}
           args:
-{{- if .Journal}}
             - bulk-reclaim-journal
 {{- if .JournalScope.All}}
             - --all
@@ -136,38 +115,16 @@ spec:
 {{- end}}
 {{- end}}
             - --recent-tail={{.RecentTail}}
-{{- else}}
-            - prune-http-bodies
-{{- if .All}}
-            - --all
-{{- else}}
-            - --session={{.Session}}
-{{- end}}
-{{- end}}
-{{- if .LegacyWriter}}
-            - --legacy-sampler-writer={{.LegacyWriter}}
-{{- end}}
             - --bytes-per-second={{.Rate}}
-{{- if .Sampler}}
             - --lock-wait=5s
             - --lock-hold=250ms
-{{- else}}
-            - --lock-wait=250ms
-{{- end}}
             - {{if .Apply}}--apply{{else}}--dry-run{{end}}
-{{- if or .Apply .Bulk}}
             - --pause-file=/control/pause
             - --guard-check-interval=5s
             - --guard-max-age=30s
-{{- if .Bulk}}
             - --guard-file=/health/health.json
             - --min-archive-free-bytes={{.ArchiveFloor}}
-{{- else}}
-            - --guard-file=/control/health.json
-{{- end}}
-{{- end}}
           env:
-{{- if .Sampler}}
             - name: AGENTPLANE_CENTRAL_SAMPLER_CONFIG
               value: /settings/settings.json
             - name: AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL
@@ -175,7 +132,7 @@ spec:
                 secretKeyRef:
                   name: postgres-central-sampler
                   key: uri
-{{- if or .LegacyWriter .HistoryRead}}
+{{- if not .Apply}}
             # The Sampler URI includes its own password. Only the read-only
             # History connection uses lib/pq's password default.
             - name: PGPASSWORD
@@ -186,36 +143,23 @@ spec:
             - name: AGENTPLANE_HISTORY_DATABASE_URL
               value: postgresql://agentplane_reader@postgres-rw.agentplane-staging.svc:5432/sandbox_service
 {{- end}}
-{{- else}}
-            - name: AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE
-              value: /settings/config.yaml
-            - name: AGENTPLANE_HISTORY_SERVICE_DATABASE_URL
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-sandbox-service
-                  key: uri
-{{- end}}
           volumeMounts:
-            - name: {{.Name}}-settings
+            - name: sampler-settings
               mountPath: /settings
               readOnly: true
-{{- if .Bulk}}
             - name: health
               mountPath: /health
               readOnly: true
-{{- end}}
-{{- if or .Apply .Bulk}}
             - name: control
               mountPath: /control
               readOnly: true
-{{- if and .Sampler .Apply (not .LegacyWriter)}}
+{{- if .Apply}}
             - name: workload-tls
               mountPath: /run/agentplane/workload-tls
               readOnly: true
             - name: workload-trust
               mountPath: /run/agentplane/workload-trust
               readOnly: true
-{{- end}}
 {{- end}}
           resources:
             requests:
@@ -229,4 +173,3 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
-{{- end}}

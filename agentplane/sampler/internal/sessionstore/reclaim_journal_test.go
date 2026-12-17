@@ -12,7 +12,6 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
-	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -97,11 +96,6 @@ func TestReclaimWholeProtectedRecords(t *testing.T) {
 		t.Fatalf("retry with stale floor: %v", err)
 	}
 	opts.ExpectedFloor = 1
-	postgres.Exec(t, store.DB(), `INSERT INTO sampler_http_body(session_id,sequence,destination,payload) VALUES($1,4,'old-target','body')`, id)
-	if r := reclaim(); r.Through != 1 {
-		t.Fatalf("pending body: %+v", r)
-	}
-	postgres.Exec(t, store.DB(), `DELETE FROM sampler_http_body WHERE session_id=$1`, id)
 	if r := reclaim(); r.Through != 6 || r.Blocks != 1 || r.Rows != 1 {
 		t.Fatalf("mixed page: %+v", r)
 	}
@@ -268,7 +262,7 @@ func TestReclaimedSessionContinuesWithHistoryOffline(t *testing.T) {
 
 	const partialID = "unfinished-item"
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: retry}).Record(ctx,
-		protocol.WireBytes{Bytes: []byte("partial provider output")}, false,
+		providerTestFrame{Delta: "partial provider output"}, false,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialID}}}); err != nil {
 		t.Fatal(err)
 	}

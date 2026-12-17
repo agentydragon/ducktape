@@ -10,6 +10,7 @@ import (
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"google.golang.org/grpc"
@@ -19,12 +20,7 @@ import (
 )
 
 type acknowledgementOutbox struct {
-	cursor      uint64
-	acknowledge func(string, string, uint64) error
-}
-
-func (o acknowledgementOutbox) AcknowledgeHTTPBodies(_ context.Context, sessionID, target string, through uint64) error {
-	return o.acknowledge(sessionID, target, through)
+	cursor uint64
 }
 
 func (o acknowledgementOutbox) ExportSnapshot(context.Context, string) (Snapshot, error) {
@@ -66,12 +62,11 @@ func (rejectedAnnouncementStream) RecvMsg(any) error {
 }
 
 func TestAnnouncementReadsRejectionAfterSendEOF(t *testing.T) {
-	journal := handoffProbeJournal{acknowledgementOutbox{cursor: 1}}
-	snapshot, err := journal.ExportSnapshot(t.Context(), "8757a27d-7c27-4375-9d16-6cfbf5459c8b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, err = announceSampler(t.Context(), rejectedAnnouncementConn{}, snapshot)
+	snapshot := Snapshot{Description: &sampleradminpb.SessionDescription{Attached: &sessionpb.Attached{
+		SessionId:         "8757a27d-7c27-4375-9d16-6cfbf5459c8b",
+		ExecutionIdentity: &identitypb.Identity{Name: "test-identity", Uid: "test-uid"},
+	}}}
+	_, _, err := announceSampler(t.Context(), rejectedAnnouncementConn{}, snapshot)
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("announcement error = %v, want PermissionDenied", err)
 	}
@@ -92,35 +87,11 @@ func TestAcknowledgementValidatesTheSessionJournal(t *testing.T) {
 		{"sealed", &ingresspb.Acknowledgement{Cursor: journalCursor, Sealed: true}, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			err := checkExportAcknowledgement(t.Context(), outbox, "session", "target", test.ack, journalCursor, journalCursor)
+			err := validateAcknowledgement(t.Context(), outbox, "session", test.ack, journalCursor, journalCursor)
 			if (err != nil) != test.invalid {
 				t.Fatalf("ack=%v err=%v invalid=%v", test.ack, err, test.invalid)
 			}
 		})
-	}
-}
-
-func TestOnlyValidatedHandoffReleasesHTTPBodies(t *testing.T) {
-	var released []uint64
-	outbox := acknowledgementOutbox{cursor: 8, acknowledge: func(sessionID, target string, through uint64) error {
-		if sessionID != "session" || target != "target" {
-			t.Fatalf("wrong handoff destination %s/%s", sessionID, target)
-		}
-		released = append(released, through)
-		return nil
-	}}
-	for _, ack := range []*ingresspb.Acknowledgement{
-		{Cursor: 6}, // A legacy receiver only acknowledges journal delivery.
-		{Cursor: 6, HttpBodyHandoff: true, Sealed: true},
-		{Cursor: 9, HttpBodyHandoff: true},
-		{Cursor: 4, HttpBodyHandoff: true},
-		{Cursor: 6, HttpBodyHandoff: true},
-		{Cursor: 8, HttpBodyHandoff: true}, // A concurrent export went beyond our snapshot.
-	} {
-		_ = checkExportAcknowledgement(t.Context(), outbox, "session", "target", ack, 5, 6)
-	}
-	if !slices.Equal(released, []uint64{6, 8}) {
-		t.Fatalf("released prefixes %v", released)
 	}
 }
 

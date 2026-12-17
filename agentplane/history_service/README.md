@@ -85,36 +85,11 @@ Older receivers omit `batch_limits`, so Sampler sends individual entries followe
 heartbeat. It also uses this framing for a single oversized entry. History accepts older
 senders and flushes their pending entries on a heartbeat, transaction limit, seal or clean EOF.
 
-For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
-History committed the retention decision through the acknowledged cursor. Set
-`ingress.retain_http_bodies` to `{indefinite: {}}` or `{duration: 604800s}`; a zero duration keeps
-no body. The deprecated `ingress.http_body_retention` takes `none`, `indefinite`, or a positive
-integer duration such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely and
-leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
-
-History stores each new detached fragment as one standard zstd frame. The `payload_format`
-column identifies `zstd` or the older uncompressed `identity` representation. History preserves
-the exact bytes and media type sent by Sampler. Reads verify the journal SHA-256. Follow uses
-the original byte count for pagination. Adding the columns leaves existing data in place.
-
-An explicit policy applies to **all surviving detached bodies**. The duration runs from
-the original event capture time. For example, changing `14d` to `7d` hides a ten-day-old
-body as soon as the reader picks up the new config. The next cleanup passes remove it.
-Lengthening the window can make a still-present copy visible again. Neither replay nor a
-longer window recovers a deleted copy. During a rolling change, old replicas can still
-apply their previous window until they stop.
-
-`none` hides and removes detached bodies. `indefinite` keeps surviving copies. Omitting
-the setting preserves deadlines recorded at initial acceptance and keeps new digest-bearing
-copies indefinitely. Under a timed policy, History skips already expired or undated bodies
-on arrival. Their cursor and SHA-256 reference still commit. The serving process leaves existing
-inline journals in place.
-
-The cleanup worker deletes up to `ingress.http_body_gc_batch_size` expired rows per transaction.
-It drains full batches continuously, then waits `ingress.http_body_gc_interval_s` between scans.
-The defaults are `fold_page_size` and `fold_interval_s`, respectively. The worker resumes on
-restart even if the policy has changed. A backlog or outage can delay physical deletion.
-PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
+History stores `provider_wire` / `received` boundaries only as SHA-256 references. It computes
+`http_body_sha256` from any payload an older producer still sends, drops those bytes before writing,
+and returns only the digest reference from every read path. The `BoundaryRecord` keeps the fragment
+cursor, media type and other parsed event metadata. History does not retain a second body copy or
+apply a body retention window.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
@@ -147,19 +122,17 @@ still qualifies. These calls cannot bind a writer, authorize a push or reopen a 
    returned announcement cursor lags or an older receiver omits it.
 2. `ProtectPrefix` requires that UUID, the binding, an `after` cursor within the protected
    prefix (initially zero) and up to 256 consecutive [entry digests](api/ingress/journalproof/digest.go).
-   History rejects sealed Sessions. Under the Session append lock it compares original entries
-   in order, up to 8 MiB of indexed entry bytes per call. Verification stops at the first
-   missing, removed, settled or mismatched entry. An inline provider HTTP body also stops
-   verification. A detached reference qualifies on exact equality. Its optional diagnostic
-   bytes remain subject to the independent HTTP body policy.
+   History rejects sealed Sessions. Under the Session append lock it compares canonical retained
+   entries in order, up to 8 MiB of indexed entry bytes per call. Verification stops at the first
+   missing, removed, settled or mismatched entry. A legacy inline provider HTTP fragment stops
+   verification; History never synthesizes proof over an inline event.
 3. History commits any advance before replying. Only the range `(after, verified_through]`
    matched this request. The durable watermark may be higher after a concurrent call.
    Retry the same page after a lost reply. An empty verified range gives no new proof.
 
 Append and historical settlement retain the entire item if settlement would delete a
 protected delta or linked frame. The database also rejects removal and settlement ranges
-that touch the prefix. HTTP cleanup rechecks its candidates under the same lock. Lossless
-packing and repacking may still change the physical rows.
+that touch the prefix. Lossless packing and repacking may still change the physical rows.
 
 **Rollout and rollback.** New proofs require `ingress.allow_sampler_protection: true`, off
 by default. Drain incompatible History writers and maintenance jobs before enabling it.
@@ -167,69 +140,6 @@ Turning issuance off preserves existing protections. Before the first proof, an 
 can run with the additive schema. Afterward use only images and jobs that honor protection.
 Check that the committed and protected cursors still cover the expected prefix. No Sampler
 journal deletion is enabled by this RPC.
-
-### Temporary cleanup of inline HTTP bodies
-
-The read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` RPC on the ingress listener admits only
-the configured Sampler service SVID, without delegation. One database read matches the Session,
-writer, source ID, executor namespace/name/UID and execution Identity name/UID. History returns
-the committed cursor and seal status for this journal even after the Identity retires or a body
-expires. A missing or mismatched binding yields no acknowledgement. The RPC cannot create a
-binding or reopen a seal. Normal `Push` authorization still checks live delegated Identities.
-
-`history-service prune-http-bodies` applies the deployed HTTP body retention to legacy
-inline `provider_wire` / `received` fragments from `ingress.sampler_service_actor`. It reads
-`AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` and `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. Both ingress
-settings must be explicit. A timed policy measures age from the original capture time using the
-database clock at run start. A zero duration (`none`) clears every eligible inline body.
-`indefinite` keeps them.
-Missing or invalid capture timestamps and invalid digest references require manual review.
-
-Run a single-Session preview with the deployed settings and database secret. Check the counts and
-the aggregate payload bytes before applying to that Session.
-
-```sh
-history-service prune-http-bodies --session "$SESSION_ID" --dry-run
-history-service prune-http-bodies --session "$SESSION_ID" --apply \
-  --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
-```
-
-For an old central Sampler journal whose retained writer is a ServiceAccount, add the exact
-`--legacy-sampler-writer=namespace/name/uid` pin to either `--session` or `--all`. Supply the
-original writer UID recorded in History in canonical lowercase UUID form. Do not substitute the
-ServiceAccount's current UID. A pinned scan selects only rows with that exact writer namespace,
-name and UID. Service writers, Identity writers and other ServiceAccount UIDs are skipped. The
-`--all` estimate and progress totals include only the pinned writer's Sessions and cursors. This
-reads retained writer provenance and does not require an execution Identity or change a journal
-binding. Malformed pins, including a nil or noncanonical UID, fail before the database scan starts.
-Before applying, verify any corresponding Sampler copies. History expiry can remove the body bytes
-needed to compare against those copies.
-
-```sh
-history-service prune-http-bodies --all --legacy-sampler-writer="$NAMESPACE/$SERVICE_ACCOUNT/$HISTORY_WRITER_UID" --dry-run
-history-service prune-http-bodies --session "$SESSION_ID" \
-  --legacy-sampler-writer="$NAMESPACE/$SERVICE_ACCOUNT/$HISTORY_WRITER_UID" --apply \
-  --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
-```
-
-Use `--all` in place of `--session` to include inactive Sessions. The [maintenance guard](../httpbody/maintenance/README.md)
-describes the health file and pause thresholds. Apply checks the guard before acquiring the Session
-writer lock. A transaction updates at most 64 ordinary rows totaling 8 MiB of input or one APB
-block of at most 256 frames and 8 MiB decoded. Unexpired inline bodies remain inline. The cleanup
-replaces expired payloads with SHA-256 references and preserves metadata, sparse cursors and the
-projection state. Batches compare the original bytes and index under the writer lock. Restarting
-the command scans from the beginning and leaves previously rewritten entries alone.
-
-The result counts body fragments, ordinary rows, APB blocks and original body bytes. The before
-and applied after totals use PostgreSQL's physical payload column sizes. A preview estimates the
-after total from encoded replacements before TOAST compression. The totals exclude table/index
-overhead and dead tuples. `skipped_retained_bodies` counts fragments still inside the configured
-window. For malformed, oversized, changed or busy data, each affected Session emits one warning
-with the affected cursor bounds. Rerun changed or busy Sessions and investigate malformed or
-over-limit inputs before declaring cleanup complete. Verify the canary with a History page or
-Follow read before expanding to `--all`. For a timed policy, run again after the remaining inline
-bodies reach their capture-time deadlines. Remove the temporary command after the final dry-run
-reports zero eligible bodies and every exceptional skip is resolved or accounted for.
 
 ## Read and follow one Session
 
@@ -353,7 +263,7 @@ whole block is small relative to those new frames. The partial seal caps wire da
 reads at most as many bytes from the tail as the append supplies.
 Other incomplete groups commit immediately as ordinary rows that a later append can pack.
 
-HTTP body storage, blocks, ordinary rows, settlements, the cursor and the notification all
+Canonicalized entries, blocks, ordinary rows, settlements, the cursor and the notification all
 commit together. The change uses the existing block format and leaves historical repacking
 to the separate maintenance command.
 

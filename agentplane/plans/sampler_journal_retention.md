@@ -79,10 +79,8 @@ operators can reconstruct retained fragmented tool output after export. See the
 
 [Floor-aware reads and maintenance](https://github.com/agentydragon/ducktape/pull/24839)
 use the local suffix after `reclaimed_through`. Verification reports the reclaimed prefix
-separately and rejects gaps in the suffix. The former ServiceAccount writer repair still
-requires a complete journal. Finish that repair before advancing the affected floors.
-[Inventory](../sampler/internal/sessionstore/inventory_journal.go) ·
-[Legacy repair](../sampler/internal/sessionstore/prune_legacy_writer.go)
+separately and rejects gaps in the suffix. The former ServiceAccount writer repair finished before
+any floor advanced. [Inventory](../sampler/internal/sessionstore/inventory_journal.go)
 
 ### Remaining dependencies before deletion
 
@@ -97,10 +95,8 @@ requires a complete journal. Finish that repair before advancing the affected fl
 - **Export and rollback.** [Export](../sampler/historyexport/exporter.go) reannounces a
   Session if the floor overtakes the stream. Demonstrate that deployed readers, rollback
   images and maintenance jobs all honor the floor. Fence incompatible versions.
-- **Diagnostics.** Wait for normal handoff of pending `sampler_http_body` rows before
-  reclaiming their cursors. Inline diagnostics keep their independent retention rules.
-  [Body pruning](../sampler/internal/sessionstore/prune_http_bodies.go) ·
-  [Audit](../sampler/internal/sessionstore/journal_audit.go)
+- **Legacy evidence.** Finish [inline HTTP cleanup](storage_representations.md#complete-the-historical-http-body-migration)
+  and repeat the [exact audit](../sampler/internal/sessionstore/journal_audit.go) before issuing proofs.
 
 Keep admission metadata and frozen request rows available after their journal entries leave the
 local prefix. Do not reset `cursor` or renumber History events.
@@ -114,11 +110,9 @@ The local reader audit and PostgreSQL tests cover these paths.
   admission, byte-identical request readback and retry, and later unfinished-attempt settlement.
   Active attempts stay ineligible for reclamation.
   [Recovery test](../sampler/internal/sessionstore/reclaim_journal_test.go)
-- The exporter, inventory verifier, repacker, and HTTP-body pruner respect the floor. The legacy
-  writer repair requires the full prefix and refuses a reclaimed Session. App investigation and
+- The exporter, inventory verifier and repacker respect the floor. App investigation and
   operator recovery use History's own read API for the full journal.
   [Floor tests](../sampler/internal/sessionstore/exporter_test.go) ·
-  [Legacy repair](../sampler/internal/sessionstore/prune_legacy_writer.go) ·
   [Operator recovery](../sampler/docs/blocked_session_recovery.md)
 - Existing PostgreSQL tests cover a lost proof reply, a concurrent repack or block before local
   commit, rollback after physical deletes, and a stale exporter interrupted by real deletion.
@@ -158,16 +152,15 @@ independent. [Export contract](../sampler/SPEC.md#evidence-and-continuation)
 
 The ACK covers logical cursors. History can settle deltas into a completion, and it tracks
 explicit removals. Both allow a replay to succeed even when History no longer holds the
-original frame. The HTTP-body handoff permits the receiver to discard diagnostic bytes. A data
-ACK, a local completed checkpoint, a History summary, and an HTTP-body handoff each leave open
-whether History can return the original entries. [History replay comparison](../history_service/internal/storage/store.go) · [Settlement contract](../history_service/api/history/history_service.proto) · [Diagnostic retention](../sampler/README.md#provider-http-diagnostics)
+original frame. Neither a data ACK, a local checkpoint nor a History summary proves
+that History can return the original entries.
+[History replay comparison](../history_service/internal/storage/store.go) · [Settlement contract](../history_service/api/history/history_service.proto)
 
 Use [History prefix protection](../history_service/README.md#protect-original-sampler-journal-entries)
 from Sampler. Pin the returned store UUID and exact binding. Verify each page with
 [the shared digest](../history_service/api/ingress/journalproof/digest.go) before trusting its
 `verified_through` cursor. Restart from the last locally committed cursor after a lost reply.
-Keep legacy inline diagnostics ineligible until their own retention policy permits pruning
-and both stores have exactly matching references. A sealed or mismatched Session and
+Keep legacy inline diagnostics ineligible until both stores have exactly matching references. A sealed or mismatched Session and
 unavailable History block reclamation.
 
 Any future explicit Session deletion must coordinate
@@ -189,10 +182,7 @@ prefix still resolve in History. Reclamation advances no logical cursor and emit
 
 1. Plan a bounded range starting immediately after `reclaimed_through`. Its upper end is the
    minimum of the destination's completed-export checkpoint, the protected-through cursor,
-   and the tail minus the configured recent-tail size. Stop before a local dependency or a pending
-   `sampler_http_body` row. Leave inline diagnostic bytes in place wherever the current Sampler
-   policy still promises to retain them. Let the existing diagnostic handoff and pruner act
-   under their own policy. A body row for an old target still blocks deletion of its reference.
+   and the tail minus the configured recent-tail size. Stop before any local dependency.
 2. Delete only complete standalone rows or APB blocks in a batch. Round the boundary down if a
    block crosses it. Prepare the range and get the History proof outside the Sampler transaction.
    Acquire the conversation and Session locks in the existing order, then recheck the floor,
@@ -227,7 +217,7 @@ only the sender would introduce a gap within the old call. [Export send and ACK 
 
 ## Implementation and validation gates
 
-The [manual bulk Job](../httpbody/maintenance/README.md#reclaim-selected-sampler-journal-ranges)
+The [manual bulk Job](../journalmaintenance/README.md#reclaim-selected-sampler-journal-ranges)
 can now preview all Sessions and apply only explicit, reviewed ranges. Each page still uses
 the [protection and deletion checks](../sampler/README.md#preview-and-reclaim-multiple-journal-pages).
 Running a preview does not enable proof issuance. Continuous retention and a zero-entry local
@@ -249,7 +239,7 @@ Measure WAL and physical space separately from encoded bytes.
    binaries can overlap before reclamation and fence or drain every incompatible writer and
    maintenance job before issuing the first protection or deleting the first entry.
 2. **Preview on retained data.** Report eligible rows, blocks and encoded bytes; quantify
-   separately the floors set by export lag, History loss or settlement, diagnostic retention,
+   separately the floors set by export lag, History loss or settlement,
    unresolved work, and the recent tail. Compare durable relation size and WAL after a canary
    because deleted tuples and their indexes may remain until PostgreSQL can reclaim space. Use
    preview results to choose the tail and batch limits.
@@ -261,7 +251,7 @@ Measure WAL and physical space separately from encoded bytes.
    before the export reply or before the local GC commit, peer export racing a stale stream,
    and a receiver cursor below the floor. Prove that neither an older destination nor a plain
    checkpoint permits deletion, and that a future completion cannot remove protected delta
-   evidence. Exercise the existing independent HTTP-body policy and command resumption.
+   evidence. Check command resumption after diagnostic bytes have been removed.
 4. **Enable bounded reclamation for the reviewed cohort.** Compare sampler DB/TOAST growth, WAL,
    lock waits, command and recovery latency, export backlog, History read errors and measured
    bytes reclaimed. Keep a pause for new garbage collection. After the first deletion, rollback

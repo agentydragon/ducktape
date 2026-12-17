@@ -1573,10 +1573,13 @@ can remain readable after the harness can no longer resume it.
 pair for a limited time at the producer, attaching it to History, or linking to an existing
 trace. Keep retries distinguishable. Today History can correlate sampler events by Session
 and `correlation_id`. Reconstructing the request also needs the sampler's frozen references.
-The sampler can [release captured response bytes after History handoff](../sampler/README.md#provider-http-diagnostics).
-History can discard them, expire them or keep them indefinitely. Expiry can leave the same
-content in [parsed stream events and terminal results](storage_representations.md#remove-redundant-response-capture)
-in both journals and in `sampler_intent.result_json`.
+**Decision, December 17.** Retire raw provider HTTP capture from both stores. Preserve
+attempt identity, HTTP status, provider request IDs, parsed stream evidence, results and
+continuation state. Historical wire events keep their cursors and fragment digests.
+[Removing the recordings](storage_representations.md#complete-the-historical-http-body-migration)
+leaves the separate question of [duplicate parsed results](storage_representations.md#remove-redundant-response-capture)
+open. If an incident calls for exact bytes, revisit a
+[short-lived recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging) at the LiteLLM boundary.
 
 The [app's Langfuse searches](../app/frontend/observability/langfuse_search.ts) filter by
 Session ID for central sampling and by Sandbox Identity for hosted harnesses. Neither selects
@@ -1585,8 +1588,7 @@ trace](../../cluster/cdk8s/litellm/docs/langfuse_tracing.md) without copying the
 response again. A trace may show what the model returned while omitting the last bytes the
 harness received before a stream broke. Test that case, concurrent Sessions sharing an
 Identity, retries, rejections before a model call and routes that bypass LiteLLM. Check access,
-expiry and Session deletion in Langfuse independently. Decide what local capture those gaps
-justify. Missing or expired diagnostics should leave Journal cursors and source links intact
+expiry and Session deletion in Langfuse independently. Missing or expired diagnostics should leave Journal cursors and source links intact
 and never block execution.
 
 **The broader journal ownership question remains open.** Releasing HTTP bodies does not

@@ -38,8 +38,8 @@ func WithProviderIdleTimeout(parent context.Context, timeout time.Duration) (con
 	return ctx, hooks, stop
 }
 
-// IdleClockPausedSink pauses the semantic-idle clock in hooks for the length of every evidence write,
-// including raw wire bytes and non-semantic events. It returns sink unchanged when either is absent.
+// IdleClockPausedSink pauses the semantic-idle clock for every evidence write, including
+// non-semantic events. It returns sink unchanged when either is absent.
 func IdleClockPausedSink(sink protocol.EvidenceSink, hooks protocol.ProviderHooks) protocol.EvidenceSink {
 	if sink == nil || hooks.Recording == nil {
 		return sink
@@ -52,9 +52,9 @@ type idleClockPausedSink struct {
 	recording func() func()
 }
 
-func (s idleClockPausedSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+func (s idleClockPausedSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
 	defer s.recording()()
-	return s.sink.RecordBatch(ctx, records, next)
+	return s.sink.RecordBatch(ctx, records)
 }
 
 // idleClock is a timer that can be paused. While running, deadline is when silence expires; while

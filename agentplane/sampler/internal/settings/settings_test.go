@@ -113,7 +113,6 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 		"automatic compaction on lite Responses": func(c *samplerconfig.Settings) { c.Models["test-model"].AutoCompactTokens = proto.Int32(250) },
 		"bounds": func(c *samplerconfig.Settings) {
 			c.ProviderBatchEvents, c.ProviderReadBufferBytes = proto.Int32(4096), proto.Int32(1048576)
-			c.HttpBodyGcBatchSize, c.HttpBodyGcIntervalS = proto.Int32(4096), proto.Int32(86400)
 			c.ProviderAttemptBudget = proto.Int32(16)
 			c.ShutdownDrainSeconds = proto.Int32(40)
 		},
@@ -159,8 +158,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"attempt budget", func(c *samplerconfig.Settings) { c.ProviderAttemptBudget = proto.Int32(17) }, "provider_attempt_budget", "int32.gte_lte"},
 		{"batch events", func(c *samplerconfig.Settings) { c.ProviderBatchEvents = proto.Int32(4097) }, "provider_batch_events", "int32.gte_lte"},
 		{"read buffer", func(c *samplerconfig.Settings) { c.ProviderReadBufferBytes = proto.Int32(15) }, "provider_read_buffer_bytes", "int32.gte_lte"},
-		{"HTTP body batch", func(c *samplerconfig.Settings) { c.HttpBodyGcBatchSize = proto.Int32(4097) }, "http_body_gc_batch_size", "int32.gte_lte"},
-		{"HTTP body interval", func(c *samplerconfig.Settings) { c.HttpBodyGcIntervalS = proto.Int32(0) }, "http_body_gc_interval_s", "int32.gte_lte"},
 		{"export page", func(c *samplerconfig.Settings) { c.HistoryExportPageEntries = proto.Int32(0) }, "history_export_page_entries", "int32.gte_lte"},
 		{"coalesce window", func(c *samplerconfig.Settings) { c.HistoryExportCoalesceWindowMs = proto.Int32(1001) }, "history_export_coalesce_window_ms", "int32.gte_lte"},
 		{"event block level", func(c *samplerconfig.Settings) {
@@ -203,7 +200,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"callers without client CA", func(c *samplerconfig.Settings) { c.AdminServiceCallers = []string{peertls.ActionsURI} }, "", "settings.service_callers_client_ca"},
 		{"unknown model connection", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("missing") }, "", "settings.model_connection"},
 		{"incompatible connection auth", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("anthropic") }, "", "settings.model_auth"},
-		{"omit capture while keeping bodies", func(c *samplerconfig.Settings) { c.OmitHttpBodyCapture = proto.Bool(true) }, "", "settings.omit_http_body_capture"},
 		{"History TLS without target", func(c *samplerconfig.Settings) { c.HistoryTls = svid(peertls.HistoryIngressURI) }, "", "settings.history_target"},
 		{"History target without caller", func(c *samplerconfig.Settings) { c.HistoryTarget = proto.String("history.fixture.invalid:8080") }, "", "settings.history_caller"},
 		{"History wrong server", func(c *samplerconfig.Settings) {
@@ -605,88 +601,13 @@ func TestExecutorTargetForms(t *testing.T) {
 	}
 }
 
-func TestHTTPBodyPolicy(t *testing.T) {
-	const (
-		keep    = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP
-		release = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
-		omit    = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT
-	)
-	for _, tc := range []struct {
-		name       string
-		target     *string
-		keep, omit *bool
-		capture    samplerconfig.HttpBodyCapture
-		skip       bool
-		release    string
-		gcInterval time.Duration
-	}{
-		{name: "keeps local bodies by default", capture: keep, gcInterval: 0},
-		{name: "keeps local bodies with History", target: proto.String("history"), capture: keep},
-		{name: "no export and no local copy skips capture", keep: proto.Bool(false), capture: release, skip: true},
-		{name: "release to History captures until acknowledged", target: proto.String("history"), keep: proto.Bool(false), capture: release, release: "history", gcInterval: time.Minute},
-		{name: "both services opt out", target: proto.String("history"), keep: proto.Bool(false), omit: proto.Bool(true), capture: omit, skip: true, release: "history", gcInterval: time.Minute},
-	} {
-		// CLEANUP(added 2026-12-17): drop the legacy form once keep_http_bodies_after_export is reserved.
-		for form, set := range map[string]func(*samplerconfig.Settings){
-			"legacy": func(s *samplerconfig.Settings) { s.KeepHttpBodiesAfterExport, s.OmitHttpBodyCapture = tc.keep, tc.omit },
-			"enum":   func(s *samplerconfig.Settings) { s.HttpBodyCapture = tc.capture.Enum() },
-		} {
-			t.Run(tc.name+"/"+form, func(t *testing.T) {
-				s, err := newSettings(func(c *samplerconfig.Settings) {
-					c.HistoryTarget = tc.target
-					if tc.target != nil {
-						c.HistoryTls = svid(peertls.HistoryIngressURI)
-					}
-					c.HttpBodyGcIntervalS = proto.Int32(60)
-					set(c)
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if s.HTTPBodyCapture() != tc.capture || s.SkipHTTPBodyCapture() != tc.skip || s.HTTPBodyReleaseTarget() != tc.release || s.HTTPBodyGCInterval() != tc.gcInterval {
-					t.Fatalf("capture=%v skip=%v release=%q interval=%s", s.HTTPBodyCapture(), s.SkipHTTPBodyCapture(), s.HTTPBodyReleaseTarget(), s.HTTPBodyGCInterval())
-				}
-			})
-		}
-	}
-}
-
-// CLEANUP(added 2026-12-17): drop with keep_http_bodies_after_export and omit_http_body_capture.
-func TestHTTPBodyCaptureRefusesTheLegacyFormBeside(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		mutate func(*samplerconfig.Settings)
-		rule   string
-	}{
-		{"with keep_http_bodies_after_export", func(c *samplerconfig.Settings) {
-			c.HttpBodyCapture, c.KeepHttpBodiesAfterExport = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP.Enum(), proto.Bool(true)
-		}, "settings.http_body_capture"},
-		{"with omit_http_body_capture", func(c *samplerconfig.Settings) {
-			c.HttpBodyCapture, c.OmitHttpBodyCapture = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_OMIT.Enum(), proto.Bool(false)
-		}, "settings.http_body_capture"},
-		{"undefined", func(c *samplerconfig.Settings) { c.HttpBodyCapture = samplerconfig.HttpBodyCapture(99).Enum() }, "enum.defined_only"},
-		{"unspecified", func(c *samplerconfig.Settings) {
-			c.HttpBodyCapture = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_UNSPECIFIED.Enum()
-		}, "enum.not_in"},
-	} {
-		_, err := newSettings(tc.mutate)
-		if _, rules := validationError(t, err); !slices.Equal(rules, []string{tc.rule}) {
-			t.Errorf("%s: violated rules %v, want [%s]", tc.name, rules, tc.rule)
-		}
-	}
-}
-
-func TestExportPagingDefaultsAndDeleteBatchFallback(t *testing.T) {
+func TestExportPagingSettings(t *testing.T) {
 	s := fixtureSettings()
-	if got := []int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.ExportCoalesceEntries(), s.HTTPBodyDeleteBatchSize()}; !slices.Equal(got, []int{16, 16, 64, 16}) {
+	if got := []int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.ExportCoalesceEntries()}; !slices.Equal(got, []int{16, 16, 64}) {
 		t.Fatalf("defaults %v", got)
 	}
 	s.HistoryExportPageEntries, s.HistoryExportPagesPerTurn, s.HistoryExportCoalesceEntries = proto.Int32(64), proto.Int32(4), proto.Int32(96)
-	if got := s.HTTPBodyDeleteBatchSize(); got != 64 {
-		t.Fatalf("delete batch %d, want the export page size", got)
-	}
-	s.HttpBodyGcBatchSize = proto.Int32(8)
-	if got := []int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.ExportCoalesceEntries(), s.HTTPBodyDeleteBatchSize()}; !slices.Equal(got, []int{64, 4, 96, 8}) {
+	if got := []int{s.ExportPageEntries(), s.ExportPagesPerTurn(), s.ExportCoalesceEntries()}; !slices.Equal(got, []int{64, 4, 96}) {
 		t.Fatalf("configured %v", got)
 	}
 }
@@ -988,19 +909,11 @@ func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
 		if got.GetDatabaseUrl() != want || got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
 			t.Fatalf("loaded %v", got.Settings)
 		}
-		// The fixture file has no keep_http_bodies_after_export key; config.proto's default keeps bodies.
-		if got.KeepHttpBodiesAfterExport != nil || !got.GetKeepHttpBodiesAfterExport() {
-			t.Fatalf("keep_http_bodies_after_export present=%v value=%v", got.KeepHttpBodiesAfterExport != nil, got.GetKeepHttpBodiesAfterExport())
-		}
 	})
 }
 
 // CLEANUP(added 2026-12-16): drop the legacy form once the bare-number duration fields are removed.
 func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
-	releaseBodies := func(s Settings) time.Duration {
-		s.HistoryTarget, s.KeepHttpBodiesAfterExport = proto.String("history.fixture.invalid:8080"), proto.Bool(false)
-		return s.HTTPBodyGCInterval()
-	}
 	turnTimeout := func(s Settings) time.Duration {
 		timeout, _ := s.TurnTimeout()
 		return timeout
@@ -1013,7 +926,6 @@ func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
 		rule             string
 		read             func(Settings) time.Duration
 	}{
-		{"http_body_gc_interval_s", "http_body_gc_interval", time.Second, 7 * time.Second, 0, "duration.gte_lte", releaseBodies},
 		{"history_export_coalesce_window_ms", "history_export_coalesce_window", time.Millisecond, 450 * time.Millisecond, 2 * time.Second, "duration.gte_lte", Settings.ExportCoalesceWindow},
 		{"provider_response_header_timeout_seconds", "provider_response_header_timeout", time.Second, 7 * time.Second, 0, "duration.gt", func(s Settings) time.Duration { return s.ProviderResponseHeaderTimeout(nil) }},
 		{"provider_idle_timeout_seconds", "provider_idle_timeout", time.Second, 7 * time.Second, 0, "duration.gt", Settings.ProviderIdleTimeout},

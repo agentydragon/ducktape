@@ -20,8 +20,7 @@ type ResponseEvidence struct {
 	ProgressLease time.Duration
 }
 
-func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
-	batchSize := len(records)
+func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord) error {
 	semanticProgress := false
 	for _, r := range records {
 		semanticProgress = semanticProgress || r.SemanticProgress
@@ -56,7 +55,6 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 		}
 		samplermetrics.Phase(ctx, "attempt_and_session", step)
 		step = time.Now()
-		records = next.AppendTo(records)
 		session.pendingJournal = make([][]byte, 0, 3*len(records))
 		var startedSources []int64
 		var startedItems []string
@@ -106,7 +104,7 @@ func (e *ResponseEvidence) RecordBatch(ctx context.Context, records []protocol.E
 	if !finished.IsZero() {
 		samplermetrics.Phase(ctx, "commit", finished)
 	}
-	samplermetrics.Transaction(ctx, start, len(records), len(records) > batchSize, err)
+	samplermetrics.Transaction(ctx, start, len(records), err)
 	samplermetrics.DatabaseTransactionPhase(ctx, "begin", databaseTiming.Begin)
 	if databaseTiming.NameAttempted {
 		samplermetrics.DatabaseTransactionPhase(ctx, "name", databaseTiming.Name)

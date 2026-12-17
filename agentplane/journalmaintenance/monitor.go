@@ -1,4 +1,4 @@
-package maintenance
+package journalmaintenance
 
 import (
 	"context"
@@ -26,7 +26,7 @@ func DiskMaxAgeFlag(flags *flag.FlagSet) *time.Duration {
 // RunMonitor runs only as the staging Job's native sidecar. The monitor has
 // its own database login and never receives either service's credentials.
 func RunMonitor(ctx context.Context, args []string) error {
-	flags := flag.NewFlagSet("monitor-http-body-prune", flag.ContinueOnError)
+	flags := flag.NewFlagSet("monitor-journal-maintenance", flag.ContinueOnError)
 	maxAge := DiskMaxAgeFlag(flags)
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -34,7 +34,7 @@ func RunMonitor(ctx context.Context, args []string) error {
 	if flags.NArg() != 0 || *maxAge <= 0 {
 		return errors.New("expected a positive --disk-max-age and no positional arguments")
 	}
-	db, err := monitorDB(os.Getenv("HTTP_BODY_MONITOR_DATABASE_URL"))
+	db, err := monitorDB(os.Getenv("JOURNAL_MONITOR_DATABASE_URL"))
 	if err != nil {
 		return err
 	}
@@ -147,12 +147,12 @@ func publishHealth(ctx context.Context, dir string, collect func(context.Context
 				return removeErr
 			}
 			if lastError != err.Error() || time.Now().After(nextLog) {
-				slog.WarnContext(ctx, "HTTP cleanup guard withheld", "error", err)
+				slog.WarnContext(ctx, "journal maintenance guard withheld", "error", err)
 				lastError = err.Error()
 				nextLog = time.Now().Add(time.Minute)
 			}
 		} else if lastError != "" || time.Now().After(nextLog) {
-			slog.InfoContext(ctx, "HTTP cleanup measurements", "sample", json.RawMessage(raw))
+			slog.InfoContext(ctx, "journal maintenance measurements", "sample", json.RawMessage(raw))
 			lastError = ""
 			nextLog = time.Now().Add(time.Minute)
 		}

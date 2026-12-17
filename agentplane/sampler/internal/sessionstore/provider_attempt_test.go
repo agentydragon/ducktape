@@ -159,7 +159,7 @@ func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
 	}
 	expiredLease, _ := readProviderAttemptLease(t, store, intentID)
 	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}
-	frame := protocol.WireBytes{Bytes: []byte("late frame")}
+	frame := providerTestFrame{Delta: "late frame"}
 	for _, progress := range []bool{false, true} {
 		if err := evidence.Record(t.Context(), frame, progress); !errors.Is(err, protocol.ErrPrecondition) {
 			t.Fatalf("expired attempt accepted evidence with progress=%t: %v", progress, err)
@@ -308,8 +308,16 @@ func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (dead
 	return deadline, now
 }
 
+type providerTestFrame struct {
+	Delta string `json:"delta"`
+}
+
+func (providerTestFrame) Kind() eventpb.ExecutionProgress_Kind {
+	return eventpb.ExecutionProgress_KIND_PROVIDER
+}
+
 func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
-	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}}, nil)
+	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}})
 }
 
 func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
@@ -324,7 +332,7 @@ func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
 	wantDeadline := now.Truncate(30 * time.Second).Add(2 * time.Minute)
 	progressLease := wantDeadline.Add(-15 * time.Second).Sub(now)
 	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: progressLease}
-	frame := protocol.WireBytes{Bytes: []byte("response bytes")}
+	frame := providerTestFrame{Delta: "response bytes"}
 	before, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +343,7 @@ func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
 	}
 	unchanged, _ := readProviderAttemptLease(t, store, intentID)
 	if !unchanged.Equal(initialLease) {
-		t.Fatalf("transport evidence changed lease from %s to %s", initialLease, unchanged)
+		t.Fatalf("non-semantic evidence changed lease from %s to %s", initialLease, unchanged)
 	}
 	if err := evidence.Record(t.Context(), frame, true); err != nil {
 		t.Fatal(err)
@@ -368,14 +376,14 @@ func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
 	if !next.Equal(wantDeadline.Add(30*time.Second)) || rowVersion() == version {
 		t.Fatalf("next renewal deadline=%s, want next bucket after %s and a new row version", next, wantDeadline)
 	}
-	// Silence after that last semantic event (including a transport-only read)
+	// Silence after that last semantic event (including a non-semantic event)
 	// leaves its full remaining idle and operation budgets on the durable attempt.
 	version = rowVersion()
 	if err := evidence.Record(t.Context(), frame, false); err != nil {
 		t.Fatal(err)
 	}
 	if rowVersion() != version {
-		t.Fatal("transport activity after the last progress event rewrote the attempt")
+		t.Fatal("non-semantic activity after the last progress event rewrote the attempt")
 	}
 	current, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
@@ -411,9 +419,9 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 		ItemId: "provider-item", Text: "\xff",
 	}}}
 	if err := evidence.RecordBatch(t.Context(), []protocol.EvidenceRecord{
-		{Payload: protocol.WireBytes{Bytes: []byte("first")}, SemanticProgress: true},
-		{Payload: protocol.WireBytes{Bytes: []byte("response bytes")}, Observations: []*eventpb.Event{observation}},
-	}, nil); err == nil || len(observation.GetSourceSequences()) == 0 {
+		{Payload: providerTestFrame{Delta: "first"}, SemanticProgress: true},
+		{Payload: providerTestFrame{Delta: "response bytes"}, Observations: []*eventpb.Event{observation}},
+	}); err == nil || len(observation.GetSourceSequences()) == 0 {
 		t.Fatalf("want observation append failure after raw append, err=%v sources=%v", err, observation.GetSourceSequences())
 	}
 	if got, _ := readProviderAttemptLease(t, store, intentID); !got.Equal(initialLease) {
@@ -466,9 +474,9 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 				ItemId: fmt.Sprintf("item-%d-%d", i, j),
 			}}}
 		}
-		records[i] = protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: []byte(fmt.Sprintf("frame-%d", i))}, Observations: observations}
+		records[i] = protocol.EvidenceRecord{Payload: providerTestFrame{Delta: fmt.Sprintf("frame-%d", i)}, Observations: observations}
 	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records, nil); err != nil {
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records); err != nil {
 		t.Fatal(err)
 	}
 	for table, wantRows := range map[string]int{
@@ -504,7 +512,7 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	const progressLease = 2 * time.Minute
 	evidence := ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: progressLease}
 	_, before := readProviderAttemptLease(t, store, intentID)
-	if err := evidence.Record(t.Context(), protocol.WireBytes{Bytes: []byte("semantic evidence")}, true); err != nil {
+	if err := evidence.Record(t.Context(), providerTestFrame{Delta: "semantic evidence"}, true); err != nil {
 		t.Fatal(err)
 	}
 	deadline, after := readProviderAttemptLease(t, store, intentID)
@@ -761,13 +769,13 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	partialID := "partial-provider-item"
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
-		protocol.WireBytes{Bytes: []byte("partial native provider frame")}, true,
+		providerTestFrame{Delta: "partial native provider frame"}, true,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialID}}}); err != nil {
 		t.Fatal(err)
 	}
 	for range 16 {
 		if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
-			protocol.WireBytes{Bytes: []byte("additional provider frame")}, false); err != nil {
+			providerTestFrame{Delta: "additional provider frame"}, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -781,7 +789,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 			t.Fatalf("settled predecessor retained %s rows: %d", table, got)
 		}
 	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), protocol.WireBytes{Bytes: []byte("late frame")}, false); !errors.Is(err, protocol.ErrPrecondition) {
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(), providerTestFrame{Delta: "late frame"}, false); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("late provider evidence after abandon: %v", err)
 	}
 	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"status": "complete"}, nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
@@ -807,12 +815,12 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	var rawEvidence, absent bool
+	var parsedEvidence, absent bool
 	for _, entry := range events {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			if boundary.GetMediaType() == "application/octet-stream" && bytes.Equal(boundary.GetPayload(), []byte("partial native provider frame")) {
-				rawEvidence = true
+			if boundary.GetMediaType() == "application/json" && string(boundary.GetPayload()) == `{"delta":"partial native provider frame"}` {
+				parsedEvidence = true
 			}
 		}
 		if reconciled := event.GetConversationReconciled(); reconciled != nil {
@@ -821,8 +829,8 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 			}
 		}
 	}
-	if !rawEvidence || !absent {
-		t.Fatalf("provider raw evidence retained=%v partial item ABSENT=%v", rawEvidence, absent)
+	if !parsedEvidence || !absent {
+		t.Fatalf("parsed provider evidence retained=%v partial item ABSENT=%v", parsedEvidence, absent)
 	}
 	setProviderRetryDueNow(t, store, intentID)
 	reopened := reopenProviderAttemptStore(t, store, dsn)
@@ -984,7 +992,7 @@ func TestProviderEvidenceRaceWithAbandonmentIsFenced(t *testing.T) {
 		defer racers.Done()
 		<-start
 		recordResult <- (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
-			protocol.WireBytes{Bytes: []byte("frame racing abandonment")}, true,
+			providerTestFrame{Delta: "frame racing abandonment"}, true,
 			&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "race-item"}}})
 	}()
 	go func() {
@@ -1012,7 +1020,7 @@ func TestProviderEvidenceRaceWithAbandonmentIsFenced(t *testing.T) {
 	for _, entry := range events {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			if boundary.GetMediaType() == "application/octet-stream" && bytes.Equal(boundary.GetPayload(), []byte("frame racing abandonment")) {
+			if boundary.GetMediaType() == "application/json" && string(boundary.GetPayload()) == `{"delta":"frame racing abandonment"}` {
 				evidenceSequence = entry.GetCursor()
 			}
 		}
@@ -1448,26 +1456,23 @@ func TestProviderBatchPreservesJournalOrderAndSources(t *testing.T) {
 	for i := range records {
 		delta := &eventpb.TextDelta{ItemId: "item", Text: string(rune('a' + i))}
 		records[i] = protocol.EvidenceRecord{
-			Payload: protocol.WireBytes{Bytes: []byte{byte(i)}}, SemanticProgress: i == 50,
+			Payload: providerTestFrame{Delta: fmt.Sprintf("event-%d", i)}, SemanticProgress: i == 50,
 			Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: delta}}},
 		}
 	}
-	next := make(chan []byte, 1)
-	next <- []byte("next read")
-	if err := sink.RecordBatch(t.Context(), records, next); err != nil {
+	if err := sink.RecordBatch(t.Context(), records); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 303)
-	if err != nil || len(entries) != 302 {
+	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 301)
+	if err != nil || len(entries) != 300 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
-	}
-	wantWire := []byte("next read")
-	if !bytes.Equal(entries[300].Event.GetBoundaryRecord().GetPayload(), wantWire) || entries[301].Event.GetExecutionProgress() == nil {
-		t.Fatalf("next read was not last in the batch: %v", entries[300:])
 	}
 	for i, r := range records {
 		raw, progress, delta := entries[3*i], entries[3*i+1], entries[3*i+2]
-		want := r.Payload.(protocol.WireBytes).Bytes
+		want, err := json.Marshal(r.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
 		if !bytes.Equal(raw.Event.GetBoundaryRecord().GetPayload(), want) ||
 			progress.Event.GetExecutionProgress() == nil ||
 			delta.Event.GetTextDelta().GetText() != r.Observations[0].GetTextDelta().GetText() ||

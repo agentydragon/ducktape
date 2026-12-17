@@ -40,14 +40,9 @@ The names below use Prometheus unit and counter suffixes.
 ## Storage and dispatch
 
 - `sampler_evidence_transaction_seconds` covers provider evidence writes across
-  protocols, including HTTP headers and wire reads, by outcome (ok or error).
-  `sampler_evidence_batch_size` counts provider payloads per successful transaction.
-  Headers commit separately. Every raw read commits before parsing.
-- `sampler_evidence_coalesced_reads_total` counts raw reads committed with
-  the previous parsed batch. Each saves one standalone transaction for the
-  same read boundaries. Compare its rate with the successful transaction rate
-  alongside wire-to-projection and terminal latency. Read boundaries can
-  change when the sampler drains the network faster.
+  protocols by outcome (ok or error). `sampler_evidence_batch_size` counts provider
+  observations per successful transaction. HTTP response metadata commits separately.
+  One transport read can overlap a parsed batch write without creating another transaction.
 - `sampler_evidence_phase_seconds` splits writes by phase. begin_and_name includes
   pool acquisition, BEGIN and transaction naming. owner_lock includes the header
   query. attempt_and_session combines the DB-clock lease check and optional renewal
@@ -144,8 +139,7 @@ gauges from the shared PostgreSQL journal:
 Each replica samples the same database-wide values. Use `max` across Sampler
 instances; summing them multiplies the backlog by the replica count. A failed
 database read omits both samples and leaves unrelated metrics exportable. These
-gauges exclude the separate HTTP-body handoff cleanup queue and do not expose
-Session identifiers.
+gauges do not expose Session identifiers.
 
 ## PostgreSQL WAL and archive metrics
 

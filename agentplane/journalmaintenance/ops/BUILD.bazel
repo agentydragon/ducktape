@@ -2,18 +2,12 @@ load("@io_bazel_rules_go//go:def.bzl", "go_binary", "go_library", "go_test")
 
 go_library(
     name = "ops_lib",
-    srcs = [
-        "main.go",
-        "publish.go",
-    ],
+    srcs = ["main.go"],
     embedsrcs = ["job.yaml.tmpl"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/httpbody/maintenance/ops",
+    importpath = "github.com/agentydragon/ducktape/agentplane/journalmaintenance/ops",
     visibility = ["//visibility:private"],
     deps = [
-        "//agentplane/canonicaluuid",
-        "//agentplane/httpbody/maintenance",
         "//agentplane/journalmaintenance",
-        "@com_github_google_uuid//:uuid",
     ],
 )
 
@@ -24,13 +18,9 @@ go_binary(
 
 go_test(
     name = "ops_test",
-    srcs = [
-        "main_test.go",
-        "publish_test.go",
-    ],
+    srcs = ["main_test.go"],
     embed = [":ops_lib"],
     deps = [
-        "//agentplane/httpbody/maintenance",
         "@in_gopkg_yaml_v3//:yaml_v3",
     ],
 )

@@ -60,7 +60,7 @@ than whole-receipt deduplication alone.
 The [earlier investigation](../history_service/debug/2026_11_12_retained_request_amplification.md)
 and [packing rollout](../history_service/debug/2026_11_12_event_packing_rollout.md) provide context;
 their earlier capacity snapshots precede this baseline. The obsolete inline request snapshots are
-already removed. Response logging and cross-representation body sharing remain open.
+already removed. Parsed response duplication and cross-representation body sharing remain open.
 
 ## November 24 recurrence and storage decision
 
@@ -156,8 +156,7 @@ accepted the Environment columns. Selecting `sandbox_namespace`, `sandbox_name` 
 dropped all three. [#25031](https://github.com/agentydragon/ducktape/pull/25031) changed
 the [binding query](../sampler/internal/sessionstore/journal_audit.go) to match
 `environment_name` and `environment_uid` as [History does](../history_service/internal/storage/protection.go).
-This affects `audit-journal` and the [former writer comparison](../sampler/internal/sessionstore/prune_legacy_writer.go).
-The ordinary [HTTP handoff RPC](../history_service/internal/ingress/http_body_maintenance.go) is independent.
+Both the audit and the former-writer comparison used that query.
 
 **December 15 at 23:29 UTC.** Both staging replicas ran the image built from `7db404d`.
 A [read-only audit](../sampler/docs/journal_audit.md) pinned to their image digest checked
@@ -165,8 +164,7 @@ one idle Session. Sampler, its export checkpoint and History agreed at cursor 99
 All 256 inspected entries matched exactly across four Sampler blocks. The audit stopped
 at its entry limit before cursor 257. It found no History protection and reported zero
 reclaimable bytes. This verified the shared query for the current writer. The former
-writer still requires a separate comparison with its original ServiceAccount namespace,
-name and UID.
+writer was checked separately with its original ServiceAccount namespace, name and UID.
 
 ### Avoid writing History events twice
 
@@ -183,41 +181,27 @@ wire length, so check large compressible frames against PostgreSQL’s actual st
 Use the distribution of small appends to evaluate any further batching. Preserve timely
 acknowledgements, exact replay, filtered reads and rebuilt Threads.
 
-### Make raw HTTP capture optional
+### Retire raw provider HTTP capture
 
-The [Sampler capture settings](../sampler/README.md#provider-http-diagnostics) and
-[History retention window](../history_service/README.md#runner-ingress) apply across provider
-APIs. Native harness frames, request recipes and provider-side `store` are separate decisions.
-Check release after handoff and the seven-day window on new staging traffic before each
-historical maintenance run.
+**Operator decision, December 17.** Stop recording raw HTTP traffic in Sampler and History.
+The frozen request recipe supports retries. Parsed provider events, HTTP status, provider
+request IDs, tool outcomes, usage and continuation records still serve their existing readers.
+The separate [result inventory](#inventory-completed-provider-attempts) covers duplicate parsed
+content. Native harness frames and provider-side `store` are independent decisions.
 
-For normal production, propose **release after export** in the sampler and **none** in History.
-When both choices are explicit, the deployment can skip capture at the source and save both
-the temporary write and the transfer. Pin that choice for the attempt. An unreachable History
-never implies a discard decision. With export disabled, choose local capture or no capture
-explicitly. There is no handoff to wait for.
-
-For time-limited debugging, pair **release after export** with a **duration**. History becomes
-the only place to inspect the exchange after handoff. Its time limit applies to its own copy.
-The sampler can hold pending bytes longer during an outage, or keep them indefinitely if
-configured to do so. These two settings alone cannot guarantee a deletion deadline across
-both stores.
-
-If History is restored behind the released prefix, replay the immutable events and report
-unavailable diagnostics explicitly. A missing body must never cause a provider or tool call
-to run again. Define backup retention and check expiry on restore. A change of destination
-cannot inherit another receiver's acknowledgement.
+Use Langfuse for routed calls when available. It cannot reproduce every header, SSE frame or
+partial read. A [short-lived ingress recorder](task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
+is deferred until debugging needs those details.
 
 #### Complete the historical HTTP body migration
 
-The remaining work covers old inline `provider_wire/received` fragments in both journals.
-Keep the capture, handoff and retention settings for new traffic in service. Deployment alone
-does not start a rewrite.
+Keep the old cleanup images pinned until all inline `provider_wire/received` fragments have
+been replaced by digest references. Preserve the original journal cursors, timestamps,
+identities and source links. The detached tables can then be dropped without rewriting blocks.
 
-**December 14 staging canary completed.** The [read-only History lookup](../history_service/internal/ingress/http_body_maintenance.go)
-confirmed receipt for an idle Session whose original Identity had retired. The History
-maintenance run had already removed the expired inline bodies when
-[Sampler](../sampler/historyexport/http_body_handoff.go) checked the acknowledgement.
+**December 14 staging canary completed.** The read-only History lookup confirmed receipt
+for an idle Session whose original Identity had retired. History had already removed
+the expired inline bodies when Sampler checked the acknowledgement.
 Both journals still had 998 contiguous events after cleanup. The 875 non-HTTP events, HTTP
 metadata and 123 body digests matched before and after. Repeat previews found no remaining
 inline bodies or skipped ranges in this Session.
@@ -227,7 +211,7 @@ inline bodies or skipped ranges in this Session.
 | Sampler |               20 |                    266,924 |                               835,084 |
 | History |               14 |                    244,847 |                             1,138,595 |
 
-**December 14 staging run.** The [bulk Job](../httpbody/maintenance/README.md) started
+**December 14 staging run.** The bulk Job started
 in preview mode at 22:23 UTC. At 22:50 UTC Sampler had scanned 3,226,595 of 77,701,873
 opening cursor positions and estimated 283,114,972 bytes of payload savings. The preview
 stopped early at operator request. History never started in that run.
@@ -246,14 +230,10 @@ History retained 29 Sessions for a single former Sampler ServiceAccount UID. Onl
 the failed Session still existed in Sampler. Both stores recorded cursor 970.
 The current service URI could not confirm the old binding, leaving 134 fragments
 pending and zero replacements for that Session. Equal cursors do not prove receipt.
-Recheck the overlap. The [former writer procedure](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount)
-needs the [verified Sampler image](#sampler-audit-rollout) even for preview.
-Wait for the current Job to end and the [archive guard](#restore-archive-headroom) to clear
-before starting another Job.
 
 **December 17 staging follow-up.** The former-writer preview, apply and verification jobs are
 complete. The History-only apply reached 25.6% before the primary changed at 03:07 UTC; it had zero
-failures and 234 skipped ranges. A guarded History-only apply resumed at 06:09 UTC with initial
+failures and 234 skipped Sessions. A guarded History-only apply resumed at 06:09 UTC with initial
 readings of `archive OK`, zero replica lag and a 1 MiB/s scan rate. Those guard readings do not
 establish a current base backup or a restore point. Agentplane backups remain disabled and deleted;
 do not re-enable them. After any primary change or restart, save the previous Job results, confirm
@@ -261,48 +241,29 @@ the old Job and Pod are stopped, recheck the primary and current guard readings,
 guarded Job. It rescans from the beginning while retaining already committed replacements. Review
 the fresh summary and all skipped ranges. This body cleanup does not authorize Sampler journal GC.
 
-Ordinary Sampler previews use the local checkpoint. Release only the prefix confirmed by live
-History, even if a restore moved History behind that checkpoint. Apply requires the receiver
-to confirm the recorded writer, Session, journal source, executor and original Identity
-including UIDs. A mismatch
-must leave the bytes in Sampler. A same-name successor cannot act as the original Identity.
-The lookup cannot bind a writer, reopen a seal or advance a cursor. Check History expiry
-independently. Repeat both previews and verify the event and digest checks after each run.
-
-Use both source bytes and changed blocks to estimate update WAL. The canary and an earlier
-Sampler sample imply 1.67–2.21 bytes per source byte or 42–63 kB per changed block. Treat these ratios
-as planning estimates. Allow separately for commits and vacuum. Budget close to raw WAL size
-for packed rewrites before accounting for archive replication. Compare measured WAL with
-payload savings and the available headroom during the run.
-Smaller payloads allow reuse after vacuum without guaranteeing a smaller filesystem footprint.
-
-1. **Budget the run.** Compare compressed bytes rewritten and saved with WAL generated,
-   vacuum progress and actual free space. Allow for live traffic, scheduled backups, archive
-   replication and placement on each disk. Review backup coverage and restore options. Pace
-   bounded batches and recheck cumulative usage between them. The guard limits immediate
-   pressure but cannot reserve space for future writes.
-2. **Finish both journals.** Drain pending exports and investigate every malformed, oversized,
-   changed, busy or otherwise skipped range. Collect missing handoffs separately from successful
-   scans. For a [former ServiceAccount writer](../httpbody/maintenance/README.md#clean-up-a-former-sampler-serviceaccount),
-   verify and release every overlapping Sampler Session before running History expiry for that
-   exact writer UID. Include History-only Sessions in the inventory. History applies the
-   current retention window from each original capture. Repeat the
-   full scan once the last inline capture has aged out of the seven-day staging window.
-3. **Prove completion before removing readers.** Independently audit ordinary rows and packed
-   blocks in both journals. Require zero legacy inline bodies, pending legacy exports and
-   unresolved skips. Verify detached formats separately. Check supported rollback images and
-   restores. Keep a compatible restore image for older backups until they expire.
-4. **Remove the temporary paths.** Delete both HTTP body prune commands, the maintenance RPC
-   and client, former ServiceAccount selector and one-Session comparison, workstation publisher,
-   legacy converters and readers, and their dedicated tests and documentation. Keep the shared
-   manual Job renderer, control and monitor guards, Mimir access, and `http_body_monitor` role
-   while guarded Sampler journal reclamation still uses them. Retire those shared paths and
-   credentials only after both HTTP cleanup and journal reclamation are retired. Reconcile the
-   Remove the Job's Mimir egress policies. Reconcile the temporary `http_body_monitor` role to
-   `ensure: absent` before removing the managed role and credentials. Remove obsolete database
-   support with forward migrations. Preserve
-   current capture and compression, delegated export, handoff acknowledgements, digest reads,
-   replay and History expiry. Remove this checklist when retirement is complete.
+1. **Disable new writes.** Use the [staging settings](https://github.com/agentydragon/ducktape/pull/25726)
+   to skip capture in Sampler and set History retention to `none`. Verify both rollouts and
+   drain pending exports before retiring the handoff acknowledgement. At 10:44 UTC on December 17,
+   both detached tables had zero rows on the caught-up replica. History still held 3.35 GiB
+   of allocated table and index space. The expiry burst briefly delayed replication and exports.
+   Keep the read-only History maintenance RPC available for the pinned Sampler image through
+   the last verification pass.
+2. **Finish the pinned scan.** Keep the original Job manifest, images and
+   [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job)
+   for restarts and verification. The running process loaded its seven-day cutoff at startup.
+   Review retained bodies, missing Sessions, unexpected writers and skipped ranges separately.
+   Check ordinary rows and packed blocks in both stores. If retained or skipped bodies remain,
+   repeat a guarded pass with retention disabled using the pinned configuration format.
+   Preserve the original ServiceAccount UID when checking the former writer. Recheck primary,
+   WAL, replica and disk headroom before any new run. A smaller block frees reusable space
+   after vacuum and may leave the filesystem footprint unchanged.
+3. **Retire detached storage.** Roll out binaries that ignore the old settings and no longer
+   access either table. Confirm both fleets are current, inline coverage is verified, no
+   cleanup Job or Pod is running and the rollback images also work without the tables.
+   Remove the settings and reader grants and apply the forward migrations. Verify that
+   `sampler_http_body` and `session_http_body` are absent. Keep the
+   [journal guard](../journalmaintenance/README.md) and its monitor access.
+   This irreversible cleanup is limited to HTTP copies. Leave journal entries in place.
 
 #### Measure steady-state WAL production
 
@@ -327,7 +288,7 @@ The 29-hour window includes scheduled backup and background maintenance.
 - Sampler generated 30.2 GiB of attributed WAL. The append-and-advance statement generated 13.3 GiB,
   and the statement that packed and deleted the tail generated 8.0 GiB. Table counters recorded
   10.9 million ordinary event inserts and about as many deletes. The two HTTP-body insert statements
-  generated 1.5 GiB combined. Evaluate body retention against its own footprint and handoff requirements.
+  generated 1.5 GiB combined. Use this as the historical baseline for retiring raw capture.
 - The cluster recorded 8.1 million full-page images and 376 checkpoints, including 100 requested,
   with `wal_compression=off`. The original counters cannot attribute the remaining 28.8 GiB.
   [Later WAL samples](#separate-statement-wal-from-page-images) distinguish maintenance
@@ -672,8 +633,8 @@ recoverability. Do not re-enable backups as part of this work. The separate clea
 report safe current disk and replication readings without proving that a database backup can be
 restored.
 
-**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../httpbody/maintenance/metrics.go)
-show two volume servers below the [bulk Job's 88 GiB threshold](../httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job).
+**Staging, December 15 at 22:17 UTC.** [Mimir disk measurements](../journalmaintenance/metrics.go)
+show two volume servers below the [bulk Job's 88 GiB threshold](../journalmaintenance/README.md).
 The 8 GiB floor plus 80 GiB backup reserve applies to each archive volume and each backing pool.
 
 | HDD node | SeaweedFS available above reserve (GiB) | LINSTOR pool free (GiB) |
@@ -769,20 +730,15 @@ breakdown.
 
 #### Rollout checks
 
-- Exercise both sampler choices with all three History policies. Include lost acknowledgements,
-  concurrent exporters, partial batches, restart, expiry during an active Session, an outage
-  longer than the retention period, independent restores and deletion. Verify each store separately.
-- Cover the [shared transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go)
-  and each adapter's HTTP error handling. Use a marker unique to the raw exchange, such as an
-  SSE comment or unrecognized error field. Only authorized diagnostic reads in stores that still
-  retain the body may return it. Check parsed events, intent results, projections, traces and
-  proxy logs for extra copies. Exclude credentials and authentication headers in every mode.
+- Exercise the [shared transport](../sampler/internal/providerio/http.go), [overlapping reads](../sampler/internal/providerio/sse.go)
+  and each adapter's error handling. Use a marker unique to the raw exchange, such as an SSE
+  comment or unrecognized error field. Check that it cannot be read back from the journal,
+  result or projections. Exclude credentials and authentication headers.
 - With no raw bytes available, verify context reconstruction, signed or encrypted items, partial
   tool calls, compaction, aggregate usage and crash recovery. Preserve effect outcomes, progress
   and source links. Exercise malformed streams and incomplete SSE tails.
-- Check the [evidence contract](../sampler/SPEC.md#evidence-and-continuation) across a
-  rolling deployment. Verify binary and older JSON records, pending bytes and oldest
-  pending age, handoff after a restart, and expiry during continued use.
+- Check the [evidence contract](../sampler/SPEC.md#evidence-and-continuation) during rollout.
+  Replay an old fragment against its digest and reject mismatched bytes at the same cursor.
 
 ### Remove redundant response capture
 
@@ -791,7 +747,7 @@ breakdown.
 The [adapters](../sampler/internal/residentruntime/session/protocol_adapter.go) produce separate
 continuation records and an audit. On success [Sampler](../sampler/internal/sessionstore/intents.go)
 writes the audit to `sampler_intent.result_json` and to the result event in its journal.
-History receives that event too. Raw HTTP expiry leaves these copies and the parsed stream
+History receives that event too. Removing raw HTTP capture leaves these copies and the parsed stream
 evidence in place.
 
 | API                                                                | Successful sampling audit                                              | Continuation                                    |
@@ -801,13 +757,13 @@ evidence in place.
 | [Chat Completions](../sampler/providers/chatcompletions/stream.go) | ID, finish reason and optional usage                                   | Assistant record assembled from streamed chunks |
 
 Chat Completions records individual frames as [provider evidence](../sampler/internal/sessionstore/provider_evidence.go).
-Check what an operator can reconstruct from those frames after raw expiry, including a broken
+Check what an operator can reconstruct from those frames without HTTP recordings, including a broken
 stream. A smaller terminal audit can still leave the output in several places.
 
 For each API, follow a single attempt by Session and correlation ID through the frozen request,
-[wire capture](../sampler/protocol/evidence.go), parsed events, result event, intent row and native
+parsed events, result event, intent row and native
 context. Distinguish retries, failures and compactions from ordinary successes. Record who reads
-each copy and for how long. Measure bytes per attempt before and after HTTP expiry in both
+each copy and for how long. Measure bytes per attempt in both
 stores, separating logical bytes, compressed blocks and PostgreSQL storage. Report aggregates only.
 
 Recommend which fields can refer to retained items, which need a diagnostic lifetime and which
@@ -855,11 +811,6 @@ or source links; full vacuum reclaimed about 26.5 MB across both databases. Fres
 compaction and continuation passed for OpenAI and Anthropic.
 See the [staging cutover evidence](https://github.com/agentydragon/ducktape/blob/9860064cb82ba09a55442f3af8e7a9d8e629412a/agentplane/debug/2026_11_12_sampler_audit_dedup.md)
 and the [current Sampler and History baselines](../postgres/migrate/README.md#sampler-and-history-baselines).
-
-**TODO** After limited retention is in use, measure the space taken by `sampler_http_body` and
-`session_http_body`. If it remains substantial, compare per-fragment zstd with
-compressing bounded groups of fragments from the same HTTP response. Check the cost of reading
-one fragment, releasing an acknowledged prefix and expiring old fragments independently.
 
 #### Verify Codex response exclusions
 
@@ -1007,7 +958,7 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Verify handoff and expiry on new traffic before scheduling any historical rewrite. Review
+1. Verify retirement of HTTP capture and complete the guarded inline cleanup. Review
    redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.

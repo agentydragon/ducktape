@@ -17,7 +17,6 @@ import (
 
 func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 	store, dsn := newTestStoreWithDSN(t)
-	store.httpBodyReleaseTarget = "history"
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
 	const commandID = "indexed-sampling-command"
@@ -37,7 +36,7 @@ func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 	}
 	largeFrame := bytes.Repeat([]byte("x"), BoundaryBytes+1)
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
-		protocol.WireBytes{Bytes: largeFrame}, true,
+		providerTestFrame{Delta: string(largeFrame)}, true,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialID}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +47,7 @@ func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
-		protocol.WireBytes{Bytes: []byte("unstarted provider frame")}, false); err != nil {
+		providerTestFrame{Delta: "unstarted provider frame"}, false); err != nil {
 		t.Fatal(err)
 	}
 	beforeDuplicate, err := store.CurrentCursor(t.Context(), session.ID)
@@ -56,7 +55,7 @@ func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
-		protocol.WireBytes{Bytes: []byte("duplicate item observation")}, false,
+		providerTestFrame{Delta: "duplicate item observation"}, false,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: partialID}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -77,17 +76,6 @@ func TestSamplingRecoveryWithoutJournalAcrossOwnerChange(t *testing.T) {
 		t.Fatalf("deduplicated started items=%d, want 1", got)
 	}
 
-	// Recovery must still resolve partial items after handoff.
-	through, err := store.CurrentCursor(t.Context(), session.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AcknowledgeHTTPBodies(t.Context(), session.ID, "history", through); err != nil {
-		t.Fatal(err)
-	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_http_body WHERE session_id=$1`, session.ID); got != 0 {
-		t.Fatalf("pending HTTP fragments after handoff=%d", got)
-	}
 	expireLease(t, store, session)
 	newOwner := claim(t, store, session)
 	if newOwner.Generation <= owner.Generation {
@@ -173,7 +161,7 @@ func TestAbandonmentCleansSamplingRecoveryProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: time.Minute}).Record(t.Context(),
-		protocol.WireBytes{Bytes: []byte("partial provider frame")}, true,
+		providerTestFrame{Delta: "partial provider frame"}, true,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "legacy-partial-item"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +197,7 @@ func TestInterruptSettlementCleansSamplingRecoveryProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).Record(t.Context(),
-		protocol.WireBytes{Bytes: []byte("partial provider response")}, false,
+		providerTestFrame{Delta: "partial provider response"}, false,
 		&eventpb.Event{Observation: &eventpb.Event_ItemStarted{ItemStarted: &eventpb.ItemStarted{ItemId: "interrupted-item"}}}); err != nil {
 		t.Fatal(err)
 	}

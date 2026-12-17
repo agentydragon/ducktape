@@ -100,7 +100,6 @@ func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
 		maxBytes         int64
 		splitLocal       bool
 		inlineDiagnostic bool
-		pendingBodyAt    uint64
 		historyCase      string
 		blocker          string
 		blockedAt        uint64
@@ -116,7 +115,6 @@ func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
 		{name: "recent tail crossing retains whole block", recentTail: 2, maxEntries: 100, maxBytes: 1 << 20, blocker: "recent_tail_block_boundary", blockedAt: 1},
 		{name: "ordinary boundary payload remains eligible", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, blocker: "prefix_matched_unprotected", matchedEntries: 4, matchedThrough: 4, historyRowsRead: 2},
 		{name: "provider wire inline payload blocks", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, inlineDiagnostic: true, blocker: "inline_diagnostic_payload", blockedAt: 3},
-		{name: "pending HTTP body at old destination blocks", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, pendingBodyAt: 2, blocker: "pending_http_body", blockedAt: 2},
 		{name: "missing History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "missing", blocker: "history_missing", blockedAt: 3, matchedEntries: 1, matchedThrough: 1, missing: 1, historyRowsRead: 2},
 		{name: "mismatched History entry ends matched prefix", recentTail: 1, maxEntries: 100, maxBytes: 1 << 20, splitLocal: true, historyCase: "mismatched", blocker: "history_entry_mismatch", blockedAt: 4, matchedEntries: 1, matchedThrough: 1, mismatched: 1, historyRowsRead: 2},
 	}
@@ -143,13 +141,7 @@ func TestAuditJournalHistoryBoundsAndStopsPrefix(t *testing.T) {
 				changed.Origin.Sequence++
 				insertAuditHistoryBlock(t, fixture.historyDB, fixture.session.ID, fixture.entries[1], changed)
 			}
-			if tt.pendingBodyAt != 0 {
-				if _, err := fixture.store.DB().ExecContext(t.Context(), `INSERT INTO sampler_http_body(session_id,sequence,destination,payload)
-					VALUES($1,$2,'old-history-target',$3)`, fixture.session.ID, tt.pendingBodyAt, []byte("pending body")); err != nil {
-					t.Fatal(err)
-				}
-			}
-			installJournalAuditWriteGuards(t, fixture.store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation", "sampler_http_body")
+			installJournalAuditWriteGuards(t, fixture.store.DB(), "sampler_event", "sampler_event_block", "sampler_export_checkpoint", "sampler_session", "sampler_conversation")
 			installJournalAuditWriteGuards(t, fixture.historyDB, "session_history", "session_event", "session_event_block")
 
 			result, err := fixture.store.AuditJournalHistory(t.Context(), fixture.historyDB, JournalAuditOptions{
