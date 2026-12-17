@@ -4169,6 +4169,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.orderedLinks",
         "EsmSplit.Approaches.Operations.GraphState.orderedPublication",
+        "EsmSplit.Approaches.Operations.GraphState.orderedClient",
     ],
     deps = [
         ":operations_graph",

@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime
 public import Std.Data.HashMap
+import EsmSplit.CoreJS.KeyLookup
 
 @[expose] public section
 
@@ -12,6 +13,21 @@ namespace CoreJS.EntryExports
 
 abbrev Bindings :=
   List (Name × Addr)
+
+/-- Reordering a namespace with unique public names preserves the live
+cell returned by every lookup, including a miss. -/
+theorem lookup_eq_of_perm {names exported : Bindings} (perm : names.Perm exported)
+    (unique : (names.map Prod.fst).Nodup) (name : Name) :
+    names.lookup name = exported.lookup name := by
+  cases found : names.lookup name with
+  | none =>
+    symm
+    exact lookup_none_iff_not_mem_keys.mpr (fun h =>
+      lookup_none_iff_not_mem_keys.mp found ((perm.map Prod.fst).mem_iff.mpr h))
+  | some addr =>
+    symm
+    exact lookup_of_mem (perm.mem_iff.mp (lookup_mem found)) fun _ h =>
+      nodup_keys unique (perm.mem_iff.mpr h) (lookup_mem found)
 
 def resolve (entry : String) (linked : List (Module × Env)) : Except String Bindings := do
   let some (m, env) := linked.find? (fun (m, _) => m.name == entry) | throw "missing linked entry"
