@@ -6464,7 +6464,7 @@ lean_library(
     deps = [
         ":operations_reply_tree",
         ":operations_retained_delivery",
-        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+        "//devinfra/js/debundle/lean:corejs_external_call",
     ],
 )
 
@@ -6473,11 +6473,59 @@ lean_proof_test(
     modules = ["Operations.CallbackDelivery"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackDelivery.handoff",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Handoff.dispatch",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Handoff.deliver",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Handoff.handles",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Handoff.returned",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Handoff.rethrow",
+        "EsmSplit.Approaches.Operations.CallbackDelivery.Handoff.check",
+    ],
+    deps = [":operations_callback_delivery"],
+)
+
+executable_test(
+    name = "callback_delivery_test",
+    src = "Operations/CallbackDeliveryTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_callback_delivery",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+assert_no_deps(
+    name = "callback_delivery_no_host_dispatch_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_host_dispatch$",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client$",
+        "//devinfra/js/debundle/lean/operations:operations_recursive_callback_delivery$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:callback_delivery_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_callback_delivery",
+    ],
+)
+
+lean_library(
+    name = "operations_recursive_callback_delivery",
+    testonly = True,
+    srcs = ["Operations/RecursiveCallbackDelivery.lean"],
+    module_system = True,
+    deps = [
+        ":operations_retained_delivery",
+        "//devinfra/js/debundle/lean:corejs_host_dispatch_client",
+    ],
+)
+
+lean_proof_test(
+    name = "recursive_callback_delivery_axioms_test",
+    modules = ["Operations.RecursiveCallbackDelivery"],
+    required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackDelivery.deliver",
         "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.prepend",
         "EsmSplit.Approaches.Operations.CallbackDelivery.Delivery.rethrow",
     ],
-    deps = [":operations_callback_delivery"],
+    deps = [":operations_recursive_callback_delivery"],
 )
 
 lean_library(

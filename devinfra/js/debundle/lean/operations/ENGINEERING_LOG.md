@@ -350,6 +350,22 @@ new one and returns the original through the older alias. The
 [open-call proof](../EsmSplit/CoreJS/HostDispatch.lean) uses the same
 conversion evidence and retains its recursive continuation theorem.
 
+## 2026-12-17: callback delivery at a reached request
+
+[CallbackDelivery](Operations/CallbackDelivery.lean) follows the slot
+handed to the host at a [reply cursor](Operations/ReplyTree.lean).
+The first delivery checks the captured cell and retained object again
+after the callback reports. The rest of the conversation determines
+whether each link initializes its result or propagates a throw.
+The checker compares both continuations at the actual host successor,
+before and after draining jobs. It certifies only the supplied reply.
+
+The [test](Operations/CallbackDeliveryTest.lean) moves and renames a
+writer. After a return or a caught exception, the next request must
+carry the new value. A rethrow preserves the write and skips that
+request. The [recursive interpreter](Operations/RecursiveCallbackDelivery.lean)
+retains a separate audit of the same delivery checks.
+
 ## 2026-12-17: local closure dispatch
 
 [Machine.call_local](../EsmSplit/CoreJS/MachineCall.lean) spends one
