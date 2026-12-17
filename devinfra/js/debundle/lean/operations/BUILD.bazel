@@ -7268,9 +7268,19 @@ lean_library(
     srcs = ["Operations/GraphRetainedReplyReadback.lean"],
     module_system = True,
     deps = [
+        ":operations_graph",
+        ":operations_graph_trace",
+    ],
+)
+
+lean_library(
+    name = "operations_graph_retained_reply_readback_recursive",
+    srcs = ["Operations/GraphRetainedReplyReadbackRecursive.lean"],
+    module_system = True,
+    deps = [
         ":operations_graph_open_call",
         ":operations_graph_retained_reply",
-        ":operations_graph_trace",
+        ":operations_graph_retained_reply_readback",
     ],
 )
 
@@ -7292,10 +7302,21 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.Readback.orderedTransfer",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_transfer",
+    ],
+    deps = [
+        ":operations_graph_retained_reply",
+        ":operations_graph_retained_reply_readback",
+    ],
+)
+
+lean_proof_test(
+    name = "operations_graph_retained_reply_readback_recursive_axioms_test",
+    modules = ["Operations.GraphRetainedReplyReadbackRecursive"],
+    required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.Readback.retainedReplies",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_batchReadback_retainedReplies",
     ],
-    deps = [":operations_graph_retained_reply_readback"],
+    deps = [":operations_graph_retained_reply_readback_recursive"],
 )
 
 lean_library(
