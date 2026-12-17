@@ -3943,6 +3943,17 @@ lean_library(
 )
 
 executable_test(
+    name = "private_throw_pivot_test",
+    src = "Operations/PrivateThrowPivotTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_schedule",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+        "//devinfra/js/debundle/lean:corejs_visible_frame_check",
+    ],
+)
+
+executable_test(
     name = "linked_pivot_placement_test",
     src = "Operations/LinkedPivotPlacementTest.lean",
     module_system = True,
