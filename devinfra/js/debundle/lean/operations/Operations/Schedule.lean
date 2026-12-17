@@ -12,6 +12,7 @@ public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
 public import EsmSplit.CoreJS.LinkedRun
+public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
