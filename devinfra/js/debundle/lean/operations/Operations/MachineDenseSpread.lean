@@ -312,12 +312,7 @@ def arrayBudget? (s : State World.probe) (u : LinkedUnit) : Option (UnitBudget s
     · have small := run 0 w d
       rw [ite_eq_right (show ¬(0 < 0 ∧ plan.need ≤ 0+2) by omega)] at small
       rw [ite_eq_left (show fuel < threshold by unfold threshold; omega)]
-      have le : (CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) : M w Flow) ⊑
-          CoreJS.inRegion u.id (Machine.execStmt (0 + plan.frames + 5) u.env u.stmt) := by
-        have mono := Machine.Suspending.mono (W := w) fuel (0 + plan.frames + 5) (by omega)
-        unfold CoreJS.inRegion Machine.execStmt
-        repeat' first | exact mono.run _ | mono_step
-      exact (le (linkState w d s)).elim id (·.trans small)⟩
+      exact Machine.Suspending.unitStep_fuel_of_le (by omega) small⟩
 
 /-- Closed [ArrayAccumulation](https://tc39.es/ecma262/#sec-runtime-semantics-arrayaccumulation)
 syntax: string tables and scalar literals, with at least one declaration

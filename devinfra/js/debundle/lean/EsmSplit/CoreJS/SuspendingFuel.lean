@@ -66,14 +66,26 @@ theorem mono : ∀ n m, n ≤ m → Mono W n m := by
     exact ⟨fun f receiver args => sim.call_of_dispatch f receiver args
       (fun g => dispatch_le sim g receiver args), sim.construct_succ, sim.converse_succ, sim.run_succ le⟩
 
+/-- A linked row enters its own region and resets it after execution. Both
+operations preserve the machine's fuel ordering. -/
+theorem unitStep_le (le : n ≤ m) (id : Nat) (env : Env) (stmt : Stmt) :
+    (inRegion id (execStmt n env stmt) : M W Flow) ⊑ inRegion id (execStmt m env stmt) := by
+  unfold inRegion execStmt
+  repeat' first | exact (mono n m le).run _ | mono_step
+
+/-- Once the row exhausts a known budget, every smaller budget exhausts too. -/
+theorem unitStep_fuel_of_le {id : Nat} {env : Env} {stmt : Stmt} {s : State W}
+    (le : n ≤ m) (short : inRegion id (execStmt m env stmt) s = .fuel) :
+    inRegion id (execStmt n env stmt) s = .fuel :=
+  (unitStep_le le id env stmt s).elim (fun h => h) (·.trans short)
+
 theorem runUnits_le (le : n ≤ m) (units : List LinkedUnit) :
     (runUnits n units : M W Unit) ⊑ runUnits m units := by
   induction units with
   | nil => exact M.le_refl _
   | cons unit rest ih =>
     obtain ⟨id, stmt, env⟩ := unit
-    simp only [runUnits, inRegion, execStmt]
-    repeat' first | exact ih | exact (mono n m le).run _ | mono_step
+    exact M.le_bind (unitStep_le le id env stmt) fun _ => ih
 
 theorem executeJob_le (le : n ≤ m) (job : Job) :
     (executeJob n job : M W (ReactionResult W)) ⊑ executeJob m job := by
