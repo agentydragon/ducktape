@@ -1,6 +1,7 @@
 module
 
 public import Operations.EffectBridge
+public import Operations.MachinePrefix
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.ExactProjectedSwap
 
@@ -24,48 +25,63 @@ structure Step (u : LinkedUnit) where
     ∃ v, ∀ t : State w, CellsAgree (· ∈ reads) t s →
       unitStep (n+2) u t = .ok .normal {t.assign dest v with region := 0}
 
-/-- Resolve each write exactly as the machine does. Only the evaluator's
-two-tick cutoff and update law are specific to this consumer. -/
+private theorem write {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
+    (r : SharedPrefix.ResolvedWrite env x e) (lex : kind ≠ .var)
+    {s : State w} {v : Val} (value : SharedPrefix.Source.Value s r.source v) (n : Nat) :
+    unitStep (n+2) (id, .decl kind x e, env) s =
+      .ok .normal {s.assign r.dest v with region := 0} := by
+  obtain ⟨dest, target, rhs⟩ := r
+  cases rhs with
+  | literal a lit =>
+    change a = v at value
+    subst a
+    cases kind with
+    | var => contradiction
+    | let_ | «const» =>
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
+        execStmt, evalExpr_literalValue lit, pure_bind, initVar, target]
+      rfl
+  | alias input src source =>
+    change ∃ mutable, s.cellAt src = some ⟨some v, mutable⟩ at value
+    obtain ⟨mutable, cell⟩ := value
+    have read : readVar env input {s with region := id+1} =
+        .ok v {s with region := id+1} := by
+      simp [readVar, source, getState, M.bind_apply, State.cellAt] at cell ⊢
+      rw [cell]
+      rfl
+    cases kind with
+    | var => contradiction
+    | let_ | «const» =>
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
+        CoreJS.inRegion, execStmt, evalExpr, M.bind_apply, modifyState, read, initVar, target]
+      rfl
+
+private theorem short {id : Nat} {env : Env} {kind : DeclKind} {x : Name} {e : Expr}
+    (n : Nat) (s : State w) (hn : n < 2) :
+    unitStep n (id, .decl kind x e, env) s = .fuel := by
+  match n with
+  | 0 => rfl
+  | 1 => cases kind <;> rfl
+  | n+2 => omega
+
 private def step? : (u : LinkedUnit) → Option (Step u)
   | (id, .decl kind x e, env) => do
     let .isTrue lexical := (inferInstance : Decidable (kind ≠ .var)) | none
     let ⟨dest, target, rhs⟩ ← SharedPrefix.resolve? env x e
-    return ⟨dest, rhs.reads, by
-      intro w n s hn
-      match n with
-      | 0 => rfl
-      | 1 => cases kind <;> rfl
-      | n+2 => omega, by
+    return ⟨dest, rhs.reads, fun n s h => short n s h, by
       intro w n s live
       cases rhs with
       | literal v lit =>
-        refine ⟨v, fun t _ => ?_⟩
-        cases kind with
-        | var => contradiction
-        | let_ | «const» =>
-          simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion,
-            execStmt, evalExpr_literalValue lit, pure_bind, initVar, target]
-          rfl
+        exact ⟨v, fun t _ => write ⟨dest, target, .literal v lit⟩ lexical rfl n⟩
       | alias input src source =>
         obtain ⟨v, hv⟩ := live src (by simp [SharedPrefix.Source.reads])
-        refine ⟨v, fun t same => ?_⟩
-        have read : readVar env input {t with region := id+1} =
-            .ok v {t with region := id+1} := by
-          obtain ⟨⟨val, mutable⟩, found, value⟩ := Option.bind_eq_some_iff.mp hv
-          cases val with
-          | none => contradiction
-          | some a =>
-            cases value
-            have current := (same src (by simp [SharedPrefix.Source.reads])).trans found
-            simp [readVar, source, getState, M.bind_apply, State.cellAt] at current ⊢
-            rw [current]
-            rfl
-        cases kind with
-        | var => contradiction
-        | let_ | «const» =>
-          simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit,
-            CoreJS.inRegion, execStmt, evalExpr, M.bind_apply, modifyState, read, initVar, target]
-          rfl⟩
+        obtain ⟨⟨val, mutable⟩, found, value⟩ := Option.bind_eq_some_iff.mp hv
+        cases val with
+        | none => contradiction
+        | some a =>
+          cases value
+          refine ⟨v, fun t same => write ⟨dest, target, .alias input src source⟩ lexical ?_ n⟩
+          exact ⟨mutable, (same src (by simp [SharedPrefix.Source.reads])).trans found⟩⟩
   | _ => none
 
 def Live (s : State w) (xs : List Addr) : Prop :=
@@ -97,49 +113,24 @@ theorem commute (x : Step a) (y : Step b)
     simp only [hx s (.refl _ _), hy s (.refl _ _), runUnits_cons_apply,
       hy _ (kept _ _ v safe.2.2), hx _ (kept _ _ u safe.2.1), states]
 
-private def Tracks (ready : State World.probe) (known : List Addr) (s : State w) : Prop :=
-  (∀ c, (ready.cellAt c).isSome → (s.cellAt c).isSome) ∧ Live s known
-
-private theorem advance {ready : State World.probe} {known : List Addr}
-    {s : State w} (h : Tracks ready known s) {c : Addr} (present : (ready.cellAt c).isSome)
-    (v : Val) : Tracks ready (c :: known) {s.assign c v with region := 0} := by
-  have cell := h.1 c present
-  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp cell
-  constructor
-  · intro a ha
-    change ((s.assign c v).cellAt a).isSome = true
-    by_cases same : a = c
-    · subst a; simp [State.cellAt_assign_self, hb]
-    · rw [State.cellAt_assign_other _ _ _ _ same]; exact h.1 a ha
-  · intro a ha
-    change ∃ value, ((s.assign c v).cellAt a).bind Binding.value = some value
-    by_cases same : a = c
-    · subst a; exact ⟨v, by rw [State.cellAt_assign_self, hb]; rfl⟩
-    · rw [State.cellAt_assign_other _ _ _ _ same]
-      exact h.2 a ((List.mem_cons.mp ha).resolve_left same)
-
-/-- The current prefix, not the original order, establishes all lexical
-inputs. A stopped prefix never has to establish a postcondition. -/
-private def scan? (ready : State World.probe) (known : List Addr) :
-    (pre : List LinkedUnit) → Option (Σ out : List Addr, PLift
-      (∀ {w} n (s t : State w), Tracks ready known s →
-        runUnits n pre s = .ok () t → Tracks ready out t))
-  | [] => some ⟨known, ⟨by intro w n s t h run; cases run; exact h⟩⟩
-  | u :: tail => do
-    let x ← step? u
-    if ok : (ready.cellAt x.dest).isSome ∧ ∀ a ∈ x.reads, a ∈ known then
-      let ⟨out, ⟨more⟩⟩ ← scan? ready (x.dest :: known) tail
-      return ⟨out, ⟨by
-        intro w n s t track run
-        rw [runUnits_cons_apply] at run
-        match n with
-        | 0 => rw [x.short 0 s (by decide)] at run; contradiction
-        | 1 => rw [x.short 1 s (by decide)] at run; contradiction
-        | n+2 =>
-          obtain ⟨v, step⟩ := x.finish n s (fun a ha => track.2 a (ok.2 a ha))
-          rw [step s (.refl _ _)] at run
-          exact more _ _ _ (advance track ok.1 v) run⟩⟩
-    else none
+/-- Only successful evaluator runs need a postcondition. The machine
+certificate supplies every write, independently of the fuel cutoff. -/
+private theorem reached {s last : State World.probe} {known out : List Addr}
+    {us : List LinkedUnit} (h : MachinePrefix.Lexical s known us last out)
+    (d : Display) (n : Nat) (t : State w)
+    (run : runUnits n us (linkState w d s) = .ok () t) : t = linkState w d last := by
+  induction h with
+  | nil => cases run; rfl
+  | @cons s known id kind x e env us next out v r lex _ _ value _ ih =>
+    rw [runUnits_cons_apply] at run
+    by_cases small : n < 2
+    · rw [short n _ small] at run; contradiction
+    · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+      have observed : SharedPrefix.Source.Value (linkState w d s) r.source v := by
+        cases r with
+        | mk dest bound rhs => cases rhs <;> exact value
+      rw [write (id := id) r lex observed k] at run
+      exact ih run
 
 /-- Validate both footprints and discharge the TDZ obligations from the
 current schedule. The equal result includes the prefix's abrupt states. -/
@@ -150,16 +141,18 @@ def check? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit
   let x ← step? a
   let y ← step? b
   let ⟨safe⟩ ← EffectBridge.check? [left,right] 0 1 a b x.dest y.dest x.reads y.reads
-  let ⟨known, ⟨scan⟩⟩ ← scan? ready [] pre
-  if live : (∀ c ∈ x.reads, c ∈ known) ∧ (∀ c ∈ y.reads, c ∈ known) then
+  let budget ← MachinePrefix.lexicalBudget? ready pre
+  if live : ∀ c ∈ x.reads ++ y.reads, c ∈ budget.known ∧
+      ((budget.next.cellAt c).bind Binding.value).isSome then
     return ⟨by
       intro w display n
       simp only [runUnits_append, M.bind_apply]
       cases ran : runUnits n pre (linkState w display ready) with
       | ok _ s =>
-        have track := scan n (linkState w display ready) s ⟨fun _ h => h, by simp [Live]⟩ ran
-        exact commute x y safe n s (fun c h => track.2 _ (live.1 c h))
-          (fun c h => track.2 _ (live.2 c h))
+        rw [reached budget.lexical display n s ran]
+        exact commute x y safe n _
+          (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_left _ h)).2)
+          (fun c h => Option.isSome_iff_exists.mp (live c (List.mem_append_right _ h)).2)
       | _ => rfl⟩
   else none
 

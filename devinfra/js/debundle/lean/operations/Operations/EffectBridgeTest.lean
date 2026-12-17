@@ -1,6 +1,8 @@
 module
 
+import Operations.LexicalExchange
 import Operations.MachineExchange
+import Operations.MachinePrefix
 import Operations.StableRead
 
 public section
@@ -36,6 +38,34 @@ private def checkVarLiteral : IO Unit := do
   let .ok () reached := Machine.runUnits 48 [a] s | throw <| IO.userError "const prefix"
   require (MachineExchange.effect? 40 reached invalid).isNone "immutable destination"
 
+private def checkLexicalWriters : IO Unit := do
+  let p := Program.single [
+    .decl .const "seed" (.num 7),
+    .expr (.num 0),
+    .decl .let_ "copy" (.var "seed"),
+    .decl .const "result" (.var "copy"),
+    .decl .const "flag" (.bool true)]
+  let .ok linked ready := link p (initialState World.probe p.regions [])
+    | throw <| IO.userError "writer link"
+  let [seed, discardRow, copy, result, flag] := unitsOf linked
+    | throw <| IO.userError "writer schedule"
+  let some src := copy.env.vars.lookup "seed" | throw <| IO.userError "missing seed"
+  let .ok () live := Machine.runUnits 4 [seed] ready | throw <| IO.userError "seed did not run"
+  require ((live.cellAt src).bind Binding.value == some (.num 7)) "seed is not live"
+  let selfRead : LinkedUnit := (seed.id, .decl .let_ "seed" (.var "seed"), seed.env)
+  require (MachinePrefix.prefixBudget? live [selfRead]).isSome "machine self-read"
+  require (MachinePrefix.lexicalBudget? live [selfRead]).isNone "row supplied its own input"
+  -- A live cell suffices for the machine. The lexical check needs its writer
+  -- in this prefix, whether the alias is in the swapped pair or the prefix.
+  require (MachinePrefix.prefixBudget? live [copy, result, flag]).isSome "live machine alias"
+  require (LexicalExchange.check? live [] copy flag).isNone "pair relied on an earlier run"
+  require (LexicalExchange.check? ready [seed] copy flag).isSome "pair with its writer"
+  require (LexicalExchange.check? live [copy] result flag).isNone "prefix relied on an earlier run"
+  require (LexicalExchange.check? ready [seed, copy] result flag).isSome "chain with both writers"
+  let mixed := [seed, discardRow, copy]
+  require (MachinePrefix.prefixBudget? ready mixed).isSome "machine rejected a discarded literal"
+  require (LexicalExchange.check? ready mixed result flag).isNone "accepted a non-declaration"
+
 private def checkLexicalScript : IO Unit := do
   for input in ["copy", "left"] do
     let p := Program.single [
@@ -59,6 +89,7 @@ private def checkLexicalScript : IO Unit := do
 
 def main : IO Unit := do
   checkVarLiteral
+  checkLexicalWriters
   checkLexicalScript
   let p := Program.single [
     .decl .const "source" (.obj []),
