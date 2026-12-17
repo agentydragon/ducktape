@@ -5,6 +5,7 @@ public import Operations.Graph
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
+import Operations.ImportProviders
 import Selector.Source
 
 public section
@@ -218,8 +219,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let providersOf (selected : List Nat) : List String :=
       let free := selected.flatMap fun i =>
         (rows[FileUnitOrdinal.ofNat i]?.map (·.free)).getD []
-      (original.imports.map (·.source)).eraseDups.filter fun provider =>
-        original.imports.any fun req => req.source == provider && req.names.any (free.contains ·.2)
+      (ImportProviders.usedBy original.imports free.contains).map (·.source)
     -- Owners in the checked layout, by step, and the list each unauthored one declares.
     let mut moved : Array (List Nat) := #[]
     let mut chains : Std.HashMap Nat (List String) := {}

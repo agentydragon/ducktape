@@ -5,6 +5,7 @@ public import Operations.ScheduleReport
 public import Operations.Move
 public import Operations.PlacementIntent
 public import Operations.Rename
+import Operations.ImportProviders
 public import EsmSplit.CoreJS.EntryExports
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.ModuleInput
@@ -470,12 +471,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     if m.name != part.file.name then
       let used : Std.HashSet Name :=
         m.body.foldl (fun used (_, stmt) => used.insertMany stmt.free) {}
-      external := []
-      for provider in (part.original.imports.map (·.source)).eraseDups do
-        let names := (part.original.imports.filter (·.source == provider)).flatMap (·.names)
-        let selected := names.filter fun (_, loc) => used.contains loc
-        unless selected.isEmpty do
-          external := external ++ [⟨provider, selected⟩]
+      external := ImportProviders.usedBy part.original.imports used.contains
     let priority := priority m.name
     let named := external ++ m.imports
     let retained : List CoreJS.Import :=
