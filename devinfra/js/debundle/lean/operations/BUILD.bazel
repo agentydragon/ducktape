@@ -3330,7 +3330,11 @@ lean_library(
     testonly = False,
     srcs = ["Operations/MachineInitializer.lean"],
     module_system = True,
-    deps = ["//devinfra/js/debundle/lean:corejs_machine"],
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
+    ],
 )
 
 lean_library(
@@ -3672,6 +3676,7 @@ lean_proof_test(
         "Operations.SharedPrefix",
     ],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.SharedPrefix.writeLive",
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantBudget",

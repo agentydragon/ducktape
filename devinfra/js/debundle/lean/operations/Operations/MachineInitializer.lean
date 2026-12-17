@@ -1,6 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.Machine
+public import EsmSplit.CoreJS.CellAssignment
+public import EsmSplit.CoreJS.PrimitiveLiteral
 
 public section
 
@@ -9,6 +11,14 @@ namespace EsmSplit.Approaches.Operations.SharedPrefix
 open CoreJS CoreJS.Machine
 
 variable {w : World}
+
+/-- Writing a live mutable binding preserves every other part of the state. -/
+theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
+    (lookup : env.vars.lookup x = some dest)
+    (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
+    writeVar env x v s = .ok () (s.assign dest v) := by
+  simp only [writeVar, lookup, M.bind_apply, getState, active]
+  rfl
 
 private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
     {site : Option (Nat × Nat)} {self : Bool} {value : Float} {closed : Env}
@@ -97,12 +107,6 @@ theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {
       (initVar env x (.num value) >>= fun _ => pure .normal) s := by
   simpa only [ite_eq_right (show ¬n+16 < 13 by omega)] using
     constantBudget linked cell found plain code x (n+16)
-
-theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
-    (lookup : env.vars.lookup x = some dest) (active : s.cellAt dest = some ⟨some old, true⟩) (v : Val) :
-    writeVar env x v s = .ok () (s.assign dest v) := by
-  simp only [writeVar, lookup, M.bind_apply, getState, active]
-  rfl
 
 /-- PutValue on a live writable binding, followed by the expression
 statement and final return. A terminal fuel result carries no partial store. -/

@@ -403,7 +403,7 @@ private def scalarEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option 
               simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, finish]
               have varKind : kind = .var := by cases kind <;> simp_all
               simp only [varKind, BEq.rfl, ↓reduceIte, CoreJS.inRegion, M.bind_apply, modifyState]
-              rw [SharedPrefix.writeLive dest active]
+              rw [SharedPrefix.writeLive dest active scalar.value]
               rfl⟩
           | _ => none
       else none
