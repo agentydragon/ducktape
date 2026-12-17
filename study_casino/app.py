@@ -87,15 +87,13 @@ from util.oidc_login import current_session, install_login_routes
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
+def create_app(settings: Settings, *, store: SqlStore | None = None, mount_frontend: bool = True) -> FastAPI:
     """Build the FastAPI app, including all routes.
 
     `store` is injectable so `export_schema.py` can scrape `app.openapi()`
     against a stub store without a live database — handlers never execute
     during OpenAPI extraction, only their signatures matter.
     """
-    frontend_dist = settings.frontend_dist_dir or (Path(__file__).parent / "frontend" / "dist")
-
     # One shared-schema store backs every user; per-user scoping is by
     # `user_id` column. The store seeds a balance row + default prize
     # catalog on first contact for any new user.
@@ -574,6 +572,10 @@ def create_app(settings: Settings, *, store: SqlStore | None = None) -> FastAPI:
             ws_manager.remove(username, ws)
             logger.info("ws disconnected: user=%s", username)
 
+    if not mount_frontend:
+        return app
+
+    frontend_dist = settings.frontend_dist_dir or (Path(__file__).parent / "frontend" / "dist")
     if frontend_dist.exists():
         app.mount("/", CasinoStaticFiles(directory=str(frontend_dist), html=True), name="frontend")
     else:
