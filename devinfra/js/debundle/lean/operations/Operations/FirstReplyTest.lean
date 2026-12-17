@@ -1,6 +1,6 @@
 module
 
-import Operations.InteractivePair
+import Operations.ReplySuccessor
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 open EsmSplit.Approaches.Operations.InteractiveCall
@@ -52,8 +52,9 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
   unless a.request.state.cellAt live == some ⟨some (.bool false), true⟩ do
     throw (IO.userError "live was already changed before registration")
 
-  let second : Option (Two.Reply plan.second) := match r with
-    | .ok _ => some ⟨.ok (.num 0), by simp [plan]⟩
+  let reported : Two.Reply plan.second := ⟨.ok (.num 0), by simp [plan]⟩
+  let second := match r with
+    | .ok _ => some reported
     | .error _ => none
   unless cert.source.checkReplies r second matches .error "reply changed state" do
     throw (IO.userError "source realized a state-changing primitive reply")
@@ -63,12 +64,12 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
   -- Match the actual successor at both budgets. Rolling back only the live
   -- cell must fail even with the same reply, callback handle and host state.
   let actual := a.request.dispatch a.request.state
-  let ⟨same⟩ ← IO.ofExcept (checkReply actual (b.request.dispatch b.request.state))
   let written ← match actual with
     | .ok _ t | .throw _ t => pure t
     | _ => throw (IO.userError "callback did not finish")
-  unless written.cellAt live == some ⟨some (.bool true), true⟩ do
-    throw (IO.userError "callback did not update the live cell")
+  let [.obj fn] := a.request.args | throw (IO.userError "missing callback")
+  unless written.world.handed[0]? == some fn && written.cellAt live == some ⟨some (.bool true), true⟩ do
+    throw (IO.userError "lost the callback handle or its write")
   let ⟨_⟩ ← IO.ofExcept (checkReply actual (answer r written))
   let .ok () rolledBack := setCell live (.bool false) written | throw (IO.userError "missing live cell")
   unless checkReply actual (answer r rolledBack) matches .error "reply changed state" do
@@ -83,6 +84,9 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
     unless (left matches .error "prior call did not return") &&
         (right matches .error "prior call did not return") && written.cellAt receipt == some ⟨none, false⟩ do
       throw (IO.userError "report ran after a first throw")
+    let small := if a.request.spare ≤ b.request.spare then actual else b.request.dispatch b.request.state
+    let ⟨failed⟩ ← IO.ofExcept (checkReply small (.throw e.val written))
+    have _both := Two.raisedFirst cert.source.cut cert.target.cut cert.initial (e := e) failed
     let ⟨_⟩ ← IO.ofExcept (checkEnd result (.throw e.val written))
     pure ()
   | .ok v =>
@@ -91,7 +95,8 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
       throw (IO.userError "lost the report receipt or callback write")
     let x ← IO.ofExcept left
     let y ← IO.ofExcept right
-    have _successor : x.returned = y.returned := (Res.ok.inj (x.ok.symm.trans (same.trans y.ok))).2
+    -- Even the stale import agrees through the first dispatch.
+    have _successor := Two.sameReturn cert.source.cut cert.target.cut cert.initial x y
     let l : Two.Pending (host r) n := ⟨_, _, x.later⟩
     let k : Two.Pending (host r) n := ⟨_, _, y.later⟩
     let .bool chosen := v | throw (IO.userError "expected Boolean reply")
@@ -102,12 +107,15 @@ private def exercise (n : Nat) (stale : Bool) (r : Answer) : IO Unit := do
     let replay ← IO.ofExcept (a.segment.next (fun _ => answer r rolledBack) 0)
     unless replay.later.request.args == [.bool false] do
       throw (IO.userError "report ignored the rollback of the live cell")
-    let compared := checkRequest plan.second l.request k.request l.call.state k.call.state
+    let compared := Two.checkRelated plan.second (Two.afterReturn x) (Two.afterReturn y)
     if chosen && stale then
       unless compared matches .error "request changed" do
         throw (IO.userError "equal final states hid a changed report argument")
     else
-      let ⟨_⟩ ← IO.ofExcept compared
+      let ⟨rel⟩ ← IO.ofExcept compared
+      let small := if l.call.spare ≤ k.call.spare then Two.afterReturn x else Two.afterReturn y
+      let ⟨served⟩ ← IO.ofExcept (Two.checkHandles (some reported) small)
+      have _ends := Two.resumeReturned cert.source.cut cert.target.cut cert.initial x y rel reported served
       pure ()
 
 /-- The receipt is still in its temporal dead zone while evaluating

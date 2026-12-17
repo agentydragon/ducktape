@@ -8079,7 +8079,7 @@ executable_test(
     name = "first_reply_test",
     src = "Operations/FirstReplyTest.lean",
     module_system = True,
-    deps = [":operations_interactive_pair"],
+    deps = [":operations_reply_successor"],
 )
 
 lean_library(
