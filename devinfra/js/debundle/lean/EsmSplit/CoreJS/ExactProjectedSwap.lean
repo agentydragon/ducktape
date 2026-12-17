@@ -1565,7 +1565,7 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
     (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
-    (fun pre cert w _ => cert.runs pre w) (fun cert w _ => certReplay cert w) (extra ready) before after plan
+    (fun pre {_ _} cert w _ => cert.runs pre w) (fun cert w _ => certReplay cert w) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/
