@@ -15,7 +15,8 @@ variable {p : CallableReceiver.Plan} {tree : Readback} {c : SourceReplayWorld.Ce
 /-- A linked factory declaration and the initialized state it produces.
 The prefix, the caller's binding and the factory's hoist all belong to
 the same installation. -/
-structure Creation (h : Hoist origin program) (n : Nat) where
+structure Creation (h : Hoist origin program) (n : Nat)
+    (run : List LinkedUnit → M World.probe Unit := Machine.runUnits (n + 17)) where
   pre : List LinkedUnit
   id : Nat
   env : Env
@@ -26,7 +27,7 @@ structure Creation (h : Hoist origin program) (n : Nat) where
   before : State World.probe
   schedule : unitsOf h.linked.linked =
     pre ++ (id, .decl .const name (.call (.var factory) [.num arg]), env) :: rest
-  reached : Machine.runUnits (n + 17) pre h.linked.ready = .ok () before
+  reached : run pre h.linked.ready = .ok () before
   resolved : Resolved h { before with region := id + 1 } env factory
   allocation : Allocation origin { before with region := id + 1 } h.fn (.num arg)
   saved : State World.probe
@@ -34,13 +35,15 @@ structure Creation (h : Hoist origin program) (n : Nat) where
 
 /-- The caller selects the unit. Recover the callee, argument and
 destination from the linked syntax before executing the prefix. -/
-def creation? (h : Hoist origin program) (n unit : Nat) : Option (Creation h n) := do
+def creation? (h : Hoist origin program) (n unit : Nat)
+    (run : List LinkedUnit → M World.probe Unit := Machine.runUnits (n + 17)) :
+    Option (Creation h n run) := do
   let xs := unitsOf h.linked.linked
   let i := xs.findIdx (·.id == unit)
   match cut : xs.drop i with
   | (id, .decl .const name (.call (.var factory) [.num arg]), env) :: rest =>
     guard (id == unit)
-    match reached : Machine.runUnits (n + 17) (xs.take i) h.linked.ready with
+    match reached : run (xs.take i) h.linked.ready with
     | .ok () before =>
       let start := { before with region := id + 1 }
       let ⟨resolved⟩ ← resolve? h start env factory
