@@ -197,6 +197,12 @@ Rows overlap. The goal for each is zero.
 | Schedule           |                  119 |                   92 |                   77 |                   42 |
 | DirectCallSchedule |                   32 |                   26 |                    0 |                    0 |
 
+**After removing CoreJS.Schedule.** The [CLI guard](BUILD.bazel)
+`operations_main_no_recursive_schedules_test` excludes both recursive
+scheduler libraries. At the [removal checkpoint](ENGINEERING_LOG.md#2026-12-17-retiring-corejsschedule)
+the CLI counts are 82 for Eval and zero for both schedulers. These are
+import counts, not counts of calls to the evaluator.
+
 **Remaining dependencies.** The [build check](BUILD.bazel)
 `operations_machine_schedule_no_eval_test` covers construction, exchange,
 machine schedules, suspended prefixes, machine families and the
@@ -220,10 +226,13 @@ inputs from `CheckedSchedule`. The CLI still needs the layout proof.
   [queued initializer](Operations/InitializerOutputTest.lean) as a control.
   An unchanged thrown value and handed heap do not imply that a resumed
   job sees the same bindings.
-- Remove the [synchronous scheduler](../EsmSplit/CoreJS/Schedule.lean)
-  from state and allocation proofs that only need local effects. Check
-  the CLI import graph after each split. Preserve the [frame dependency
+- [LinkedStep](../EsmSplit/CoreJS/LinkedStep.lean) still runs the
+  recursive evaluator. Separate the checks that produce evidence from
+  the proofs that interpret it. Preserve the [frame dependency
   guard](../BUILD.bazel) and both Graph and Main [guards](BUILD.bazel).
+  Outside the CLI, [OpenCall](../EsmSplit/CoreJS/OpenCall.lean) still
+  imports DirectCallSchedule. A handler can observe the exact fuel left
+  after computing an argument; preserve it at every dispatch.
 
 **Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The

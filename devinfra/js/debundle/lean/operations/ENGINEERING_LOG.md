@@ -578,6 +578,32 @@ queue and its reachable heap before erasing a row. Even identical resumed
 values can hide different saved references, as the
 [argument test](../EsmSplit/CoreJS/MachineArgumentReadTest.lean) shows.
 
+## 2026-12-17: retiring CoreJS.Schedule
+
+The last five importers on `d026571459` needed laws about linked rows,
+not a second implementation of scheduling. [LinkedStep](../EsmSplit/CoreJS/LinkedStep.lean)
+owns the single step and its fuel condition. [LinkedImage](../EsmSplit/CoreJS/LinkedImage.lean)
+uses the shared append law and [state images](../EsmSplit/CoreJS/StateImage.lean)
+to prove preservation and reordering. The image argument only compares
+successful endpoints. [ThrowEquivalent](../EsmSplit/CoreJS/ThrowEquivalent.lean)
+still proves the separate throw and stop cases. [RegistrationFrame](Operations/RegistrationFrame.lean)
+uses preservation to show that a successful prefix resets the region.
+
+Run the [import scan](#2026-12-17-counting-evaluator-dependencies) with
+`d026571459` and the removal revision. Schedule went from 252 dependents
+to zero across the Lean tree (41 to zero in the CLI). Eval went from
+345 to 344 (83 to 82 in the CLI). DirectCallSchedule still had 27
+dependents outside the CLI and none inside. The CLI dependency guard
+checks both scheduler labels. The [placement checker](Operations/Schedule.lean)
+remains in use, including its evaluator-backed fallbacks.
+
+[DispatchBudgetTest](Operations/DispatchBudgetTest.lean) illustrates
+why replacing the remaining open calls requires more than matching
+operands. At 17 ticks, `id(2)` and `id(first + 1)` reach the same second
+request and state, but leave seven and three ticks for the call. Only
+one finishes. At 64 ticks both finish, yet a handler that reports its
+budget can still distinguish them.
+
 ## 2026-12-17: counting evaluator dependencies
 
 Compare `2bb1c70425` with `02d3af2b54`. A new direct import can expose a
