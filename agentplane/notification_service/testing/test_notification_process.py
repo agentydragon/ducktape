@@ -13,7 +13,7 @@ from agentplane.testing.tls import make_ca
 # gazelle:include_dep @pypi//protobuf
 
 
-async def test_python_process_reads_owned_seed_and_stops(empty_postgres_url: str, tmp_path: Path) -> None:
+async def test_python_process_rejects_legacy_list_and_stops(empty_postgres_url: str, tmp_path: Path) -> None:
     ca = make_ca("notification-python-process-test")
     async with (
         notification_process(
@@ -30,12 +30,16 @@ async def test_python_process_reads_owned_seed_and_stops(empty_postgres_url: str
         ):
             with attempt:
                 assert notification.process.returncode is None, notification.stderr_path
-                listed = await stub.ListSubscriptions(notifications_pb2.ListSubscriptionsRequest(), timeout=1)
-        assert len(listed.subscriptions) == 1
-        row = listed.subscriptions[0]
-        assert row.id == str(notification.subscription_id)
-        assert row.idempotency_key == notification.idempotency_key
-        assert row.source.actions.request_id == str(notification.request_id)
+                try:
+                    await stub.ListSubscriptions(notifications_pb2.ListSubscriptionsRequest(), timeout=1)
+                except grpc.aio.AioRpcError as exc:
+                    if exc.code() != grpc.StatusCode.FAILED_PRECONDITION:
+                        raise
+                    detail = exc.details()
+                else:
+                    raise AssertionError("legacy API exposed the seeded subscription")
+        assert detail
+        assert "Session Dispatcher" in detail
     assert notification.process.returncode == 0
 
 
