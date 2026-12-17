@@ -1224,6 +1224,21 @@ lean_library(
     deps = [
         ":corejs_checked_link",
         ":corejs_eval_fuel",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_linked_behavior_no_scope_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_scope$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_linked_behavior"],
+)
+
+lean_library(
+    name = "corejs_captured_run",
+    srcs = ["EsmSplit/CoreJS/CapturedRun.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_linked_behavior",
         ":corejs_scope",
     ],
 )
@@ -4160,6 +4175,7 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/OrderedRegion.lean"],
     module_system = True,
     deps = [
+        ":corejs_captured_run",
         ":corejs_linked_behavior",
         ":corejs_single_module",
         ":corejs_split",
@@ -4181,10 +4197,13 @@ lean_proof_test(
     name = "ordered_region_axioms_test",
     allow_empty = True,
     modules = [
+        "EsmSplit.CoreJS.CapturedRun",
         "EsmSplit.CoreJS.OrderedRegion",
         "EsmSplit.CoreJS.SingleModule",
     ],
     required_theorems = [
+        "CoreJS.LinkedBehavior.runUnits_capture",
+        "CoreJS.LinkedBehavior.run_eq_of_ordered_links",
         "CoreJS.OrderedRegion.matching_hoist_link_with_frames",
         "CoreJS.OrderedRegion.matching_link",
         "CoreJS.OrderedRegion.matching_link_with_frames",
@@ -4202,6 +4221,7 @@ lean_proof_test(
         "CoreJS.link_singleModuleConst",
     ],
     deps = [
+        ":corejs_captured_run",
         ":corejs_single_module",
         ":ordered_region",
     ],
@@ -4768,6 +4788,7 @@ lean_library(
     module_system = True,
     visibility = ["//visibility:private"],
     deps = [
+        ":corejs_captured_run",
         ":corejs_deployment_placement",
         ":corejs_linked_pivot_certificate",
     ],
