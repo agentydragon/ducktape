@@ -112,9 +112,10 @@ theorem Prefixed.machine {ps s us vs} (rows : Prefixed ps s us vs) :
     intro w hw d n
     rw [MachineExchange.append, MachineExchange.append, ← ordered.runs w n, M.bind_apply,
       M.bind_apply, budget.run]
-    split
-    · rfl
-    · exact tail.machine w hw d n
+    by_cases short : n+2 < budget.threshold
+    · rw [ite_eq_left short]; rfl
+    · rw [ite_eq_right short]
+      exact tail.machine w hw d n
 
 def prefixed? (ps : List HostPromise) (s : State World.probe) (us vs : List LinkedUnit) :
     Option (PLift (Prefixed ps s us vs)) := do
