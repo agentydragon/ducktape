@@ -2,6 +2,7 @@ module
 
 public import Operations.ConstantCallAudit
 public import Operations.JointPlacement
+public import Operations.StringAppendAudit
 public import Operations.DenseAudit
 public import Operations.PropertyReadAudit
 public import Operations.RegExpFactoryAudit
@@ -30,6 +31,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | regexp rows => exact rows.runs
   | constant rows => exact fun w _ => rows.runs w
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
+  | append comparison => exact fun w _ => comparison.runs w
   | lexical left right empty =>
     intro w _ d n
     rw [LexicalExchange.lexicalRun left, LexicalExchange.lexicalRun right, empty]

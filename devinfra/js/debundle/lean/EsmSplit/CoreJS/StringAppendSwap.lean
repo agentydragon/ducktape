@@ -46,6 +46,26 @@ private def appendUnit (id : Nat) (env : Env) (x : Name) (b : String) : LinkedUn
 private def projected (owner : Nat) (env : Env) (x : Name) (a b : String) : LinkedUnit :=
   (owner, .decl .const x (.seq .undef (.str (.text (a ++ b)))), env)
 
+/-- A resolved compound assignment adds the two primitive strings and
+writes the result back to the same cell. -/
+theorem appendValue {env : Env} {x : Name} {a : String} {s : State w}
+    (linked : env.vars.lookup x = some c) (known : Has s c (some (.str (.text a))))
+    (b : String) (n : Nat) :
+    evalExpr (n + 2) env (.assignOp (.var x) .add (.str (.text b))) s =
+      .ok (.str (.text (a ++ b))) (s.assign c (.str (.text (a ++ b)))) := by
+  have read : readVar env x s = .ok (.str (.text a)) s := by
+    simp only [readVar, linked, M.bind_apply, getState, show s.cellAt c = _ from known]
+    rfl
+  let value := Val.str (.text (a ++ b))
+  have write : writeVar env x value s = .ok () (s.assign c value) := by
+    simp only [writeVar, linked, M.bind_apply, getState, show s.cellAt c = _ from known]
+    rfl
+  simp only [evalExpr, evalTarget, pure_bind, getRef, putRef, M.bind_apply]
+  simp only [pure, read]
+  change (writeVar env x value >>= fun _ => pure value) s = _
+  rw [M.bind_apply, write]
+  rfl
+
 /-- A string append has the same depth and single cell write as a
 padded initializer. Neither step allocates, so its region is immaterial. -/
 private theorem project {env : Env} {x : Name} {a : String} {s : State w}
@@ -58,25 +78,7 @@ private theorem project {env : Env} {x : Name} {a : String} {s : State w}
   match n with
   | 0 | 1 | 2 => rfl
   | n + 3 =>
-    have active : ({s with region := id + 1} : State w).cellAt c =
-        some ⟨some (.str (.text a)), true⟩ := known
-    let t : State w := {s with region := id + 1}
-    have read : readVar env x t = .ok (.str (.text a)) t := by
-      simp only [readVar, linked, M.bind_apply, getState, show t.cellAt c = _ from active]
-      rfl
-    have write (value : Val) : writeVar env x value t = .ok () (t.assign c value) := by
-      simp only [writeVar, linked, M.bind_apply, getState, show t.cellAt c = _ from active]
-      rfl
-    let value := Val.str (.text (a ++ b))
-    have append : evalExpr (n + 2) env (.assignOp (.var x) .add (.str (.text b))) t =
-        .ok value (t.assign c value) := by
-      simp only [evalExpr, evalTarget, pure_bind, getRef, putRef, M.bind_apply]
-      simp only [pure, read]
-      -- Addition of two primitive strings reduces directly to their concatenation.
-      change (writeVar env x value >>= fun _ => pure value) t = _
-      rw [M.bind_apply, write]
-      rfl
-    dsimp only [t] at append
+    have append := appendValue (s := {s with region := id + 1}) linked known b n
     simp only [appendUnit, projected, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt,
       runUnit, inRegion_result, execStmt, initVar, linked, M.bind_apply, append]
     rfl

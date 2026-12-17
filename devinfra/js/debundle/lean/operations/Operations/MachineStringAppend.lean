@@ -36,12 +36,20 @@ theorem appendString {env : Env} {x : Name} {c : Addr} {a : String} {s : State w
       simp only [show n+1+4 < 8 ↔ n < 3 by omega]
       cases n <;> exact done
 
+/-- Facts shared with clients that interpret the resolved write at another
+budget. The value uses the text read from this exact binding. -/
+inductive Resolved (s : State w) : LinkedUnit → Addr → Val → Prop where
+  | append {id : Nat} {env : Env} {x : Name} {c : Addr} {a b : String}
+      (linked : env.vars.lookup x = some c) (live : s.cellAt c = some ⟨some (.str (.text a)), true⟩) :
+      Resolved s (id, .expr (.assignOp (.var x) .add (.str (.text b))), env) c (.str (.text (a ++ b)))
+
 /-- Both the reached-state exchange and the prefix budget use the same
 resolved write. Transport requires the complete live binding, not just
 its string value. -/
 structure Write (s : State w) (u : LinkedUnit) where
   cell : Addr
   value : Val
+  resolved : Resolved s u cell value
   run : ∀ {w' : World} (t : State w'), t.cellAt cell = s.cellAt cell → ∀ fuel,
     CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) t =
       if fuel < 8 then .fuel else .ok .normal {t.assign cell value with region := 0}
@@ -52,7 +60,7 @@ def write? (s : State w) : (u : LinkedUnit) → Option (Write s u)
     | some c =>
       match live : s.cellAt c with
       | some ⟨some (.str (.text a)), true⟩ =>
-        return ⟨c, .str (.text (a ++ b)), by
+        return ⟨c, .str (.text (a ++ b)), .append linked live, by
           intro w' t same fuel
           change CoreJS.inRegion id (Machine.execStmt fuel env _) t = _
           rw [inRegion_result, appendString (s := {t with region := id+1}) linked (same.trans live)]
