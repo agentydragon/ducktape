@@ -57,9 +57,9 @@ inductive ProjectionRows (ps : List HostPromise) : List LinkedUnit → List Link
 private def project (ps : List HostPromise) (u : LinkedUnit) :
     (v : LinkedUnit) × PLift (ProjectedRow ps u v) :=
   match u with
-  | (id, .decl kind name e, env) =>
+  | (_, .decl _ _ e, _) =>
     match initializer? ps e with
-    | some ⟨r, ⟨same⟩⟩ => ⟨_, ⟨.decl same⟩⟩
+    | some ⟨_, ⟨same⟩⟩ => ⟨_, ⟨.decl same⟩⟩
     | none => ⟨_, ⟨.keep _⟩⟩
   | other => ⟨_, ⟨.keep other⟩⟩
 
