@@ -76,6 +76,8 @@ bbapi invocation list --repo "$(git remote get-url agent-fork)" --count 80 \
   --updated-after 2026-12-17T11:30:00Z --updated-before 2026-12-17T11:50:00Z
 bbapi invocation status "$invocation_id"
 bbapi target "$child_id"
+bbapi execution "$invocation_id" --json
+bbapi execution "$child_id" --json
 ```
 
 The repository spelling matters. In a query for updates between 11:30
@@ -83,8 +85,26 @@ and 11:50 UTC on 17 December, the fork URL with the explicit `:443`
 returned 35 records. Omitting the port returned zero. These include
 18 hosted Bazel records and 17 others. A runner and its child are
 separate records for one request. Check the child for target results.
-One worker checked
-five labels individually to establish whether CI already covered a run.
+One worker checked five labels individually to establish whether CI
+already covered a run.
+
+### What actually waited
+
+For the first two independent submissions, subtract `queuedTimestamp`
+from `workerStartTimestamp` in each execution's `executedActionMetadata`.
+The hosted runner executes Bazel. Its child invocation records individual
+build and test actions. Measure those queues separately.
+
+| Check             | Hosted runner wait | Child actions | Median action wait | Longest action wait |
+| ----------------- | -----------------: | ------------: | -----------------: | ------------------: |
+| Zod registry      |              62 ms |             6 |            60.5 ms |             64.0 ms |
+| Suspended aliases |              61 ms |            67 |            57.7 ms |             68.4 ms |
+
+The child builds ran for 17 and 195 seconds respectively. Both exposed
+source issues: an unmatched spec selector and a Lean type error. The
+runner executions did not overlap, so these observations say little about
+peak capacity. They show why a request that waits minutes for permission
+to submit deserves separate tracking from remote execution latency.
 
 Two workers also hit the local `bbr` stale-base check before any
 invocation existed. The fork's `devel` and upstream had diverged.
