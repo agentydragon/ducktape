@@ -3990,6 +3990,7 @@ lean_proof_test(
         "CoreJS.HoistedFunctionLink.OrderedLinks.directCalls",
         "CoreJS.HoistedFunctionLink.OrderedLinks.equalRuns",
         "CoreJS.HoistedFunctionLink.OrderedLinks.sameExports",
+        "CoreJS.HoistedFunctionLink.directCalls_of_active",
         "CoreJS.HoistedFunctionLink.planned_function",
         "CoreJS.HoistedFunctionLink.planned_independent_primitive_closure_crossing",
         "CoreJS.HoistedFunctionLink.runUnits_filter_inert",
