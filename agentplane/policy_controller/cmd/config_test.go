@@ -1,12 +1,15 @@
 package main
 
 import (
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"gopkg.in/yaml.v3"
 )
@@ -236,6 +239,58 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 				t.Fatalf("loadConfig error = %v, want ok=%t", err, tc.ok)
 			}
 		})
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the claim_owners forms once the field is reserved.
+func TestClaimOwnerKindsReadEitherFormButNotBoth(t *testing.T) {
+	withOwners := func(owners map[string]map[string]string) map[string]any {
+		settings := requiredSettings()
+		settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+		for key, value := range owners {
+			settings[key] = value
+		}
+		return settings
+	}
+	for _, tc := range []struct{ legacy, kind string }{
+		{"sandbox", "CLAIM_OWNER_KIND_SANDBOX"}, {"session", "CLAIM_OWNER_KIND_SESSION"}, {"connection", "CLAIM_OWNER_KIND_CONNECTION"},
+	} {
+		for _, owners := range []map[string]map[string]string{
+			{"claim_owners": {peertls.SessionsURI: tc.legacy}},
+			{"claim_owner_kinds": {peertls.SessionsURI: tc.kind}},
+		} {
+			writeSettings(t, withOwners(owners))
+			c, err := loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := c.claimOwners(); !maps.Equal(got, map[string]policyrpc.ClaimOwnerKind{peertls.SessionsURI: policyrpc.ClaimOwnerKind(tc.legacy)}) {
+				t.Errorf("%v read as %v, want %s", owners, got, tc.legacy)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		owners map[string]map[string]string
+		rule   string
+	}{
+		{map[string]map[string]string{
+			"claim_owners":      {peertls.SessionsURI: "session"},
+			"claim_owner_kinds": {peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"},
+		}, "message.oneof"},
+		{map[string]map[string]string{"claim_owner_kinds": {peertls.SessionsURI: "99"}}, "enum.defined_only"},
+		{map[string]map[string]string{"claim_owner_kinds": {peertls.SessionsURI: "CLAIM_OWNER_KIND_UNSPECIFIED"}}, "enum.not_in"},
+	} {
+		writeSettings(t, withOwners(tc.owners))
+		_, err := loadConfig()
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {
+			t.Errorf("%v violated rules %v, want [%s]", tc.owners, got, tc.rule)
+		}
+	}
+	settings := withOwners(map[string]map[string]string{"claim_owner_kinds": {peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"}})
+	delete(settings["grpc_tls"].(map[string]any), "client_ca_file")
+	writeSettings(t, settings)
+	if got := settingstest.RuleIDs(t, func() error { _, err := loadConfig(); return err }()); !slices.Equal(got, []string{"settings.service_client_trust"}) {
+		t.Errorf("claim_owner_kinds without a client CA violated %v, want [settings.service_client_trust]", got)
 	}
 }
 

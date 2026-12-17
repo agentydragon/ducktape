@@ -53,7 +53,7 @@ func (c config) validate() error {
 	}
 	s := c.settings
 	for _, callers := range [][]string{
-		s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), slices.Sorted(maps.Keys(s.GetClaimOwners())),
+		s.GetReaderServices(), s.GetWriterServices(), s.GetPolicyManagerServices(), slices.Sorted(maps.Keys(c.claimOwners())),
 	} {
 		if err := auth.ValidateServiceCallers(callers); err != nil {
 			return errors.New("invalid PolicyService service allowlist")
@@ -71,7 +71,22 @@ func environmentRequestTimeout(p *policycontrollerconfig.EnvironmentServicePeer)
 	return protosettings.Duration(p.GetRequestTimeout(), p.GetRequestTimeoutS(), time.Second)
 }
 
+var claimOwnerKinds = map[policycontrollerconfig.ClaimOwnerKind]policyrpc.ClaimOwnerKind{
+	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_SANDBOX:    policyrpc.ClaimOwnerSandbox,
+	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_SESSION:    policyrpc.ClaimOwnerSession,
+	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_CONNECTION: policyrpc.ClaimOwnerConnection,
+}
+
+// claimOwners reads claim_owner_kinds, else the deprecated claim_owners strings.
+// CLEANUP(added 2026-12-17): read claim_owner_kinds alone once claim_owners is reserved.
 func (c config) claimOwners() map[string]policyrpc.ClaimOwnerKind {
+	if kinds := c.settings.GetClaimOwnerKinds(); len(kinds) > 0 {
+		owners := make(map[string]policyrpc.ClaimOwnerKind, len(kinds))
+		for caller, kind := range kinds {
+			owners[caller] = claimOwnerKinds[kind]
+		}
+		return owners
+	}
 	owners := make(map[string]policyrpc.ClaimOwnerKind, len(c.settings.GetClaimOwners()))
 	for caller, kind := range c.settings.GetClaimOwners() {
 		owners[caller] = policyrpc.ClaimOwnerKind(kind)
