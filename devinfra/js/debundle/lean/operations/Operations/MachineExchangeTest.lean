@@ -159,6 +159,8 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "expected a var/call exchange")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "missing direct transfer across suspension")
+    let some _ := transferSchedule [.ecmascript] left right 0
+      | throw (IO.userError "low-fuel startup transfer did not use the reached-state consumer")
     deliveryAlias left us 42
     return
   if mode == "pair" then
@@ -345,8 +347,6 @@ public def main (args : List String) : IO Unit := do
       | throw (IO.userError "reached-state alias proof rejected the opposite pair order")
     let some _ := transferSchedule [.ecmascript] left right 248
       | throw (IO.userError "startup transfer did not use the reached-state fallback")
-    let some _ := transferSchedule [.ecmascript] left right 0
-      | throw (IO.userError "low-fuel startup transfer did not use the reached-state consumer")
     deliveryAlias left us 34
     deliveryAlias right vs 34
 
