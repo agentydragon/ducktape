@@ -3113,9 +3113,18 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_fragment",
-        "//devinfra/js/debundle/lean:corejs_literal_value",
         "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
         "//devinfra/js/debundle/lean:corejs_region_local",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_region_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_local_call",
+        "//devinfra/js/debundle/lean/operations:operations_machine_region",
     ],
 )
 
@@ -3155,7 +3164,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_host_promise",
-        "//devinfra/js/debundle/lean:corejs_literal_value",
+        "//devinfra/js/debundle/lean:corejs_primitive_literal",
     ],
 )
 

@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Fragment
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.LiteralValue
+public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.RegionLocal
 
 @[expose] public section
