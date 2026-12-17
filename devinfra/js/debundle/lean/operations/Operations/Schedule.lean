@@ -68,12 +68,6 @@ def MoveProof.strength : MoveProof ps a b → Strength
   | .ordered _ => .allOutcomes
   | .behavioral level .. => level
 
-theorem MoveProof.holds (proof : MoveProof ps a b) :
-    proof.strength.Holds (HostPromise.Worlds ps) a b := by
-  cases proof with
-  | ordered saved => exact fun w _ => saved.links.equalRuns w
-  | behavioral _ holds _ => exact holds
-
 /-- Only a check that permits exchanges can return a weaker schedule result.
 Both arms certify the entry's live export cells. -/
 inductive Checked (promises : List HostPromise) (source candidate : Program) (allowInitializerSwap : Bool) where

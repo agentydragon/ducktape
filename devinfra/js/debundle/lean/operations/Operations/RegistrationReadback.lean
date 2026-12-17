@@ -2,6 +2,7 @@ module
 
 public import Operations.GraphTrace
 public import Operations.RegistrationFrame
+import Operations.LegacyHolds
 
 @[expose] public section
 

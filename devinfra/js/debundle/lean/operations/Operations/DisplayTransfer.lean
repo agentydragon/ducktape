@@ -2,6 +2,7 @@ module
 
 public import Operations.DisplayRegistration
 public import EsmSplit.CoreJS.Schedule
+import EsmSplit.CoreJS.OrderedRunComparison
 
 @[expose] public section
 
