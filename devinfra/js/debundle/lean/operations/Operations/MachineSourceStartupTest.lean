@@ -8,30 +8,47 @@ open EsmSplit EsmSplit.Approaches.Operations ModuleFiles CoreJS MachineSourceSta
 
 private def raw := "function () { /* linked */ return value; }"
 
-private def fixture (write raises : Bool) : Except String CallableReceiver.Plan :=
-  let source := "function make(value){return " ++ raw ++ ";} function marker(){} " ++
-    "export const reader = make(11); const alias = reader; export const refs = [alias, reader]; " ++
-    (if write then "alias.note = 1; " else "") ++
+private inductive Intervening where
+  | array
+  | write
+  | keep
+  | touch
+  deriving BEq
+
+private def fixture (step : Intervening) (raises : Bool) : Except String CallableReceiver.Plan :=
+  let body := if step == .touch then "item.note = 1" else "item"
+  let middle := match step with
+    | .array | .write => "export const refs = [alias, reader]; " ++ (if step == .write then "alias.note = 1; " else "")
+    | .keep | .touch => "export const saved = helper(alias); "
+  let source := "function make(value){return " ++ raw ++ ";} function helper(item){return " ++ body ++ ";} " ++
+    "export const reader = make(11); const alias = reader; " ++ middle ++
     "export const text = reader.toString(); export const copy = text;" ++
     (if raises then " throw copy;" else "")
   CallableReceiver.prepare [("entry.mjs", source)] "entry.mjs"
-    [.move ⟨"entry.mjs", "factory.mjs", [0], .exact []⟩, .rename ⟨"entry.mjs", "marker", "shown"⟩]
+    [.move ⟨"entry.mjs", "factory.mjs", [0], .exact []⟩, .rename ⟨"entry.mjs", "helper", "shown"⟩]
 
 private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program : Program)
-    (side : program = p.initial.installed ∨ program = c.candidate) (write raises : Bool) : IO Unit := do
+    (side : program = p.initial.installed ∨ program = c.candidate) (step : Intervening) (raises : Bool) : IO Unit := do
   let some origin := SourceAllocation.origin? c 0 | throw (IO.userError "missing source site")
   let some h := SourceLinkOrigin.hoist? origin program side | throw (IO.userError "missing linked factory")
   let units := unitsOf h.linked.linked
-  let readId := if write then 6 else 5
+  let readId := if step == .write then 6 else 5
   let some (_, _, env) := units.find? (·.id == readId) | throw (IO.userError "missing read")
   for n in [0, 83] do
+    if step == .touch && n == 0 then
+      let .fuel := Machine.runUnits 17 units h.linked.ready | throw (IO.userError "writer returned too early")
+      if (startup? h n 2 readId).isSome then throw (IO.userError "accepted an exhausted writer")
+      continue
     let .unknown (.world "host function %Function.prototype.toString% is called") stopped :=
         Machine.runUnits (n + 17) units h.linked.ready | throw (IO.userError "missing stock refusal")
     let .ok (.obj a) _ := readVar env "reader" stopped | throw (IO.userError "missing reader")
     let .ok (.str source) _ := SourceMethod.invoke c.view (n + 9) a stopped
       | throw (IO.userError "reader lacks verified source")
     unless source.toString? == some raw do throw (IO.userError "wrong text")
-    if write then
+    if step == .keep then
+      let .ok (.obj saved) _ := readVar env "saved" stopped | throw (IO.userError "missing helper result")
+      unless saved == a do throw (IO.userError "helper did not return the reader")
+    if step == .write || step == .touch then
       let .ok (.num 1) _ := getProp (Machine.call 10) (.obj a) (.str "note") stopped
         | throw (IO.userError "write missed the reader")
       if (startup? h n 2 readId).isSome then throw (IO.userError "accepted a write with unchanged source")
@@ -61,10 +78,10 @@ private def exercise {p tree} (c : SourceReplayWorld.Certified p tree) (program 
       let .ok (.str copy) _ := readVar env "copy" final | throw (IO.userError "suffix missed the source")
       unless copy == source do throw (IO.userError "wrong copy")
       if (startup? h n 3 readId).isSome || (startup? h n 2 4).isSome || (startup? h n 2 6).isSome then
-        throw (IO.userError "accepted the alias, array or copy as a selected call")
+        throw (IO.userError "accepted the alias, intervening declaration or copy as a selected call")
 
-private def runCase (write raises : Bool) : IO Unit := IO.FS.withTempDir fun root => do
-  let p ← IO.ofExcept (fixture write raises)
+private def runCase (step : Intervening) (raises : Bool) : IO Unit := IO.FS.withTempDir fun root => do
+  let p ← IO.ofExcept (fixture step raises)
   let parts ← p.final.checked.parts.mapM fun part => do
     let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
       p.final.nodes part.file.source (some part.file.name) part.renames.display)
@@ -72,12 +89,14 @@ private def runCase (write raises : Bool) : IO Unit := IO.FS.withTempDir fun roo
             renames := part.renames } : OutputPart)
   let verdict ← certifyOutput (α := Unit) parts (root / "out") (root / "work") fun tree => do
     let cert ← IO.ofExcept (SourceReplayWorld.check p tree)
-    exercise cert p.initial.installed (.inl rfl) write raises
-    exercise cert cert.candidate (.inr rfl) write raises
+    exercise cert p.initial.installed (.inl rfl) step raises
+    exercise cert cert.candidate (.inr rfl) step raises
     return .ok ()
   IO.ofExcept verdict
 
 public def main : IO Unit := do
-  runCase false false
-  runCase false true
-  runCase true false
+  runCase .array false
+  runCase .array true
+  runCase .write false
+  runCase .keep false
+  runCase .touch false

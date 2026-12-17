@@ -114,12 +114,11 @@ def AtRead {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn a
 /-- Check the saved binding, capture, method and display once at initialization.
 The frame proves they survive to the read. Only the destination scope needs
 a lookup there, to rule out shadowing. -/
-def carriedWith? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
+def protectedRows? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
     (env : Env) (name : Name) (saved : S)
     (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
-    (destEnv : Env) (inside : S) (k : Nat)
-    (frame? : ∀ rows, Option (PLift (Kept rows saved inside))) :
-    Option (PLift (AtRead a inside destEnv name k)) := do
+    (destEnv : Env) (k : Nat) :
+    Option {rows : List Nat // ∀ inside : S, Kept rows saved inside → AtRead a inside destEnv name k} := do
   let some binding := env.vars.lookup name | none
   let ⟨dest⟩ ← SyntaxMatch.scalarEq (destEnv.vars.lookup name) (some binding)
   let ⟨slot⟩ ← SyntaxMatch.scalarEq (env.vars.lookup name) (some binding)
@@ -136,8 +135,8 @@ def carriedWith? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin star
   let ⟨plain⟩ ← SyntaxMatch.scalarEq method.proxy none
   let ⟨code⟩ ← SyntaxMatch.optionEq StateMatch.codeMatch method.code
     (some (.host IntrinsicName.functionPrototypeToString))
-  let ⟨kept⟩ ← frame? (footprint binding a.addr param)
-  return ⟨by
+  return ⟨footprint binding a.addr param, by
+    intro inside kept
     have initial : ReaderAt origin.d a.env binding a.addr param arg saved := by
       refine ⟨bound, ?_, cap, value⟩
       obtain ⟨o, atAddr, ordinary, closure⟩ := a.live
@@ -152,6 +151,17 @@ def carriedWith? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin star
       have methodAt := (kept.obj functionToString (by simp [footprint])).trans found
       rw [dispatch_lookup c.view (kept.display.trans shown)
         methodAt plain code atAddr ordinary closure (by rfl) (key := origin.d.key) (by rfl), origin.row]⟩
+
+/-- When the endpoint is already known, only a preservation proof is needed. -/
+def carriedWith? {start : S} {fn : Addr} {arg : Val} (a : Allocation origin start fn arg)
+    (env : Env) (name : Name) (saved : S)
+    (initialized : initVar env name (.obj a.addr) a.state = .ok () saved)
+    (destEnv : Env) (inside : S) (k : Nat)
+    (frame? : ∀ rows, Option (PLift (Kept rows saved inside))) :
+    Option (PLift (AtRead a inside destEnv name k)) := do
+  let ⟨rows, carry⟩ ← protectedRows? a env name saved initialized destEnv k
+  let ⟨kept⟩ ← frame? rows
+  return ⟨carry inside kept⟩
 
 /-- The machine prefix starts after the initializer's region reset. Entering
 the read region also leaves the cells, objects and display unchanged. -/
