@@ -20,6 +20,10 @@ private def host (reply : Primitive) : World where
     | .value (.prim (.num 7)), some k => (.done (.prim reply), some k)
     | _, st => (.unknown "unexpected registration step", st)
 
+private instance (reply : Primitive) : DecidableEq (host reply).σ := by
+  change DecidableEq (Option Nat)
+  infer_instance
+
 private def provider : List (Nat × Stmt) :=
   [(0, .decl .let_ "live" (.bool false)), (1, .decl .const "snapshot" (.var "live")),
    (2, .funDecl (.mk (.fixed "write") .normal false []
@@ -55,7 +59,7 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
     | .ok () s, .ok () legacy =>
       -- The ordered-link refusal still uses the evaluator. Its proof must
       -- describe the very same state reached after machine reentry.
-      let some ⟨same⟩ := @StateMatch.state world (inferInstanceAs (DecidableEq (Option Nat))) legacy s
+      let some ⟨same⟩ := StateMatch.state (w := host reply) legacy s
         | throw (IO.userError "the refusal proof and machine disagree after registration")
       unless (show Option Nat from s.world.state) == some 0 && s.cellAt live == some ⟨some (.bool true), true⟩ &&
           s.cellAt snapshot == some ⟨some (.bool false), false⟩ do
