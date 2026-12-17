@@ -249,8 +249,8 @@ roles that launch grants used to carry directly. Its PolicySets include only Ide
 rules. The `claude-ai` standing Identity and its `k8s-account-claude-ai` grant
 also use this model; `haku-agent` uses the `haku` preset's account. Their PolicyBindings use pure-egress
 a pure-egress `coinbase` PolicySet plus the account use set; the exact
-role sets remain `coinbase` and `plaid-diagnostics`. The single baseline keeps its existing
-`basic-identity` name so retained Identity grants continue to resolve; the older mixed `basic`
+role sets remain `coinbase` and `plaid-diagnostics`. The single baseline is `basic`, which
+also still renders as `basic-identity` until live bindings stop naming it; the older mixed
 policy and projected workload-token route are retired. The rendered contract does not by itself
 prove that the launch change has rolled out.
 

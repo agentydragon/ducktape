@@ -30,7 +30,7 @@ const githubReads = [
 ];
 const definitions: [string, JsonValue[]][] = [
   [
-    "basic-identity",
+    "basic",
     [
       {
         type: "action_auto_approve",

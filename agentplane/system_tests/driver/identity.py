@@ -31,9 +31,8 @@ IDENTITY_UID_LABEL = f"{GROUP}/identity-uid"
 CLAIM_RELEASE_SECONDS = 75
 
 
-# These preset-less launches grant the Identity-compatible baseline. Standing ServiceAccount
-# callers retain the projected-token route in `basic`. Kept literal so the driver does not import cdk8s.
-LAUNCH_DEFAULT_POLICY_SETS = ("basic-identity", "inference-experiments")
+# These preset-less launches grant the Identity-compatible baseline. Kept literal so the driver does not import cdk8s.
+LAUNCH_DEFAULT_POLICY_SETS = ("basic", "inference-experiments")
 
 
 class ScenarioIdentity(TypedDict):

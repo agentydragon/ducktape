@@ -87,7 +87,7 @@ async def test_thread_form_dense_identity_grants(view: VisualPage, app: Agentpla
     await section.scroll_into_view_if_needed()
     await view.check(context="dense identity grants in new thread form")
     await view.capture(target=view.page.locator("#app"))
-    await _open_policy_set(section, "basic-identity")
+    await _open_policy_set(section, "basic")
     await view.capture("policy-set-details", target=view.page.locator("#app"))
 
 
