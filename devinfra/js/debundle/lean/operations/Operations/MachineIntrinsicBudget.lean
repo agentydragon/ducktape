@@ -33,6 +33,7 @@ structure Capture (ps : List HostPromise) (s : State World.probe) (id : Nat)
   value : Val
   bound : env.vars.lookup x = some dest
   live : ∃ old, s.cellAt dest = some ⟨some old, true⟩
+  descriptor : ∃ entry ∈ HostPromise.intrinsics ps, e = entry.readExpr ∧ entry.DirectRead
   budget : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s (id, .decl .var x e, env)
   cost : budget.threshold = 10
   written : budget.next = {s.assign dest value with region := 0}
@@ -48,7 +49,8 @@ def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : E
       let ⟨same⟩ ← entry.readMatch e
       let ⟨direct⟩ ← entry.directRead?
       let v := entry.property.value.val
-      return ⟨dest.val, v, dest.property, ⟨old, active⟩, ⟨10, {s.assign dest.val v with region := 0}, by
+      return ⟨dest.val, v, dest.property, ⟨old, active⟩,
+        ⟨entry, mem, same, direct⟩, ⟨10, {s.assign dest.val v with region := 0}, by
         intro fuel w hw d
         have read : Reads {linkState w d s with region := id+1} env e 7 v := by
           rw [same]

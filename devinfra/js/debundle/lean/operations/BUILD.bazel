@@ -1974,6 +1974,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_lexical_exchange",
+        ":operations_machine_intrinsic_budget",
         "//devinfra/js/debundle/lean:corejs_host_promise",
         "//devinfra/js/debundle/lean:corejs_regexp_factory",
         "//devinfra/js/debundle/lean:corejs_stable_intrinsic",
@@ -1984,6 +1985,7 @@ lean_proof_test(
     name = "stable_read_axioms_test",
     modules = ["Operations.StableRead"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
