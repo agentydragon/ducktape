@@ -61,18 +61,25 @@ def checked? (call : Call World.probe) (a : Addr) (s : State World.probe) :
 
 variable {p : CallableReceiver.Plan} {tree : Readback}
 
-/-- Use the original receiver when the method is inherited. Lookup may
-run a getter or a proxy trap. Only the final call receives the source view. -/
-def invoke (view : View p tree) (n : Nat) (a : Addr) : M W Val := do
-  let method ← getProp (Machine.call n) (.obj a) (.str "toString")
-  dispatchWith view n method (.obj a) []
+@[expose] def expression (name : Name) : Expr := .callMethod (.var name) (.str "toString") []
+
+/-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) keeps the
+original base as thisValue. A getter uses the budget at lookup and the
+final dispatcher runs in the state left by that lookup. -/
+@[expose] def invokeWith (lookupFuel : Nat) (call : Call W) (base : Val) : M W Val := do
+  let method ← getProp (Machine.call lookupFuel) base (.str "toString")
+  call method base []
+
+/-- A standalone probe supplies the same bound to both operations. -/
+def invoke (view : View p tree) (n : Nat) (a : Addr) : M W Val :=
+  invokeWith n (dispatchWith view n) (.obj a)
 
 /-- Keep the actual lookup successor, including on a stale intrinsic or
 an override. A successful lookup alone cannot authorize source text. -/
 theorem invoke_of_lookup (view : View p tree) {n : Nat} {a : Addr} {s t : State W} {method : Val}
     (looked : getProp (Machine.call n) (.obj a) (.str "toString") s = .ok method t) :
     invoke view n a s = dispatchWith view n method (.obj a) [] t := by
-  simp only [invoke, M.bind_apply, looked]
+  simp only [invoke, invokeWith, M.bind_apply, looked]
 
 /-- A successful intrinsic call authenticates the original receiver in
 the heap left by the lookup. In particular it preserves any getter write. -/

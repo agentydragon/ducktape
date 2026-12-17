@@ -285,6 +285,20 @@ uses the schedule. [RecursiveSource](Operations/RecursiveSource.lean)
 owns the comparison with stock recursive evaluation, including the
 proof that substituting the stock dispatcher recovers every outcome.
 
+## 2026-12-17: binding the result of a method call
+
+For `const result = x.toString()`, the [machine proof](Operations/MachineSourceMethod.lean)
+starts with 11 + n statement steps. A getter can use 5 + n steps. Evaluating
+the empty argument list and entering the call leave 3 + n for the method.
+Stock dispatch reproduces the entire statement result. With source dispatch,
+a successful intrinsic read binds the text in the state left by lookup.
+The suffix starts in the root region at the original statement budget.
+
+The [test](Operations/MachineSourceMethodTest.lean) installs one seven-step
+closure as a getter and as a data override. The getter can first finish at
+13 statement steps and the override at 15. It also checks the effects of
+a returning getter and compares the full state of a throwing getter.
+
 ## 2026-12-17: replacing a private row during a source read
 
 [SourceIsolation](Operations/SourceIsolation.lean) checks the stored
