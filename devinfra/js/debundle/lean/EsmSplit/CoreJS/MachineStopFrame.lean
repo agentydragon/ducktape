@@ -33,7 +33,7 @@ theorem runAwaitValue_frame (n : Nat) (v : Val) (safe : SafeVal A v)
     (stack : List Frame) (roots : SavedRoots A stack) :
     ReachFrame G r R cells A (SafePause A stack)
       (run (n + 1) (.ret (.vals [v]), .primArgs .awaitValue :: stack) : M W Ret) :=
-  reachFrame_pure r R cells A (.paused v stack) ⟨v, safe, roots, rfl⟩
+  reachFrame_pure r R cells A (P := SafePause A stack) (Ret.paused v stack) ⟨v, safe, roots, rfl⟩
 
 /-- The target determines the prefix in front of the suspended caller. -/
 def savedTarget (env : Env) (target : AwaitTarget) (stack : List Frame) : List Frame :=
