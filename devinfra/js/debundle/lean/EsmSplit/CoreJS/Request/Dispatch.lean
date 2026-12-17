@@ -507,7 +507,7 @@ private theorem react_nodes (reaction : PromiseReaction) (o : Obj) (n : HeapNode
     · refine Or.inl (Obj.promise_nodes found ?_)
       cases slot <;> simpa [PromiseSlot.react, PromiseSlot.nodes, added] using mem
 
-private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise : Addr}
+theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) {promise : Addr}
     (hp : A (.obj promise)) (reaction : PromiseReaction) (safe : ∀ n ∈ reaction.nodes, A n) :
     ReachFrame G r R cells A (fun _ => True) (performPromiseThen promise reaction : M W Unit) := by
   unfold performPromiseThen
@@ -521,7 +521,7 @@ private theorem reachFrame_performPromiseThen {r R cells A} (away : Away r R A) 
   · exact reachFrame_enqueueJobs _
   · exact reachFrame_unknown r R cells A _ _
 
-private theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
+theorem reachFrame_awaitedPromise {r R cells A} (away : Away r R A)
     (outside : ∀ a : Addr, Runs G r a.region → A (.obj a)) (promiseRoot : A (.obj promiseProto))
     {call : Call W} (calls : CallFramed G r R cells A call) (framed : AsyncPrefix.ObjectFramed G r R cells A call)
     (value : Val) (safe : SafeVal A value) :

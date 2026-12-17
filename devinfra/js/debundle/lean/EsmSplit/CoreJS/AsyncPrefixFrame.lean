@@ -88,7 +88,7 @@ def ObjectFramed (G : Nat → Prop) (r : Nat) (R : Addr → Prop) (cells : List 
   ∀ promise source, A (.obj promise) → A (.obj source) →
     ReachFrame G r R cells A (SafeVal A) (resolveObject call promise source)
 
-private theorem complete_reachFrame {r R cells A} (away : Away r R A) {call : Call W}
+theorem complete_reachFrame {r R cells A} (away : Away r R A) {call : Call W}
     (framed : ObjectFramed G r R cells A call) (promise : Addr) (hp : A (.obj promise)) (result : Except Val Val)
     (safe :
       match result with
