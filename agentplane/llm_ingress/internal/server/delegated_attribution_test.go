@@ -65,15 +65,22 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	c.settings.Attribution.Baggage = []*llmingressconfig.Field{
 		claimField("litellm.metadata.spend_logs_metadata.agentplane.identity", verifiedIdentity),
 		claimField("litellm.metadata.spend_logs_metadata.agentplane.session_id", verifiedSessionID),
+		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.step_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID.Enum()},
+		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID.Enum()},
+		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_no"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO.Enum()},
 	}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := serveIngressTestHandler(t, handler)
+	const stepID, attemptID = "00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000102"
 	headers := delegatedHeaders(t, identity, sessionProvenance("00000000-0000-4000-8000-000000000077"))
 	headers.Del("Authorization")
 	headers.Set("x-codex-exclude", "tools,usage.attribution")
+	headers.Set("x-agentplane-step-id", stepID)
+	headers.Set("x-agentplane-attempt-id", attemptID)
+	headers.Set("x-agentplane-attempt-no", "2")
 	for _, tc := range []struct {
 		name, actor string
 		bearer      bool
@@ -150,6 +157,58 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	if verifiedBaggage.Member("litellm.metadata.spend_logs_metadata.agentplane.session_id").Value() != want["agentplane.session_id"] || verifiedBaggage.Member("untrusted").Value() != "" {
 		t.Fatalf("unexpected delegated baggage %v", verifiedBaggage)
 	}
+	for key, value := range map[string]string{"step_id": stepID, "attempt_id": attemptID, "attempt_no": "2"} {
+		if got := verifiedBaggage.Member("litellm.metadata.spend_logs_metadata.agentplane." + key).Value(); got != value {
+			t.Fatalf("baggage %s = %q, want %q", key, got, value)
+		}
+	}
+	for name := range forwarded[0].headers {
+		if strings.HasPrefix(strings.ToLower(name), "x-agentplane-") {
+			t.Fatalf("forwarded caller header %s", name)
+		}
+	}
+}
+
+// Only a delegating central sampler may name its provider call, in canonical form, once each.
+func TestDelegatedClaimsProviderCallHeaders(t *testing.T) {
+	const session, step, attempt = "00000000-0000-4000-8000-000000000201", "00000000-0000-4000-8000-00000000020a", "00000000-0000-4000-8000-00000000020b"
+	sampler := verifiedCaller{sessionID: session}
+	workload := verifiedCaller{claims: map[verifiedClaim]string{verifiedPodName: "pod"}}
+	for _, tc := range []struct {
+		name   string
+		caller verifiedCaller
+		header http.Header
+		want   map[verifiedClaim]string
+		status int
+	}{
+		{
+			"sampler names the call", sampler,
+			http.Header{"X-Agentplane-Step-Id": {step}, "X-Agentplane-Attempt-Id": {attempt}, "X-Agentplane-Attempt-No": {"3"}},
+			map[verifiedClaim]string{verifiedSessionID: session, verifiedStepID: step, verifiedAttemptID: attempt, verifiedAttemptNo: "3"},
+			0,
+		},
+		{"sampler without the headers", sampler, http.Header{}, map[verifiedClaim]string{verifiedSessionID: session}, 0},
+		{"workload", workload, http.Header{"X-Agentplane-Step-Id": {step}}, nil, http.StatusForbidden},
+		{"upper-case UUID", sampler, http.Header{"X-Agentplane-Step-Id": {strings.ToUpper(step)}}, nil, http.StatusBadRequest},
+		{"not a UUID", sampler, http.Header{"X-Agentplane-Attempt-Id": {"attempt-1"}}, nil, http.StatusBadRequest},
+		{"duplicate", sampler, http.Header{"X-Agentplane-Step-Id": {step, step}}, nil, http.StatusBadRequest},
+		{"zero attempt", sampler, http.Header{"X-Agentplane-Attempt-No": {"0"}}, nil, http.StatusBadRequest},
+		{"padded attempt", sampler, http.Header{"X-Agentplane-Attempt-No": {"01"}}, nil, http.StatusBadRequest},
+		{"attempt beyond smallint", sampler, http.Header{"X-Agentplane-Attempt-No": {"32768"}}, nil, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, refusal := delegatedClaims(tc.header, tc.caller)
+			if tc.status != 0 {
+				if refusal == nil || refusal.status != tc.status {
+					t.Fatalf("refusal=%v, want status %d", refusal, tc.status)
+				}
+				return
+			}
+			if refusal != nil || !maps.Equal(got, tc.want) {
+				t.Fatalf("claims=%v refusal=%v, want %v", got, refusal, tc.want)
+			}
+		})
+	}
 }
 
 // A configured session_id field names its own key in each destination, and a caller without a Session omits it.
@@ -163,7 +222,7 @@ func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
 		Headers: []*llmingressconfig.Field{claimField("x-test-session", verifiedSessionID)},
 	}
 	const sessionID = "00000000-0000-4000-8000-000000000088"
-	withSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, sessionID)
+	withSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, map[verifiedClaim]string{verifiedSessionID: sessionID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +239,7 @@ func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
 	if got := parsed.Member("test.baggage.session").Value(); got != sessionID {
 		t.Fatalf("baggage member = %q", got)
 	}
-	withoutSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, "")
+	withoutSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

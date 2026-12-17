@@ -27,8 +27,8 @@ object is:
 ```
 
 `attribution` maps literal output keys to verified caller fields: `namespace`, `service_account`,
-`pod_name`, `pod_uid`, `identity`, `identity_uid` or `session_id`. Identity callers have no `namespace` or
-`service_account` claims; only a delegated central-sampler call has a `session_id`. A field the caller lacks is omitted, never sent empty. The default sends all seven as `agentplane.*` JSON members in
+`pod_name`, `pod_uid`, `identity`, `identity_uid`, `session_id`, `step_id`, `attempt_id` or `attempt_no`. Identity callers have no `namespace` or
+`service_account` claims; only a delegated central-sampler call has a `session_id`, `step_id`, `attempt_id` or `attempt_no`. A field the caller lacks is omitted, never sent empty. The default sends all seven as `agentplane.*` JSON members in
 `x-litellm-spend-logs-metadata`. Staging also configures
 the `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
 LiteLLM places on its normal request span before the upstream call. For example, a custom
@@ -179,6 +179,12 @@ the envelope and all caller-provided attribution before forwarding. Duplicate, m
 absent delegation proof, unlisted actors, Action provenance and combined bearer credentials fail
 closed. `x-agentplane-session-id` is refused, including beside a valid envelope. Central Sessions do
 not need an environment attachment; the typed proof names the execution Identity independently.
+
+The sampler also names the provider call in `x-agentplane-step-id` (the logical request, shared by its retries),
+`x-agentplane-attempt-id` and `x-agentplane-attempt-no` (one attempt). The ingress accepts them only on a delegated
+call, as canonical UUIDs and a positive integer up to 32767, each once. Any other caller sending one is refused
+(403), and a malformed value is a 400. They feed the `VERIFIED_CLAIM_STEP_ID`, `_ATTEMPT_ID` and `_ATTEMPT_NO` claims (enum `claim` only; the
+deprecated `source` strings do not name them) and are never forwarded. The mTLS-authenticated sampler asserts them, so they are audit correlation, not proof.
 
 `model_config_service_callers` separately grants exact service SPIFFE IDs access to ModelConfig
 RPCs. Both service allowlists require listener SPIFFE client trust and default empty.

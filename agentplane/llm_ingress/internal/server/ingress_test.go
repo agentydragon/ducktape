@@ -499,7 +499,7 @@ func directCaller(subject auth.Subject) verifiedCaller {
 
 // forwardedHeaders applies what Rewrite applies to the outgoing request headers.
 func forwardedHeaders(headers http.Header, subject auth.Subject, attribution *llmingressconfig.Attribution) (http.Header, error) {
-	verified, err := verifiedRequestHeaders(subjectClaims(subject), testBackendKey, attribution, "")
+	verified, err := verifiedRequestHeaders(subjectClaims(subject), testBackendKey, attribution, nil)
 	if err != nil {
 		return nil, err
 	}

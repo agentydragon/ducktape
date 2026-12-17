@@ -91,6 +91,7 @@ func TestAttributionConfig(t *testing.T) {
 		{name: "default"},
 		{name: "baggage only", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: Custom.PodUid\n      source: pod_uid\n    - key: Custom.Identity\n      source: identity\n"},
 		{name: "session_id source", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: custom.session\n          source: session_id\n  baggage:\n    - key: langfuse.session.id\n      source: session_id\n"},
+		{name: "provider call claims", yaml: "attribution:\n  baggage:\n    - key: call.step\n      claim: VERIFIED_CLAIM_STEP_ID\n    - key: call.attempt\n      claim: VERIFIED_CLAIM_ATTEMPT_ID\n    - key: call.number\n      claim: VERIFIED_CLAIM_ATTEMPT_NO\n"},
 		{name: "plain header", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      source: session_id\n"},
 		{name: "plain header reserved name", yaml: "attribution:\n  headers:\n    - key: x-litellm-spend-logs-metadata\n      source: session_id\n", fails: true},
 		{name: "plain header without x- prefix", yaml: "attribution:\n  headers:\n    - key: session-id\n      source: session_id\n", fails: true},
@@ -140,6 +141,23 @@ func TestAttributionConfig(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The provider call claims exist only as enum values; the deprecated source strings never name them.
+func TestFieldClaimReadsProviderCallClaims(t *testing.T) {
+	for claim, want := range map[llmingressconfig.VerifiedClaim]verifiedClaim{
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID:    verifiedStepID,
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID: verifiedAttemptID,
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO: verifiedAttemptNo,
+	} {
+		field := &llmingressconfig.Field{Key: proto.String("k"), Claim: claim.Enum()}
+		if err := protovalidate.Validate(field); err != nil {
+			t.Fatal(err)
+		}
+		if got := fieldClaim(field); got != want {
+			t.Errorf("%v read as %q, want %q", claim, got, want)
+		}
 	}
 }
 
