@@ -267,6 +267,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	t.Cleanup(func() { _ = firstConnection.Close() })
 	t.Cleanup(func() { _ = secondConnection.Close() })
 	assertReporting(t, ca, first.server, second.server)
+	assertReporterRestart(t, ca, first.server, second.server)
 	assertRuntimeProxyAuthorization(t, ca, first.server)
 	assertRuntimeProxyAuthorization(t, ca, second.server)
 	target := &identitypb.EnvironmentTarget{Namespace: servingTestNamespace, Name: sandboxName, Uid: string(sandbox.UID)}
@@ -956,4 +957,62 @@ func mutualTLS(certificate peertls.Config) *peertlsconfig.Security {
 	return &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
 		CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile), CaFile: proto.String(certificate.CAFile),
 	}}
+}
+
+func assertReporterRestart(t *testing.T, ca *peertlstesting.CA, first, second *Server) {
+	t.Helper()
+	ctx, cancel := callContext(t)
+	defer cancel()
+	type reportStream = grpc.BidiStreamingClient[environmentpb.RuntimeReport, emptypb.Empty]
+	open := func(server *Server) reportStream {
+		t.Helper()
+		conn := clientConnection(t, ca, server, peertls.RuntimeProxyURI)
+		t.Cleanup(func() { conn.Close() })
+		stream, err := environmentpb.NewRuntimeObservationServiceClient(conn).ReportRuntimeObservations(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stream
+	}
+	send := func(stream reportStream, frame *environmentpb.RuntimeReport, want codes.Code) {
+		t.Helper()
+		if err := stream.Send(frame); err != nil && err != io.EOF {
+			t.Fatal(err)
+		}
+		if _, err := stream.Recv(); status.Code(err) != want {
+			t.Fatalf("report %v: %v, want %v", frame, err, want)
+		}
+	}
+	old := open(first)
+	previous := &environmentpb.RuntimeReport{ReplicaId: "restart", Version: "old", StreamGeneration: 1}
+	send(old, previous, codes.OK)
+	replacement := open(second)
+	current := &environmentpb.RuntimeReport{ReplicaId: "restart", Version: "new", StreamGeneration: 2, Synchronized: true}
+	send(replacement, current, codes.OK)
+	// Neither a delayed heartbeat nor a new stream replaying the old generation
+	// may overwrite or disconnect the replacement on the other server.
+	send(old, previous, codes.Aborted)
+	send(open(first), previous, codes.Aborted)
+	app := clientConnection(t, ca, first, peertls.AppURI)
+	defer app.Close()
+	check := func(state environmentpb.GatewaySyncState) {
+		t.Helper()
+		page, err := environmentpb.NewEnvironmentServiceClient(app).ListRuntimeAssignments(ctx, &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range page.Gateways {
+			if g.ReplicaId == current.ReplicaId {
+				if g.Version != current.Version || g.SyncState != state {
+					t.Fatalf("replacement: %v, want %v", g, state)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing replacement: %v", page.Gateways)
+	}
+	check(environmentpb.GatewaySyncState_GATEWAY_SYNC_STATE_SYNCHRONIZED)
+	send(replacement, current, codes.OK)
+	send(replacement, &environmentpb.RuntimeReport{ReplicaId: "other", StreamGeneration: 2}, codes.InvalidArgument)
+	check(environmentpb.GatewaySyncState_GATEWAY_SYNC_STATE_STALE)
 }
