@@ -1,4 +1,5 @@
-# Per-machine SSH identity registered with both Forgejo and GitLab.
+# Per-machine SSH identity registered with GitLab. Named for Forgejo, where it was first
+# registered; renaming moves the key path and its SOPS files.
 # Decrypted from SOPS at home-manager activation time using ~/.ssh/id_ed25519.
 {
   config,
@@ -43,7 +44,6 @@ in
           IdentitiesOnly = true;
         })
         {
-          "git.allegedly.works" = 2222;
           "gitlab.allegedly.works" = 2223;
         };
   };

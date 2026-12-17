@@ -5131,15 +5131,6 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            app.kubernetes.io/instance: forgejo
-            app.kubernetes.io/name: forgejo
-            k8s:io.kubernetes.pod.namespace: forgejo
-      toPorts:
-        - ports:
-            - port: "3000"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
             app.kubernetes.io/name: ollama
             k8s:io.kubernetes.pod.namespace: ollama
       toPorts:

@@ -78,7 +78,6 @@ from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.cert_manager.interception_ca import interception_root_ca
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.forgejo import app as forgejo  # a bare `app.HTTP` would not say whose
 from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
 from cluster.cdk8s.litellm import endpoint as litellm
@@ -383,7 +382,7 @@ def _egress_policies(
                     #
                     # No credentialRef: these are public, unauthenticated reads, so there is nothing to
                     # substitute and a compromised box gains no identity here. That is also why the
-                    # methods are narrowed, unlike the Kubernetes and Forgejo rules -- with no
+                    # methods are narrowed, unlike the Kubernetes rules -- with no
                     # credential behind it, GET and HEAD genuinely bound what this admits rather than
                     # bounding the request while the authority stays whole. HEAD is here because an OCI
                     # pull checks a manifest with it before fetching.
@@ -887,7 +886,6 @@ class Egress(Construct):
                 environment_service.environments_service(namespace).egress(),
                 notifications.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
-                forgejo.HTTP.egress(),
                 ollama.AUTH_PROXY.egress(),
                 litellm.SERVICE.egress(),
                 # hostNetwork: Cilium sees the node, not an endpoint.
