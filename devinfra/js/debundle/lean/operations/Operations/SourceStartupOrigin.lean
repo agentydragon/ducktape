@@ -81,8 +81,6 @@ structure Startup (h : Hoist origin program) (k : Nat) where
   creation : make.stmt = .decl .const readerName (init factory arg)
   resolved : Resolved h make.inside make.env factory
   allocation : Allocation origin make.inside h.fn (.num arg)
-  dispatched : invoke c (k + 4) (.obj h.fn) .undef [.num arg] make.inside =
-    .ok (.obj allocation.addr) allocation.state
   saved : S
   initialized : initVar make.env readerName (.obj allocation.addr) allocation.state = .ok () saved
   read : Position c (k + 6) make.rest { saved with region := 0 }
@@ -125,6 +123,17 @@ theorem Startup.intrinsic (r : Startup h k) :
   unfold invoke
   rw [RecursiveSource.intrinsic]
   exact r.presented
+
+/-- Factory entry already witnesses the returned closure and its store.
+At every supported budget the recursive call reaches that same expression. -/
+theorem Startup.dispatched (r : Startup h k) :
+    invoke c (k + 4) (.obj h.fn) .undef [.num r.arg] r.make.inside =
+      .ok (.obj r.allocation.addr) r.allocation.state := by
+  obtain ⟨o, found, plain, code⟩ := r.allocation.factoryCode
+  unfold invoke RecursiveSource.call
+  rw [RecursiveSource.call_return callSite c.view found plain code [.num r.arg] k,
+    M.bind_apply, r.allocation.entry]
+  exact r.allocation.expression
 
 theorem Startup.created (r : Startup h k) :
     inRegion r.make.id (step (invoke c) (k + 6) r.make.env r.make.stmt) r.make.before =
@@ -248,8 +257,6 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
   let ⟨creation⟩ ← SyntaxMatch.stmtEq make.stmt (.decl .const name (init factory arg))
   let ⟨resolved⟩ ← resolve? h make.inside make.env factory
   let a ← allocate? origin make.inside h.fn (.num arg)
-  let ⟨ran⟩ ← returns? (invoke c (k + 4) (.obj h.fn) .undef [.num arg]) make.inside
-    (.obj a.addr) a.state
   match initialized : initVar make.env name (.obj a.addr) a.state with
   | .ok () saved =>
     let read ← position? c (k + 6) make.rest { saved with region := 0 } readId
@@ -260,14 +267,13 @@ def startup? (h : Hoist origin program) (k makeId readId : Nat)
       | .independentDecls | .checkedCalls => carried? path a make.env name saved initialized read
       | .revalidate => do
         let ⟨receiver⟩ ← returns? (readVar read.env name) read.inside (.obj a.addr) read.inside
-        let ⟨_, live, _⟩ ← a.check? read.inside a.addr (k + 3)
-        let ⟨capture, intrinsic⟩ ← a.observe? read.inside a.addr (k + 3)
+        let ⟨live, capture, intrinsic⟩ ← a.observe? read.inside a.addr (k + 3)
         return ⟨receiver, live, capture, intrinsic⟩)
     let ⟨method⟩ ← returns? (getProp (callFn (k + 4)) (.obj a.addr) (.str "toString")) read.inside
       (.obj functionToString) read.inside
     match stored : initVar read.env result (.str origin.text) read.inside with
     | .ok () after =>
-      return ⟨make, factory, name, arg, creation, resolved, a, ran, saved, initialized, read,
+      return ⟨make, factory, name, arg, creation, resolved, a, saved, initialized, read,
         result, source, receiver, method, live, (live.transfer k (k + 3)).trans capture,
         by
           unfold invoke at intrinsic

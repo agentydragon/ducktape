@@ -244,6 +244,7 @@ preserves the entire state, its output state is the source read's input. -/
 def Allocation.observe? {initial : State World.probe}
     (r : Allocation origin initial fn arg) (current : State World.probe) (receiver : Addr)
     (n : Nat) : Option (PLift (
+      Live current receiver r.env origin.d.child ∧
       callFn (n + 4) (.obj receiver) .undef [] current = .ok arg current ∧
       RecursiveSource.call (some c.view) (n + 1) (.obj functionToString) (.obj receiver) [] current =
         .ok (.str origin.text) current)) := do
@@ -259,7 +260,7 @@ def Allocation.observe? {initial : State World.probe}
       let ⟨unchanged⟩ ← StateMatch.probe after current
       return ⟨by
         rw [scope, unchanged] at entry
-        exact ⟨Live.call live entry binding value n, source⟩⟩
+        exact ⟨live, Live.call live entry binding value n, source⟩⟩
     | _ => none
 
 /-- Even a second approved key cannot substitute for the allocated site's key. -/

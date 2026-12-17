@@ -5260,6 +5260,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Position.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.created",
+        "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.dispatched",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.machineRead",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.resume",
         "EsmSplit.Approaches.Operations.SourceStartupOrigin.Startup.sourceValue",
