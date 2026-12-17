@@ -102,17 +102,25 @@ func (h *shadowHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream
 
 type shadowRuntime struct {
 	environmentruntimepb.UnimplementedEnvironmentRuntimeServer
-	boots   chan string
+	streams chan (<-chan string)
 	watches atomic.Int32
 }
 
 func (r *shadowRuntime) WatchState(req *environmentruntimepb.WatchStateRequest, stream grpc.ServerStreamingServer[environmentruntimepb.WatchStateResponse]) error {
 	r.watches.Add(1)
+	// A cancelled handler can still be receiving when its replacement starts.
+	// Bind each watch to its own feed so it cannot steal the next boot.
+	var boots <-chan string
+	select {
+	case <-stream.Context().Done():
+		return stream.Context().Err()
+	case boots = <-r.streams:
+	}
 	for {
 		select {
 		case <-stream.Context().Done():
 			return stream.Context().Err()
-		case boot := <-r.boots:
+		case boot := <-boots:
 			if err := stream.Send(&environmentruntimepb.WatchStateResponse{
 				SandboxUid: req.SandboxUid, IncarnationUid: req.IncarnationUid, EnvironmentRuntimeBootId: boot,
 			}); err != nil {
@@ -134,20 +142,22 @@ func TestShadowOutageDoesNotInterruptSessionsOrMaskRuntimeFailure(t *testing.T) 
 		t.Fatal(err)
 	}
 	backend := grpc.NewServer(grpc.Creds(credentials))
-	runtime := &shadowRuntime{boots: make(chan string, 1)}
+	runtime := &shadowRuntime{streams: make(chan (<-chan string), 1)}
 	host := &shadowHost{pulses: make(chan struct{}, 1)}
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(backend, runtime)
 	harnesshostpb.RegisterHarnessHostServer(backend, host)
 	d.target = grpcserver.Serve(t, backend)
 	uid := string(f.sandbox.UID)
 	var inventory ShadowInventory
-	start := func(boot string) (*runtimeConnection, <-chan struct{}, <-chan error) {
+	firstBoots, secondBoots := make(chan string, 1), make(chan string, 1)
+	start := func(boots chan string, boot string) (*runtimeConnection, <-chan struct{}, <-chan error) {
 		t.Helper()
-		runtime.boots <- boot
+		boots <- boot
+		runtime.streams <- boots
 		_, done, result := runObserver(t, server, d)
 		return awaitConnection(t, server, uid, boot, done), done, result
 	}
-	original, done, result := start("first")
+	original, done, result := start(firstBoots, "first")
 	proxy := serveServer(t, server, server.RegisterProxy)
 	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SessionsURI), 15*time.Second)
 	defer cancel()
@@ -244,11 +254,11 @@ func TestShadowOutageDoesNotInterruptSessionsOrMaskRuntimeFailure(t *testing.T) 
 		}
 		return o
 	}
-	runtime.boots <- "second"
+	firstBoots <- "second"
 	if o := failed(codes.Aborted, first); o.State != environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_BOOT_CHANGED {
 		t.Fatalf("boot change: %v", o)
 	}
-	_, done, result = start("second")
+	_, done, result = start(secondBoots, "second")
 	second := connected(false, 3, "second")
 	if second <= first {
 		t.Fatalf("replacement reused generation %d", second)
@@ -258,7 +268,7 @@ func TestShadowOutageDoesNotInterruptSessionsOrMaskRuntimeFailure(t *testing.T) 
 	if _, err := api.Clientset.CoreV1().Pods(f.namespace).Update(t.Context(), pod, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	runtime.boots <- "second"
+	secondBoots <- "second"
 	failed(codes.PermissionDenied, second)
 }
 
