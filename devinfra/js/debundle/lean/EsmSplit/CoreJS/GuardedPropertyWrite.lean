@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.OwnDataRead
 
 @[expose] public section
 

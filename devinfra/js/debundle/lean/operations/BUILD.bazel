@@ -2185,7 +2185,7 @@ lean_library(
     srcs = ["Operations/DisplayWriter.lean"],
     module_system = True,
     deps = [
-        "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_reachability",
         "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:hoisted_function_link",
@@ -3205,7 +3205,7 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_machine",
-        "//devinfra/js/debundle/lean:corejs_move_local",
+        "//devinfra/js/debundle/lean:corejs_region_local",
     ],
 )
 
@@ -3372,6 +3372,15 @@ lean_library(
     deps = [":operations_shared_prefix"],
 )
 
+assert_no_deps(
+    name = "operations_machine_prefix_frames_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_declaration",
+        "//devinfra/js/debundle/lean/operations:operations_machine_reduction",
+    ],
+)
+
 lean_library(
     name = "operations_machine_dense_spread",
     testonly = False,
@@ -3475,8 +3484,8 @@ lean_library(
     deps = [
         ":operations_machine_initializer",
         ":operations_ordered_execution",
+        "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_link_world",
-        "//devinfra/js/debundle/lean:corejs_reachability",
     ],
 )
 
@@ -4580,6 +4589,12 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_link_world",
         "//devinfra/js/debundle/lean:corejs_runtime_web_startup",
     ],
+)
+
+assert_no_deps(
+    name = "operations_reference_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_reference"],
 )
 
 executable_test(
@@ -6512,8 +6527,8 @@ lean_library(
         ":operations_machine_exchange",
         ":operations_machine_sites",
         ":operations_ordered_machine",
-        "//devinfra/js/debundle/lean:corejs_class_parents",
         "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_own_data_read",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_array_prototype",
     ],
 )

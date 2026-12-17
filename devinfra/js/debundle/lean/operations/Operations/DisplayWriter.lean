@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.RetainedCallback

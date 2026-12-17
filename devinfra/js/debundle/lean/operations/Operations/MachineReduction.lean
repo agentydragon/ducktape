@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.RegionLocal
 
 public section
 

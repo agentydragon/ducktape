@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.LinkedPivotReads
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
-public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.PrefixReadShape
 
 @[expose] public section
 

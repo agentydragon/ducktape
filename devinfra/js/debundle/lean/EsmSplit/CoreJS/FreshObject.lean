@@ -1,7 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.LinkWorld
+public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.WritableGlobal
 
 @[expose] public section
