@@ -13,8 +13,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -111,7 +111,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer hub.Close()
 	// The connection does not dial until its first call, so a peer that is down does not stop the service starting.
 	sessionDispatcher := s.GetSessionDispatcher()
-	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(),
+	dispatcherConnection, err := svidclient.Dial(sessionDispatcher.GetTarget(),
 		durations.DispatcherRequestTimeout(sessionDispatcher), peertls.ClientTLSFromConfig(sessionDispatcher.GetTls()))
 	if err != nil {
 		return err

@@ -13,7 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher/contract"
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -156,7 +156,7 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	appTLS := ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI)
-	appConnection, err := bearer.Dial(serverAddr, 10*time.Second, appTLS)
+	appConnection, err := svidclient.Dial(serverAddr, 10*time.Second, appTLS)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ go_library(
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/historyexport",
     deps = [
-        "//agentplane/grpc/bearer",
+        "//agentplane/grpc/svidclient",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
         "//agentplane/identity/auth/grpc",
         "//agentplane/net/peertls",

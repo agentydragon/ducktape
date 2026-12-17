@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -63,10 +63,10 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 }
 
 // A fresh connection per call lets the Service select a ready replica. Command
-// IDs reconcile uncertain replies. bearer.Dial disables retries and bounds
+// IDs reconcile uncertain replies. svidclient.Dial disables retries and bounds
 // unary RPCs. Activity watches apply the timeout only until headers arrive.
 func (target harnessHostTarget) withClient(ctx context.Context, call func(context.Context, harnesshostpb.HarnessHostClient) error) error {
-	conn, err := bearer.Dial(target.address, target.timeout, target.tls)
+	conn, err := svidclient.Dial(target.address, target.timeout, target.tls)
 	if err != nil {
 		return err
 	}

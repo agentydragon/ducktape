@@ -9,7 +9,7 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc/metadata"
 )
@@ -29,7 +29,7 @@ func ExpandTarget(template, namespace string) string {
 	return strings.ReplaceAll(template, "{namespace}", namespace)
 }
 
-// WithClient supplies call with a per-call bearer.Dial connection, which never retries, under a deadline of
+// WithClient supplies call with a per-call svidclient.Dial connection, which never retries, under a deadline of
 // config.Timeout. The environment routing metadata
 // is appended to the outgoing metadata already on ctx.
 func WithClient(ctx context.Context, config Config, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) error) error {
@@ -39,7 +39,7 @@ func WithClient(ctx context.Context, config Config, call func(context.Context, e
 	if call == nil {
 		return errors.New("Environment Runtime proxy call is required")
 	}
-	conn, err := bearer.Dial(config.Target, config.Timeout, config.TLS)
+	conn, err := svidclient.Dial(config.Target, config.Timeout, config.TLS)
 	if err != nil {
 		return err
 	}

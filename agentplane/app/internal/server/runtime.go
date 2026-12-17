@@ -36,7 +36,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -81,7 +81,7 @@ func Run(ctx context.Context, config settings.Config) error {
 		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
-	historyConn, err := bearer.Dial(
+	historyConn, err := svidclient.Dial(
 		s.GetHistoryServiceTarget(), config.HistoryServiceRequestTimeout(),
 		peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
 	)
@@ -100,13 +100,13 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	environmentPeer := s.GetEnvironmentService()
 	environmentTimeout := config.EnvironmentServiceRequestTimeout()
-	environmentConn, err := bearer.Dial(environmentPeer.GetTarget(), environmentTimeout, peertls.ClientTLSFromConfig(environmentPeer.GetTls()))
+	environmentConn, err := svidclient.Dial(environmentPeer.GetTarget(), environmentTimeout, peertls.ClientTLSFromConfig(environmentPeer.GetTls()))
 	if err != nil {
 		return fmt.Errorf("configure Environment Service client: %w", err)
 	}
 	defer environmentConn.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
-	policyConnection, err := bearer.Dial(
+	policyConnection, err := svidclient.Dial(
 		s.GetPolicyServiceTarget(), 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
 	)
 	if err != nil {
@@ -149,7 +149,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	var samplerHealth healthpb.HealthClient
 	var samplerStats statspb.JournalStatsServiceClient
 	if peer := s.GetSamplerStats(); peer != nil {
-		conn, err := bearer.Dial(peer.GetTarget(), 30*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()))
+		conn, err := svidclient.Dial(peer.GetTarget(), 30*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("configure sampler journal stats: %w", err)
 		}

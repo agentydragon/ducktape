@@ -43,8 +43,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/sandbox"
 	sessiondispatcher "github.com/agentydragon/ducktape/agentplane/action_service/session_dispatcher"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -300,7 +300,7 @@ func dialDelegated(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
 
 // dial connects to p as this service's workload.
 func dial(p *actionconfig.ServicePeer) (*grpc.ClientConn, error) {
-	return bearer.Dial(p.GetTarget(), requestTimeout(p), peertls.ClientTLSFromConfig(p.GetTls()))
+	return svidclient.Dial(p.GetTarget(), requestTimeout(p), peertls.ClientTLSFromConfig(p.GetTls()))
 }
 
 // mcpExecutors builds the Executor of each MCP group, which withdraws the group's Actions until its server lists them:

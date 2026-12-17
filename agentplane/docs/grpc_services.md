@@ -90,7 +90,7 @@ follows it; code that differs converges on it.
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.
 - For Go service SVIDs use [`peertls.ClientTLS`](../net/peertls/client_tls.go) with the exact role
-  URI and server URI; the [direct](../grpc/bearer/bearer.go) and
+  URI and server URI; the [direct](../grpc/svidclient/svidclient.go) and
   [delegated](../identity/auth/grpc/client.go) dialers require one. Partial settings fail validation.
   Certificate and trust files reload on replacement, and gRPC connections close at either
   certificate's expiry.
