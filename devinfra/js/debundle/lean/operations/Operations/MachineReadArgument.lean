@@ -259,7 +259,7 @@ def checkAliasReplay [DecidableEq w.σ] (s : State w) (n : Nat) (call : LinkedUn
         | .ok .normal v =>
           let ⟨same⟩ ← StateMatch.state v (t.put (i+1) H C)
           return ⟨alias_replay kind a n call init run view
-            ⟨H, C, row, after.trans (congrArg (Res.ok .normal) same)⟩⟩
+            ⟨H, C, row, after.trans (congrArg (Res.ok Flow.normal) same)⟩⟩
         | _ => none
       | _ => none
     | _ => none
