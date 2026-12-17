@@ -185,6 +185,7 @@ class PolicyController(Construct):
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
+            go_memory_limit=True,
         )
         workload_tls.service_certificate(self, env, container=workload.container, name=NAME, uri=POLICY_CONTROLLER_URI)
         settings_file.mount_into(workload.container, env=CONFIG_FILE_ENV)

@@ -128,6 +128,7 @@ def _add_dispatcher_workload(
         automount_service_account_token=False,
         registry_secret_name=registry_secret_name,
         placement=placement,
+        go_memory_limit=True,
     )
     # Preserve the OpenTelemetry service identity across the deployment rename.
     workload.container.env.add_variable("OTEL_SERVICE_NAME", EnvValue.from_value("runner-gateway"))

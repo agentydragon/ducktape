@@ -192,6 +192,7 @@ def _add_controller_workload(
         telemetry_enabled=True,
         registry_secret_name=registry_secret_name,
         service_account=service_account,
+        go_memory_limit=True,
     )
 
     # Preserve the OpenTelemetry service identity across the deployment rename.

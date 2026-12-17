@@ -195,6 +195,7 @@ class App(Construct):
             placement=self.placement,
             telemetry_enabled=True,
             registry_secret_name=self.registry_secret_name,
+            go_memory_limit=True,
         )
         config.mount_into(workload.container, env=CONFIG_FILE_ENV)
         workload_tls.service_certificate(self, self.env, container=workload.container, name=NAME, uri=APP_URI)

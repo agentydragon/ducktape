@@ -106,6 +106,7 @@ class Notifications(Construct):
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
             automount_service_account_token=False,
+            go_memory_limit=True,
         )
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=NAME, uri=NOTIFICATIONS_URI

@@ -559,6 +559,7 @@ class Actions(Construct):
             placement=self.placement,
             telemetry_enabled=True,
             registry_secret_name=self.registry_secret_name,
+            go_memory_limit=True,
         )
         container = workload.container
 

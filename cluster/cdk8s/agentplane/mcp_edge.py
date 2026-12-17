@@ -102,6 +102,7 @@ class McpEdge(Construct):
             placement=placement,
             telemetry_enabled=True,
             registry_secret_name=registry_secret_name,
+            go_memory_limit=True,
         )
         if props.oauth_secret_name is not None:
             oauth_secret = Secret.from_secret_name(self, "oauth-secret", props.oauth_secret_name)
