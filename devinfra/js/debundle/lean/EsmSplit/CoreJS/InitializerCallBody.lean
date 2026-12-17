@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.InitializerClosure
 public import EsmSplit.CoreJS.HiddenRegion
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.Scope
@@ -15,9 +16,6 @@ unchanged, including when the expression reenters the world. -/
 namespace CoreJS.InitializerCallBody
 
 open LinkedBehavior
-
-def returnArrow (display : DisplayName) (body : Expr) : Func :=
-  .mk display .arrow false [] [.ret body]
 
 private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (body : Expr) (n : Nat) :
     runLocalCall (W := w) (callFn (n + 2)) (execStmts (n + 2)) (returnArrow display body) closed .undef [] =
@@ -40,14 +38,6 @@ private theorem callArrowAt {w : World} {s : State w} {a : Addr} {o : Obj} (atOb
   rw [callFn_local atObj ordinary code rfl rfl]
   exact congrFun (arrowRun display closed body n) s
 
-private theorem agree_of_capture {env closed : Env} {names : List Name}
-    (same : env.capture names = closed.capture names) : Agree names env closed := by
-  have sameThis := congrArg Env.this same
-  have sameHome := congrArg Env.home same
-  refine ⟨sameThis, sameHome, fun name mem => ?_⟩
-  have vars := congrArg (fun e : Env => e.vars.lookup name) same
-  simpa only [Env.capture, lookup_filterMap, List.mem_eraseDups, mem, ite_true] using vars
-
 /-- The live arrow runs precisely the original expression. This compares all
 outcomes and the entire state at the stated fuel offset. In particular it does
 not evaluate a callee, argument or method receiver before the original site. -/
@@ -62,36 +52,10 @@ theorem evalAt {w : World} {s : State w} {env caller closed : Env} {body : Expr}
   simp only [evalExpr, evalArgs, directExprCall, M.bind_apply, bound]
   exact callArrowAt atObj ordinary code n
 
-/-- Check the actual wrapper call and its live cell, closure body, and captures
-at a reached state. This rule does not establish how the wrapper was linked or
-what source bytes the candidate executes. -/
-def checkExprAt? {w : World} (s : State w) (env : Env) (body : Expr) (caller : Env) :
-    (candidate : Expr) → Option (PLift (∀ n,
-      evalExpr (n + 4) caller candidate s = evalExpr n env body s))
-  | .call (.var name) [] =>
-    match binding : caller.vars.lookup name with
-    | none => none
-    | some cell =>
-      match live : s.cellAt cell with
-      | some ⟨some (.obj a), false⟩ =>
-        match atObj : s.objAt a with
-        | some o =>
-          match code : o.code with
-          | some (.closure (.mk display .arrow false [] [.ret returned]) closed fields) => do
-            let ⟨sameBody⟩ ← SyntaxMatch.exprEq body returned
-            if available : env.capture body.free = closed.capture body.free ∧ o.proxy = none then
-              return ⟨fun n => by
-                have bound : readVar caller name s = .ok (.obj a) s := by
-                  simp only [readVar, binding, M.bind_apply, getState, live]
-                  rfl
-                have original : o.code = some (.closure (returnArrow display body) closed fields) := by
-                  rw [sameBody]; exact code
-                exact evalAt bound atObj available.2 original (agree_of_capture available.1) n⟩
-            else none
-          | _ => none
-        | none => none
-      | _ => none
-  | _ => none
+def checkExprAt? {w : World} (s : State w) (env : Env) (body : Expr) (caller : Env) (candidate : Expr) :
+    Option (PLift (∀ n, evalExpr (n + 4) caller candidate s = evalExpr n env body s)) := do
+  let h ← ClosureAt.check s env body caller candidate
+  return ⟨fun n => by rw [h.shape]; exact evalAt h.bound h.found h.plain h.code h.captures n⟩
 
 private theorem declarationAt {w : World} {s : State w} {env caller : Env} {body candidate : Expr}
     {kind : DeclKind} {name : Name} (dest : env.vars.lookup name = caller.vars.lookup name)
