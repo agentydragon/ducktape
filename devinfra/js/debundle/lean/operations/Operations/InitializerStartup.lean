@@ -14,6 +14,31 @@ open CoreJS CoreJS.LinkedBehavior InitializerOutput NestedInitializer
 
 variable {w : World} {p : Program} {d : Display} {n : Nat}
 
+/-- A reached declaration with its actual remaining schedule. Each following
+unit gets its original per-unit bound. -/
+structure Site (link : CheckedLink p w d) (fuel id : Nat) where
+  pre : List LinkedUnit
+  env : Env
+  dest : Name
+  body : Expr
+  tail : List LinkedUnit
+  before : State w
+  split : unitsOf link.linked = pre ++ (id, .decl .const dest body, env) :: tail
+  ran : Machine.runUnits fuel pre link.ready = .ok () before
+
+def site? (link : CheckedLink p w d) (fuel id : Nat) : Except String (Site link fuel id) := do
+  let units := unitsOf link.linked
+  let some i := units.findIdx? (·.id == id) | throw "missing initializer unit"
+  match part : units.drop i with
+  | (actual, .decl .const dest body, env) :: tail =>
+    if eq : actual = id then
+      match ran : Machine.runUnits fuel (units.take i) link.ready with
+      | .ok () s => return ⟨units.take i, env, dest, body, tail, s,
+          (List.take_append_drop i units).symm.trans (congrArg (units.take i ++ ·) (part.trans (by rw [eq]))), ran⟩
+      | _ => throw "initializer prefix did not complete"
+    else throw "different initializer unit"
+  | _ => throw "expected a const declaration at the initializer site"
+
 /-- Independent linked prefix at the budget the startup certificate uses. -/
 structure Last (link : CheckedLink p w d) (fuel id : Nat) where
   pre : List LinkedUnit
@@ -43,12 +68,18 @@ variable {id : Nat} {link : CheckedLink p w d}
 
 def Last.start (u : Last link (n+21) id) : State w := {u.before with region := id+1}
 
-theorem Last.program (u : Last link (n+21) id) {v : Val}
+def Last.toSite (u : Last link fuel id) : Site link fuel id :=
+  ⟨u.pre, u.env, u.dest, u.body, [], u.before, u.split, u.ran⟩
+
+def Site.start (u : Site link (n+21) id) : State w := {u.before with region := id+1}
+
+theorem Site.program (u : Site link (n+21) id) {v : Val}
     (step : ∀ k, Machine.run (n+20) (.expr u.env u.body,k) u.start =
       Machine.run (n+15) (.ret (.val v),k) u.start) :
     Machine.runProgram w d (n+21) p = (do
       initVar u.env u.dest v
       modifyState fun s => {s with region := 0}
+      Machine.runUnits (n+21) u.tail
       Machine.drainJobs (n+21) (n+21)) u.start := by
   let k := [Machine.Frame.declStmt u.env .const u.dest]
   have stmt : Machine.execStmt (n+21) u.env (.decl .const u.dest u.body) u.start =
@@ -57,11 +88,22 @@ theorem Last.program (u : Last link (n+21) id) {v : Val}
     rw [M.bind_apply, step k, ← M.bind_apply, MachineSites.finish _ _ _ (n+12)]
   simp only [Machine.runProgram, M.bind_apply, link.equation, u.split, MachineExchange.append, u.ran,
     Machine.runUnits, CoreJS.inRegion, modifyState]
-  unfold Last.start at stmt
+  unfold Site.start at stmt
   rw [stmt]
   simp only [M.bind_apply]
-  unfold Last.start
-  cases initVar u.env u.dest v {u.before with region := id+1} <;> rfl
+  unfold Site.start
+  cases initVar u.env u.dest v {u.before with region := id+1} with
+  | ok _ bound => cases Machine.runUnits (n+21) u.tail {bound with region := 0} <;> rfl
+  | _ => rfl
+
+theorem Last.program (u : Last link (n+21) id) {v : Val}
+    (step : ∀ k, Machine.run (n+20) (.expr u.env u.body,k) u.start =
+      Machine.run (n+15) (.ret (.val v),k) u.start) :
+    Machine.runProgram w d (n+21) p = (do
+      initVar u.env u.dest v
+      modifyState fun s => {s with region := 0}
+      Machine.drainJobs (n+21) (n+21)) u.start := by
+  simpa only [Site.start, Last.start, Last.toSite, Machine.runUnits, pure_bind] using u.toSite.program step
 
 /-- A certificate for both exact machine runs and the full projected
 successful state, in the selected world and display. -/
@@ -79,11 +121,11 @@ theorem Completed.transfer {ps : List HostPromise} {before after : Program} {q :
 
 abbrev budget := referenceFuel - 21
 
-def check {prior : ReadbackContext} (out : Readback prior) (w : World) [DecidableEq w.σ] (d : Display) :
+def checkSites {prior : ReadbackContext} (out : Readback prior) (w : World) [DecidableEq w.σ] (d : Display)
+    (src : Site (out.linked.before.forWorld w d) (budget+21) out.siteId)
+    (dst : Site (out.linked.after.forWorld w d) (budget+21) out.siteId) :
     Except String (Completed prior.installed out.next.installed w d (out.helperId.toNat + 1)) := do
   let q := out.helperId.toNat + 1
-  let src ← last? (out.linked.before.forWorld w d) (budget+21) out.siteId
-  let dst ← last? (out.linked.after.forWorld w d) (budget+21) out.siteId
   unless src.dest == dst.dest && src.env.vars.lookup src.dest == dst.env.vars.lookup dst.dest do
     throw "initializer destination changed"
   let s := src.start
@@ -109,23 +151,37 @@ def check {prior : ReadbackContext} (out : Readback prior) (w : World) [Decidabl
       match old : (do
           initVar src.env src.dest v
           modifyState fun s => {s with region := 0}
+          Machine.runUnits (budget+21) src.tail
           Machine.drainJobs (budget+21) (budget+21)) s with
       | .ok () before =>
         match new : (do
             initVar dst.env dst.dest v
             modifyState fun s => {s with region := 0}
+            Machine.runUnits (budget+21) dst.tail
             Machine.drainJobs (budget+21) (budget+21)) t with
         | .ok () after =>
           let some ⟨same⟩ := StateMatch.state before (after.put q #[] #[]) | throw "initializer checkpoint differs"
           return ⟨before, after, left.trans old, right.trans new, same⟩
-        | _ => throw "candidate binding or checkpoint did not complete"
-      | _ => throw "source binding or checkpoint did not complete"
+        | _ => throw "candidate continuation did not complete"
+      | _ => throw "source continuation did not complete"
     else throw "initializer can reach the private row"
   | _ => throw "expected a local source call"
 
+def check {prior : ReadbackContext} (out : Readback prior) (w : World) [DecidableEq w.σ] (d : Display) :
+    Except String (Completed prior.installed out.next.installed w d (out.helperId.toNat + 1)) := do
+  let src ← last? (out.linked.before.forWorld w d) (budget+21) out.siteId
+  let dst ← last? (out.linked.after.forWorld w d) (budget+21) out.siteId
+  checkSites out w d src.toSite dst.toSite
+
+def checkWithSuffix {prior : ReadbackContext} (out : Readback prior) (w : World) [DecidableEq w.σ] (d : Display) :
+    Except String (Completed prior.installed out.next.installed w d (out.helperId.toNat + 1)) := do
+  let src ← site? (out.linked.before.forWorld w d) (budget+21) out.siteId
+  let dst ← site? (out.linked.after.forWorld w d) (budget+21) out.siteId
+  checkSites out w d src dst
+
 /-- Startup admission checks this particular world/display at the reference
 budget. Public export names must still resolve to the original live cells. -/
-def checkEmitted (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
+def checkEmittedAt (terminal : Bool) (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
     (callerRead providerRead : NativeJs.ResolvedProgram) (w : World) [DecidableEq w.σ] (d : Display) :
     Except String ((out : Readback prior) × Completed prior.installed out.next.installed w d
       (out.helperId.toNat + 1)) := do
@@ -134,7 +190,19 @@ def checkEmitted (prior : ReadbackContext) (caller provider : String) (site : Fi
     let before ← EntryExports.resolve name out.linked.before.linked
     let after ← EntryExports.resolve name out.linked.after.linked
     unless decide (before.Perm after) do throw s!"{name}: changed public export cells"
-  return ⟨out, ← check out w d⟩
+  return ⟨out, ← if terminal then check out w d else checkWithSuffix out w d⟩
+
+def checkEmitted (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
+    (callerRead providerRead : NativeJs.ResolvedProgram) (w : World) [DecidableEq w.σ] (d : Display) :
+    Except String ((out : Readback prior) × Completed prior.installed out.next.installed w d
+      (out.helperId.toNat + 1)) :=
+  checkEmittedAt true prior caller provider site helper callerRead providerRead w d
+
+def checkEmittedWithSuffix (prior : ReadbackContext) (caller provider : String) (site : FileUnitOrdinal) (helper : String)
+    (callerRead providerRead : NativeJs.ResolvedProgram) (w : World) [DecidableEq w.σ] (d : Display) :
+    Except String ((out : Readback prior) × Completed prior.installed out.next.installed w d
+      (out.helperId.toNat + 1)) :=
+  checkEmittedAt false prior caller provider site helper callerRead providerRead w d
 
 end EsmSplit.Approaches.Operations.InitializerStartup
 
