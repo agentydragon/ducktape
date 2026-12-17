@@ -428,6 +428,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_legacy_holds",
         ":operations_registration_frame",
     ],
 )
@@ -1929,11 +1930,13 @@ lean_library(
 
 lean_library(
     name = "operations_missed_reply",
+    testonly = True,
     srcs = ["Operations/MissedReply.lean"],
     module_system = True,
     deps = [
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_open_call",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
 )
 
@@ -2203,13 +2206,27 @@ assert_no_deps(
     name = "operations_graph_no_open_call_test",
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_inert_exchange$",
         "//devinfra/js/debundle/lean:corejs_move$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
         "//devinfra/js/debundle/lean:corejs_split$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
         "//devinfra/js/debundle/lean/operations:operations_main",
+    ],
+)
+
+lean_library(
+    name = "operations_legacy_holds",
+    testonly = True,
+    srcs = ["Operations/LegacyHolds.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
 )
 
@@ -2363,6 +2380,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_registration",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
         "//devinfra/js/debundle/lean:corejs_schedule",
     ],
 )
@@ -4045,7 +4063,10 @@ lean_library(
     testonly = True,
     srcs = ["Operations/StagedLayout.lean"],
     module_system = True,
-    deps = [":operations_machine_startup"],
+    deps = [
+        ":operations_legacy_holds",
+        ":operations_machine_startup",
+    ],
 )
 
 lean_proof_test(
@@ -5757,6 +5778,7 @@ executable_test(
         "//devinfra/js/debundle/lean:corejs_entry_exports",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
         "//devinfra/js/debundle/lean:corejs_linked_input",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean:estree_node",
         "//devinfra/js/debundle/lean:lower_module",
