@@ -16,11 +16,18 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+const runnerGatewayTLSSettings = `runner_gateway_tls:
+  ca_file: /run/agentplane/workload-trust/ca.crt
+  server_uri: spiffe://agentplane/session-dispatcher
+  cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt
+  key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
+  client_uri: spiffe://agentplane/sandbox-controller
+`
+
 const settingsWithoutPolicyService = `namespace: agentplane
 metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
 runner_gateway_target: "environments.{namespace}.svc:8082"
-runner_gateway_token_file: /var/run/secrets/agentplane-runner-gateway/token
 identity_claims:
   mode: disabled
 runner_security:
@@ -29,7 +36,7 @@ runner_security:
     cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt
     key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
     ca_file: /run/agentplane/workload-trust/ca.crt
-`
+` + runnerGatewayTLSSettings
 
 const (
 	recordStoreSettings = "record_store:\n  database_max_connections: 4\n"
@@ -55,7 +62,6 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		"METRICS_BIND_ADDRESS",
 		"HEALTH_PROBE_BIND_ADDRESS",
 		"RUNNER_GATEWAY_TARGET",
-		"RUNNER_GATEWAY_TOKEN_FILE",
 		"RUNNER_SECURITY",
 	} {
 		t.Setenv("AGENTPLANE_SANDBOX_CONTROLLER_"+name, "from-environment")
@@ -72,8 +78,14 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 		MetricsBindAddress:     proto.String(":9090"),
 		HealthProbeBindAddress: proto.String(":9091"),
 		RunnerGatewayTarget:    proto.String("environments.{namespace}.svc:8082"),
-		RunnerGatewayTokenFile: proto.String("/var/run/secrets/agentplane-runner-gateway/token"),
-		RecordStore:            &environmentsconfig.RecordStore{DatabaseMaxConnections: proto.Int32(4)},
+		RunnerGatewayTls: &peertlsconfig.ClientTLS{
+			CaFile:    proto.String("/run/agentplane/workload-trust/ca.crt"),
+			ServerUri: proto.String(peertls.SessionDispatcherURI),
+			CertFile:  proto.String("/run/agentplane/sandbox-controller-client-tls/tls.crt"),
+			KeyFile:   proto.String("/run/agentplane/sandbox-controller-client-tls/tls.key"),
+			ClientUri: proto.String(peertls.SandboxControllerURI),
+		},
+		RecordStore: &environmentsconfig.RecordStore{DatabaseMaxConnections: proto.Int32(4)},
 		RunnerSecurity: &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
 			CertFile: proto.String("/run/agentplane/sandbox-controller-client-tls/tls.crt"),
 			KeyFile:  proto.String("/run/agentplane/sandbox-controller-client-tls/tls.key"),
@@ -115,11 +127,11 @@ func TestBindAddressesDefaultWhenOmittedFromYAML(t *testing.T) {
 
 func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	missing := map[string]string{
-		"namespace":                 "namespace: agentplane\n",
-		"runner_gateway_target":     "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
-		"runner_gateway_token_file": "runner_gateway_token_file: /var/run/secrets/agentplane-runner-gateway/token\n",
-		"identity_claims":           "identity_claims:\n  mode: disabled\n",
-		"runner_security":           "runner_security:\n  mode: mtls\n  tls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
+		"namespace":             "namespace: agentplane\n",
+		"runner_gateway_target": "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
+		"runner_gateway_tls":    runnerGatewayTLSSettings,
+		"identity_claims":       "identity_claims:\n  mode: disabled\n",
+		"runner_security":       "runner_security:\n  mode: mtls\n  tls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
 	}
 	cases := map[string]string{
 		"disabled with limits": strings.Replace(
@@ -165,62 +177,21 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	}
 }
 
-func TestRunnerGatewayTLSComesFromYAML(t *testing.T) {
-	t.Setenv(configFileEnv, settingsFile(t, validSettings+`runner_gateway_tls:
-  ca_file: /run/trust/ca.pem
-  server_uri: `+peertls.SessionDispatcherURI+"\n"))
-	c, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := peertls.ClientTLS{
-		CAFile: "/run/trust/ca.pem", ServerURI: peertls.SessionDispatcherURI,
-	}
-	if got := peertls.ClientTLSFromConfig(c.settings.GetRunnerGatewayTls()); got == nil || *got != want {
-		t.Fatalf("runner Gateway TLS = %+v, want %+v", got, want)
-	}
-}
-
-func TestRunnerGatewayTLSRejectsIncompleteSettings(t *testing.T) {
-	for name, fields := range map[string]string{
-		"missing roots":  "  server_uri: " + peertls.SessionDispatcherURI + "\n",
-		"missing server": "  ca_file: /run/trust/ca.pem\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, validSettings+"runner_gateway_tls:\n"+fields))
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("accepted invalid runner Gateway TLS settings")
-			}
-		})
-	}
-}
-
-func TestControllerGatewayCallerUsesOnlyItsOwnSVID(t *testing.T) {
-	const transport = `runner_gateway_tls:
-  ca_file: /run/agentplane/workload-trust/ca.crt
-  server_uri: spiffe://agentplane/session-dispatcher
-  cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt
-  key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
-  client_uri: spiffe://agentplane/sandbox-controller
-`
-	source := strings.Replace(validSettings, "runner_gateway_token_file: /var/run/secrets/agentplane-runner-gateway/token\n", "", 1) + transport
-	t.Setenv(configFileEnv, settingsFile(t, source))
-	c, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.settings.RunnerGatewayTokenFile != nil || !peertls.ClientTLSFromConfig(c.settings.GetRunnerGatewayTls()).UsesSVID() {
-		t.Fatal("lost service SVID caller settings")
-	}
+func TestRunnerGatewayCallerMustBeTheControllerSVID(t *testing.T) {
 	for name, invalid := range map[string]string{
-		"mixed":      validSettings + transport,
-		"other role": strings.Replace(source, "client_uri: spiffe://agentplane/sandbox-controller", "client_uri: spiffe://agentplane/app", 1),
-		"partial":    strings.Replace(source, "  key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n", "", 1),
+		"missing roots":  strings.Replace(validSettings, "  ca_file: /run/agentplane/workload-trust/ca.crt\n  server_uri:", "  server_uri:", 1),
+		"missing server": strings.Replace(validSettings, "  server_uri: spiffe://agentplane/session-dispatcher\n", "", 1),
+		"missing SVID":   strings.Replace(validSettings, "  client_uri: spiffe://agentplane/sandbox-controller\n", "", 1),
+		"other role":     strings.Replace(validSettings, "client_uri: spiffe://agentplane/sandbox-controller", "client_uri: spiffe://agentplane/app", 1),
+		"partial":        strings.Replace(validSettings, "  key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n  client_uri:", "  client_uri:", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
+			if invalid == validSettings {
+				t.Fatal("test fixture no longer contains the replaced setting")
+			}
 			t.Setenv(configFileEnv, settingsFile(t, invalid))
 			if _, err := loadConfig(); err == nil {
-				t.Fatal("accepted invalid service SVID caller")
+				t.Fatal("accepted an invalid runner Gateway caller")
 			}
 		})
 	}

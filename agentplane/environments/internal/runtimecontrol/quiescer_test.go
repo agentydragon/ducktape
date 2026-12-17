@@ -3,8 +3,6 @@ package runtimecontrol
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -33,32 +31,42 @@ func (g quiesceGateway) Quiesce(ctx context.Context, request *sessionpb.QuiesceR
 	return g.handle(ctx, request)
 }
 
-func newQuiescerTest(t *testing.T, handle func(context.Context, *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error), serverOptions ...grpc.ServerOption) (GatewayQuiescer, *sandboxapi.Sandbox) {
+// newQuiescerTest serves handle over mutual TLS that admits only the Sandbox Controller's SVID.
+func newQuiescerTest(t *testing.T, handle func(context.Context, *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error)) (GatewayQuiescer, *sandboxapi.Sandbox) {
 	t.Helper()
-	server := grpc.NewServer(serverOptions...)
-	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, quiesceGateway{handle: handle})
-	address := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "controller-token")
-	if err := os.WriteFile(tokenFile, []byte("test-controller-token"), 0o600); err != nil {
+	ca := peertlstesting.NewCA(t)
+	credentials, err := ca.Issue(t, peertls.SessionDispatcherURI).ServerCredentials(peertls.SandboxControllerURI)
+	if err != nil {
 		t.Fatal(err)
 	}
+	server := grpc.NewServer(grpc.Creds(credentials))
+	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, quiesceGateway{handle: handle})
+	address := grpcserver.Serve(t, server)
 	sandbox := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "test-namespace", Name: "test-sandbox", UID: "test-sandbox-uid"},
 		Status:     sandboxapi.SandboxStatus{Incarnation: &sandboxapi.Incarnation{UID: "test-pod-uid"}},
 	}
-	return GatewayQuiescer{Target: address, TokenFile: tokenFile}, sandbox
+	return GatewayQuiescer{
+		Target: address,
+		TLS:    ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SessionDispatcherURI),
+	}, sandbox
 }
 
 func TestGatewayQuiescerRetriesUnavailableForPinnedIncarnation(t *testing.T) {
 	type observedCall struct {
 		metadata metadata.MD
+		peer     string
 		request  *sessionpb.QuiesceRequest
 	}
 	observed := make(chan observedCall, 2)
 	var calls atomic.Int32
 	quiescer, sandbox := newQuiescerTest(t, func(ctx context.Context, request *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 		md, _ := metadata.FromIncomingContext(ctx)
-		observed <- observedCall{metadata: md.Copy(), request: request}
+		uri, err := peertls.PeerIdentity(ctx)
+		if err != nil {
+			t.Errorf("controller peer identity: %v", err)
+		}
+		observed <- observedCall{metadata: md.Copy(), peer: uri, request: request}
 		if calls.Add(1) == 1 {
 			return nil, status.Error(codes.Unavailable, "test route is not ready")
 		}
@@ -79,8 +87,11 @@ func TestGatewayQuiescerRetriesUnavailableForPinnedIncarnation(t *testing.T) {
 		if got := call.metadata.Get(environmentruntimeclient.IncarnationUIDMetadataKey); !slices.Equal(got, []string{"test-pod-uid"}) {
 			t.Fatalf("Quiesce incarnation headers = %v, want the original Pod UID", got)
 		}
-		if got := call.metadata.Get("authorization"); !slices.Equal(got, []string{"Bearer test-controller-token"}) {
-			t.Fatalf("Quiesce authorization = %v", got)
+		if call.peer != peertls.SandboxControllerURI {
+			t.Fatalf("Quiesce caller = %q, want the Sandbox Controller SVID", call.peer)
+		}
+		if got := call.metadata.Get("authorization"); len(got) != 0 {
+			t.Fatalf("SVID quiesce sent authorization metadata %v", got)
 		}
 		if !call.request.GetIfIdleSince().AsTime().Equal(idleSince) {
 			t.Fatalf("retry changed the idle fence: %v", call.request)
@@ -193,32 +204,5 @@ func TestQuiesceResultTreatsOnlyQuiescedAsFinal(t *testing.T) {
 				t.Errorf("quiescing = %t, want %t", got, test.quiescing)
 			}
 		})
-	}
-}
-
-func TestGatewayQuiescerUsesControllerSVIDWithoutBearer(t *testing.T) {
-	ca := peertlstesting.NewCA(t)
-	serverConfig := ca.Issue(t, peertls.SessionDispatcherURI)
-	credentials, err := serverConfig.ServerCredentials(peertls.SandboxControllerURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := make(chan metadata.MD, 1)
-	quiescer, sandbox := newQuiescerTest(t, func(ctx context.Context, _ *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
-		uri, err := peertls.PeerIdentity(ctx)
-		if err != nil || uri != peertls.SandboxControllerURI {
-			t.Errorf("controller peer = %q, %v", uri, err)
-		}
-		md, _ := metadata.FromIncomingContext(ctx)
-		seen <- md
-		return &sessionpb.QuiesceResponse{Stage: sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED}, nil
-	}, grpc.Creds(credentials))
-	quiescer.TokenFile = ""
-	quiescer.TLS = ca.IssueClientTLS(t, peertls.SandboxControllerURI, peertls.SessionDispatcherURI)
-	if _, err := quiescer.Quiesce(t.Context(), sandbox, nil); err != nil {
-		t.Fatal(err)
-	}
-	if md := <-seen; len(md.Get("authorization")) != 0 {
-		t.Fatal("SVID quiesce sent bearer metadata")
 	}
 }

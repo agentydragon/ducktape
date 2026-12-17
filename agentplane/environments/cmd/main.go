@@ -99,7 +99,7 @@ func run(c config) error {
 		return err
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	quiescer := runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TokenFile: s.GetRunnerGatewayTokenFile(), TLS: gatewayTLS}
+	quiescer := runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return err
@@ -136,7 +136,7 @@ func run(c config) error {
 		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Namespace: s.GetNamespace(), KubeVirt: kubeVirt,
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TokenFile: s.GetRunnerGatewayTokenFile(), TLS: gatewayTLS},
+		Suspender:         runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS},
 		Templates:         records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {

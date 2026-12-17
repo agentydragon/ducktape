@@ -15,14 +15,9 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/environments/en
 
 message Settings {
   option (buf.validate.message).cel = {
-    id: "settings.runner_gateway_caller"
-    message: "the runner Gateway caller needs exactly one of a bearer token file and the controller's service SVID"
-    expression: "has(this.runner_gateway_tls.client_uri) != has(this.runner_gateway_token_file)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.runner_gateway_svid"
     message: "runner_gateway_tls.client_uri must be the Sandbox Controller's"
-    expression: "!has(this.runner_gateway_tls.client_uri) || this.runner_gateway_tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
+    expression: "this.runner_gateway_tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
   };
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
@@ -30,8 +25,8 @@ message Settings {
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/sandbox-controller'"
   };
 
-  // Absent with a bearer token file: plaintext.
-  agentplane.net.peertls.ClientTLS runner_gateway_tls = 1;
+  // The controller calls the runner Gateway with its service SVID.
+  agentplane.net.peertls.ClientTLS runner_gateway_tls = 1 [(buf.validate.field).required = true];
   agentplane.net.peertls.Security runner_security = 2 [(buf.validate.field).required = true];
   // Every-replica RPC settings; absent serves no EnvironmentService.
   EnvironmentService environment_service = 3;
@@ -54,10 +49,11 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Projected token path; absent when the controller presents its service SVID.
-  string runner_gateway_token_file = 10 [(buf.validate.field).string.min_len = 1];
   // Where the controller reads the templates Sandboxes name; the Deployment supplies the database URL.
   RecordStore record_store = 11 [(buf.validate.field).required = true];
+
+  reserved 10;
+  reserved runner_gateway_token_file;
 }
 
 // Disabled makes no claim call and takes no limits; enabled takes both.

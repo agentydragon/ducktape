@@ -30,8 +30,6 @@ type GatewayQuiescer struct {
 	TLS *peertls.ClientTLS
 	// Target is a template of `{namespace}`, typically environmentruntimeclient.TargetTemplate.
 	Target string
-	// TokenFile is the projected ServiceAccount token the gateway accepts from this controller.
-	TokenFile string
 }
 
 func (g GatewayQuiescer) Quiesce(ctx context.Context, sandbox *sandboxapi.Sandbox, ifIdleSince *time.Time) (sandboxcontroller.QuiesceResult, error) {
@@ -52,7 +50,7 @@ func (g GatewayQuiescer) Quiesce(ctx context.Context, sandbox *sandboxapi.Sandbo
 		// Restore-time WatchState can precede Environments Pod readiness. A fresh connection
 		// resolves the shared Service, while the expected UID fences every try.
 		err := environmentruntimeclient.WithClient(ctx, environmentruntimeclient.Config{
-			Target: target, TokenFile: g.TokenFile, TLS: g.TLS, Timeout: quiesceTimeout,
+			Target: target, TLS: g.TLS, Timeout: quiesceTimeout,
 			EnvironmentUID: string(sandbox.UID), ExpectedIncarnationUID: incarnationUID,
 		}, func(ctx context.Context, client environmentruntimepb.EnvironmentRuntimeClient) error {
 			called = true

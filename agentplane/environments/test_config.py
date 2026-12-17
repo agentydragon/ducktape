@@ -31,7 +31,13 @@ def _settings() -> config_pb2.Settings:
         identity_claims=config_pb2.IdentityClaims(mode="disabled"),
         namespace="test-environments",
         runner_gateway_target="runner-gateway.test.svc:8080",
-        runner_gateway_token_file="/run/test/token",
+        runner_gateway_tls=peertls_pb2.ClientTLS(
+            ca_file="/run/test/ca.crt",
+            server_uri="spiffe://agentplane/session-dispatcher",
+            cert_file="/run/test/tls.crt",
+            key_file="/run/test/tls.key",
+            client_uri=_CONTROLLER,
+        ),
         record_store=config_pb2.RecordStore(database_max_connections=4),
         environment_service=config_pb2.EnvironmentService(
             rpc=listener_pb2.Listener(
@@ -46,19 +52,6 @@ def _settings() -> config_pb2.Settings:
             ),
             runtime_proxy=config_pb2.RuntimeProxy(runner_security=peertls_pb2.Security(mode="mtls", tls=_FILES)),
         ),
-    )
-
-
-def _svid_caller(settings: config_pb2.Settings) -> None:
-    settings.ClearField("runner_gateway_token_file")
-    settings.runner_gateway_tls.CopyFrom(
-        peertls_pb2.ClientTLS(
-            ca_file="/run/test/ca.crt",
-            server_uri="spiffe://agentplane/session-dispatcher",
-            cert_file="/run/test/tls.crt",
-            key_file="/run/test/tls.key",
-            client_uri=_CONTROLLER,
-        )
     )
 
 
@@ -79,14 +72,7 @@ def _ca_only_gateway_tls(settings: config_pb2.Settings) -> None:
 
 
 @pytest.mark.parametrize(
-    "change",
-    [
-        pytest.param(lambda settings: None, id="bearer caller"),
-        _svid_caller,
-        _ca_only_gateway_tls,
-        _enabled_claims,
-        _no_environment_service,
-    ],
+    "change", [pytest.param(lambda settings: None, id="svid caller"), _enabled_claims, _no_environment_service]
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
     settings = _settings()
@@ -95,16 +81,10 @@ def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
 
 
 def _no_runner_gateway_caller(settings: config_pb2.Settings) -> None:
-    settings.ClearField("runner_gateway_token_file")
-
-
-def _svid_and_bearer(settings: config_pb2.Settings) -> None:
-    _svid_caller(settings)
-    settings.runner_gateway_token_file = "/run/test/token"
+    settings.ClearField("runner_gateway_tls")
 
 
 def _svid_of_another_role(settings: config_pb2.Settings) -> None:
-    _svid_caller(settings)
     settings.runner_gateway_tls.client_uri = "spiffe://agentplane/app"
 
 
@@ -172,7 +152,7 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
     "change",
     [
         _no_runner_gateway_caller,
-        _svid_and_bearer,
+        _ca_only_gateway_tls,
         _svid_of_another_role,
         _policy_service_of_another_role,
         _disabled_claims_with_a_limit,
