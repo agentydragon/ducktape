@@ -36,7 +36,8 @@ theorem put (nil : run [] = pure ()) {r : Nat} {P : State W → Prop} {H : Array
     rw [cons]
     simp only [M.bind_apply, frame u List.mem_cons_self s hs]
     cases h : step u s with
-    | ok v t => exact ih (fun a ha => keep a (List.mem_cons_of_mem _ ha))
+    | ok v t =>
+      exact ih (fun a ha => keep a (List.mem_cons_of_mem _ ha))
         (fun a ha => frame a (List.mem_cons_of_mem _ ha)) t (keep u List.mem_cons_self s t v hs h)
     | _ => rfl
 
