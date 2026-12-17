@@ -556,7 +556,9 @@ spec:
         spec:
           automountServiceAccountToken: false
           containers:
-            - env:
+            - args:
+                - days
+              env:
                 - name: LLM_ARCHIVE_S3_ENDPOINT_URL
                   value: http://seaweedfs-s3.seaweedfs.svc:8333
                 - name: LLM_ARCHIVE_BUCKET

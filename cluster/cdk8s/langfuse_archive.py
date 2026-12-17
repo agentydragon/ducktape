@@ -109,6 +109,7 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
                                     name="archive",
                                     image=_IMAGE,
                                     image_pull_policy="IfNotPresent",
+                                    args=["days"],
                                     env=[
                                         *(
                                             k8s.EnvVar(name=env_name(Settings, field), value=value)
