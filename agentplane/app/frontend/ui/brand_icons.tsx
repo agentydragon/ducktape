@@ -39,10 +39,7 @@ export function GrafanaIcon({ size }: { size: number }): JSX.Element {
   return <img src={GRAFANA_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
 }
 
-/**
- * Langfuse's mark is cropped to its bounds and ~1.6x wider than tall: `size` wide makes it look small next to the square
- * icons and `size` tall too big, so it is 1.25x `size` wide.
- */
+/** Langfuse's mark, cropped to its bounds (~1.6x wider than tall), `size` pixels wide like the Grafana icon so labels line up. */
 export function LangfuseIcon({ size }: { size: number }): JSX.Element {
-  return <img src={LANGFUSE_ICON_DATA_URI} alt="" width={size * 1.25} style={{ height: "auto" }} />;
+  return <img src={LANGFUSE_ICON_DATA_URI} alt="" width={size} style={{ height: "auto" }} />;
 }
