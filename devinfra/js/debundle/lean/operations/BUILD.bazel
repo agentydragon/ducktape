@@ -4343,6 +4343,7 @@ lean_library(
     deps = [
         ":operations_machine_declaration",
         ":operations_machine_projection",
+        "//devinfra/js/debundle/lean:corejs_host_admission",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
@@ -4352,6 +4353,7 @@ lean_proof_test(
     modules = ["Operations.MachineIntrinsicBudget"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture?",
+        "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.capture_after_write",
         "EsmSplit.Approaches.Operations.MachineIntrinsicBudget.Capture.after?_eq_capture?",
     ],
     deps = [":operations_machine_intrinsic_budget"],

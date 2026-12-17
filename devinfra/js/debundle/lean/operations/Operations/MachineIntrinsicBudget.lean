@@ -3,6 +3,7 @@ module
 public import Operations.MachineDeclaration
 public import Operations.MachineProjection
 public import EsmSplit.CoreJS.SuspendingFuel
+import EsmSplit.CoreJS.HostAdmission
 
 public section
 
@@ -141,6 +142,25 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
         intro hit
         subst capture
         rfl
+
+/-- After a write to the receiver binding, no property of that binding
+can be captured, even via a descriptor implied by a remaining promise. -/
+theorem capture_after_write (ps : List HostPromise) {written : List HostRef} {binding : String}
+    (hit : HostRef.binding binding ∈ written) (s : State World.probe) (id : Nat) (env : Env)
+    (x : Name) (key : JSString) (kind : DeclKind) :
+    capture? (HostPromise.withoutReads written ps).1 s id env x
+      (.get (.prim (.globalRef binding) []) (.str key)) kind = none := by
+  cases capture? (HostPromise.withoutReads written ps).1 s id env x
+      (.get (.prim (.globalRef binding) []) (.str key)) kind with
+  | none => rfl
+  | some found =>
+    obtain ⟨entry, mem, same, _⟩ := found.descriptor
+    have name : binding = entry.binding.name := by
+      simp [StableIntrinsic.readExpr] at same
+      exact same.1
+    subst binding
+    exact (HostPromise.intrinsic_after_write ps hit (d := entry)
+      (value := .identity entry.binding.identity.handle) (by simp [HostPromise.reads]) mem).elim
 
 end EsmSplit.Approaches.Operations.MachineIntrinsicBudget
 
