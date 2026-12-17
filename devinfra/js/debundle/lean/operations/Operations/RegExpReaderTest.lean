@@ -46,6 +46,13 @@ public def main : IO Unit := do
   have _audit := swap.directRuns w hw
   let ⟨filtered, _⟩ := HostPromise.withoutReads [.binding "RegExp"] ps
   if (check filtered s).isSome then throw (IO.userError "accepted an overwritten constructor")
+  let .error refusal := StableRead.check filtered s us vs script
+    | throw (IO.userError "projected retry recovered an overwritten constructor")
+  unless refusal.units == [ctor.id, lit.id] do
+    throw (IO.userError "stale reader failed outside the constructor exchange")
+  let ⟨kept, _⟩ := HostPromise.withoutReads [.binding "Object"] ps
+  let .ok (.projected _) := StableRead.check kept s us vs script
+    | throw (IO.userError "unrelated write prevented the projected reader exchange")
   let some dest := ctor.env.vars.lookup "aux" | throw (IO.userError "missing constructor destination")
   let cells := s.cells.modify dest.region (·.modify dest.index fun b => {b with mutable := false})
   if (check ps {s with cells}).isSome then throw (IO.userError "accepted a read-only constructor destination")
