@@ -339,7 +339,12 @@ func (conversation *Conversation) hasContextCheckpoint(native protocol.Context, 
 	if !ok || checkpoint.Head != head || checkpoint.Count != native.RecordCount() {
 		return false
 	}
-	currentControl, err := conversation.contextControl(native)
+	currentControl, err := conversation.checkpointControl(native, head)
+	if err == nil && sameContextControl(currentControl, control) {
+		return true
+	}
+	// A retained checkpoint may predate the settled-head proof.
+	currentControl, err = conversation.contextControl(native)
 	return err == nil && sameContextControl(currentControl, control)
 }
 

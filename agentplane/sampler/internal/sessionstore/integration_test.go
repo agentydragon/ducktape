@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
@@ -1015,13 +1016,142 @@ func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
 	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET transcript_control='{}' WHERE id=$1`, owner.ConversationID); err != nil {
+		t.Fatal(err)
+	}
 	corruptTranscriptContent(t, store, owner)
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
 		t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
 	}
 	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, uuid.NewString(), protocol.ExecEncodingFreeform); err == nil {
-		t.Fatal("host loss must load the retained transcript before modifying it")
+		t.Fatal("host loss must validate an unmarked retained transcript before modifying it")
 	}
+}
+
+func TestRecoveryNoticesMatchAcrossSettledAndLegacyContexts(t *testing.T) {
+	for _, api := range []protocol.APIStyle{protocol.APIStyleResponses, protocol.APIStyleChatCompletions, protocol.APIStyleAnthropicMessages} {
+		for _, operation := range []string{"host loss", "execution failure"} {
+			t.Run(string(api)+"/"+operation, func(t *testing.T) {
+				store := newTestStore(t)
+				legacy := recoverCompactedSession(t, store, api, operation, true)
+				settled := recoverCompactedSession(t, store, api, operation, false)
+				if !sameNativeContext(legacy.Transcript, settled.Transcript) || !sameNativeContext(legacy.Context(), settled.Context()) {
+					t.Fatal("recovery changed the native notice or its placement")
+				}
+			})
+		}
+	}
+}
+
+func recoverCompactedSession(t *testing.T, store *Store, api protocol.APIStyle, operation string, legacy bool) *Conversation {
+	t.Helper()
+	ctx := t.Context()
+	session, err := openStoreSession(t, store, &sessionconfig.Configuration{
+		SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
+	}, "fixture-account", api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claim(t, store, session)
+	if err := store.AppendInput(ctx, owner, "retained conversation"); err != nil {
+		t.Fatal(err)
+	}
+	var baseline *Conversation
+	err = store.transaction(ctx, "fixture.compacted_context", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwner(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		active, err := newNativeContext(api)
+		if err != nil {
+			return err
+		}
+		if err := active.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "compacted conversation"}}, protocol.RecordOrigin{}); err != nil {
+			return err
+		}
+		if messages, ok := active.(*anthropic.Context); ok {
+			messages.PendingEffort = new("medium")
+		}
+		conversation.ActiveContext = active
+		conversation.ContextTokens = new(42)
+		objects := newContentDB(ctx, tx)
+		if err := store.appendExecutionSnapshot(objects, conversation, active, &ExecutionState{}); err != nil {
+			return err
+		}
+		if err := objects.Save(); err != nil {
+			return err
+		}
+		if err := store.updateConversation(ctx, tx, conversation); err != nil {
+			return err
+		}
+		baseline = conversation
+		if !legacy {
+			return nil
+		}
+		transcriptControl, err := conversation.contextControl(conversation.Transcript)
+		if err != nil {
+			return err
+		}
+		activeControl, err := conversation.contextControl(conversation.ActiveContext)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE sampler_conversation SET transcript_control=$2,active_control=$3 WHERE id=$1`,
+			owner.ConversationID, []byte(transcriptControl), []byte(activeControl))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StampCodeHostInstance(ctx, owner, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	restoreCount := func() uint64 {
+		var count uint64
+		phaseMetric := metrics.Collect(t, integrationMetrics)["sampler_context_transaction_phase_seconds"]
+		for _, point := range phaseMetric.Data.(metricdata.Histogram[float64]).DataPoints {
+			phase, _ := point.Attributes.Value("phase")
+			if phase.AsString() == "context_restore" {
+				count += point.Count
+			}
+		}
+		return count
+	}
+	before := restoreCount()
+	if operation == "host loss" {
+		if changed, err := store.ReconcileCodeHostLoss(ctx, owner, uuid.NewString(), protocol.ExecEncodingJSON); err != nil || !changed {
+			t.Fatalf("host loss changed=%v err=%v", changed, err)
+		}
+	} else if err := store.FailExecution(ctx, owner, session.ID, nil, errors.New("fixture failure")); err != nil {
+		t.Fatal(err)
+	}
+	if restored := restoreCount() > before; restored != legacy {
+		t.Fatalf("restored retained contexts=%v with legacy controls=%v", restored, legacy)
+	}
+	if operation == "execution failure" {
+		if _, err := store.CodeSessionEpoch(ctx, owner); !errors.As(err, new(*LostOwnershipError)) {
+			t.Fatalf("failed execution left the previous owner live: %v", err)
+		}
+		owner = claim(t, store, session)
+	}
+	recovered, err := store.Read(ctx, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recovered.ActiveContext == nil || recovered.ContextTokens == nil || *recovered.ContextTokens != 42 ||
+		recovered.Transcript.RecordCount() != baseline.Transcript.RecordCount()+1 ||
+		recovered.Context().RecordCount() != baseline.Context().RecordCount()+1 {
+		t.Fatalf("recovery did not append to both contexts or preserve token accounting: %+v", recovered)
+	}
+	beforeControl, err := baseline.contextControl(baseline.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterControl, err := recovered.contextControl(recovered.Context())
+	if err != nil || !bytes.Equal(beforeControl, afterControl) {
+		t.Fatalf("active provider control changed from %s to %s: %v", beforeControl, afterControl, err)
+	}
+	return recovered
 }
 
 func corruptTranscriptContent(t *testing.T, store *Store, owner Owner) {
