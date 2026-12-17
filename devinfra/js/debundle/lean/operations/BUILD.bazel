@@ -3437,8 +3437,6 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineFamily.Schedule.before",
         "EsmSplit.Approaches.Operations.MachineFamily.schedule",
         "EsmSplit.Approaches.Operations.MachineFamily.check",
-        "EsmSplit.Approaches.Operations.MachineFamily.beforeOfExchange",
-        "EsmSplit.Approaches.Operations.MachineFamily.finish",
         "EsmSplit.Approaches.Operations.MachineFamily.observe",
     ],
     deps = [":operations_machine_family"],

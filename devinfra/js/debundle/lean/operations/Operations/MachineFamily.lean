@@ -21,12 +21,6 @@ structure Checked (p q : Program) : Type where
   sameExports : SameExports p q
   before : ∀ w d n, beforeJobs w d (n+8) p = beforeJobs w d (n+8) q
 
-/-- Turn a family of static exchanges into one pre-drain equality at
-each bound, on the linked programs rather than just their unit lists. -/
-theorem beforeOfExchange {n : Nat} (c : SuspendExchange.Checked p q n) (w : World) (d : Display) :
-    beforeJobs w d (n+8) p = beforeJobs w d (n+8) q :=
-  c.schedule.before c.exchanged w d
-
 def check (p q : Program) : Except String (Checked p q) := do
   let pair ← checkProbePair p q
   let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
@@ -39,11 +33,6 @@ def check (p q : Program) : Except String (Checked p q) := do
   let ⟨runs⟩ ← SuspendExchange.uniformPrefix pair.before.ready 0 (us.take count) (vs.take count)
   return ⟨pair.sameExports publicNames, fun w d n =>
     checked.before (runs n (Nat.zero_le n)) w d⟩
-
-theorem finish (w : World) (d : Display) (fuel : Nat) (p : Program) :
-    Machine.runProgram w d fuel p =
-      (beforeJobs w d fuel p).bindM (fun _ => Machine.drainJobs fuel fuel) :=
-  MachineCheckpoint.finish w d fuel p
 
 namespace Checked
 
