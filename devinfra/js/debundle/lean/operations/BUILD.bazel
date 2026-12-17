@@ -6200,6 +6200,31 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_machine_reply_prefix",
+    testonly = True,
+    srcs = ["Operations/MachineReplyPrefix.lean"],
+    module_system = True,
+    deps = [":operations_machine_direct_call"],
+)
+
+lean_proof_test(
+    name = "machine_reply_prefix_axioms_test",
+    modules = ["Operations.MachineReplyPrefix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineReplyPrefix.Step.runs",
+        "EsmSplit.Approaches.Operations.MachineReplyPrefix.first",
+        "EsmSplit.Approaches.Operations.MachineReplyPrefix.Step.next",
+    ],
+    deps = [":operations_machine_reply_prefix"],
+)
+
+assert_no_deps(
+    name = "machine_reply_prefix_no_host_dispatch_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_host_dispatch$"],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_machine_reply_prefix"],
+)
+
 executable_test(
     name = "operations_graph_retained_reply_test",
     src = "Operations/GraphRetainedReplyTest.lean",
@@ -6207,13 +6232,12 @@ executable_test(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
-        ":operations_machine_sites",
+        ":operations_machine_reply_prefix",
         ":operations_normal_export",
         ":operations_registration_cut",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -6228,13 +6252,12 @@ test_runner(
     deps = [
         ":operations_graph_realization",
         ":operations_graph_retained_reply_readback",
-        ":operations_machine_sites",
+        ":operations_machine_reply_prefix",
         ":operations_normal_export",
         ":operations_registration_cut",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:corejs_linked_behavior",
-        "//devinfra/js/debundle/lean:corejs_open_call",
         "//devinfra/js/debundle/lean:corejs_run",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
