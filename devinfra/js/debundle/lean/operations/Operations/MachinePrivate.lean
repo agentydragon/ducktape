@@ -43,18 +43,18 @@ def Action.finish (v : Val) (s : State w) : Action → Res w Unit
   | .raiseResult id => .throw v { s with region := id+1 }
   | .raiseNull id => .throw .null { s with region := id+1 }
 
-private theorem live {env : Env} {x : Name} {s : State w} {v : Val} {mut : Bool}
+private theorem live {env : Env} {x : Name} {s : State w} {v : Val} {writable : Bool}
     (read : env.vars.lookup x = some result)
-    (bound : s.cellAt result = some ⟨some v, mut⟩) (id : Nat) :
+    (bound : s.cellAt result = some ⟨some v, writable⟩) (id : Nat) :
     readVar env x { s with region := id+1 } =
       .ok v { s with region := id+1 } := by
-  have cell : ({ s with region := id+1 } : State w).cellAt result = some ⟨some v, mut⟩ := bound
+  have cell : ({ s with region := id+1 } : State w).cellAt result = some ⟨some v, writable⟩ := bound
   simp only [readVar, read, M.bind_apply, getState, cell]
   rfl
 
 theorem Suffix.run {units : List LinkedUnit} {action : Action}
-    (tail : Suffix hidden result units action) {s : State w} {v : Val} {mut : Bool}
-    (root : s.region = 0) (bound : s.cellAt result = some ⟨some v, mut⟩) (n : Nat) :
+    (tail : Suffix hidden result units action) {s : State w} {v : Val} {writable : Bool}
+    (root : s.region = 0) (bound : s.cellAt result = some ⟨some v, writable⟩) (n : Nat) :
     Machine.runUnits (n+15) units s = action.finish v s := by
   cases tail with
   | done => rfl
@@ -126,9 +126,50 @@ theorem Matched.resume (ok : Matched hidden a b) (flag : Val)
       rfl
     have target : (b.after v (s.assign hidden flag)).cellAt b.result = some ⟨some v, cell.mutable⟩ := by
       rw [eq, ← ok.result, State.cellAt_assign_other _ _ _ _ ok.apart, source]
-    simp only [Cut.resume, replay, left.run rfl source, right.run rfl target, eq]
+    change Machine.runUnits (n+15) b.rest (b.after v (s.assign hidden flag)) =
+      replay hidden flag (Machine.runUnits (n+15) a.rest (a.after v s))
+    rw [left.run rfl source, right.run rfl target, eq]
     exact left.commutes _ _ _
   | _ => rfl
+
+
+variable {p q : Program} {d : Display}
+
+/-- Compare real programs at the reached dispatch, without assuming
+either completed the suffix. A throw bypasses the job checkpoint. -/
+theorem Matched.before (ok : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (equal : b.production = replay hidden flag a.production)
+    (valid : ReturnsTo a.result a.production) :
+    beforeJobs w d (n+15) q = replay hidden flag (beforeJobs w d (n+15) p) := by
+  rw [left.before, right.before, equal, ok.resume flag valid]
+
+def NoJobs : Res w Unit → Prop
+  | .ok () s => s.jobs.toList = []
+  | _ => True
+
+theorem checkpoint_replay (hidden : Addr) (flag : Val) (r : Res w Unit)
+    (empty : NoJobs r) (n : Nat) :
+    checkpoint (n+1) (replay hidden flag r) = replay hidden flag (checkpoint (n+1) r) := by
+  cases r with
+  | ok v t =>
+    have jobs : t.jobs.toList = [] := empty
+    have other : (t.assign hidden flag).jobs.toList = [] := jobs
+    change Machine.drainJobs (n+1) (n+1) (t.assign hidden flag) =
+      replay hidden flag (Machine.drainJobs (n+1) (n+1) t)
+    simp only [Machine.drainJobs, M.bind_apply, stepJob, other, jobs, finishCheckpoint]
+    simp only [State.assign]
+    split <;> rfl
+  | _ => rfl
+
+theorem Matched.program (ok : Matched hidden a b)
+    (left : Reached p d a) (right : Reached q d b) (flag : Val)
+    (equal : b.production = replay hidden flag a.production)
+    (valid : ReturnsTo a.result a.production)
+    (empty : NoJobs (a.resume a.production)) :
+    Machine.runProgram w d (n+15) q = replay hidden flag (Machine.runProgram w d (n+15) p) := by
+  rw [left.program, right.program, equal, ok.resume flag valid]
+  exact checkpoint_replay _ _ _ empty (n+14)
 
 end EsmSplit.Approaches.Operations.MachinePrivate
 
