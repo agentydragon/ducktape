@@ -13,9 +13,9 @@ namespace EsmSplit.Approaches.Operations.StableRead
 open CoreJS CoreJS.LinkedBehavior
 
 inductive Replay (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit) : Type where
-  | raw (runs : ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready a b)
+  | raw (trace : ExactProjectedSwap.TraceFor (HostPromise.Worlds ps) ready a b)
   | projected (saved : ∃ left right, ProjectionRows ps a left ∧
-      ProjectionRows ps b right ∧ ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready left right)
+      ProjectionRows ps b right ∧ ExactProjectedSwap.TraceFor (HostPromise.Worlds ps) ready left right)
 
 /-- Use the original read for publication. The evaluator needs four ticks
 here, independently of the ten-tick machine budget. Both orders run out
@@ -110,17 +110,17 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
   let rule : ExactProjectedSwap.RuleFor (HostPromise.Worlds ps) := fun state pre x y =>
     ExactProjectedSwap.liftRule _ LexicalExchange.check? state pre x y <|>
       capture? ps state pre x y <|> RegExpFactory.check? ps state pre x y
-  match ExactProjectedSwap.checkScheduleFor rule ready a b plan with
-  | .ok (_, ⟨runs⟩) => return .raw runs
+  match ExactProjectedSwap.checkTraceFor rule ready a b plan with
+  | .ok (_, ⟨trace⟩) => return .raw trace
   | .error reason =>
     unless !ps.isEmpty && a.any (fun u => match u.stmt with
         | .decl _ _ (.new (.prim (.globalRef "RegExp") []) [.str _])
         | .decl _ _ (.get (.prim (.globalRef _) []) (.str _)) => true
         | _ => false) do throw reason
-    let .ok (_, ⟨runs⟩) := ExactProjectedSwap.checkScheduleFor rule ready
+    let .ok (_, ⟨trace⟩) := ExactProjectedSwap.checkTraceFor rule ready
         (projected ps a) (projected ps b) plan |
       throw reason
-    return .projected ⟨_, _, projectedRows ps a, projectedRows ps b, runs⟩
+    return .projected ⟨_, _, projectedRows ps a, projectedRows ps b, trace⟩
 
 end EsmSplit.Approaches.Operations.StableRead
 
