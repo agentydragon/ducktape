@@ -74,8 +74,11 @@ private def checkPlacement (source : String) (index : Nat) (cost : Option Nat) :
     | .fuel => unless fuel < threshold do throw (IO.userError "RegExp exhausted at threshold")
     | .ok () _ => unless fuel == threshold do throw (IO.userError "RegExp completed early")
     | _ => throw (IO.userError "unexpected RegExp outcome")
-  let us := unitsOf original.link.linked
-  if (MachineRegExp.compare? [] original.link.ready us us.reverse).isSome then
+  let work := MachineFamily.prepare layout.pair (OrderedMachine.scheduleRows layout.pair)
+  let compare := fun ps => MachineRegExp.compare? ps original.link.ready work.left work.right
+  unless (compare moved.promises).isSome do
+    throw (IO.userError "lost the RegExp budget on the actual move")
+  if (compare []).isSome then
     throw (IO.userError "accepted a global constructor without a host promise")
 
 public def main : IO Unit := do
