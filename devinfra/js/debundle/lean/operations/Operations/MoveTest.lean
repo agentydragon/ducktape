@@ -540,7 +540,7 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
     let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing export")
     unless cell == e.cut.site.result do throw (IO.userError "wrong result address")
     let expected := if expose then Val.bool flag else .num 7
-    let final ← match abrupt || throwSuffix, runProgram World.probe [] 100 program with
+    let final ← match abrupt || throwSuffix, Machine.runProgram World.probe [] 100 program with
       | false, .ok () s => pure s
       | true, .throw v s =>
         unless v == expected do throw (IO.userError "wrong thrown value")
@@ -548,7 +548,7 @@ private def testPrivateChain (expose abrupt throwSuffix : Bool) : IO Unit := do
       | _, _ => throw (IO.userError "unexpected private chain outcome")
     let result := if abrupt then none else some expected
     unless final.cellAt cell == some ⟨result, false⟩ &&
-        (final.cellAt e.cell).bind Binding.value == some (.bool flag) do
+        final.cellAt e.cell == some ⟨some (.bool flag), false⟩ do
       throw (IO.userError "wrong public or private result")
 
 private def testPrivateAlias : IO Unit := do
@@ -565,8 +565,11 @@ private def testPrivateAlias : IO Unit := do
   for (program, flag) in [(p, false), (moved.layout.installed, true)] do
     let some names := exports World.probe program | throw (IO.userError "missing exports")
     let some leaked := names.lookup "leaked" | throw (IO.userError "missing alias")
-    let .ok () final := runProgram World.probe [] 100 program | throw (IO.userError "alias case stopped")
-    unless leaked == e.cell && (final.cellAt leaked).bind Binding.value == some (.bool flag) do
+    let some result := names.lookup "result" | throw (IO.userError "missing public result")
+    let .ok () final := Machine.runProgram World.probe [] 100 program | throw (IO.userError "alias case stopped")
+    unless final.cellAt result == some ⟨some (.num 7), false⟩ do
+      throw (IO.userError "the isolated callback changed its public result")
+    unless leaked == e.cell && final.cellAt leaked == some ⟨some (.bool flag), false⟩ do
       throw (IO.userError "alias did not expose the difference")
 
 open SyntaxMatch in
@@ -616,7 +619,7 @@ private def testPrivateCall (expose abrupt : Bool) (suffix : String := "") : IO 
     let some [("result", cell)] := exports World.probe program | throw (IO.userError "missing result export")
     unless cell == l.site.result do throw (IO.userError "changed public root")
     let expected := if expose then Val.bool flag else .num 7
-    match abrupt, runProgram World.probe [] 100 program with
+    match abrupt, Machine.runProgram World.probe [] 100 program with
     | false, .ok () s =>
       if suffix.startsWith "throw" then throw (IO.userError "skipped throwing suffix")
       unless (s.cellAt cell).bind Binding.value == some expected do throw (IO.userError "wrong result")
@@ -813,6 +816,7 @@ def test : IO Unit := do
   testPrivateChain false true false
   testPrivateChain false false true
   testPrivateChain true false false
+  testPrivateChain true true false
   testNumericChain
   testPrivateAlias
   testCollectionSites
