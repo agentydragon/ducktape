@@ -87,19 +87,14 @@ func Prepare(store content.ReadWriter, snapshot Snapshot, preparation Preparatio
 	if snapshot.API != samplersettings.API(preparation.Model) {
 		return Recipe{}, protocol.ErrInvalid
 	}
-	switch snapshot.API {
-	case protocol.APIStyleChatCompletions:
-		return prepareChat(store, snapshot, preparation)
-	case protocol.APIStyleResponses:
-		return prepareResponses(store, snapshot, preparation)
-	case protocol.APIStyleAnthropicMessages:
-		return prepareAnthropic(store, snapshot, preparation)
-	default:
-		return Recipe{}, protocol.ErrInvalid
+	native, err := For(snapshot.API)
+	if err != nil {
+		return Recipe{}, err
 	}
+	return native.prepare(store, snapshot, preparation)
 }
 
-func prepareChat(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
+func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	profile, system := snapshot.PreviousProfileID, snapshot.PreviousFirstID
 	sampling := chatcompletions.SamplingFromConfig(p.Model.GetChatSampling())
 	if profile == "" {
@@ -136,7 +131,7 @@ func prepareChat(store content.ReadWriter, snapshot Snapshot, p Preparation) (Re
 	return recipe, nil
 }
 
-func prepareResponses(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
+func (responsesNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
 	if err != nil {
 		return Recipe{}, err
@@ -183,7 +178,7 @@ func prepareResponses(store content.ReadWriter, snapshot Snapshot, p Preparation
 	return recipe, nil
 }
 
-func prepareAnthropic(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
+func (anthropicNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	var body anthropic.Request
 	var err error
 	if p.Compaction {
@@ -222,12 +217,12 @@ func prepareAnthropic(store content.ReadWriter, snapshot Snapshot, p Preparation
 	return recipe, nil
 }
 
+// ProjectionFor is the history projection key of the model's route, or "" for a model whose API
+// settings validation would reject.
 func ProjectionFor(config *samplerconfig.Model) ProjectionKey {
-	switch samplersettings.API(config) {
-	case protocol.APIStyleResponses:
-		return responsesProjectionVersion + ProjectionKey(samplersettings.Dialect(config)) + "/" + ProjectionKey(samplersettings.ExecEncoding(config))
-	case protocol.APIStyleChatCompletions:
-		return chatProjectionKey
+	native, err := For(samplersettings.API(config))
+	if err != nil {
+		return ""
 	}
-	return anthropicProjectionKey
+	return native.ProjectionKey(config)
 }

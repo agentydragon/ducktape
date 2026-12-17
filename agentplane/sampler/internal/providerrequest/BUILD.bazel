@@ -6,6 +6,7 @@ go_library(
     name = "providerrequest",
     srcs = [
         "content.go",
+        "native.go",
         "preparation.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest",
