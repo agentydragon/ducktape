@@ -60,9 +60,14 @@ public def main : IO Unit := do
     intro p hp
     obtain rfl := List.mem_singleton.mp hp
     exact HostPremises.ecmascript.satisfied_specialize World.probe
-  let original := entry [common,label,angle,spacing,threshold]
-  let rotated := entry [common,angle,spacing,threshold,label]
-  for (p,q) in [(original,rotated),(rotated,original),(original,split "options"),(split "options",original)] do
+  let left := [common,label,angle,spacing,threshold]
+  let right := [common,angle,spacing,threshold,label]
+  let original := entry left
+  let rotated := entry right
+  -- Keep the same cut and exchange positions ahead of a long unchanged tail.
+  let tail := (List.range 64).map fun i => (i+5, Stmt.expr .null)
+  for (p,q) in [(original,rotated),(rotated,original),(original,split "options"),(split "options",original),
+      (entry (left ++ tail), entry (right ++ tail))] do
     let pair ← IO.ofExcept (checkProbePair p q)
     let rows := OrderedMachine.scheduleRows pair
     let work := MachineFamily.prepare pair rows
@@ -77,7 +82,8 @@ public def main : IO Unit := do
     let layout : CheckedSchedule [.ecmascript] _ _ := ⟨pair, published.proof⟩
     let a := rows.before.units
     let b := rows.after.units
-    let expected := if a.map (·.id) == [0,1,2,3,4] then [1,2,3] else [3,2,1]
+    unless work.count == 5 do throw (IO.userError "wrong rotation cut")
+    let expected := if work.left.map (·.id) == [0,1,2,3,4] then [1,2,3] else [3,2,1]
     let plan := some expected
     let l := pair.before.forWorld w []
     let r := pair.after.forWorld w []
@@ -109,6 +115,10 @@ public def main : IO Unit := do
         let some cell := env.vars.lookup name | throw (IO.userError name)
         unless (t.cellAt cell).bind Binding.value == some v && (u.cellAt cell).bind Binding.value == some v do
           throw (IO.userError name)
+  let changed ← IO.ofExcept (checkProbePair (entry (left ++ [(5,.expr .null)]))
+    (entry (right ++ [(5,.throw .null)])))
+  if (checkLinkedMove [.ecmascript] changed true).isOk then
+    throw (IO.userError "used the window with a changed suffix")
   refused original (split "spacing") "accepted a redirected import with the same read syntax"
   let redirected := (1, Stmt.decl .const "label" (.get (.var "options") (.str "other")))
   refused original (entry [common,angle,spacing,threshold,redirected]) "accepted redirected field"

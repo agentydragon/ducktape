@@ -4,6 +4,7 @@ public import Operations.MachineCheckpoint
 public import Operations.MachinePrefix
 public import Operations.MachineSegments
 public import Operations.OrderedExecution
+public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.StateMatch
 
@@ -170,6 +171,14 @@ theorem Prepared.right_active (work : Prepared p q) :
     work.right = (active work.pair.after).take work.count := by
   rw [work.rows.after.active_eq]
   exact work.rightSlice.get.property
+
+/-- The checked suffix has the same IDs. Planning just the prepared
+window gives exactly the whole active script, including refusal. -/
+theorem Prepared.window_script (work : Prepared p q) (checked : Schedule work.pair work.count) :
+    ExchangeScript.scriptFor work.left work.right =
+      ExchangeScript.scriptFor work.rows.before.units work.rows.after.units := by
+  rw [work.left_active, work.right_active, ← work.rows.before.active_eq, ← work.rows.after.active_eq]
+  exact ExchangeScript.scriptFor_take work.count (sameUnit_ids checked.tail.same)
 
 theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
     (c : Schedule pair count)

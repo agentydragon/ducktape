@@ -209,7 +209,7 @@ functions and export cells. Once those are installed, only the non-inert
 schedule needs to be compared. The initializer rule checks every adjacent
 exchange against the actual linked prefix. -/
 private def checkExactExchange (promises : List HostPromise) {source candidate : Program}
-    (work : MachineFamily.Prepared source candidate) (plan : Thunk (Option (List Nat)))
+    (work : MachineFamily.Prepared source candidate) (window plan : Thunk (Option (List Nat)))
     (ready : work.pair.before.ready = work.pair.after.ready)
     {allowInitializerSwap : Bool} (swap : allowInitializerSwap = true) :
     Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
@@ -233,7 +233,7 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
-  if let some placed := JointDecision.regexp? promises work plan savedBoundary then
+  if let some placed := JointDecision.regexp? promises work window savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work (.generated plan))
@@ -243,8 +243,8 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
       (.machine checked)
   -- These rotations previously needed the projected script; a zero-fuel
   -- machine checkpoint must not become available just because a read was certified.
-  if plan.get == some [1,2,3] || plan.get == some [3,2,1] then
-    if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
+  if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
+    if window.get == some [1,2,3] || window.get == some [3,2,1] then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
         (.script work (.generated plan))
   if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
@@ -417,17 +417,23 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
   -- Both checks compare the two linked heaps, whose closures carry their whole
   -- function bodies: compare them once.
   let initial := Thunk.mk fun _ => StateMatch.probe pair.before.ready pair.after.ready
-  -- Do not plan exchanges for ordered moves. The exact proof, any
-  -- diagnostic and the machine all use the same active-unit positions.
-  let plan := Thunk.mk fun _ => ExactProjectedSwap.scriptFor rows.before.units rows.after.units
   -- When exchanges are allowed, one scan selects the route and finds
   -- the cut. Ordered moves never force the suffix or exchange script.
   let work := Thunk.mk fun _ => MachineFamily.prepare pair rows initial.get
+  -- Fixed-shape recognizers all require the checked suffix. Share their
+  -- window script with replay and startup (Prepared.window_script). If
+  -- the suffix failed, diagnostics still need the actual full schedules.
+  let window := Thunk.mk fun _ => do
+    let _ ← work.get.suffix.get.toOption
+    ExchangeScript.scriptFor work.get.left work.get.right
+  let plan := Thunk.mk fun _ =>
+    if work.get.suffix.get.isOk then window.get
+    else ExchangeScript.scriptFor rows.before.units rows.after.units
   let attempt : Except ExactProjectedSwap.ExchangeRefusal (Checked promises source candidate allowInitializerSwap) := do
     let some ⟨ready⟩ := initial.get |
       throw ({ reason := "hoisted link states differ" } : ExactProjectedSwap.ExchangeRefusal)
     if swap : allowInitializerSwap = true ∧ !work.get.sameOrder then
-      return ← checkExactExchange promises work.get plan ready swap.1
+      return ← checkExactExchange promises work.get window plan ready swap.1
     return .ordered (← checkOrderedPlacement pair rows ready (!allowInitializerSwap))
   match attempt with
   | .ok checked => return checked
