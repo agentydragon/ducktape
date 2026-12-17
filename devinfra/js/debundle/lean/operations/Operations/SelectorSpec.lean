@@ -86,6 +86,7 @@ inductive DeclaredImport where
   deriving Repr, Inhabited, BEq
 
 structure Module where
+  privateHelpers : Bool := false
   members : Array Member := #[]
   sourceMatches : Array SourceMatch := #[]
   annotations : Yaml := .mapping #[]
@@ -195,7 +196,7 @@ private def parseImportList (context : String) (value : Yaml) : Except String (A
 
 def parseModule (source : String) : Except String Module := do
   let raw ← Yaml.parse source
-  knownKeys raw "module spec" ["members", "source_matches", "annotations", "comment", "note", "imports"]
+  knownKeys raw "module spec" ["private_helpers", "members", "source_matches", "annotations", "comment", "note", "imports"]
   let members ← match ← Yaml.find? raw "members" with
     | none => pure #[]
     | some rows => do
@@ -218,7 +219,8 @@ def parseModule (source : String) : Except String Module := do
       pure (some imports)
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
-  pure { members, sourceMatches, annotations, bindingComments, imports, comment, note }
+  let privateHelpers ← optionalBool raw "private_helpers" false
+  pure { members, sourceMatches, annotations, bindingComments, imports, comment, note, privateHelpers }
 
 inductive UnassignedMode where
   | inlineInEntry

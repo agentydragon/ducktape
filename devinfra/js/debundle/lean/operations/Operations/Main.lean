@@ -818,7 +818,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       chunkImports
       mode := modes.getD chunk .inlineInEntry
     }
-    let (resolved, matched) ← match SelectorOutput.resolveChunkWithDiagnostics input with
+    let (modules, resolved, matched) ← match SelectorResolution.resolveWithHelpers files file input with
       | .ok resolved => pure resolved
       | .error failure => do
         selectorFailure.set failure.selectorFailure

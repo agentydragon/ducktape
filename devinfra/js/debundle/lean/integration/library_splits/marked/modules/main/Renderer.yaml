@@ -1,11 +1,5 @@
+private_helpers: true
 source_matches:
   - match: |
-      var Renderer = class {
-        ANYTHING;
-        image(ANYTHING) {
-          EXPR && (text = this.parser.parseInline(imageTextTokens(ARGS), this.parser.textRenderer));
-          STMT_LIST;
-        }
-        ANYTHING;
-      };
-    bindings: [Renderer, imageTextTokens]
+      var Renderer = class { ANYTHING; options; parser; ANYTHING; };
+    bindings: [Renderer]

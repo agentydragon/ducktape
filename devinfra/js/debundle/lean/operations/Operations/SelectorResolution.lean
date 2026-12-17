@@ -103,6 +103,68 @@ def claimed (index : Std.HashMap String (List Nat)) (direct : List Pin) (hits : 
     Std.HashSet Nat :=
   Std.HashSet.ofList (hits.map (·.ordinal) ++ direct.flatMap fun pin => index.getD pin.binding [])
 
+/-- Expand only from named selectors that already resolved. A private function
+belongs to an enabled owner once every other unit reading it belongs to that
+owner. A shared, exported, reassigned or multiply declared helper stays out.
+Self-recursion is harmless; mutually dependent unclaimed groups stay put. -/
+private def addHelpers (files : GraphInput) (file : String) (specs : Array SelectorCandidates.ModuleSpec)
+    (hits : List Matched) : Option (Array SelectorCandidates.ModuleSpec) := Id.run do
+  unless specs.any (·.spec.privateHelpers) do return none
+  let some (source, _, _) := files.files.find? (·.1.name == file) | return none
+  let index := declarations files file
+  let direct := pins specs
+  let taken := claimed index direct hits
+  let mut owned : Std.HashMap Nat String := {}
+  for pin in direct do
+    if let [i] := index.getD pin.binding [] then owned := owned.insert i pin.owner
+  for h in hits do
+    if h.binding.isSome then owned := owned.insert h.ordinal h.target.owner
+  let mut readers : Std.HashMap String (List Nat) := {}
+  let mut blocked : Std.HashSet String := {}
+  let mut candidates := #[]
+  for (node, i) in source.nodes.zipIdx do
+    let facts := Lower.analyzeTop node.item
+    for name in facts.rawEager ++ facts.rawLazy do
+      readers := readers.insert name (i :: readers.getD name [])
+    for name in Lower.exportedBindings node.item ++ facts.assignedEager.toList ++ facts.assignedLazy.toList do
+      blocked := blocked.insert name
+    if facts.hoisted && !taken.contains i then
+      if let [name] := facts.defs then
+        if index.getD name [] == [i] then candidates := candidates.push (i, name)
+  let enabled := specs.filterMap fun m =>
+    if m.spec.privateHelpers then some (m.canonicalPath.getD m.path) else none
+  let mut extra : Std.HashMap String (Array Member) := {}
+  for _ in [:candidates.size] do
+    let mut changed := false
+    for (i, name) in candidates do
+      if owned.contains i || blocked.contains name then continue
+      let uses := (readers.getD name []).filter (· != i)
+      let some first := uses.head? | continue
+      let some owner := owned[first]? | continue
+      unless enabled.contains owner && uses.all (fun j => owned[j]? == some owner) do continue
+      owned := owned.insert i owner
+      let member : Member := { name := none, binding := { name, kind := some .function_declaration } }
+      extra := extra.insert owner ((extra.getD owner #[]).push member)
+      changed := true
+    unless changed do break
+  if extra.isEmpty then return none
+  return some (specs.map fun m =>
+    let additions := extra.getD (m.canonicalPath.getD m.path) #[]
+    { m with spec := { m.spec with members := m.spec.members ++ additions } })
+
+/-- Reuse the exact binding selector for each discovered helper before
+catchall routing. Adding pins must not retarget any authored match. -/
+def resolveWithHelpers (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal (Array SelectorCandidates.ModuleSpec × Placement × Receipt) := do
+  let (placement, receipt) ← resolveChunkWithDiagnostics input
+  let some modules := addHelpers files file input.modules receipt.hits |
+    return (input.modules, placement, receipt)
+  let (expanded, finalReceipt) ← resolveChunkWithDiagnostics { input with modules }
+  let positions := fun (r : Receipt) => r.hits.map fun h => (h.target, h.ordinal, h.binding)
+  unless positions receipt == positions finalReceipt do
+    throw { reason := "private helpers changed an authored selector" }
+  return (modules, expanded, finalReceipt)
+
 def executable (input : GraphInput) (file : String) : List Nat :=
   match input.files.find? (·.1.name == file) with
   | none => []
