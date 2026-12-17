@@ -2175,6 +2175,7 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_module_location",
         "//devinfra/js/debundle/lean:corejs_ordered_links",
         "//devinfra/js/debundle/lean:corejs_reachability",
+        "//devinfra/js/debundle/lean:corejs_split_program",
         "//devinfra/js/debundle/lean:corejs_stand_in",
         "//devinfra/js/debundle/lean:estree_stand_in_summary",
         "//devinfra/js/debundle/lean:estree_units",
@@ -2186,9 +2187,11 @@ assert_no_deps(
     name = "operations_graph_no_open_call_test",
     forbidden = [
         "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_move$",
         "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
+        "//devinfra/js/debundle/lean:corejs_split$",
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_graph",
@@ -2545,6 +2548,7 @@ lean_proof_test(
     modules = ["Operations.CallbackStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.CallbackStartup.dispatchOnly",
+        "EsmSplit.Approaches.Operations.CallbackStartup.Validated.observeBoth",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.readback",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.reentry",
         "EsmSplit.Approaches.Operations.CallbackStartup.Validated.lastWrite",

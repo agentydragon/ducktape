@@ -1,65 +1,15 @@
 module
 
+public import EsmSplit.CoreJS.LinkAllocation
+public import EsmSplit.CoreJS.InertExchange
 public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.Split
 
 @[expose] public section
 
 namespace CoreJS
 
 variable {W : World}
-
-/-- An inert statement leaves the entire current state intact when it runs. -/
-theorem execStmt_inert {env : Env} {st : Stmt} (hst : st.inert = true)
-    (n : Nat) (s : State W) : execStmt (n + 1) env st s = .ok .normal s := by
-  cases st with
-  | «opaque» code decls funs free run =>
-    cases decls with
-    | cons => simp [Stmt.inert] at hst
-    | nil =>
-      cases run with
-      | world => simp [Stmt.inert] at hst
-      | closures fns =>
-        cases fns with
-        | cons => simp [Stmt.inert] at hst
-        | nil =>
-          unfold execStmt; rfl
-  | _ =>
-    first
-    | (unfold execStmt; rfl)
-    | simp [Stmt.inert] at hst
-
-theorem inert_unit {n id : Nat} {env : Env} {st : Stmt} (hst : st.inert = true) {u s' : State W}
-    {f : Flow} (h : runUnit n env id st u = .ok f s') :
-    f = .normal ∧
-      s' = { u with region := 0 } ∧
-      ∀ x : State W, runUnit n env id st x = .ok .normal { x with region := 0 } := by
-  obtain ⟨u0, hu0, rfl⟩ := runUnit_ok h
-  cases n with
-  | zero =>
-    unfold execStmt at hu0; cases hu0
-  | succ
-    n =>
-    have hrun : ∀ x : State W, execStmt (n + 1) env st x = .ok .normal x := execStmt_inert hst n
-    rw [hrun] at hu0
-    cases hu0
-    exact ⟨rfl, rfl, fun x => runUnit_of (s := x) (u := { x with region := id + 1 }) (hrun _)⟩
-
-theorem commute_inert {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} (h2 : st2.inert = true) :
-    Commute (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) := by
-  intro s u s' a b ha hb
-  obtain ⟨rfl, rfl, hall⟩ := inert_unit h2 hb
-  refine ⟨_, hall s, ?_⟩
-  rw [runUnit_region, ha]
-  exact congrArg _ (runUnit_region_zero ha)
-
-theorem inert_commute {n i j : Nat} {e1 e2 : Env} {st1 st2 : Stmt} (h1 : st1.inert = true) :
-    Commute (runUnit n e1 i st1 : M W Flow) (runUnit n e2 j st2) := by
-  intro s u s' a b ha hb
-  obtain ⟨rfl, rfl, hall⟩ := inert_unit h1 ha
-  rw [runUnit_region] at hb
-  refine ⟨s', hb, ?_⟩
-  rw [hall s']
-  exact congrArg _ (runUnit_region_zero hb).symm
 
 /-! ## Which pairs may change their order -/
 
@@ -91,50 +41,6 @@ theorem decl_binding_names {k : DeclKind} {x z : Name} {e : Expr} :
   cases k <;>
     simp [Stmt.bindings, varNamesOf, Stmt.varNames, lexDecls, List.eraseDups, List.eraseDupsBy,
       List.eraseDupsBy.loop]
-
-/-! ## The bindings of the bundle are in the regions of their statements -/
-
-theorem newCells_regions :
-    ∀ (bs : List (Name × Binding)) {s s' : State W} {frame : List (Name × Addr)},
-      newCells bs s = .ok frame s' → (∀ p ∈ frame, p.2.region = s.region) ∧ s'.region = s.region
-  | [], s, s', frame, h => by
-    unfold newCells at h; cases h; simp
-  | (x, b) :: rest, s, s', frame, h => by
-    unfold newCells at h
-    obtain ⟨c, t1, hc, h⟩ := bind_ok h
-    obtain ⟨tail, t2, ht, h⟩ := bind_ok h
-    cases h
-    have hc' := newCell_region hc
-    have ht1 : t1.region = s.region := by
-      unfold newCell at hc; split at hc
-      · cases hc; rfl
-      · cases hc
-    obtain ⟨ih1, ih2⟩ := newCells_regions rest ht
-    refine ⟨fun p hp => ?_, ih2.trans ht1⟩
-    rcases List.mem_cons.1 hp with rfl | hp
-    · exact hc'
-    · exact (ih1 p hp).trans ht1
-
-theorem declareTops_regions :
-    ∀ (tops : List (Nat × Stmt)) {s s' : State W} {frames : List (Nat × List (Name × Addr))},
-      declareTops tops s = .ok frames s' → ∀ q ∈ frames, ∀ p ∈ q.2, p.2.region = q.1 + 1
-  | [], s, s', frames, h => by
-    unfold declareTops at h; cases h; simp
-  | (id, stmt) :: rest, s, s', frames, h => by
-    unfold declareTops at h
-    obtain ⟨frame, t1, hframe, h⟩ := bind_ok h
-    obtain ⟨tail, t2, htail, h⟩ := bind_ok h
-    cases h
-    intro q hq p hp
-    rcases List.mem_cons.1 hq with rfl | hq
-    · unfold inRegion at hframe
-      obtain ⟨_, u0, hu0, hframe⟩ := bind_ok hframe
-      cases hu0
-      obtain ⟨fr, u1, hu1, hframe⟩ := bind_ok hframe
-      obtain ⟨_, u2, hu2, hframe⟩ := bind_ok hframe
-      cases hframe
-      exact (newCells_regions _ hu1).1 p hp
-    · exact declareTops_regions rest htail q hq p hp
 
 /-- A name of the bundle's scope means the binding of the statement that declares it, in that statement's region. -/
 theorem bundleEnv_lookup {ss : List Stmt} {B : EsmSplit.UnitSummaries}

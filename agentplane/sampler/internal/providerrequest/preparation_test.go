@@ -300,7 +300,7 @@ func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.
 
 func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 	memory := providertest.MemoryContent{}
-	topP, topK := 0.95, 20
+	topP, topK, maxTokens := 0.95, 20, 4096
 	base := &samplerconfig.Model{
 		Api: proto.String("chat_completions"), ProviderModel: proto.String("qwen"), ExecEncoding: proto.String("json"),
 	}
@@ -311,7 +311,7 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 	}
 
 	configured := proto.Clone(base).(*samplerconfig.Model)
-	configured.ChatSampling = &samplerconfig.ChatSampling{TopP: proto.Float64(topP), TopK: proto.Int32(int32(topK))}
+	configured.ChatSampling = &samplerconfig.ChatSampling{TopP: proto.Float64(topP), TopK: proto.Int32(int32(topK)), MaxTokens: proto.Int32(int32(maxTokens))}
 	snapshot.PreviousProfileID, snapshot.PreviousFirstID = first.ProfileID, first.PrefixIDs[0]
 	next, err := Prepare(memory, snapshot, Preparation{Model: configured, SessionEffort: "medium"})
 	if err != nil {
@@ -334,17 +334,22 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 			}
 			if test.wantTop {
 				var gotTopP float64
-				var gotTopK int
+				var gotTopK, gotMaxTokens int
 				if err := json.Unmarshal(request["top_p"], &gotTopP); err != nil || gotTopP != topP {
 					t.Fatalf("top_p = %v, error = %v; request %s", gotTopP, err, wire)
 				}
 				if err := json.Unmarshal(request["top_k"], &gotTopK); err != nil || gotTopK != topK {
 					t.Fatalf("top_k = %v, error = %v; request %s", gotTopK, err, wire)
 				}
+				if err := json.Unmarshal(request["max_tokens"], &gotMaxTokens); err != nil || gotMaxTokens != maxTokens {
+					t.Fatalf("max_tokens = %v, error = %v; request %s", gotMaxTokens, err, wire)
+				}
 			} else if _, hasTopP := request["top_p"]; hasTopP {
 				t.Fatalf("unexpected top_p: %s", wire)
 			} else if _, hasTopK := request["top_k"]; hasTopK {
 				t.Fatalf("unexpected top_k: %s", wire)
+			} else if _, hasMaxTokens := request["max_tokens"]; hasMaxTokens {
+				t.Fatalf("unexpected max_tokens: %s", wire)
 			}
 			for _, neutral := range []string{"temperature", "min_p", "presence_penalty", "repetition_penalty"} {
 				if _, exists := request[neutral]; exists {
@@ -352,6 +357,32 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestChatCompactionBudgetReplacesSamplingMaxTokens(t *testing.T) {
+	memory := providertest.MemoryContent{}
+	config := &samplerconfig.Model{
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+		ChatSampling: &samplerconfig.ChatSampling{MaxTokens: proto.Int32(4096)},
+		ChatCompaction: &samplerconfig.ChatCompaction{
+			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
+			Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("assistant"), Template: proto.String("{{.Summary}}")},
+		},
+	}
+	compact, err := Prepare(memory, Snapshot{API: samplersettings.API(config)}, Preparation{Model: config, Compaction: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wire, err := Render(memory, samplersettings.API(config), compact.ProfileID, compact.PrefixIDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var request struct {
+		MaxTokens int `json:"max_tokens"`
+	}
+	if err := json.Unmarshal(wire, &request); err != nil || request.MaxTokens != 100 {
+		t.Fatalf("max_tokens = %d, error = %v; request %s", request.MaxTokens, err, wire)
 	}
 }
 

@@ -20,7 +20,6 @@ type requestProfile struct {
 	Tools         []tool         `json:"tools,omitempty"`
 	Stream        bool           `json:"stream"`
 	ToolChoice    string         `json:"tool_choice,omitempty"`
-	MaxTokens     int            `json:"max_tokens,omitempty"`
 	StreamOptions *streamOptions `json:"stream_options,omitempty"`
 }
 
@@ -86,7 +85,8 @@ func PrepareCompactionRequest(store content.ReadWriter, profileID content.Conten
 		return "", "", err
 	}
 	profile.ToolChoice = "none"
-	profile.MaxTokens = int(config.GetMaxTokens())
+	budget := int(config.GetMaxTokens())
+	profile.MaxTokens = &budget
 	profileID, err = content.PutJSON(store, profileKind, profile)
 	if err != nil {
 		return "", "", err
