@@ -31,6 +31,7 @@ def rule_files(runfiles: Runfiles) -> dict[str, dict[str, Any]]:
         "alloy_roaming",
         "roaming_node",
         "seaweedfs",
+        "talos_system_disk",
     ],
 )
 def test_prometheus_rules(promtool: PromtoolRules, rule_files: dict[str, dict[str, Any]], case: str) -> None:

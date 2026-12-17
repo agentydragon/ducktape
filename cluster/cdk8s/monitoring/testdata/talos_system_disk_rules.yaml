@@ -1,0 +1,63 @@
+rule_files:
+  - platform-monitoring-rules.yaml
+evaluation_interval: 1m
+tests:
+  - name: system disk info covers workers while control-plane alerts remain scoped
+    interval: 1m
+    input_series:
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-test-control-plane",node="test-control-plane"}
+        values: 1x40
+      - series: node_filesystem_size_bytes{namespace="monitoring",pod="prometheus-node-exporter-test-control-plane",device="/dev/nvme1n1p1",mountpoint="/var"}
+        values: 100x40
+      - series: node_disk_io_time_seconds_total{namespace="monitoring",pod="prometheus-node-exporter-test-control-plane",device="nvme1n1"}
+        values: 0+57x39
+      - series: kube_node_role{node="test-control-plane",role="control-plane"}
+        values: 1x40
+      - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-test-worker",node="test-worker"}
+        values: 1x40
+      - series: node_filesystem_size_bytes{namespace="monitoring",pod="prometheus-node-exporter-test-worker",device="/dev/sda5",mountpoint="/var"}
+        values: 100x40
+      - series: node_disk_io_time_seconds_total{namespace="monitoring",pod="prometheus-node-exporter-test-worker",device="sda"}
+        values: 0+57x39
+    promql_expr_test:
+      - expr: cluster:talos_system_disk_device_info
+        eval_time: 1m
+        exp_samples:
+          - labels: cluster:talos_system_disk_device_info{node="test-control-plane",disk="nvme1n1",device_path="/dev/nvme1n1"}
+            value: 1
+          - labels: cluster:talos_system_disk_device_info{node="test-worker",disk="sda",device_path="/dev/sda"}
+            value: 1
+      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|WorkerSystemDiskBusy",alertstate="firing"}
+        eval_time: 24m
+        exp_samples: []
+      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|WorkerSystemDiskBusy",alertstate="firing"}
+        eval_time: 26m
+        exp_samples:
+          - labels: ALERTS{alertname="ControlPlaneSystemDiskBusy",alertstate="firing",node="test-control-plane",disk="nvme1n1",device_path="/dev/nvme1n1",severity="warning"}
+            value: 1
+          - labels: ALERTS{alertname="WorkerSystemDiskBusy",alertstate="firing",node="test-worker",disk="sda",device_path="/dev/sda",severity="warning"}
+            value: 1
+
+  - name: sparse runtime counters alert only on repeated kubelet lifecycle failures
+    interval: 1m
+    input_series:
+      # These counters appear only when an error has happened, so their first sample starts at 1.
+      - series: kubelet_runtime_operations_errors_total{job="kubelet",node="test-worker",operation_type="create_container"}
+        values: _ _ _ _ 1 1 1 1 21+0x31
+      - series: kubelet_runtime_operations_errors_total{job="kubelet",node="test-worker",operation_type="run_podsandbox"}
+        values: _ _ _ _ 1 1 1 1 19+0x31
+      - series: kubelet_runtime_operations_errors_total{job="kubelet",node="test-worker",operation_type="remove_container"}
+        values: _ _ _ _ 1+0x35
+      - series: kubelet_runtime_operations_errors_total{job="kubelet",node="test-worker",operation_type="exec_sync"}
+        values: _ _ _ _ 1 1 1 1 101+0x31
+      - series: kubelet_runtime_operations_errors_total{job="test-scrape",node="test-other",operation_type="create_container"}
+        values: _ _ _ _ 1 1 1 1 101+0x31
+    promql_expr_test:
+      - expr: ALERTS{alertname="KubeletRuntimeOperationErrors",alertstate="firing"}
+        eval_time: 12m
+        exp_samples: []
+      - expr: ALERTS{alertname="KubeletRuntimeOperationErrors",alertstate="firing"}
+        eval_time: 14m
+        exp_samples:
+          - labels: ALERTS{alertname="KubeletRuntimeOperationErrors",alertstate="firing",node="test-worker",operation_type="create_container",severity="warning"}
+            value: 1

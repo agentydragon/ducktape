@@ -1,0 +1,10 @@
+# Kubelet errors may be retried, and this counter is absent until an error occurs.
+# Count only lifecycle failures and require a high repeated count to avoid retry noise.
+sum by (node, operation_type) (
+  increase(
+    kubelet_runtime_operations_errors_total{
+      job="kubelet",
+      operation_type=~"^(run_podsandbox|create_container|start_container|stop_container|remove_container|stop_podsandbox|remove_podsandbox)$"
+    }[15m]
+  )
+) >= 20
