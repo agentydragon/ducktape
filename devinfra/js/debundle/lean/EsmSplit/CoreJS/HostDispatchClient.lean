@@ -30,35 +30,45 @@ theorem RetainedReply.converse {slot n : Nat} {msg : Told} {s t : State w} {repl
       | .error e => .throw e t := by
   exact ReplyFor.finish (fun i => CoreJS.converse i hostCode []) (fun _ _ => rfl) steps
 
-/-- A normal reply initializes the result in the state left by reentry and
-runs the real suffix. A host throw keeps that state's effects and skips both.
-Only completed or throwing suffixes give whole-program outcomes here. -/
-theorem OrderedLinks.retainedReplies {source candidate : Program} {display : Display}
+/-- The recursive graph clients use one display for the reached call and
+both programs. The host may call back into the handed object before it
+answers. Only completed or throwing suffixes supply whole-program outcomes. -/
+abbrev RetainedReplyTransfer {source candidate : Program} {w : World}
+    (display : Display) (n : Nat) (site : TerminalCall) (rest : List LinkedUnit)
+    (s : State w) (name : String) (a : Addr) (o : Obj) : Prop :=
+  ∃ k handed, toW (.obj a) s = .ok (.handle k) handed ∧ CallbackHandle.Holds handed k a o ∧
+    let reply := RetainedReply k (n + 1) (.host name (.prim .undef) [.handle k] false) handed
+    let both := fun outcome => runProgram w display (n + 4) source = outcome ∧
+      runProgram w display (n + 4) candidate = outcome
+    (∀ v nextState, reply (.ok v) nextState →
+      let start := { nextState.assign site.result v with region := 0 }
+      site.pending.resume v nextState = .ok () start ∧
+      (nextState.cellAt site.result = some ⟨none, false⟩ → start.cellAt site.result = some ⟨some v, false⟩) ∧
+      (∀ cell, cell ≠ site.result → start.cellAt cell = nextState.cellAt cell) ∧
+      (∀ t, runUnits (n + 4) rest start = .ok () t → both (.ok () t)) ∧
+      (∀ e t, runUnits (n + 4) rest start = .throw e t → both (.throw e t))) ∧
+    (∀ e nextState, reply (.error e) nextState → both (.throw e nextState))
+
+/-- Two reached initializers share the actual request, state and continuation.
+A normal reply initializes the result after reentry. A host throw keeps
+the reentrant effects and skips the initializer and suffix. -/
+theorem Reaches.retainedReplies {source candidate : Program} {display : Display}
     {n : Nat} {site : TerminalCall} {rest : List LinkedUnit} {s : State w} {name : String} {a : Addr} {o : Obj}
-    (proof : OrderedLinks source candidate)
     (hit : Reaches source display callFn (n + 2) site.id (site.withRest callFn n rest) s)
+    (target : Reaches candidate display callFn (n + 2) site.id (site.withRest callFn n rest) s)
     (callee : site.callee = .host name) (arg : site.argument = .obj a)
     (route : hostFallback s name a) (atObj : s.objAt a = some o) :
-    ∃ k handed, toW (.obj a) s = .ok (.handle k) handed ∧ CallbackHandle.Holds handed k a o ∧
-      let reply := RetainedReply k (n + 1) (.host name (.prim .undef) [.handle k] false) handed
-      let both := fun outcome => runProgram w display (n + 4) source = outcome ∧
-        runProgram w display (n + 4) candidate = outcome
-      (∀ v next, reply (.ok v) next →
-        let start := { next.assign site.result v with region := 0 }
-        site.pending.resume v next = .ok () start ∧
-        (next.cellAt site.result = some ⟨none, false⟩ → start.cellAt site.result = some ⟨some v, false⟩) ∧
-        (∀ cell, cell ≠ site.result → start.cellAt cell = next.cellAt cell) ∧
-        (∀ t, runUnits (n + 4) rest start = .ok () t → both (.ok () t)) ∧
-        (∀ e t, runUnits (n + 4) rest start = .throw e t → both (.throw e t))) ∧
-      (∀ e next, reply (.error e) next → both (.throw e next)) := by
-  obtain ⟨k, handed, sent, _, before, after⟩ :=
-    proof.hostDispatch hit callee (congrArg (fun v => [v]) arg) route
-  obtain ⟨_, _, other, held⟩ := CallbackHandle.handoff atObj
-  rw [sent] at other
-  cases other
+    RetainedReplyTransfer (source := source) (candidate := candidate) display n site rest s name a o := by
+  obtain ⟨k, handed, sent, held⟩ := CallbackHandle.handoff atObj
+  let c := site.withRest (w := w) callFn n rest
+  have before : runProgram w display (n + 4) source =
+      (converse (n + 1) hostCode [] (.host name (.prim .undef) [.handle k] false) >>= c.resume) handed := by
+    rw [hit.runProgram, OpenCall.invoke_host (c := c) callee (congrArg (fun v => [v]) arg) route (n + 1)]
+    simp only [M.bind_apply, sent]
+  have after := target.runProgram.trans hit.runProgram.symm
   refine ⟨k, handed, sent, held, ?_⟩
   dsimp only
-  rw [before, after]
+  rw [after, before]
   constructor
   · intro v next reply
     refine ⟨rfl, ?_, State.cellAt_assign_other next site.result v, ?_⟩
@@ -66,10 +76,20 @@ theorem OrderedLinks.retainedReplies {source candidate : Program} {display : Dis
       change (next.assign site.result v).cellAt site.result = _
       rw [State.cellAt_assign_self, fresh]
       rfl
-    simp only [M.bind_apply, reply.converse, TerminalCall.withRest, DirectCallSchedule.run_callFn]
+    simp only [M.bind_apply, reply.converse, c, TerminalCall.withRest, DirectCallSchedule.run_callFn]
     exact ⟨fun _ h => ⟨h, h⟩, fun _ _ h => ⟨h, h⟩⟩
   · intro e next reply
     simp only [M.bind_apply, reply.converse, and_self]
+
+/-- Ordered links supply the second suspension from the first. -/
+theorem OrderedLinks.retainedReplies {source candidate : Program} {display : Display}
+    {n : Nat} {site : TerminalCall} {rest : List LinkedUnit} {s : State w} {name : String} {a : Addr} {o : Obj}
+    (proof : OrderedLinks source candidate)
+    (hit : Reaches source display callFn (n + 2) site.id (site.withRest callFn n rest) s)
+    (callee : site.callee = .host name) (arg : site.argument = .obj a)
+    (route : hostFallback s name a) (atObj : s.objAt a = some o) :
+    RetainedReplyTransfer (source := source) (candidate := candidate) display n site rest s name a o :=
+  hit.retainedReplies (proof.openCall hit) callee arg route atObj
 
 open RetainedCallback ThrowingRegistration
 

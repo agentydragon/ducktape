@@ -5861,7 +5861,7 @@ lean_library(
     srcs = ["Operations/ReentryPaths.lean"],
     module_system = True,
     deps = [
-        ":operations_graph_exchange_retained_reply",
+        ":operations_callback_binding",
         ":operations_machine_direct_call",
         ":operations_tree_prefix",
     ],
@@ -6202,10 +6202,7 @@ lean_library(
     name = "operations_graph_exchange_retained_reply",
     srcs = ["Operations/GraphExchangeRetainedReply.lean"],
     module_system = True,
-    deps = [
-        ":operations_callback_binding",
-        ":operations_graph_retained_reply",
-    ],
+    deps = ["//devinfra/js/debundle/lean:corejs_host_dispatch_client"],
 )
 
 lean_proof_test(
