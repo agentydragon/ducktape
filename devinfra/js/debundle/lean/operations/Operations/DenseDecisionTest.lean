@@ -56,3 +56,19 @@ public def main : IO Unit := do
   for row in [combined, prefixed] do
     check [table, twin, marker, row] [table, twin, row, marker] true
     check [table, twin, row, marker] [table, twin, marker, row] true
+  -- Equal contents do not make the supplier interchangeable.
+  let redirected := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table"), .spreadArg (.var "table")]))
+  check [table, twin, marker, combined] [table, twin, redirected, marker] false
+  -- Building the long table costs more than the exchange. Isolate the
+  -- reached rows so the second iterator has to set the machine cutoff.
+  let ten := (3, Stmt.decl .const "twin" (.arr (List.replicate 10 (.str "t"))))
+  check [table, ten, marker, combined] [table, ten, combined, marker] true
+  let p := program [table, ten, marker, combined]
+  let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "missing link")
+  let [a,b,m,c] := unitsOf linked | throw (IO.userError "wrong schedule")
+  let .ok () reached := Machine.runUnits 46 [a,b] s | throw (IO.userError "missing tables")
+  for rows in [[m,c], [c,m]] do
+    let .fuel := Machine.runUnits 18 rows reached | throw (IO.userError "iterator completed at 18 ticks")
+    let .ok () _ := Machine.runUnits 19 rows reached | throw (IO.userError "iterator exhausted at 19 ticks")
+    let .fuel := runUnits 14 rows reached | throw (IO.userError "iterator completed at depth 14")
+    let .ok () _ := runUnits 15 rows reached | throw (IO.userError "iterator exhausted at depth 15")
