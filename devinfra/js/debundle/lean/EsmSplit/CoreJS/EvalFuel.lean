@@ -248,7 +248,10 @@ theorem Mono.stmt_succ (hFuel : n ≤ m) (env : Env) (s : Stmt) :
     intro result
     cases result with
     | ok => exact M.le_refl _
-    | error => exact M.le_bind (M.le_refl _) fun caught => ih.stmt caught handler
+    | error =>
+      cases param with
+      | none => exact ih.stmt env handler
+      | some => exact M.le_bind (M.le_refl _) fun caught => ih.stmt caught handler
   | tryFinally body finalizer =>
     rw [execStmt_tryFinally, execStmt_tryFinally]
     exact M.le_bind (attempt_le (ih.stmt env body)) fun _ =>
