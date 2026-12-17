@@ -3822,6 +3822,21 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_machine_read_window",
+    testonly = False,
+    srcs = ["Operations/MachineReadWindow.lean"],
+    module_system = True,
+    deps = [":operations_machine_segments"],
+)
+
+lean_proof_test(
+    name = "machine_read_window_axioms_test",
+    modules = ["Operations.MachineReadWindow"],
+    required_theorems = ["EsmSplit.Approaches.Operations.MachineReadWindow.cross"],
+    deps = [":operations_machine_read_window"],
+)
+
+lean_library(
     name = "operations_linked_pivot_read",
     testonly = False,
     srcs = ["Operations/LinkedPivotRead.lean"],
