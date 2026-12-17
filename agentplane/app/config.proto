@@ -299,6 +299,7 @@ message Settings {
 
 // Operator-action federation: how a login token becomes an Action Service token.
 message ActionFederation {
+  option (buf.validate.message).oneof = {fields: ["login_profile", "login_token_profile"]};
   option (buf.validate.message).cel = {
     id: "action_federation.token_endpoint"
     message: "action_federation.token_endpoint is required in exchange mode and refused in direct mode"
@@ -310,7 +311,15 @@ message ActionFederation {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
+  // The login issuer's profile. Absent means TOKEN_PROFILE_AUTHENTIK.
+  agentplane.identity.operator.TokenProfile login_profile = 8 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use login_profile.
+  // CLEANUP(added 2026-12-17): reserve once the producers write login_profile (step 2 of the TokenProfile enum roll).
   string login_token_profile = 3 [
+    deprecated = true,
     default = "authentik",
     (buf.validate.field).string = {
       in: [

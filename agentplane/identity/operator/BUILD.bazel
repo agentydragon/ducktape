@@ -31,12 +31,17 @@ go_library(
 go_test(
     name = "operator_test",
     srcs = [
+        "config_test.go",
         "verifier_test.go",
     ],
     embed = [":operator"],
     deps = [
+        ":config_go_proto",
         "//agentplane/identity/operator/testissuer",
+        "//agentplane/protosettings/settingstest",
+        "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_go_jose_go_jose_v4//:go-jose",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 

@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
+	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
@@ -106,7 +107,7 @@ func New(settings *appconfig.ActionFederation, baseClient *http.Client, loginOID
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	login, err := newTokenVerifier(ProviderConfig{
 		Issuer: loginOIDC.Issuer, Audience: loginOIDC.ClientID, JWKSURI: settings.GetLoginJwksUri(),
-		TokenProfile: settings.GetLoginTokenProfile(),
+		TokenProfile: string(operator.ProfileFromConfig(settings.GetLoginProfile(), settings.GetLoginTokenProfile())),
 	}, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("invalid login token verifier settings: %w", err)
@@ -114,7 +115,7 @@ func New(settings *appconfig.ActionFederation, baseClient *http.Client, loginOID
 	target := settings.GetTarget()
 	targetVerifier, err := newTokenVerifier(ProviderConfig{
 		Issuer: target.GetIssuer(), Audience: target.GetAudience(), JWKSURI: target.GetJwksUri(),
-		TokenProfile: target.GetTokenProfile(),
+		TokenProfile: string(operator.ProfileFromConfig(target.GetProfile(), target.GetTokenProfile())),
 	}, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("invalid target token verifier settings: %w", err)
