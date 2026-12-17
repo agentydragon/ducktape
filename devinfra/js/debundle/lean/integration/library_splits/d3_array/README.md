@@ -32,7 +32,7 @@ that way.
 
 The spec pins 74 local declarations by their public export names. `bin` and
 `histogram` share a binding, as do `bisect` and `bisectRight`; each pair
-needs just one pin. The 28 structural selectors capture private bindings,
+needs just one pin. The 24 structural selectors capture private bindings,
 including three that also select a public declaration (`InternMap`,
 `intersection` or `superset`) to identify a helper by its use.
 

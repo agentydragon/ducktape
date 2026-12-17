@@ -7,6 +7,4 @@ source_matches:
         if (EXPR) throw new TypeError("compare is not a function");
         STMT_LIST;
       }
-    bindings: [compareDefined]
-  - match: "function ascendingDefined(left, right) { return EXPR - EXPR || (left < right ? -1 : EXPR); }"
-    bindings: [ascendingDefined]
+    bindings: [compareDefined, ascendingDefined]
