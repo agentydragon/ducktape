@@ -18,6 +18,33 @@ def fieldMatch : MatchEq (PropertyKey × Expr)
     let ⟨initial⟩ ← SyntaxMatch.exprEq v w
     return ⟨name ▸ initial ▸ rfl⟩
 
+/-- A suspended call saves the completed arguments, the expressions still
+to evaluate, and the callee and receiver selected before argument evaluation.
+Only compare frames whose entire payload we can match. -/
+def frameMatch : MatchEq Machine.Frame
+  | .argHead env spread rest, .argHead env' spread' rest' => do
+    let ⟨e⟩ ← scalarEq env env'
+    let ⟨s⟩ ← scalarEq spread spread'
+    let ⟨args⟩ ← listEq SyntaxMatch.exprEq rest rest'
+    return ⟨e ▸ s ▸ args ▸ rfl⟩
+  | .argTail vs, .argTail vs' => do
+    let ⟨args⟩ ← scalarEq vs vs'
+    return ⟨args ▸ rfl⟩
+  | .callArgs callee receiver, .callArgs callee' receiver' => do
+    let ⟨f⟩ ← scalarEq callee callee'
+    let ⟨r⟩ ← scalarEq receiver receiver'
+    return ⟨f ▸ r ▸ rfl⟩
+  | .assignPut env (.name x), .assignPut env' (.name x') => do
+    let ⟨e⟩ ← scalarEq env env'
+    let ⟨n⟩ ← scalarEq x x'
+    return ⟨e ▸ n ▸ rfl⟩
+  | .exprStmt, .exprStmt => some ⟨rfl⟩
+  | .stmtsRest env rest, .stmtsRest env' rest' => do
+    let ⟨e⟩ ← scalarEq env env'
+    let ⟨body⟩ ← listEq SyntaxMatch.stmtEq rest rest'
+    return ⟨e ▸ body ▸ rfl⟩
+  | _, _ => none
+
 def codeMatch : MatchEq Code
   | .derived, .derived => some ⟨rfl⟩
   | .derivedFields env fields, .derivedFields env' fields' => do
@@ -44,15 +71,11 @@ def codeMatch : MatchEq Code
     let ⟨p⟩ ← scalarEq promise promise'
     let ⟨r⟩ ← scalarEq rejected rejected'
     return ⟨body ▸ e ▸ t ▸ p ▸ r ▸ rfl⟩
-  -- A standalone await resumes at the remaining statements. Other saved
-  -- frame shapes still fall through to none.
-  | .awaitContinuation [.exprStmt, .stmtsRest env rest] promise rejected,
-    .awaitContinuation [.exprStmt, .stmtsRest env' rest'] promise' rejected' => do
-    let ⟨e⟩ ← scalarEq env env'
-    let ⟨body⟩ ← listEq SyntaxMatch.stmtEq rest rest'
+  | .awaitContinuation frames promise rejected, .awaitContinuation frames' promise' rejected' => do
+    let ⟨stack⟩ ← listEq frameMatch frames frames'
     let ⟨p⟩ ← scalarEq promise promise'
     let ⟨r⟩ ← scalarEq rejected rejected'
-    return ⟨e ▸ body ▸ p ▸ r ▸ rfl⟩
+    return ⟨stack ▸ p ▸ r ▸ rfl⟩
   | .opaque code part cells ctor, .opaque code' part' cells' ctor' => do
     let ⟨c⟩ ← scalarEq code code'
     let ⟨p⟩ ← scalarEq part part'
