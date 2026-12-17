@@ -146,6 +146,13 @@ import_order: {main: [rest, left, right]}
   const interleaved = split("interleaved-named-owner");
   assert.equal(interleaved.status, 1);
   assert.match(interleaved.verdict.reason, /could not preserve exact startup order/);
+  assert.ok(
+    interleaved.verdict.reason.includes(
+      "main.js unit 1 (linked 1) in main/left.mjs → main.js unit 2 (linked 2) in main/right.mjs → " +
+        "main.js unit 3 (linked 3) in main/left.mjs"
+    ),
+    interleaved.verdict.reason
+  );
   assert.equal(existsSync(interleaved.out), false);
 });
 
