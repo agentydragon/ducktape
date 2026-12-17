@@ -4,7 +4,7 @@ public import Operations.DisplayDerived
 public import Operations.GraphTrace
 public import Operations.MachineSites
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.MachineExternalCall
+public import EsmSplit.CoreJS.ExternalCall
 public import Lean.Data.Json
 
 @[expose] public section

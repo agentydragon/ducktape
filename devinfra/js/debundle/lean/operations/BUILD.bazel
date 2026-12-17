@@ -1684,7 +1684,7 @@ lean_library(
         ":operations_machine_sites",
         ":operations_public_identity",
         ":operations_reply_tree",
-        "//devinfra/js/debundle/lean:corejs_machine_external_call",
+        "//devinfra/js/debundle/lean:corejs_external_call",
     ],
 )
 
@@ -2289,7 +2289,7 @@ lean_library(
         ":operations_graph_trace",
         ":operations_machine_sites",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_machine_external_call",
+        "//devinfra/js/debundle/lean:corejs_external_call",
     ],
 )
 
