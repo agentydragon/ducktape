@@ -1,7 +1,7 @@
 module
 
 import Operations.InitializerOutput
-import EsmSplit.CoreJS.JobObservation
+import EsmSplit.CoreJS.AbruptRegion
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.StateMatch
 import NativeJs.Input
@@ -129,7 +129,30 @@ private def pendingCapture (s : State World.probe) : IO { a : Addr //
     throw (IO.userError "wrong value in the retained binding")
   throw (IO.userError "the pending job lost its capture")
 
-open CoreJS in
+open CoreJS LinkedBehavior.JobObservation in
+private def checkRetainedErasure (s : State World.probe) (q : Nat) :
+    Except String (PLift (retainedView (s.put q #[] #[]) = retainedView s)) := do
+  let allowed := fun (n : HeapNode) => n.addr.region != q
+  if roots : s.jobs.all (fun j => j.nodes.all allowed) then
+    if closed : accessOk s [] allowed then
+      have outside (n : HeapNode) (hn : allowed n) : n.addr.region ≠ q := by simpa [allowed] using hn
+      return ⟨retainedView_eraseRow (A := fun n => allowed n)
+        (by simpa only [Array.all_eq_true_iff_forall_mem, List.all_eq_true] using roots)
+        (accessOk_sound closed).closed outside⟩
+    throw "saved work can reach the erased row"
+  throw "a queued job roots the erased row"
+
+open CoreJS LinkedBehavior.JobObservation in
+private def extractedCapture (before after : State World.probe) (q : Nat) : IO { a : Addr //
+    ∃ b : Binding, retainedView after (.cell a) = some (.inr b) ∧ b.value = some (.num 42) } := do
+  let live ← pendingCapture before
+  let ⟨retained⟩ ← IO.ofExcept (checkRetainedErasure after q)
+  let some ⟨stateEq⟩ := StateMatch.probe before (after.put q #[] #[]) |
+    throw (IO.userError "private row erasure did not recover the stopped state")
+  have same : retainedView before = retainedView after := (congrArg retainedView stateEq).trans retained
+  return ⟨live.val, same ▸ live.property⟩
+
+open CoreJS LinkedBehavior.JobObservation in
 private def queuedInitializer (early : Bool) : IO Unit := do
   let body := "{ const live = 42; return (async () => { await 0; return live; })(); }"
   let tail := if early then " throw 'early';" else ""
@@ -141,11 +164,9 @@ private def queuedInitializer (early : Bool) : IO Unit := do
   if early then
     let .throw (.str "early") before := run prior.installed | throw (IO.userError "missing original throw")
     let .throw (.str "early") after := run output.next.installed | throw (IO.userError "missing extracted throw")
-    let live ← pendingCapture before
-    let extracted ← pendingCapture after
-    let projected ← pendingCapture (after.put (output.helperId.toNat + 1) #[] #[])
-    unless live.val == extracted.val && live.val == projected.val && before.jobs == after.jobs do
-      throw (IO.userError "private row erasure changed the pending job or its live binding")
+    let live ← extractedCapture before after (output.helperId.toNat + 1)
+    if (checkRetainedErasure after live.val.region).isOk then
+      throw (IO.userError "accepted erasure of the captured binding's row")
   else
     for p in [prior.installed, output.next.installed] do
       let .ok () done := run p | throw (IO.userError "initializer did not finish")
