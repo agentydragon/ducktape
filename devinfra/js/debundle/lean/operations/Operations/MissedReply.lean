@@ -1,7 +1,9 @@
 module
 
-public import Operations.Schedule
-public import EsmSplit.CoreJS.OpenCall
+public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.TerminalCall
+import EsmSplit.CoreJS.CellAssignment
+import EsmSplit.CoreJS.LinkedRun
 import EsmSplit.CoreJS.OrderedRunComparison
 
 @[expose] public section
@@ -47,7 +49,10 @@ theorem Reached.observed_eq (hit : Reached w display n p result chosen v) :
       .ok (if chosen then v else .bool false) start := by
     have ret {α : Type} (x : α) (t : State w) : (pure x : M w α) t = .ok x t := rfl
     cases chosen <;> simp only [evalExpr, M.bind_apply, cond, truth, lift, ret, Bool.false_eq_true, ↓reduceIte, yes]
-  rw [run_after_link _ linked, units, runUnits_append, M.bind_apply, ran]
+  have resume : runProgram w display (n + 3) p = _ :=
+    linked.run_after_prefix (runUnits (n + 3)) (fun u => runUnit (n + 3) u.env u.id u.stmt)
+      rfl (fun _ _ => rfl) units ran
+  rw [resume]
   simp only [runUnits, runUnit, CoreJS.inRegion, modifyState, lastRead, execStmt, M.bind_apply]
   rw [step]
   simp only [initVar, address]
@@ -64,14 +69,12 @@ theorem same_iff_masked (left : Reached w display n p result chosen v)
   rw [left.observed_eq, right.observed_eq]
   cases chosen <;> simp [different]
 
-theorem refuses (left : Reached w display n p result true v)
+/-- The recursive comparison at n+3 needs no compatibility check on the two scopes. -/
+theorem not_ordered (left : Reached w display n p result true v)
     (right : Reached w display n q result true v') (different : v ≠ v') :
-    ¬ OrderedLinks p q ∧ (checkMoveSchedule [] p q).isOk = false := by
-  have impossible : ¬ OrderedLinks p q := fun links =>
-    Bool.noConfusion ((same_iff_masked left right different).mp
-      (congrArg (observed result) (links.equalRuns w display (n + 3))))
-  exact ⟨impossible, Bool.eq_false_iff.mpr fun accepted =>
-    impossible (checkMoveSchedule_ordered [] p q accepted)⟩
+    ¬ OrderedLinks p q :=
+  fun links => Bool.noConfusion ((same_iff_masked left right different).mp
+    (congrArg (observed result) (links.equalRuns w display (n + 3))))
 
 end EsmSplit.Approaches.Operations.MissedReply
 

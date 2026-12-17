@@ -1,9 +1,9 @@
 module
 
-public import Operations.Schedule
 public import Operations.OrderedExecution
 public import Operations.MachineSites
 public import EsmSplit.CoreJS.MachineJob
+import EsmSplit.CoreJS.LinkedRun
 
 @[expose] public section
 
@@ -135,9 +135,13 @@ variable (hit : Reached w d n p result chosen v)
 
 def written : State w := {hit.atRead.assign result (if chosen then v else .bool false) with region := 0}
 
-theorem before : beforeJobs w d (n+8) p = .ok () hit.written := by
-  simp only [beforeJobs, M.bind_apply, hit.link.equation, hit.units, MachineExchange.append, hit.ran]
-  exact lastUnit hit.id hit.answer hit.truth hit.value hit.address
+theorem resume : beforeJobs w d (n+8) p =
+    Machine.runUnits (n+8) [(hit.id, lastRead hit.test hit.binding hit.target, hit.env)] hit.atRead :=
+  hit.link.run_after_prefix (Machine.runUnits (n+8))
+    (fun u => inRegion u.id (Machine.execStmt (n+8) u.env u.stmt)) rfl (fun _ _ => rfl) hit.units hit.ran
+
+theorem before : beforeJobs w d (n+8) p = .ok () hit.written :=
+  hit.resume.trans (lastUnit hit.id hit.answer hit.truth hit.value hit.address)
 
 theorem cell : hit.written.cellAt result = some ⟨some (if chosen then v else .bool false), false⟩ := by
   change (hit.atRead.assign result _).cellAt result = _
@@ -163,8 +167,7 @@ end Reached
 
 theorem Observation.program (o : Observation w d n p result chosen v) :
     Machine.runProgram w d (n+8) p = .ok () o.final := by
-  rw [MachineCheckpoint.finish]
-  simp only [beforeJobs, M.bind_apply, o.link.equation, o.units, MachineExchange.append, o.ran]
+  rw [MachineCheckpoint.finish, o.toReached.resume]
   exact o.completed
 
 def observed (result : Addr) : Res w Unit → Option Val
@@ -184,17 +187,14 @@ theorem same_iff_masked (left : Observation w d n p result chosen v)
   cases chosen <;> simp [different]
 
 /-- The machine comparison requires compatible active scopes. The recursive
-evaluator's independent, scope-unrestricted refusal at its n+3 budget
+evaluator's independent, scope-unrestricted comparison at its n+3 budget
 remains in Operations.MissedReply. -/
-theorem refuses (left : Observation w d n p result true v)
+theorem not_ordered (left : Observation w d n p result true v)
     (right : Observation w d n q result true v') (different : v ≠ v')
     (ok : OrderedMachine.compatible (OrderedMachine.active left.link) (OrderedMachine.active right.link) = true) :
-    ¬ OrderedLinks p q ∧ (checkMoveSchedule [] p q).isOk = false := by
-  have impossible : ¬ OrderedLinks p q := fun links =>
-    Bool.noConfusion ((same_iff_masked left right different).mp
-      (congrArg (observed result) (OrderedMachine.ordered links left.link right.link ok n)))
-  exact ⟨impossible, Bool.eq_false_iff.mpr fun accepted =>
-    impossible (checkMoveSchedule_ordered [] p q accepted)⟩
+    ¬ OrderedLinks p q :=
+  fun links => Bool.noConfusion ((same_iff_masked left right different).mp
+    (congrArg (observed result) (OrderedMachine.ordered links left.link right.link ok n)))
 
 end EsmSplit.Approaches.Operations.MachineMissedReply
 
