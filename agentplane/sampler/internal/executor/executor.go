@@ -53,13 +53,13 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		connection *grpc.ClientConn
 		err        error
 	)
-	if settings.GatewayTarget != nil {
-		connection, err = bearer.Dial(settings.GetGatewayTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(settings.GetGatewayTls()))
+	if gateway := settings.ExecutorGateway(); gateway != nil {
+		connection, err = bearer.Dial(gateway.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(gateway.GetTls()))
 		if err != nil {
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(settings.GetDirectExecutorTarget(), observability.GRPCClientOptions(insecure.NewCredentials(),
+		connection, err = grpc.NewClient(settings.DirectExecutorAddress(), observability.GRPCClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
 		)...)
 		if err != nil {

@@ -77,10 +77,14 @@ func (s Settings) validate() error {
 	if err := s.validateContextCompatibilityGroups(); err != nil {
 		return err
 	}
-	if target := s.DirectExecutorTarget; target != nil {
-		address, err := netip.ParseAddrPort(*target)
+	if target := s.DirectExecutorAddress(); target != "" {
+		field := "direct_executor_target"
+		if s.GetInsecureLocaltestDirectExecutor() != nil {
+			field = "insecure_localtest_direct_executor.target"
+		}
+		address, err := netip.ParseAddrPort(target)
 		if err != nil || !address.Addr().IsLoopback() {
-			return invalidSetting("direct_executor_target", "must use a loopback IP address")
+			return invalidSetting(field, "must use a loopback IP address")
 		}
 	}
 	// The provider attempt lease sums five positive timeouts; each alone fits a time.Duration (a larger Duration
