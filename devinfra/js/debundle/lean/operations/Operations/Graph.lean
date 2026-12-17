@@ -15,6 +15,7 @@ import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.StandIn
 public import EsmSplit.ESTree.StandInSummary
 public import EsmSplit.ESTreeUnits
+import EsmSplit.FilePlan
 
 public section
 
@@ -443,20 +444,10 @@ list is checked exactly. -/
 private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment)
     (priority : String → List String) (retain : String → Bool) (exact : Option MoveOperation) :
     Except String (List CoreJS.Module) := do
-  -- The extra planner row keeps the public interface in the original module,
-  -- even for moved inline exports.
   let rowList ← graphUnitsToFileOrdinals part.base part.file.nodes.size part.original.body
   let rows := Std.HashMap.ofList rowList
   let summaries ← part.summaries.get
-  let interface := summaries.size
-  let publicRow : EsmSplit.UnitSummary := {
-    src := ""
-    lazy := part.original.exports.map Prod.snd
-    exports := part.original.exports.map fun (pub, loc) => (pub, some loc) }
-  let bundle : EsmSplit.UnitSummaries := summaries.toList ++ [publicRow]
-  let spec := { spec with modules := spec.modules.map fun (owner, units) =>
-    (owner, if owner == spec.entry then units ++ [interface] else units) }
-  let plan := EsmSplit.mkPlan bundle spec
+  let (bundle, plan) := EsmSplit.planFile summaries part.original.exports spec
   let rowsOf := bundle.toArray
   let modules ← plan.mods.mapM fun planned => do
     -- `moduleOfIndexed (localRows part.original)`, looking rows up by ID.
@@ -479,8 +470,7 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
         priority.eraseDups.filterMap fun source =>
           if named.any (·.source == source) then none else some ⟨source, []⟩
       else []
-    let imports := EsmSplit.sortBy (fun (req : CoreJS.Import) => priority.idxOf req.source)
-      (named ++ retained)
+    let imports := EsmSplit.orderFileImports priority (·.source) named retained
     if let some request := exact then
       if m.name == request.target then request.checkImportOrder { m with imports }
     let imported := imports.flatMap fun req => req.names.map Prod.snd

@@ -44,6 +44,39 @@ private def promised : IO Unit := do
     if let .ok weaker := checkLinkedMove [] links true then
       if weaker.proof.strength == .allOutcomes then
         throw (IO.userError "capture certified at full strength without a promise")
+  -- Keep the trailing declaration in place. Its region stays the same in
+  -- the negative case, so its changed literal must be caught by the suffix.
+  let layout (flip : Bool) (last : Float) : Program :=
+    let capture : Nat × Stmt := (1, .decl .var "saved"
+      (.get (.prim (.globalRef "Object") []) (.str "defineProperty")))
+    let marker : Nat × Stmt := (0, .decl .const "marker" (.num 1))
+    let front := if flip then [capture, marker] else [marker, capture]
+    ⟨"entry", [⟨"entry", [], front ++ [(2, .decl .const "tail" (.num last))], [("out", "saved")]⟩]⟩
+  for flip in [false, true] do
+    for last in [2, 3] do
+      let pair ← IO.ofExcept (checkProbePair (layout flip 2) (layout (!flip) last))
+      let rows := OrderedMachine.scheduleRows pair
+      let work := MachineFamily.prepare pair rows
+      let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
+        let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
+        return ⟨exported, empty⟩
+      let result := StableRead.jointCapture? [.ecmascript] work boundary
+      unless result.isSome == (last == 2) do throw (IO.userError "wrong capture suffix")
+      if (StableRead.jointCapture? [] work boundary).isSome then
+        throw (IO.userError "joint capture without a descriptor")
+      if let some ⟨⟨_, ran⟩⟩ := result then
+        let ready := linkState w [] pair.before.ready
+        for fuel in [3, 4] do
+          have _same := ran w admitted [] fuel
+          match runUnits fuel rows.before.units ready with
+          | .fuel => unless fuel == 3 do throw (IO.userError "evaluator exhausted at four")
+          | .ok () final =>
+            let some (_, env) := pair.before.linked.head? | throw (IO.userError "missing entry")
+            let some addr := env.vars.lookup "tail" | throw (IO.userError "missing suffix cell")
+            unless fuel == 4 do throw (IO.userError "evaluator completed early")
+            let some ⟨some (.num value), _⟩ := final.cellAt addr | throw (IO.userError "suffix did not run")
+            unless value == 2 do throw (IO.userError "wrong suffix value")
+          | _ => throw (IO.userError "unexpected evaluator result")
   let linked := left.linked
   let s := left.ready
   let us := unitsOf linked

@@ -1,5 +1,6 @@
 module
 
+public import Operations.ConstantCallPlacement
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
@@ -9,9 +10,10 @@ public import Operations.ScheduleEvidence
 public import Operations.StableRead
 public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedPivotCertificate
+public import EsmSplit.CoreJS.LinkedRun
+public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.OrdinaryEnumAdmission
 public import EsmSplit.CoreJS.RunAhead
 public import EsmSplit.CoreJS.StateMatch
@@ -122,18 +124,33 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   let rows := work.rows
   let first := rows.before.units
   let second := rows.after.units
-  let ⟨runs⟩ ← StableRead.check promises pair.before.ready first second plan.get
-  let ⟨fullEmpty, root, exported⟩ ← checkLinkBoundary pair rows
+  let boundary := Thunk.mk fun _ => checkLinkBoundary pair rows
+  let savedBoundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
+    let ⟨empty, _, exported⟩ ← boundary.get.toOption
+    return ⟨exported, empty⟩
+  let (saved, ⟨runs⟩) ← (show Except ExactProjectedSwap.ExchangeRefusal
+      (Option (ExchangePlan promises source candidate) × PLift
+        (ExactProjectedSwap.RunsFor (HostPromise.Worlds promises) pair.before.ready first second)) from do
+    if let some (machine, ⟨same⟩) := ConstantCallPlacement.check? work savedBoundary then
+      return (some (.machine machine), ⟨fun w _ => same w⟩)
+    if let some ⟨⟨capture, same⟩⟩ := StableRead.jointCapture? promises work savedBoundary then
+      return (some (.conditional capture work plan.get), ⟨same⟩)
+    return (none, ← StableRead.check promises pair.before.ready first second plan.get))
+  let ⟨fullEmpty, root, exported⟩ ← boundary.get
   return .exchanged swap ⟨.allOutcomes, exported, by
     intro w hw display fuel
-    simpa only [runProgram, DirectCallSchedule.run_callFn] using
-      HoistedFunctionLink.directCalls_of_active pair ready root fullEmpty w display callFn fuel (fun n => by
-        simp only [DirectCallSchedule.run_callFn]
-        have ran := runs w hw display (n + 1)
-        unfold first second at ran
-        rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
-        exact ran)⟩ none (planFor promises work plan
-        (some ⟨exported, fullEmpty⟩))
+    refine pair.run_of_active ready root fullEmpty w display runUnits ?_ HoistedFunctionLink.runUnits_filter_inert fuel ?_
+    · intro units s
+      cases units with
+      | nil => rfl
+      | cons u us => obtain ⟨id, stmt, env⟩ := u; rfl
+    · intro n
+      have ran := runs w hw display (n+1)
+      unfold first second at ran
+      rw [← rows.before.active_eq, ← rows.after.active_eq] at ran
+      exact ran⟩ none (match saved with
+        | some checked => checked
+        | none => planFor promises work plan (some ⟨exported, fullEmpty⟩))
 
 /-- The retained-request attempt has its own linked positions. Keep these
 separate from the first failure used for request attribution and recovery. -/

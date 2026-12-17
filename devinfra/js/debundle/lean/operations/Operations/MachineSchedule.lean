@@ -203,17 +203,17 @@ abbrev PrefixRuns (worlds : World → Prop) (ready : State World.probe) (us vs :
   ∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) us (linkState w d ready) =
     Machine.runUnits (n+2) vs (linkState w d ready)
 
-/-- Check the link, original first tick and ordered suffix once. The caller
-can try several rules on the same slices; lifting a successful comparison
-preserves exactly the world condition under which it was proved. -/
-def checkWithFor {α : Type} (work : Prepared p q)
-    (verify : ∀ us vs : List LinkedUnit,
-      (∀ worlds, PrefixRuns worlds work.pair.before.ready us vs → CheckedFor worlds p q) →
-        Except String α)
-    (saved : Option (PLift (Boundary work.pair)) := none) :
-    Except String α := do
+/-- A joint placement also uses the checked tail to extend its other
+prefix proof. The machine lift preserves the prefix's world condition. -/
+structure PrefixLift (work : Prepared p q) : Prop where
+  schedule : Schedule work.pair work.count
+  lift : ∀ worlds, PrefixRuns worlds work.pair.before.ready
+    (work.rows.before.units.take work.count) (work.rows.after.units.take work.count) →
+      CheckedFor worlds p q
+
+def checkedLift (work : Prepared p q) (saved : Option (PLift (Boundary work.pair))) :
+    Except String (PLift (PrefixLift work)) := do
   let rows := work.rows
-  let count := work.count
   let evidence ← checkedSuffix work saved
   let checked := evidence.down.left
   let boundary := evidence.down.right
@@ -221,10 +221,20 @@ def checkWithFor {α : Type} (work : Prepared p q)
   let right := rows.after.full
   let .isTrue start := (inferInstance : Decidable (sameStart left right = true))
     | throw "unsupported initial machine transition"
-  verify (rows.before.units.take count) (rows.after.units.take count) fun _ runs =>
+  return ⟨checked, fun _ runs =>
     ⟨boundary.exported, fun w hw d => checked.beforeAllAt boundary.empty
       (by rwa [rows.before.all_eq, rows.after.all_eq]) w d
-      (by rw [rows.before.active_eq, rows.after.active_eq]; exact runs w hw d)⟩
+      (by rw [rows.before.active_eq, rows.after.active_eq]; exact runs w hw d)⟩⟩
+
+/-- Try several prefix rules on the same slices and checked boundary. -/
+def checkWithFor {α : Type} (work : Prepared p q)
+    (verify : ∀ us vs : List LinkedUnit,
+      (∀ worlds, PrefixRuns worlds work.pair.before.ready us vs → CheckedFor worlds p q) →
+        Except String α)
+    (saved : Option (PLift (Boundary work.pair)) := none) :
+    Except String α := do
+  let ⟨proof⟩ ← checkedLift work saved
+  verify (work.rows.before.units.take work.count) (work.rows.after.units.take work.count) proof.lift
 
 def CheckedFor.unconditional (checked : CheckedFor (fun _ => True) p q) : Checked p q :=
   ⟨checked.sameExports, fun w => checked.before w trivial⟩
