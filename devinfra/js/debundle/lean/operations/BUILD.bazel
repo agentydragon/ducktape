@@ -10297,6 +10297,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_return_argument",
+    testonly = True,
+    srcs = ["Operations/MachineReturnArgument.lean"],
+    module_system = True,
+    deps = [
+        ":operations_live_closure_source",
+        ":operations_machine_outer",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_return_argument_axioms_test",
+    modules = ["Operations.MachineReturnArgument"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ReturnArgument.activation?",
+        "EsmSplit.Approaches.Operations.ReturnArgument.machineRun_stock",
+        "EsmSplit.Approaches.Operations.ReturnArgument.stock",
+    ],
+    deps = [":operations_machine_return_argument"],
+)
+
+lean_library(
     name = "operations_return_argument",
     testonly = True,
     srcs = ["Operations/ReturnArgument.lean"],
@@ -10373,6 +10396,8 @@ assert_no_deps(
     targets = [
         "//devinfra/js/debundle/lean/operations:machine_fresh_source_test_runner",
         "//devinfra/js/debundle/lean/operations:operations_machine_fresh_source",
+        "//devinfra/js/debundle/lean/operations:operations_machine_return_argument",
+        "//devinfra/js/debundle/lean/operations:return_argument_runner",
     ],
 )
 
@@ -10404,12 +10429,11 @@ test_runner(
     src = "Operations/ReturnArgumentTest.lean",
     module_system = True,
     deps = [
-        ":operations_fresh_source",
         ":operations_machine_coercion",
         ":operations_machine_fresh_source",
-        ":operations_return_argument",
+        ":operations_machine_return_argument",
         ":operations_source_allocation",
-        ":operations_source_evidence_replay",
+        ":operations_source_installation",
         ":operations_source_method",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",

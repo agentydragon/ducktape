@@ -1,11 +1,10 @@
 module
 
-import Operations.FreshSource
 import Operations.MachineCoercion
 import Operations.MachineFreshSource
-import Operations.ReturnArgument
+import Operations.MachineReturnArgument
 import Operations.SourceAllocation
-import Operations.SourceEvidenceReplay
+import Operations.SourceInstallation
 import Operations.SourceMethod
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
@@ -14,6 +13,10 @@ open EsmSplit EsmSplit.Approaches.Operations ModuleFiles CoreJS
 
 private def entry := "entry.mjs"
 private def target := "factory.mjs"
+
+-- Entry spends ten ticks at the caller and eight more reaching conversion.
+private def spare := 99
+private def fuel := spare + 21
 
 private def exported (linked : List (CoreJS.Module × Env)) (s : State World.probe)
     (name : String) : IO Val := do
@@ -60,7 +63,7 @@ private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {
   let .ok () changed := modifyObj functionProto (fun o =>
       { o with props := (key, .accessor (.obj addr) .undef false true) :: o.props }) s
     | throw (IO.userError "could not install inherited getter")
-  let call := RecursiveSource.call (W := World.probe) (some cert.view) (k + 1)
+  let call := Machine.call (W := World.probe) (k + 1)
   let some _ := SourceMethod.returns? (FreshSource.lookup e call key) changed .undef changed
     | throw (IO.userError "pure getter changed the lookup result or state")
   if (ImplicitSource.read? e.addr changed key).isSome then
@@ -68,16 +71,22 @@ private def getterControl {p tree} {cert : SourceReplayWorld.Certified p tree} {
 
 private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program : Program)
     (installed : program = p.initial.installed ∨ program = cert.candidate) : IO String := do
-  let some e := FreshSource.entry? cert program installed 113 2
+  let some e := FreshSource.machineEntry? cert program installed spare 2
     | throw (IO.userError "missing fresh argument")
   let some observed := FreshSource.independent? e
     | throw (IO.userError "expected getter-independent lookup")
-  have _same := observed.property.result 113
-  let .ok (.str text) after := e.machineConversion 113
+  have _same := observed.property.machine (spare + 2)
+  let .ok (.str text) after := e.machineConversion (spare + 2)
     | throw (IO.userError "machine conversion stopped")
   unless text.toString? == some observed.val && (StateMatch.probe after e.state).isSome do
     throw (IO.userError "different conversion result or state")
-  getterControl e 113
+  let invoke := ReturnArgument.invoke (LiveClosureSource.dispatch cert.view)
+  let wrapper := fun n => invoke n (.obj e.fn) .undef [.obj e.addr] e.allocated
+  let .fuel := wrapper 10 | throw (IO.userError "returned without unwinding the wrapper")
+  let .ok (.str result) done := wrapper 11 | throw (IO.userError "wrapper exhausted at eleven ticks")
+  unless result == text && (StateMatch.probe done e.state).isSome do
+    throw (IO.userError "wrapper lost the argument or parameter state")
+  getterControl e (spare + 2)
   let some cell := e.env.vars.lookup e.x | throw (IO.userError "missing parameter")
   let check := FreshSource.binding? p e.allocated e.addr e.env e.x
   if (check (e.state.assign cell (.obj e.fn))).isSome then throw (IO.userError "accepted callee as argument")
@@ -86,8 +95,16 @@ private def fresh {p tree} (cert : SourceReplayWorld.Certified p tree) (program 
 
 private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     (control : String) : IO (Except String String) := do
-  let invoke := fun view => ReturnArgument.call (W := World.probe) (p := p) (tree := tree) (some view)
-  let (a, b) ← IO.ofExcept (LiveClosureSource.replay cert.view 120 invoke)
+  let run := ReturnArgument.machineRun (some cert.view) World.probe
+  let start := run p.final.startupDisplay fuel
+  let a := start p.initial.installed
+  let b := start cert.candidate
+  if control == "first" then
+    let (.unknown (.world "host function %Function.prototype.toString% is called") s,
+         .unknown (.world "host function %Function.prototype.toString% is called") t) := (a,b)
+      | throw (IO.userError "opened the first argument")
+    unless (StateMatch.probe s t).isSome do throw (IO.userError "different refusal states")
+    return .error "first"
   if control == "missing" then
     let (.unknown (.model "unverified ordinary callable source") _,
          .unknown (.model "unverified ordinary callable source") _) := (a,b)
@@ -103,11 +120,13 @@ private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     unless x == events do throw (IO.userError "continued after throw")
     return .error x
   let .unknown (.world "host function %Function.prototype.toString% is called") _ :=
-      LiveClosureSource.run (ReturnArgument.call (p := p) (tree := tree) (W := World.probe) none)
-        p.final.startupDisplay 120 cert.candidate | throw (IO.userError "expected stock refusal")
+      Machine.runProgram World.probe p.final.startupDisplay fuel cert.candidate
+    | throw (IO.userError "expected stock refusal")
   let .unknown (.model "stale callable display") _ :=
-      LiveClosureSource.run (invoke cert.view) [] 120 cert.candidate | throw (IO.userError "stale display accepted")
-  let ⟨state, _, _⟩ ← IO.ofExcept (SourceEvidenceReplay.agree a b)
+      run [] fuel cert.candidate | throw (IO.userError "stale display accepted")
+  let (.ok () beforeState, .ok () state) := (a, b)
+    | throw (IO.userError "startup did not finish normally")
+  unless (StateMatch.probe beforeState state).isSome do throw (IO.userError "startup states differ")
   if control == "wrapper" then
     let .ok linked _ := link cert.candidate (initialState World.probe cert.candidate.regions p.final.startupDisplay)
       | throw (IO.userError "link failed")
@@ -117,7 +136,7 @@ private def inspect {p tree} (cert : SourceReplayWorld.Certified p tree)
     let moved ← fresh cert cert.candidate (.inr rfl)
     unless original == text && moved == text do throw (IO.userError "unexpected fresh source")
     return .ok (text ++ "|" ++ custom)
-  let before ← origin cert state p.initial.installed
+  let before ← origin cert beforeState p.initial.installed
   let after ← origin cert state cert.candidate
   unless before == after do throw (IO.userError "export changed")
   return .ok after

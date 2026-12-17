@@ -8,6 +8,7 @@ const spelling = "function () { /* live */ return value; }";
 for (const [control, expected] of [
   ["normal", "L" + spelling + spelling + "R|psf"],
   ["missing", "missing"],
+  ["first", "first"],
   ["early", "p"],
   ["late", "ps"],
 ]) {
@@ -22,14 +23,14 @@ for (const [control, expected] of [
     function suffix(){events += "s"; ${control === "late" ? "throw events;" : ""} return "R";}
     function finish(a,b,c){events += "f"; return a+b+c;}
     function again(a,b,c){return finish(a+b, selected + "", c);}
-    function present(x){return again(prefix(), x + "", suffix());}
+    function present(x){return again(${control === "first" ? 'x + "", prefix()' : 'prefix(), x + ""'}, suffix());}
     export const result = present(${control === "missing" || control === "early" ? "marker" : "selected"});
   `;
   writeFileSync(path.join(root, "entry.mjs"), source);
   execFileSync(process.env.RETURN_ARGUMENT_RUNNER, [root, control], { stdio: "inherit" });
   assert.equal(readFileSync(path.join(root, "result"), "utf8"), expected);
   assert.equal(existsSync(path.join(root, "split")), control === "normal");
-  if (control === "missing") continue;
+  if (control === "missing" || control === "first") continue;
   for (const dir of control === "normal" ? ["", "split"] : [""]) {
     const loaded = import(pathToFileURL(path.join(root, dir, "entry.mjs")).href);
     if (control !== "normal") {

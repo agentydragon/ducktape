@@ -545,6 +545,15 @@ callee and remaining budget. The [argument test](argument_source_test.mjs)
 changes the callee binding and receiver before conversion, then checks
 the effects of a return or a throw at each stage on both installations.
 
+[MachineReturnArgument](Operations/MachineReturnArgument.lean) follows
+a direct call in a single return statement. It selects a conversion at
+the root of the return or in the second argument of the returned call.
+The [test](return_argument_test.mjs) reads the same closure twice through
+nested returns and checks which effects survive a throw before or after
+conversion. Moving the conversion to the first argument leaves the
+intrinsic unanswered. The wrapper needs eleven ticks to return the text
+and exhausts at ten.
+
 ## 2026-12-17: converting a fresh function argument
 
 For `const result = wrap(function () { ... })` with `return fn + ""`,
