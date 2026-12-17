@@ -173,16 +173,11 @@ table that resolves handles or the store that the closure reads. -/
 def withHostState (s : State W) (state : W.σ) : State W :=
   { s with world := { s.world with state } }
 
-/-- A concrete handle and live capture, independent of subsequent calls. -/
-theorem registered_reader (W : World) :
-    ∃ s o, register original (initialState W 2 []) = .ok (.handle 0) s ∧
+private theorem unpack {result : Res W WVal} (ready : Registered result) :
+    ∃ s o, result = .ok (.handle 0) s ∧
       s.objAt ⟨2, 0⟩ = some o ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧ o.proxy = none ∧
       o.code = some (.closure reader ⟨[("value", ⟨1, 0⟩)], .undef, none⟩ []) ∧
       s.cellAt ⟨1, 0⟩ = some ⟨some (.bool false), true⟩ := by
-  have ready : Registered (register original (initialState W 2 [])) := by
-    simp only [register, initializeValue_eq]
-    cbv
-  generalize h : register original (initialState W 2 []) = result at ready ⊢
   unfold Registered at ready
   split at ready
   · rename_i s
@@ -191,6 +186,16 @@ theorem registered_reader (W : World) :
       exact ⟨s, o, rfl, found, ready⟩
     · contradiction
   · contradiction
+
+/-- A concrete handle and live capture, independent of subsequent calls. -/
+theorem registered_reader (W : World) :
+    ∃ s o, register original (initialState W 2 []) = .ok (.handle 0) s ∧
+      s.objAt ⟨2, 0⟩ = some o ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧ o.proxy = none ∧
+      o.code = some (.closure reader ⟨[("value", ⟨1, 0⟩)], .undef, none⟩ []) ∧
+      s.cellAt ⟨1, 0⟩ = some ⟨some (.bool false), true⟩ := by
+  apply unpack
+  simp only [register, initializeValue_eq]
+  cbv
 
 /-- The ordered hoist supplies one concrete reader for every later value
 of the host's private state. Its handle still names the original object. -/

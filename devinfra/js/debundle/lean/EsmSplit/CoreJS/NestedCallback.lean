@@ -74,7 +74,7 @@ theorem saved (atObj : s.objAt a = some o)
     ∃ k, t.world.state = some k ∧ Holds t k a o := by
   obtain ⟨k, sent, hand, held⟩ := handoff atObj
   rw [dispatch (.inl rfl) hand (n + 1)] at ran
-  change Res.ok Val.undef { sent with world := { sent.world with state := some k } } = _ at ran
+  change Res.ok Val.undef (withHostState sent (some k)) = _ at ran
   cases ran
   exact ⟨k, rfl, held⟩
 
@@ -154,7 +154,7 @@ theorem nested {answer : Answer} (opaqueCall : worldFunction "recall" = none)
       (k = j ↔ a = b) := by
   have request : talk recallMsg s = .ok (ask k) s := by
     rw [talk_apply, remembered]
-    change Res.ok (ask k) { s with world := { s.world with state := some k } } = _
+    change Res.ok (ask k) (withHostState s (some k)) = _
     rw [← remembered]
     rfl
   have inside := dialogue request read

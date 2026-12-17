@@ -189,9 +189,9 @@ def decisionRequest (close : Bool) : CoreJS.Request :=
 /-- Require the next host action itself, excluding any extra deliveries. -/
 def terminal (msg : Told) (s : State (h.world path)) (close : Bool) :
     Except String (Σ t, PLift (talk msg s = .ok (decisionRequest close) t)) :=
-  match close, answer : talk msg s with
-  | false, .ok (.done (.prim (.bool true))) t => .ok ⟨t, ⟨answer⟩⟩
-  | true, .ok (.throw (.prim (.str "closed"))) t => .ok ⟨t, ⟨answer⟩⟩
+  match close, talk msg s with
+  | false, .ok (.done (.prim (.bool true))) t => .ok ⟨t, ⟨rfl⟩⟩
+  | true, .ok (.throw (.prim (.str "closed"))) t => .ok ⟨t, ⟨rfl⟩⟩
   | _, .ok (.done _) _ => .error "unexpected return"
   | _, .ok (.throw _) _ => .error "unexpected throw"
   | _, .ok (.unknown _) _ => .error "unanswered report"
