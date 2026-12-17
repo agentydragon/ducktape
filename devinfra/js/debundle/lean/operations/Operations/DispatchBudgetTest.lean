@@ -1,12 +1,9 @@
 module
 
 import Operations.DispatchBudget
-import EsmSplit.CoreJS.InteractiveSchedule
 
-open CoreJS CoreJS.InteractivePath CoreJS.InteractivePath.Schedule
+open CoreJS CoreJS.LinkedBehavior
 open EsmSplit.Approaches.Operations EsmSplit.Approaches.Operations.MachineCallBoundary
-
-private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
 private def calls (arg : Expr) := Program.single [
   .funDecl (.mk (.fixed "id") .normal false ["x"] [.ret (.var "x")]),
@@ -18,35 +15,16 @@ private def calls (arg : Expr) := Program.single [
 private def probe (expected fuel : Nat) : Call World.probe := fun _ _ _ =>
   throwVal (.bool (fuel == expected))
 
-/-- Allow both reports at the second call. Production remains mandatory. -/
-private def reports : Event → List Reply
-  | .call _ .undef [.num 2] => [.raised (.bool false), .raised (.bool true)]
-  | _ => []
-
-private def checkPath (n : Nat) (tree : Tree World.probe) (handler : Nat → Call World.probe)
-    (request : MachineCallBoundary.Request World.probe) : IO Unit := do
-  let .ask (.call _ .undef [.num 1]) _ first := tree | throw (IO.userError "missing first call")
-  let some (.ask (.call f .undef args) s resume) := first .production
-    | throw (IO.userError "missing second call")
-  unless f == request.callee && args == request.args && (StateMatch.probe s request.state).isSome do
-    throw (IO.userError "recursive request changed")
-  -- Pin the bound to the one actually passed to the production handler.
-  have _budget : answer (W := World.probe) n (.call f .undef args) .production =
-      callFn (n+1) f .undef args := rfl
-  let .throw (.bool bit) after := handler (n+1) f .undef args s
-    | throw (IO.userError "probe did not report a budget")
-  let some (.finish (.throw (.bool false) t)) := resume (.raised (.bool bit))
-    | throw (IO.userError "unexpected recursive dispatch")
-  unless (StateMatch.probe after t).isSome do throw (IO.userError "throw changed state")
+private def checkThrow (result : Res World.probe Unit) (bit : Bool) (s : State World.probe) : IO Unit := do
+  let .throw (.bool actual) after := result | throw (IO.userError "handler did not throw its budget bit")
+  unless actual == bit && (StateMatch.probe after s).isSome do throw (IO.userError "wrong budget bit or throw state")
 
 private def exercise (n : Nat) (tight : Bool) : IO Unit := do
   let p := calls (.num 2)
   let q := calls (.binary .add (.var "first") (.num 1))
-  -- The recursive path checker requires the production branch at both sites.
-  let cert ← IO.ofExcept (certify p q World.probe [] n [1, 0] [1, 0] reports [] exactState)
-  have _ := cert.production
-  let a ← IO.ofExcept (findCall cert.source (n+1) 0)
-  let b ← IO.ofExcept (findCall cert.target (n+1) 0)
+  let a ← IO.ofExcept (findCall ((← IO.ofExcept (checkLink p)).forWorld World.probe []) (n+1) 0)
+  let b ← IO.ofExcept (findCall ((← IO.ofExcept (checkLink q)).forWorld World.probe []) (n+1) 0)
+  unless a.request.args == [.num 1] && b.request.args == [.num 1] do throw (IO.userError "wrong first call")
   let x ← IO.ofExcept (a.segment.next a.request.dispatch 0)
   let y ← IO.ofExcept (b.segment.next b.request.dispatch 0)
   let l := x.later.request
@@ -63,14 +41,16 @@ private def exercise (n : Nat) (tight : Bool) : IO Unit := do
   have _different : ¬ ∀ dispatch, y.later.invoke dispatch = x.later.invoke dispatch :=
     fun all => (Nat.ne_of_lt lt) (((y.later.invoke_iff x.later callee args state).mp all).1)
 
-  -- The old schedule supplies n+1 to both calls. A common handler can
-  -- distinguish the machine cuts even when both real calls finish.
+  -- A fixed allowance hides the difference that the reached machine budgets expose.
   let handler := probe (l.spare + 3)
-  checkPath n (path cert.source n [1, 0]) handler l
-  checkPath n (path cert.target n [1, 0]) handler r
-  unless (x.later.invoke handler matches .throw (.bool true) _) &&
-      (y.later.invoke handler matches .throw (.bool false) _) do
-    throw (IO.userError "dispatch ignored residual fuel")
+  let fixed := fun (_ : Nat) => handler (n+1)
+  checkThrow (x.later.invoke fixed) false l.state
+  checkThrow (y.later.invoke fixed) false r.state
+  checkThrow (x.later.invoke handler) true l.state
+  checkThrow (y.later.invoke handler) false r.state
+  for bit in [false, true] do
+    checkThrow (x.later.resume (throwVal (.bool bit))) bit l.state
+    checkThrow (y.later.resume (throwVal (.bool bit))) bit r.state
 
   let .ok () done := Machine.runProgram World.probe [] (n+3) p | throw (IO.userError "literal stopped")
   let some copy := l.env.vars.lookup "copy" | throw (IO.userError "missing copy")
