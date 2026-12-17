@@ -1,0 +1,16 @@
+function leaf(x) {
+  return x + 1;
+}
+function wrap(x) {
+  return leaf(x) * 2;
+}
+function shared(x) {
+  return x - 1;
+}
+function run(x) {
+  return { result: wrap(shared(x)) };
+}
+function other(x) {
+  return shared(x);
+}
+export { run, other };

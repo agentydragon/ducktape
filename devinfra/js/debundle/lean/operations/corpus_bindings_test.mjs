@@ -251,3 +251,23 @@ for (const [fixture, entry, config] of [
     assert.match(verdict.reason, /reference startup stopped at schedule position 0: opaque code/);
   });
 }
+
+test("private functions follow their reader while a shared provider stays with the catchall", async () => {
+  const { ast, importOutput } = runSpec("bindings_private");
+  const declared = (file) =>
+    ast(file)
+      .body.filter((node) => node.type === "FunctionDeclaration")
+      .map((node) => node.id.name);
+  assert.deepEqual(declared("main/api.mjs"), ["leaf", "wrap", "run"]);
+  assert.deepEqual(declared("main/rest.mjs"), ["shared", "other"]);
+  const api = await importOutput();
+  assert.deepEqual(Object.keys(api), ["other", "run"]);
+  assert.deepEqual(api.run(5), { result: 10 });
+  assert.equal(api.other(5), 4);
+});
+
+test("private helper discovery requires the named selector", () => {
+  const { verdict } = runSpec("bindings_private", { entry: "missing.mjs", expected: 1 });
+  assert.equal(verdict.selectorFailure.outcomes[0].target_binding, "run");
+  assert.equal(verdict.selectorFailure.outcomes[0].outcome.kind, "no_match");
+});
