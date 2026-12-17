@@ -58,13 +58,14 @@ func (c *connections) contact(connection *runtimeConnection, now time.Time) {
 // completed inventory stays visible (unsynchronized) across a watch outage.
 type ShadowInventory struct {
 	mu          sync.RWMutex
-	generations map[string]uint64
+	assignments map[string]*environmentpb.RuntimeAssignment
+	changed     func(*environmentpb.RuntimeAssignment)
 	synced      bool
 }
 
 func (s *ShadowInventory) Follow(recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) error {
 	defer func() { s.mu.Lock(); s.synced = false; s.mu.Unlock() }()
-	staged := map[string]uint64{}
+	staged := map[string]*environmentpb.RuntimeAssignment{}
 	for {
 		frame, err := recv()
 		if err != nil {
@@ -73,17 +74,28 @@ func (s *ShadowInventory) Follow(recv func() (*environmentpb.WatchRuntimeAssignm
 		switch {
 		case frame.GetSnapshot() != nil:
 			for _, a := range frame.GetSnapshot().Assignments {
-				if a.GetEnvironmentUid() == "" || a.Generation == 0 || staged[a.EnvironmentUid] != 0 {
+				if a.GetEnvironmentUid() == "" || a.Generation == 0 || staged[a.EnvironmentUid] != nil {
 					return status.Error(codes.InvalidArgument, "invalid assignment snapshot")
 				}
-				staged[a.EnvironmentUid] = a.Generation
+				staged[a.EnvironmentUid] = a
 			}
 		case frame.GetSnapshotComplete() != nil:
 			s.mu.Lock()
-			s.generations = staged
+			previous := s.assignments
+			s.assignments = staged
 			s.synced = true
 			s.mu.Unlock()
-			staged = map[string]uint64{}
+			if s.changed != nil {
+				for uid, a := range previous {
+					if staged[uid].GetEnvironmentName() != a.EnvironmentName {
+						s.changed(a)
+					}
+				}
+				for _, a := range staged {
+					s.changed(a)
+				}
+			}
+			staged = map[string]*environmentpb.RuntimeAssignment{}
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected assignment frame")
 		}
@@ -97,8 +109,8 @@ func (g *Server) ShadowReport(s *ShadowInventory) *environmentpb.RuntimeReport {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	report := &environmentpb.RuntimeReport{Synchronized: s.synced}
-	for uid, generation := range s.generations {
-		o := &environmentpb.RuntimeObservation{EnvironmentUid: uid, AssignmentGeneration: generation, State: environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_UNAVAILABLE}
+	for uid, assignment := range s.assignments {
+		o := &environmentpb.RuntimeObservation{EnvironmentUid: uid, AssignmentGeneration: assignment.Generation, State: environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_UNAVAILABLE}
 		if a := c.attempts[uid]; a != nil {
 			o.IncarnationUid = a.destination.podUID
 			o.Endpoint = a.destination.target

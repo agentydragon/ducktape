@@ -17,6 +17,7 @@ const runtimeConnectionUnavailable = "Environment Runtime connection is not avai
 var errSupersededConnection = status.Error(codes.Aborted, "superseded by a newer connection")
 
 type runtimeConnection struct {
+	destination runtimeDestination
 	resources   atomic.Pointer[environmentruntimepb.RuntimeResources]
 	identity    *sandboxreader.Identity
 	podUID      string

@@ -3,6 +3,7 @@ package runtimeproxy
 import (
 	"context"
 	"io"
+	"net"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -257,4 +258,86 @@ func TestShadowOutageDoesNotInterruptSessionsOrMaskRuntimeFailure(t *testing.T) 
 	}
 	runtime.boots <- "second"
 	failed(codes.PermissionDenied, second)
+}
+
+func TestAssignmentCanaryRequiresCompleteMatchingSnapshot(t *testing.T) {
+	f := newSandboxFixture(t)
+	g := f.newServer(t)
+	sb := f.sandbox
+	uid := string(sb.UID)
+	d, err := g.runtimeDestination(t.Context(), sb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, _, err := net.SplitHostPort(d.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := &sandboxapi.RuntimeAssignment{Generation: 1, Host: host, IncarnationUID: d.podUID, ExpectedPeerURI: d.peerURI, AcceptedBootID: "accepted", Admission: sandboxapi.RuntimeServing}
+	view := sandboxView{identity: d.identity, assignment: row}
+	c := &runtimeConnection{destination: d, bootID: "accepted"}
+	check := func(discovered, serving, draining bool) {
+		t.Helper()
+		got, err := g.discoveryDestination(t.Context(), sb)
+		if (err == nil) != discovered || discovered && !got.equal(d) {
+			t.Fatalf("discovery: %v %v, want reachable=%v", got, err, discovered)
+		}
+		if g.assignmentAdmits(view, c, false) != serving || g.assignmentAdmits(view, c, true) != draining {
+			t.Fatalf("want serving=%v drain access=%v for %v, boot %q", serving, draining, row, c.bootID)
+		}
+	}
+	check(true, true, true)
+	g.config.AssignmentCanaryUIDs = []string{uid}
+	check(false, false, false)
+	chunk := func() *environmentpb.WatchRuntimeAssignmentsResponse {
+		frame := assignmentChunk(uid, uint64(row.Generation))
+		a := frame.GetSnapshot().Assignments[0]
+		a.EnvironmentName = sb.Name
+		a.IncarnationUid = row.IncarnationUID
+		a.Host = row.Host
+		a.Port = sandboxapi.EnvironmentRuntimeServicePort
+		a.ExpectedPeerUri = row.ExpectedPeerURI
+		a.AcceptedBootId = row.AcceptedBootID
+		a.Admission = row.Admission
+		return frame
+	}
+	replay := func(sample func(), frames ...*environmentpb.WatchRuntimeAssignmentsResponse) {
+		t.Helper()
+		if err := replayAssignments(g.Inventory(), sample, frames...); err != io.EOF {
+			t.Fatal(err)
+		}
+	}
+	replay(func() { check(false, false, false) }, chunk())
+	replay(func() {
+		check(true, true, true)
+		c.bootID = "different"
+		check(true, false, false)
+		c.bootID = "accepted"
+		row.Generation++
+		check(true, false, false)
+	}, chunk(), assignmentComplete())
+	if g.observerQueue.Len() != 1 {
+		t.Fatal("snapshot did not enqueue the canary")
+	}
+	replay(func() { check(true, true, true) }, chunk(), assignmentComplete())
+	check(true, false, false)
+	row.Generation++
+	row.Admission = sandboxapi.RuntimeDraining
+	replay(func() { check(true, false, true) }, chunk(), assignmentComplete())
+	row.Generation++
+	row.Admission = sandboxapi.RuntimeObserveOnly
+	replay(func() { check(true, false, false) }, chunk(), assignmentComplete())
+	for _, change := range []func(*environmentpb.RuntimeAssignment){
+		func(a *environmentpb.RuntimeAssignment) { a.Host = "192.0.2.1" },
+		func(a *environmentpb.RuntimeAssignment) { a.ExpectedPeerUri = "spiffe://other" },
+		func(a *environmentpb.RuntimeAssignment) { a.EnvironmentName = "replacement" },
+		func(a *environmentpb.RuntimeAssignment) { a.IncarnationUid = "other" },
+	} {
+		frame := chunk()
+		change(frame.GetSnapshot().Assignments[0])
+		replay(func() { check(false, false, false) }, frame, assignmentComplete())
+	}
+	replay(func() { check(false, false, false) }, assignmentComplete())
+	g.config.AssignmentCanaryUIDs = []string{"other"}
+	check(true, true, true)
 }

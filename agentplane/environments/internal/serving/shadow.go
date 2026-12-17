@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
@@ -19,8 +18,8 @@ import (
 
 // shadow exercises the gateway protocol while the proxy and Environments share
 // a process. Watch expected assignments through the local mTLS API and report
-// the existing observer's connections for comparison. The watch never chooses
-// a route or opens a second connection to a Runtime.
+// the existing observer's connections for comparison. Only explicitly selected canaries
+// use the watch for discovery. Both paths share a single observer per target.
 func (p *runtimeProxy) shadow(ctx context.Context, address string) {
 	if p.security.Mode != peertls.MutualTLS {
 		return
@@ -36,7 +35,7 @@ func (p *runtimeProxy) shadow(ctx context.Context, address string) {
 	hostname, _ := os.Hostname()
 	replica := hostname + "-" + rand.Text()
 	var generation atomic.Uint64
-	var inventory runtimeproxy.ShadowInventory
+	inventory := p.server.Inventory()
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	run := func(ctx context.Context, target string, f func(context.Context, *grpc.ClientConn) error) {
@@ -73,7 +72,7 @@ func (p *runtimeProxy) shadow(ctx context.Context, address string) {
 		}
 		epoch := generation.Add(1)
 		for {
-			frame := p.server.ShadowReport(&inventory)
+			frame := p.server.ShadowReport(inventory)
 			frame.ReplicaId = replica
 			frame.Version = "shadow/v1"
 			frame.StreamGeneration = epoch

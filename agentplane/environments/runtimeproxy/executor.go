@@ -39,7 +39,7 @@ func (s *executorServer) executionConnection(
 		return nil, nil, nil, executionEnvironmentStatus(err)
 	}
 	connection, connectionErr := g.connections.holder(view.identity.Uid)
-	verified := connectionErr == nil && connection.matches(view.identity, view.incarnation.UID)
+	verified := connectionErr == nil && g.assignmentAdmits(view, connection, !newSession) && connection.matches(view.identity, view.incarnation.UID)
 	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != view.incarnation.UID {
 		if verified && view.identity.Uid != "" && view.incarnation.UID != "" {
 			return nil, nil, nil, incarnationChanged(view.identity.Uid, view.incarnation.UID)
