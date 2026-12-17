@@ -2,6 +2,7 @@ module
 
 public import Operations.ReplyTree
 public import Operations.RetainedDelivery
+public import EsmSplit.CoreJS.HostDispatchClient
 
 @[expose] public section
 
