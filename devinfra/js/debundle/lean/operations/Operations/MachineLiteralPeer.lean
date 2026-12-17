@@ -10,7 +10,7 @@ open CoreJS CoreJS.Machine
 
 /-- A discarded expression touches no observable state. Its only successful
 effect as a linked statement is to reset the allocation region. -/
-def Complete (u : LinkedUnit) (cost : Nat) : Prop :=
+@[expose] def Complete (u : LinkedUnit) (cost : Nat) : Prop :=
   ∀ (w : World) (s : State w) (n : Nat), MachineReadWindow.step n u s =
     if n < cost then .fuel else .ok .normal {s with region := 0}
 

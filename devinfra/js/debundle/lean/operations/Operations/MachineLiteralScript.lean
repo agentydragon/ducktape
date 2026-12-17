@@ -1,6 +1,8 @@
 module
 
 public import Operations.MachineLiteralPeer
+public import Operations.MachineSchedule
+public import Operations.MachinePrefix
 public import EsmSplit.CoreJS.ExchangeScript
 
 public section
@@ -62,29 +64,38 @@ private def literal? : (u : LinkedUnit) → Option {k : Nat // Complete u k}
 
 private def block? : (us : List LinkedUnit) → Option {k : Nat // Block us k}
   | [] => none
-  | u :: us => do
+  | [u] => do
     let ⟨i, cert⟩ ← literal? u
-    match us with
-    | [] => return ⟨i, .one cert⟩
-    | v :: vs =>
-      let ⟨j, rest⟩ ← block? (v :: vs)
-      return ⟨max i j, .cons cert rest⟩
+    return ⟨i, .one cert⟩
+  | u :: v :: vs => do
+    let ⟨i, cert⟩ ← literal? u
+    let ⟨j, rest⟩ ← block? (v :: vs)
+    return ⟨max i j, .cons cert rest⟩
 
 private def low? (pre : List LinkedUnit) (pivot : LinkedUnit) (n k : Nat) (initial : State w) :
     Option (PLift (∀ s, Machine.runUnits n pre initial = .ok () s → n < k →
       MachineReadWindow.step n pivot s = .fuel ∨ ∃ f t, MachineReadWindow.step n pivot s = .ok f t)) := do
   if enough : k ≤ n then return ⟨fun _ _ short => False.elim (by omega)⟩
-  let .ok () reached := p : Machine.runUnits n pre initial | none
-  match step : MachineReadWindow.step n pivot reached with
-  | .fuel => return ⟨fun _ ok _ => by rw [p] at ok; cases ok; exact Or.inl step⟩
-  | .ok f t => return ⟨fun _ ok _ => by rw [p] at ok; cases ok; exact Or.inr ⟨f, t, step⟩⟩
+  match p : Machine.runUnits n pre initial with
+  | .ok () reached =>
+    match step : MachineReadWindow.step n pivot reached with
+    | .fuel => return ⟨fun _ ok _ => by rw [p] at ok; cases ok; exact Or.inl step⟩
+    | .ok f t => return ⟨fun _ ok _ => by rw [p] at ok; cases ok; exact Or.inr ⟨f, t, step⟩⟩
+    | _ => none
   | _ => none
 
-/-- Check one contiguous insertion from a saved script after admission by the
-schedule checker. Only the declaration shapes in the measured route qualify.
-The final comparison includes the entire linked suffix and its captures. -/
-def check? (initial : State w) (us vs : List LinkedUnit) (n : Nat) (script : Option (List Nat)) :
-    Option (PLift (Machine.runUnits (n+2) us initial = Machine.runUnits (n+2) vs initial)) := do
+private structure Insertion (us vs : List LinkedUnit) where
+  pre : List LinkedUnit
+  rows : List LinkedUnit
+  pivot : LinkedUnit
+  tail : List LinkedUnit
+  cost : Nat
+  block : Block rows cost
+  split : us = pre ++ (rows ++ pivot :: tail)
+  ordered : MachineExchange.Ordered (pre ++ pivot :: (rows ++ tail)) vs
+
+private def insertion? (us vs : List LinkedUnit) (script : Option (List Nat)) :
+    Option (Insertion us vs) := do
   let some (i :: steps) := script | none
   let start := i - steps.length
   guard ((List.range (steps.length+1)).reverse.map (start+·) == i :: steps)
@@ -94,12 +105,46 @@ def check? (initial : State w) (us vs : List LinkedUnit) (n : Nat) (script : Opt
   let pre := before.take start
   let rows := before.drop start ++ [last]
   let ⟨k, block⟩ ← block? rows
-  let ⟨low⟩ ← low? pre pivot (n+2) k initial
   let ⟨ordered⟩ ← (MachineExchange.checkOrdered (pre ++ pivot :: (rows ++ tail)) vs).toOption
   have split : us = pre ++ (rows ++ pivot :: tail) := by
     rw [cut]
-    simp [pre, rows, ← List.append_assoc]
-  return ⟨by rw [split]; exact (block.cross (n+2) pre tail pivot initial low).trans (congrFun (ordered.runs w n) initial)⟩
+    change before ++ last :: pivot :: tail = before.take start ++ ((before.drop start ++ [last]) ++ pivot :: tail)
+    rw [List.append_assoc, ← List.append_assoc, List.take_append_drop]
+    rfl
+  return ⟨pre, rows, pivot, tail, k, block, split, ordered⟩
+
+private theorem Insertion.runs (m : Insertion us vs) (n : Nat) (s : State w)
+    (low : ∀ t, Machine.runUnits (n+2) m.pre s = .ok () t → n+2 < m.cost →
+      MachineReadWindow.step (n+2) m.pivot t = .fuel ∨ ∃ f t', MachineReadWindow.step (n+2) m.pivot t = .ok f t') :
+    Machine.runUnits (n+2) us s = Machine.runUnits (n+2) vs s := by
+  rw [m.split]
+  exact (m.block.cross (n+2) m.pre m.tail m.pivot s low).trans (congrFun (m.ordered.runs w n) s)
+
+/-- Replay a supplied insertion at one reached bound. -/
+def check? (initial : State w) (us vs : List LinkedUnit) (n : Nat) (script : Option (List Nat)) :
+    Option (PLift (Machine.runUnits (n+2) us initial = Machine.runUnits (n+2) vs initial)) := do
+  let m ← insertion? us vs script
+  let ⟨low⟩ ← low? m.pre m.pivot (n+2) m.cost initial
+  return ⟨m.runs n initial low⟩
+
+/-- Supply the original-row comparison for an already admitted placement.
+The prefix and declaration budgets make the low-fuel premise independent of
+world and display. The caller still owns the prepared common suffix. -/
+def prepared? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
+    Option (PLift (MachineFamily.PrefixRuns (fun _ => True) work.pair.before.ready work.left work.right)) := do
+  let m ← insertion? work.left work.right plan.get
+  let pre ← MachinePrefix.prefixBudget? work.pair.before.ready m.pre false
+  let decl ← MachineDeclaration.scalar? pre.next m.pivot
+  return ⟨by
+    intro w _ d n
+    apply m.runs
+    intro t ok _
+    rw [pre.run] at ok
+    split at ok <;> cases ok
+    have ran := decl.run (n+2) w trivial d
+    split at ran
+    · exact Or.inl ran
+    · exact Or.inr ⟨_, _, ran⟩⟩
 
 end EsmSplit.Approaches.Operations.MachineLiteralScript
 end
