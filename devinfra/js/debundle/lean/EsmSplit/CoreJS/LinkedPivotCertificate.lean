@@ -14,6 +14,7 @@ public import EsmSplit.CoreJS.PrefixProjection
 public import EsmSplit.CoreJS.StateMatch
 public import EsmSplit.CoreJS.StructuralRefusal
 public import EsmSplit.CoreJS.ThrowPivot
+import EsmSplit.CoreJS.InertExchange
 
 public section
 
