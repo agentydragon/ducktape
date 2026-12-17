@@ -1,3 +1,5 @@
 # AIQuota follow-ups
 
+- Add a way to request an on-demand history scrape without restarting the API. Fetch the available provider history and persist it to ClickHouse, and report failures or partial results to the requester. Decide how manual requests interact with scheduled and concurrent scrapes.
+
 - Collect Claude account usage history once an appropriate web-session integration is available. Claude Web's captured client calls `GET /api/organizations/{organization_uuid}/usage/activity` for its member-usage dashboard, gated by `member_usage_dashboard`. Confirm the response's time resolution, coverage, and account/organization semantics before storing it. The current Claude Code OAuth credential cannot be used directly: the Anthropic API host returns `403` with “This endpoint does not accept OAuth access tokens,” and the `claude.ai` host returned a Cloudflare challenge from the cluster. Investigate the existing platform-sessions Claude provider as a possible authenticated web path; do not infer that the current OAuth polling includes this history. Keep multiple accounts separate and report unavailable history rather than inventing empty usage.
