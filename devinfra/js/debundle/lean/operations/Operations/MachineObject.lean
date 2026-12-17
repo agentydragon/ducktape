@@ -112,9 +112,12 @@ private def properties? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr)
           if kind == .var then writeVar env x (.obj a) else initVar env x (.obj a)
           give (.flow .normal))) >>= Machine.run k >>= Ret.flow?) (linkState w d s) = _
         have stored := written w d
-        by_cases isVar : (kind == .var) = true <;>
-          simp only [isVar, ↓reduceIte] at stored ⊢ <;>
-          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, stored] <;>
+        by_cases isVar : (kind == .var) = true
+        · rw [ite_eq_left isVar] at stored ⊢
+          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, stored]
+          cases k <;> rfl
+        · rw [ite_eq_right isVar] at stored ⊢
+          simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, stored]
           cases k <;> rfl⟩
   | .init (.str text) rhs :: ps => do
     let some key := text.toString?.attach | none
