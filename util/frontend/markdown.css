@@ -164,7 +164,6 @@
 
 .ui-mermaid-image img {
   display: block;
-  min-width: 400px;
   max-width: none;
   height: auto;
 }
