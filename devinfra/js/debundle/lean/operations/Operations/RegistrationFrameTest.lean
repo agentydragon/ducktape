@@ -204,7 +204,11 @@ private def checkWrite (state : GraphState) {actual : Except String Program}
         machine (MachineCheckpoint.transfer (same world display))
       | .literal, .behavioral .allOutcomes _ (.machine schedule) =>
         machine (schedule.run world display 100)
-      | .reset, _ => pure ()
+      | .reset, .behavioral .allOutcomes _ _ =>
+        -- The reset crosses the call, so transfer at this reply's world and budget.
+        let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed (pair.before.forWorld world display)
+          (pair.after.forWorld world display) (100 - 8) (some ⟨pair, state.layout.proof⟩))
+        machine (MachineCheckpoint.transfer same)
       | _, _ => throw (IO.userError "registration did not retain its expected placement proof")
 
 private def corrupt (input : GraphInput) (state : GraphState)
