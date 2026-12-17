@@ -7,6 +7,7 @@ public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
 import EsmSplit.CoreJS.HostAdmission
+import EsmSplit.CoreJS.StableIntrinsicRecognition
 
 public section
 
@@ -212,11 +213,25 @@ private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
     rw [same]
     exact Reads.intrinsic (contract.holds d mem) direct⟩
 
+/-- The structural match witnesses a numeric property and this literal
+denominator. Keep both operands and use the machine's division semantics. -/
+private def division (contract : Contract w) (s : State w) (env : Env)
+    (left : Expr) (denominator : Float) :
+    Option (Projection s env (.binary .div left (.num denominator))) := do
+  let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? contract.entries (.binary .div left (.num denominator))
+  let numerator : Projection s env left := ⟨[], d.property.value.val, 7, by
+    intro t _ _
+    cases shape with
+    | divide direct _ _ => exact Reads.intrinsic (contract.holds d mem) direct⟩
+  binary? .div numerator ⟨[], .num denominator, 1, fun _ _ _ => Reads.literal rfl⟩
+
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .get (.prim (.globalRef name) []) (.str key) =>
     host contract s env (.get (.prim (.globalRef name) []) (.str key))
   | .get base key => projectPath s env (.get base key)
   | .unary .toString arg => operand s env (.unary .toString arg)
+  | .binary .div (.get (.prim (.globalRef name) []) (.str key)) (.num denominator) =>
+    division contract s env (.get (.prim (.globalRef name) []) (.str key)) denominator
   | .binary op left right => do
     binary? op (← operand s env left) (← operand s env right)
   | _ => none

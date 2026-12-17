@@ -4,7 +4,6 @@ public import Operations.LexicalExchange
 public import Operations.MachineCapture
 public import Operations.StableProjection
 public import EsmSplit.CoreJS.RegExpFactory
-public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 

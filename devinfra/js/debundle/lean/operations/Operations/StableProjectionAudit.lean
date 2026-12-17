@@ -1,6 +1,7 @@
 module
 
 public import Operations.StableRead
+import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 
