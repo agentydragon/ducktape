@@ -52,7 +52,7 @@ def compareCuts [DecidableEq w.σ] (a b : MachineSites.Cut w n .lexical)
   return ⟨b.rest, target, by
     intro r
     cases r <;> try rfl
-    exact congrFun (suffix.runs w (n+7)) _⟩
+    exact congrFun (suffix.runs w (n+13)) _⟩
 
 /-- Replay both prefixes on their own links. -/
 def shared (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display) (n count : Nat) :
