@@ -73,6 +73,24 @@ landed separately from the old integration branch. Treat old commits
 as examples to compare against current behavior. Record a specific
 missing case in the [inventory](PROOF_INVENTORY.md) before porting code.
 
+## 2026-12-17: dispatch budgets for checked jobs
+
+[CallbackQueue.drain](Operations/CallbackQueue.lean) and
+[ReactionTrace.steps_transfer](Operations/GraphReadbackJobPrefix.lean)
+use [the same prefix law](../EsmSplit/CoreJS/JobPrefix.lean). Each
+successful dispatch costs one unit. A short budget exhausts. The
+remaining budget runs from the exact state after the prefix, with the
+original per-call fuel.
+
+In [JobPrefixTest](../EsmSplit/CoreJS/JobPrefixTest.lean), two initial
+jobs leave a listener pending. Even a recorded callback error waits for
+the third dispatch before reporting. An escaping resolver throw in
+[MachineJobTest](../EsmSplit/CoreJS/MachineJobTest.lean) stops the drain
+at dispatch two and preserves both enqueues with extra budget. In
+[graph readback](Operations/GraphReadbackTraceTest.lean), one dispatch
+runs the waiting handler and the next reaches a blocked append. The
+successful first step alone cannot certify a completed checkpoint.
+
 ## 2026-12-17: the first machine tick
 
 [OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves

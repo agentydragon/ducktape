@@ -88,18 +88,19 @@ theorem steps_match {jobs : List Job} {observed : List (Val × State w)}
     JobSimulation.Matches roots fuel (.ready jobs before) (.ready jobs before) :=
   JobSimulation.of_success roots (steps_prefix ok)
 
-/-- Transfer the graph's checked prefix to a related machine. A pending
-suffix stays pending, including cells retained solely by the new jobs.
-This does not transfer the graph-specific preflight predicates. -/
+/-- Transfer the graph's checked prefix to a related machine at the
+requested dispatch budget. A pending suffix keeps its captured cells
+alive. The graph-specific preflight predicates need separate proofs. -/
 theorem steps_transfer {jobs : List Job} {observed : List (Val × State w)} {other : State w}
     {roots : List Val} (ok : steps fuel valid capture jobs before = .ok observed after)
     (matched : JobSimulation.Matches roots fuel (.ready jobs before) (.ready jobs other)) :
     ∃ final, runJobPrefix fuel jobs other = .ok () final ∧ Interaction.Visible roots after final ∧
-      (∀ budget, drainJobs fuel (budget + jobs.length) other = drainJobs fuel budget final) ∧
+      (∀ budget, drainJobs fuel budget other =
+        if jobs.length ≤ budget then drainJobs fuel (budget - jobs.length) final else .fuel) ∧
       (after.jobs ≠ #[] → drainJobs fuel jobs.length other = .fuel) := by
   obtain ⟨final, ran, seen⟩ := JobSimulation.transfer matched (steps_prefix ok)
-  exact ⟨final, ran, seen, (runJobPrefix_sound ran).2, fun pending =>
-    (JobSimulation.exhausted matched (steps_prefix ok) pending).2⟩
+  exact ⟨final, ran, seen, runJobPrefix_drain ran, fun pending =>
+    (runJobPrefix_pending ran (seen.jobs ▸ pending)).1⟩
 
 end EsmSplit.Approaches.Operations.ReactionTrace
 
