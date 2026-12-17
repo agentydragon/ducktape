@@ -10,6 +10,7 @@ go_library(
         "schema/0050_require_command_admission.sql",
         "schema/0051_journal_protection.sql",
         "schema/0052_native_recovery_metrics.sql",
+        "schema/0053_native_recovery_wait.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
@@ -25,5 +26,8 @@ go_test(
     srcs = ["baseline_integration_test.go"],
     embed = [":migrations"],
     tags = ["requires_docker"],
-    deps = ["//agentplane/testing/postgres"],
+    deps = [
+        "//agentplane/postgres/migrate/migratetest",
+        "//agentplane/testing/postgres",
+    ],
 )

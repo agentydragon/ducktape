@@ -23,11 +23,40 @@ func (s *Store) RecoveryStats(ctx context.Context) (samplermetrics.RecoveryStats
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var stats samplermetrics.RecoveryStats
+	var oldestAge sql.NullFloat64
 	err := s.db.QueryRowContext(ctx, `SELECT recoveries, abandoned_intents, abandoned_cells, abandoned_processes,
-		successful_turns, (SELECT count(*) FROM sampler_session WHERE blocked)
-		FROM sampler_native_recovery_totals`).Scan(&stats.Recoveries, &stats.AbandonedIntents, &stats.AbandonedCells,
-		&stats.AbandonedProcesses, &stats.SuccessfulTurns, &stats.BlockedSessions)
+		successful_turns, repeated_recoveries, (SELECT count(*) FROM sampler_session WHERE blocked),
+		waiting.sessions, waiting.unknown_age, waiting.oldest_age
+		FROM sampler_native_recovery_totals
+		CROSS JOIN (
+			SELECT count(*) AS sessions, count(*) FILTER (WHERE native_recovery_waiting_since IS NULL) AS unknown_age,
+				EXTRACT(EPOCH FROM statement_timestamp() - min(native_recovery_waiting_since))::double precision AS oldest_age
+			FROM sampler_session WHERE awaiting_native_recovery_turn
+		) waiting`).Scan(&stats.Recoveries, &stats.AbandonedIntents, &stats.AbandonedCells,
+		&stats.AbandonedProcesses, &stats.SuccessfulTurns, &stats.RepeatedRecoveries, &stats.BlockedSessions,
+		&stats.WaitingSessions, &stats.WaitingUnknownAgeSessions, &oldestAge)
+	if oldestAge.Valid {
+		age := max(oldestAge.Float64, 0)
+		stats.OldestWaitingAgeSeconds = &age
+	}
 	return stats, err
+}
+
+func recordRecoveryOperationFailure(ctx context.Context, operation samplermetrics.RecoveryOperation, err error) {
+	var reason samplermetrics.RecoveryFailureReason
+	switch {
+	case err == nil:
+		return
+	case errors.Is(err, context.DeadlineExceeded):
+		reason = samplermetrics.RecoveryDeadlineExceeded
+	case errors.Is(err, context.Canceled):
+		reason = samplermetrics.RecoveryCanceled
+	case errors.As(err, new(*LostOwnershipError)):
+		reason = samplermetrics.RecoveryLostOwnership
+	default:
+		reason = samplermetrics.RecoveryOtherFailure
+	}
+	samplermetrics.RecordRecoveryOperationFailure(ctx, operation, reason)
 }
 
 const (
@@ -128,6 +157,7 @@ func codeHostState(ctx context.Context, tx *sql.Tx, owner Owner) (sql.NullString
 // notice follows once they settle.
 func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instanceID string, encoding protocol.ExecEncoding) (bool, error) {
 	if _, err := uuid.Parse(instanceID); err != nil {
+		recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, protocol.ErrInvalid)
 		return false, protocol.ErrInvalid
 	}
 	changed := false
@@ -276,6 +306,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		}
 		return nil
 	})
+	recordRecoveryOperationFailure(ctx, samplermetrics.ReconcileCodeHostLoss, err)
 	return changed, err
 }
 
@@ -919,8 +950,9 @@ func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *
 		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET recoveries=recoveries+1,
-		abandoned_intents=abandoned_intents+$1, abandoned_cells=abandoned_cells+$2, abandoned_processes=abandoned_processes+$3`,
-		len(intents), len(cells), len(processes)); err != nil {
+		abandoned_intents=abandoned_intents+$1, abandoned_cells=abandoned_cells+$2, abandoned_processes=abandoned_processes+$3,
+		repeated_recoveries=repeated_recoveries+$4::boolean::integer`,
+		len(intents), len(cells), len(processes), session.awaitingNativeRecoveryTurn); err != nil {
 		return false, err
 	}
 	session.awaitingNativeRecoveryTurn = true

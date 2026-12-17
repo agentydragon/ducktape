@@ -118,13 +118,31 @@ lag alone can include network buffering. For a single thread, use the
   `kind` (`intent`, `cell`, `process`). One effect may have both an intent and a handle.
 - `sampler_native_recovery_successful_turns_total` counts the first completed turn in a Session
   after one or more such recoveries. The pending marker survives owner changes and interrupted or
-  failed turns. The three counters start when this instrumentation is deployed.
+  failed turns.
+- `sampler_native_recovery_waiting_sessions` counts Sessions with that pending marker. These
+  Sessions can be idle, waiting for input, running, or blocked.
+- `sampler_native_recovery_oldest_waiting_age_seconds` measures time since the first recovery in
+  the oldest open episode with a known start time. An episode spans all recoveries until the first
+  successful turn. The gauge is zero when no Sessions are waiting. If all waiting Sessions were
+  already waiting at migration time, the sampler omits the age sample. Use
+  `sampler_native_recovery_waiting_unknown_age_sessions` to see how many waits lack a timestamp.
+- `sampler_native_recovery_repeated_total` counts recoveries that commit while the Session is
+  already awaiting a successful turn. During a mixed-version roll, only upgraded replicas
+  increment this counter.
 - `sampler_blocked_sessions` counts all currently blocked Sessions, including preexisting blocks.
 
-All four instruments read committed PostgreSQL state. Each replica reports the same shared
+These instruments read committed PostgreSQL state. Each replica reports the same shared
 totals. Take the maximum across replicas for each series, grouping by `kind` for abandonments.
-The [Sampler dashboard](https://grafana.allegedly.works/d/agentplane) shows these totals and the
-current block count. Use the [recovery runbook](blocked_session_recovery.md) to investigate a block.
+
+`sampler_recovery_operation_failures_total` counts failed calls by `operation` (`fail_execution`
+or `reconcile_code_host_loss`) and `reason` (`deadline_exceeded`, `canceled`, `lost_ownership`,
+or `other`). A reconciliation failure can happen before the runtime has a chance to mark
+a Session blocked. This counter is local to each replica so it can record failures when
+PostgreSQL is unavailable. Sum its rates across replicas. Cancellation and lost ownership can
+occur during ordinary handoff or shutdown.
+
+Use the [Sampler dashboard](https://grafana.allegedly.works/d/agentplane) and the
+[recovery runbook](blocked_session_recovery.md) to investigate a block.
 
 ## History export backlog
 

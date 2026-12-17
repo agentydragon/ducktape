@@ -28,10 +28,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 )
@@ -128,6 +130,47 @@ func TestFinishNestedDeadlineNamesTransactionAndAttemptedLock(t *testing.T) {
 			t.Errorf("FinishNested error %q missing %q", err, detail)
 		}
 	}
+}
+
+func TestRecoveryOperationTimeoutsAreCountedWithoutBlockingSession(t *testing.T) {
+	store, session, owner := claimedSession(t)
+	ctx := t.Context()
+	blocked, err := store.DB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocked.Rollback()
+	if _, err := blocked.ExecContext(ctx, `SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE`, session.ConversationID); err != nil {
+		t.Fatal(err)
+	}
+	readFailures := func() map[string]int64 {
+		t.Helper()
+		counts := make(map[string]int64)
+		got := metrics.Collect(t, integrationMetrics)["sampler_recovery_operation_failures_total"]
+		if sum, ok := got.Data.(metricdata.Sum[int64]); ok {
+			for _, point := range sum.DataPoints {
+				operation, _ := point.Attributes.Value("operation")
+				reason, _ := point.Attributes.Value("reason")
+				counts[operation.AsString()+"/"+reason.AsString()] = point.Value
+			}
+		}
+		return counts
+	}
+	before := readFailures()
+	timed := New(store.DB(), 100*time.Millisecond, nil)
+	if err := timed.FailExecution(ctx, owner, session.ID, nil, errors.New("fixture execution failure")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("FailExecution error = %v, want deadline exceeded", err)
+	}
+	if changed, err := timed.ReconcileCodeHostLoss(ctx, owner, uuid.NewString(), protocol.ExecEncodingFreeform); changed || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("ReconcileCodeHostLoss changed=%v error=%v, want deadline exceeded", changed, err)
+	}
+	after := readFailures()
+	for _, key := range []string{"fail_execution/deadline_exceeded", "reconcile_code_host_loss/deadline_exceeded"} {
+		if got := after[key] - before[key]; got != 1 {
+			t.Errorf("%s count increased by %d, want 1", key, got)
+		}
+	}
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{})
 }
 
 func fixtureExecutionIdentity() *identitypb.Identity {
@@ -1071,7 +1114,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	store := newTestStore(t)
 	session := openSessionForStore(t, store, "")
 	owner := claim(t, store, session)
-	for _, id := range []string{"uncertain-turn", "queued-after-recovery", "successful-turn", "ordinary-turn"} {
+	for _, id := range []string{"uncertain-turn", "queued-after-recovery", "repeat-turn", "successful-turn", "ordinary-turn"} {
 		admitInput(t, store, session.ID, id, id)
 	}
 	active, err := store.NextCommand(t.Context(), owner, session.ID)
@@ -1128,8 +1171,17 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 	if err := store.FailExecution(t.Context(), owner, session.ID, &commandID, failure); err != nil {
 		t.Fatal(err)
 	}
-	stats := samplermetrics.RecoveryStats{Recoveries: 1, AbandonedIntents: 3, AbandonedCells: 1, AbandonedProcesses: 1}
+	stats := samplermetrics.RecoveryStats{Recoveries: 1, AbandonedIntents: 3, AbandonedCells: 1, AbandonedProcesses: 1, WaitingSessions: 1}
 	assertRecoveryStats(t, store, stats)
+	waitSince := func() time.Time {
+		t.Helper()
+		var at time.Time
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT native_recovery_waiting_since FROM sampler_session WHERE id=$1`, session.ID).Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	firstRecovery := waitSince()
 	assertRecoveredToolFailure(t, store, session.ID, call.CallID, "not replayed")
 	result, err := intentResultForDB(t, store, intentID)
 	if err != nil || result["status"] != string(IntentResultAbandoned) || result["remote_outcome"] != string(NestedUnknown) || result["automatic_replay"] != false {
@@ -1176,6 +1228,24 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertRecoveryStats(t, store, stats)
+	next, err := store.NextCommand(t.Context(), newOwner, session.ID)
+	if err != nil || next == nil || next.ID != "repeat-turn" {
+		t.Fatalf("next command=%v err=%v, want repeat-turn", next, err)
+	}
+	if _, err := store.RecordNested(t.Context(), newOwner, IntentExecutor, map[string]any{"method": "process/start"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FailExecution(t.Context(), newOwner, session.ID, &next.ID, failure); err != nil {
+		t.Fatal(err)
+	}
+	stats.Recoveries++
+	stats.AbandonedIntents++
+	stats.RepeatedRecoveries++
+	assertRecoveryStats(t, store, stats)
+	if got := waitSince(); !got.Equal(firstRecovery) {
+		t.Fatalf("a repeated recovery reset the wait started at %v to %v", firstRecovery, got)
+	}
+	newOwner = claim(t, store, session)
 	for _, id := range []string{"successful-turn", "ordinary-turn"} {
 		next, err := store.NextCommand(t.Context(), newOwner, session.ID)
 		if err != nil || next == nil || next.ID != id {
@@ -1187,6 +1257,7 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 			}
 		}
 		stats.SuccessfulTurns = 1
+		stats.WaitingSessions = 0
 		assertRecoveryStats(t, store, stats)
 	}
 }
@@ -1194,9 +1265,31 @@ func TestStoreFailedNativeExecutionAutomaticallyRecovers(t *testing.T) {
 func assertRecoveryStats(t *testing.T, store *Store, want samplermetrics.RecoveryStats) {
 	t.Helper()
 	got, err := store.RecoveryStats(t.Context())
+	age := got.OldestWaitingAgeSeconds
+	got.OldestWaitingAgeSeconds = nil
 	if err != nil || got != want {
 		t.Fatalf("recovery stats=%+v err=%v, want %+v", got, err, want)
 	}
+	if (age != nil) != (want.WaitingSessions > want.WaitingUnknownAgeSessions) {
+		t.Fatalf("oldest wait age is present = %v for %+v", age != nil, want)
+	}
+}
+
+func TestRecoveryStatsReportOldestKnownWaitAndLegacyCount(t *testing.T) {
+	store := newTestStore(t)
+	legacy := openSessionForStore(t, store, "")
+	newer := openSessionForStore(t, store, "")
+	older := openSessionForStore(t, store, "")
+	postgres.Exec(t, store.DB(), `UPDATE sampler_session SET awaiting_native_recovery_turn=true`)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_session SET native_recovery_waiting_since=NULL WHERE id=$1`, legacy.ID)
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{WaitingSessions: 3, WaitingUnknownAgeSessions: 1})
+	postgres.Exec(t, store.DB(), `UPDATE sampler_session SET native_recovery_waiting_since=statement_timestamp() - interval '2 hours' WHERE id=$1`, older.ID)
+	stats, err := store.RecoveryStats(t.Context())
+	if err != nil || stats.OldestWaitingAgeSeconds == nil || *stats.OldestWaitingAgeSeconds < 7200 {
+		t.Fatalf("oldest known wait = %v, want at least two hours: %v", stats.OldestWaitingAgeSeconds, err)
+	}
+	postgres.Exec(t, store.DB(), `UPDATE sampler_session SET awaiting_native_recovery_turn=false WHERE id IN ($1,$2)`, older.ID, newer.ID)
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{WaitingSessions: 1, WaitingUnknownAgeSessions: 1})
 }
 
 func TestExecutorSessionToResumeRequiresLiveProcess(t *testing.T) {
@@ -2228,7 +2321,7 @@ func TestFinishCommandWithUnknownNativeEffectsAutomaticallyRecovers(t *testing.T
 	if err := store.FinishCommand(t.Context(), owner, session.ID, active.ID, TurnEffectsUnknown); err != nil {
 		t.Fatal(err)
 	}
-	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{Recoveries: 1, AbandonedIntents: 1})
+	assertRecoveryStats(t, store, samplermetrics.RecoveryStats{Recoveries: 1, AbandonedIntents: 1, WaitingSessions: 1})
 	settled, err := store.GetCommand(t.Context(), session.ID, active.ID)
 	if err != nil || settled.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_UNKNOWN {
 		t.Fatalf("unknown execution command outcome=%+v err=%v", settled, err)
