@@ -5,6 +5,7 @@ public import EsmSplit.ESTree.Map
 public import EsmSplit.ESTree.Node
 public import EsmSplit.ESTreeUnits
 public import NativeJs.Input
+import NativeJs.Lexer
 
 public section
 
@@ -145,37 +146,61 @@ private def callableRange : Node → Option (Option Span)
 
 private partial def specifierEdits (source : Source) (node : Node) (edits : Array Edit) :
     Except String (Array Edit) := do
-  if let .literal { span := some span, raw := some raw, .. } := node then
+  if let .expr (.importCall (.literal { span := some span, raw := some raw, .. }) none) := node then
     if (← source.slice span.start span.stop) != raw then
       return edits.push ⟨span, raw⟩
   node.children.foldlM (init := edits) fun edits child => specifierEdits source child edits
 
-private def editedText (source : Source) (span : Span) (edits : Array Edit) : Except String String := do
-  let mut text := ""
-  let mut cursor := span.start
-  for edit in edits.qsort (fun a b => a.span.start < b.span.start) do
-    unless cursor ≤ edit.span.start && edit.span.stop ≤ span.stop do
-      throw "overlapping edits or edit outside callable range"
-    text := text ++ (← source.slice cursor edit.span.start) ++ edit.text
-    cursor := edit.span.stop
-  return text ++ (← source.slice cursor span.stop)
+private def Original.edits (original : Original) (span : Span) (node : Node) : Except String (Array Edit) := do
+  unless span.start < span.stop do throw "empty source range"
+  let renames := original.renames.filter fun edit => span.start ≤ edit.span.start && edit.span.stop ≤ span.stop
+  let edits ← specifierEdits original.source node renames
+  return edits.qsort (fun a b => a.span.start < b.span.start)
 
 /-- Render one authenticated range with its binding renames and rebased dynamic requests. -/
 def Original.renderSlice (original : Original) (span : Span) (node : Node) : Except String String := do
-  unless span.start < span.stop do throw "empty source range"
-  let renames := original.renames.filter fun edit => span.start ≤ edit.span.start && edit.span.stop ≤ span.stop
-  editedText original.source span (← specifierEdits original.source node renames)
+  let mut text := ""
+  let mut cursor := span.start
+  for edit in ← original.edits span node do
+    unless cursor ≤ edit.span.start && edit.span.stop ≤ span.stop do
+      throw "overlapping edits or edit outside callable range"
+    text := text ++ (← original.source.slice cursor edit.span.start) ++ edit.text
+    cursor := edit.span.stop
+  return text ++ (← original.source.slice cursor span.stop)
 
 /-- An outer callable's text covers every callable nested inside it. The structural
 comparison checks the children's syntax as well. -/
-private partial def callableTexts (source : Original) (planned : Bool) (node : Node)
-    (texts : Array String) : Except String (Array String) := do
+private partial def callables (node : Node) (found : Array (Span × Node)) : Except String (Array (Span × Node)) := do
   if let some range := callableRange node then
     let some span := range | throw "missing callable source range"
     unless span.start < span.stop do throw "empty callable source range"
-    let text ← if planned then source.renderSlice span node else source.source.slice span.start span.stop
-    return texts.push text
-  node.children.foldlM (init := texts) fun texts child => callableTexts source planned child texts
+    return found.push (span, node)
+  node.children.foldlM (init := found) fun acc child => callables child acc
+
+private def singleToken (text : String) : Except String NativeJs.TokenKind := do
+  let (token, _) ← NativeJs.scan (.start text) false
+  unless token.byteStart == 0 && token.byteStop == text.utf8ByteSize do
+    throw "callable edit spans more than one token or includes trivia"
+  return token.kind
+
+/-- Consume the physical text directly. Every edit must replace a single token on
+both sides. In particular, a specifier range cannot swallow grouping or comments. -/
+private def Original.matchesSlice (original : Original) (span : Span) (node : Node) (text : String) :
+    Except String Bool := do
+  let mut rest := text.toSlice
+  let mut cursor := span.start
+  for edit in ← original.edits span node do
+    let gap ← original.source.slice cursor edit.span.start
+    let some tail := (rest.dropPrefix? gap).bind (·.dropPrefix? edit.text) | return false
+    let before ← original.source.slice edit.span.start edit.span.stop
+    match ← singleToken before, ← singleToken edit.text with
+    | .word _, .word _ => pure ()
+    | .literal a, .literal b =>
+      unless a.string?.isSome && b.string?.isSome && a.string? != b.string? do return false
+    | _, _ => return false
+    rest := tail
+    cursor := edit.span.stop
+  return rest == (← original.source.slice cursor span.stop).toSlice
 
 /-- Check the physical reread before returning its declaration units for linking. -/
 def compare (source : Original) (planned observed : Program) : Except String Program := do
@@ -190,12 +215,15 @@ def compare (source : Original) (planned observed : Program) : Except String Pro
       let first := (List.range (min expected.size actual.size)).find? fun i => expected[i]? != actual[i]?
       throw s!"module syntax differs at statement {first.getD (min expected.size actual.size)}"
   let some text := observed.sourceText | throw "missing reread source text"
-  let observedSource : Original := ⟨Source.ofText text, #[]⟩
-  let texts (source : Original) (planned : Bool) (program : Program) :=
-    program.body.foldlM (init := #[]) fun texts unit =>
-      callableTexts source planned (Node.ofModuleItem unit.item) texts
-  unless (← texts source true planned) == (← texts observedSource false observed) do
-    throw "callable source text differs"
+  let observedSource := Source.ofText text
+  let ranges (program : Program) :=
+    program.body.foldlM (init := #[]) fun found unit => callables (Node.ofModuleItem unit.item) found
+  let plannedRanges ← ranges planned
+  let observedRanges ← ranges observed
+  unless plannedRanges.size == observedRanges.size do throw "callable source text differs"
+  for (span, node) in plannedRanges, (actual, _) in observedRanges do
+    unless ← source.matchesSlice span node (← observedSource.slice actual.start actual.stop) do
+      throw "callable source text differs"
   compareNestedBindings planned observed
 
 /-- The text between the top-level items of a reread module, outside any item: before each

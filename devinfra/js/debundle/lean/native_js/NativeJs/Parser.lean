@@ -171,10 +171,13 @@ private partial def attachment (e : Expr) : Bool :=
 
 private def closeChain (e : Expr) : Expr := if attachment e then .chain e else e
 
-private def withSpan (e : Expr) (span : Span) : Expr :=
-  match e with
-  | .literal l => .literal { l with span := some span }
-  | _ => e
+/-- Parsing erases grouping. For a literal import argument, retain just the
+token range so rebasing leaves its enclosing parentheses and trivia intact. -/
+private partial def withSpecifierSpan (e : Expr) (start : Cursor) : Except String Expr := do
+  let .literal l := e | return e
+  let (token, next) ← scan start true
+  if atToken token "(" then return ← withSpecifierSpan e next
+  return .literal { l with span := some token.span }
 
 private def booleanLiteral (value : Bool) : Expr :=
   let spelling := if value then "true" else "false"
@@ -506,9 +509,8 @@ private partial def primary (calls : Bool) : P Expr := do
         return .metaProperty { name := "import" } { name := "meta" }
       unless calls do failAt t "dynamic import in a new-expression callee"
       need "("
-      let argumentStart ← look
+      let argumentStart := (← get).cursor
       let arg ← withGoal (fun g => { g with inOperator := true }) (expr 2)
-      let endOffset := (← get).last
       let option ← if ← eat "," then
           if ← atText ")" then pure none
           else
@@ -517,7 +519,7 @@ private partial def primary (calls : Bool) : P Expr := do
             pure (some value)
         else pure none
       need ")"
-      return .importCall (withSpan arg ⟨argumentStart.span.start, endOffset⟩) option
+      return .importCall (← withSpecifierSpan arg argumentStart) option
     | "new" =>
       discard take
       if ← eat "." then
