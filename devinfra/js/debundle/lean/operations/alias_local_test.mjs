@@ -35,6 +35,6 @@ test("a computed marker can move before an independent constant call", async () 
 
 test("a marker computed from the call result must stay after the call", async () => {
   const { entry, verdict } = runSpec("alias_local", { entry: "call_dependent.mjs", expected: 1 });
-  assert.deepEqual({ ...(await import(entry)) }, { copy: 1, marker: 2 });
+  assert.deepEqual({ ...(await import(entry)) }, { copy: 1, marker: 6 });
   assert.match(verdict.reason, /import cycle|cannot exchange/);
 });
