@@ -405,8 +405,9 @@ def build_dashboard() -> dashboard.Dashboard:
         "Automatic native recovery",
         "short",
         "Cumulative committed recoveries after uncertain native execution. Follow-up counts the first successful turn "
-        "in a Session after one or more recoveries. Each series is shared across replicas.",
+        "after one or more recoveries. Repeats are recoveries before that turn. All replicas report the same totals.",
         (f"max(sampler_native_recoveries_total{{{_JOB}}})", "Recoveries"),
+        (f"max(sampler_native_recovery_repeated_total{{{_JOB}}})", "Repeat recoveries"),
         (f"max(sampler_native_recovery_successful_turns_total{{{_JOB}}})", "First successful turn"),
     )
     result.chart(
@@ -419,9 +420,54 @@ def build_dashboard() -> dashboard.Dashboard:
     )
     result.chart(
         46,
-        "Blocked Sampler Sessions",
+        "Blocked and recovering Sessions",
         "short",
-        "Current Sessions marked blocked in the shared database, including blocks predating automatic native recovery.",
-        (f"max(sampler_blocked_sessions{{{_JOB}}})", "Blocked Sessions"),
+        "Blocked includes stopped Sessions. Waiting counts Sessions without a completed turn since automatic recovery, "
+        "including idle Sessions. Unknown age is the subset already waiting when age tracking began.",
+        (f"max(sampler_blocked_sessions{{{_JOB}}})", "Blocked"),
+        (f"max(sampler_native_recovery_waiting_sessions{{{_JOB}}})", "Waiting for success"),
+        (f"max(sampler_native_recovery_waiting_unknown_age_sessions{{{_JOB}}})", "Unknown age"),
+    )
+    result.chart(
+        47,
+        "Oldest recovery awaiting a successful turn",
+        "s",
+        "Age since the first recovery in the oldest known pending episode. Includes time without input. "
+        "Zero means no pending Sessions. A gap can mean all pending ages are unknown.",
+        (f"max(sampler_native_recovery_oldest_waiting_age_seconds{{{_JOB}}})", "Oldest known age"),
+    )
+    failures = f"increase(sampler_recovery_operation_failures_total{{{_JOB}}}[5m])"
+    result.chart(
+        48,
+        "Recovery failures by operation · 5 min",
+        "short",
+        "Estimated failed attempts across replicas. Repeated failures can stall a Session before it is marked blocked.",
+        (f"sum by (operation) ({failures})", "{{operation}}"),
+        stacked=True,
+    )
+    result.chart(
+        49,
+        "Recovery failures by reason · 5 min",
+        "short",
+        "The same failed attempts grouped by cause. Check Sampler logs for the operation and PostgreSQL backend PID.",
+        (f"sum by (reason) ({failures})", "{{reason}}"),
+        stacked=True,
+    )
+    result.chart(
+        50,
+        "Context and lock time · 5 min",
+        "s",
+        "Cumulative time across transactions, including failures. Concurrent transactions add up. "
+        "Lock phases include the locking query and row scan. PostgreSQL wait logs identify actual contention.",
+        (f"sum by (phase) (increase(sampler_context_transaction_phase_seconds_sum{{{_JOB}}}[5m]))", "{{phase}}"),
+        stacked=True,
+    )
+    result.chart(
+        51,
+        "Context and lock time per transaction · p95",
+        "s",
+        "Five-minute p95 among transactions reaching each phase. Repeated calls within a transaction count together. "
+        "Use the slow transaction log to compare phases for one operation.",
+        (_quantile("context_transaction_phase", group="phase"), "{{phase}}"),
     )
     return result.build()

@@ -16,6 +16,7 @@ from testing.frontend_visual.context import FROZEN_NOW_MS
 _END = FROZEN_NOW_MS // 1000
 _START = _END - 3600
 _SHARED_PHASES = ("ready_to_result", "result_to_dispatch", "dispatch_to_commit", "commit_to_request")
+_CONTEXT_PHASES = ("conversation_lock", "session_lock", "context_refs", "context_content_fetch", "context_restore")
 _SEND_PHASES = ("begin_and_name", "owner_lock", "session_lock", "encode", "flush", "commit")
 
 
@@ -34,6 +35,8 @@ def _samples() -> str:
                 "sampler_history_export_pending_sessions",
                 "sampler_history_export_pending_entries",
                 "sampler_blocked_sessions",
+                "sampler_native_recovery_waiting_sessions",
+                "sampler_native_recovery_waiting_unknown_age_sessions",
                 "cnpg_backends_total",
                 "kube_pod_container_status_restarts_total",
             }:
@@ -183,8 +186,25 @@ def _samples() -> str:
         series("sampler_native_recoveries_total", labels, 1, counter=True)
         series("sampler_native_recovery_successful_turns_total", labels, 0.8, counter=True)
         series("sampler_blocked_sessions", labels, 3)
+        series("sampler_native_recovery_repeated_total", labels, 0.1, counter=True)
+        series("sampler_native_recovery_waiting_sessions", labels, 5)
+        series("sampler_native_recovery_waiting_unknown_age_sessions", labels, 1)
+        series("sampler_native_recovery_oldest_waiting_age_seconds", labels, 180)
+        for operation, reason in [("fail_execution", "deadline_exceeded"), ("reconcile_code_host_loss", "other")]:
+            series(
+                "sampler_recovery_operation_failures_total",
+                f'{labels},operation="{operation}",reason="{reason}"',
+                0.2,
+                counter=True,
+            )
         for kind, total in [("intent", 3), ("cell", 2), ("process", 1)]:
             series("sampler_native_recovery_abandonments_total", f'{labels},kind="{kind}"', total, counter=True)
+    for index, phase in enumerate(_CONTEXT_PHASES, start=1):
+        metric = "sampler_context_transaction_phase_seconds"
+        labels = f'{job},instance="{active}",operation_group="execution",outcome="ok",phase="{phase}"'
+        series(f"{metric}_sum", labels, index, counter=True)
+        for bound, count in [(0.1, 10 - index), (1, 10), ("+Inf", 10)]:
+            series(f"{metric}_bucket", f'{labels},le="{bound}"', count, counter=True)
     return "\n".join([*lines, "# EOF", ""])
 
 
@@ -242,9 +262,14 @@ async def test_agentplane_dashboard_visual(tmp_path: Path, test_outputs: BoundTe
                 panel = page.get_by_role("region", name=title, exact=True)
                 await expect(panel.get_by_text(replica, exact=True)).to_be_visible()
         for title, legends in [
-            ("Automatic native recovery", ("Recoveries", "First successful turn")),
+            ("Automatic native recovery", ("Recoveries", "Repeat recoveries", "First successful turn")),
             ("Abandonments during native recovery", ("intent", "cell", "process")),
-            ("Blocked Sampler Sessions", ("Blocked Sessions",)),
+            ("Blocked and recovering Sessions", ("Blocked", "Waiting for success", "Unknown age")),
+            ("Oldest recovery awaiting a successful turn", ("Oldest known age",)),
+            ("Recovery failures by operation · 5 min", ("fail_execution", "reconcile_code_host_loss")),
+            ("Recovery failures by reason · 5 min", ("deadline_exceeded", "other")),
+            ("Context and lock time · 5 min", _CONTEXT_PHASES),
+            ("Context and lock time per transaction · p95", _CONTEXT_PHASES),
             ("Provider content rows · 5 min", ("working_set", "database")),
             ("Provider content · fraction of rows reused", ("Rows reused",)),
             ("Provider renders · cache reuse · 5 min", ("cold", "miss", "hit")),
