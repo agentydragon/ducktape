@@ -359,7 +359,7 @@ func TestArchivedToolOutputsReloadAndProjectAsRepeated(t *testing.T) {
 			if err := reloaded.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"function_call","call_id":"new","name":"exec","arguments":"{}"}`)}); err != nil {
 				t.Fatal(err)
 			}
-			all := slices.Collect(reloaded.Calls())
+			all := slices.Collect(reloaded.CallsAfter(0))
 			if len(all) != 1 || all[0].SourceRecord != 5 || all[0].CallID != "new" {
 				t.Fatalf("retained calls = %+v, want new call at record 5", all)
 			}

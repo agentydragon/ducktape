@@ -116,6 +116,7 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 	if err := rows.Close(); err != nil {
 		return false, err
 	}
+	var archived map[string]protocol.ToolInvocation
 	if record && len(notifications) > 0 {
 		// FinishCommand holds the context references. Other callers may already
 		// have uncommitted changes in the loaded transcript.
@@ -129,6 +130,20 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 		}
 		if conversation.ActiveContext != nil {
 			if err := conversation.ActiveContext.CheckSettled(); err != nil {
+				return false, err
+			}
+		}
+		if conversation.boundary.Head != "" {
+			var ids []string
+			for _, n := range notifications {
+				if n.callID != "" {
+					if _, err := conversation.Transcript.FindCall(n.callID); errors.Is(err, protocol.ErrMissing) {
+						ids = append(ids, n.callID)
+					}
+				}
+			}
+			archived, err = archivedCalls(ctx, tx, conversation.ID, ids)
+			if err != nil {
 				return false, err
 			}
 		}
@@ -148,7 +163,7 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 			map[string]any{"cell_id": notification.cellID, "call_id": notification.callID, "output": output}); err != nil {
 			return false, err
 		}
-		if err := appendNotification(ctx, tx, conversation, notification.callID, notification.cellID, text); err != nil {
+		if err := appendNotification(conversation, archived, notification.callID, notification.cellID, text); err != nil {
 			return false, err
 		}
 	}
@@ -156,7 +171,7 @@ func (s *Store) settleNotifications(ctx context.Context, tx *sql.Tx, conversatio
 }
 
 // appendNotification handles asynchronous output after all model calls are settled.
-func appendNotification(ctx context.Context, tx *sql.Tx, conversation *Conversation, callID, cellID, text string) error {
+func appendNotification(conversation *Conversation, archived map[string]protocol.ToolInvocation, callID, cellID, text string) error {
 	output := []protocol.ContentPart{{Type: "input_text", Text: text}}
 	if callID == "" {
 		// A sampler-generated executor notice can arrive while a provider request owns
@@ -167,9 +182,10 @@ func appendNotification(ctx context.Context, tx *sql.Tx, conversation *Conversat
 	if errors.Is(err, protocol.ErrMissing) && conversation.boundary.Head != "" {
 		// The model call yielded before compaction. It is already answered.
 		// A late notification cannot resurrect it as a pending tool call.
-		call, err = archivedCall(ctx, tx, conversation.ID, callID)
-		if err != nil {
-			return err
+		var ok bool
+		call, ok = archived[callID]
+		if !ok {
+			return protocol.ErrMissing
 		}
 		if call.SourceRecord > conversation.boundary.Count || conversation.ActiveContext == nil {
 			return protocol.ErrInvalid

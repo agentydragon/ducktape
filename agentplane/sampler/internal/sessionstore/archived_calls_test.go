@@ -87,16 +87,10 @@ func TestArchiveCalls(t *testing.T) {
 		if len(calls) != 2 || calls[longID] != wantFirst || calls["custom"] != wantSecond {
 			t.Errorf("wrong archived projection, got %d calls with source records %d and %d", len(calls), calls[longID].SourceRecord, calls["custom"].SourceRecord)
 		}
-		if call, err := archivedCall(ctx, tx, conversationID, "custom"); err != nil || call != wantSecond {
-			t.Errorf("point lookup returned %v, %v", call, err)
-		}
-		if _, err := archivedCall(ctx, tx, other, longID); !errors.Is(err, protocol.ErrMissing) {
-			t.Errorf("call leaked into a different conversation: %v", err)
-		}
-		if err := checkArchivedCalls(ctx, tx, conversationID, []protocol.ToolInvocation{{CallID: "new"}, {CallID: longID}}); !errors.As(err, new(*protocol.UnknownEffectError)) {
+		if err := checkArchivedCalls(ctx, tx, conversationID, whole.CallsAfter(0)); !errors.As(err, new(*protocol.UnknownEffectError)) {
 			t.Errorf("reused archived call ID was accepted: %v", err)
 		}
-		return checkArchivedCalls(ctx, tx, other, []protocol.ToolInvocation{{CallID: longID}})
+		return checkArchivedCalls(ctx, tx, other, whole.CallsAfter(0))
 	}); err != nil {
 		t.Fatal(err)
 	}

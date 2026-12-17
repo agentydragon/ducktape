@@ -225,13 +225,7 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 		}
 		if intent.Kind == IntentSampling {
 			if conversation.boundary.Head != "" {
-				var added []protocol.ToolInvocation
-				for call := range conversation.Transcript.Calls() {
-					if call.SourceRecord > firstNew {
-						added = append(added, call)
-					}
-				}
-				if err := checkArchivedCalls(ctx, tx, conversation.ID, added); err != nil {
+				if err := checkArchivedCalls(ctx, tx, conversation.ID, conversation.Transcript.CallsAfter(firstNew)); err != nil {
 					if sampling != nil && errors.As(err, new(*protocol.UnknownEffectError)) {
 						return &InvalidSamplingContinuationError{Cause: err}
 					}

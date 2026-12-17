@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"iter"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/lib/pq"
@@ -16,7 +17,7 @@ func archiveCalls(ctx context.Context, tx *sql.Tx, conversationID string, native
 	var ids pq.ByteaArray
 	var encodings pq.StringArray
 	var sourceRecords pq.Int64Array
-	for call := range native.Calls() {
+	for call := range native.CallsAfter(0) {
 		ids = append(ids, []byte(call.CallID))
 		encodings = append(encodings, string(call.Encoding))
 		sourceRecords = append(sourceRecords, int64(call.SourceRecord))
@@ -50,18 +51,6 @@ func archiveCalls(ctx context.Context, tx *sql.Tx, conversationID string, native
 	return nil
 }
 
-func archivedCall(ctx context.Context, tx *sql.Tx, conversationID, callID string) (protocol.ToolInvocation, error) {
-	calls, err := archivedCalls(ctx, tx, conversationID, []string{callID})
-	if err != nil {
-		return protocol.ToolInvocation{}, err
-	}
-	call, ok := calls[callID]
-	if !ok {
-		return protocol.ToolInvocation{}, protocol.ErrMissing
-	}
-	return call, nil
-}
-
 func archivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, ids []string) (map[string]protocol.ToolInvocation, error) {
 	encoded := make(pq.ByteaArray, len(ids))
 	for i, id := range ids {
@@ -93,19 +82,22 @@ func readArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, i
 	return calls, rows.Err()
 }
 
-func checkArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, calls []protocol.ToolInvocation) error {
-	ids := make([]string, len(calls))
-	for i, call := range calls {
-		ids[i] = call.CallID
+func checkArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, calls iter.Seq[protocol.ToolInvocation]) error {
+	var ids pq.ByteaArray
+	for call := range calls {
+		ids = append(ids, []byte(call.CallID))
 	}
-	stored, err := archivedCalls(ctx, tx, conversationID, ids)
+	if len(ids) == 0 {
+		return nil
+	}
+	var source int
+	err := tx.QueryRowContext(ctx, `SELECT source_record FROM sampler_archived_call
+		WHERE conversation_id=$1 AND call_id=ANY($2::bytea[]) LIMIT 1`, conversationID, ids).Scan(&source)
+	if err == sql.ErrNoRows {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	for _, call := range calls {
-		if archived, ok := stored[call.CallID]; ok {
-			return &protocol.UnknownEffectError{Reason: fmt.Sprintf("duplicate tool call from archived transcript record %d", archived.SourceRecord)}
-		}
-	}
-	return nil
+	return &protocol.UnknownEffectError{Reason: fmt.Sprintf("duplicate tool call from archived transcript record %d", source)}
 }

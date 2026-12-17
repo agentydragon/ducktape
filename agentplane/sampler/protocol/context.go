@@ -58,8 +58,8 @@ type Context interface {
 	AppendArchivedOutput(ToolInvocation, []ContentPart) error
 	ChangeEffort(string) error
 	PendingCalls() ([]ToolInvocation, error)
-	// Calls iterates the model tool calls in the retained records, including answered calls.
-	Calls() iter.Seq[ToolInvocation]
+	// CallsAfter iterates retained calls with an absolute source ordinal greater than the argument, including answered calls.
+	CallsAfter(int) iter.Seq[ToolInvocation]
 	FindCall(string) (ToolInvocation, error)
 	CheckSettled() error
 	TurnComplete() bool

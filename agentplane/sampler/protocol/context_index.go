@@ -35,9 +35,10 @@ func (tail *RecordTail[T]) Append(records []T, added ...T) []T {
 // transcript size. Copying the value creates an independent snapshot. The
 // immutable tree shares untouched paths and only open calls need ordering.
 type CallIndex struct {
-	byID    *iradix.Tree[indexedCall]
-	pending []ToolInvocation
-	tail    RecordTail[ToolInvocation]
+	byID              *iradix.Tree[indexedCall]
+	maxAnsweredSource int
+	pending           []ToolInvocation
+	tail              RecordTail[ToolInvocation]
 }
 
 type indexedCall struct {
@@ -65,11 +66,21 @@ func (index CallIndex) Find(id string) (ToolInvocation, error) {
 	return call, nil
 }
 
-func (index CallIndex) Calls() iter.Seq[ToolInvocation] {
+// CallsAfter normally checks just the pending calls in a new model reply.
+// Archival and batches containing both calls and answers need the full index.
+func (index CallIndex) CallsAfter(after int) iter.Seq[ToolInvocation] {
 	return func(yield func(ToolInvocation) bool) {
+		if index.maxAnsweredSource <= after {
+			for _, call := range index.pending {
+				if call.SourceRecord > after && !yield(call) {
+					return
+				}
+			}
+			return
+		}
 		if index.byID != nil {
 			index.byID.Root().Walk(func(_ []byte, entry indexedCall) bool {
-				return entry.answeredAt != archivedAnswer && !yield(entry.call)
+				return entry.answeredAt != archivedAnswer && entry.call.SourceRecord > after && !yield(entry.call)
 			})
 		}
 	}
@@ -112,6 +123,7 @@ func (index *CallIndex) Answer(id string, record int) bool {
 	if !ok || answeredAt != 0 {
 		return false
 	}
+	index.maxAnsweredSource = max(index.maxAnsweredSource, call.SourceRecord)
 	index.byID, _, _ = index.byID.Insert([]byte(id), indexedCall{call: call, answeredAt: record})
 	pos := slices.Index(index.pending, call)
 	if pos == 0 {
