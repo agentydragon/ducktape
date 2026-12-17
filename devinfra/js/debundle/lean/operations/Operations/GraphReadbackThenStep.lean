@@ -72,6 +72,17 @@ def checkReactionHead {w : World} (kind : ReactionType)
 
 abbrev checkThenHead {w : World} := @checkReactionHead w .fulfill
 
+/-- Reading an initialized public binding preserves the queue and every
+other component of the machine state. -/
+theorem readCell_same {w : World} {cell : Addr} {before after : State w} {v : Val}
+    (h : readCell cell before = .ok v after) : after = before := by
+  cases hb : before.cellAt cell with
+  | none => simp [readCell, M.bind_apply, getState, hb, throwErr, throwVal] at h
+  | some b =>
+    obtain ⟨value, mutableFlag⟩ := b
+    cases value <;> simp [readCell, M.bind_apply, getState, hb, pure, throwErr, throwVal] at h
+    exact h.2.symm
+
 /-- Preflight cannot dequeue or change the state passed to the machine. -/
 theorem checkReactionHead_same {w : World} {kind : ReactionType}
     {valid : State w → Addr → PromiseCapability → Bool} {capture : State w → Addr → Bool}

@@ -328,9 +328,22 @@ private def checkStagedRejection
   check "source" original
   match decoded : ThenRejection.staged world valid cells display fuel actual templates with
   | .error why => throw (IO.userError s!"could not install staged program: {why}")
-  | .ok result =>
-    have _samePostState : result = original := Except.ok.inj (decoded.symm.trans equal)
-    check "installed" result
+  | .ok (.ok (o, mid) state) =>
+    have _samePostState : Res.ok (o, mid) state = original := Except.ok.inj (decoded.symm.trans equal)
+    check "installed" (.ok (o, mid) state)
+    match drained : Machine.drainJobs fuel (fuel - 1) state with
+    | .ok () done =>
+      have _production : Machine.runProgram world display fuel installed = .ok () done :=
+        (ThenRejection.staged_production installation decoded).trans drained
+      let .ok (.num progress) _ := readCell cells.progress done
+        | throw (IO.userError "missing progress after rejection and drain")
+      let expectedProgress : Float := match retained with
+        | none => 3456
+        | some extra => if extra.callbackThrows then 345689 else 345679
+      unless done.jobs.isEmpty && progress == expectedProgress do
+        throw (IO.userError "the installed drain lost a reaction")
+    | _ => throw (IO.userError "installed reaction suffix did not complete")
+  | .ok result => check "installed" result
 
   let some (.obj listenerHandler) := listener.onRejected
     | throw (IO.userError "the rejection listener lost its closure")
@@ -483,8 +496,22 @@ private def checkStagedRejection
   let refused := "deferred function blocked: unsupported body"
   let blockedThrow ← refuseBody final thrower
   expectUnsupportedControl refused #[waiting] (continueTrace (ThenRejection.step fuel valid cells blockedThrow))
-  let blockedAppend ← refuseBody afterThrow append
-  expectUnsupportedControl refused #[listenerJob] (ReactionTrace.steps fuel valid capture jobs blockedAppend)
+  -- Install the blocked handler before the throw enqueues it. The rejection
+  -- still succeeds, but the full drain stops between the two listeners.
+  let blocked ← refuseBody final append
+  match step : ThenRejection.step fuel valid cells blocked with
+  | .ok (_, _) after =>
+    expectUnsupportedControl refused #[listenerJob] (ReactionTrace.steps fuel valid capture jobs after)
+    match residual : Machine.drainJobs fuel (fuel - 1) after with
+    | .unknown why stopped =>
+      have _production : Machine.drainJobs fuel fuel blocked = .unknown why stopped :=
+        (ThenRejection.step_drain step).trans residual
+      expectUnsupportedControl (α := Unit) refused #[listenerJob] (.unknown why stopped)
+      let .ok (.num 34) _ := readCell cells.progress stopped
+        | throw (IO.userError "the stopped drain lost the waiting handler's write")
+      pure ()
+    | _ => throw (IO.userError "blocked append was mistaken for a completed drain")
+  | _ => throw (IO.userError "the deferred append prevented the first rejection")
   let .fuel := ReactionTrace.steps 0 valid capture [addedJob, listenerJob] afterWait
     | throw (IO.userError "exhausted added job became a successful continuation")
   let .unknown (.model "the then reaction handler does not retain the traced public-cell capture") _ :=
