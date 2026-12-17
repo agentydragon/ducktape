@@ -542,8 +542,8 @@ their fields.
 Native text/thinking/tool observations reference the original event evidence. `message_stop` with
 `end_turn` completes a turn; `tool_use` requires at least one complete object input. Eager JSON
 fragments are observed but never executed before terminal validation. Errors, unsupported blocks,
-inconsistent stop reasons and incomplete JSON cannot execute partial calls. A missing terminal
-event leaves the sampling intent outcome unknown.
+inconsistent stop reasons and incomplete JSON cannot execute partial calls. A stream that ends
+before `message_stop` is a transient truncated-stream failure.
 
 Anthropic's stable `system` contains base and standing instructions. Environment and active-handle
 changes append durable user context. Automatic prompt caching uses configured `5m` or `1h` TTL.
@@ -691,12 +691,14 @@ state and other live cells/processes. JavaScript syntax errors and exceptions li
 normal `Script failed` output. Internal store, host-protocol and transport failures are not
 classified as model input errors.
 
-Provider sampling and compaction use one time window for transient failures. HTTP 408, 429 and
-5xx, upstream transport/truncated-stream failures, explicit Responses `request_timeout`,
-response-head/semantic-idle timeouts, and a
-Chat Completions sample that reaches `finish_reason: length` or emits an empty or malformed
-function call are transient. No tool from the rejected sample has run.
-The sampler logs a warning for the empty tool-call response. After the joined call ends, the
+Provider sampling and compaction use one time window for transient failures. Every provider reports
+a failure kind, and one table decides which kinds are retried
+([`providerFailureRetry`](internal/residentruntime/session/provider_recovery.go)). Transient:
+transport failures, streams that end before their terminal event, HTTP 408, 429 and 5xx, the matching
+error codes (rate limit, quota exhaustion, overload or capacity, server error, `request_timeout`),
+the Responses `Request blocked.` failure, and response-head/semantic-idle timeouts. Quota exhaustion
+is retried for now, like the other 429 responses it arrives as. No tool from the rejected sample has run.
+After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
 and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
 `Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
@@ -719,7 +721,11 @@ notifications queued during the summary request. That transaction also appends o
 current model-visible execution handles to the replacement context, since compaction may discard
 the tool outputs that introduced the handles. The snapshot is empty if all handles have settled;
 an opaque summary can still refer to them. Later samples use ordinary tool results for changes.
-Other provider failures are permanent. Permanent failure or exhausted attempts atomically fails
+Other provider failures are permanent, because the frozen request would fail the same way again:
+reaching the output token limit, content filtering, refusals, context overflow, other provider
+rejections, and malformed output (undecodable or inconsistent events, an empty or malformed tool
+call, a stream past 64 MiB). The sampler logs a warning when Chat Completions finishes with
+`tool_calls` but sends none. An unrecognized failure kind is logged and treated as permanent. Permanent failure or exhausted attempts atomically fails
 only the original command and turn, leaving the Session usable and known live cells/processes
 intact. Unresolved native effects prevent this settlement, except for effects that a live cell
 can still settle independently of a failed compaction. No partial response dispatches a model
@@ -1069,8 +1075,8 @@ general JSON node format or serializer.
 Native `anthropic`/`responses`/`chatcompletions` packages own their private stored types, packing/reconstruction
 codecs, API types, request construction, streaming and continuation semantics. They use the
 sampler-private `internal/content` content reader/writer: typed IDs/kinds, standard JSON encoding,
-content hashing and integrity checks. The content package imports neither provider nor semantic
-protocol packages and does not interpret provider payloads. The shared `protocol` package defines
+content hashing and integrity checks. The content package imports no provider package, uses only
+the `protocol.ErrInvalid` sentinel from `protocol`, and does not interpret provider payloads. The shared `protocol` package defines
 semantic contracts, not persisted records. The sampler owns PostgreSQL, transactions, context roots,
 authorization and request history. The shared table holds native item/block JSON, small
 provider-specific message/profile references, and sampler context entries with sources.

@@ -92,7 +92,6 @@ func (r *Driver) providerFailure(ctx context.Context, owner sessionstore.Owner, 
 // and returns the provider's retry hint. Anything it does not recognize is permanent.
 func providerFailureRetry(cause error) (bool, time.Duration) {
 	var failure *protocol.ProviderFailure
-	var transient *protocol.ProviderTransientError
 	var phase *protocol.ProviderPhaseTimeoutError
 	switch {
 	case errors.As(cause, &failure):
@@ -112,10 +111,6 @@ func providerFailureRetry(cause error) (bool, time.Duration) {
 		}
 		slog.Error("unclassified provider failure kind; treating as permanent", "kind", failure.Kind)
 		return false, 0
-	// CLEANUP(added 2026-12-16): Remove once the Responses, Anthropic and Chat Completions providers
-	//   report ProviderFailure (follow-up PRs F1-F3 of the provider-protocol review).
-	case errors.As(cause, &transient):
-		return true, transient.RetryAfter
 	case errors.As(cause, &phase):
 		return true, 0
 	}

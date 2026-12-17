@@ -31,7 +31,6 @@ func TestProviderFailureRetry(t *testing.T) {
 		{"malformed output", &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "fixture"}, false, 0},
 		{"rejected ignores hint", &protocol.ProviderFailure{Kind: protocol.ProviderFailureRejected, Message: "fixture", RetryAfter: time.Second}, false, 0},
 		{"unknown kind", &protocol.ProviderFailure{Kind: "fixture_unlisted", Message: "fixture"}, false, 0},
-		{"legacy transient", &protocol.ProviderTransientError{Cause: errors.New("fixture"), RetryAfter: 3 * time.Second}, true, 3 * time.Second},
 		{"phase timeout", &protocol.ProviderPhaseTimeoutError{Phase: protocol.ProviderTimeoutSemanticIdle, Timeout: time.Second, Cause: context.DeadlineExceeded}, true, 0},
 		{"known failure", &protocol.KnownFailureError{Message: "fixture"}, false, 0},
 		{"untyped", errors.New("fixture"), false, 0},
