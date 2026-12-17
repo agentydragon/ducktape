@@ -20,6 +20,8 @@ from aiquota.models import (
     RawUpstreamResponse,
     ResetCreditsObservation,
     TokenActivityObservation,
+    UsageAttributionObservation,
+    UsageBreakdownObservation,
     account_capture_key,
     history_capture_key,
 )
@@ -165,8 +167,10 @@ def _history_row(snapshot: HistorySnapshot, observation: HistoryObservation) -> 
         case TokenActivityObservation():
             token_activity = [{"start_date": day.start_date.isoformat(), "tokens": day.tokens} for day in payload.days]
             reset_credits: list[dict[str, object]] = []
+            usage_breakdown: list[dict[str, object]] = []
         case ResetCreditsObservation():
             token_activity = []
+            usage_breakdown = []
             reset_credits = [
                 {
                     "credit_id": credit.credit_id,
@@ -176,6 +180,19 @@ def _history_row(snapshot: HistorySnapshot, observation: HistoryObservation) -> 
                     "expires_at": credit.expires_at.isoformat() if credit.expires_at else None,
                 }
                 for credit in payload.credits
+            ]
+        case UsageBreakdownObservation():
+            token_activity = []
+            reset_credits = []
+            usage_breakdown = [
+                {**row.model_dump(mode="json"), "balance_unit": payload.balance_unit, "report": payload.kind}
+                for row in payload.rows
+            ]
+        case UsageAttributionObservation():
+            token_activity = []
+            reset_credits = []
+            usage_breakdown = [
+                {**row.model_dump(mode="json"), "balance_unit": None, "report": payload.kind} for row in payload.rows
             ]
     event_key = f"{observation.provider}:{observation.account_id}:{payload.kind}:{observation.observed_at.isoformat()}:{raw_sha256}"
     return {
@@ -195,6 +212,7 @@ def _history_row(snapshot: HistorySnapshot, observation: HistoryObservation) -> 
         "quota_windows": [],
         "token_activity": token_activity,
         "reset_credits": reset_credits,
+        "usage_breakdown": usage_breakdown,
         "normalized_body": observation.model_dump_json(),
         "error": "",
     }
