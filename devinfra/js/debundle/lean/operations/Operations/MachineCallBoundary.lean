@@ -50,9 +50,10 @@ theorem Reached.initializer {env : Env} {x : Name} {f : Expr} {args : List Expr}
     (h : Reached a fuel (.stmt env (.decl .const x (.call f args)), []) s) :
     Machine.execStmt fuel env (.decl .const x (.call f args)) s =
       (a.dispatch >>= fun v => initVar a.env a.dest v >>= fun _ => pure .normal) a.state := by
-  trans (Machine.run (a.spare + 4) a.config >>= Ret.flow?) a.state
-  · simp only [Machine.execStmt, M.bind_apply, h.run]
-  · exact congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state
+  have cut : Machine.execStmt fuel env (.decl .const x (.call f args)) s =
+      (Machine.run (a.spare + 4) a.config >>= Ret.flow?) a.state := by
+    simp only [Machine.execStmt, M.bind_apply, h.run]
+  exact cut.trans (congrFun (MachineSites.applyCall a.env a.dest a.dispatch a.spare) a.state)
 
 def boundary : (n : Nat) → (c : Config) → (s : State w) →
     Option { a : Request w // Reached a n c s }
