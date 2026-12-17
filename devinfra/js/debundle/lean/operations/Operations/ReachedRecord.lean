@@ -51,7 +51,7 @@ theorem Built.machine {s u next a} (built : Built s u next a) (w : World) (d : D
         (env := env) (rhs := rhs) (fun k n => MachineProjection.Reads.literal lit k n)
         wrote [] [.objectDone a, .declStmt env .const name] n
       change Machine.execStmt (n+2) env _ {linkState w d s with region := id+1} = _ at run
-      simp only [inRegion, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, modifyState, M.bind_apply, run, step]
+      simp only [CoreJS.inRegion, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, modifyState, M.bind_apply, run, step]
       by_cases short : n < 6
       · simp [short, show n+2 < 12 by omega]
       · rw [ite_eq_right short]
