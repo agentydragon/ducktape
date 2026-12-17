@@ -454,20 +454,22 @@ def build_dashboard() -> dashboard.Dashboard:
         stacked=True,
     )
     result.chart(
-        50,
+        52,
         "Context and lock time · 5 min",
         "s",
         "Cumulative time across transactions, including failures. Concurrent transactions add up. "
         "Lock phases include the locking query and row scan. PostgreSQL wait logs identify actual contention.",
         (f"sum by (phase) (increase(sampler_context_transaction_phase_seconds_sum{{{_JOB}}}[5m]))", "{{phase}}"),
         stacked=True,
+        slot=50,
     )
     result.chart(
-        51,
+        53,
         "Context and lock time per transaction · p95",
         "s",
         "Five-minute p95 among transactions reaching each phase. Repeated calls within a transaction count together. "
         "Use the slow transaction log to compare phases for one operation.",
         (_quantile("context_transaction_phase", group="phase"), "{{phase}}"),
+        slot=51,
     )
     return result.build()
