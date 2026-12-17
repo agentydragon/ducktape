@@ -48,23 +48,17 @@ func (c *ClientTLS) UsesSVID() bool {
 	return c != nil && (c.CertFile != "" || c.KeyFile != "" || c.ClientURI != "")
 }
 
-// ValidateCaller requires exactly one caller authentication mode. Binary settings
-// pass their role URI; shared dialers pass an empty expectedClientURI.
-func (c *ClientTLS) ValidateCaller(tokenPath, expectedClientURI string) error {
-	if c != nil {
-		if err := c.Validate(); err != nil {
-			return err
-		}
+// ValidateCaller requires a valid service SVID caller. Binary settings pass their role URI; shared dialers pass an
+// empty expectedClientURI.
+func (c *ClientTLS) ValidateCaller(expectedClientURI string) error {
+	if !c.UsesSVID() {
+		return errors.New("a service SVID is required")
 	}
-	if c.UsesSVID() {
-		if tokenPath != "" {
-			return errors.New("service SVID and bearer token authentication cannot be combined")
-		}
-		if expectedClientURI != "" && c.ClientURI != expectedClientURI {
-			return fmt.Errorf("client_uri must be %q", expectedClientURI)
-		}
-	} else if tokenPath == "" {
-		return errors.New("a bearer token file or service SVID is required")
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if expectedClientURI != "" && c.ClientURI != expectedClientURI {
+		return fmt.Errorf("client_uri must be %q", expectedClientURI)
 	}
 	return nil
 }

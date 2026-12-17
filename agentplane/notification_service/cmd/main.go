@@ -113,7 +113,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer hub.Close()
 	// The connection does not dial until its first call, so a peer that is down does not stop the service starting.
 	sessionDispatcher := s.GetSessionDispatcher()
-	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(), "",
+	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(),
 		durations.DispatcherRequestTimeout(sessionDispatcher), peertls.ClientTLSFromConfig(sessionDispatcher.GetTls()))
 	if err != nil {
 		return err
@@ -125,7 +125,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	if err != nil {
 		return err
 	}
-	actionsConnection, err := bearer.Dial(actionsTarget, "", durations.ActionsRequestTimeout(actionsSettings),
+	actionsConnection, err := bearer.Dial(actionsTarget, durations.ActionsRequestTimeout(actionsSettings),
 		peertls.ClientTLSFromConfig(actionsSettings.GetTls()))
 	if err != nil {
 		return err

@@ -93,7 +93,7 @@ type PendingSession struct {
 // dialHistory connects with the sampler's own credential; each push delegates to the Identity the
 // Session executes as.
 func dialHistory(target string, tls *peertls.ClientTLS, timeout time.Duration) (*grpc.ClientConn, error) {
-	return workloadgrpc.DialDelegated(target, "", timeout, tls, workloadgrpc.ClientInterceptors{})
+	return workloadgrpc.DialDelegated(target, timeout, tls, workloadgrpc.ClientInterceptors{})
 }
 
 // pushContext delegates one Session's push to the exact Identity recorded at admission.

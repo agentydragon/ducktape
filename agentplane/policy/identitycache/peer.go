@@ -42,7 +42,7 @@ func (p Peer) Validate(clientURI string) error {
 	if strings.TrimSpace(p.Target) == "" {
 		return errors.New("policy_service.target is required")
 	}
-	if err := p.TLS.ValidateCaller("", clientURI); err != nil {
+	if err := p.TLS.ValidateCaller(clientURI); err != nil {
 		return fmt.Errorf("policy_service.tls: %w", err)
 	}
 	if p.TLS.ServerURI != peertls.PolicyControllerURI {

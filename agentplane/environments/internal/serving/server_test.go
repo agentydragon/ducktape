@@ -820,7 +820,7 @@ func delegatedEnvironmentClient(
 			ExecutionId: "00000000-0000-4000-8000-000000000002",
 		}},
 	}
-	connection, err := workloadgrpc.DialDelegated(server.Address(), "", 10*time.Second, transport, workloadgrpc.ClientInterceptors{
+	connection, err := workloadgrpc.DialDelegated(server.Address(), 10*time.Second, transport, workloadgrpc.ClientInterceptors{
 		Unary: func(ctx context.Context, method string, request, response any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 			delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 			if err != nil {

@@ -150,13 +150,13 @@ func TestAnIdentitysSessionActionsSucceedAgainstTheDispatcher(t *testing.T) {
 	dispatcherpb.RegisterSessionDispatcherServer(server, recording)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
-	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
+	connection, err := workloadgrpc.DialDelegated(serverAddr, 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = connection.Close() })
 	appTLS := ca.IssueClientTLS(t, peertls.AppURI, peertls.SessionDispatcherURI)
-	appConnection, err := bearer.Dial(serverAddr, "", 10*time.Second, appTLS)
+	appConnection, err := bearer.Dial(serverAddr, 10*time.Second, appTLS)
 	if err != nil {
 		t.Fatal(err)
 	}

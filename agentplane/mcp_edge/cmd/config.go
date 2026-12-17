@@ -112,7 +112,7 @@ func (c config) validate() error {
 	if c.oauth == nil {
 		return nil
 	}
-	if err := peertls.ClientTLSFromConfig(s.GetActionsTls()).ValidateCaller("", peertls.MCPEdgeURI); err != nil {
+	if err := peertls.ClientTLSFromConfig(s.GetActionsTls()).ValidateCaller(peertls.MCPEdgeURI); err != nil {
 		return fmt.Errorf("Actions caller authentication: %w", err)
 	}
 	o := c.oauth

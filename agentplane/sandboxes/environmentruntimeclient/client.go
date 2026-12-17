@@ -19,7 +19,6 @@ import (
 type Config struct {
 	TLS                    *peertls.ClientTLS
 	Target                 string
-	TokenFile              string
 	Timeout                time.Duration
 	EnvironmentUID         string
 	ExpectedIncarnationUID string
@@ -30,8 +29,8 @@ func ExpandTarget(template, namespace string) string {
 	return strings.ReplaceAll(template, "{namespace}", namespace)
 }
 
-// WithClient supplies call with a per-call bearer.Dial connection, which never retries and reads the
-// projected token again for each RPC, under a deadline of config.Timeout. The environment routing metadata
+// WithClient supplies call with a per-call bearer.Dial connection, which never retries, under a deadline of
+// config.Timeout. The environment routing metadata
 // is appended to the outgoing metadata already on ctx.
 func WithClient(ctx context.Context, config Config, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) error) error {
 	if config.EnvironmentUID == "" {
@@ -40,7 +39,7 @@ func WithClient(ctx context.Context, config Config, call func(context.Context, e
 	if call == nil {
 		return errors.New("Environment Runtime proxy call is required")
 	}
-	conn, err := bearer.Dial(config.Target, config.TokenFile, config.Timeout, config.TLS)
+	conn, err := bearer.Dial(config.Target, config.Timeout, config.TLS)
 	if err != nil {
 		return err
 	}

@@ -263,7 +263,7 @@ func NewDelegatedExecutor(t *testing.T, backend *RecordingBackend, constructor E
 	historypb.RegisterHistoryServiceServer(server, backend)
 	serverAddr := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
-	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 2*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
+	connection, err := workloadgrpc.DialDelegated(serverAddr, 2*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 	dispatcherpb.RegisterSessionDispatcherServer(server, peer)
 	address := grpcserver.Serve(t, server)
 	actionsTLS := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SessionDispatcherURI)
-	connection, err := workloadgrpc.DialDelegated(address, "", 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
+	connection, err := workloadgrpc.DialDelegated(address, 10*time.Second, actionsTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}

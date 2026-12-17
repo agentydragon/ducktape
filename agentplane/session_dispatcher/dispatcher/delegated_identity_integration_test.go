@@ -86,7 +86,7 @@ func TestDelegatedIdentityActsOnlyOnItsIdentitysSessions(t *testing.T) {
 	})
 	serverAddr := grpcserver.Serve(t, server)
 	clientTLS := ca.IssueClientTLS(t, actor, peertls.SessionDispatcherURI)
-	connection, err := workloadgrpc.DialDelegated(serverAddr, "", 10*time.Second, clientTLS, workloadgrpc.ClientInterceptors{})
+	connection, err := workloadgrpc.DialDelegated(serverAddr, 10*time.Second, clientTLS, workloadgrpc.ClientInterceptors{})
 	if err != nil {
 		t.Fatal(err)
 	}

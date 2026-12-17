@@ -82,8 +82,8 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
 	historyConn, err := bearer.Dial(
-		s.GetHistoryServiceTarget(), "",
-		config.HistoryServiceRequestTimeout(), peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
+		s.GetHistoryServiceTarget(), config.HistoryServiceRequestTimeout(),
+		peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
 	)
 	if err != nil {
 		return fmt.Errorf("configure History Service reader: %w", err)
@@ -100,14 +100,14 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	environmentPeer := s.GetEnvironmentService()
 	environmentTimeout := config.EnvironmentServiceRequestTimeout()
-	environmentConn, err := bearer.Dial(environmentPeer.GetTarget(), "", environmentTimeout, peertls.ClientTLSFromConfig(environmentPeer.GetTls()))
+	environmentConn, err := bearer.Dial(environmentPeer.GetTarget(), environmentTimeout, peertls.ClientTLSFromConfig(environmentPeer.GetTls()))
 	if err != nil {
 		return fmt.Errorf("configure Environment Service client: %w", err)
 	}
 	defer environmentConn.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
 	policyConnection, err := bearer.Dial(
-		s.GetPolicyServiceTarget(), "", 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
+		s.GetPolicyServiceTarget(), 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
 	)
 	if err != nil {
 		return fmt.Errorf("configure Policy Service client: %w", err)
@@ -149,7 +149,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	var samplerHealth healthpb.HealthClient
 	var samplerStats statspb.JournalStatsServiceClient
 	if peer := s.GetSamplerStats(); peer != nil {
-		conn, err := bearer.Dial(peer.GetTarget(), "", 30*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()))
+		conn, err := bearer.Dial(peer.GetTarget(), 30*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("configure sampler journal stats: %w", err)
 		}
