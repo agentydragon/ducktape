@@ -1544,10 +1544,20 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_fresh_cell",
+    srcs = ["EsmSplit/CoreJS/FreshCell.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_linked_cells",
     srcs = ["EsmSplit/CoreJS/LinkedCells.lean"],
     module_system = True,
-    deps = [":corejs_move"],
+    deps = [
+        ":corejs_fresh_cell",
+        ":corejs_move",
+    ],
 )
 
 lean_library(
@@ -3083,6 +3093,16 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "corejs_regexp_factory_runtime",
+    srcs = ["EsmSplit/CoreJS/RegExpFactoryRuntime.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_function_entry",
+        ":corejs_runtime_ecmascript_reg_exp_operations",
+    ],
+)
+
+lean_library(
     name = "corejs_regexp_factory",
     srcs = ["EsmSplit/CoreJS/RegExpFactory.lean"],
     module_system = True,
@@ -3090,12 +3110,12 @@ lean_library(
         ":corejs_callee_read_prefix",
         ":corejs_evaluator_frame",
         ":corejs_exact_projected_swap",
-        ":corejs_function_entry",
+        ":corejs_fresh_cell",
         ":corejs_host_promise",
         ":corejs_link_world",
-        ":corejs_linked_cells",
         ":corejs_opaque_frame",
         ":corejs_ready_completion",
+        ":corejs_regexp_factory_runtime",
         ":corejs_stable_intrinsic",
     ],
 )
