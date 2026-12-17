@@ -4,6 +4,7 @@ public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.RetainedCallback
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -128,12 +129,6 @@ private theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : Displ
       ((Machine.run (n + 6) (.stmts {closed with this := .undef} mode.tail, []) >>= Ret.flow?) >>=
         Flow.functionResult) (s.assign cell (.bool bit)) := by
   let f := writer key target bit mode site
-  have dispatch : Machine.call (n + 16) (.obj a) .undef [] s =
-      suspendingLocalCall (Machine.call (n + 15)) (Machine.run (n + 15)) f closed .undef [] s := by
-    simp only [Machine.call, Machine.dispatch, continuation?, getState, obj, Option.bind_some, code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
   let inner := {closed with this := Val.undef}
   have write : writeVar inner target (.bool bit) s = .ok () (s.assign cell (.bool bit)) := by
     simp only [writeVar, inner, capture, M.bind_apply, getState, live]
@@ -150,7 +145,7 @@ private theorem invoke_tail {mode : Exit} {a cell : Addr} {o : Obj} {key : Displ
       give (.val (.bool bit)))) >>= Machine.run (n + 8)) s = _
     simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, write]
     rfl
-  rw [dispatch]
+  rw [Machine.call_local obj plain code rfl rfl (n + 15) .undef []]
   change ((enterFunction f closed .undef [] >>= fun env =>
     (Machine.run (n + 15) (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
   rw [M.bind_apply, enter]

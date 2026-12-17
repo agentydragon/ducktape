@@ -5,6 +5,7 @@ public import Operations.MachineReduction
 public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.FreshCell
 public import EsmSplit.CoreJS.RegExpFactoryRuntime
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -119,9 +120,7 @@ private theorem invoke {s : State w} {a : Addr} {o : Obj} {label : DisplayName}
     (obj : s.objAt a = some o) (plain : o.proxy = none)
     (code : o.code = some (.closure (RegExpFactory.factory label self p site) closed [])) (n : Nat) :
     Machine.call (n+17) (.obj a) .undef [.str text] s = allocate text data s := by
-  simp only [Machine.call, dispatch, continuation?, getState, obj, Option.bind_some, code,
-    dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-    M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  rw [Machine.call_local obj plain code rfl rfl (n+16) .undef [.str text]]
   change (enterFunction (RegExpFactory.factory label self p site) closed .undef [.str text] >>= fun env =>
     Machine.run (n+16) (.stmts env [.ret (RegExpFactory.body p)], []) >>= Ret.flow? >>=
       Flow.functionResult) s = _

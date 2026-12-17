@@ -2,6 +2,7 @@ module
 
 public import Operations.CallbackStartup
 public import Operations.MachineCheckpoint
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -40,17 +41,11 @@ private theorem writerCall {s : State w} {old : Bool}
     simp only [enterFunction, strictArgumentsBindings, newTargetBindings, c.args, c.nt, Bool.and_false,
       Bool.false_eq_true, ↓reduceIte]
     rfl
-  have dispatch : Machine.call (deliveryFuel n) (.obj c.fn) .undef [] s =
-      suspendingLocalCall (Machine.call (n + 26)) (Machine.run (n + 26)) f c.closed .undef [] s := by
-    simp only [deliveryFuel, Machine.call, Machine.dispatch, continuation?, getState, obj, Option.bind_some,
-      c.code, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, c.plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
   have write : writeVar inner c.scalar.spelling (.bool (!c.old)) s =
       .ok () (s.assign c.cell (.bool (!c.old))) := by
     simp only [writeVar, inner, c.capture, M.bind_apply, getState, live]
     rfl
-  rw [dispatch]
+  rw [deliveryFuel, Machine.call_local obj c.plain c.code rfl rfl (n + 26) .undef []]
   change ((enterFunction f c.closed .undef [] >>= fun env =>
     (Machine.run (n + 26) (.stmts env f.body, []) >>= Ret.flow?) >>= Flow.functionResult) s) = _
   rw [M.bind_apply, enter]

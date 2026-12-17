@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.CallbackHandle
 public import EsmSplit.CoreJS.ExternalCall
 public import EsmSplit.CoreJS.RetainedCallback
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -47,9 +48,7 @@ theorem call_wrapper {s : State w} (opaqueCall : worldFunction "recall" = none)
     simp only [ExternalCall.eligible, hostAnswers, prefixNe, worldArgs, opaqueCall]
     rfl
   refine Eq.trans ?_ (ExternalCall.machine fallback (n + 2))
-  simp only [Machine.call, Machine.dispatch, continuation?, getState, atObj, Option.bind_some, code,
-    dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, ordinary,
-    M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  rw [Machine.call_local atObj ordinary code rfl rfl (n + 10) .undef []]
   exact returning (Machine.call (n + 3) (.host "recall") .undef []) { closed with this := .undef } n s
 
 variable {propagate : Bool} {s t : State (host propagate)}

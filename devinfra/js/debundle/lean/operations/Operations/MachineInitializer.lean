@@ -3,6 +3,7 @@ module
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.PrimitiveLiteral
+import EsmSplit.CoreJS.MachineCall
 
 public section
 
@@ -30,9 +31,7 @@ private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
   cases fuel with
   | zero => rfl
   | succ n =>
-    simp only [Machine.call, dispatch, continuation?, getState, found, Option.bind_some, code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+    rw [Machine.call_local found plain code rfl rfl n .undef []]
     match n with
     | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
 

@@ -144,14 +144,11 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
 
 ## Calls, construction and exchanges
 
-- **C1. Ordinary invocation.** `Runtime/AsyncOps.ordinaryCallBody`
-  already factors execution. `SharedPrefix.constant`,
-  `MachineWriter.callWriter` and `MachineConstruction.invoke`
-  separately reduce a known closure through dispatch. Share a machine
-  step from the actual callee, receiver and arguments, with a premise
-  establishing the same live code and captures. Test `const g=f; f=()=>0`:
-  calls to `g` and the new `f` may differ. A class called without
-  `new` throws even if its body is empty.
+- **C1. Ordinary invocation.** [Local dispatch](ENGINEERING_LOG.md#2026-12-17-local-closure-dispatch)
+  now shares `Machine.call_local` across initializer, writer, factory,
+  reader and callback proofs. The caller still proves which live object
+  it reached. Keep proxy forwarding, class constructors and deferred
+  code outside this rule.
 - **C2. Entering a function.** `CoreJS.FunctionEntry.simpleParameter`
   shares the one-simple-parameter, no-implicit-binding entry used by
   `RegExpFactory.enter` and `MachineWriter.enter`, including the fresh

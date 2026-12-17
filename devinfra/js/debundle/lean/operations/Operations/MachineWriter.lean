@@ -4,6 +4,7 @@ public import Operations.MachineProjection
 public import EsmSplit.CoreJS.BindingUpdate
 public import EsmSplit.CoreJS.CellsAgree
 public import EsmSplit.CoreJS.FunctionEntry
+import EsmSplit.CoreJS.MachineCall
 
 public section
 
@@ -153,13 +154,7 @@ private theorem callWriter {fn : Addr} {obj : Obj} {arg : Val} {dst : Addr} {old
       .ok .undef ((push t row arg).assign dst x.value) := by
   let f := writer display self param name e site
   let fuel := n + x.cost + 10
-  have dispatch : Machine.call (fuel+1) (.obj fn) .undef [arg] t =
-      suspendingLocalCall (Machine.call fuel) (Machine.run fuel) f closed .undef [arg] t := by
-    simp only [Machine.call, Machine.dispatch, continuation?, getState, found, Option.bind_some, code,
-      dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-      M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [dispatch]
+  rw [Machine.call_local found plain code rfl rfl fuel .undef [arg]]
   change ((enterFunction f closed .undef [arg] >>= fun scope =>
     (Machine.run fuel (.stmts scope f.body, []) >>= Ret.flow?) >>= Flow.functionResult) t) = _
   rw [M.bind_apply, enter region arg args nt]

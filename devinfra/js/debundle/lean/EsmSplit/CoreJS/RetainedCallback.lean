@@ -4,6 +4,7 @@ public import EsmSplit.CoreJS.CallbackReader
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.ScopeKernel
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -32,9 +33,7 @@ theorem call_reader {s : State W} {a : Addr} {o : Obj} {closed : Env}
     (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
     (code : o.code = some (.closure reader closed [])) (n : Nat) :
     Machine.call (n + 7) (.obj a) .undef [] s = readVar closed "value" s := by
-  simp only [Machine.call, Machine.dispatch, continuation?, getState, atObj, Option.bind_some, code,
-    dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, ordinary,
-    M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  rw [Machine.call_local atObj ordinary code rfl rfl (n + 6) .undef []]
   let inner := { closed with this := Val.undef }
   exact returning (readVar inner "value") inner n s
 

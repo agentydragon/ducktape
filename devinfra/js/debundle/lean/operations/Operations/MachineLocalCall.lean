@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineRegion
+import EsmSplit.CoreJS.MachineCall
 
 @[expose] public section
 
@@ -37,11 +38,8 @@ private theorem dispatchArrow {name : DisplayName} {body : List Stmt} {site : Op
     (plain : o.proxy = none) (code : o.code = some (.closure (arrow name body site) closed [])) (n : Nat) :
     Machine.call (n+1) (.obj a) .undef [] s =
       (enterFunction (arrow name body site) closed .undef [] >>= fun inner =>
-        (Machine.run n (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) s := by
-  simp only [Machine.call, dispatch, continuation?, getState, hit, Option.bind_some, code,
-    dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, plain,
-    M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-  rfl
+        (Machine.run n (.stmts inner body, []) >>= Ret.flow?) >>= Flow.functionResult) s :=
+  Machine.call_local hit plain code rfl rfl n .undef []
 
 /-- The callee is fresh, so its dispatch uses exactly the captured
 environment. No premise about pre-existing code or ambient heap entries. -/
