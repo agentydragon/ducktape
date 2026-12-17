@@ -355,13 +355,13 @@ func TestAssignmentFencesOldBootAndWithdrawal(t *testing.T) {
 	w := workload{pod: pod, runtimeIncarnationPublished: true}
 	snap := RuntimeSnapshot{Target: runtimeTarget(sb, pod, "credential"), BootID: "boot"}
 	first := expectedRuntime(sb, w, snap, true)
-	if first == nil || first.Generation != 1 || first.Admission != "SERVING" {
+	if first == nil || first.Generation != 1 || first.Admission != sandboxapi.RuntimeServing {
 		t.Fatal(first)
 	}
 	sb.Status.RuntimeAssignment = first
 	pod.Status.PodIP = "10.1.2.4"
 	next := expectedRuntime(sb, w, snap, true)
-	if next.Generation != 2 || next.AcceptedBootID != "" || next.Admission != "OBSERVE_ONLY" {
+	if next.Generation != 2 || next.AcceptedBootID != "" || next.Admission != sandboxapi.RuntimeObserveOnly {
 		t.Fatal(next)
 	}
 	sb.Status.RuntimeAssignment = next

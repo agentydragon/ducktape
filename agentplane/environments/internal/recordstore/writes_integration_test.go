@@ -400,15 +400,19 @@ func TestDeleteDrainsPersistedRuntimeAssignment(t *testing.T) {
 	if err := store.WriteSpec(t.Context(), sb); err != nil {
 		t.Fatal(err)
 	}
-	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: "SERVING"}
+	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 7, IncarnationUID: "pod", Admission: sandboxapi.RuntimeServing}
 	if err := store.WriteStatus(t.Context(), sb); err != nil {
 		t.Fatal(err)
+	}
+	var admission string
+	if err := store.db.QueryRowContext(t.Context(), `SELECT object::jsonb #>> '{status,runtimeAssignment,admission}' FROM sandbox_record WHERE uid=$1`, sb.UID).Scan(&admission); err != nil || admission != "SERVING" {
+		t.Fatalf("legacy JSON admission: %q, %v", admission, err)
 	}
 	if err := store.RequestDeletion(t.Context(), sb); err != nil {
 		t.Fatal(err)
 	}
 	got := get(t, store, sb).Status.RuntimeAssignment
-	if got == nil || got.Generation != 8 || got.Admission != "DRAINING" || got.IncarnationUID != "pod" {
+	if got == nil || got.Generation != 8 || got.Admission != sandboxapi.RuntimeDraining || got.IncarnationUID != "pod" {
 		t.Fatal(got)
 	}
 }

@@ -4,6 +4,8 @@ package serving
 import (
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -25,10 +27,28 @@ func Validate(settings *environmentsconfig.EnvironmentService) error {
 		}
 	}
 	if proxy := settings.GetRuntimeProxy(); proxy != nil {
+		timing := reportTiming(proxy)
+		if timing.Interval >= timing.Timeout || timing.Timeout >= timing.Retention {
+			return fmt.Errorf("runtime_proxy requires report_interval < report_timeout < report_retention")
+		}
 		if err := peertls.SecurityFromConfig(proxy.GetRunnerSecurity()).Validate(); err != nil {
 			return fmt.Errorf("runtime_proxy.runner_security: %w", err)
 		}
 	}
 	_, err := runtimeconfig.CatalogFromConfig(settings.GetRuntimeCatalog())
 	return err
+}
+
+func reportTiming(proxy *environmentsconfig.RuntimeProxy) recordstore.ReportTiming {
+	timing := recordstore.DefaultReportTiming()
+	if v := proxy.GetReportInterval(); v != nil {
+		timing.Interval = v.AsDuration()
+	}
+	if v := proxy.GetReportTimeout(); v != nil {
+		timing.Timeout = v.AsDuration()
+	}
+	if v := proxy.GetReportRetention(); v != nil {
+		timing.Retention = v.AsDuration()
+	}
+	return timing
 }

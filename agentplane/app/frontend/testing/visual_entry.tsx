@@ -1732,7 +1732,7 @@ routes.push(
           host: "10.42.0.18",
           port: 7443,
           expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/ready-sandbox",
-          admission: "SERVING",
+          admission: "RUNTIME_ADMISSION_SERVING",
           acceptedBootId: "runtime-boot-12",
         },
       ],

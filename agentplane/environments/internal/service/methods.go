@@ -57,6 +57,10 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
+	watchers, err := auth.Services([]string{peertls.AppURI, peertls.RuntimeProxyURI})
+	if err != nil {
+		return nil, err
+	}
 	inventory, err := allowWorkload(c.Readers)
 	if err != nil {
 		return nil, err
@@ -67,7 +71,7 @@ func (c Callers) Methods(resolver *auth.SVIDResolver) (auth.Methods, error) {
 		environmentpb.EnvironmentService_GetRuntimeDiagnostics_FullMethodName:                diagnostics,
 		environmentpb.EnvironmentService_ListRuntimeAssignments_FullMethodName:               diagnostics,
 		environmentpb.EnvironmentService_GetRuntimeAssignment_FullMethodName:                 diagnostics,
-		environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName:              diagnostics,
+		environmentpb.EnvironmentService_WatchRuntimeAssignments_FullMethodName:              watchers,
 		environmentpb.EnvironmentService_ListEnvironments_FullMethodName:                     inventory,
 		environmentpb.EnvironmentService_WatchEnvironments_FullMethodName:                    inventory,
 		environmentpb.EnvironmentService_GetEnvironment_FullMethodName:                       inventory,

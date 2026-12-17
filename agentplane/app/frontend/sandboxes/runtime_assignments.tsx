@@ -1,10 +1,19 @@
+import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Button, Group, Stack, Table, Text, Title } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
 import { displayableError } from "../transport/client";
-import { listRuntimeAssignments, type RuntimeAssignment } from "./client";
+import { listRuntimeAssignments, type GatewayStatus, type RuntimeAssignment } from "./client";
+
+import {
+  GatewaySyncState,
+  RuntimeAdmission,
+  RuntimeConnectionState,
+  RuntimeDiagnostic,
+} from "../../../environments/v1/environment_service_pb";
 
 export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void }): JSX.Element {
+  const [gateways, setGateways] = useState<GatewayStatus[]>([]);
   const [items, setItems] = useState<RuntimeAssignment[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -17,7 +26,8 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
       .then(
         (assignments) => {
           if (controller.signal.aborted) return;
-          setItems(assignments);
+          setItems(assignments.items);
+          setGateways(assignments.gateways);
           setError(null);
         },
         (failure: unknown) => {
@@ -43,6 +53,13 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
       <Text size="sm" c="dimmed">
         Runtime placement and admission reported by EnvironmentService.
       </Text>
+      {items && gateways.length === 0 && <Text size="sm">No gateway reports available.</Text>}
+      {gateways.map((g) => (
+        <Text key={g.replicaId} size="sm" style={{ overflowWrap: "anywhere" }}>
+          {g.replicaId} · {g.version} · {GatewaySyncState[g.syncState]} · {g.connections} connections · last report{" "}
+          {g.reportedAt ? timestampDate(g.reportedAt).toLocaleString() : "—"}
+        </Text>
+      ))}
       {error && (
         <Text c="red" role="alert">
           Could not load Runtime assignments: {error}
@@ -64,6 +81,7 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
                 <Table.Th>Admission</Table.Th>
                 <Table.Th>Expected peer URI</Table.Th>
                 <Table.Th>Accepted boot ID</Table.Th>
+                <Table.Th>Gateway observations</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -92,9 +110,26 @@ export function RuntimeAssignments({ onOpen }: { onOpen: (name: string) => void 
                     </Text>
                   </Table.Td>
                   <Table.Td>{assignment.generation.toString()}</Table.Td>
-                  <Table.Td>{assignment.admission || "—"}</Table.Td>
+                  <Table.Td>{RuntimeAdmission[assignment.admission]}</Table.Td>
                   <Table.Td style={{ overflowWrap: "anywhere" }}>{assignment.expectedPeerUri || "—"}</Table.Td>
                   <Table.Td style={{ overflowWrap: "anywhere" }}>{assignment.acceptedBootId || "—"}</Table.Td>
+                  <Table.Td style={{ overflowWrap: "anywhere", minWidth: 230 }}>
+                    {assignment.comparisons.map(({ replicaId, diagnostic, observed }) => (
+                      <Stack gap={2} key={replicaId}>
+                        <Text size="sm" fw={600}>
+                          {replicaId}: {RuntimeDiagnostic[diagnostic]}
+                        </Text>
+                        {observed && (
+                          <Text size="xs">
+                            {RuntimeConnectionState[observed.state]} · Generation{" "}
+                            {observed.assignmentGeneration.toString()} · {observed.endpoint || "No endpoint"} · boot{" "}
+                            {observed.bootId || "—"} · last contact{" "}
+                            {observed.lastContact ? timestampDate(observed.lastContact).toLocaleString() : "—"}
+                          </Text>
+                        )}
+                      </Stack>
+                    ))}
+                  </Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>

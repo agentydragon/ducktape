@@ -1,7 +1,11 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
+
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
@@ -144,15 +148,54 @@ func ValidateAutosuspendBlockers(blockers []AutosuspendBlocker) error {
 	return nil
 }
 
-// RuntimeAssignment is the controller's expected endpoint. A generation with
-// no incarnation is a withdrawal, retained across subsequent status updates.
+const (
+	RuntimeObserveOnly = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_OBSERVE_ONLY
+	RuntimeServing     = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING
+	RuntimeDraining    = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
+)
+
+// RuntimeAssignment is the controller's expected endpoint, persisted as
+// status.runtimeAssignment in the sandbox_record.object JSON column.
+// A generation without an incarnation records a withdrawal.
 type RuntimeAssignment struct {
-	Generation      int64  `json:"generation"`
-	IncarnationUID  string `json:"incarnationUid,omitempty"`
-	Host            string `json:"host,omitempty"`
-	ExpectedPeerURI string `json:"expectedPeerUri,omitempty"`
-	Admission       string `json:"admission,omitempty"`
-	AcceptedBootID  string `json:"acceptedBootId,omitempty"`
+	Generation      int64                          `json:"generation"`
+	IncarnationUID  string                         `json:"incarnationUid,omitempty"`
+	Host            string                         `json:"host,omitempty"`
+	ExpectedPeerURI string                         `json:"expectedPeerUri,omitempty"`
+	Admission       environmentpb.RuntimeAdmission `json:"-"`
+	AcceptedBootID  string                         `json:"acceptedBootId,omitempty"`
+}
+
+// Preserve the existing short enum names in Sandbox JSON during rolling upgrades.
+type storedAssignment RuntimeAssignment
+
+type assignmentJSON struct {
+	storedAssignment
+	Admission string `json:"admission,omitempty"`
+}
+
+func (a RuntimeAssignment) MarshalJSON() ([]byte, error) {
+	v := assignmentJSON{storedAssignment: storedAssignment(a)}
+	if a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_UNSPECIFIED {
+		v.Admission = strings.TrimPrefix(a.Admission.String(), "RUNTIME_ADMISSION_")
+	}
+	return json.Marshal(v)
+}
+
+func (a *RuntimeAssignment) UnmarshalJSON(data []byte) error {
+	var v assignmentJSON
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	*a = RuntimeAssignment(v.storedAssignment)
+	if v.Admission != "" {
+		value, ok := environmentpb.RuntimeAdmission_value["RUNTIME_ADMISSION_"+v.Admission]
+		if !ok {
+			return fmt.Errorf("unknown Runtime admission %q", v.Admission)
+		}
+		a.Admission = environmentpb.RuntimeAdmission(value)
+	}
+	return nil
 }
 
 type SandboxStatus struct {

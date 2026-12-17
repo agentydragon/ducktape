@@ -53,7 +53,7 @@ CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
 
 async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, identityNames: string[] = []) {
-  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue([]);
+  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [], gateways: [] });
   const watches = serveEventStreams(
     (stream) => {
       if (stream.url.pathname === "/upstream/policy/v1/identities:watch") {

@@ -6,6 +6,7 @@ go_library(
         "migrations.go",
         "reader.go",
         "records.go",
+        "reports.go",
         "store.go",
         "templates.go",
         "volumes.go",

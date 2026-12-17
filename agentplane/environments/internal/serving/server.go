@@ -126,7 +126,7 @@ func New(
 		}
 	}
 	serviceOptions := environmentservice.Options{
-		Claims: claims, Records: records, WorkloadInspector: inspector,
+		Claims: claims, Records: records, ReportTiming: reportTiming(settings.GetRuntimeProxy()), WorkloadInspector: inspector,
 		ServiceReaders:            sets.New(settings.GetServiceReaders()...),
 		ServiceManagers:           sets.New(settings.GetServiceManagers()...),
 		ServiceLaunchers:          sets.New(settings.GetServiceLaunchers()...),
@@ -170,12 +170,18 @@ func New(
 			return nil, err
 		}
 		maps.Copy(allMethods, proxyMethods)
+		reporters, err := auth.Services([]string{peertls.RuntimeProxyURI})
+		if err != nil {
+			return nil, err
+		}
+		allMethods[environmentpb.RuntimeObservationService_ReportRuntimeObservations_FullMethodName] = reporters
 	}
 	options := append(allMethods.ServerOptions(0), grpc.Creds(credentials), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	server := grpc.NewServer(options...)
 	environmentpb.RegisterEnvironmentServiceServer(server, service)
 	if proxy != nil {
+		service.RegisterReports(server)
 		proxy.server.RegisterProxy(server)
 		proxy.server.RegisterExecutor(server)
 	}
@@ -231,7 +237,7 @@ func (s *Server) Start(ctx context.Context) error {
 		proxyDone = make(chan struct{})
 		go func() {
 			defer close(proxyDone)
-			proxyErr = s.proxy.run(ctx)
+			proxyErr = s.proxy.run(ctx, listener.Addr().String())
 		}()
 		defer func() { <-proxyDone }()
 	}

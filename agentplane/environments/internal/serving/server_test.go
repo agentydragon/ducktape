@@ -266,6 +266,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	secondClient, secondConnection := environmentClient(t, ca, second.server)
 	t.Cleanup(func() { _ = firstConnection.Close() })
 	t.Cleanup(func() { _ = secondConnection.Close() })
+	assertReporting(t, ca, first.server, second.server)
 	assertRuntimeProxyAuthorization(t, ca, first.server)
 	assertRuntimeProxyAuthorization(t, ca, second.server)
 	target := &identitypb.EnvironmentTarget{Namespace: servingTestNamespace, Name: sandboxName, Uid: string(sandbox.UID)}
@@ -709,6 +710,43 @@ func clientConnection(t *testing.T, ca *peertlstesting.CA, server *Server, servi
 		t.Fatal(err)
 	}
 	return connection
+}
+
+func assertReporting(t *testing.T, ca *peertlstesting.CA, server, reader *Server) {
+	t.Helper()
+	app := clientConnection(t, ca, reader, peertls.AppURI)
+	defer app.Close()
+	proxy := clientConnection(t, ca, server, peertls.RuntimeProxyURI)
+	defer proxy.Close()
+	ctx, cancel := callContext(t)
+	defer cancel()
+	report := func(conn *grpc.ClientConn) error {
+		stream, err := environmentpb.NewRuntimeObservationServiceClient(conn).ReportRuntimeObservations(ctx)
+		if err != nil {
+			return err
+		}
+		if err := stream.Send(&environmentpb.RuntimeReport{ReplicaId: "test-proxy", StreamGeneration: 1, Synchronized: true}); err != nil && err != io.EOF {
+			return err
+		}
+		_, err = stream.Recv()
+		return err
+	}
+	if err := report(app); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("App report: %v", err)
+	}
+	if err := report(proxy); err != nil {
+		t.Fatalf("proxy report: %v", err)
+	}
+	page, err := environmentpb.NewEnvironmentServiceClient(app).ListRuntimeAssignments(ctx, &environmentpb.ListRuntimeAssignmentsRequest{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range page.Gateways {
+		if g.ReplicaId == "test-proxy" && g.SyncState == environmentpb.GatewaySyncState_GATEWAY_SYNC_STATE_SYNCHRONIZED {
+			return
+		}
+	}
+	t.Fatalf("gateway missing: %v", page.Gateways)
 }
 
 func assertRuntimeProxyAuthorization(t *testing.T, ca *peertlstesting.CA, server *Server) {
