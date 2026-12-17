@@ -10739,6 +10739,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.PrivateThrow.Checked.holds",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machine",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machineFrom",
     ],
     deps = [":operations_private_throw_audit"],
 )

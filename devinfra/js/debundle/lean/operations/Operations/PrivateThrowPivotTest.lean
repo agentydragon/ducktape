@@ -32,9 +32,9 @@ private theorem different {p q : Program} {i j : Nat} {s t : State World.probe} 
 
 /-- A common primitive throw exposes the same snapshot across both
 executions. Making the changed binding a public root breaks the frame. -/
-private def primitive : IO Unit := do
-  let p := program false (.num 17)
-  let q := program true (.num 17)
+private def primitive (arg : Expr) (expected : Val) : IO Unit := do
+  let p := program false arg
+  let q := program true arg
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script work steps) := checked |
@@ -57,7 +57,7 @@ private def primitive : IO Unit := do
     | .cell _ => false
   match leftEq : Machine.runProgram World.probe [] 4 p, rightEq : Machine.runProgram World.probe [] 4 q with
   | .throw v s, .throw u t =>
-    unless v == .num 17 && s.cellAt c == some ⟨none, false⟩ &&
+    unless v == expected && s.cellAt c == some ⟨none, false⟩ &&
         t.cellAt c == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "expected equal throw values and distinct private bindings")
     let ⟨frame⟩ ← IO.ofExcept (VisibleFrame.check allowed [] [v] s t)
@@ -90,6 +90,11 @@ private def queued : IO Unit := do
   for (callback, safe) in [(globalObject, true), (hidden, false)] do
     let jobs := #[Job.microtask (.obj callback)]
     let start := {start with jobs}
+    match PrivateThrow.rows? start [stop, init] [init, stop] with
+    | some ⟨rows⟩ =>
+      have _reached := rows.machineFrom 0
+      unless safe do throw (IO.userError "certified a queued observer of the changed cell")
+    | none => if safe then throw (IO.userError "refused unrelated queued work")
     match Machine.runUnits 4 [stop, init] start, Machine.runUnits 4 [init, stop] start with
     | .throw v left, .throw u right =>
       unless v == .num 17 && u == v && left.jobs == jobs && right.jobs == jobs &&
@@ -103,7 +108,8 @@ private def queued : IO Unit := do
     | _, _ => throw (IO.userError "did not reach the two queue-bearing exits")
 
 public def main : IO Unit := do
-  primitive
+  primitive (.str "interrupted") (.str "interrupted")
+  primitive (.num 17) (.num 17)
   queued
   let p := program false (.var "hidden")
   let q := program true (.var "hidden")

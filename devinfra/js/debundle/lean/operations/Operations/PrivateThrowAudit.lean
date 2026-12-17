@@ -41,17 +41,28 @@ private theorem machineStop {arg : Expr} (hit : arg.literalValue? = some v)
     inRegion i (Machine.execStmt (k+4) reader (.throw arg)) t = .throw v {t with region := i+1} := by
   cases arg <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;> subst hit <;> rfl
 
-theorem Rows.machine (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
-    Paired (Machine.runUnits (k+4) us (linkState w d s)) (Machine.runUnits (k+4) vs (linkState w d s)) := by
+/-- The same row certificate applies under pending jobs. No entry-world
+transport or empty-queue premise is involved in this machine result. -/
+theorem Rows.machineFrom {s : State w} (h : Rows s us vs) (k : Nat) :
+    Paired (Machine.runUnits (k+4) us s) (Machine.runUnits (k+4) vs s) := by
   cases h with
   | @swap i j arg rhs name v x reader writer c vs thrown written bound _ frame target =>
     rw [← target.runs w (k+2)]
-    let start := linkState w d s
-    have write := SharedPrefix.literalWrite (s := start) (id := j) (kind := .const)
+    have write := SharedPrefix.literalWrite (s := s) (id := j) (kind := .const)
       (by decide) bound written (k+2)
     rw [ite_eq_right (by omega)] at write
-    simp only [Machine.runUnits, M.bind_apply, machineStop thrown, write, start]
-    exact (atEntry frame w d).paired
+    simp only [Machine.runUnits, M.bind_apply, machineStop thrown, write]
+    exact frame.paired
+
+private theorem Rows.atEntry {s : State World.probe} (h : Rows s us vs) (w : World) (d : Display) :
+    Rows (linkState w d s) us vs := by
+  cases h with
+  | swap thrown written bound fresh frame target =>
+    exact .swap thrown written bound fresh (PrivateThrow.atEntry frame w d) target
+
+theorem Rows.machine (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
+    Paired (Machine.runUnits (k+4) us (linkState w d s)) (Machine.runUnits (k+4) vs (linkState w d s)) :=
+  (h.atEntry w d).machineFrom k
 
 private theorem Rows.runs (h : Rows s us vs) (w : World) (d : Display) (k : Nat) :
     Paired (runUnits (k+2) us (linkState w d s)) (runUnits (k+2) vs (linkState w d s)) := by
