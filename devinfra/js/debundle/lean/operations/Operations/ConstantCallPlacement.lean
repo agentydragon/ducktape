@@ -78,6 +78,16 @@ private structure Row (s : State World.probe) (u : LinkedUnit) where
   eval : ∀ w d n, unitStep n u (linkState w d s) =
     if n < cost then .fuel else .ok .normal (linkState w d budget.next)
 
+/-- Once the evaluator has reached the literal RHS, PutValue writes the
+same live cell as the machine assignment. -/
+private theorem assignEval {s : State w} {env : Env} {x : Name} {dest : Addr} {old v : Val} {rhs : Expr}
+    (bound : env.vars.lookup x = some dest) (live : s.cellAt dest = some ⟨some old, true⟩)
+    (lit : rhs.literalValue? = some v) (k : Nat) :
+    execStmt (k+3) env (.expr (.assign (.var x) rhs)) s = .ok .normal (s.assign dest v) := by
+  cases rhs <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at lit <;>
+    subst lit <;> simp only [execStmt, evalExpr, evalTarget, pure_bind, putRef, M.bind_apply,
+      SharedPrefix.writeLive bound live] <;> rfl
+
 private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
   | (id, .decl kind x e, env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
@@ -96,19 +106,16 @@ private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
       let next : State World.probe := {s.assign dest v with region := 0}
       return ⟨⟨8, next, by
         intro fuel w _ d
-        let t := {linkState w d s with region := id+1}
-        have machine := SharedPrefix.assignBudget (s := t) bound live lit fuel
-        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState,
-          M.bind_apply, machine]
+        change inRegion id (Machine.execStmt fuel env (.expr (.assign (.var x) rhs))) _ = _
+        rw [inRegion_result, SharedPrefix.assignBudget (s := {linkState w d s with region := id+1}) bound live lit]
         by_cases low : fuel < 8 <;> simp only [low, ↓reduceIte] <;> rfl⟩, 3, by
         intro w d n
         match n with
         | 0 | 1 | 2 => rfl
         | k+3 =>
-          have write := SharedPrefix.writeLive (s := {linkState w d s with region := id+1}) bound live v
-          simp only [unitStep, runUnit, LinkedUnit.env, LinkedUnit.id, CoreJS.inRegion, execStmt, evalExpr,
-            evalTarget, evalExpr_literalValue lit, pure_bind, putRef, M.bind_apply, modifyState, write,
-            ite_eq_right (show ¬k+3 < 3 by omega)]
+          rw [ite_eq_right (show ¬k+3 < 3 by omega)]
+          change inRegion id (execStmt (k+3) env (.expr (.assign (.var x) rhs))) _ = _
+          rw [inRegion_result, assignEval (s := {linkState w d s with region := id+1}) bound live lit]
           rfl⟩
     | _ => none
   | _ => none
