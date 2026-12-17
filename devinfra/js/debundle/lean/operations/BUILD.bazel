@@ -2038,6 +2038,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_capture",
+        ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
         ":operations_machine_schedule",
         ":operations_ordered_placement",

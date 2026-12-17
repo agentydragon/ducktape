@@ -294,6 +294,8 @@ public def main (args : List String) : IO Unit := do
       throw (IO.userError "missing the requested alias/literal exchange")
     if mode == "alias" && next.layout.strength != .allOutcomes then
       throw (IO.userError "missing the exact layout proof for the linked var source")
+    let .behavioral _ _ (.script _ (some _)) := next.layout.proof
+      | throw (IO.userError "expected the suspended alias to need a reached-state check")
     if (MachineExchange.checkStatic? us vs).isSome then
       throw (IO.userError "universal machine check accepted a conditional alias read")
     if (SuspendExchange.checkPrefix probe.ready 248 us vs).isOk then
@@ -376,8 +378,13 @@ public def main (args : List String) : IO Unit := do
     let vs := OrderedMachine.active right
     unless vs.map (·.id) == moved.map (·.id) && next.layout.strength == .allOutcomes do
       throw (IO.userError "missing the two requested exchanges")
-    let some _ := MachineExchange.checkStatic? us vs | throw (IO.userError "no direct machine proof")
+    let .behavioral .allOutcomes _ (.machine proof) := next.layout.proof
+      | throw (IO.userError "lost the all-budget literal exchange after suspension")
+    for fuel in [0, 1, 2, 3] do
+      have _same := proof.before world [] fuel
+      let .fuel := beforeJobs world [] fuel next.layout.installed
+        | throw (IO.userError "the async call completed before reaching its body")
     let some _ := transferSchedule [.ecmascript] left right 248
-      | throw (IO.userError "production schedule transfer failed")
+      | throw (IO.userError "standalone schedule transfer failed")
     delivery left us 0 42 (checkLiteralBudget := true)
     delivery right vs 0 42 (checkLiteralBudget := true)
