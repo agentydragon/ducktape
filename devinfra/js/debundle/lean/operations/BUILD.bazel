@@ -1985,6 +1985,13 @@ filegroup(
 ]
 
 js_test(
+    name = "division_pair_test",
+    data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/division_pair/**"]),
+    entry_point = "division_pair_test.mjs",
+    env = _PARSE_ENV,
+)
+
+js_test(
     name = "selector_gate_test",
     data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/selector_gate/**"]),
     entry_point = "selector_gate_test.mjs",

@@ -29,24 +29,21 @@ private def access? (s : State World.probe) (dest : Addr) (kind : DeclKind) :
 structure Capture (ps : List HostPromise) (s : State World.probe) (id : Nat)
     (env : Env) (x : Name) (e : Expr) (kind : DeclKind := .var) where
   dest : Addr
-  value : Val
+  source : Intrinsic (HostPromise.intrinsics ps) e
   bound : env.vars.lookup x = some dest
   access : Access s dest kind
-  descriptor : ∃ entry ∈ HostPromise.intrinsics ps, e = entry.readExpr ∧ entry.DirectRead
-  read : ∀ w, HostPromise.Worlds ps w → ∀ r : State w, Reads r env e 7 value
   budget : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s (id, .decl kind x e, env)
-  cost : budget.threshold = 10
-  written : budget.next = {s.assign dest value with region := 0}
+  cost : budget.threshold = source.cost + 3
+  written : budget.next = {s.assign dest source.value with region := 0}
 
 private def checked {ps : List HostPromise} {s : State World.probe} {id : Nat}
-    {env : Env} {x : Name} {e : Expr} {kind : DeclKind} {dest : Addr} {v : Val}
+    {env : Env} {x : Name} {e : Expr} {kind : DeclKind} {dest : Addr}
     (bound : env.vars.lookup x = some dest) (access : Access s dest kind)
-    (descriptor : ∃ entry ∈ HostPromise.intrinsics ps, e = entry.readExpr ∧ entry.DirectRead)
-    (step : ∀ w, HostPromise.Worlds ps w → ∀ r : State w, Reads r env e 7 v) :
+    (source : Intrinsic (HostPromise.intrinsics ps) e) :
     Capture ps s id env x e kind :=
-  ⟨dest, v, bound, access, descriptor, step, ⟨10, {s.assign dest v with region := 0}, by
+  ⟨dest, source, bound, access, ⟨source.cost + 3, {s.assign dest source.value with region := 0}, by
     intro fuel w hw d
-    have read := step w hw {linkState w d s with region := id+1}
+    have read := source.read w (HostPromise.intrinsics_worlds hw) {linkState w d s with region := id+1} env
     have live : kind = .var → ∃ old, (linkState w d s).cellAt dest = some ⟨some old, true⟩ := by
       cases access with
       | var cell => exact fun _ => ⟨_, cell⟩
@@ -60,19 +57,16 @@ def Capture.after? {ps : List HostPromise} {s : State World.probe} {id : Nat}
     (capture : Capture ps s id env x e kind) (next : State World.probe) :
     Option (Capture ps next id env x e kind) := do
   let ⟨access⟩ ← access? next capture.dest kind
-  return checked capture.bound access capture.descriptor capture.read
+  return checked capture.bound access capture.source
 
-/-- Only direct descriptor reads in the effective promise list qualify.
-No claim is made about invoking the resulting value. -/
+/-- Direct descriptor reads and division by a Number literal use only the
+effective promise list. No call is authorized by recognizing a property. -/
 def capture? (ps : List HostPromise) (s : State World.probe) (id : Nat) (env : Env)
     (x : Name) (e : Expr) (kind : DeclKind := .var) : Option (Capture ps s id env x e kind) := do
   let some dest := (env.vars.lookup x).attach | none
   let ⟨access⟩ ← access? s dest.val kind
-  let ⟨entry, mem, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps) e
-  return checked (v := entry.property.value.val) dest.property access ⟨entry, mem, same, direct⟩ (by
-    intro w hw r
-    rw [same]
-    exact Reads.intrinsic (HostPromise.intrinsics_worlds hw entry mem) direct)
+  let source ← intrinsic? (HostPromise.intrinsics ps) e
+  return checked dest.property access source
 
 /-- Reusing a successful lookup agrees with resolving from scratch at any
 reached store, including when the destination no longer permits the write. -/
@@ -88,7 +82,7 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
     cases h : access? s dest.val kind with
     | none => simp [h]
     | some access =>
-      cases StableIntrinsic.selectDirect? (HostPromise.intrinsics ps) e with
+      cases intrinsic? (HostPromise.intrinsics ps) e with
       | none => simp [h, bind]
       | some choice =>
         simp only [h, bind, Option.bind_some, pure, Option.some.injEq]
@@ -96,12 +90,20 @@ theorem Capture.after?_eq_capture? {ps : List HostPromise} {s : State World.prob
         subst capture
         rfl
 
+private theorem memberDescriptor {entries : List StableIntrinsic} {base key : Expr}
+    (source : Intrinsic entries (.get base key)) :
+    ∃ d ∈ entries, Expr.get base key = d.readExpr := by
+  obtain ⟨d, mem, shape⟩ := source.descriptor
+  refine ⟨d, mem, ?_⟩
+  cases shape
+  rfl
+
 theorem noCapture_after_write (ps : List HostPromise) {written : List HostRef} {binding : String}
     (hit : HostRef.binding binding ∈ written)
     {s : State World.probe} {id : Nat} {env : Env} {x : Name} {key : JSString} {kind : DeclKind}
     (found : Capture (HostPromise.withoutReads written ps).1 s id env x
       (.get (.prim (.globalRef binding) []) (.str key)) kind) : False := by
-  obtain ⟨entry, mem, same, _⟩ := found.descriptor
+  obtain ⟨entry, mem, same⟩ := memberDescriptor found.source
   have name : binding = entry.binding.name := by
     simp [StableIntrinsic.readExpr] at same
     exact same.1
@@ -130,7 +132,7 @@ theorem noCapture_after_member_write (ps : List HostPromise) {written : List Hos
     {s : State World.probe} {id : Nat} {env : Env} {x : Name} {kind : DeclKind}
     (found : Capture (HostPromise.withoutReads written ps).1 s id env x
       (.get (.prim (.globalRef binding) []) (.str key)) kind) : False := by
-  obtain ⟨entry, mem, same, _⟩ := found.descriptor
+  obtain ⟨entry, mem, same⟩ := memberDescriptor found.source
   simp [StableIntrinsic.readExpr] at same
   obtain ⟨name, member⟩ := same
   subst binding
