@@ -4218,7 +4218,6 @@ lean_library(
     srcs = ["Operations/MachineStringAppendPlacement.lean"],
     module_system = True,
     deps = [
-        ":operations_append_exchange_machine",
         ":operations_machine_prefix",
         ":operations_machine_region",
         ":operations_machine_segments",
