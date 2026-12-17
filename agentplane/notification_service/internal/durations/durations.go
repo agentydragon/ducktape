@@ -27,12 +27,33 @@ func GitHubRequestTimeout(s *notificationconfig.GitHub) time.Duration {
 	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
 }
 
+// The retention readers below prefer retention, falling back to the deprecated fields until producers write it; the
+// schema refuses mixing the forms, so with retention set the deprecated fields read as their defaults.
+// CLEANUP(added 2026-12-17): read only retention once the deprecated fields are reserved.
+
+// FactsKeptIndefinitely reports whether delivery facts are never cleaned up.
+func FactsKeptIndefinitely(s *notificationconfig.GitHub) bool {
+	return s.GetRetention().GetFacts().GetIndefinite() != nil || s.GetRetainFactsIndefinitely()
+}
+
+// FactRetention is how long delivery facts are kept unless FactsKeptIndefinitely.
 func FactRetention(s *notificationconfig.GitHub) time.Duration {
+	if retention := s.GetRetention().GetFacts().GetDuration(); retention != nil {
+		return retention.AsDuration()
+	}
 	return protosettings.Duration(s.GetFactRetention(), s.GetFactRetentionHours(), time.Hour)
 }
 
-// RawBodyRetention is how long raw webhook bodies are kept; zero stores none.
+// RawBodiesKeptIndefinitely reports whether raw webhook bodies are never expired.
+func RawBodiesKeptIndefinitely(s *notificationconfig.GitHub) bool {
+	return s.GetRetention().GetRawBodies().GetIndefinite() != nil || s.GetRetainRawBodiesIndefinitely()
+}
+
+// RawBodyRetention is how long raw webhook bodies are kept unless RawBodiesKeptIndefinitely; zero stores none.
 func RawBodyRetention(s *notificationconfig.GitHub) time.Duration {
+	if retention := s.GetRetention().GetRawBodies().GetDuration(); retention != nil {
+		return retention.AsDuration()
+	}
 	return protosettings.Duration(s.GetRawBodyRetention(), s.GetRawBodyRetentionHours(), time.Hour)
 }
 

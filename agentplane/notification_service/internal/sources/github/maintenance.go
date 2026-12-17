@@ -32,13 +32,13 @@ func (m Maintenance) Cleanup(ctx context.Context) error {
 			return err
 		}
 	}
-	if !m.Retention.GetRetainRawBodiesIndefinitely() {
+	if !durations.RawBodiesKeptIndefinitely(m.Retention) {
 		cutoff := now.Add(-durations.RawBodyRetention(m.Retention))
 		if err := m.Fanout.CleanupPayloads(ctx, cutoff); err != nil {
 			return err
 		}
 	}
-	if !m.Retention.GetRetainFactsIndefinitely() {
+	if !durations.FactsKeptIndefinitely(m.Retention) {
 		return m.Fanout.Cleanup(ctx, now.Add(-durations.FactRetention(m.Retention)))
 	}
 	return nil

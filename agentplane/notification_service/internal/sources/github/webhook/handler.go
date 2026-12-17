@@ -72,7 +72,7 @@ func New(settings *notificationconfig.GitHubApp, retention *notificationconfig.G
 		appID:           int64(settings.GetAppId()),
 		secret:          []byte(secret),
 		maxBodyBytes:    int64(settings.GetMaxBodyBytes()),
-		discardPayloads: !retention.GetRetainRawBodiesIndefinitely() && durations.RawBodyRetention(retention) == 0,
+		discardPayloads: !durations.RawBodiesKeptIndefinitely(retention) && durations.RawBodyRetention(retention) == 0,
 		slots:           make(chan struct{}, settings.GetWebhookConcurrency()),
 		waiting:         make(chan struct{}, settings.GetWebhookQueueSize()),
 		queueWait:       durations.AppWebhookQueueWait(settings),

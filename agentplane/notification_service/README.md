@@ -114,17 +114,18 @@ settings also apply when no GitHub App is configured. For example:
 
 ```yaml
 github:
-  fact_retention_hours: 168
-  raw_body_retention_hours: 6
+  retention:
+    facts: { duration: 168h }
+    raw_bodies: { duration: 6h } # or {indefinite: {}}
 ```
 
-`fact_retention_hours` defaults to 168 and accepts whole hours from 1 to 87600;
-`retain_facts_indefinitely: true` replaces it for infinite fact retention. It bounds replay, late association
-matching and delivery-ID deduplication, including for active subscriptions.
+`retention.facts` defaults to 168 hours and accepts 1 to 87600 hours or `indefinite`. It bounds replay, late
+association matching and delivery-ID deduplication, including for active subscriptions.
 
-`raw_body_retention_hours` defaults to 72 and accepts 0 to 87600 hours;
-`retain_raw_bodies_indefinitely: true` replaces it for infinite body retention. It cannot exceed fact retention, and
-infinite body retention requires infinite fact retention. A file still carrying the retired `null` spelling fails startup. Staging uses the three-day default. Zero stores no new raw
+`retention.raw_bodies` defaults to 72 hours and accepts 0 to 87600 hours or `indefinite`. It cannot exceed fact
+retention, and indefinite body retention requires indefinite fact retention. The deprecated
+`fact_retention(_hours)`, `raw_body_retention(_hours)` and `retain_{facts,raw_bodies}_indefinitely` are still read
+until producers move. A file still carrying the retired `null` spelling fails startup. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links.
 Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)
@@ -132,7 +133,7 @@ expires up to 1000 bodies without backfilling. Matching skips receipts that pred
 column contains JSON null. The same body and fact retention settings apply to them.
 Fact cleanup skips receipts awaiting [publication](docs/transactions.md#github-receipt-and-publication).
 Once published, an expired receipt and its links are eligible for deletion even if a subscription
-has yet to match it. Setting `retain_facts_indefinitely: true` disables that cleanup while the body
+has yet to match it. Indefinite `retention.facts` disables that cleanup while the body
 setting still applies independently. Neither setting deletes
 [Dispatcher mailbox entries](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 
