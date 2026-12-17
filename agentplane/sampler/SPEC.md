@@ -988,7 +988,7 @@ sampler journal. The exporter validates newer cursors against a fresh source rea
 remains separate from the acknowledged cursor: entries within one stream stay consecutive even
 when a peer advances History ahead of it. Gaps and conflicting retained entries remain errors.
 
-With `keep_http_bodies_after_export: false`, each captured `provider_wire/received` fragment
+With `http_body_capture: HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT`, each captured `provider_wire/received` fragment
 commits in `sampler_http_body` alongside its immutable journal entry. The entry contains the
 SHA-256 digest of the exact fragment payload. The exporter attaches
 the verified bytes while available. A digest with an absent payload identifies an unavailable

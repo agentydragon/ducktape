@@ -998,7 +998,7 @@ func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
 // CLEANUP(added 2026-12-16): drop the legacy form once the bare-number duration fields are removed.
 func TestDurationSettingsReadEitherFormButNotBoth(t *testing.T) {
 	releaseBodies := func(s Settings) time.Duration {
-		s.HistoryTarget, s.KeepHttpBodiesAfterExport = proto.String("history.fixture.invalid:8080"), proto.Bool(false)
+		s.HistoryTarget, s.HttpBodyCapture = proto.String("history.fixture.invalid:8080"), samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT.Enum()
 		return s.HTTPBodyGCInterval()
 	}
 	turnTimeout := func(s Settings) time.Duration {

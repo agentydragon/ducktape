@@ -183,7 +183,9 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
 ) -> None:
     # This fixture has no exporter. An explicit opt-out must preserve continuation,
     # including encrypted reasoning, compaction and request reconstruction.
-    config.keep_http_bodies_after_export = capture
+    config.http_body_capture = (
+        config_pb2.HTTP_BODY_CAPTURE_KEEP if capture else config_pb2.HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
+    )
     sampled_inputs: list[list[dict[str, Any]]] = []
 
     def record_input(body: dict[str, Any]) -> None:

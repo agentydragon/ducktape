@@ -57,6 +57,18 @@ _SHUTDOWN_DRAIN_SECONDS = 40
 _SHUTDOWN_BUDGET_SECONDS = 55
 
 
+def _http_body_capture(keep: bool | None, history_retention: str) -> config_pb2.HttpBodyCapture.ValueType | None:
+    """Unset keep renders no key, which the sampler reads as keeping bodies."""
+    if keep is None:
+        return None
+    if keep:
+        return config_pb2.HTTP_BODY_CAPTURE_KEEP
+    # Skip capture only when History discards bodies too.
+    if history_retention == "none":
+        return config_pb2.HTTP_BODY_CAPTURE_OMIT
+    return config_pb2.HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
+
+
 class CentralSampler(Construct):
     """Sampler replicas each host Sessions selected through the database lease."""
 
@@ -100,13 +112,9 @@ class CentralSampler(Construct):
             executor_codex="codex",
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
-            keep_http_bodies_after_export=props.keep_http_bodies_after_export,
             http_body_gc_batch_size=props.http_body_gc_batch_size,
             http_body_gc_interval_s=props.http_body_gc_interval_s,
-            omit_http_body_capture=(
-                props.keep_http_bodies_after_export is False and env.history_http_body_retention == "none"
-            )
-            or None,
+            http_body_capture=_http_body_capture(props.keep_http_bodies_after_export, env.history_http_body_retention),
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
             gateway_target=environment_service.environments_service(namespace).authority,
             gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),

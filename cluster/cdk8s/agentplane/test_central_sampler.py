@@ -14,7 +14,6 @@ import pytest_bazel
 import yaml
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
-from google.protobuf import json_format
 from more_itertools import one
 
 from agentplane.env.runtime.harness import Harness
@@ -132,12 +131,11 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
     assert "database_url" not in config
-    assert config["keep_http_bodies_after_export"] is False
+    assert config["http_body_capture"] == "HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT"
     assert config["http_body_gc_batch_size"] == 64
     assert config["http_body_gc_interval_s"] == 60
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
-    assert "omit_http_body_capture" not in config
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
@@ -345,10 +343,15 @@ def test_provider_http_body_retention(scratch_chart: Chart, keep: bool | None, r
     )
     maps = {obj.name: obj.data for obj in scratch_chart.node.find_all() if isinstance(obj, ConfigMap)}
     config = json.loads(maps["central-sampler-settings"]["settings.json"])
-    # Unset renders no key; config.proto's default reads it as keeping bodies.
-    assert config.get("keep_http_bodies_after_export") is keep
-    assert json_format.ParseDict(config, config_pb2.Settings()).keep_http_bodies_after_export is (keep is not False)
-    assert config.get("omit_http_body_capture", False) is (keep is False and retention == "none")
+    # Unset renders no key, which the sampler reads as keeping bodies.
+    expected = {
+        None: None,
+        True: "HTTP_BODY_CAPTURE_KEEP",
+        False: "HTTP_BODY_CAPTURE_OMIT" if retention == "none" else "HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT",
+    }[keep]
+    assert config.get("http_body_capture") == expected
+    assert "keep_http_bodies_after_export" not in config
+    assert "omit_http_body_capture" not in config
     history = yaml.safe_load(maps["history-service-config"]["config.yaml"])
     assert history["ingress"]["http_body_retention"] == retention
 

@@ -832,11 +832,9 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     database_env = next(entry for entry in container["env"] if entry["name"] == central_sampler.DATABASE_URL_ENV)
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
     settings = json_format.Parse(mounted_settings.central_sampler_json(docs), sampler_config.Settings())
-    assert settings.HasField("keep_http_bodies_after_export")
-    assert settings.keep_http_bodies_after_export is False
+    assert settings.http_body_capture == sampler_config.HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
     assert settings.http_body_gc_batch_size == 64
     assert settings.http_body_gc_interval_s == 60
-    assert not settings.omit_http_body_capture
     assert not settings.HasField("executor_reconnect_timeout_seconds")
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
     assert settings.HasField("actions")

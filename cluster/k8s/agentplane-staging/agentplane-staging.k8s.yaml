@@ -6171,7 +6171,6 @@ data:
       "code_mode_host": "/usr/local/bin/codex-code-mode-host",
       "executor_codex": "codex",
       "logs": "/var/log/central-sampler",
-      "keep_http_bodies_after_export": false,
       "http_body_gc_batch_size": 64,
       "http_body_gc_interval_s": 60,
       "history_target": "history-service.agentplane-staging.svc.cluster.local:8080",
@@ -6194,7 +6193,8 @@ data:
       "executor_initialize_timeout_seconds": 30,
       "shutdown_drain_seconds": 40,
       "shutdown_budget_seconds": 55,
-      "lease_seconds": 60
+      "lease_seconds": 60,
+      "http_body_capture": "HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT"
     }
 immutable: false
 ---

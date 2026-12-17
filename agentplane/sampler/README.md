@@ -215,13 +215,13 @@ response reads by default, including HTTP error bodies and incomplete streams. T
 are optional for Responses, Chat Completions and Anthropic Messages, including retries and
 compaction. Parsed provider events, model context, usage and tool outcomes remain available.
 
-| Sampler `keep_http_bodies_after_export` | History `ingress.http_body_retention` | Where new response bodies remain                                                                    |
-| --------------------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `true` or omitted                       | `indefinite` or omitted               | Both databases                                                                                      |
-| `true` or omitted                       | `none` or a duration                  | Sampler keeps its copy. History discards its copy or expires it after the duration.                 |
-| `false`                                 | `indefinite` or omitted               | Only History after acknowledgement                                                                  |
-| `false`                                 | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture                         |
-| `false`                                 | `none`                                | Neither. The deployment sets `omit_http_body_capture: true` to skip the initial write and transfer. |
+| Sampler `http_body_capture`              | History `ingress.http_body_retention` | Where new response bodies remain                                                    |
+| ---------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------- |
+| `HTTP_BODY_CAPTURE_KEEP` or omitted      | `indefinite` or omitted               | Both databases                                                                      |
+| `HTTP_BODY_CAPTURE_KEEP` or omitted      | `none` or a duration                  | Sampler keeps its copy. History discards its copy or expires it after the duration. |
+| `HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT` | `indefinite` or omitted               | Only History after acknowledgement                                                  |
+| `HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT` | A duration such as `24h` or `7d`      | Only History after acknowledgement, until the duration elapses from capture         |
+| `HTTP_BODY_CAPTURE_OMIT`                 | `none`                                | Neither. The deployment skips the initial write and transfer.                       |
 
 New `provider_wire/received` records carry the bytes read from the HTTP response directly in
 the protobuf payload (`application/octet-stream`). Sampler splits reads over 1 MiB at byte
@@ -232,8 +232,8 @@ Each new detached `payload` is a standard zstd frame. The `payload_format` colum
 `zstd` or `identity` for older uncompressed rows. Sampler bounds decompression by
 `original_bytes` and checks the digest before serving or exporting the fragment.
 
-Without a History target, `false` skips capture. With an independently configured target, set
-`omit_http_body_capture` only when History also discards bodies. An outage never disables capture.
+Without a History target, `HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT` skips capture. With an independently configured
+target, set `HTTP_BODY_CAPTURE_OMIT` only when History also discards bodies. An outage never disables capture.
 Pending bodies can outlive History's retention period while the sampler waits for handoff.
 `http_body_gc_batch_size` bounds each acknowledgement-driven deletion batch and defaults to
 `history_export_page_entries`. When body release is enabled, `http_body_gc_interval_s` also rescans
@@ -274,7 +274,7 @@ central-sampler prune-http-bodies --config PATH --all --apply --guard-file PATH
 
 By default dry runs read the Sampler database only. They estimate eligibility and savings from
 the local export checkpoint for the configured destination. The estimates can differ from a
-live acknowledgement. Ordinary apply requires `keep_http_bodies_after_export: false`, a configured
+live acknowledgement. Ordinary apply requires an `http_body_capture` that releases bodies, a configured
 History target with verified History Ingress TLS, and a fresh
 [maintenance health file](../httpbody/maintenance/README.md). The pause file and source byte
 rate apply to both modes.

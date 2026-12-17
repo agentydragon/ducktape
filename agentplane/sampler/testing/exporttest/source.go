@@ -36,8 +36,12 @@ func New(db *sql.DB, operationTimeout time.Duration) *Source {
 
 // WithHTTPBodyPolicy reopens the same database with the selected sampler setting.
 func (s *Source) WithHTTPBodyPolicy(target string, keep bool) *Source {
+	capture := samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT
+	if keep {
+		capture = samplerconfig.HttpBodyCapture_HTTP_BODY_CAPTURE_KEEP
+	}
 	return &Source{store: sessionstore.New(s.store.DB(), 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
-		HistoryTarget: &target, KeepHttpBodiesAfterExport: &keep,
+		HistoryTarget: &target, HttpBodyCapture: capture.Enum(),
 	}})}
 }
 
