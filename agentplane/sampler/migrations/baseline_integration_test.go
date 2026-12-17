@@ -220,3 +220,23 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 		t.Fatal("accepted a second successor")
 	}
 }
+
+func TestTranscriptBackfillRollsBackBrokenChain(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 54)
+	postgres.Exec(t, db, `INSERT INTO sampler_content VALUES ('input','fixture','original');
+		INSERT INTO sampler_context VALUES ('head','responses',NULL,'input',2);
+		INSERT INTO sampler_conversation(id,api,transcript_context_id) VALUES(gen_random_uuid(),'responses','head')`)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("indexed an incomplete transcript")
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM central_sampler_goose_version WHERE version_id>=55") != 0 ||
+		postgres.Count(t, db, `SELECT count(*) FROM sampler_conversation c JOIN sampler_context n ON n.id=c.transcript_context_id
+			JOIN sampler_content p ON p.id=n.content_id WHERE p.payload='original' AND to_regclass('sampler_transcript_record') IS NULL`) != 1 {
+		t.Fatal("failed upgrade changed the original transcript or retained partial migration state")
+	}
+	postgres.Exec(t, db, "UPDATE sampler_context SET item_count=1 WHERE id='head'")
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatalf("resume after repairing the fixture: %v", err)
+	}
+}
