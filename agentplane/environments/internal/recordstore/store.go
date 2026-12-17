@@ -126,7 +126,7 @@ func (s *Store) Get(ctx context.Context, name types.NamespacedName) (*sandboxapi
 	if s.typedAssignments {
 		err = scanRuntimeAssignmentColumns(s.db.QueryRowContext(ctx, `SELECT s.object, s.resource_version::text, s.template_uid::text,
 			COALESCE(s.acting_identity_name, ''), COALESCE(s.acting_identity_uid::text, ''),
-			ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri, ra.admission, ra.accepted_boot_id
+			ra.generation, ra.incarnation_uid, ra.host, ra.port, ra.expected_peer_uri, ra.admission, ra.accepted_boot_id, `+assignmentsContracted+`
 			FROM sandbox_record s LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
 			WHERE s.namespace = $1 AND s.name = $2`, name.Namespace, name.Name),
 			&object, &version, &templateUID, &identityName, &identityUID, &assignment)
@@ -164,7 +164,7 @@ func (s *Store) List(ctx context.Context, namespace, after string, limit int64) 
 	if s.typedAssignments {
 		query = `SELECT s.object, s.resource_version::text, s.template_uid::text, COALESCE(s.acting_identity_name, ''),
 			COALESCE(s.acting_identity_uid::text, ''), ra.generation, ra.incarnation_uid, ra.host, ra.port,
-			ra.expected_peer_uri, ra.admission, ra.accepted_boot_id FROM sandbox_record s
+			ra.expected_peer_uri, ra.admission, ra.accepted_boot_id, ` + assignmentsContracted + ` FROM sandbox_record s
 			LEFT JOIN runtime_assignment ra ON ra.environment_uid = s.uid
 			WHERE s.namespace = $1 AND s.name > $2 ORDER BY s.name`
 	}

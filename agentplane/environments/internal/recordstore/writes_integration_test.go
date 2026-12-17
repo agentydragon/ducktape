@@ -604,3 +604,50 @@ func TestWithdrawAfterLegacyWriterResumes(t *testing.T) {
 		t.Fatalf("typed withdrawal: %d, %v", generation, err)
 	}
 }
+
+func TestLiveReplicaAcrossAssignmentContract(t *testing.T) {
+	store := openMigrated(t)
+	ctx := t.Context()
+	sb := create(t, store, "live-replica")
+	sb.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "pod", Host: "10.0.0.1", AcceptedBootID: "boot", Admission: sandboxapi.RuntimeServing}
+	if err := store.WriteStatus(ctx, sb); err != nil {
+		t.Fatal(err)
+	}
+	if legacy := recorded(t, store.db, sb.UID); legacy.Status.RuntimeAssignment == nil {
+		t.Fatal("expand replica cannot see assignment")
+	}
+	// Simulate the next release removing the duplicate and installing its
+	// constraint atomically. Keep using this replica's existing connection pool.
+	postgres.Exec(t, store.db, `UPDATE sandbox_record SET object=object::jsonb #- '{status,runtimeAssignment}';
+ ALTER TABLE sandbox_record ADD CONSTRAINT runtime_assignment_only_in_columns
+ CHECK ((object #> '{status,runtimeAssignment}') IS NULL)`)
+	current := get(t, store, sb)
+	if a := current.Status.RuntimeAssignment; a == nil || a.Generation != 1 || a.AcceptedBootID != "boot" {
+		t.Fatalf("spurious withdrawal: %+v", a)
+	}
+	rows, _, err := store.List(ctx, testNamespace, "", 10)
+	if err != nil || len(rows) != 1 || rows[0].Status.RuntimeAssignment == nil || rows[0].Status.RuntimeAssignment.AcceptedBootID != "boot" {
+		t.Fatalf("assignment list across contract: %v, %v", rows, err)
+	}
+	if err := store.RequestDeletion(ctx, current); err != nil {
+		t.Fatal(err)
+	}
+	if a := get(t, store, sb).Status.RuntimeAssignment; a == nil || a.Generation != 2 || a.Admission != sandboxapi.RuntimeDraining {
+		t.Fatalf("delete lost assignment: %+v", a)
+	}
+	other := create(t, store, "after-contract")
+	other.Status.RuntimeAssignment = &sandboxapi.RuntimeAssignment{Generation: 1, IncarnationUID: "next", Admission: sandboxapi.RuntimeObserveOnly}
+	if err := store.WriteStatus(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if a := get(t, store, other).Status.RuntimeAssignment; a == nil || a.IncarnationUID != "next" {
+		t.Fatalf("new assignment: %+v", a)
+	}
+	other.Status.RuntimeAssignment = nil
+	if err := store.WriteStatus(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if a := get(t, store, other).Status.RuntimeAssignment; a == nil || a.Generation != 2 || a.IncarnationUID != "" {
+		t.Fatalf("withdrawal: %+v", a)
+	}
+}
