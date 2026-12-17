@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispatcherClient, provider string) error {
-	return (notificationprovider.Client{Dispatcher: client}).Run(ctx, provider, s.timeout, func(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
+func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispatcherClient) error {
+	return (notificationprovider.Client{Dispatcher: client}).Run(ctx, "github", s.timeout, func(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
 		follow, err := s.prepareWatch(ctx, provider, watch)
 		if err != nil || follow != nil || !watch.Accepted {
 			return follow, err
@@ -37,14 +37,14 @@ func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispat
 			return nil, err
 		}
 		_, err = client.ReportProviderStatus(ctx, view)
-		if status.Code(err) == codes.Unimplemented {
-			return nil, nil
-		}
 		return nil, err
 	})
 }
 
 func (s *Notifications) prepareWatch(ctx context.Context, provider string, watch *pb.ProviderSubscription) (notificationprovider.Follow, error) {
+	if provider != "github" {
+		return nil, errors.New("unexpected watch provider")
+	}
 	id, err := uuid.Parse(watch.GetSubscriptionId())
 	if err != nil {
 		return nil, err
@@ -64,7 +64,7 @@ func (s *Notifications) prepareWatch(ctx context.Context, provider string, watch
 	if err := proto.Unmarshal(watch.SourceSpec, raw); err != nil {
 		return nil, err
 	}
-	if (provider == "github") != (raw.GetGithub() != nil) {
+	if raw.GetGithub() == nil {
 		return nil, errors.New("unexpected watch provider")
 	}
 	source, err := sourceBody(raw)
@@ -74,7 +74,7 @@ func (s *Notifications) prepareWatch(ctx context.Context, provider string, watch
 	if owner.Identity.Name == "" || owner.Identity.UID == "" {
 		return nil, errors.New("missing Session Identity")
 	}
-	auth, err := s.authorizeWatch(ctx, owner, source)
+	auth, err := s.authorizeWatch(ctx, source)
 	if err != nil {
 		if !watch.GetAccepted() && status.Code(failure(ctx, err)) == codes.PermissionDenied {
 			return nil, notificationprovider.ErrDenied

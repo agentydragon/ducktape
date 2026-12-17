@@ -13,6 +13,7 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -39,14 +40,14 @@ func (d *mailboxDispatcher) watch(t *testing.T, source *notificationspb.Source) 
 	return id
 }
 
-func (d *mailboxDispatcher) ListProviderSubscriptions(ctx context.Context, r *dispatcherpb.ListProviderSubscriptionsRequest) (*dispatcherpb.ListProviderSubscriptionsResponse, error) {
-	out := new(dispatcherpb.ListProviderSubscriptionsResponse)
+func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.ProviderSubscriptionChange]) error {
+	ctx := stream.Context()
 	if r.Provider != d.provider {
-		return out, nil
+		return status.Error(codes.InvalidArgument, "unexpected provider")
 	}
 	session, err := d.GetSession(ctx, &dispatcherpb.GetSessionRequest{SessionId: testSession})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, watch := range d.watches {
 		w := proto.CloneOf(watch)
@@ -57,9 +58,12 @@ func (d *mailboxDispatcher) ListProviderSubscriptions(ctx context.Context, r *di
 			}
 			w.Accepted = true
 		}
-		out.Subscriptions = append(out.Subscriptions, w)
+		if err := stream.Send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_Upsert{Upsert: w}}); err != nil {
+			return err
+		}
 	}
-	return out, nil
+	<-ctx.Done()
+	return ctx.Err()
 }
 
 func (d *mailboxDispatcher) DecideProviderSubscription(_ context.Context, r *dispatcherpb.DecideProviderSubscriptionRequest) (*dispatcherpb.DecideProviderSubscriptionResponse, error) {

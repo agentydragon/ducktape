@@ -12,8 +12,7 @@ and message through the Dispatcher's Session mailbox, not through this service.
 The shared provider client watches Dispatcher assignments. Each connection starts
 with the current set, then sends changes and removals. On reconnect the client
 rebuilds the set. Local refreshes keep active follows alive and retry temporary
-failures. During rolling upgrades only, an older Dispatcher returning UNIMPLEMENTED
-falls back to paginated discovery.
+failures. Both providers require a Dispatcher with streaming support.
 
 ## Running and deployment
 
@@ -84,12 +83,10 @@ The file is the sole source for static settings; other environment variables can
 webhook secret are read explicitly from their Secret-backed environment inputs; the same keys in the file are ignored.
 Configuration changes require a service restart.
 
-The legacy `actions` setting is parsed for compatibility only. It retains its `url`, plus optional `request_timeout_s` (default 5).
-The URL must be an HTTP(S) origin; Go derives the gRPC host and port from it. The `tls` block, not the
-scheme, sets the transport.
-`session_dispatcher` contains a `target` (`request_timeout_s` is optional). The setting is required.
-Each peer requires a `tls` block that verifies the peer's server SPIFFE URI (`spiffe://agentplane/actions`,
-`spiffe://agentplane/session-dispatcher`) and CA, and presents Notifications' exact service SVID through
+The deprecated `actions` setting is optional and ignored.
+The required `session_dispatcher` setting contains a `target` and optional `request_timeout_s`.
+Its `tls` block verifies the server SPIFFE URI (`spiffe://agentplane/session-dispatcher`)
+and CA, and presents Notifications' exact service SVID through
 `cert_file`, `key_file` and `client_uri`. There is no bearer caller credential, and the Deployment projects no
 ServiceAccount token. Set `AGENTPLANE_NOTIFICATIONS_DATABASE_URL` through a Secret-backed
 environment variable rather than putting the DSN in the ConfigMap.

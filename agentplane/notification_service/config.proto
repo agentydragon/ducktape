@@ -58,7 +58,8 @@ message Settings {
       lte: 1024
     }
   ];
-  Actions actions = 7 [(buf.validate.field).required = true];
+  // Ignored during the transition from configurations that required this peer.
+  Actions actions = 7 [deprecated = true];
   SessionDispatcher session_dispatcher = 8 [(buf.validate.field).required = true];
   // Exact service SVIDs admitted to read-only Session diagnostics; they do not assert an agent Identity.
   repeated string operator_reader_services = 9 [(buf.validate.field).repeated.unique = true];

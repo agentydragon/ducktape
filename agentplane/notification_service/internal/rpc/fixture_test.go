@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
@@ -71,38 +70,6 @@ func useAPIServer(server *kubeapiserver.Server) (err error) {
 		}
 	}
 	return nil
-}
-
-type actionsCall struct {
-	owner         subscriptionstore.Owner
-	requestID     uuid.UUID
-	afterSequence int64
-}
-
-// fakeActions answers whether the account may follow an Action request.
-type fakeActions struct {
-	mu    sync.Mutex
-	err   error
-	calls []actionsCall
-}
-
-func (a *fakeActions) Events(_ context.Context, owner subscriptionstore.Owner, requestID uuid.UUID, afterSequence int64) ([]storagecodec.ActionEvent, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.calls = append(a.calls, actionsCall{owner: owner, requestID: requestID, afterSequence: afterSequence})
-	return nil, a.err
-}
-
-func (a *fakeActions) failWith(err error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.err = err
-}
-
-func (a *fakeActions) asked() []actionsCall {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]actionsCall(nil), a.calls...)
 }
 
 // fakeGitHub authorizes every source under one access unless it fails.
@@ -207,7 +174,6 @@ type testServer struct {
 	store                  *subscriptionstore.Store
 	hub                    *wakeups.Hub
 	db                     *sql.DB
-	actions                *fakeActions
 	github                 *fakeGitHub
 	openings               *fakeSessions
 	identity               *identitypb.Identity
@@ -260,7 +226,6 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
 		}),
 		hub: hub, db: db,
-		actions:  &fakeActions{},
 		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
 		identity: testIdentity,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
@@ -270,7 +235,6 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	}
 	options := Options{
 		Store: server.store, Wakeups: hub,
-		Actions:                server.actions,
 		OperatorReaderServices: []string{peertls.AppURI},
 		Sessions:               server.openings, RequestTimeout: config.requestTimeout,
 	}

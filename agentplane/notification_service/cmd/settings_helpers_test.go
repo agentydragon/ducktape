@@ -34,15 +34,6 @@ func spiffeListener(address string, files peertls.Config) *listenerconfig.Listen
 	}
 }
 
-// actionsPeer is the Action Service at address, called with a Notification Service SVID issued by ca.
-func actionsPeer(t *testing.T, ca *peertlstesting.CA, address string) *notificationconfig.Actions {
-	t.Helper()
-	return &notificationconfig.Actions{
-		Url: proto.String("http://" + address), RequestTimeoutS: proto.Float64(5),
-		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.NotificationsURI, peertls.ActionsURI)),
-	}
-}
-
 // dispatcherPeer is the Session Dispatcher at address, called with a Notification Service SVID issued by ca.
 func dispatcherPeer(t *testing.T, ca *peertlstesting.CA, address string) *notificationconfig.SessionDispatcher {
 	t.Helper()

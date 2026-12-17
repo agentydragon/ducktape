@@ -702,8 +702,8 @@ Preserve those placement and cleanup checks when decoupling Session lifetime fro
 
 ### What has to survive a mailbox append retry?
 
-The Dispatcher can commit a mailbox entry and lose the reply before Notifications records its
-progress. Both the [Action source](../notification_service/internal/sources/actions/source.go)
+The Dispatcher can commit a mailbox entry and lose the reply before the provider records its
+progress. Both the [Action source](../action_service/internal/subscriptions/provider.go)
 and [GitHub fanout](../notification_service/internal/sources/github/publication/fanout/deliveries.go)
 append before advancing their source checkpoints. Replaying that work is safe because
 [`AppendMailboxEvent`](../session_dispatcher/internal/store/mailbox.go) looks up the Session,

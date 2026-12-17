@@ -65,10 +65,6 @@ func TestEachDurationTakesTheDurationFormOrTheNumberItReplaces(t *testing.T) {
 			RequestTimeout, 1500 * time.Millisecond,
 		},
 		{
-			"actions", "actions", "request_timeout", `"30s"`, "request_timeout_s", "30", `"0s"`, "duration.gt",
-			func(s *notificationconfig.Settings) time.Duration { return ActionsRequestTimeout(s.GetActions()) }, 30 * time.Second,
-		},
-		{
 			"session_dispatcher", "session_dispatcher", "request_timeout", `"1.5s"`, "request_timeout_s", "1.5", `"0s"`, "duration.gt",
 			func(s *notificationconfig.Settings) time.Duration {
 				return DispatcherRequestTimeout(s.GetSessionDispatcher())

@@ -20,7 +20,6 @@ import (
 type Notifications struct {
 	notificationspb.UnimplementedNotificationsServer
 	store            *subscriptionstore.Store
-	actions          Actions
 	github           GitHub
 	sessions         Sessions
 	timeout          time.Duration
@@ -37,7 +36,7 @@ func NewNotifications(options Options) *Notifications {
 		operatorServices[service] = struct{}{}
 	}
 	return &Notifications{
-		store: options.Store, actions: options.Actions, github: options.GitHub, sessions: options.Sessions,
+		store: options.Store, github: options.GitHub, sessions: options.Sessions,
 		timeout: options.RequestTimeout, wakeups: options.Wakeups, operatorServices: operatorServices,
 		draining: draining, drain: drain,
 	}

@@ -17,8 +17,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func scanProvider(ctx context.Context, s *Notifications, c pb.SessionDispatcherClient, provider string) error {
-	return (notificationprovider.Client{Dispatcher: c}).Scan(ctx, provider, s.timeout, s.prepareWatch)
+func reconcile(ctx context.Context, s *Notifications, c *watchClient) error {
+	return (notificationprovider.Client{Dispatcher: c}).Reconcile(ctx, "github", c.watch, s.prepareWatch)
 }
 
 type watchClient struct {
@@ -26,13 +26,6 @@ type watchClient struct {
 	watch     *pb.ProviderSubscription
 	decisions []*pb.DecideProviderSubscriptionRequest
 	loseReply bool
-}
-
-func (c *watchClient) ListProviderSubscriptions(_ context.Context, r *pb.ListProviderSubscriptionsRequest, _ ...grpc.CallOption) (*pb.ListProviderSubscriptionsResponse, error) {
-	if r.AfterId == "" {
-		return &pb.ListProviderSubscriptionsResponse{NextAfterId: uuid.NewString()}, nil
-	}
-	return &pb.ListProviderSubscriptionsResponse{Subscriptions: []*pb.ProviderSubscription{c.watch}}, nil
 }
 
 func (c *watchClient) DecideProviderSubscription(_ context.Context, r *pb.DecideProviderSubscriptionRequest, _ ...grpc.CallOption) (*pb.DecideProviderSubscriptionResponse, error) {
@@ -45,48 +38,43 @@ func (c *watchClient) DecideProviderSubscription(_ context.Context, r *pb.Decide
 }
 
 func TestRecoverProviderWatchAfterLostDecision(t *testing.T) {
-	for _, provider := range []string{"actions", "github"} {
-		t.Run(provider, func(t *testing.T) {
-			s := newServer(t)
-
-			req := createRequest("actions")
-			if provider == "github" {
-				req = githubRequest("github")
-			}
-			data, err := proto.Marshal(req.Source)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}, loseReply: true}
-			for range 3 {
-				if err := scanProvider(t.Context(), s.notifications, c, provider); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if len(c.decisions) != 1 || !c.decisions[0].GetAccepted() {
-				t.Fatalf("decisions %v", c.decisions)
-			}
-			claim, err := s.store.ClaimSource(t.Context())
-			if err != nil || claim == nil || claim.SubscriptionID.String() != c.watch.SubscriptionId || claim.Owner.Identity.UID != s.identity.Uid {
-				t.Fatalf("claim: %+v %v", claim, err)
-			}
-		})
+	s := newServer(t)
+	req := githubRequest("github")
+	data, err := proto.Marshal(req.Source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}, loseReply: true}
+	if err := reconcile(t.Context(), s.notifications, c); err == nil {
+		t.Fatal("expected lost receipt")
+	}
+	for range 2 {
+		if err := reconcile(t.Context(), s.notifications, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(c.decisions) != 1 || !c.decisions[0].GetAccepted() {
+		t.Fatalf("decisions %v", c.decisions)
+	}
+	claim, err := s.store.ClaimSource(t.Context())
+	if err != nil || claim == nil || claim.SubscriptionID.String() != c.watch.SubscriptionId || claim.Owner.Identity.UID != s.identity.Uid {
+		t.Fatalf("claim: %+v %v", claim, err)
 	}
 }
 
-func TestActionAuthorizationBeforeDecision(t *testing.T) {
+func TestGitHubAuthorizationBeforeDecision(t *testing.T) {
 	s := newServer(t)
-	data, err := proto.Marshal(createRequest("test").Source)
+	data, err := proto.Marshal(githubRequest("test").Source)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}
-	s.actions.failWith(errors.New("temporary"))
-	if err := scanProvider(t.Context(), s.notifications, c, "actions"); err != nil || len(c.decisions) != 0 {
+	s.github.failWith(errors.New("temporary"))
+	if err := reconcile(t.Context(), s.notifications, c); err == nil || len(c.decisions) != 0 {
 		t.Fatalf("temporary: %v %v", err, c.decisions)
 	}
-	s.actions.failWith(&sources.ProviderError{Kind: model.FailureAccessDenied, Message: "private details"})
-	if err := scanProvider(t.Context(), s.notifications, c, "actions"); err != nil || len(c.decisions) != 1 || c.decisions[0].GetAccepted() || c.decisions[0].Detail != "actions source unavailable or unauthorized" {
+	s.github.failWith(&sources.ProviderError{Kind: model.FailureAccessDenied, Message: "private details"})
+	if err := reconcile(t.Context(), s.notifications, c); err != nil || len(c.decisions) != 1 || c.decisions[0].GetAccepted() || c.decisions[0].Detail != "github source unavailable or unauthorized" {
 		t.Fatalf("denied: %v %v", err, c.decisions)
 	}
 	if claim, err := s.store.ClaimSource(t.Context()); err != nil || claim != nil {
