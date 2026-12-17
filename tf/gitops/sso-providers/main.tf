@@ -101,15 +101,6 @@ resource "authentik_group" "grafana_admins" {
   users = [tonumber(authentik_user.agentydragon.id)]
 }
 
-# Forgejo site admins. The Forgejo OIDC source
-# (cluster/cdk8s/forgejo/app.py) maps this group's name -- carried in
-# the `groups` claim emitted by the default `profile` scope mapping -- to Forgejo
-# site-admin on login. Keep the name in sync with `adminGroup` there.
-resource "authentik_group" "forgejo_admins" {
-  name  = "forgejo-admins"
-  users = [tonumber(authentik_user.agentydragon.id)]
-}
-
 resource "authentik_group" "home_assistant_admins" {
   name  = "home-assistant-admins"
   users = [tonumber(authentik_user.agentydragon.id)]

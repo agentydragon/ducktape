@@ -171,12 +171,6 @@ data:
         interval: 60s
         conditions:
           - "[STATUS] == 200"
-      - name: Forgejo
-        group: core
-        url: https://git.allegedly.works/api/v1/version
-        interval: 60s
-        conditions:
-          - "[STATUS] == 200"
       - name: Grafana
         group: core
         url: https://grafana.allegedly.works/api/health

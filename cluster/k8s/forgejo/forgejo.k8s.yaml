@@ -379,12 +379,6 @@ spec:
           ISSUE_INDEXER_TYPE: db
         metrics:
           ENABLED: true
-        oauth2_client:
-          ACCOUNT_LINKING: login
-          ENABLE_AUTO_REGISTRATION: true
-          REGISTER_EMAIL_CONFIRM: false
-          UPDATE_AVATAR: true
-          USERNAME: nickname
         queue:
           CONN_STR: redis://forgejo-valkey-ovh-master.forgejo.svc:6379/0
           TYPE: redis
@@ -412,15 +406,6 @@ spec:
           MINIO_LOCATION: us-east-1
           MINIO_USE_SSL: false
           STORAGE_TYPE: minio
-      oauth:
-        - adminGroup: forgejo-admins
-          autoDiscoverUrl: https://auth.allegedly.works/application/o/forgejo/.well-known/openid-configuration
-          existingSecret: forgejo-oauth-client-secret
-          groupClaimName: groups
-          iconUrl: https://auth.allegedly.works/static/dist/assets/icons/icon.png
-          name: authentik
-          provider: openidConnect
-          scopes: email profile
     global:
       imageRegistry: ""
     nodeSelector:

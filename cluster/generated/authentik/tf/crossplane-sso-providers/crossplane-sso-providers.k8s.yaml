@@ -567,15 +567,6 @@ spec:
         users = [tonumber(authentik_user.agentydragon.id)]
       }
 
-      # Forgejo site admins. The Forgejo OIDC source
-      # (cluster/cdk8s/forgejo/app.py) maps this group's name -- carried in
-      # the `groups` claim emitted by the default `profile` scope mapping -- to Forgejo
-      # site-admin on login. Keep the name in sync with `adminGroup` there.
-      resource "authentik_group" "forgejo_admins" {
-        name  = "forgejo-admins"
-        users = [tonumber(authentik_user.agentydragon.id)]
-      }
-
       resource "authentik_group" "home_assistant_admins" {
         name  = "home-assistant-admins"
         users = [tonumber(authentik_user.agentydragon.id)]
@@ -925,24 +916,6 @@ spec:
       resource "authentik_policy_binding" "cli_proxy_api_admin_owner_only" {
         target = authentik_application.cli_proxy_api_admin.uuid
         user   = tonumber(authentik_user.agentydragon.id)
-        order  = 0
-      }
-
-      # Forgejo — OIDC login for the git server
-
-      resource "authentik_application" "forgejo" {
-        name              = "Forgejo"
-        slug              = "forgejo"
-        protocol_provider = authentik_provider_oauth2.providers["forgejo"].id
-        meta_description  = "Forgejo Git Repository Management"
-        meta_publisher    = "Forgejo"
-        meta_icon         = "https://cdn.simpleicons.org/forgejo"
-        open_in_new_tab   = true
-      }
-
-      resource "authentik_policy_binding" "forgejo_admins" {
-        target = authentik_application.forgejo.uuid
-        group  = data.authentik_group.admins.id
         order  = 0
       }
 
@@ -1515,11 +1488,6 @@ spec:
               "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
             ]
           }
-          forgejo = {
-            name          = "forgejo-oauth2"
-            client_id     = "forgejo"
-            callback_urls = ["https://git.allegedly.works/user/oauth2/authentik/callback"]
-          }
           gitlab = {
             name          = "gitlab-oauth2"
             client_id     = "gitlab"
@@ -1711,11 +1679,6 @@ spec:
       }
 
       moved {
-        from = authentik_provider_oauth2.confidential["forgejo"]
-        to   = authentik_provider_oauth2.providers["forgejo"]
-      }
-
-      moved {
         from = authentik_provider_oauth2.confidential["grafana"]
         to   = authentik_provider_oauth2.providers["grafana"]
       }
@@ -1753,10 +1716,6 @@ spec:
           cli_proxy_api_admin = {
             name               = "cli-proxy-api-admin-oidc"
             allowed_namespaces = "cli-proxy-api"
-          }
-          forgejo = {
-            name               = "forgejo-oauth-client-secret"
-            allowed_namespaces = "forgejo,flux-system"
           }
           grafana = {
             name               = "grafana-oidc-config"
@@ -1800,11 +1759,6 @@ spec:
             MANAGEMENT_OIDC_CLIENT_SECRET    = authentik_provider_oauth2.providers["cli_proxy_api_admin"].client_secret
             MANAGEMENT_OIDC_REDIRECT_URL     = "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback"
             MANAGEMENT_OIDC_ALLOWED_SUBJECTS = tostring(authentik_user.agentydragon.id)
-          }
-          forgejo = {
-            # The Forgejo chart expects `key` for client ID and `secret` for client secret.
-            key    = authentik_provider_oauth2.providers["forgejo"].client_id
-            secret = authentik_provider_oauth2.providers["forgejo"].client_secret
           }
           grafana = {
             GF_AUTH_GENERIC_OAUTH_CLIENT_ID     = authentik_provider_oauth2.providers["grafana"].client_id
@@ -1875,10 +1829,6 @@ spec:
       moved {
         from = kubernetes_secret.cli_proxy_api_admin_oidc
         to   = kubernetes_secret.reflected_oidc["cli_proxy_api_admin"]
-      }
-      moved {
-        from = kubernetes_secret.forgejo_oauth
-        to   = kubernetes_secret.reflected_oidc["forgejo"]
       }
       moved {
         from = kubernetes_secret.grafana_oidc

@@ -99,11 +99,6 @@ locals {
         "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback",
       ]
     }
-    forgejo = {
-      name          = "forgejo-oauth2"
-      client_id     = "forgejo"
-      callback_urls = ["https://git.allegedly.works/user/oauth2/authentik/callback"]
-    }
     gitlab = {
       name          = "gitlab-oauth2"
       client_id     = "gitlab"
@@ -292,11 +287,6 @@ moved {
 moved {
   from = authentik_provider_oauth2.attendant
   to   = authentik_provider_oauth2.providers["attendant"]
-}
-
-moved {
-  from = authentik_provider_oauth2.confidential["forgejo"]
-  to   = authentik_provider_oauth2.providers["forgejo"]
 }
 
 moved {

@@ -22,7 +22,6 @@ from cluster.cdk8s import headlamp, hubble_ui, kubectl_passthrough_mcp, langfuse
 from cluster.cdk8s.atuin import server as atuin_server
 from cluster.cdk8s.authentik import app as authentik_app
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.forgejo import app as forgejo_app
 from cluster.cdk8s.grocy import app as grocy_app
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.matrix import matrix
@@ -81,13 +80,6 @@ def _endpoints() -> list[Endpoint]:
     return [
         Endpoint(
             name="Website", group=Group.CORE, url=f"https://{website.HOSTNAME}", interval="60s", conditions=[_STATUS_OK]
-        ),
-        Endpoint(
-            name="Forgejo",
-            group=Group.CORE,
-            url=f"https://{forgejo_app.HOSTNAME}/api/v1/version",
-            interval="60s",
-            conditions=[_STATUS_OK],
         ),
         Endpoint(
             name="Grafana",
