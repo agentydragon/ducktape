@@ -85,7 +85,7 @@ theorem CheckedLink.ready_root (l : CheckedLink p w d) : l.ready.region = 0 := b
   split at ids <;> cases ids
   obtain ⟨_, _, declared, run⟩ := bind_ok run
   obtain ⟨_, _, scopes, run⟩ := bind_ok run
-  unfold lift at scopes
+  simp only [lift] at scopes
   split at scopes <;> cases scopes
   obtain ⟨_, _, initialized, done⟩ := bind_ok run
   cases done
