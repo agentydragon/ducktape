@@ -28,6 +28,14 @@ The `operation` identifies the caller. Include the time interval in the match be
 PID can serve several transactions. A chain of short transactions can exhaust a waiter's
 deadline without any one holder crossing the logging threshold.
 
+For sampler Store transactions, the same log includes elapsed milliseconds for each measured
+phase the operation reached. Compare `conversation_lock_ms` and `session_lock_ms` with
+`context_refs_ms` for the recursive prefix query and validation, `context_content_fetch_ms`
+for content reads and integrity verification, and `context_restore_ms` for reference expansion,
+decoding and assembly. Lock fields time the full row-locking reads. Match the PID and interval
+to PostgreSQL wait records to confirm lock contention. These fields include time spent in
+attempted phases on a timeout and omit phases the transaction never reached.
+
 Query [Loki](../../../cluster/docs/troubleshooting.md#loki-log-retrieval--use-this-for-logs-of-pods-that-no-longer-exist)
 for the incident's time window if the pods have rolled.
 

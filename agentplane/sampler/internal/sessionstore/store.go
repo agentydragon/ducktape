@@ -87,9 +87,12 @@ func (s *Store) transactionWithTiming(ctx context.Context, operation string, flu
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	ctx, finishMetrics := samplermetrics.TrackTransaction(ctx, operation)
+	var phases transactionPhases
+	ctx = postgres.WithSlowTransactionAttributes(ctx, phases.logAttributes)
 	journalBatch := &transactionJournalBatch{store: s, sessions: make(map[string]*Session)}
 	transaction := func(tx *sql.Tx) error {
 		ctx := context.WithValue(ctx, transactionJournalBatchKey{}, journalBatch)
+		ctx = context.WithValue(ctx, transactionPhasesKey{}, &phases)
 		if err := f(ctx, tx); err != nil {
 			return err
 		}
@@ -105,6 +108,7 @@ func (s *Store) transactionWithTiming(ctx context.Context, operation string, flu
 	}
 	err := postgres.NamedTransactionWithTiming(ctx, s.db, sql.TxOptions{}, operation, transaction, observe)
 	finishMetrics(err == nil)
+	phases.recordMetrics(ctx, operation, err)
 	return err
 }
 
@@ -216,7 +220,9 @@ func fenceOwner(ctx context.Context, tx *sql.Tx, owner Owner) error {
 	if err != nil {
 		return err
 	}
+	started := time.Now()
 	err = ownership.Fence(ctx, tx, held)
+	recordTransactionPhase(ctx, conversationLock, started)
 	if errors.Is(err, lease.ErrLost) {
 		return &LostOwnershipError{}
 	}
@@ -310,7 +316,9 @@ func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Co
 	if err != nil {
 		return nil, err
 	}
+	started := time.Now()
 	row, err := scanConversation(ownership.FenceRow(ctx, tx, held, conversationFields...))
+	recordTransactionPhase(ctx, conversationLock, started)
 	if err != nil {
 		return nil, ownerReadError(err)
 	}
@@ -324,7 +332,10 @@ func lockOwnerField(ctx context.Context, tx *sql.Tx, owner Owner, column string,
 	if err != nil {
 		return err
 	}
-	if err := ownership.FenceRow(ctx, tx, held, column).Scan(dest); err != nil {
+	started := time.Now()
+	err = ownership.FenceRow(ctx, tx, held, column).Scan(dest)
+	recordTransactionPhase(ctx, conversationLock, started)
+	if err != nil {
 		return ownerReadError(err)
 	}
 	return nil
@@ -342,9 +353,11 @@ func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversatio
 	if err != nil {
 		return nil, err
 	}
+	started := time.Now()
 	err = ownership.FenceRow(ctx, tx, held, "id", "generation", "owner", "pending_intent_id", "pending_intent_kind", "stopped", "api").Scan(
 		&conversation.ID, &conversation.Generation, &currentOwner, &pending.id, &pending.kind, &conversation.Stopped, &conversation.API,
 	)
+	recordTransactionPhase(ctx, conversationLock, started)
 	if err != nil {
 		return nil, ownerReadError(err)
 	}
@@ -361,16 +374,18 @@ func lockSessionHeader(ctx context.Context, tx *sql.Tx, sessionID string) (*Conv
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, nil, err
 	}
+	started := time.Now()
 	conversation, err := scanConversation(tx.QueryRowContext(ctx, `SELECT `+conversationColumns+` FROM sampler_conversation
 		WHERE id=(SELECT conversation_id FROM sampler_session WHERE id=$1) FOR UPDATE`, sessionID))
+	recordTransactionPhase(ctx, conversationLock, started)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
 	if err != nil {
 		return nil, nil, err
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
-		FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID))
+	session, err := queryLockedSession(ctx, tx, `SELECT `+sessionColumns+`
+		FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
 	}
@@ -381,8 +396,8 @@ func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conv
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, err
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
-		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID))
+	session, err := queryLockedSession(ctx, tx, `SELECT `+sessionColumns+`
+		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}

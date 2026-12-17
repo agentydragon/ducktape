@@ -28,6 +28,7 @@ var defaultMetrics = sync.OnceValue(func() *instruments {
 type instruments struct {
 	generation, lag, projection, transaction, phase, databasePhase, toCell, toSampling metric.Float64Histogram
 	handoffPhase, handoffIntervening, toRequest, sharedHandoffPhase                    metric.Float64Histogram
+	contextTransactionPhase                                                            metric.Float64Histogram
 	batch                                                                              metric.Int64Histogram
 	events, pairs                                                                      metric.Int64Counter
 	terminalWireReads                                                                  metric.Int64Histogram
@@ -51,6 +52,8 @@ func newInstruments(m metric.Meter) *instruments {
 		phase: seconds("evidence_phase"),
 		databasePhase: must(m.Float64Histogram("sampler_database_transaction_phase_seconds",
 			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.0001, .00025, .0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10))),
+		contextTransactionPhase: must(m.Float64Histogram("sampler_context_transaction_phase_seconds",
+			metric.WithUnit("s"), metric.WithExplicitBucketBoundaries(.0001, .0005, .001, .005, .025, .1, .5, 1, 2.5, 5, 10, 20, 30))),
 		toCell:     seconds("sampling_result_to_cell_dispatch"),
 		toSampling: seconds("cell_result_to_sampling_dispatch"),
 		handoffPhase: must(m.Float64Histogram("sampler_handoff_phase_seconds",
@@ -254,6 +257,20 @@ func DatabaseTransactionPhase(ctx context.Context, phase string, elapsed time.Du
 
 func (i *instruments) recordDatabaseTransactionPhase(ctx context.Context, phase string, elapsed time.Duration) {
 	i.databasePhase.Record(ctx, elapsed.Seconds(), label("phase", phase))
+}
+
+// ContextTransactionPhase records one cumulative phase after its transaction ends.
+// Callers supply a fixed phase name. The outcome describes the whole transaction.
+func ContextTransactionPhase(ctx context.Context, operation, phase string, elapsed time.Duration, err error) {
+	outcome := "ok"
+	if err != nil {
+		outcome = "error"
+	}
+	defaultMetrics().contextTransactionPhase.Record(ctx, elapsed.Seconds(), metric.WithAttributes(
+		attribute.String("operation_group", operationGroup(operation)),
+		attribute.String("phase", phase),
+		attribute.String("outcome", outcome),
+	))
 }
 
 func Transaction(ctx context.Context, start time.Time, size int, err error) {
