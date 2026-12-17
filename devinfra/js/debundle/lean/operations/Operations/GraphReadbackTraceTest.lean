@@ -675,7 +675,7 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                   let wrongCellCandidate : Program := { next.checked.program with modules := next.checked.program.modules.map fun m =>
                     { m with exports := m.exports.map fun (publicName, localName) =>
                       (publicName, if publicName == "answer" then "decoy" else localName) } }
-                  let target := (← IO.ofExcept (checkLink next.layout.installed)).forWorld world next.startupDisplay
+                  let target := (← IO.ofExcept next.layout.link).forWorld world next.startupDisplay
                   let promiseBaseline := (GraphState.applyKeepGoing_context run).2.trans
                     (GraphState.init_promises initialized)
                   let admittedNext : HostPromise.Worlds next.promises world := by
@@ -700,7 +700,8 @@ private def checkEnding (shouldThrow : Bool) (rejectHandler := false)
                         | throw (IO.userError "the candidate did not use the final startup display")
                       unless final.jobs.size == (if rejectHandler then 2 else 1) && candidateFinal.jobs == final.jobs do
                         throw (IO.userError "the synchronous readback did not preserve its pending realm jobs")
-                      let ⟨startup⟩ ← IO.ofExcept (checkWorldStartup next.installed next.layout.installed next.startupDisplay admittedNext)
+                      -- The bounded trace still has pending jobs. Publication needs full startup.
+                      let (_, ⟨startup⟩) ← IO.ofExcept (next.checkSavedStartup admittedNext exactRun)
                       let stagedPublication ← printGraph input next fun staged => do
                         let ⟨installedProof, _answerReadback⟩ := GraphState.applyKeepGoing_startupReadback
                           initialized run staged.decoded source target (fuel := fuel) same (ending := .ok ()) (final := final) trace
