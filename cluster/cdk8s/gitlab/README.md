@@ -12,8 +12,7 @@ See the [repository migration tracker](../../docs/plans/forgejo_to_gitlab_migrat
 
 1. Finish spike retirement before deploying this configuration. In particular, verify the
    spike's CiliumEnvoyConfig for GitLab Shell has gone. The old and new listeners both bind
-   port 2223 on every HIL gateway node. Keep Forgejo serving its repositories until their
-   separate import and cutover have been accepted.
+   port 2223 on every HIL gateway node.
 2. Verify three Ready OVH control-plane nodes each have 50 GiB of `piraeus-ssd-local` capacity
    for Gitaly. Two CNPG instances each need another 25 GiB of SSD storage and scheduling
    headroom for PostgreSQL and the backup sidecar. Verify no production buckets or state

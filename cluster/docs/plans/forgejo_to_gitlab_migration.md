@@ -2,12 +2,10 @@
 
 ## Status on 2026-12-15
 
-GitLab is authoritative for the six repositories below. The first five Forgejo originals have been deleted;
-`haku/haku-state` is archived on Forgejo. The checkboxes track repository cutover. Remaining workload checks are
-listed separately. `agentydragon/ducktape` and
-`agentydragon/gaffer-private` will not move to GitLab (operator, 2026-12-12). Before Forgejo retires, move
-any remaining Forgejo consumers of them elsewhere. `gaffer-private`'s Ducktape flake input moves to GitHub in
-[gaffer-private#1727](https://github.com/agentydragon/gaffer-private/pull/1727). The Forgejo OCI registry is a separate migration. Keep Forgejo running.
+GitLab is authoritative for the six repositories below, and images publish to the GitLab registry. Forgejo,
+its database, repository volume and buckets are deleted without a backup (operator, 2026-12-17).
+`agentydragon/ducktape` and `agentydragon/gaffer-private` stay on GitHub. The checkboxes track repository
+cutover; remaining workload checks are listed separately.
 
 ## Completed repository cutovers
 
@@ -70,8 +68,7 @@ chose not to require a restore rehearsal as a migration gate.
 ## Starting point and architecture
 
 - The evaluation instance and its disposable data were retired. A fresh `gitlab` release runs at
-  `gitlab.allegedly.works` with registry `registry-gitlab.allegedly.works`. Keep Forgejo authoritative for
-  each remaining repository until its consumer cutover. The [production rollout](../../cdk8s/gitlab/README.md)
+  `gitlab.allegedly.works` with registry `registry-gitlab.allegedly.works`. The [production rollout](../../cdk8s/gitlab/README.md)
   describes the installation order and verification.
 - Production Gitaly uses three independent 50 GiB local SSD volumes, one per OVH control-plane node, with
   replication factor three at the application layer. The evaluation used local HDDs on three OVH workers.
@@ -270,18 +267,7 @@ Gate: compare final ref/LFS inventories, permissions, SSH and API behavior, work
 revisions and images by digest, plus monitored failure-free observation for an agreed period. All differences need an
 explicit disposition.
 
-## Phase 5: retire Forgejo
-
-Only after every consumer, dormant/rollback image, host reference, Forgejo-specific API client, secret rotator,
-workflow, webhook, runner, root state owner and object-store dependency is migrated or explicitly retained: take and
-retain an independent Forgejo backup; preserve user-authored repo and package data and all required cryptographic keys;
-establish a retention period; and remove controllers/dependencies in a separately reviewed sequence. Prevent Terraform
-or Flux prune from deleting resources or credentials still in use. Retire the SeaweedFS CSI Git PVC only after its data
-and the old service's recovery obligations are satisfied. Do not delete volume replicas to resolve prior index
-inconsistencies without separate evidence.
-
 ## Decisions deferred beyond repository cutover
 
-Before migrating OCI, decide how to group registry projects and handle mirrors. Before service retirement,
-agree on outage and data-loss objectives and whether to retain a read-only Forgejo instance. Evaluate any
+Before migrating OCI, decide how to group registry projects and handle mirrors. Evaluate any
 change to Gitaly's storage backend separately for production readiness, licensing and SeaweedFS compatibility.

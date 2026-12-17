@@ -130,14 +130,7 @@ from cluster.cdk8s.cnpg import operator
 from cluster.cdk8s.dcgm_exporter import exporter as dcgm_exporter_exporter
 from cluster.cdk8s.external_secrets import config as external_secrets_config, operator as external_secrets_operator
 from cluster.cdk8s.fleet_rules import add_fleet_rules
-from cluster.cdk8s.forgejo import (
-    app as forgejo_app,
-    budget_namespace as forgejo_budget_namespace,
-    cache as forgejo_cache,
-    db as forgejo_db,
-    flux_kustomizations as forgejo_flux_kustomizations,
-    namespace as forgejo_namespace,
-)
+from cluster.cdk8s.forgejo import budget_namespace as forgejo_budget_namespace
 from cluster.cdk8s.forgejo_registry import image_automation as forgejo_image_automation
 from cluster.cdk8s.gaffer_private_source import (
     flux_kustomizations as gaffer_private_source_flux_kustomizations,
@@ -1307,28 +1300,6 @@ def generate_manifests(root: Path) -> None:
         suspend=False,
         timeout="5m",
     )
-    forgejo_artifact = artifact("forgejo", f"{HAND_WRITTEN_ROOT}/forgejo")
-    forgejo_kustomization = forgejo_flux_kustomizations.forgejo(
-        flux_chart,
-        write_directory(
-            root,
-            forgejo_artifact,
-            forgejo_namespace.chart,
-            forgejo_db.chart,
-            forgejo_cache.chart,
-            forgejo_app.chart,
-            siblings=[
-                "forgejo-db-ssd-creds.sops.yaml",
-                "forgejo-admin-password.sops.yaml",
-                "forgejo-secret-key.sops.yaml",
-            ],
-        ),
-        cnpg_kustomization,
-        external_secrets_operator_kustomization,
-        seaweedfs_operator_kustomization,
-        monitoring_crds_kustomization,
-        valkey_kustomization,
-    )
     gitlab_dependencies_artifact = artifact("gitlab-dependencies", gitlab_dependencies.OUTPUT_DIR)
     gitlab_dependencies_kustomization = gitlab_flux.dependencies(
         flux_chart,
@@ -2268,7 +2239,6 @@ def generate_manifests(root: Path) -> None:
         "cnpg-system": cnpg_kustomization,
         "external-dns": external_dns_kustomization,
         "haku-console": haku_console_kustomization,
-        "forgejo": forgejo_kustomization,
         "gatus": gatus_kustomization,
         "grocy-sf": grocy_sf_kustomization,
         "grocy-vallejo": grocy_vallejo_kustomization,
@@ -2323,7 +2293,6 @@ def generate_manifests(root: Path) -> None:
             route53_domain_delegation_artifact,
             external_secrets_config_artifact,
             external_secrets_operator_artifact,
-            forgejo_artifact,
             gitlab_dependencies_artifact,
             gitlab_app_artifact,
             gitlab_bootstrap_artifact,

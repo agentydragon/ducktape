@@ -21,7 +21,7 @@ bb run //cluster/skills/flux_reconcile_audit:audit --
 bb run //cluster/skills/flux_reconcile_audit:audit -- --window 30m
 
 # Drill into one resource
-bb run //cluster/skills/flux_reconcile_audit:audit -- --window 1h --name forgejo
+bb run //cluster/skills/flux_reconcile_audit:audit -- --window 1h --name gitlab
 
 # Week-long view with Mimir p99 and Loki counts (needs the port-forwards below)
 bb run //cluster/skills/flux_reconcile_audit:audit -- --window 7d --include-mimir --include-loki

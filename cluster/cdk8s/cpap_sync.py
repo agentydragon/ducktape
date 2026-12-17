@@ -321,7 +321,7 @@ def chart(app: App) -> Chart:
             namespace=NAMESPACE,
             annotations={
                 "description": (
-                    "The sync Job may resolve DNS, reach the in-cluster CPAP gateway Service, and push to Forgejo "
+                    "The sync Job may resolve DNS, reach the in-cluster CPAP gateway Service, and push to GitLab "
                     "through the cluster gateway."
                 )
             },

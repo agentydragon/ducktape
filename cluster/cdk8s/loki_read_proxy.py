@@ -48,7 +48,6 @@ NAMESPACE_ALLOWLIST = (
     "docker-ci",
     "external-dns",
     "flux-system",
-    "forgejo",
     "gatus",
     "grocy-sf",
     "grocy-vallejo",

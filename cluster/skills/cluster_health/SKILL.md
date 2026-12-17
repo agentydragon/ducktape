@@ -106,8 +106,8 @@ Include the root cause (or best hypothesis) in the report, not just "pod is fail
 
 When images fail to pull, trace the full pipeline:
 
-- Check if the image exists in its registry (ghcr.io, or the Forgejo registry at
-  `git.allegedly.works`)
+- Check if the image exists in its registry (ghcr.io, or the GitLab registry at
+  `registry-gitlab.allegedly.works`)
 - Check if the CI build that produces the image succeeded — look at GitHub Actions
   workflows (`gh run list`), BuildBuddy invocations, or the relevant
   `.github/workflows/` pipeline
