@@ -9330,6 +9330,240 @@
             }
           ]
         }
+      },
+      "44": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "type": "timeseries-multi",
+                  "typeVersion": [0, 1],
+                  "custom": {
+                    "resultType": "matrix",
+                    "calculatedMinStep": 900000
+                  }
+                },
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": "time",
+                    "typeInfo": {
+                      "frame": "time.Time"
+                    },
+                    "config": {
+                      "interval": 900000
+                    }
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {},
+                    "config": {
+                      "displayNameFromDS": "Cluster total"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  [1738408500000, 1738409400000, 1738410300000, 1738411200000],
+                  [0, 3, 12, 6]
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "45": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "type": "timeseries-multi",
+                  "typeVersion": [0, 1],
+                  "custom": {
+                    "resultType": "matrix",
+                    "calculatedMinStep": 900000
+                  }
+                },
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": "time",
+                    "typeInfo": {
+                      "frame": "time.Time"
+                    },
+                    "config": {
+                      "interval": 900000
+                    }
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "pod": "volume-hdd-a",
+                      "address": "master-0"
+                    },
+                    "config": {
+                      "displayNameFromDS": "volume-hdd-a master-0"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  [1738408500000, 1738409400000, 1738410300000, 1738411200000],
+                  [1, 2, 6, 3]
+                ]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "type": "timeseries-multi",
+                  "typeVersion": [0, 1],
+                  "custom": {
+                    "resultType": "matrix",
+                    "calculatedMinStep": 900000
+                  }
+                },
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": "time",
+                    "typeInfo": {
+                      "frame": "time.Time"
+                    },
+                    "config": {
+                      "interval": 900000
+                    }
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "pod": "volume-hdd-b",
+                      "address": "master-1"
+                    },
+                    "config": {
+                      "displayNameFromDS": "volume-hdd-b master-1"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [
+                  [1738408500000, 1738409400000, 1738410300000, 1738411200000],
+                  [0, 1, 2, 1]
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "46": {
+        "A": {
+          "frames": [
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "type": "numeric-multi",
+                  "typeVersion": [0, 1],
+                  "custom": {
+                    "resultType": "vector",
+                    "calculatedMinStep": 900000
+                  }
+                },
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": "time",
+                    "typeInfo": {
+                      "frame": "time.Time"
+                    },
+                    "config": {
+                      "interval": 900000
+                    }
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "pod": "volume-hdd-a",
+                      "uid": "uid-a"
+                    },
+                    "config": {
+                      "displayNameFromDS": "volume-hdd-a uid-a"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [100]]
+              }
+            },
+            {
+              "schema": {
+                "refId": "A",
+                "meta": {
+                  "type": "numeric-multi",
+                  "typeVersion": [0, 1],
+                  "custom": {
+                    "resultType": "vector",
+                    "calculatedMinStep": 900000
+                  }
+                },
+                "fields": [
+                  {
+                    "name": "Time",
+                    "type": "time",
+                    "typeInfo": {
+                      "frame": "time.Time"
+                    },
+                    "config": {
+                      "interval": 900000
+                    }
+                  },
+                  {
+                    "name": "Value",
+                    "type": "number",
+                    "typeInfo": {
+                      "frame": "float64"
+                    },
+                    "labels": {
+                      "pod": "volume-hdd-b",
+                      "uid": "uid-b"
+                    },
+                    "config": {
+                      "displayNameFromDS": "volume-hdd-b uid-b"
+                    }
+                  }
+                ]
+              },
+              "data": {
+                "values": [[1738411200000], [1200]]
+              }
+            }
+          ]
+        }
       }
     },
     "variables": {

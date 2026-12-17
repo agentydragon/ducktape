@@ -9,6 +9,7 @@ from cluster.cdk8s.monitoring.dashboards.foundation import (
     storage_panel,
 )
 from cluster.cdk8s.monitoring.pod_nodes import pod_node_join
+from cluster.cdk8s.seaweedfs import health_promql
 
 _SELECTED_NODE = 'node=~"$node"'
 _SEAWEEDFS_JOIN = pod_node_join('namespace="seaweedfs"', _SELECTED_NODE)
@@ -239,6 +240,51 @@ def build_dashboard() -> dashboard.Dashboard:
                 legend="{{node}} {{pod}}",
                 description=_CLICKHOUSE_DESCRIPTION,
                 position=dashboard.GridPos(x=12, y=85),
+            ),
+            dashboard.RowPanel(
+                title="SeaweedFS service health", grid_pos=dashboard.GridPos(h=1, w=24, y=94), id_val=47
+            ),
+            storage_panel(
+                44,
+                "Master heartbeat stream errors · 5 min",
+                health_promql.MASTER_HEARTBEAT_STREAM_ERRORS_5M,
+                legend="Cluster total",
+                description=(
+                    "Cluster-wide five-minute increase in the SeaweedFS masters' type=error heartbeat counters. "
+                    "This matches the warning threshold of more than 10 errors for 2 minutes. It records heartbeat "
+                    "stream errors and does not prove that a volume server missed the master's timeout or left topology."
+                ),
+                position=dashboard.GridPos(y=95),
+                field=dashboard.FieldConfig(unit="short", min_val=0),
+            ),
+            storage_panel(
+                45,
+                "Volume-server master disconnections · 1 h",
+                health_promql.VOLUME_SERVER_MASTER_DISCONNECTIONS_1H,
+                legend="{{pod}} {{address}}",
+                description=(
+                    "One-hour increase in the SeaweedFS volume-server master-disconnection counter by server pod "
+                    "and master address. Correlate changes with heartbeat errors and replica placement before "
+                    "treating them as an outage."
+                ),
+                position=dashboard.GridPos(x=12, y=95),
+                field=dashboard.FieldConfig(unit="short", min_val=0),
+            ),
+            storage_panel(
+                46,
+                "Recent volume-server OOM terminations · 24 h",
+                health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H_RECORDING,
+                legend="{{pod}} {{uid}}",
+                description=(
+                    "Age in seconds of volume-container terminations for which kube-state-metrics reported "
+                    "reason=OOMKilled, limited to termination timestamps in the past 24 hours. Reason and "
+                    "timestamp are joined at each evaluation by pod UID before retaining the event, so a later "
+                    "non-OOM termination cannot make an older OOM look newer. An empty table means no recent OOM "
+                    "termination is currently reported."
+                ),
+                position=dashboard.GridPos(y=104, w=24, h=8),
+                table_view=True,
+                field=dashboard.FieldConfig(unit="s", decimals=0, min_val=0),
             ),
         ],
         templating=dashboard.DashboardDashboardTemplating(
