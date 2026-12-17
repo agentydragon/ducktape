@@ -6867,6 +6867,7 @@ lean_library(
         ":operations_effect_bridge",
         ":operations_machine_prefix",
         ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
