@@ -214,18 +214,41 @@ replacement returns zero at seven ticks and exhausts at six. An arrow
 keeps its lexical receiver. A proxy carrying the same ordinary code
 forwards to the arrow, a class call throws and a deferred body refuses.
 
+## 2026-12-17: separating placement decisions from evaluation
+
+At `8bae6c4c08`, [exact placement](Operations/JointDecision.lean)
+records the original lexical writes or intrinsic capture, the shared
+suffix and the link boundary. The [audit](Operations/LegacyHolds.lean)
+derives the evaluator result from that evidence. Keep the two fuel
+checks separate: the [capture test](Operations/MachineProjectionTest.lean)
+needs four ticks in the evaluator and ten in the machine. Equality at
+one machine budget cannot justify equality at the same evaluator budget.
+
+The [suspended alias](Operations/MachineExchangeTest.lean) needs a
+different check. A layout can have an exact evaluator proof but only a
+script for machine startup. Check the linked prefix and carry the
+reached state, including the pending activation, into the suffix.
+Equal exhaustion at eight ticks does not justify treating different
+prefix scopes as identical.
+
+The [region](../EsmSplit/CoreJS/RegionFrame.lean) and
+[request](../EsmSplit/CoreJS/Request/Frame.lean) proofs now stand
+apart from recursive execution. Seven CLI modules lost both old
+dependencies. [Request.EvalFrame](../EsmSplit/CoreJS/Request/EvalFrame.lean)
+still needs them, giving a net reduction of six. In particular the
+conversation example must import the recursive proof directly.
+
 ## 2026-12-17: counting evaluator dependencies
 
-Direct imports of Eval fell from 72 to 7. Many modules still reach it
-through shared proofs. Across all Lean sources here, including tests,
-DirectCallSchedule gained dependents even as its [CLI count](PLAN.md#one-machine-and-one-schedule)
-fell. Track both before deleting an old scheduler.
+Compare `2bb1c70425` with `8bae6c4c08`. A new direct import can expose a
+remaining dependency while the [CLI count](PLAN.md#one-machine-and-one-schedule)
+falls. Count test and audit clients too before deleting a scheduler.
 
 | CoreJS module      | Direct importers | All dependents | CLI dependents |
 | ------------------ | ---------------: | -------------: | -------------: |
-| Eval               |           72 → 7 |      377 → 288 |      145 → 100 |
-| Schedule           |            6 → 6 |      289 → 272 |       119 → 92 |
-| DirectCallSchedule |            4 → 3 |      148 → 169 |        32 → 26 |
+| Eval               |           72 → 9 |      377 → 281 |       145 → 87 |
+| Schedule           |           6 → 10 |      289 → 261 |       119 → 77 |
+| DirectCallSchedule |            4 → 2 |       148 → 45 |         32 → 0 |
 
 Run from `devinfra/js/debundle/lean` with both commits available.
 The last three columns of output match the table, one revision per line.
@@ -237,7 +260,7 @@ modules and implicit dependencies are outside this scan. Use Bazel
 dependency checks and compile the affected callers before retiring a path.
 
 ```bash
-python - 2bb1c70425 70049b58d0 HEAD <<'PY'
+python - 2bb1c70425 8bae6c4c08 HEAD <<'PY'
 from collections import defaultdict
 from subprocess import check_output
 from sys import argv

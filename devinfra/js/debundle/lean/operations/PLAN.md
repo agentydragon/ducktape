@@ -191,10 +191,10 @@ depend directly or indirectly on each old CoreJS module. See the
 [reproduction and wider test counts](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies).
 Rows overlap. The goal for each is zero.
 
-| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `d771ae6eaf` |
+| Module             | Dec 14, `2bb1c70425` | Dec 17, `70049b58d0` | Dec 17, `8bae6c4c08` |
 | ------------------ | -------------------: | -------------------: | -------------------: |
-| Eval               |                  145 |                  100 |                   93 |
-| Schedule           |                  119 |                   92 |                   83 |
+| Eval               |                  145 |                  100 |                   87 |
+| Schedule           |                  119 |                   92 |                   77 |
 | DirectCallSchedule |                   32 |                   26 |                    0 |
 
 **Remaining dependencies.** The [build check](BUILD.bazel)
@@ -204,24 +204,21 @@ machine schedules, suspended prefixes, machine families and the
 [Startup transfer](Operations/StartupTransfer.lean) projects the machine
 inputs from `CheckedSchedule`. The CLI still needs the layout proof.
 
-- [Schedule](Operations/Schedule.lean) uses the evaluator for ordered
-  links, exact exchanges and the linked pivot fallback. Track which
-  decisions save a machine proof for every bound and which only save a
-  script. Reuse the [pivot export evidence](https://github.com/agentydragon/ducktape/pull/25627)
-  for array spreads. For a stable property read, pass evidence that the
-  world satisfies the effective host promises. A filtered promise must
-  stay unavailable across a conflicting write.
-- Keep the [graph import check](BUILD.bazel) on both Graph and Main.
-  [Ordinary placement](Operations/ConstantCallPlacement.lean) now uses
-  the linked callee at the call site. Arbitrary handlers remain in
-  [GraphOpenCall](Operations/GraphOpenCall.lean). Cover both the saved
-  callee and its overwrite when changing the shared schedule laws.
-- Follow `MoveProof.behavioral` back to the decisions that construct
-  `Strength.Holds`. Start with exact exchanges that already supply
-  all-budget machine evidence. Separate the remaining synchronous
-  obligation there, and audit the old corollaries through
-  [LegacyHolds](Operations/LegacyHolds.lean). Preserve the small-budget
-  controls and the strict startup completion check.
+- [Schedule](Operations/Schedule.lean) now accepts exact lexical and
+  intrinsic capture exchanges from [the machine decision](Operations/JointDecision.lean).
+  Keep the effective host promises with each capture. A conflicting
+  write can remove a promise before placement.
+- Migrate [constant calls](Operations/ConstantCallPlacement.lean) next.
+  Keep the linked callee, its overwrite controls and the shared suffix
+  in the decision. Move the last use of the synchronous
+  [joint placement proof](Operations/JointPlacement.lean) to the audit.
+  Then follow `BehaviorEvidence.legacy` through the remaining stable
+  reads, dense exchanges and linked pivots. Preserve the strength of
+  each result and the strict startup completion check.
+- Remove the [synchronous scheduler](../EsmSplit/CoreJS/Schedule.lean)
+  from state and allocation proofs that only need local effects. Check
+  the CLI import graph after each split. Preserve the [frame dependency
+  guard](../BUILD.bazel) and both Graph and Main [guards](BUILD.bazel).
 
 **Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The
