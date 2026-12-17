@@ -3,6 +3,8 @@ package kubeobserve
 import (
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/compute"
+
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -38,5 +40,23 @@ func TestReadDuringVMTeardown(t *testing.T) {
 	w, err = Read(t.Context(), kube, sb, true)
 	if err != nil || w.Launcher == nil || w.Launcher.Name != "first" {
 		t.Fatalf("remaining launcher: %+v, %v", w, err)
+	}
+}
+
+func TestCandidateRequiresLiveIncarnation(t *testing.T) {
+	a := compute.Assignment{EnvironmentUID: "env", Installation: "local"}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{UID: "pod", Labels: map[string]string{sandboxapi.EnvironmentRuntimeCredentialMetadataKey: "credential"}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.0.0.1"}}
+	w := Workload{Pod: pod}
+	if got := w.State(a); got.Candidate == nil || got.Workload.IncarnationUID != "pod" {
+		t.Fatal(got)
+	}
+	pod.Annotations = map[string]string{sandboxapi.FirecrackerRunningAnnotation: "false"}
+	if w.State(a).Candidate != nil {
+		t.Fatal("checkpointed guest offered a route")
+	}
+	vm := &kubevirtv1.VirtualMachine{ObjectMeta: metav1.ObjectMeta{UID: "replacement"}}
+	w = Workload{VM: vm, VMI: &kubevirtv1.VirtualMachineInstance{}, Launcher: pod}
+	if got := w.State(a); got.Phase != compute.Unknown || got.Candidate != nil {
+		t.Fatal(got)
 	}
 }
