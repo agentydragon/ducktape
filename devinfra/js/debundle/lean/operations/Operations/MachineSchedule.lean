@@ -107,12 +107,10 @@ theorem Schedule.beforeAll {pair : CheckedProbePair p q} {count : Nat}
       Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready))
     (w : World) (d : Display) (fuel : Nat) :
     beforeJobs w d fuel p = beforeJobs w d fuel q := by
-  by_cases small : fuel < 2
-  · simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
-      link_from_probe pair.after w d, ← c.ready]
-    exact runUnits_small fuel small empty (fun _ => start) _
-  · obtain ⟨n, rfl⟩ : ∃ n, fuel = n + 2 := ⟨fuel-2, by omega⟩
-    exact c.activeBefore (fun w d => exchanged w d n) w d
+  have higher := fun n => c.activeBefore (n := n) (fun w d => exchanged w d n) w d
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+    link_from_probe pair.after w d, ← c.ready] at higher ⊢
+  exact runUnits_from_two empty higher fuel (fun _ => start)
 
 structure Checked (p q : Program) : Type where
   sameExports : SameExports p q

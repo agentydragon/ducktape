@@ -427,12 +427,24 @@ theorem runUnits_small {us vs : List LinkedUnit} (n : Nat) (small : n < 2)
     | [], _ | _ :: _, [] => contradiction
   | _ + 2 => omega
 
-/-- The machine agrees before the drain, including any captured continuations.
-For the first two budgets we also need to compare the first actions on the full rows. -/
+/-- Lift a transfer at two ticks and above to the requested fuel. At zero
+only emptiness matters; at one compare the original, unfiltered starts. -/
+theorem runUnits_from_two {us vs : List LinkedUnit} {s : State w}
+    (empty : us.isEmpty = vs.isEmpty)
+    (higher : ∀ k, Machine.runUnits (k+2) us s = Machine.runUnits (k+2) vs s)
+    (n : Nat) (start : n = 1 → sameStart us vs = true) :
+    Machine.runUnits n us s = Machine.runUnits n vs s := by
+  by_cases small : n < 2
+  · exact runUnits_small n small empty start s
+  · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
+    exact higher k
+
+/-- The ordered proof covers all checkpoints except a potentially
+different first transition at one tick. -/
 structure Evidence (p q : Program) : Prop where
   units : ∀ {world : World} {display : Display} (left : CheckedLink p world display)
     (right : CheckedLink q world display) (n : Nat),
-    (2 ≤ n ∨ sameStart (unitsOf left.linked) (unitsOf right.linked) = true) →
+    (n = 1 → sameStart (unitsOf left.linked) (unitsOf right.linked) = true) →
     Machine.runUnits n (unitsOf left.linked) left.ready =
       Machine.runUnits n (unitsOf right.linked) right.ready
 
@@ -451,11 +463,8 @@ theorem evidence {p q : Program} {d : Display} (proof : OrderedLinks p q)
   constructor
   intro world display left right n bound
   rw [unique left (pair.before.forWorld world display), unique right (pair.after.forWorld world display)] at bound ⊢
-  by_cases small : n < 2
-  · simp only [CheckedLink.forWorld, ← ready] at bound ⊢
-    exact runUnits_small n small empty (fun _ => bound.resolve_left (by omega)) _
-  · obtain ⟨k, rfl⟩ : ∃ k, n = k + 2 := ⟨n-2, by omega⟩
-    exact units world display k
+  simp only [CheckedLink.forWorld, ← ready] at bound ⊢
+  exact runUnits_from_two empty (units world display) n bound
 
 /-- Refuse an unsupported scope change before certifying the schedule.
 The structural link proof already checks active order and captured cells. -/
@@ -470,11 +479,11 @@ theorem beforeDrain {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     Machine.runUnits (n+8) (unitsOf l.linked) l.ready =
       Machine.runUnits (n+8) (unitsOf r.linked) r.ready :=
-  (evidence proof l r ok).units l r (n+8) (.inl (by omega))
+  (evidence proof l r ok).units l r (n+8) (by omega)
 
 theorem Evidence.run {p q : Program} {d : Display} (ev : Evidence p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d) (n : Nat)
-    (bound : 2 ≤ n ∨ sameStart (unitsOf l.linked) (unitsOf r.linked) = true) :
+    (bound : n = 1 → sameStart (unitsOf l.linked) (unitsOf r.linked) = true) :
     Machine.runProgram w d n p = Machine.runProgram w d n q :=
   Machine.Suspending.run_eq_of_units l r (ev.units l r n bound)
 
@@ -487,9 +496,8 @@ theorem Evidence.schedule {p q : Program} (ev : Evidence p q) (pair : CheckedPro
   intro world display n
   have same := ev.units (pair.before.forWorld world display) (pair.after.forWorld world display)
     (n + cutoff) (by
-      rcases bound with h | h
-      · exact .inl (by omega)
-      · exact .inr h)
+      intro one
+      exact bound.resolve_left (by omega))
   simpa only [beforeJobs, M.bind_apply, link_from_probe pair.before world display,
     link_from_probe pair.after world display, CheckedLink.forWorld] using same
 
@@ -499,14 +507,14 @@ theorem Evidence.ends {p q : Program} (ev : Evidence p q) (pair : CheckedProbePa
     (world : World) (display : Display) (result : Res world Unit) :
     Machine.Suspending.Ends world display p result ↔ Machine.Suspending.Ends world display q result :=
   Machine.Suspending.ends_of_offset (worlds := fun _ => True) (k := 2)
-    (fun w _ d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) (n+2) (.inl (by omega)))
+    (fun w _ d n => ev.run (pair.before.forWorld w d) (pair.after.forWorld w d) (n+2) (by omega))
     world trivial display result
 
 theorem ordered {p q : Program} {d : Display} (proof : OrderedLinks p q)
     (l : CheckedLink p w d) (r : CheckedLink q w d)
     (ok : compatible (active l) (active r) = true) (n : Nat) :
     Machine.runProgram w d (n+8) p = Machine.runProgram w d (n+8) q :=
-  (evidence proof l r ok).run l r (n+8) (.inl (by omega))
+  (evidence proof l r ok).run l r (n+8) (by omega)
 
 end EsmSplit.Approaches.Operations.OrderedMachine
 

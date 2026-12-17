@@ -3060,6 +3060,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.OrderedMachine.beforeDrain",
         "EsmSplit.Approaches.Operations.OrderedMachine.direct_same",
         "EsmSplit.Approaches.Operations.OrderedMachine.evidence",
+        "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_from_two",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_lowFuel",
         "EsmSplit.Approaches.Operations.OrderedMachine.runUnits_small",
         "EsmSplit.Approaches.Operations.OrderedMachine.Evidence.ends",
