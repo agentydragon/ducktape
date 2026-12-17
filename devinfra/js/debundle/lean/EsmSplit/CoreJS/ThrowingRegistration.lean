@@ -6,7 +6,7 @@ public import EsmSplit.CoreJS.RetainedCallback
 
 /-! The throwing path in `operations/fixtures/callback_registration`, with
 booleans for the two counter values and a string for the exception. This
-checks one host protocol at the `converse` boundary. Whether a browser
+checks one host protocol at the `Machine.converse` boundary. Whether a browser
 retains and later calls the reader remains a deployment assumption. -/
 
 namespace CoreJS.ThrowingRegistration
@@ -32,29 +32,29 @@ def startup (unit : LinkedUnit) (early : Bool) : Res host Unit :=
   (do
     let arg ← register unit
     let submit : M host Unit :=
-      discard (converse 1 hostCode [] (.host "register" (.prim .undef) [arg] false))
+      discard (Machine.converse 1 hostCode [] (.host "register" (.prim .undef) [arg] false))
     let advance : M host Unit := writeVar owner "value" (.bool true)
     if early then advance >>= fun _ => submit else submit >>= fun _ => advance) (initialState host 2 [])
 
 /-- No handle argument is supplied by the caller. Only the host's saved
 slot determines which closure the request interpreter will call. -/
 def callSaved (fuel : Nat) : M host Val :=
-  converse fuel hostCode [] (.host "recall" (.prim .undef) [] false)
+  Machine.converse fuel hostCode [] (.host "recall" (.prim .undef) [] false)
 
 theorem recall_saved {s : State host} {k : Nat} {v : Primitive} {n : Nat}
     (saved : s.world.state = some k)
-    (reply : invoke (n + 4) k s = .ok (.value (.prim v)) s) :
-    callSaved (n + 5) s = .ok v.val s := by
+    (reply : invokeMachine (n + 7) k s = .ok (.value (.prim v)) s) :
+    callSaved (n + 8) s = .ok v.val s := by
   have ask : talk (.host "recall" (.prim .undef) [] false) s =
       .ok (.call (.handle k) (.prim .undef) []) s := by
     rw [talk_apply, saved]
     change Res.ok (Request.call (.handle k) (.prim .undef) []) (withHostState s (some k)) = _
     rw [← saved]
     rfl
-  unfold callSaved converse
+  unfold callSaved Machine.converse
   simp only [conversationStep, M.bind_apply, ask]
-  change ((attempt (invoke (n + 4) k) >>= fun ans =>
-    toldOf ans >>= converse (n + 4) hostCode []) s) = _
+  change ((attempt (invokeMachine (n + 7) k) >>= fun ans =>
+    toldOf ans >>= Machine.converse (n + 7) hostCode []) s) = _
   simp only [M.bind_apply, attempt, reply]
   cases v <;> rfl
 
@@ -66,7 +66,7 @@ theorem retained_after_throw {unit : LinkedUnit} (same : SameUnit original unit)
       s.world.state = some 0 ∧ s.world.handed[0]? = some ⟨2, 0⟩ ∧
       startup unit false = .throw (.str "registration failed") s ∧
       startup unit true = .throw (.str "registration failed") t ∧
-      ∀ n, callSaved (n + 5) s = .ok (.bool false) s ∧ callSaved (n + 5) t = .ok (.bool true) t := by
+      ∀ n, callSaved (n + 8) s = .ok (.bool false) s ∧ callSaved (n + 8) t = .ok (.bool true) t := by
   obtain ⟨_, s, sent, held, seen⟩ := ordered_hoist_host host same
   refine ⟨withHostState s (some 0), rfl, held, ?_, ?_, fun n => ?_⟩
   · simp only [startup, M.bind_apply, sent]
@@ -88,7 +88,7 @@ def observe (fuel : Nat) : Res host Unit → Option (Val × Val)
   | _ => none
 
 theorem early_write_detected (n : Nat) :
-    observe (n + 5) (startup original false) ≠ observe (n + 5) (startup original true) := by
+    observe (n + 8) (startup original false) ≠ observe (n + 8) (startup original true) := by
   have same : SameUnit original original := ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
   obtain ⟨s, _, _, source, mutant, replies⟩ := retained_after_throw same
   rw [source, mutant]

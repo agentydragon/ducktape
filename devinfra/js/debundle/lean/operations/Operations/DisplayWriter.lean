@@ -1,9 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.EvalRetainedCallback
 public import EsmSplit.CoreJS.HoistedFunctionLink
 public import EsmSplit.CoreJS.Reachability
-public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
 

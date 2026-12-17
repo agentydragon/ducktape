@@ -86,8 +86,7 @@ theorem ongoing :
         let value := Told.value (.prim (.bool false))
         CallbackPrefix 0 (count + 5) initial s
           ((initial, ask) :: List.replicate count (value, ask)) 4 value s := by
-  have same : SameUnit original original := ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host again same
+  obtain ⟨s, sent, seen⟩ := eval_hoist again
   refine ⟨s, sent, ?_⟩
   let ask := Request.call (.handle 0) (.prim .undef) []
   let value := Told.value (.prim (.bool false))

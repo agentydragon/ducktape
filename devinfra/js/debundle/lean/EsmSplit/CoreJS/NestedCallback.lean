@@ -1,8 +1,8 @@
 module
 
 public import EsmSplit.CoreJS.CallbackHandle
-public import EsmSplit.CoreJS.CallbackReader
 public import EsmSplit.CoreJS.ExternalCall
+public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
 
@@ -33,25 +33,6 @@ def host (propagate : Bool) : World where
     | _, st => (.unknown "unexpected nested callback step", st)
 
 variable {w : World} {a b cell : Addr} {o p : Obj} {closed : Env} {k j n : Nat}
-
-open Machine in
-/-- Both returning a value and unwinding a throw cross the same two
-frames. The final tick observes the result with an empty stack. -/
-private theorem returning (m : M w Val) (env : Env) (n : Nat) (s : State w) :
-    (((Next.over [.retStmt, .stmtsRest env []] <$> guarded (do give (.val (← m)))) >>=
-      Machine.run (n + 3) >>= Ret.flow?) >>= Flow.functionResult) s = m s := by
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases m s <;> rfl
-
-open Machine in
-private theorem call_reader {s : State w} (atObj : s.objAt a = some o) (ordinary : o.proxy = none)
-    (code : o.code = some (.closure reader closed [])) (n : Nat) :
-    Machine.call (n + 7) (.obj a) .undef [] s = readVar closed "value" s := by
-  simp only [Machine.call, Machine.dispatch, continuation?, getState, atObj, Option.bind_some, code,
-    dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, ordinary,
-    M.bind_apply, pure, getNonProxyObj, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-  let inner := { closed with this := Val.undef }
-  exact returning (readVar inner "value") inner n s
 
 open Machine in
 /-- Enter the wrapper, evaluate the empty argument list and enter the host.
@@ -123,15 +104,12 @@ def Answer.reply : Answer → Except Val Val
   | .value v => .ok v.val
   | .early => .error (.error .reference CallbackInitialization.message)
 
-def invoke (fuel slot : Nat) : M w Told :=
-  perform (Machine.call fuel) (fun f => Machine.construct fuel f f) hostCode [] (ask slot)
-
 /-- This host always makes exactly one call and then ends the conversation.
 Keep the actual report to the host, even when it catches the exception. -/
 structure Dialogue (slot fuel : Nat) (msg : Told) (s : State (host propagate)) (answer : Answer) : Prop where
   request : talk msg s = .ok (ask slot) s
-  called : invoke (fuel - 1) slot s = answer.delivered s
-  reported : (attempt (invoke (fuel - 1) slot) >>= toldOf) s = .ok answer.report s
+  called : invokeMachine (fuel - 1) slot s = answer.delivered s
+  reported : (attempt (invokeMachine (fuel - 1) slot) >>= toldOf) s = .ok answer.report s
   decision : talk answer.report s = .ok (answer.forward propagate).decision s
   converse : Machine.converse fuel hostCode [] msg s =
     match (generalizing := false) (answer.forward propagate).reply with
@@ -140,16 +118,16 @@ structure Dialogue (slot fuel : Nat) (msg : Told) (s : State (host propagate)) (
 
 theorem dialogue {msg : Told} {answer : Answer}
     (request : talk msg s = .ok (ask k) s)
-    (called : invoke (n + 1) k s = answer.delivered s) :
+    (called : invokeMachine (n + 1) k s = answer.delivered s) :
     Dialogue k (n + 2) msg s answer := by
-  have report : (attempt (invoke (n + 1) k) >>= toldOf) s = .ok answer.report s := by
+  have report : (attempt (invokeMachine (n + 1) k) >>= toldOf) s = .ok answer.report s := by
     rw [M.attempt_bind_apply, called]
     cases answer <;> rfl
   refine ⟨request, called, report, ?_, ?_⟩
   · cases answer <;> cases propagate <;> rfl
   rw [Machine.converse]
   simp only [conversationStep, M.bind_apply, request]
-  change ((attempt (invoke (n + 1) k) >>= fun result =>
+  change ((attempt (invokeMachine (n + 1) k) >>= fun result =>
     toldOf result >>= Machine.converse (n + 1) hostCode []) s) = _
   rw [← bind_assoc, M.bind_apply, report]
   cases answer <;> cases propagate <;> rfl
@@ -170,7 +148,7 @@ theorem nested {answer : Answer} (opaqueCall : worldFunction "recall" = none)
     (remembered : s.world.state = some k)
     (inner : Holds s k a o) (outer : Holds s j b p)
     (ordinary : p.proxy = none) (code : p.code = some (.closure wrapper closed []))
-    (read : invoke (n + 7) k s = answer.delivered s) :
+    (read : invokeMachine (n + 7) k s = answer.delivered s) :
     Dialogue k (n + 8) recallMsg s answer ∧
       Machine.call (n + 17) (.obj b) .undef [] s = Machine.converse (n + 8) hostCode [] recallMsg s ∧
       Dialogue j (n + 18) (registerOuter j) s (answer.forward propagate) ∧
@@ -227,7 +205,7 @@ theorem registration {env : Env} {value : Option Bool} {result : Addr} {id : Nat
   have frame : u.world.state = some k ∧ u.cellAt cell = some ⟨value.map Val.bool, true⟩ := by
     simp only [toW] at sent
     split at sent <;> cases sent <;> exact ⟨remembered, binding⟩
-  have called : invoke (n + 7) k u = (observation value).delivered u := by
+  have called : invokeMachine (n + 7) k u = (observation value).delivered u := by
     change ((fromW (.handle k) >>= fun fn => Machine.call (n + 7) fn .undef [] >>= fun x =>
       toW x >>= fun out => pure (Told.value out)) u) = _
     simp only [M.bind_apply, inner.resolve, call_reader inner.2 ordinary code, readVar, capture,
