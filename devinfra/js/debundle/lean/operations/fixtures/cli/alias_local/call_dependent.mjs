@@ -3,4 +3,4 @@ function make() {
 }
 const root = 6;
 export const copy = make();
-export const marker = copy * 2;
+export const marker = root * copy;
