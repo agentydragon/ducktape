@@ -1990,12 +1990,32 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_joint_decision",
+    testonly = False,
+    srcs = ["Operations/JointDecision.lean"],
+    module_system = True,
+    deps = [
+        ":operations_joint_placement_machine",
+        ":operations_machine_capture",
+    ],
+)
+
+lean_proof_test(
+    name = "joint_decision_axioms_test",
+    modules = ["Operations.JointDecision"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.JointDecision.capture?",
+        "EsmSplit.Approaches.Operations.JointDecision.lexical?",
+    ],
+    deps = [":operations_joint_decision"],
+)
+
+lean_library(
     name = "operations_stable_read",
     testonly = False,
     srcs = ["Operations/StableRead.lean"],
     module_system = True,
     deps = [
-        ":operations_joint_placement",
         ":operations_lexical_exchange",
         ":operations_machine_capture",
         "//devinfra/js/debundle/lean:corejs_host_promise",
@@ -2010,9 +2030,6 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.StableRead.capture?",
         "EsmSplit.Approaches.Operations.StableRead.check",
-        "EsmSplit.Approaches.Operations.StableRead.comparedRuns",
-        "EsmSplit.Approaches.Operations.StableRead.jointCapture?",
-        "EsmSplit.Approaches.Operations.StableRead.jointLexical?",
         "EsmSplit.Approaches.Operations.StableRead.project_runs",
         "EsmSplit.Approaches.Operations.StableRead.read_eq",
         "EsmSplit.Approaches.Operations.StableRead.regexp_eq",
@@ -2086,6 +2103,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_constant_call_placement",
+        ":operations_joint_decision",
         ":operations_machine_capture",
         ":operations_machine_exchange",
         ":operations_machine_exchange_plan",
@@ -2237,8 +2255,20 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
+        ":operations_joint_placement",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
     ],
+)
+
+lean_proof_test(
+    name = "legacy_holds_axioms_test",
+    modules = ["Operations.LegacyHolds"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BehaviorEvidence.holds",
+        "EsmSplit.Approaches.Operations.JointDecision.Placement.runs",
+        "EsmSplit.Approaches.Operations.MoveProof.holds",
+    ],
+    deps = [":operations_legacy_holds"],
 )
 
 lean_library(
@@ -3566,6 +3596,7 @@ assert_no_deps(
     forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_exchange_transfer",
+        "//devinfra/js/debundle/lean/operations:operations_joint_decision",
         "//devinfra/js/debundle/lean/operations:operations_joint_placement_machine",
         "//devinfra/js/debundle/lean/operations:operations_machine_before_jobs",
         "//devinfra/js/debundle/lean/operations:operations_machine_capture",
@@ -3703,7 +3734,10 @@ executable_test(
     name = "operations_machine_projection_test",
     src = "Operations/MachineProjectionTest.lean",
     module_system = True,
-    deps = [":operations_startup_transfer"],
+    deps = [
+        ":operations_legacy_holds",
+        ":operations_startup_transfer",
+    ],
 )
 
 executable_test(
@@ -7015,6 +7049,7 @@ executable_test(
         ":operations_graph",
         ":operations_graph_trace",
         ":operations_host_branch",
+        ":operations_legacy_holds",
         ":operations_machine_direct_call",
         ":operations_machine_export_read",
         ":operations_move",

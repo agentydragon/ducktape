@@ -1,6 +1,7 @@
 module
 
 import Operations.Move
+import Operations.LegacyHolds
 import Operations.MachineExportRead
 import Operations.MachineDirectCall
 import Operations.HostBranch
@@ -359,12 +360,12 @@ private def testInitializerPlacement : IO Unit := do
     let boundary : Thunk (Option (PLift (MachineFamily.Boundary pair))) := Thunk.mk fun _ => do
       let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
       return ⟨exported, empty⟩
-    let joint := StableRead.jointLexical? work boundary
+    let joint := JointDecision.lexical? work boundary
     unless joint.isSome == (n == 7 && tail == 1) do throw (IO.userError "wrong lexical exchange")
-    if let some (machine, ⟨ran⟩) := joint then
+    if let some placed := joint then
       for fuel in [0, 1, 2, 3, 4] do
-        have _before := machine.before World.probe [] fuel
-        have _same := ran World.probe [] fuel
+        have _before := placed.saved.checked.before World.probe trivial [] fuel
+        have _same := placed.runs World.probe trivial [] fuel
         match runUnits fuel rows.after.units (linkState World.probe [] pair.before.ready) with
         | .fuel => unless fuel < 2 do throw (IO.userError "alias exhausted at two")
         | .ok () _ => unless fuel ≥ 2 do throw (IO.userError "alias completed too early")

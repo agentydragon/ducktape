@@ -1,6 +1,5 @@
 module
 
-public import Operations.JointPlacement
 public import Operations.LexicalExchange
 public import Operations.MachineCapture
 public import EsmSplit.CoreJS.HostPromise
@@ -146,7 +145,7 @@ private theorem captureSwap {w : World} {entry : StableIntrinsic} {s : State w}
         (s.assign_comm dest marker v (.num num) apart)
     simp only [runUnits_cons_apply, save n s live, mark (n+2), save n _ kept, states]
 
-private theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
+theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a b : LinkedUnit}
     (first : MachineCapture.First ps ready a b) :
     ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a] := by
   cases first with
@@ -157,49 +156,6 @@ private theorem firstRuns {ps : List HostPromise} {ready : State World.probe} {a
     rw [same]
     exact captureSwap (HostPromise.intrinsics_worlds hw entry mem) direct capture.bound
       (old := old) live marker apart _ _ _ n
-
-/-- Reuse the resolved descriptor, writable cell and matching candidate
-rows already inspected by the machine. The two runners keep their own budgets. -/
-theorem comparedRuns {ps : List HostPromise} {ready : State World.probe} {us vs : List LinkedUnit}
-    (comparison : MachineCapture.Comparison ps ready us vs) :
-    ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready us vs := by
-  obtain ⟨a, b, rfl, seen, tail⟩ := comparison.rows
-  intro w hw d n
-  rw [← runUnits_same n tail]
-  cases seen with
-  | inl first => exact firstRuns first w hw d n
-  | inr back => exact (firstRuns back w hw d n).symm
-
-/-- Certify the actual displaced capture once for both placement and startup. -/
-def jointCapture? (ps : List HostPromise) (work : MachineFamily.Prepared p q)
-    (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (PLift (MachineFamily.CheckedFor (HostPromise.Worlds ps) p q ∧
-      ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) work.pair.before.ready
-        work.rows.before.units work.rows.after.units)) := do
-  let ⟨comparison⟩ ← MachineCapture.compared? ps work.pair.before.ready
-    work.left work.right
-  JointPlacement.finishFor (HostPromise.Worlds ps) work saved (comparedRuns comparison) comparison.machine
-
-/-- Compare the two actual lexical prefixes, including the value of
-each alias at its read. The machine writes also determine the evaluator
-result, so placement needs no second exchange script for these rows. -/
-def jointLexical? (work : MachineFamily.Prepared p q)
-    (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
-    Option (MachineFamily.Checked p q × PLift (∀ w d fuel,
-      runUnits fuel work.rows.before.units (linkState w d work.pair.before.ready) =
-        runUnits fuel work.rows.after.units (linkState w d work.pair.before.ready))) := do
-  let us := work.left
-  let vs := work.right
-  let left ← MachinePrefix.lexicalBudget? work.pair.before.ready us
-  let right ← MachinePrefix.lexicalBudget? work.pair.before.ready vs
-  let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? left.toPrefixBudget right.toPrefixBudget
-  let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty)) | none
-  let ⟨⟨checked, ran⟩⟩ ← JointPlacement.finishFor (fun _ => True) work saved
-    (by
-      intro w _ d n
-      rw [LexicalExchange.lexicalRun left.lexical, LexicalExchange.lexicalRun right.lexical, same, empty])
-    (fun w _ d n => machine w d (n+2))
-  return (⟨checked.sameExports, fun w => checked.before w trivial⟩, ⟨fun w => ran w trivial⟩)
 
 private def captureFirst? (ps : List HostPromise) (ready : State World.probe) :
     (a b : LinkedUnit) → Option (PLift (ExactProjectedSwap.RunsFor (HostPromise.Worlds ps) ready [a,b] [b,a]))
