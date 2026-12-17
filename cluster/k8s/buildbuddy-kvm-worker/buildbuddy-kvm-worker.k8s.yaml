@@ -80,25 +80,6 @@ data:
         rewrite:
           ^(.*)$: gcr/$1
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: buildbuddy-executor
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: pool.kubevirt.io/v1beta1
 kind: VirtualMachinePool
 metadata:
@@ -214,9 +195,9 @@ spec:
               operator: Exists
           volumes:
             - containerDisk:
-                image: git.allegedly.works/ducktape-ci/buildbuddy-kvm-worker-spike@sha256:21df8d193ec6d68d5b1a596b49ef18318cc26019560694ed16462aa6e64a87ff
+                image: registry-gitlab.allegedly.works/agentydragon/ducktape/buildbuddy-kvm-worker-spike@sha256:21df8d193ec6d68d5b1a596b49ef18318cc26019560694ed16462aa6e64a87ff
                 imagePullPolicy: IfNotPresent
-                imagePullSecret: forgejo-images-creds
+                imagePullSecret: ducktape-images-gitlab
               name: rootdisk
             - dataVolume:
                 name: work
