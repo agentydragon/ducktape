@@ -238,10 +238,6 @@ private theorem bundleOrderUnits_env {ss : List Stmt} {frames : List (Nat × Lis
   obtain ⟨p, _, rfl⟩ := List.mem_map.1 member
   rfl
 
-private theorem capture_lookup_of_mem {env : Env} {names : List Name} {name : Name}
-    (member : name ∈ names) : (env.capture names).vars.lookup name = env.vars.lookup name := by
-  simp [Env.capture, lookup_filterMap, List.mem_eraseDups, member]
-
 /-- If `mkPlan` moves one ordinary function declaration across an independent
 primitive const, actual source and planned links preserve every bounded result.
 The function closes over a different earlier const. One checked link of the
@@ -423,11 +419,11 @@ theorem planned_independent_primitive_closure_crossing {ss : List Stmt} {bundle 
     exact (agreeCandidate.vars captureName capturesEarlier).symm.trans sourceCapturedNameCell
   have sourceCapturedCell :
     (sourceEnv'.capture f.free).vars.lookup captureName = some capturedCell := by
-    rw [capture_lookup_of_mem capturesEarlier, sourceEnvEq]
+    rw [(Agree.capture sourceEnv' f.free).vars captureName capturesEarlier, sourceEnvEq]
     exact sourceCapturedNameCell
   have candidateCapturedCell :
     (candidateEnv'.capture f.free).vars.lookup captureName = some capturedCell := by
-    rw [capture_lookup_of_mem capturesEarlier]
+    rw [(Agree.capture candidateEnv' f.free).vars captureName capturesEarlier]
     exact candidateCapturedNameCell
   have functionCellState : before.ready.cellAt functionCell = after.ready.cellAt functionCell := by
     rw [readyEq]

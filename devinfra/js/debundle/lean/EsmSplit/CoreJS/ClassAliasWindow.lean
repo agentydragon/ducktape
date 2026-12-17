@@ -129,9 +129,7 @@ private theorem owner {r src} (nz : r ≠ 0) {id : Nat} (env : Env) (x : Name)
     cases done
     let e := Expr.cls name self ctor members
     have capture : evalExpr (W := w) n (env.capture e.free) e = evalExpr n env e := by
-      apply (same n).expr
-      refine ⟨rfl, rfl, fun z hz => ?_⟩
-      simp only [Env.capture, lookup_filterMap, List.mem_eraseDups, hz, ite_true]
+      exact (same n).expr _ _ e (Agree.capture env e.free)
     change evalExpr n env e _ = .ok v vstate at init
     rw [← capture] at init
     obtain ⟨before, _, hb, _⟩ := hs.2
