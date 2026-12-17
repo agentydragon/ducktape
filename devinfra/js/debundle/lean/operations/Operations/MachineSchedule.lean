@@ -150,7 +150,9 @@ def checkWith (work : Prepared p q)
     Except String (Checked p q) := do
   let rows := work.rows
   let count := work.count
-  let ⟨checked, boundary⟩ ← checkedSuffix work saved
+  let evidence ← checkedSuffix work saved
+  let checked := evidence.down.left
+  let boundary := evidence.down.right
   let left := rows.before.full
   let right := rows.after.full
   let .isTrue start := (inferInstance : Decidable (sameStart left right = true))
