@@ -48,6 +48,7 @@ test("keep native captured accessor registrations in same-target key order", () 
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "accessor-order-")), "out");
   const verdict = split(source, path.join(accessorOrder, "operations.json"), out, 0, ["--host-promise", "ecmascript"]);
   assert.equal(verdict.status, "accepted");
+  assert.ok(existsSync(path.join(out, "accessors.mjs")));
   const emittedConsumer = path.join(out, "consumer.mjs");
   copyFileSync(consumer, emittedConsumer);
   for (const file of [consumer, emittedConsumer]) {
@@ -87,7 +88,7 @@ test("refuse reversing registrations that mutate the same registry", () => {
     ])
   );
   const verdict = split(source, request, out, 1, ["--host-promise", "ecmascript"]);
-  assert.match(JSON.stringify(verdict), /source order/);
+  assert.match(verdict.refusal.reason, /source order/);
   assert.equal(existsSync(out), false);
 });
 
