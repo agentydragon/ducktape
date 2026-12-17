@@ -22,12 +22,8 @@ private theorem afterKey (args : Args es) (agree : Agree (freeExprs es) e e')
     (ret : Returns w k l) (read : M w Val) (receiver : Val) (n : Nat) :
     (Next.over k <$> guarded (lookupMethod read receiver e es) >>= Machine.run n) =
       (Next.over l <$> guarded (lookupMethod read receiver e' es) >>= Machine.run n) := by
-  funext s
-  simp only [lookupMethod, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases read s with
-  | ok callee t => exact congrFun (args.eval agree (ReturnsArgs.call ret callee receiver) n) t
-  | throw err t => exact congrFun (ret.raised n err) t
-  | _ => rfl
+  unfold lookupMethod
+  exact advanceBind (ret.raised n) rfl fun callee => args.eval agree (ReturnsArgs.call ret callee receiver) n
 
 /-- [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
 and [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall). Look up the

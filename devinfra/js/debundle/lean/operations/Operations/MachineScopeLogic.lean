@@ -93,15 +93,10 @@ theorem branch (unwind : ∀ n v, (Machine.run n (.raise v, k) : M w Ret) =
     | zero => rfl
     | succ n =>
       rw [value, value]
-      funext s
-      simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases test v s with
-      | ok b next =>
-        cases b with
-        | true => exact congrFun (onTrue v n) next
-        | false => exact congrFun (onFalse v n) next
-      | throw t next => exact congrFun (unwind n t) next
-      | _ => rfl
+      refine advanceBind (unwind n) rfl fun b => ?_
+      cases b with
+      | true => exact onTrue v n
+      | false => exact onFalse v n
   · intro n v
     cases n with
     | zero => rfl

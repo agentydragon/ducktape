@@ -1,7 +1,7 @@
 module
 
+public import Operations.MachineAdvance
 public import EsmSplit.CoreJS.Fragment
-public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.PrimitiveLiteral
 public import EsmSplit.CoreJS.RegionLocal
 
@@ -34,7 +34,7 @@ theorem advanceBind {α : Type} {m : M w α} {next : α → M w Next} {n : Nat}
       Local r R (Next.over k <$> guarded (next x) >>= Machine.run n)) :
     Local r R (Next.over k <$> guarded (m >>= next) >>= Machine.run n) := by
   intro s t v u sees ok
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply] at ok ⊢
+  rw [MachineScope.advance_bind, M.attempt_bind_apply] at ok ⊢
   cases hit : m s with
   | ok x a =>
     rw [hit] at ok

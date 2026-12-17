@@ -75,18 +75,12 @@ theorem enterAt (m m' : M w Env) (next next' : Env → Next) (n : Nat)
       (m' >>= fun env => pure (Machine.run n (Next.over l (next' env)) : M w Ret))) :
     (Next.over k <$> guarded (do pure (next (← m))) >>= Machine.run n) =
       (Next.over l <$> guarded (do pure (next' (← m'))) >>= Machine.run n) := by
-  funext state
-  have eq := congrFun same state
-  rw [M.bind_apply, M.bind_apply] at eq
-  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-  cases h : m state <;> cases h' : m' state <;> simp only [h, h', pure] at eq <;> try contradiction
-  case ok.ok =>
-    obtain ⟨runEq, rfl⟩ := Res.ok.inj eq
-    exact congrFun runEq _
-  case throw.throw =>
-    cases eq
-    exact congrFun (raised _) _
-  all_goals cases eq <;> rfl
+  rw [advance_saved, advance_saved, same]
+  congr 1
+  funext result
+  cases result with
+  | ok => rfl
+  | error v => exact raised v
 
 theorem ReturnsFlow.enter (ret : ReturnsFlow w k l) (m m' : M w Env) (next : Env → Next) (n : Nat)
     (same : (m >>= fun env => pure (Machine.run n (Next.over k (next env)) : M w Ret)) =
@@ -161,13 +155,7 @@ theorem ScopedStmt.decl (kind : DeclKind) (x : Name) (operand : Scoped a) :
             (Next.over stack <$> guarded (do init env; give (.flow .normal)) >>= Machine.run m) := by
           cases kind <;> rfl
         rw [step, step]
-        rw [initEq]
-        funext state
-        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply]
-        cases init e' state with
-        | ok _ t => exact congrFun (ret.flow m .normal) t
-        | throw err t => exact congrFun (ret.raised m err) t
-        | _ => rfl
+        exact advanceBind (ret.raised m) initEq fun _ => ret.flow m .normal
     · intro m err
       cases m with
       | zero => rfl

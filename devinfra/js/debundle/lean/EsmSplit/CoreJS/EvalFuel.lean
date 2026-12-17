@@ -243,35 +243,16 @@ theorem Mono.stmt_succ (hFuel : n ≤ m) (env : Env) (s : Stmt) :
     (execStmt (n + 1) env s : M W _) ⊑ execStmt (m + 1) env s := by
   cases s with
   | tryCatch body param handler =>
-    unfold execStmt
-    intro s
-    dsimp only
-    rcases ih.stmt env body s with h | h
-    · rw [h]; exact .inl rfl
-    · rw [← h]
-      cases execStmt n env body s with
-      | throw v s' =>
-        dsimp only
-        refine (show _ ⊑ _ from ?_) s'
-        mono ih
-      | _ => exact .inr rfl
+    rw [execStmt_tryCatch, execStmt_tryCatch]
+    refine M.le_bind (attempt_le (ih.stmt env body)) ?_
+    intro result
+    cases result with
+    | ok => exact M.le_refl _
+    | error => exact M.le_bind (M.le_refl _) fun caught => ih.stmt caught handler
   | tryFinally body finalizer =>
-    unfold execStmt
-    intro s
-    dsimp only
-    rcases ih.stmt env body s with h | h
-    · rw [h]; exact .inl rfl
-    · rw [← h]
-      cases execStmt n env body s with
-      | ok flow s' =>
-        dsimp only
-        refine (show _ ⊑ _ from ?_) s'
-        mono ih
-      | throw v s' =>
-        dsimp only
-        refine (show _ ⊑ _ from ?_) s'
-        mono ih
-      | _ => exact .inr rfl
+    rw [execStmt_tryFinally, execStmt_tryFinally]
+    exact M.le_bind (attempt_le (ih.stmt env body)) fun _ =>
+      M.le_bind (ih.stmt env finalizer) fun _ => M.le_refl _
   | decl kind x e => cases kind <;> unfold execStmt <;> mono ih
   | forOf kind pattern source body =>
     simp only [execStmt]

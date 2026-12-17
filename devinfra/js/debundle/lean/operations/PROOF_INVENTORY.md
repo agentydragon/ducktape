@@ -185,12 +185,13 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
 
 ## Completion and pending work
 
-- **Q1. Exceptions.** `StatementFrame.execStmt_reachFrame_step`
-  repeats the split on the outcome of `attempt` for catch and finally.
-  Carry the shared rule into machine proofs: a thrown JS value can
-  enter a handler, but exhaustion, model refusal and contract violations
-  cannot. A returning finally block can override a pending return.
-  Keep the controls in `model/ErrorRealmTest.lean`.
+- **Q1. Exceptions.** [Guarded steps](ENGINEERING_LOG.md#2026-12-17-unwinding-a-machine-step)
+  share the value and throw paths across scope and locality proofs.
+  The evaluator's fuel and reachability proofs use the same catch and
+  finally equations. Keep the getter and return controls in
+  `MachineScopeStatementsTest` and the realm checks in
+  `model/ErrorRealmTest.lean`. A stack that catches a throw still needs
+  its own locality argument.
 - **Q2. Suspension.** [Both await reactions](ENGINEERING_LOG.md#2026-12-17-resuming-an-await)
   now share the machine dispatch proof. The saved frames can return,
   throw or pause again. Only a completed body supplies a result for
