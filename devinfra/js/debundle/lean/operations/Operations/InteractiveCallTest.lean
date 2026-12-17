@@ -26,9 +26,9 @@ private abbrev host : World where
 private def yes : Answer := .ok (.bool true)
 private def both : Protocol := ⟨"choose", [yes, .error (.str "offline"), .ok (.bool false)]⟩
 
-private def graph (arg denial : String) : IO (GraphInput × GraphState) := do
+private def graph (arg denial : String) (suffix := "") : IO (GraphInput × GraphState) := do
   let text := "const f = choose; const answer = f(" ++ arg ++ "); " ++
-    "export let value = 0; if (answer) { value = 1; } else { " ++ denial ++ " }"
+    "export let value = 0; if (answer) { value = 1; } else { " ++ denial ++ " } " ++ suffix
   let parsed ← IO.ofExcept (NativeJs.resolveSource text)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
   let input ← IO.ofExcept (({} : GraphInput).push file)
@@ -89,6 +89,18 @@ private def comparePrograms : IO Unit := do
   if (check a.installed a.installed host [] 0 1 1 both).isOk then
     throw (IO.userError "budget exhaustion counted as equivalence")
 
+private def stoppedJob : IO Unit := do
+  let (_, a) ← graph "2" "later();" "async function later() { await 0; unmodeled(); }"
+  let p := a.installed
+  let cert ← IO.ofExcept (check p p host [] 98 1 1 {both with answers := [yes]})
+  let .ok () pending := cert.source.finish (.ok (.bool false))
+    | throw (IO.userError "denial stopped before the checkpoint")
+  if pending.jobs.isEmpty then throw (IO.userError "denial scheduled no job")
+  unless Machine.drainJobs 100 100 pending matches .unknown _ _ do
+    throw (IO.userError "expected an unmodeled interaction after await")
+  unless check p p host [] 98 1 1 both matches .error "incomplete or different endings" do
+    throw (IO.userError "identical job stops counted as equivalence")
+
 private def thrownReply : IO Unit := do
   let (_, a) ← graph "0" "value = 2;"
   let (_, b) ← graph "1 - 1" "value = 2;"
@@ -144,5 +156,6 @@ private def readback : IO Unit := do
 
 public def main : IO Unit := do
   comparePrograms
+  stoppedJob
   thrownReply
   readback
