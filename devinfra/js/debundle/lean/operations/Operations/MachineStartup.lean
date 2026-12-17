@@ -1,53 +1,16 @@
 module
 
+public import Operations.GraphRealization
+public import Operations.MachineStartupEvidence
 public import Operations.StartupTransfer
-public import Operations.SuspendExchange
-public import EsmSplit.CoreJS.HostAdmission
 
 @[expose] public section
 
 namespace EsmSplit.Approaches.Operations.MachineStartup
 
-open CoreJS CoreJS.LinkedBehavior SuspendExchange
+open CoreJS CoreJS.LinkedBehavior
 
-variable {ps : List HostPromise} {p q : Program} {w : World} {d : Display} {fuel : Nat}
-
-/-- A bounded normal startup in the suspending semantics. The two states
-separate evaluation from the drain; neither queue shape nor settlement of
-any particular promise is part of normality. -/
-structure Evidence (ps : List HostPromise) (p : Program) (w : World) (d : Display) (fuel : Nat) where
-  admitted : HostPromise.Worlds ps w
-  linked : CheckedLink p w d
-  evaluated : State w
-  final : State w
-  units : startup linked fuel = .ok () evaluated
-  drained : Machine.drainJobs fuel fuel evaluated = .ok () final
-
-theorem Evidence.normal (e : Evidence ps p w d fuel) :
-    Machine.runProgram w d fuel p = .ok () e.final :=
-  completes e.linked e.units e.drained
-
-/-- Check observations and guarded heap restrictions in the supplied world.
-A successful link or an empty queue alone never suffices. -/
-def produce (ps : List HostPromise) (p : Program) (d : Display) (fuel : Nat)
-    {facts : HostPremises} (observed : facts.Satisfied w) :
-    Except String (Evidence ps p w d fuel) := do
-  let linked := (← checkLink p).forWorld w d
-  let ⟨evidence⟩ ← HostPromise.admitStartup observed linked.ready ps
-  match units : startup linked fuel with
-  | .ok () evaluated =>
-    match drained : Machine.drainJobs fuel fuel evaluated with
-    | .ok () final => return ⟨evidence.admitted, linked, evaluated, final, units, drained⟩
-    | .fuel => throw "machine drain exhausted"
-    | _ => throw "machine drain did not complete normally"
-  | .fuel => throw "machine evaluation exhausted"
-  | _ => throw "machine evaluation did not complete normally"
-
-/-- Equal linked evaluation transports the very same drain, including
-any jobs enqueued by earlier resumptions. -/
-def carry (src : Evidence ps p w d fuel) (target : CheckedLink q w d)
-    (same : startup src.linked fuel = startup target fuel) : Evidence ps q w d fuel :=
-  ⟨src.admitted, target, src.evaluated, src.final, same.symm.trans src.units, src.drained⟩
+variable {ps : List HostPromise} {p : Program} {w : World} {fuel : Nat}
 
 structure Staged (input : GraphInput) (next : GraphState) (tree : EsmSplit.ModuleFiles.Readback)
     (src : Evidence ps p w next.startupDisplay fuel) where
@@ -67,7 +30,8 @@ theorem Staged.both {input next tree} {src : Evidence ps p w next.startupDisplay
 
 theorem Staged.beforeDrain {input next tree} {src : Evidence ps p w next.startupDisplay fuel}
     (s : Staged input next tree src) :
-    startup src.linked fuel = startup s.target.linked fuel := by
+    Machine.runUnits fuel (unitsOf src.linked.linked) src.linked.ready =
+      Machine.runUnits fuel (unitsOf s.target.linked.linked) s.target.linked.ready := by
   rw [src.units, s.target.units, s.sameUnits]
 
 /-- Use the accepted log's saved schedule at its final display, in the
@@ -97,8 +61,7 @@ def stage {entry input} {state next : GraphState} {ops : List Operation}
   let schedule : CheckedSchedule ps state.installed next.layout.installed :=
     ⟨⟨original.link, saved⟩, promises ▸ baseline ▸ next.layout.proof⟩
   let target := saved.forWorld w next.startupDisplay
-  let some ⟨same⟩ := transferUnits ps src.linked target n (some schedule) (.admitted src.admitted)
-    | throw "unsupported machine schedule"
+  let ⟨same⟩ ← checkBeforeJobs src.admitted src.linked target n (some schedule)
   return ⟨decoded, installed, holds, carry src target same, rfl, rfl⟩
 
 end EsmSplit.Approaches.Operations.MachineStartup
