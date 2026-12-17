@@ -154,6 +154,117 @@ theorem Certificate.equivalent (cert : Certificate p q w d n plan) :
     obtain ⟨x, y, left, right, same⟩ := cert.complete r hr.2
     exact ⟨x, y, by rw [left]; rfl, by rw [right]; rfl, same.equivalent plan _ _⟩
 
+/-- The fixed-world handler must implement the proposed answer in the
+captured store, including the effects (if any) before a throw. -/
+def Answers (call : MachineCallBoundary.Request w) (r : Answer) : Prop :=
+  call.dispatch call.state = answer r call.state
+
+theorem resume_answer {units} {start : State w} (s : MachineCallBoundary.Segment n units start)
+    {r : Answer} (ok : Answers s.request r) :
+    s.resume s.request.dispatch = s.resume (answer r) := by
+  unfold Answers at ok
+  simp only [MachineCallBoundary.Segment.resume, M.bind_apply, ok]
+
+/-- The outcome after the first reply is either already final, or the
+actual machine still has to dispatch at the second cut. -/
+def Cursor.continues (result : Res w Unit) : Cursor w n → Prop
+  | .initial => False
+  | .done t => result = t
+  | .waiting b => result = b.segment.resume b.call.dispatch
+
+theorem Start.continues (a : Start p w d n) {r : Answer} {x : Cursor w n}
+    (reached : a.advance r = .ok x) : x.continues (a.cut.finish r) := by
+  cases r with
+  | error e =>
+    change (Except.ok (.done (a.cut.finish (.error e))) : Except String (Cursor w n)) = Except.ok x at reached
+    cases Except.ok.inj reached
+    rfl
+  | ok v =>
+    unfold Start.advance at reached
+    cases found : a.cut.reached.segment.next (answer (.ok v)) a.gap with
+    | error why =>
+      simp [found, bind, Except.bind] at reached
+    | ok next =>
+      simp [found, bind, Except.bind, pure, Except.pure] at reached
+      subst x
+      exact next.run
+
+/-- No second answer is permitted on a first throw. A normal return
+requires exactly one admitted answer at the computed request. -/
+abbrev Reply (spec : Protocol) := {r : Answer // r ∈ spec.answers}
+
+def Cursor.handles {spec : Protocol} (r : Option (Reply spec)) : Cursor w n → Prop
+  | .initial => False
+  | .done _ => r = none
+  | .waiting s => match r with
+    | none => False
+    | some v => Answers s.call v.val
+
+theorem Related.realize {spec : Protocol} {x y : Cursor w n} (rel : Related spec x y)
+    {s t : Res w Unit} (a : x.continues s) (b : y.continues t)
+    (r : Option (Reply spec)) (left : x.handles r) (right : y.handles r) :
+    Matching n s t := by
+  cases rel with
+  | done same =>
+    simp only [Cursor.continues] at a b
+    rw [a, b]
+    exact same
+  | @waiting l k _ complete =>
+    simp only [Cursor.continues] at a b
+    cases r with
+    | none => exact False.elim left
+    | some v =>
+      rw [a, b]
+      simp only [Pending.call]
+      rw [resume_answer l.segment (r := v.val) left, resume_answer k.segment (r := v.val) right]
+      exact complete v.val v.property
+
+/-- Each handler runs at the budget left by its own operand evaluation.
+The branch certificate supplies both synchronous and post-drain equality. -/
+theorem Certificate.realize (cert : Certificate p q w d n plan)
+    (first : Reply plan.first) (second : Option (Reply plan.second))
+    (source : Answers cert.source.cut.call first.val)
+    (target : Answers cert.target.cut.call first.val)
+    {x y : Cursor w n} (a : cert.source.advance first.val = .ok x)
+    (b : cert.target.advance first.val = .ok y)
+    (left : x.handles second) (right : y.handles second) :
+    SameEnd (Machine.runProgram w d (n+2) p) (Machine.runProgram w d (n+2) q) := by
+  obtain ⟨u, v, ha, hb, rel⟩ := cert.complete first.val first.property
+  rw [a] at ha
+  rw [b] at hb
+  cases Except.ok.inj ha
+  cases Except.ok.inj hb
+  have matched := rel.realize (cert.source.continues a) (cert.target.continues b) second left right
+  rw [cert.source.cut.reached.program, cert.target.cut.reached.program]
+  simp only [MachineCallBoundary.Cut.resume, MachineCallBoundary.Cut.request]
+  rw [resume_answer cert.source.cut.reached.segment source,
+    resume_answer cert.target.cut.reached.segment target]
+  exact matched.2
+
+def checkHandles [DecidableEq w.σ] {spec : Protocol} (r : Option (Reply spec)) (x : Cursor w n) :
+    Except String (PLift (x.handles r)) :=
+  match x, r with
+  | .done _, none => .ok ⟨rfl⟩
+  | .done _, some _ => .error "extra reply after first throw"
+  | .waiting _, none => .error "missing second reply"
+  | .waiting s, some v =>
+    checkReply (s.call.dispatch s.call.state) (answer v.val s.call.state)
+  | .initial, _ => .error "first request still pending"
+
+def Certificate.checkRealization [DecidableEq w.σ] (cert : Certificate p q w d n plan)
+    (first : Reply plan.first) (second : Option (Reply plan.second)) :
+    Except String (PLift (SameEnd (Machine.runProgram w d (n+2) p) (Machine.runProgram w d (n+2) q))) := do
+  let a := cert.source.cut.call
+  let b := cert.target.cut.call
+  let ⟨source⟩ ← checkReply (a.dispatch a.state) (answer first.val a.state)
+  let ⟨target⟩ ← checkReply (b.dispatch b.state) (answer first.val b.state)
+  match left : cert.source.advance first.val, right : cert.target.advance first.val with
+  | .ok x, .ok y =>
+    let ⟨l⟩ ← checkHandles second x
+    let ⟨r⟩ ← checkHandles second y
+    return ⟨cert.realize first second source target left right l r⟩
+  | .error reason, _ | _, .error reason => throw reason
+
 theorem Certificate.installed {state : GraphState} {actual : Except String Program}
     (cert : Certificate state.installed state.layout.installed w state.startupDisplay n plan)
     {output : Program} (files : state.CertifiedOutput actual output) :
