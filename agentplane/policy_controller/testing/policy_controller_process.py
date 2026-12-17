@@ -230,7 +230,7 @@ async def policy_controller(
     client_uris: Set[ServiceSPIFFEID],
     database_url: str,
     writer_uris: frozenset[ServiceSPIFFEID] = frozenset({WRITER_URI}),
-    claim_owner_kinds: Mapping[ServiceSPIFFEID, config_pb2.ClaimOwnerKind.ValueType] | None = None,
+    claim_owner_kinds: Mapping[ServiceSPIFFEID, config_pb2.ClaimOwnerKind] | None = None,
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
