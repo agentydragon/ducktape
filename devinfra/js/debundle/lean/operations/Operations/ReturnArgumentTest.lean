@@ -1,7 +1,7 @@
 module
 
 import Operations.FreshSource
-import Operations.ImplicitSource
+import Operations.MachineCoercion
 import Operations.ReturnArgument
 import Operations.SourceAllocation
 import Operations.SourceEvidenceReplay
