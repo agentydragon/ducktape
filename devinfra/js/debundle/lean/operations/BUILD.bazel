@@ -4216,6 +4216,13 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "operations_string_append_window_test",
+    src = "Operations/StringAppendWindowTest.lean",
+    module_system = True,
+    deps = [":operations_machine_string_append_placement"],
+)
+
+executable_test(
     name = "operations_string_append_fallback_test",
     src = "Operations/StringAppendFallbackTest.lean",
     module_system = True,

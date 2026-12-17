@@ -169,10 +169,58 @@ private def displaced? (units : List LinkedUnit) (crossed : Bool) : List Nat →
 abbrev MachineAt (s : State World.probe) (us vs : List LinkedUnit) (n : Nat) :=
   ∀ w d, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
 
+private theorem Trace.append (before : Trace s us mid) (after : Trace mid tail last) :
+    Trace s (us ++ tail) last := by
+  induction before with
+  | nil => exact after
+  | cons head _ ih => exact .cons head (ih after)
+
+/-- Entire linked units must agree to reuse a row, including its environment. -/
+private def identical : SyntaxMatch.MatchEq LinkedUnit
+  | (i, stmt, env), (j, other, scope) => do
+    let ⟨tag⟩ ← SyntaxMatch.scalarEq i j
+    let ⟨code⟩ ← SyntaxMatch.stmtEq stmt other
+    let ⟨same⟩ ← SyntaxMatch.scalarEq env scope
+    return ⟨tag ▸ code ▸ same ▸ rfl⟩
+
+private structure Window (s : State World.probe) (us vs : List LinkedUnit) : Prop where
+  rows : ∃ next, Trace s us next ∧ Trace s vs next
+  runs : ∀ n, MachineAt s us vs n
+
+/-- Moving a closure over a seed and its append changes a three-row window.
+Check both orders at the reached state. After they join with equal budgets,
+check the shared tail once; each unchanged prefix row is also checked once. -/
+private def window? (s : State World.probe) : (index : Nat) → (us vs : List LinkedUnit) →
+    Option (PLift (Window s us vs))
+  | 0, u :: v :: w :: us, x :: y :: z :: vs => do
+    guard (u.stmt matches .decl _ _ (.str _))
+    guard (v.stmt matches .expr (.assignOp (.var _) .add (.str (.text _))))
+    let ⟨rfl⟩ ← SyntaxMatch.listEq identical us vs
+    let ⟨left, before⟩ ← trace? s [u,v,w]
+    let ⟨right, after⟩ ← trace? s [x,y,z]
+    let ⟨same, placed⟩ ← MachinePrefix.compareBudgets? left right
+    let ⟨tail, rest⟩ ← trace? left.next us
+    -- Keep the old final-state comparability gate even when the tail writes.
+    let ⟨_⟩ ← StateMatch.probe tail.next tail.next
+    return ⟨⟨⟨tail.next, before.append rest, after.append (same ▸ rest)⟩, by
+      intro n world d
+      change Machine.runUnits n ([u,v,w] ++ us) _ = Machine.runUnits n ([x,y,z] ++ us) _
+      rw [MachineExchange.append, MachineExchange.append, M.bind_apply, M.bind_apply, placed]⟩⟩
+  | n+1, u :: us, v :: vs => do
+    let ⟨rfl⟩ ← identical u v
+    let ⟨head, row⟩ ← row? s u
+    let ⟨tail⟩ ← window? head.next n us vs
+    return ⟨⟨by obtain ⟨next, a, b⟩ := tail.rows; exact ⟨next, .cons row a, .cons row b⟩, by
+      intro fuel world d
+      rw [MachinePrefix.runCons u us (head.run fuel world trivial d),
+        MachinePrefix.runCons u vs (head.run fuel world trivial d), tail.runs]⟩⟩
+  | _, _, _ => none
+
 /-- The choice made by the production checker carries the machine proof it
 actually uses. A single cut only needs the two short bounds from the rows. -/
 inductive MachineProof (s : State World.probe) (us vs : List LinkedUnit) : Type where
   | cut (short : ∀ n, n < 2 → MachineAt s us vs n) (placed : ∀ n, MachineAt s us vs (n+2))
+  | window (runs : ∀ n, MachineAt s us vs n)
   | rows (runs : ∀ n, MachineAt s us vs n)
 
 structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
@@ -183,7 +231,7 @@ structure Comparison (s : State World.probe) (us vs : List LinkedUnit) where
 theorem Comparison.machine {s us vs} (c : Comparison s us vs) (w d n) :
     Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s) := by
   cases c.proof with
-  | rows runs => exact runs n w d
+  | window runs | rows runs => exact runs n w d
   | cut short placed =>
     match n with
     | 0 => exact short 0 (by decide) w d
@@ -197,10 +245,14 @@ private def compare? (retained : Bool) (s : State World.probe) (us vs : List Lin
   let script ← plan.get
   let out ← displaced? us false script
   let .ok _ := MachineExchange.checkOrdered out vs | none
+  let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
+  if let [first, second] := script then
+    if first == second+1 then
+      if let some ⟨hit⟩ := window? s second us vs then
+        return ⟨hit.rows, cost, .window hit.runs⟩
   let ⟨left, before⟩ ← trace? s us
   let ⟨right, after⟩ ← trace? s vs
   let ⟨same, runs⟩ ← MachinePrefix.compareBudgets? left right
-  let .isTrue cost := (inferInstance : Decidable (depth us = depth vs)) | none
   let rows := And.intro before (same.symm ▸ after)
   if let [index] := script then
     if let some ⟨placed⟩ := AppendExchangeMachine.checkAt? s us vs index then
