@@ -161,5 +161,15 @@ def prepared? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Na
       · exact Or.inl ran
       · exact Or.inr ⟨_, _, ran⟩⟩) work.left work.right plan.get
 
+/-- Lift a comparison of the actual prepared prefixes across their checked
+common suffix. This proves only the requested pre-job checkpoint. -/
+theorem before (work : MachineFamily.Prepared p q) (suffix : MachineFamily.Schedule work.pair work.count)
+    (runs : MachineFamily.PrefixRuns (fun _ => True) work.pair.before.ready work.left work.right)
+    (w : World) (d : Display) (n : Nat) :
+    beforeJobs w d (n+2) p = beforeJobs w d (n+2) q := by
+  apply suffix.activeBefore
+  rw [← work.left_active, ← work.right_active]
+  exact runs w trivial d n
+
 end EsmSplit.Approaches.Operations.MachineLiteralScript
 end
