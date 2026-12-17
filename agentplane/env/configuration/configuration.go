@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
+	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -217,11 +218,9 @@ func validHostPort(address string) bool {
 }
 
 func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[string]string, error) {
-	logLevel := zapcore.InfoLevel
-	if f.LogLevel != nil {
-		if err := logLevel.UnmarshalText([]byte(f.GetLogLevel())); err != nil {
-			return Resolved{}, nil, err
-		}
+	logLevel, err := runtimeLogLevel(f)
+	if err != nil {
+		return Resolved{}, nil, err
 	}
 	sessionReconcileConcurrency := DefaultSessionReconcileConcurrency
 	if f.SessionReconcileConcurrency != nil {
@@ -261,7 +260,6 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		return Resolved{}, nil, errors.New("CODEX_EXEC_SERVER_URL is owned by Environment Runtime executor configuration")
 	}
 	var claude, codex *harness.LaunchConfig
-	var err error
 	if c := f.GetClaude(); c != nil {
 		if claude, err = resolveHarness(c.GetBinary(), c.GetBaseUrl(), c.GetTokenEnv(), environ); err != nil {
 			return Resolved{}, nil, err
@@ -332,4 +330,26 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		config.DebugCheckpoint = &session.DebugCheckpointConfig{Name: checkpoint.GetName(), CommandID: checkpoint.GetCommandId()}
 	}
 	return config, environment, nil
+}
+
+var zapLevels = map[loglevelpb.LogLevel]zapcore.Level{
+	loglevelpb.LogLevel_LOG_LEVEL_DEBUG:   zapcore.DebugLevel,
+	loglevelpb.LogLevel_LOG_LEVEL_INFO:    zapcore.InfoLevel,
+	loglevelpb.LogLevel_LOG_LEVEL_WARNING: zapcore.WarnLevel,
+	loglevelpb.LogLevel_LOG_LEVEL_ERROR:   zapcore.ErrorLevel,
+}
+
+// runtimeLogLevel reads runtime_log_level, else the deprecated log_level string; omitted is INFO.
+// CLEANUP(added 2026-12-17): read runtime_log_level alone once log_level is reserved.
+func runtimeLogLevel(f *envconfig.Configuration) (zapcore.Level, error) {
+	if level, ok := zapLevels[f.GetRuntimeLogLevel()]; ok {
+		return level, nil
+	}
+	level := zapcore.InfoLevel
+	if f.LogLevel != nil {
+		if err := level.UnmarshalText([]byte(f.GetLogLevel())); err != nil {
+			return level, err
+		}
+	}
+	return level, nil
 }

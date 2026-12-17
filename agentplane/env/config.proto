@@ -8,6 +8,7 @@ edition = "2023";
 package agentplane.env;
 
 import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/log_level.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
@@ -16,6 +17,7 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/env/envconfig";
 
 // All Environment Runtime policy supplied by its template, separate from Sandbox launch identity.
 message Configuration {
+  option (buf.validate.message).oneof = {fields: ["runtime_log_level", "log_level"]};
   option (buf.validate.message).cel = {
     id: "configuration.executor_codex"
     message: "executor requires Codex"
@@ -31,15 +33,25 @@ message Configuration {
     (buf.validate.field).required = true,
     (buf.validate.field).int32.const = 3
   ];
-  // Omitted keeps info. Debug includes journal failure caller stacks.
-  string log_level = 2 [(buf.validate.field).string = {
-    in: [
-      "debug",
-      "info",
-      "warn",
-      "error"
-    ]
+  // Omitted keeps INFO. DEBUG includes journal failure caller stacks.
+  agentplane.proto.LogLevel runtime_log_level = 18 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
   }];
+  // Deprecated: use runtime_log_level.
+  // CLEANUP(added 2026-12-17): reserve once the producers write runtime_log_level (step 2 of the LogLevel enum roll)
+  //   and no running Sandbox image predates this reader, since Sandbox images read this file.
+  string log_level = 2 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    }
+  ];
   // Maximum concurrent Session COSI reconciliations; does not limit Session admission.
   int32 session_reconcile_concurrency = 3 [(buf.validate.field).int32.gt = 0];
   string state_dir = 4 [

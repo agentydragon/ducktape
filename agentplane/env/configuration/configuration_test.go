@@ -764,6 +764,7 @@ func TestConfigurationLogLevel(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)
+			// CLEANUP(added 2026-12-17): drop the log_level cases once the field is reserved.
 			if test.configured != nil {
 				value["log_level"] = *test.configured
 			}
@@ -776,6 +777,45 @@ func TestConfigurationLogLevel(t *testing.T) {
 				t.Fatalf("log level = %v, want %v", config.LogLevel, test.want)
 			}
 		})
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the log_level forms once the field is reserved.
+func TestRuntimeLogLevelReadsLikeTheDeprecatedString(t *testing.T) {
+	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
+	for legacy, current := range map[string]string{
+		"debug": "LOG_LEVEL_DEBUG", "info": "LOG_LEVEL_INFO", "warn": "LOG_LEVEL_WARNING", "error": "LOG_LEVEL_ERROR",
+	} {
+		var levels []zapcore.Level
+		for key, configured := range map[string]string{"log_level": legacy, "runtime_log_level": current} {
+			value, path, launch := configurationFixture(t)
+			value[key] = configured
+			writeJSONFixture(t, path, value)
+			config, _, _, err := load(path, launch)
+			if err != nil {
+				t.Fatalf("%s %s: %v", key, configured, err)
+			}
+			levels = append(levels, config.LogLevel)
+		}
+		if levels[0] != levels[1] {
+			t.Errorf("%s and %s read as %v", legacy, current, levels)
+		}
+	}
+	for _, test := range []struct {
+		set  map[string]any
+		rule string
+	}{
+		{map[string]any{"log_level": "debug", "runtime_log_level": "LOG_LEVEL_DEBUG"}, "message.oneof"},
+		{map[string]any{"runtime_log_level": 99}, "enum.defined_only"},
+		{map[string]any{"runtime_log_level": "LOG_LEVEL_UNSPECIFIED"}, "enum.not_in"},
+	} {
+		value, path, launch := configurationFixture(t)
+		maps.Copy(value, test.set)
+		writeJSONFixture(t, path, value)
+		_, _, _, err := load(path, launch)
+		if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{test.rule}) {
+			t.Errorf("%v violated %v, want [%s]", test.set, rules, test.rule)
+		}
 	}
 }
 

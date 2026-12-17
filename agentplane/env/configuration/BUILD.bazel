@@ -21,6 +21,7 @@ go_library(
         "//agentplane/env/runtime/supervision",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls",
+        "//agentplane/proto:log_level_go_proto",
         "//agentplane/protosettings",
         "@com_github_prometheus_procfs//:procfs",
         "@org_golang_google_protobuf//encoding/protojson",
