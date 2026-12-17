@@ -45,13 +45,13 @@ theorem stepAfterFinally_frame (h : Hooks W) (stack : List Frame)
       (step h (completionControl result, .afterFinally body :: stack)) := by
   obtain ⟨saved, tail⟩ := (afterFinally_roots body stack).mp roots
   cases result with
-  | error v => exact reachFrame_pure r R cells A (.raise v, stack) ⟨rfl, safe, tail⟩
+  | error v => exact reachFrame_pure r R cells A (Control.raise v, stack) ⟨rfl, safe, tail⟩
   | ok flow =>
     cases flow
     case normal =>
       cases body with
-      | ok f => exact reachFrame_pure r R cells A (.ret (.flow f), stack) ⟨rfl, saved, tail⟩
-      | error v => exact reachFrame_pure r R cells A (.raise v, stack) ⟨rfl, saved, tail⟩
+      | ok f => exact reachFrame_pure r R cells A (Control.ret (.flow f), stack) ⟨rfl, saved, tail⟩
+      | error v => exact reachFrame_pure r R cells A (Control.raise v, stack) ⟨rfl, saved, tail⟩
     all_goals
       exact reachFrame_pure r R cells A _ ⟨rfl, safe, tail⟩
 
@@ -79,10 +79,10 @@ theorem unwindCatch_frame (away : Away r R A) (outside : ∀ a, Runs G r a.regio
   cases param with
   | none => exact reachFrame_pure r R cells A _ ⟨env, he, rfl⟩
   | some x =>
-    have bound : ∀ p ∈ [(x, { value := some v, mutable := true } : Name × Binding)], ∀ n ∈ p.2.nodes, A n := by
+    have bound : ∀ p ∈ [(x, ({ value := some v, mutable := true } : Binding))], ∀ n ∈ p.2.nodes, A n := by
       intro p hp
       obtain rfl := List.mem_singleton.mp hp
-      simpa [Binding.nodes] using safe
+      simpa [Binding.nodes, SafeVal] using safe
     apply (reachFrame_declare away outside env _ he bound).bind
     intro localEnv ok
     exact reachFrame_pure r R cells A _ ⟨localEnv, ok, rfl⟩

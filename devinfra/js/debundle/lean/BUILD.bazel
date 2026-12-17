@@ -6868,17 +6868,33 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_machine_exception_frame"],
 )
 
+lean_library(
+    name = "corejs_machine_exception_frame_examples",
+    testonly = True,
+    srcs = ["EsmSplit/CoreJS/MachineExceptionFrameTest.lean"],
+    module_system = True,
+    deps = [":corejs_machine_exception_frame"],
+)
+
 lean_proof_test(
     name = "corejs_machine_exception_frame_axioms_test",
-    modules = ["EsmSplit.CoreJS.MachineExceptionFrame"],
+    modules = [
+        "EsmSplit.CoreJS.MachineExceptionFrame",
+        "EsmSplit.CoreJS.MachineExceptionFrameTest",
+    ],
     required_theorems = [
         "CoreJS.Machine.afterFinally_roots",
+        "CoreJS.Machine.finallyOverridesThrow",
+        "CoreJS.Machine.finallyRestoresThrow",
         "CoreJS.Machine.stepAfterFinally_frame",
         "CoreJS.Machine.stepCatch_frame",
         "CoreJS.Machine.stepFinally_frame",
         "CoreJS.Machine.unwindCatch_frame",
     ],
-    deps = [":corejs_machine_exception_frame"],
+    deps = [
+        ":corejs_machine_exception_frame",
+        ":corejs_machine_exception_frame_examples",
+    ],
 )
 
 lean_library(
