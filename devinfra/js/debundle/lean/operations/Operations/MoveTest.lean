@@ -364,6 +364,38 @@ private def testConstantPlacement : IO Unit := do
       if accepted.proof.strength == .allOutcomes then
         throw (IO.userError "accepted a callee reading the displaced binding")
 
+private def testSavedCallPlacement : IO Unit := do
+  let function : Nat × CoreJS.Stmt := (0, .funDecl (.mk (.fixed "make") .normal false [] [.ret (.num 1)] none))
+  let save : Nat × CoreJS.Stmt := (1, .decl .const "alias" (.var "make"))
+  let marker : Nat × CoreJS.Stmt := (2, .decl .const "marker" (.str "moved"))
+  let call : Nat × CoreJS.Stmt := (3, .decl .const "result" (.call (.var "alias") []))
+  for (left, right) in [([call, marker], [marker, call]), ([marker, call], [call, marker])] do
+    let source := placementEntry ([function, save] ++ left)
+    let target := placementEntry ([function, save] ++ right)
+    let pair ← IO.ofExcept (checkProbePair source target)
+    let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+      | throw (IO.userError "saved call fell back to a bounded startup check")
+    let some (_, env) := pair.after.linked.head? | throw (IO.userError "missing entry")
+    let some supplier := env.vars.lookup "make" | throw (IO.userError "missing supplier")
+    let some alias := env.vars.lookup "alias" | throw (IO.userError "missing alias")
+    let some result := env.vars.lookup "result" | throw (IO.userError "missing result")
+    let .fuel := beforeJobs World.probe [] 12 target | throw (IO.userError "saved call completed early")
+    let .ok () final := beforeJobs World.probe [] 13 target | throw (IO.userError "saved call failed")
+    let some (.obj fn) := (final.cellAt supplier).bind Binding.value | throw (IO.userError "lost closure")
+    unless (final.cellAt alias).bind Binding.value == some (.obj fn) &&
+        (final.cellAt result).bind Binding.value == some (.num 1) do
+      throw (IO.userError "saved closure identity or call result changed")
+
+    -- Capturing a different callable is observable: one order hits the TDZ,
+    -- the other reads the literal that just initialized marker.
+    let reader : Nat × CoreJS.Stmt := (0, .funDecl (.mk (.fixed "make") .normal false [] [.ret (.var "marker")] none))
+    let changed ← IO.ofExcept (checkProbePair (placementEntry ([reader, save] ++ left))
+      (placementEntry ([reader, save] ++ right)))
+    if let .ok accepted := checkLinkedMove [] changed true then
+      if accepted.proof.strength == .allOutcomes then
+        throw (IO.userError "certified a saved callee which reads the displaced binding")
+
 private def testSpreadPlacement : IO Unit := do
   -- The CLI moves the producer and its spread together across an allocation.
   -- Inspect the installed graph's saved proof, without checking the move again.
@@ -851,6 +883,7 @@ def test : IO Unit := do
   testHostBranch
   testInitializerPlacement
   testConstantPlacement
+  testSavedCallPlacement
   testSpreadPlacement
   testPrivatePivot
   testDirectCallContinuation

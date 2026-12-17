@@ -1,5 +1,6 @@
 module
 
+public import Operations.LexicalExchange
 public import Operations.MachineSchedule
 public import EsmSplit.CoreJS.ConstantCallSwap
 
@@ -65,16 +66,49 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
     | _ => none
   | _, _ => none
 
-private def exchanged? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Runs s us vs))
-  | [a,b], vs => do
-    let ⟨step⟩ ← direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
-      ⟨⟨fun w d n => (r.eval w d n).symm, fun w d n => (r.machine w d n).symm⟩⟩
-    let ⟨ordered⟩ ← (MachineExchange.checkOrdered [b,a] vs).toOption
-    return ⟨⟨fun w d n => (step.eval w d n).trans (congrFun (runUnits_same n ordered.same) _),
-      fun w d n => (step.machine w d n).trans (congrFun (ordered.runs w n) _)⟩⟩
-  | _, _ => none
+private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=
+  direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
+    ⟨⟨fun w d n => (r.eval w d n).symm, fun w d n => (r.machine w d n).symm⟩⟩
 
-/-- Only the first two active rows may move. The checked suffix covers
+/-- Inspect the callee after the copy, so calling the saved binding is
+handled by the same check as calling the original one. Both schedules
+must subsequently agree on the actual target captures, including the copy. -/
+private def saved? (s : State World.probe) : (us : List LinkedUnit) →
+    Option ((out : List LinkedUnit) × PLift (Runs s us out))
+  | [a,b] => do
+    return ⟨[b,a], ← pair? s a b⟩
+  | [(id, .decl .const x (.var f), env), a, b] => do
+    let r ← SharedPrefix.resolve? env x (.var f)
+    let ⟨budget, written⟩ ← MachineDeclaration.lexicalBudget? s id (kind := .const) (by decide) r
+    let ⟨swapped⟩ ← pair? budget.next a b
+    let row : LinkedUnit := (id, .decl .const x (.var f), env)
+    return ⟨[row,b,a], ⟨⟨by
+      intro w d n
+      obtain ⟨v, value, next⟩ := written.2
+      have ran := LexicalExchange.postWrite (id := id) r (by decide : DeclKind.const ≠ .var) value w d n
+      rw [← next] at ran
+      rw [runUnits_cons_apply n _ [a,b], runUnits_cons_apply n _ [b,a], ran]
+      by_cases low : n < 2 <;> simp only [low, ↓reduceIte] <;> first | rfl | exact swapped.eval w d n
+    , by
+      intro w d n
+      have ran := budget.run (n+2) w trivial d
+      change ((inRegion id (Machine.execStmt (n+2) env (.decl .const x (.var f))) >>= fun _ =>
+        Machine.runUnits (n+2) [a,b]) (linkState w d s)) = _
+      change _ = ((inRegion id (Machine.execStmt (n+2) env (.decl .const x (.var f))) >>= fun _ =>
+        Machine.runUnits (n+2) [b,a]) (linkState w d s))
+      simp only [M.bind_apply, LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt] at ran ⊢
+      rw [ran]
+      by_cases low : n+2 < budget.threshold <;> simp only [low, ↓reduceIte] <;>
+        first | rfl | exact swapped.machine w d n⟩⟩⟩
+  | _ => none
+
+private def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
+  let ⟨out, ⟨step⟩⟩ ← saved? s us
+  let ⟨ordered⟩ ← (MachineExchange.checkOrdered out vs).toOption
+  return ⟨⟨fun w d n => (step.eval w d n).trans (congrFun (runUnits_same n ordered.same) _),
+    fun w d n => (step.machine w d n).trans (congrFun (ordered.runs w n) _)⟩⟩
+
+/-- Only the call and its marker may move, optionally after a saved binding. The checked suffix covers
 every remaining row, including scope changes and abrupt completions. -/
 def check? (work : MachineFamily.Prepared p q) (saved : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
     Option (MachineFamily.Checked p q × PLift (∀ w d fuel,
