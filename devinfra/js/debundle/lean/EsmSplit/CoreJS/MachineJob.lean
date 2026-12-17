@@ -38,13 +38,31 @@ theorem runJob_reaction (kind : ReactionType) (capability : Option PromiseCapabi
       simp only [M.bind_apply, getState, map_eq_pure_bind]
       cases call fuel cap.reject .undef [e] state <;> rfl
 
+/-- The array dequeue agrees with the FIFO list view for every outcome,
+including failures after dispatch. -/
+theorem stepJob_eq :
+    stepJob fuel s = match s.jobs.toList with
+      | [] => .ok none s
+      | job :: later =>
+        ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := later.toArray } := by
+  unfold stepJob
+  rw [← Array.getElem?_toList]
+  cases fifo : s.jobs.toList with
+  | nil => rfl
+  | cons job later =>
+    have tail : s.jobs.eraseIdxIfInBounds 0 = later.toArray := by
+      apply Array.toList_inj.mp
+      simp [Array.toList_eraseIdxIfInBounds, fifo]
+    rw [tail]
+    rfl
+
 theorem stepJob_none_iff :
     stepJob fuel s = .ok none t ↔ s.jobs = #[] ∧ s = t := by
   cases fifo : s.jobs.toList with
-  | nil => simp [stepJob, show s.jobs = #[] from Array.toList_inj.mp fifo]
+  | nil => simp [stepJob_eq, show s.jobs = #[] from Array.toList_inj.mp fifo]
   | cons job later =>
     have ne : s.jobs ≠ #[] := by intro h; simp [h] at fifo
-    simp only [stepJob, fifo, map_eq_pure_bind, M.bind_apply]
+    simp only [stepJob_eq, fifo, map_eq_pure_bind, M.bind_apply]
     cases executeJob fuel job { s with jobs := later.toArray } <;> simp [ne, pure]
 
 /-- The reported job is the actual head. Its activation starts with exactly
@@ -55,7 +73,7 @@ theorem stepJob_some_iff {job : Job} {r : ReactionResult W} :
         executeJob fuel job { s with jobs := later.toArray } = .ok r t := by
   constructor
   · intro ran
-    simp only [stepJob, map_eq_pure_bind, M.bind_apply] at ran
+    simp only [stepJob_eq, map_eq_pure_bind, M.bind_apply] at ran
     split at ran
     · cases ran
     · rename_i head later fifo
@@ -63,7 +81,7 @@ theorem stepJob_some_iff {job : Job} {r : ReactionResult W} :
         rw [exec] at ran <;> cases ran
       exact ⟨later, fifo, exec⟩
   · rintro ⟨later, fifo, exec⟩
-    simp only [stepJob, fifo, map_eq_pure_bind, M.bind_apply, exec]
+    simp only [stepJob_eq, fifo, map_eq_pure_bind, M.bind_apply, exec]
     rfl
 
 /-- An ordinary reaction invokes the recorded handler, then the appropriate
@@ -199,7 +217,7 @@ theorem drainJobs_cons {job : Job} {later : List Job} (fifo : s.jobs.toList = jo
     drainJobs fuel (budget + 1) s =
       (runJob fuel job >>= fun _ => drainJobs fuel budget) { s with jobs := later.toArray } := by
   rw [drainJobs, M.bind_apply]
-  simp only [stepJob, fifo, map_eq_pure_bind, runJob, M.bind_apply]
+  simp only [stepJob_eq, fifo, map_eq_pure_bind, runJob, M.bind_apply]
   cases executeJob fuel job { s with jobs := later.toArray } <;> rfl
 
 /-- An empty FIFO reaches the checkpoint even with no job budget left.
