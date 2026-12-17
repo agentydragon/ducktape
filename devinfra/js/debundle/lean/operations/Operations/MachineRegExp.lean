@@ -6,7 +6,6 @@ public import Operations.MachinePrefix
 public import Operations.MachineRegExpDirect
 public import Operations.MachineRegExpReader
 public import Operations.MachineSegments
-import EsmSplit.CoreJS.HostAdmission
 
 public section
 
@@ -121,7 +120,7 @@ private def factory? (ps : List HostPromise) (s : State World.probe) (id : Nat)
 /-- A reader preceding the call and a literal moving ahead of it must
 both preserve the callee cell and object. Check the destination at entry,
 then resolve the live closure and parameter allocation at the reached state. -/
-def resolveFactory? (ps : List HostPromise) (ready : State World.probe)
+private def resolveFactoryWith? (ps : List HostPromise) (ready : State World.probe) (native : NativeRead ps)
     (readerRegion pivotRegion : Option Nat)
     (s : State World.probe) : (u : LinkedUnit) →
     Option {b : MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u // FactoryWrite ps s u b.next}
@@ -129,9 +128,12 @@ def resolveFactory? (ps : List HostPromise) (ready : State World.probe)
     match h : regexpConstructorData [.str text] with
     | .error _ => none
     | .ok data => do
-      let ⟨read⟩ ← HostPromise.observedBinding? ps "RegExp" IntrinsicName.regExp
+      let ⟨read⟩ ← native.get
       factory? ps s id env x f text data h read ready readerRegion pivotRegion
   | _ => none
+
+def resolveFactory? (ps : List HostPromise) (ready : State World.probe) : Resolve ps (FactoryWrite ps) :=
+  resolveFactoryWith? ps ready (nativeRead ps)
 
 /-- A source write rules out a factory certificate even if an earlier
 reader left a callable object in the reached state. The entry state and
@@ -141,10 +143,11 @@ theorem resolveFactory_after_write (ps : List HostPromise) {written : List HostR
     (readerRegion pivotRegion : Option Nat) (id : Nat) (x f : Name) (text : JSString) (env : Env) :
     resolveFactory? (HostPromise.withoutReads written ps).1 ready readerRegion pivotRegion s
       (id, .decl .var x (.call (.var f) [.str text]), env) = none := by
-  rw [resolveFactory?]
+  unfold resolveFactory?
+  rw [resolveFactoryWith?]
   split
   · rfl
-  · rw [HostPromise.observedBinding_after_write ps "RegExp" IntrinsicName.regExp hit]
+  · rw [nativeRead_after_write ps hit]
     rfl
 
 abbrev FactoryReader (ps : List HostPromise) := ReaderSwap ps (FactoryWrite ps)
@@ -152,7 +155,7 @@ abbrev FactoryReader (ps : List HostPromise) := ReaderSwap ps (FactoryWrite ps)
 def factoryReader? (ps : List HostPromise) (s : State World.probe)
     (us vs : List LinkedUnit) (plan : Thunk (Option (List Nat))) :
     Option (PLift (FactoryReader ps s us vs)) :=
-  readerSwap? ps (FactoryWrite ps) (resolveFactory? ps s) s us vs plan
+  readerSwap? ps (FactoryWrite ps) (resolveFactoryWith? ps s) s us vs plan
 
 private def row? (ps : List HostPromise) (s : State World.probe) :
     (u : LinkedUnit) → Option (MachineDeclaration.BudgetFor (HostPromise.Worlds ps) s u)
@@ -177,14 +180,15 @@ def factorySwap? (ps : List HostPromise) (s : State World.probe) :
     (us vs : List LinkedUnit) → Thunk (Option (List Nat)) → Option (PLift (FactorySwap ps s us vs))
   | [a,b], [c,d], plan => do
     guard (a.id != b.id && owned s a && owned s b)
-    let ⟨call, first⟩ ← resolveFactory? ps s none (some (b.id+1)) s a
-    let lit ← direct? ps call.next b
+    let native := nativeRead ps
+    let ⟨call, first⟩ ← resolveFactoryWith? ps s native none (some (b.id+1)) s a
+    let lit ← directWith? ps native call.next b
     let .isTrue literal := (inferInstance : Decidable (lit.native = false)) | none
     guard (plan.get == some [0])
     let .ok _ := MachineExchange.checkOrdered [b,a] [c,d] | none
-    let moved ← direct? ps s c
+    let moved ← directWith? ps native s c
     let .isTrue literal' := (inferInstance : Decidable (moved.native = false)) | none
-    let ⟨last, finalCall⟩ ← resolveFactory? ps s none none moved.budget.next d
+    let ⟨last, finalCall⟩ ← resolveFactoryWith? ps s native none none moved.budget.next d
     let left := MachineCapture.pair call lit.budget
     let right := MachineCapture.pair moved.budget last
     let .isTrue cost := (inferInstance : Decidable (left.threshold = right.threshold)) | none
