@@ -59,6 +59,8 @@ inductive BehaviorEvidence (ps : List HostPromise) (a b : Program) : Strength �
       BehaviorEvidence ps a b .allOutcomes
   | seed {pair : CheckedProbePair a b} (hit : SeedReadPivot.Checked pair) : BehaviorEvidence ps a b .upToStop
   | privateThrow {pair : CheckedProbePair a b} (hit : PrivateThrow.Checked pair) : BehaviorEvidence ps a b .upToStop
+  | linked {pair : CheckedProbePair a b} {rows : LinkedRows pair.before pair.after} {level : Strength}
+      (certificate : rows.Certificate ps level) : BehaviorEvidence ps a b level
   | legacy {level : Strength} (holds : level.Holds (HostPromise.Worlds ps) a b) : BehaviorEvidence ps a b level
 
 theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : Program}
@@ -72,6 +74,7 @@ theorem BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b
   | dense checked admitted => exact .dense checked (fun w hw => admitted w (admit w hw))
   | seed hit => exact .seed hit
   | privateThrow hit => exact .privateThrow hit
+  | linked certificate => exact .linked (certificate.mono admit)
   | legacy holds => exact .legacy (holds.mono admit)
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
@@ -467,9 +470,9 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
         return .exchanged allowed (.seed ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
       if let some ⟨hit⟩ := PrivateThrow.check? work.get plan.get then
         return .exchanged allowed (.privateThrow ⟨_, hit⟩) (some firstFailure) (.script work.get plan.get)
-    match checkLinkedSchedules promises pair.before pair.after {} (incoming := incoming)
+    match checkLinkedRows promises pair.before pair.after {} (incoming := incoming)
         (initial := initial) (rows := fullSchedules rows) with
-    | .ok ⟨strength, exports, holds⟩ =>
+    | .ok ⟨strength, exports, certificate⟩ =>
       let allOutcomesFailure := if strength == .allOutcomes then none else some firstFailure
       let boundary : Option (PLift (MachineFamily.Boundary pair)) := do
         let .isTrue empty := (inferInstance : Decidable (before.isEmpty = after.isEmpty)) | none
@@ -484,7 +487,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return .script work.get plan.get
-      return .exchanged allowed (.ordinary ⟨strength, exports, .legacy holds⟩) allOutcomesFailure route
+      return .exchanged allowed (.ordinary ⟨strength, exports, .linked (pair := pair) certificate⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))
