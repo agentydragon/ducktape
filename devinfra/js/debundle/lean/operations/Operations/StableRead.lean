@@ -59,8 +59,8 @@ def capture? (ps : List HostPromise) : (ready : State World.probe) → (pre : Li
 
 /-- Retry the exact checker on proof-only projections. Preserve the original
 diagnostic on failure; no substituted unit reaches the emitter. -/
-def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
-    (plan : Option (List Nat)) :
+def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
+    (plan : Option ExchangeScript.Plan) :
     Except ExactProjectedSwap.ExchangeRefusal (Replay ps ready a b) := do
   let rule (pre : List LinkedUnit) (x y : LinkedUnit) :
       Option (PLift (Step ps ready (pre ++ [x,y]) (pre ++ [y,x]))) :=
@@ -80,6 +80,11 @@ def check (ps : List HostPromise) (ready : State World.probe) (a b : List Linked
         (projected ps a) (projected ps b) plan |
       throw reason
     return .projected ⟨_, _, projectedRows ps a, projectedRows ps b, trace⟩
+
+/-- Explicit scripts replay exactly the positions supplied by the caller. -/
+def check (ps : List HostPromise) (ready : State World.probe) (a b : List LinkedUnit)
+    (plan : Option (List Nat)) : Except ExactProjectedSwap.ExchangeRefusal (Replay ps ready a b) :=
+  checkPlan ps ready a b (plan.map ExchangeScript.Plan.ofList)
 
 end EsmSplit.Approaches.Operations.StableRead
 

@@ -406,33 +406,38 @@ theorem VarCallFrame.runs {ready pre calls pivot} (frame : VarCallFrame ready pr
 /-- Count only adjacent direct calls crossed by this pivot. An insertion
 script can continue in the same direction across unrelated initializers.
 Stop at that boundary before preparing or checking the isolation frame. -/
-def callRun (forward : Bool) (expected : Nat) : List Nat → List LinkedUnit → Nat
-  | index :: rest, (_, .decl _ _ (.call ..), _) :: calls =>
-    if index != expected then 0
-    else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
-  | _, _ => 0
+def callRun (forward : Bool) (expected : Nat) (indices : ExchangeScript.Plan) : List LinkedUnit → Nat
+  | (_, .decl _ _ (.call ..), _) :: calls =>
+    match indices.uncons with
+    | some (index, rest) =>
+      if index != expected then 0
+      else 1 + callRun forward (if forward then expected + 1 else expected - 1) rest calls
+    | none => 0
+  | _ => 0
 
 /-- Keep the direction, source cut and exact unconsumed script with the
 checked frame. A single-call fallback cannot be a grouped step. -/
 inductive VarCallScan (ready : State World.probe) (units : List LinkedUnit) :
-    List Nat → List LinkedUnit → List Nat → Prop where
-  | forward {first rest pre pivot calls suffix count afterPivot}
+    ExchangeScript.Plan → List LinkedUnit → ExchangeScript.Plan → Prop where
+  | forward {indices : ExchangeScript.Plan} {first rest pre pivot calls suffix count afterPivot}
+      (head : indices.uncons = some (first, rest))
       (start : pre = units.take first) (cut : units.drop first = pivot :: afterPivot)
-      (scan : count = callRun true first (first :: rest) afterPivot)
+      (scan : count = callRun true first indices afterPivot)
       (enough : 2 ≤ count) (width : List.length calls = count)
       (source : units = pre ++ [pivot] ++ calls ++ suffix)
       (frame : VarCallFrame ready pre calls pivot) :
-      VarCallScan ready units (first :: rest) (pre ++ calls ++ [pivot] ++ suffix)
-        ((first :: rest).drop count)
-  | backward {first rest pre pivot calls suffix count}
-      (scan : count = callRun false first (first :: rest) (units.take (first + 1)).reverse)
+      VarCallScan ready units indices (pre ++ calls ++ [pivot] ++ suffix)
+        (indices.drop count)
+  | backward {indices : ExchangeScript.Plan} {first rest pre pivot calls suffix count}
+      (head : indices.uncons = some (first, rest))
+      (scan : count = callRun false first indices (units.take (first + 1)).reverse)
       (start : pre = units.take (first + 1 - count))
       (endpoint : first + 1 - count + count = first + 1)
       (enough : 2 ≤ count) (width : List.length calls = count)
       (source : units = pre ++ calls ++ [pivot] ++ suffix)
       (frame : VarCallFrame ready pre calls pivot) :
-      VarCallScan ready units (first :: rest) (pre ++ [pivot] ++ calls ++ suffix)
-        ((first :: rest).drop count)
+      VarCallScan ready units indices (pre ++ [pivot] ++ calls ++ suffix)
+        (indices.drop count)
 
 def VarCallBatch (ready : State World.probe) (units out : List LinkedUnit) : Prop :=
   ∃ indices remaining, VarCallScan ready units indices out remaining
@@ -441,16 +446,16 @@ theorem VarCallBatch.runs {ready units out} (batch : VarCallBatch ready units ou
     EqualRuns ready units out := by
   obtain ⟨_, _, scan⟩ := batch
   cases scan with
-  | forward _ _ _ _ _ source frame =>
+  | forward _ _ _ _ _ _ source frame =>
     rw [source]
     exact frame.runs _
-  | backward _ _ _ _ _ source frame =>
+  | backward _ _ _ _ _ _ source frame =>
     rw [source]
     exact fun w d n => (frame.runs _ w d n).symm
 
 private structure GroupedVarCallExchange (ready : State World.probe)
-    (units : List LinkedUnit) (indices : List Nat) where
-  remaining : List Nat
+    (units : List LinkedUnit) (indices : ExchangeScript.Plan) where
+  remaining : ExchangeScript.Plan
   out : List LinkedUnit
   shorter : remaining.length < indices.length
   checked : VarCallScan ready units indices out remaining
@@ -531,8 +536,8 @@ private def varUndefinedCallSwap? (ready : State World.probe) (pre : List Linked
   checkVarUndefinedCallGroup ready pre [b] a
 
 private def groupedVarCallForward? (ready : State World.probe) (units : List LinkedUnit)
-    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
-  let indices := first :: rest
+    (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
+    (head : indices.uncons = some (first, rest)) : Option (GroupedVarCallExchange ready units indices) := do
   match dropEq : units.drop first with
   | pivot :: afterPivot => do
     let (_, .decl .var _ .undef, _) := pivot | none
@@ -551,22 +556,22 @@ private def groupedVarCallForward? (ready : State World.probe) (units : List Lin
             _ = pre ++ pivot :: (calls ++ suffix) := by rw [callsSplit]
             _ = pre ++ [pivot] ++ calls ++ suffix := by simp [List.append_assoc]
         have shorter : (indices.drop count).length < indices.length := by
-          simp only [List.length_drop]
-          have positive : 0 < indices.length := by simp [indices]
+          rw [ExchangeScript.Plan.length_drop]
+          have := ExchangeScript.Plan.uncons_length head
           omega
         return {
           remaining := indices.drop count
           out := pre ++ calls ++ [pivot] ++ suffix
           shorter
-          checked := .forward rfl dropEq rfl countEnough callsLength sourceSplit frame
+          checked := .forward head rfl dropEq rfl countEnough callsLength sourceSplit frame
         }
       else none
     else none
   | [] => none
 
 private def groupedVarCallBackward? (ready : State World.probe) (units : List LinkedUnit)
-    (first : Nat) (rest : List Nat) : Option (GroupedVarCallExchange ready units (first :: rest)) := do
-  let indices := first :: rest
+    (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
+    (head : indices.uncons = some (first, rest)) : Option (GroupedVarCallExchange ready units indices) := do
   let (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ := units.drop first | none
   let count := callRun false first indices (units.take (first + 1)).reverse
   if countEnough : 2 ≤ count then
@@ -594,14 +599,14 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
               _ = pre ++ calls ++ pivot :: suffix := by rw [segmentSplit]; simp [List.append_assoc]
               _ = pre ++ calls ++ [pivot] ++ suffix := by simp [List.append_assoc]
           have shorter : (indices.drop count).length < indices.length := by
-            simp only [List.length_drop]
-            have positive : 0 < indices.length := by simp [indices]
+            rw [ExchangeScript.Plan.length_drop]
+            have := ExchangeScript.Plan.uncons_length head
             omega
           return {
             remaining := indices.drop count
             out := pre ++ [pivot] ++ calls ++ suffix
             shorter
-            checked := .backward rfl rfl endpoint countEnough callsLength sourceSplit frame
+            checked := .backward head rfl rfl endpoint countEnough callsLength sourceSplit frame
           }
         | [] => none
       else none
@@ -609,12 +614,19 @@ private def groupedVarCallBackward? (ready : State World.probe) (units : List Li
   else none
 
 private def groupedVarCallExchange? (ready : State World.probe) (units : List LinkedUnit)
-    (indices : List Nat) : Option (GroupedVarCallExchange ready units indices) :=
-  match indices with
-  | first :: second :: rest =>
-    if second == first + 1 then groupedVarCallForward? ready units first (second :: rest)
-    else if first == second + 1 then groupedVarCallBackward? ready units first (second :: rest)
-    else none
+    (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
+    (head : indices.uncons = some (first, rest)) : Option (GroupedVarCallExchange ready units indices) := do
+  -- Only these two source shapes can start a group. An ordinary refusal
+  -- needs no lookahead into the remaining insertion runs.
+  match units.drop first with
+  | (_, .decl .var _ .undef, _) :: (_, .decl _ _ (.call ..), _) :: _ =>
+    let (second, _) ← rest.uncons
+    guard (second == first + 1)
+    groupedVarCallForward? ready units indices head
+  | (_, .decl _ _ (.call ..), _) :: (_, .decl .var _ .undef, _) :: _ =>
+    let (second, _) ← rest.uncons
+    guard (first == second + 1)
+    groupedVarCallBackward? ready units indices head
   | _ => none
 
 /-- The common prefix can end abruptly. When the swap is reached, each
@@ -1508,8 +1520,9 @@ or rescanning the script. -/
 def groupedVarCallBatch? (ready : State World.probe)
     {Step : List LinkedUnit → List LinkedUnit → Prop}
     (embed : ∀ {a b}, VarCallBatch ready a b → Step a b)
-    (units : List LinkedUnit) (indices : List Nat) : Option (Batch Step units indices) := do
-  let batch ← groupedVarCallExchange? ready units indices
+    (units : List LinkedUnit) (indices : ExchangeScript.Plan) {first : Nat} {rest : ExchangeScript.Plan}
+    (head : indices.uncons = some (first, rest)) : Option (Batch Step units indices) := do
+  let batch ← groupedVarCallExchange? ready units indices head
   return ⟨batch.remaining, batch.out, batch.shorter, embed ⟨indices, batch.remaining, batch.checked⟩⟩
 
 abbrev TraceFor (P : World → Prop) (ready : State World.probe) :=
@@ -1528,7 +1541,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
       Step (pre ++ [a,b]) (pre ++ [b,a]))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
       Option (PLift (Step (pre ++ [a, b]) (pre ++ [b, a]))))
-    (before after : List LinkedUnit) (plan : Option (List Nat)) :
+    (before after : List LinkedUnit) (plan : Option ExchangeScript.Plan) :
     Except ExchangeRefusal (Nat × PLift (ExchangeTrace Step before after)) := do
   let some script := plan |
     throw ("move does not enumerate the original executable units" : ExchangeRefusal)
@@ -1548,7 +1561,7 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
   checkTraceWith (P := P) (ready := ready) (fun h => h)
     (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
     (fun pre {_ _} cert w _ => cert.runs pre w) (fun pair w _ => pair.runs w)
-    (fun cert w _ => certReplay cert w) (extra ready) before after plan
+    (fun cert w _ => certReplay cert w) (extra ready) before after (plan.map ExchangeScript.Plan.ofList)
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/
