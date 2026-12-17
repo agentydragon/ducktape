@@ -158,6 +158,7 @@ ts_library(
     srcs = [
         "markdown.tsx",
         "mermaid_diagram.tsx",
+        "//util/frontend:tabler_icons",
     ],
     tsconfig = ":tsconfig",
     visibility = [
@@ -169,6 +170,7 @@ ts_library(
         ":code_block",
         ":markdown_css",
         "//:node_modules/@mantine/core",
+        "//:node_modules/@tabler/icons-react",
         "//:node_modules/@types/react",
         "//:node_modules/dompurify",
         "//:node_modules/marked",

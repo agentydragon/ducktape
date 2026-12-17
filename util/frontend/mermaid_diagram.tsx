@@ -1,39 +1,23 @@
-import { Modal, useComputedColorScheme } from "@mantine/core";
+import { ActionIcon, useComputedColorScheme } from "@mantine/core";
+import IconArrowsMaximize from "@tabler/icons-react/dist/esm/icons/IconArrowsMaximize.mjs";
+import IconArrowsMinimize from "@tabler/icons-react/dist/esm/icons/IconArrowsMinimize.mjs";
 import DOMPurify from "dompurify";
-import { type CSSProperties, type JSX, useEffect, useId, useState } from "react";
+import { type CSSProperties, type JSX, useEffect, useId, useRef, useState } from "react";
 
 import { CodeBlock } from "./code_block";
 
 type Image = { url: string; width: number; height: number };
 type Result = { text: string; theme: string; image?: Image; error?: true };
 
-/** True while the image shows smaller than its natural size or its frame scrolls to show it. */
-function useReduced(frame: HTMLElement | null, image: Image | undefined): boolean {
-  const [reduced, setReduced] = useState(false);
-  useEffect(() => {
-    const img = frame?.querySelector("img");
-    if (!frame || !img || !image) return;
-    const measure = (): void =>
-      setReduced(img.getBoundingClientRect().width < image.width - 0.5 || frame.scrollWidth > frame.clientWidth);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(frame);
-    observer.observe(img);
-    return () => observer.disconnect();
-  }, [frame, image]);
-  return reduced;
-}
-
 /** Display sanitized diagram output as an image rather than inserting the result as live SVG. */
 export function MermaidDiagram({ text }: { text: string }): JSX.Element {
   const theme = useComputedColorScheme("light");
   const id = useId().replace(/[^a-zA-Z0-9_-]/gu, "");
   const [result, setResult] = useState<Result>();
-  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
-  const [expanded, setExpanded] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
   const current = result?.text === text && result.theme === theme ? result : undefined;
   const image = current?.image;
-  const reduced = useReduced(frame, image);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,6 +67,23 @@ export function MermaidDiagram({ text }: { text: string }): JSX.Element {
     };
   }, [id, text, theme]);
 
+  // Esc or the browser's own fullscreen controls can end fullscreen without a click here.
+  useEffect(() => {
+    const onChange = (): void => setFullscreen(document.fullscreenElement === stage.current);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  const toggleFullscreen = (): void => {
+    const element = stage.current;
+    if (!element) return;
+    if (document.fullscreenElement === element) {
+      void document.exitFullscreen();
+    } else {
+      void element.requestFullscreen().catch(() => undefined);
+    }
+  };
+
   const img = image && (
     <img
       src={image.url}
@@ -90,27 +91,23 @@ export function MermaidDiagram({ text }: { text: string }): JSX.Element {
       style={{ "--mermaid-width": image.width, "--mermaid-height": image.height } as CSSProperties}
     />
   );
+  const fullscreenLabel = fullscreen ? "Exit diagram fullscreen" : "View diagram fullscreen";
   return (
     <div className="ui-mermaid">
       {image ? (
-        <div className="ui-mermaid-image" ref={setFrame}>
-          {reduced ? (
-            <button
-              type="button"
-              className="ui-mermaid-open"
-              aria-label="Open diagram at full size"
-              onClick={() => setExpanded(true)}
-            >
-              {img}
-            </button>
-          ) : (
-            img
-          )}
-          <Modal opened={expanded} onClose={() => setExpanded(false)} title="Diagram" fullScreen>
-            <div className="ui-mermaid-full-frame">
-              <img className="ui-mermaid-full" src={image.url} alt="Mermaid diagram at full size" />
-            </div>
-          </Modal>
+        <div className="ui-mermaid-stage" ref={stage}>
+          <ActionIcon
+            className="ui-mermaid-fullscreen-toggle"
+            size="sm"
+            variant="light"
+            color="gray"
+            aria-label={fullscreenLabel}
+            title={fullscreenLabel}
+            onClick={toggleFullscreen}
+          >
+            {fullscreen ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
+          </ActionIcon>
+          <div className="ui-mermaid-image">{img}</div>
         </div>
       ) : (
         <div role={current?.error ? "status" : undefined}>
