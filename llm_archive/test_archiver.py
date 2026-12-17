@@ -11,10 +11,10 @@ import pytest
 import pytest_bazel
 from moto import mock_aws
 
-from llm_archive.archiver import SourceChangedError, archive_name, run
+from llm_archive.archiver import SourceChangedError, archive_name, run, run_prefix
 from llm_archive.borg import BorgRepository, find_pinned_borg_binary
 from llm_archive.object_store import ObjectStore
-from llm_archive.settings import Settings
+from llm_archive.settings import PrefixSettings, Settings
 
 if TYPE_CHECKING:
     from types_boto3_s3.client import S3Client
@@ -122,6 +122,63 @@ def test_rejects_folders_that_are_not_days(s3: S3Client, borg: BorgRepository, t
 
     with pytest.raises(ValueError, match="not a YYYY/MM/DD/ day folder"):
         run_once(s3, borg, tmp_path, delete_source=False)
+
+
+RETIRED = "events/test-project/trace/"
+RETIRED_OBJECTS = {
+    f"{RETIRED}trace-a/event-1.json": HISTORY + b"trace a",
+    f"{RETIRED}trace-b/event-2.json": HISTORY + b"trace b",
+}
+RETIRED_ARCHIVE = "test-trace-legacy"
+
+
+def run_prefix_once(s3: S3Client, borg: BorgRepository, tmp_path: Path, *, delete_source: bool) -> None:
+    run_prefix(
+        store=ObjectStore(client=s3, bucket=BUCKET),
+        borg=borg,
+        settings=PrefixSettings(
+            s3_endpoint_url="http://s3.invalid",
+            bucket=BUCKET,
+            prefix=RETIRED,
+            archive=RETIRED_ARCHIVE,
+            repository=tmp_path / "repository",
+            delete_source=delete_source,
+        ),
+        now=NOW,
+    )
+
+
+@pytest.fixture
+def retired(s3: S3Client) -> S3Client:
+    for key, body in RETIRED_OBJECTS.items():
+        s3.put_object(Bucket=BUCKET, Key=key, Body=body)
+    return s3
+
+
+def test_archives_a_prefix_as_one_archive_then_deletes_only_it(
+    retired: S3Client, borg: BorgRepository, tmp_path: Path
+) -> None:
+    run_prefix_once(retired, borg, tmp_path, delete_source=False)
+    assert bucket_keys(retired) == OBJECTS.keys() | RETIRED_OBJECTS.keys()
+
+    # The rerun finds the archive and goes straight to deleting.
+    run_prefix_once(retired, borg, tmp_path, delete_source=True)
+
+    assert borg.archive_names() == {RETIRED_ARCHIVE}
+    for key, body in RETIRED_OBJECTS.items():
+        assert borg.read(RETIRED_ARCHIVE, key) == body
+    assert bucket_keys(retired) == OBJECTS.keys()
+
+
+def test_refuses_to_delete_a_prefix_written_after_archiving(
+    retired: S3Client, borg: BorgRepository, tmp_path: Path
+) -> None:
+    run_prefix_once(retired, borg, tmp_path, delete_source=False)
+    retired.put_object(Bucket=BUCKET, Key=f"{RETIRED}trace-c/late.json", Body=b"written after the archive")
+
+    with pytest.raises(SourceChangedError):
+        run_prefix_once(retired, borg, tmp_path, delete_source=True)
+    assert bucket_keys(retired) >= RETIRED_OBJECTS.keys()
 
 
 def test_does_not_create_a_repository_without_its_parent(tmp_path: Path) -> None:
