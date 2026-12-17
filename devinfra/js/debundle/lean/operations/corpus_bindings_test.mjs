@@ -261,7 +261,8 @@ test("private functions follow their reader while a shared provider stays with t
   assert.deepEqual(declared("main/api.mjs"), ["leaf", "wrap", "run"]);
   assert.deepEqual(declared("main/rest.mjs"), ["shared", "exposed", "other"]);
   const api = await importOutput();
-  assert.deepEqual(Object.keys(api), ["exposed", "other", "run"]);
+  assert.deepEqual(Object.keys(api), ["api", "other", "run"]);
+  assert.equal(api.api(5), 7);
   assert.deepEqual(api.run(5), { result: 14 });
   assert.equal(api.other(5), 4);
 });

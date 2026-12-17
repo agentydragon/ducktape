@@ -2,7 +2,7 @@ function leaf(x) {
   return x + 1;
 }
 function wrap(x) {
-  return leaf(x) * 2;
+  return leaf(x) + leaf(x);
 }
 function shared(x) {
   return x - 1;
@@ -16,4 +16,4 @@ function run(x) {
 function other(x) {
   return shared(x);
 }
-export { run, other, exposed };
+export { run, other, exposed as api };
