@@ -26,14 +26,11 @@ theorem callFn_strictArguments_alias {s : State W} {a : Addr} {args : List Val} 
     (last : root.proto = none) (missing : root.props.lookup (.symbol (.wellKnown .toStringTag)) = none)
     (n : Nat) (this : Val) (rest extra : List Val) :
     (do
-      let alias ← callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
+      let alias ← Machine.call (n + 1) (.host IntrinsicName.object) this (.obj a :: rest)
       callFn (n + 1) (.host Object.prototypeToStringHandle) alias extra : M W Val) s =
       .ok (.str "[object Arguments]") s := by
   let key := PropertyKey.symbol (.wellKnown .toStringTag)
-  have original : callFn (n + 1) (.host IntrinsicName.object) this (.obj a :: rest) s =
-      .ok (.obj a) s := by
-    rw [callFn_object]
-    simp [objectIdentityEligible, fresh, strictArgumentsObject, Obj.proxy, ObjKind.proxy?, Obj.strictArguments]
+  have original := Machine.call_object_live fresh n this rest
   have branded : strictArgumentsReceiver s (.obj a) = some a := by
     simp [strictArgumentsReceiver, fresh, strictArgumentsObject, Obj.strictArguments]
   have noSlot (o : Obj) (h : o.props.lookup key = none) : propertyAt s o key = none := by
