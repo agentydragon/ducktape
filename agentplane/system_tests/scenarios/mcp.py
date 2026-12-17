@@ -6,7 +6,9 @@ the Action groups (`mcp_servers.py`)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+import shlex
 from http import HTTPStatus
 from uuid import UUID, uuid4
 
@@ -20,9 +22,10 @@ from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
 from agentplane.proto import identity_pb2, session_pb2
+from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.deployment import mcp_servers
-from agentplane.system_tests.driver.action_cli import CLI, submission
+from agentplane.system_tests.driver.action_cli import CLI, json_command, submission
 from agentplane.system_tests.driver.action_requests import assert_echoed_result, decide_pending_action
 from agentplane.system_tests.driver.agent import RUNNER_ANSWERS_SECONDS, TURN_SECONDS, WORKING_DIRECTORY
 from agentplane.system_tests.driver.app_sandbox import suspend_and_delete, wait_until_running
@@ -38,6 +41,7 @@ from agentplane.system_tests.driver.policy_service import policy_client
 from agentplane.system_tests.driver.sandbox import ENVIRONMENT_RUNTIME_CONTAINER, POD_TEMPLATE, Sandboxes
 from agentplane.system_tests.driver.scripted_agent import ScriptedAgent, play_cli_turn
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
+from agentplane.testing.scripted_model import ShellCall, Text
 
 # The key of the orchestration_v1 group in every deployment that offers it (cluster/cdk8s/agentplane/actions.py).
 ORCHESTRATION_GROUP = "orchestration_v1"
@@ -99,6 +103,54 @@ async def operator_links_oauth_mcp_server(
     assert receipt.state == action_service_pb2.ACTION_STATE_SUCCEEDED
     assert receipt.HasField("execution")
     assert_echoed_result(receipt.execution.result, marker)
+    await _verify_action_replay(agent, receipt.id)
+
+
+async def _verify_action_replay(agent: ScriptedAgent, request_id: str) -> None:
+    """Subscribe after completion. Keep the turn open until the replay is acknowledged."""
+    session = str(agent.agent.thread_id)
+    body = json.dumps(
+        {
+            "sessionId": session,
+            "idempotencyKey": f"replay-{request_id}",
+            "source": {"actions": {"requestId": request_id, "afterSequence": 0}},
+        }
+    )
+    create = json_command("notifications", "subscribe", "create", "--request-file", "-")
+    subscribe = f"printf %s {shlex.quote(body)} | {create}"
+    async with asyncio.TaskGroup() as turns:
+        turns.create_task(agent.agent.run("Check delivery of the completed Action."))
+        request = await agent.model.request()
+
+        async def command(cmd: str) -> str:
+            nonlocal request
+            call = ShellCall(call_id=f"call-{uuid4().hex[:8]}", command=cmd)
+            await agent.model.reply(request, call)
+            request = await agent.model.request()
+            output = one(o for o in request.tool_outputs if o.call_id == call.call_id)
+            return one(line for block in output.blocks for line in block.splitlines() if line.startswith("{"))
+
+        subscription = json.loads(await command(subscribe))["id"]
+        assert json.loads(await command(subscribe))["id"] == subscription
+        async for attempt in AsyncRetrying(stop=stop_after_delay(30), wait=wait_fixed(1), reraise=True):
+            with attempt:
+                raw = await command(
+                    json_command("notifications", "inbox", "read", session, "--after", "0", "--limit", "100")
+                )
+                inbox = json_format.Parse(raw, session_dispatcher_pb2.ReadMailboxResponse())
+                events = [entry.event for entry in inbox.entries if entry.event.provider == "actions"]
+                assert len(events) >= 3, events
+                assert json.loads(events[-1].payload)["state"] == "succeeded", events
+
+        assert all(list(event.subscription_ids) == [subscription] for event in events)
+        assert [event.source_event_key for event in events] == [
+            f"subscription-decision:{subscription}",
+            *(f"{request_id}:{i}" for i in range(1, len(events))),
+        ]
+        await command(
+            json_command("notifications", "inbox", "ack", session, "--through", str(inbox.entries[-1].cursor))
+        )
+        await agent.model.reply(request, Text("Read and acknowledged."))
 
 
 async def launcher_drives_only_the_sandbox_it_launched(

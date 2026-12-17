@@ -35,8 +35,17 @@ type Follow func(context.Context) error
 // Run maintains the provider's current assignments from a fresh snapshot
 // on every connection.
 func (c Client) Run(ctx context.Context, provider string, timeout time.Duration, prepare Prepare) error {
+	m, err := newWatchMetrics(provider)
+	if err != nil {
+		return err
+	}
+	m.ready.Record(ctx, 0, m.labels)
 	for ctx.Err() == nil {
-		err := c.watch(ctx, provider, timeout, prepare)
+		err := c.watch(ctx, provider, timeout, prepare, m)
+		m.ready.Record(context.WithoutCancel(ctx), 0, m.labels)
+		if ctx.Err() == nil {
+			m.disconnects.Add(ctx, 1, m.labels)
+		}
 		if err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
 			slog.WarnContext(ctx, "provider watch disconnected", "provider", provider, "error_type", fmt.Sprintf("%T", err))
 		}
@@ -49,7 +58,7 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 	return ctx.Err()
 }
 
-func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare) error {
+func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare, m *watchMetrics) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := c.Dispatcher.WatchProviderSubscriptions(ctx, &pb.WatchProviderSubscriptionsRequest{Provider: provider})
@@ -72,6 +81,8 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 			}
 		}
 	}()
+	caughtUp := false
+	deferred := make(map[string]bool)
 	active := make(map[string]*pb.ProviderSubscription)
 	// Refresh the provider's short local leases and retry transient failures
 	// without requesting a fresh snapshot from Dispatcher.
@@ -80,11 +91,17 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 	refresh := func(w *pb.ProviderSubscription) {
 		if !w.GetExpiresAt().AsTime().After(time.Now()) {
 			delete(active, w.SubscriptionId)
+			delete(deferred, w.SubscriptionId)
 			return
+		}
+		if deferred[w.SubscriptionId] {
+			m.retries.Add(ctx, 1, m.labels)
+			delete(deferred, w.SubscriptionId)
 		}
 		call, end := context.WithTimeout(ctx, timeout)
 		defer end()
 		if err := c.Reconcile(call, provider, w, prepare); err != nil && ctx.Err() == nil {
+			deferred[w.SubscriptionId] = true
 			slog.WarnContext(ctx, "provider watch deferred", "provider", provider, "subscription", w.SubscriptionId, "error_type", fmt.Sprintf("%T", err))
 		}
 	}
@@ -100,6 +117,10 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 				refresh(w)
 			} else if id := f.GetRemovedId(); id != "" {
 				delete(active, id)
+				delete(deferred, id)
+			} else if f.GetCaughtUp() != nil {
+				caughtUp = true
+				m.sample(ctx, active, time.Now())
 			}
 		case <-tick.C:
 			for _, w := range active {
@@ -107,6 +128,9 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 					return ctx.Err()
 				}
 				refresh(w)
+			}
+			if caughtUp {
+				m.sample(ctx, active, time.Now())
 			}
 		}
 	}

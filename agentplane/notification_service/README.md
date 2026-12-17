@@ -419,9 +419,8 @@ binary without a worker. Leave the additive migration in place.
 
 ### Dispatcher subscription cutover
 
-Dispatcher owns subscriptions and checks eligibility at delivery. Notifications discovers
-GitHub and Action watches every ten seconds and keeps provider checkpoints under a per-watch
-scheduling key. The two-minute scheduling lease does not grant delivery authority.
+Dispatcher owns subscriptions and checks eligibility at delivery. The GitHub and Action
+providers watch assignments and refresh them every ten seconds. The two-minute scheduling lease does not grant delivery authority.
 
 Deploy the Dispatcher-aware CLI and provider workers before removing rollout settings. Check
 running Environments and rollback images: older clients need the backend selector and older
@@ -431,6 +430,27 @@ watches cannot be restored by switching backends.
 Verify create, list, renew and cancel through the Sessions route. Use `--session` for another
 owned Session and the last version as `--after`. Verify the App shows the watch, acceptance
 precedes updates, and closing and reopening produces one cancellation summary.
+
+### Provider watch health
+
+The shared watch exports `agentplane_notification_provider_` metrics by `provider`
+(`github` or `actions`). Check each replica first:
+
+- `watch_ready` is 1 after the Dispatcher snapshot completes and 0 during startup or
+  reconnection. If all replicas stay at 0, check the Dispatcher route. Missing series
+  can also mean the worker or metrics pipeline is down. `disconnects_total` includes
+  failed connects and normal stream ends; repeated increases indicate churn.
+- While ready, check `pending` and `oldest_pending_seconds` (sampled at catch-up and
+  each lease refresh). Use the maximum across replicas; summing counts watches twice.
+  Increasing age with rising `retries_total` points to deferred reconciliation. This
+  counter counts reattempts within a connection; a new snapshot resets retry tracking.
+- A ready watch with no pending decisions or retries can simply be quiet. For an expected
+  Action, compare its event history with `action_provider_progress.through_sequence`.
+  `agentplane_actions_subscription_checkpoint_writes_total` counts successful writes,
+  including concurrent replicas and terminal exclusions. The histogram
+  `agentplane_actions_subscription_delivery_lag_seconds` measures event time through
+  checkpoint for delivered receipts, including historical replay. For GitHub, compare
+  receipt queue publication latency and applied receipts with mailbox retries above.
 
 ### Subscription delivery
 
