@@ -13,6 +13,7 @@ from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -194,7 +195,8 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
             orchestration_v1=None,
             execution_profiles={
                 "broker-reviewed": config_pb2.ExecutionProfile(
-                    mode="action_service", description="Request an operator-reviewed model or effort change."
+                    execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+                    description="Request an operator-reviewed model or effort change.",
                 )
             },
             environments=None,

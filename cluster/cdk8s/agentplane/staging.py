@@ -35,6 +35,7 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -206,14 +207,14 @@ _SESSION_PROFILE_IDS = frozenset({_CALLER_IDENTITY_PROFILE, _ACTION_SERVICE_PROF
 
 _ACTION_EXECUTION_PROFILES = {
     _CALLER_IDENTITY_PROFILE: action_config_pb2.ExecutionProfile(
-        mode="caller_identity",
+        execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
         description=(
             "Delegate the Identity that submitted this Action. "
             "Each backend applies its ordinary Identity and resource checks; lists show the resources visible to that Identity."
         ),
     ),
     _ACTION_SERVICE_PROFILE: action_config_pb2.ExecutionProfile(
-        mode="action_service",
+        execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
         description=(
             "Use the Agentplane Action Service workload SVID. "
             "Results are limited to the service's grants and the requested scope."
