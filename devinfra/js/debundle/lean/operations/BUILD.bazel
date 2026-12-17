@@ -9544,6 +9544,7 @@ lean_library(
     srcs = ["Operations/RecordScalarAudit.lean"],
     module_system = True,
     deps = [
+        ":operations_lexical_exchange",
         ":operations_record_rotation_audit",
         ":operations_record_scalar",
     ],
