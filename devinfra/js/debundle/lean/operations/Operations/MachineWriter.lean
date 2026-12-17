@@ -125,7 +125,7 @@ private theorem enter (region : s.cells[s.region]? = some row) (arg : Val)
     (nt : (freeStmts (writer display self param name e site).body).contains newTargetName = false) :
     enterFunction (writer display self param name e site) closed .undef [arg] .undef s =
       .ok (localEnv closed param s.region row.size) (push s row arg) := by
-  have entered := FunctionEntry.simpleParameter display self param
+  have entered := FunctionEntry.simpleParameter (w := w) display self param
     [.expr (.assign (.var name) e)] site closed arg args nt
     (by simp [writer, varNamesOf, Stmt.varNames])
     (by simp [writer, lexDecls]) (by simp [writer, funDecls])
