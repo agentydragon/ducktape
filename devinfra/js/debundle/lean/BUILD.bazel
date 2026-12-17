@@ -6451,6 +6451,38 @@ executable_test(
 )
 
 lean_library(
+    name = "corejs_machine_stop_frame",
+    srcs = ["EsmSplit/CoreJS/MachineStopFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_binding_frame",
+        ":corejs_machine",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_machine_stop_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_schedule$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_machine_stop_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_machine_stop_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.MachineStopFrame"],
+    required_theorems = [
+        "CoreJS.Machine.runAwaitTarget_frame",
+        "CoreJS.Machine.runAwaitValue_frame",
+        "CoreJS.Machine.runRaise_frame",
+        "CoreJS.Machine.runReturn_frame",
+        "CoreJS.Machine.savedTarget_roots",
+    ],
+    deps = [":corejs_machine_stop_frame"],
+)
+
+lean_library(
     name = "corejs_machine",
     srcs = ["EsmSplit/CoreJS/Machine.lean"],
     module_system = True,
