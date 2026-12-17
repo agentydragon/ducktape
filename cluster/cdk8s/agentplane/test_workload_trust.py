@@ -265,7 +265,6 @@ def test_notifications_calls_backends_with_its_mounted_service_svid(staging_mani
     _, mounts = _service_container(staging_manifests, "notifications")
     settings = mounted_settings.notifications(staging_manifests)
     for peer, server_uri in {"actions": ACTIONS_URI, "session_dispatcher": SESSION_DISPATCHER_URI}.items():
-        assert "token_file" not in settings[peer]
         tls = settings[peer]["tls"]
         assert tls["server_uri"] == server_uri
         assert tls["client_uri"] == NOTIFICATIONS_URI

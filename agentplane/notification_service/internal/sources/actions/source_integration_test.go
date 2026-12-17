@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -17,7 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/rpcdeadline"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
@@ -30,7 +28,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -57,7 +55,6 @@ type recordedCall struct {
 	RequestID     string
 	AfterSequence int64
 	Limit         int32
-	Authorization string
 }
 
 type fakeActionService struct {
@@ -76,7 +73,7 @@ type fakeActionService struct {
 func (s *fakeActionService) GetActionRequest(ctx context.Context, request *actionpb.GetActionRequestRequest) (*actionpb.GetActionRequestResponse, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, recordedCall{
-		Method: "GetActionRequest", RequestID: request.GetRequestId(), Authorization: authorization(ctx),
+		Method: "GetActionRequest", RequestID: request.GetRequestId(),
 	})
 	response, err, block := s.request, s.getError, s.blockGet
 	s.mu.Unlock()
@@ -94,7 +91,7 @@ func (s *fakeActionService) ListActionRequestEvents(ctx context.Context, request
 	s.mu.Lock()
 	s.calls = append(s.calls, recordedCall{
 		Method: "ListActionRequestEvents", RequestID: request.GetRequestId(),
-		AfterSequence: request.GetAfterSequence(), Limit: request.GetLimit(), Authorization: authorization(ctx),
+		AfterSequence: request.GetAfterSequence(), Limit: request.GetLimit(),
 	})
 	eventCount, events, override, err := s.eventCount, s.events, s.useEventOverride, s.eventsError
 	s.mu.Unlock()
@@ -109,14 +106,6 @@ func (s *fakeActionService) ListActionRequestEvents(ctx context.Context, request
 		page = append(page, wireActionEvent(sequence))
 	}
 	return &actionpb.ListActionRequestEventsResponse{Events: page}, nil
-}
-
-func authorization(ctx context.Context) string {
-	values := metadata.ValueFromIncomingContext(ctx, "authorization")
-	if len(values) == 0 {
-		return ""
-	}
-	return values[0]
 }
 
 func (s *fakeActionService) set(f func(*fakeActionService)) {
@@ -175,7 +164,6 @@ type fixture struct {
 	service    *fakeActionService
 	server     *grpc.Server
 	connection *grpc.ClientConn
-	tokenFile  string
 	target     string
 	source     *Source
 }
@@ -194,12 +182,8 @@ func newFixture(t *testing.T) fixture {
 	actionpb.RegisterActionServiceServer(server, service)
 
 	target := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("test-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	f := fixture{
-		db: db, service: service, server: server, target: target, tokenFile: tokenFile,
+		db: db, service: service, server: server, target: target,
 		store: subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}),
 	}
 	f.mailbox = &fakeMailbox{}
@@ -209,11 +193,8 @@ func newFixture(t *testing.T) fixture {
 
 func (f fixture) client(t *testing.T, timeoutSeconds float64) actionpb.ActionServiceClient {
 	t.Helper()
-	connection, err := bearer.Dial(f.target, f.tokenFile, time.Duration(timeoutSeconds*float64(time.Second)), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
+	connection := grpcserver.NewClient(t, f.target, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(rpcdeadline.UnaryTimeout(time.Duration(timeoutSeconds*float64(time.Second)))))
 	return actionpb.NewActionServiceClient(connection)
 }
 
@@ -329,7 +310,7 @@ func TestReconcileRecordsTheEventsOfTheCallersRequest(t *testing.T) {
 		t.Fatalf("calls = %+v, want request and event reads", calls)
 	}
 	for _, call := range calls {
-		if call.RequestID != requestID.String() || call.Authorization != "Bearer test-token" {
+		if call.RequestID != requestID.String() {
 			t.Errorf("call = %+v", call)
 		}
 	}
@@ -337,10 +318,7 @@ func TestReconcileRecordsTheEventsOfTheCallersRequest(t *testing.T) {
 		t.Errorf("events request = %+v", calls[1])
 	}
 
-	// The token is read again for every RPC, and the next read resumes after the last sequence recorded.
-	if err := os.WriteFile(f.tokenFile, []byte("rotated"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// The next read resumes after the last sequence recorded.
 	f.service.set(func(s *fakeActionService) { s.eventCount = 5 })
 	if err := f.reconcile(t, claim); err != nil {
 		t.Fatal(err)
@@ -348,11 +326,6 @@ func TestReconcileRecordsTheEventsOfTheCallersRequest(t *testing.T) {
 	calls = f.service.log()[2:]
 	if len(calls) != 2 || calls[1].AfterSequence != 3 {
 		t.Errorf("second read = %+v", calls)
-	}
-	for _, call := range calls {
-		if call.Authorization != "Bearer rotated" {
-			t.Errorf("Authorization after rotation = %q", call.Authorization)
-		}
 	}
 	if got := f.appendedSequences(t, subscription); !reflect.DeepEqual(got, []int64{1, 2, 3, 4, 5}) {
 		t.Errorf("appended sequences = %v, want 1 through 5", got)
@@ -488,7 +461,7 @@ func TestReconcileClassifiesActionServiceResponses(t *testing.T) {
 		},
 		"request unavailable": {
 			read: "request", setup: func(s *fakeActionService) {
-				s.getError = status.Error(codes.Unavailable, "the bearer token file is empty")
+				s.getError = status.Error(codes.Unavailable, "test detail")
 			},
 			kind: model.FailureUnavailable, message: "TransportError",
 		},
@@ -632,26 +605,6 @@ func TestReconcileRefusesAGapInTheLogAndRecordsNothing(t *testing.T) {
 		t.Errorf("events appended = %d", got)
 	}
 	requireEqual(t, f.actionsAfterSequence(t, subscription.ID), int64(0))
-}
-
-// Python stops the worker when its projected token cannot be read; the failure is not shown and retried.
-func TestAnUnreadableTokenIsNotAFailureOfTheSubscription(t *testing.T) {
-	f := newFixture(t)
-	f.subscribe(t)
-	claim := f.claim(t)
-	if err := os.Remove(f.tokenFile); err != nil {
-		t.Fatal(err)
-	}
-
-	err := f.reconcile(t, claim)
-
-	var failure *sources.ProviderError
-	if err == nil || errors.As(err, &failure) || status.Code(err) != codes.Unavailable {
-		t.Errorf("error = %v, want an unclassified token-file Unavailable error", err)
-	}
-	if got := f.service.log(); len(got) != 0 {
-		t.Errorf("calls were made without a token: %+v", got)
-	}
 }
 
 func TestActionsRequireTheExactRecordedIdentityUID(t *testing.T) {

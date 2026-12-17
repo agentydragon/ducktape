@@ -239,10 +239,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 	}
 
 	// Actions and Dispatcher connect lazily. The seeded row is not due for delivery.
-	token := filepath.Join(t.TempDir(), "peer-token")
-	if err := os.WriteFile(token, []byte("unused-test-peer-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	peers := peertlstesting.NewCA(t)
 	policyService, owner := input.PolicyService, input.Owner
 	if input.LocalWorkloadURI != "" {
 		policyService, owner = localProcessPolicyService(t, input.Namespace, input.LocalWorkloadURI)
@@ -256,8 +253,14 @@ func TestNotificationProcessDriver(t *testing.T) {
 				Tls:           &listenerconfig.TLS{CertFile: proto.String(input.ServerCertFile), KeyFile: proto.String(input.ServerKeyFile)},
 				Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(input.ClientCAFile)}},
 			},
-			Actions:           &notificationconfig.Actions{Url: proto.String("http://127.0.0.1:1"), TokenFile: proto.String(token)},
-			SessionDispatcher: &notificationconfig.SessionDispatcher{Target: proto.String("127.0.0.1:1"), TokenFile: proto.String(token)},
+			Actions: &notificationconfig.Actions{
+				Url: proto.String("http://127.0.0.1:1"),
+				Tls: peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.NotificationsURI, peertls.ActionsURI)),
+			},
+			SessionDispatcher: &notificationconfig.SessionDispatcher{
+				Target: proto.String("127.0.0.1:1"),
+				Tls:    peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.NotificationsURI, peertls.SessionDispatcherURI)),
+			},
 			PolicyService: &peertlsconfig.PolicyServicePeer{
 				Target: proto.String(policyService.Target),
 				Tls: &peertlsconfig.ClientTLS{

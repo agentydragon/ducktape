@@ -134,7 +134,7 @@ SVIDs through PolicyService and admits exact service SVID diagnostic grants. It 
 or Kubernetes API reads. The Dispatcher's Session and mailbox checks own Session and message
 authorization. The listener
 schema has no bearer mode, so a settings file naming one fails startup. This Deployment projects only its
-workload certificate and the workload CA bundle, sets no peer `token_file`, and its Role grants no
+workload certificate and the workload CA bundle, and its Role grants no
 TokenReview. Network and reader allowlists are owned by
 [`cluster/cdk8s/agentplane/notifications.py`](../../../cluster/cdk8s/agentplane/notifications.py),
 not by the integration app. Operator watch streams use committed invalidations to reread current

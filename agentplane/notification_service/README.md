@@ -79,17 +79,13 @@ webhook secret are read explicitly from their Secret-backed environment inputs; 
 Configuration changes require a service restart.
 
 `actions` retains its `url`, plus optional `request_timeout_s` (default 5).
-The URL must be an HTTP(S) origin; Go derives the gRPC host and port from it, using h2c for `http`
-and TLS for `https`. A peer `tls` block verifies its configured server SPIFFE URI and CA.
-With `cert_file`, `key_file` and `client_uri`, it presents Notifications' exact service SVID and
-requires `token_file` to be absent. This block applies independently of the legacy Actions URL scheme. The
-separate `session_dispatcher` connection pins
-`spiffe://agentplane/session-dispatcher`.
+The URL must be an HTTP(S) origin; Go derives the gRPC host and port from it. The `tls` block, not the
+scheme, sets the transport.
 `session_dispatcher` contains a `target` (`request_timeout_s` is optional). The setting is required.
-Staging selects service SVIDs for both peers, with no bearer fallback: no peer sets `token_file` and the
-Deployment projects no ServiceAccount token. A bearer-configured peer instead sets `token_file` to its rotating,
-audience-specific projected ServiceAccount token and sends no client certificate. The Action
-Service client rereads that token file for each RPC. Set `AGENTPLANE_NOTIFICATIONS_DATABASE_URL` through a Secret-backed
+Each peer requires a `tls` block that verifies the peer's server SPIFFE URI (`spiffe://agentplane/actions`,
+`spiffe://agentplane/session-dispatcher`) and CA, and presents Notifications' exact service SVID through
+`cert_file`, `key_file` and `client_uri`. There is no bearer caller credential, and the Deployment projects no
+ServiceAccount token. Set `AGENTPLANE_NOTIFICATIONS_DATABASE_URL` through a Secret-backed
 environment variable rather than putting the DSN in the ConfigMap.
 
 Roll the application image and its settings ConfigMap together. The settings schema is versioned

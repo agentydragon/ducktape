@@ -13,8 +13,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -90,10 +88,8 @@ type running struct {
 	url        string
 	rpcAddress string
 	db         *sql.DB
-	// actionsToken is the Action Service token file.
-	actionsToken string
-	// wait returns what serve returned, once it has; stop asks it to stop first.
-	wait, stop func() error
+	// stop asks serve to stop and returns what it returned.
+	stop func() error
 }
 
 func testDatabase(t *testing.T) *sql.DB {
@@ -153,24 +149,17 @@ func start(t *testing.T, tune func(*config)) running {
 func restart(t *testing.T, tune func(*config)) running {
 	t.Helper()
 	db := testDatabase(t)
-	tokens := t.TempDir()
-	tokenFile := func(name string) string {
-		path := filepath.Join(tokens, name)
-		if err := os.WriteFile(path, []byte("test-peer-token\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	actionAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) { actionpb.RegisterActionServiceServer(s, testActionService{}) })
-	dispatcherAddress := grpcserver.ServeRegistered(t, func(s *grpc.Server) {
+	peers := peertlstesting.NewCA(t)
+	actionAddress := servePeer(t, peers, peertls.ActionsURI, func(s *grpc.Server) { actionpb.RegisterActionServiceServer(s, testActionService{}) })
+	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(s *grpc.Server) {
 		dispatcherpb.RegisterSessionDispatcherServer(s, openingDispatcher{})
 	})
 
-	actions, sessionDispatcher := bearerPeers("http://"+actionAddress, tokenFile("actions"), dispatcherAddress, tokenFile("dispatcher"))
 	c := config{
 		settings: &notificationconfig.Settings{
-			Namespace: proto.String(testNamespace), Actions: actions, SessionDispatcher: sessionDispatcher,
-			PolicyService: policyServiceSettings(policyForTest(t).Peer()),
+			Namespace: proto.String(testNamespace), Actions: actionsPeer(t, peers, actionAddress),
+			SessionDispatcher: dispatcherPeer(t, peers, dispatcherAddress),
+			PolicyService:     policyServiceSettings(policyForTest(t).Peer()),
 		},
 		databaseURL: integrationDatabase.URL,
 	}
@@ -200,8 +189,20 @@ func restart(t *testing.T, tune func(*config)) running {
 	}
 	return running{
 		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
-		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, actionsToken: c.settings.GetActions().GetTokenFile(), wait: server.Wait, stop: server.Stop,
+		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, stop: server.Stop,
 	}
+}
+
+// servePeer serves a fake peer with serverURI's SVID from ca, admitting the Notification Service's SVID.
+func servePeer(t *testing.T, ca *peertlstesting.CA, serverURI string, register func(*grpc.Server)) string {
+	t.Helper()
+	credentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.NotificationsURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer(grpc.Creds(credentials))
+	register(server)
+	return grpcserver.Serve(t, server)
 }
 
 func asCaller(t *testing.T, name string) context.Context {
@@ -252,41 +253,6 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 	}
 	if _, err := checkHealth(t, service.health, ""); err == nil {
 		t.Error("the service answered after it stopped")
-	}
-}
-
-func TestAWorkerThatStopsEndsTheServiceWithoutSayingWhy(t *testing.T) {
-	service := start(t, nil)
-	_, err := service.notifications.CreateSubscription(asCaller(t, sandboxName), &notificationspb.CreateSubscriptionRequest{
-		SessionId: testSession, IdempotencyKey: "test-key",
-		Source: &notificationspb.Source{Provider: &notificationspb.Source_Actions{
-			Actions: &notificationspb.ActionsSource{RequestId: uuid.NewString()},
-		}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A token the Action Service cannot be read with is no failure of the source to show on the subscription: it
-	// stops the worker.
-	if err := os.Remove(service.actionsToken); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.db.ExecContext(t.Context(), `UPDATE subscription SET next_attempt = now()`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := service.db.ExecContext(t.Context(), `SELECT pg_notify('agentplane_notification_work', '')`); err != nil {
-		t.Fatal(err)
-	}
-	var stopped workerStopped
-	err = service.wait()
-	if !errors.As(err, &stopped) {
-		t.Fatalf("serve returned %v, want a worker that stopped", err)
-	}
-	if strings.Contains(err.Error(), service.actionsToken) || !strings.Contains(err.Error(), "*sources.UnclassifiedProviderError") {
-		t.Errorf("the failure names the token path or not the source failure's type: %v", err)
-	}
-	if _, err := checkHealth(t, service.health, ""); err == nil {
-		t.Error("the service answered after a worker stopped")
 	}
 }
 

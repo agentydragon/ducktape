@@ -15,7 +15,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
@@ -166,9 +165,6 @@ func actionEvent(event *action_servicepb.ActionEvent) (storagecodec.ActionEvent,
 func rpcFailure(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
-	}
-	if bearer.IsTokenFileError(err) {
-		return err
 	}
 	code := status.Code(err)
 	kind := model.FailureProcessingError

@@ -17,12 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -200,13 +201,14 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	apiSettings := api.Serve()
 
 	dispatcher := &mailboxDispatcher{}
-	dispatcherAddress := grpcserver.ServeRegistered(t, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
+	peers := peertlstesting.NewCA(t)
+	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
 		apiSettings.AsyncReceipts = proto.Bool(true)
 		c.settings.Github = apiSettings
 		c.githubPrivateKey = fixture.KeyPEM()
 		c.githubWebhookSecret = acceptanceWebhookKey
-		c.settings.SessionDispatcher.Target = proto.String(dispatcherAddress)
+		c.settings.SessionDispatcher = dispatcherPeer(t, peers, dispatcherAddress)
 	}
 	service := start(t, tune)
 

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"testing"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"google.golang.org/protobuf/proto"
@@ -31,11 +34,20 @@ func spiffeListener(address string, files peertls.Config) *listenerconfig.Listen
 	}
 }
 
-// bearerPeers are outbound peers authenticating with token files.
-func bearerPeers(actionsURL, actionsToken, dispatcherTarget, dispatcherToken string) (*notificationconfig.Actions, *notificationconfig.SessionDispatcher) {
+// actionsPeer is the Action Service at address, called with a Notification Service SVID issued by ca.
+func actionsPeer(t *testing.T, ca *peertlstesting.CA, address string) *notificationconfig.Actions {
+	t.Helper()
 	return &notificationconfig.Actions{
-		Url: proto.String(actionsURL), TokenFile: proto.String(actionsToken), RequestTimeoutS: proto.Float64(5),
-	}, &notificationconfig.SessionDispatcher{
-		Target: proto.String(dispatcherTarget), TokenFile: proto.String(dispatcherToken), RequestTimeoutS: proto.Float64(5),
+		Url: proto.String("http://" + address), RequestTimeoutS: proto.Float64(5),
+		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.NotificationsURI, peertls.ActionsURI)),
+	}
+}
+
+// dispatcherPeer is the Session Dispatcher at address, called with a Notification Service SVID issued by ca.
+func dispatcherPeer(t *testing.T, ca *peertlstesting.CA, address string) *notificationconfig.SessionDispatcher {
+	t.Helper()
+	return &notificationconfig.SessionDispatcher{
+		Target: proto.String(address), RequestTimeoutS: proto.Float64(5),
+		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.NotificationsURI, peertls.SessionDispatcherURI)),
 	}
 }

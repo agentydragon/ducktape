@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -49,16 +48,8 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 
 	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)
-	tokens := t.TempDir()
-	tokenFile := func(name string) string {
-		path := filepath.Join(tokens, name)
-		if err := os.WriteFile(path, []byte("test-peer-token\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
 	// These clients connect lazily and no work is queued, so the startup test does not need backend servers.
-	actions, sessionDispatcher := bearerPeers("http://127.0.0.1:1", tokenFile("actions"), "127.0.0.1:1", tokenFile("dispatcher"))
+	actions, sessionDispatcher := actionsPeer(t, ca, "127.0.0.1:1"), dispatcherPeer(t, ca, "127.0.0.1:1")
 	c := config{
 		settings: &notificationconfig.Settings{
 			Namespace: proto.String(noKubeTestNamespace),

@@ -46,7 +46,6 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
@@ -114,7 +113,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer hub.Close()
 	// The connection does not dial until its first call, so a peer that is down does not stop the service starting.
 	sessionDispatcher := s.GetSessionDispatcher()
-	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(), sessionDispatcher.GetTokenFile(),
+	dispatcherConnection, err := bearer.Dial(sessionDispatcher.GetTarget(), "",
 		durations.DispatcherRequestTimeout(sessionDispatcher), peertls.ClientTLSFromConfig(sessionDispatcher.GetTls()))
 	if err != nil {
 		return err
@@ -122,17 +121,12 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer dispatcherConnection.Close()
 	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
 	actionsSettings := s.GetActions()
-	actionEndpoint, err := actionsEndpoint(actionsSettings.GetUrl())
+	actionsTarget, err := actionsEndpoint(actionsSettings.GetUrl())
 	if err != nil {
 		return err
 	}
-	var actionDialOptions []grpc.DialOption
-	if actionEndpoint.tlsServerName != "" && actionsSettings.GetTls() == nil {
-		actionDialOptions = append(actionDialOptions,
-			grpc.WithTransportCredentials(credentials.NewClientTLSFromCert(nil, actionEndpoint.tlsServerName)))
-	}
-	actionsConnection, err := bearer.Dial(actionEndpoint.target, actionsSettings.GetTokenFile(), durations.ActionsRequestTimeout(actionsSettings),
-		peertls.ClientTLSFromConfig(actionsSettings.GetTls()), actionDialOptions...)
+	actionsConnection, err := bearer.Dial(actionsTarget, "", durations.ActionsRequestTimeout(actionsSettings),
+		peertls.ClientTLSFromConfig(actionsSettings.GetTls()))
 	if err != nil {
 		return err
 	}
