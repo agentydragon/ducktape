@@ -6,8 +6,8 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.MachineExpression
 public import EsmSplit.CoreJS.OwnDataRead
 public import EsmSplit.CoreJS.PrimitiveLiteral
+public import EsmSplit.CoreJS.StableIntrinsicRecognition
 import EsmSplit.CoreJS.HostAdmission
-import EsmSplit.CoreJS.StableIntrinsicRecognition
 import EsmSplit.CoreJS.SuspendingFuel
 
 public section
@@ -259,25 +259,40 @@ private def operand (s : State w) (env : Env) : (e : Expr) → Option (Projectio
     let ⟨v, hit⟩ ← e.literalValue?.attach
     return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
 
+/-- A promise-backed initializer is independent of the reached store. Both
+projection and declaration capture specialize this same read to their world. -/
+structure Intrinsic (entries : List StableIntrinsic) (e : Expr) where
+  value : Val
+  cost : Nat
+  descriptor : ∃ d ∈ entries, d.ValueShape e
+  read : ∀ w, StableIntrinsic.Worlds entries w → ∀ (s : State w) (env : Env), Reads s env e cost value
+
+def intrinsic? (entries : List StableIntrinsic) : (e : Expr) → Option (Intrinsic entries e)
+  | .binary .div left (.num k) => do
+    let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? entries (.binary .div left (.num k))
+    match num : d.property.value with
+    | .number bits =>
+      return ⟨.num (Float.ofBits bits / k), 11, ⟨d, mem, shape⟩, by
+        intro w hw s env
+        cases shape with
+        | divide direct _ _ =>
+          refine Reads.binary (Reads.intrinsic (hw d mem) direct)
+            (Reads.literal (a := .num k) (v := .num k) rfl) ?_
+          intro n
+          rw [num]
+          rfl⟩
+    | _ => none
+  | e => do
+    let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? entries e
+    return ⟨d.property.value.val, 7, ⟨d, mem, by rw [same]; exact .read direct⟩, by
+      intro w hw s env
+      rw [same]
+      exact Reads.intrinsic (hw d mem) direct⟩
+
 private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
     Option (Projection s env e) := do
-  let ⟨d, mem, same, direct⟩ ← StableIntrinsic.selectDirect? contract.entries e
-  return ⟨[], d.property.value.val, 7, by
-    intro t _ _
-    rw [same]
-    exact Reads.intrinsic (contract.holds d mem) direct⟩
-
-/-- The structural match witnesses a numeric property and this literal
-denominator. Keep both operands and use the machine's division semantics. -/
-private def division (contract : Contract w) (s : State w) (env : Env)
-    (left : Expr) (denominator : Float) :
-    Option (Projection s env (.binary .div left (.num denominator))) := do
-  let ⟨d, mem, shape⟩ ← StableIntrinsic.selectValue? contract.entries (.binary .div left (.num denominator))
-  let numerator : Projection s env left := ⟨[], d.property.value.val, 7, by
-    intro t _ _
-    cases shape with
-    | divide direct _ _ => exact Reads.intrinsic (contract.holds d mem) direct⟩
-  binary? .div numerator ⟨[], .num denominator, 1, fun _ _ _ => Reads.literal rfl⟩
+  let result ← intrinsic? contract.entries e
+  return ⟨[], result.value, result.cost, fun t _ _ => result.read w contract.holds t env⟩
 
 def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
   | .get (.prim (.globalRef name) []) (.str key) =>
@@ -285,7 +300,7 @@ def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → O
   | .get base key => projectPath s env (.get base key)
   | .unary .toString arg => operand s env (.unary .toString arg)
   | .binary .div (.get (.prim (.globalRef name) []) (.str key)) (.num denominator) =>
-    division contract s env (.get (.prim (.globalRef name) []) (.str key)) denominator
+    host contract s env (.binary .div (.get (.prim (.globalRef name) []) (.str key)) (.num denominator))
   | .binary op left right => do
     binary? op (← operand s env left) (← operand s env right)
   | _ => none
