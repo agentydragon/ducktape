@@ -700,7 +700,8 @@ the Responses `Request blocked.` failure, and response-head/semantic-idle timeou
 is retried for now, like the other 429 responses it arrives as. No tool from the rejected sample has run.
 After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
-and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
+and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
+the retry due time and window in PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
 `Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
 The sampler retries transient failures until `provider_retry_window_seconds` has elapsed since the first transient

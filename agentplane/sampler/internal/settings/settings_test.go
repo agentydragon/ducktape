@@ -498,33 +498,6 @@ func TestProviderRetryWindowPrefersTheUnifiedSetting(t *testing.T) {
 	}
 }
 
-func TestProviderRetryBackoffDoublesUpToTheCap(t *testing.T) {
-	s := fixtureSettings()
-	s.ProviderRetryInitialBackoffSeconds, s.ProviderRetryMaxBackoffSeconds, s.ProviderAttemptBudget = proto.Int32(2), proto.Int32(7), proto.Int32(5)
-	if s.ProviderAttemptLimit() != 5 {
-		t.Fatalf("attempt limit %d", s.ProviderAttemptLimit())
-	}
-	for _, tc := range []struct {
-		attempt int
-		hint    time.Duration
-		want    time.Duration
-	}{
-		{1, 0, 2 * time.Second},
-		{2, 0, 4 * time.Second},
-		{2, 6 * time.Second, 6 * time.Second},
-		{1, 24 * time.Second, 7 * time.Second},
-		{3, 0, 7 * time.Second},
-	} {
-		if got := s.ProviderRetryBackoff(tc.attempt, tc.hint); got != tc.want {
-			t.Errorf("attempt %d hint %s: delay %s, want %s", tc.attempt, tc.hint, got, tc.want)
-		}
-	}
-	s.ProviderRetryInitialBackoffSeconds, s.ProviderRetryMaxBackoffSeconds = proto.Int32(math.MaxInt32/2+1), proto.Int32(math.MaxInt32)
-	if got, want := s.ProviderRetryBackoff(16, 0), time.Duration(math.MaxInt32)*time.Second; got != want {
-		t.Fatalf("large delay %s, want the cap %s", got, want)
-	}
-}
-
 func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

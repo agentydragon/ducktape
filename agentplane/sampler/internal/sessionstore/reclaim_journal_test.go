@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"testing"
-	"time"
 
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -255,7 +254,7 @@ func TestReclaimedSessionContinuesWithHistoryOffline(t *testing.T) {
 		t.Fatalf("provider request after reclamation omitted prior conversation: %v", err)
 	}
 	if err := store.AbandonProviderAttempt(ctx, owner, firstAttempt, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider offline", RetryAfter: time.Second, RetryWindow: time.Minute,
+		Class: ProviderAttemptTransient, Reason: "provider offline",
 	}); err != nil {
 		t.Fatal(err)
 	}
