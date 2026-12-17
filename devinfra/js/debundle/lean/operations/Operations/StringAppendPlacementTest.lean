@@ -26,6 +26,13 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let plan := Thunk.mk fun _ => ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
+  let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair work.rows).mapError (·.reason))
+  let boundary := Thunk.mk fun _ => some (PLift.up (MachineFamily.Boundary.mk exported empty))
+  unless (JointDecision.append? work plan boundary).isSome do
+    throw (IO.userError "append comparison did not reach the shared placement")
+  if (JointDecision.append? work plan (Thunk.mk fun _ => none)).isSome ||
+      (JointDecision.append? work (Thunk.mk fun _ => some [0]) boundary).isSome then
+    throw (IO.userError "append placement lost its checked boundary or script")
   -- This placement already received an unconditional machine plan at the
   -- production decision. Preserve that guarantee when selecting the new producer.
   let .ok (.exchanged _ _ _ (.machine _)) := checkLinkedMove [] pair true
