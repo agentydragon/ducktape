@@ -240,11 +240,7 @@ def evalTarget : Nat → Env → Target → M W Ref
     let base ← evalExpr n env o
     pure (.prop base (← evalExpr n env k))
   | n + 1, env, .superMember k => do
-    -- MakeSuperPropertyReference reads the home object's prototype after the key expression
-    -- and before the right-hand side. PutValue converts the key.
-    let key ← evalExpr n env k
-    let some home := env.home | unknown "super property requires a home object"
-    pure (.superProp home (← getNonProxyObj home).proto env.this key)
+    makeSuperRef env.home env.this (← evalExpr n env k)
 /-- The properties of an object literal, in order, on the new object at `a`. -/
 def evalProps : Nat → Env → Addr → List PropDef → M W Unit
   | 0, _, _, _ => outOfFuel

@@ -41,6 +41,22 @@ theorem advance_saved (k : List Frame) (n : Nat) (m : M w α) (next : α → Nex
   rw [M.attempt_bind_apply, M.attempt_bind_apply, M.bind_apply]
   cases m s <;> rfl
 
+/-- When the caller needs evidence about the returned value, it suffices
+to compare continuations for the results this operation can produce.
+The equation includes the successor state in which they run. -/
+theorem advanceBindOk {a : M w α} {f g : α → M w Next} {n : Nat}
+    (raised : ∀ v, (Machine.run n (.raise v, k) : M w Ret) = Machine.run n (.raise v, l))
+    (next : ∀ s x t, a s = .ok x t → advance k n (f x) t = advance l n (g x) t) :
+    advance k n (a >>= f) = advance l n (a >>= g) := by
+  unfold advance
+  rw [advance_bind, advance_bind]
+  funext s
+  rw [M.attempt_bind_apply, M.attempt_bind_apply]
+  cases hit : a s with
+  | ok x t => exact next s x t hit
+  | throw v t => exact congrFun (raised v) t
+  | _ => rfl
+
 /-- Two scope proofs can have different stacks. Relate them separately
 on the value and throw paths of their common effect. -/
 theorem advanceBind {a b : M w α} {f g : α → M w Next} {n : Nat}
@@ -48,13 +64,7 @@ theorem advanceBind {a b : M w α} {f g : α → M w Next} {n : Nat}
     (same : a = b) (next : ∀ x, advance k n (f x) = advance l n (g x)) :
     advance k n (a >>= f) = advance l n (b >>= g) := by
   subst b
-  unfold advance
-  rw [advance_bind, advance_bind]
-  congr 1
-  funext result
-  cases result with
-  | ok x => exact next x
-  | error v => exact raised v
+  exact advanceBindOk raised fun _ x t _ => congrFun (next x) t
 
 end EsmSplit.Approaches.Operations.MachineScope
 

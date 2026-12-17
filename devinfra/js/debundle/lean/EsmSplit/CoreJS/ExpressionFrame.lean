@@ -42,6 +42,20 @@ theorem evalArgs_reachFrame_step {r R cells A n} {env : Env}
           reachFrame_pure r R cells A (vs ++ rest) fun x h =>
             (List.mem_append.mp h).elim (hs x) (hr x)
 
+/-- A super reference retains the home, its current parent if present,
+the receiver and the computed key. -/
+theorem reachFrame_makeSuperRef {r R cells A} (away : Away r R A) {env : Env}
+    (safe : Env.Safe A env) {key : Val} (hk : SafeVal A key) :
+    ReachFrame G r R cells A (RefSafe A) (makeSuperRef env.home env.this key : M W Ref) := by
+  unfold makeSuperRef
+  split
+  · rename_i home found
+    apply (reachFrame_getNonProxyObj away (safe.home found)).bind
+    intro obj safeObj
+    exact reachFrame_pure r R cells A (Ref.superProp home obj.proto env.this key)
+      ⟨safe.home found, fun p hp => safeObj _ (by simp [Obj.nodes, Option.mem_def.1 hp]), safe.this, hk⟩
+  · exact reachFrame_unknown r R cells A _ _
+
 theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : Env}
     (safe : Env.Safe A env)
     (eval : ∀ e, ReachFrame G r R cells A (SafeVal A) (evalExpr n env e : M W Val))
@@ -55,18 +69,7 @@ theorem evalTarget_reachFrame_step {r R cells A n} (away : Away r R A) {env : En
       (eval o).bind fun base hb =>
         (eval k).bind fun key hk => reachFrame_pure r R cells A (Ref.prop base key) ⟨hb, hk⟩
   | superMember k =>
-    unfold evalTarget
-    apply (eval k).bind
-    intro key hk
-    split
-    · rename_i home found
-      apply (reachFrame_getNonProxyObj away (safe.home found)).bind
-      intro obj safeObj
-      exact
-        reachFrame_pure r R cells A (Ref.superProp home obj.proto env.this key)
-          ⟨safe.home found, fun p hp => safeObj _ (by simp [Obj.nodes, Option.mem_def.1 hp]),
-            safe.this, hk⟩
-    · exact reachFrame_unknown r R cells A _ _
+    exact (eval k).bind fun _ hk => reachFrame_makeSuperRef away safe hk
 
 private theorem reachFrame_shortCircuits {r R cells A} (op : LogOp) (v : Val) :
     ReachFrame G r R cells A (fun _ => True) (lift (shortCircuits op v W.hostObject) : M W Bool) :=

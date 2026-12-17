@@ -54,8 +54,88 @@ private def superAssignment : IO Unit := do
     | throw (IO.userError "missing receiver property")
   unless x == 7 do throw (IO.userError "wrong super value")
 
+private def mark (text : String) : Expr := .prim .log [.str (.text text)]
+
+private def parent (tag : String) (offset : Float) : Expr :=
+  let seeded := Expr.binary .add (.get .this (.str "seed")) (.num offset)
+  let method := Expr.func (.mk (.fixed "m") .normal false ["v"] [
+    .expr (mark (tag ++ ".call")), .ret (.binary .add seeded (.var "v"))])
+  .obj [
+    .getter (.str "x") (.mk (.fixed "get x") .method false [] [
+      .expr (mark (tag ++ ".get")), .ret seeded]),
+    .setter (.str "x") (.mk (.fixed "set x") .method false ["v"] [
+      .expr (mark (tag ++ ".set")), .expr (.assign (.member .this (.str "seen")) (.var "v"))]),
+    .getter (.str "m") (.mk (.fixed "get m") .method false [] [
+      .expr (mark (tag ++ ".lookup")), .ret method])]
+
+private def retarget (name : Name) : Expr :=
+  .prim .setPrototypeOf [.var "home", .var name]
+
+/-- Call a literal method through an unrelated object. Its own x must
+not shadow the accessor on the home object's parent. Both objects have
+their own seed and write destination so either receiver is observable. -/
+private def borrowed (expr : Expr) (before : List Stmt := []) : IO (Res World.probe Unit) := do
+  let some _ := check expr | throw (IO.userError "lost scope evidence inside the borrowed method")
+  let home := Expr.obj [
+    .proto (.var "old"), .init (.str "seed") (.num 90), .init (.str "seen") (.num 0),
+    .method (.str "run") (.mk (.fixed "run") .method false [] [.ret expr])]
+  let receiver := Expr.obj [
+    .init (.str "seed") (.num 7), .init (.str "x") (.num 99), .init (.str "seen") (.num 0),
+    .init (.str "run") (.get (.var "home") (.str "run"))]
+  let setup := [Stmt.decl .const "old" (parent "old" 1), .decl .const "other" (parent "new" 10),
+    .decl .const "home" home, .decl .const "receiver" receiver]
+  let report := fun (value : Expr) => Stmt.expr (.prim .log [value])
+  return Machine.runProgram World.probe [] 512 (.single (setup ++ before ++ [
+    report (.callMethod (.var "receiver") (.str "run") []),
+    report (.get (.var "receiver") (.str "seen")),
+    report (.get (.var "home") (.str "seen")),
+    report (.get (.var "receiver") (.str "x"))]))
+
+private def expectBorrowed (expr : Expr) (expected : Array String) (before : List Stmt := []) : IO Unit := do
+  let .ok () s ← borrowed expr before | throw (IO.userError "borrowed method did not return")
+  unless s.out == expected do throw (IO.userError s!"borrowed method logged {s.out}, expected {expected}")
+
+private def superEffects : IO Unit := do
+  let key := Expr.seq (mark "key") (.str "x")
+  let rhs := Expr.seq (mark "rhs") (.num 5)
+  let add := Expr.assignOp (.superMember key) .add rhs
+  expectBorrowed add #["key", "old.get", "rhs", "old.set", "13", "13", "0", "99"]
+  expectBorrowed add #["key", "new.get", "rhs", "new.set", "22", "22", "0", "99"]
+    [.expr (retarget "other")]
+
+  -- Changing the base inside the key precedes creation of the reference.
+  let switchKey := Expr.seq (retarget "other") key
+  expectBorrowed (.getSuper switchKey) #["key", "new.get", "17", "0", "0", "99"]
+  expectBorrowed (.assign (.superMember switchKey) rhs) #["key", "rhs", "new.set", "5", "5", "0", "99"]
+  expectBorrowed (.assignOp (.superMember switchKey) .add rhs)
+    #["key", "new.get", "rhs", "new.set", "22", "22", "0", "99"]
+  expectBorrowed (.update (.superMember switchKey) true false)
+    #["key", "new.get", "new.set", "17", "18", "0", "99"]
+  expectBorrowed (.assignLogical (.superMember switchKey) .or rhs)
+    #["key", "new.get", "17", "0", "0", "99"]
+
+  -- The getter has already supplied the callee when the argument changes
+  -- the prototype back. Call must still use that callee with the borrower.
+  let select := Expr.seq (retarget "other") (.str "m")
+  let argument := Expr.seq (retarget "old") rhs
+  expectBorrowed (.callSuper select [argument]) #["new.lookup", "rhs", "new.call", "22", "0", "0", "99"]
+
+  -- If the RHS changes the saved base, preserve prior effects and stop
+  -- before either setter. Reinstalling the same parent remains safe.
+  let change := fun name => Expr.assignOp (.superMember key) .add (.seq (retarget name) rhs)
+  let .unknown (.model "the right-hand side changed the super base") s ← borrowed (change "other")
+    | throw (IO.userError "accepted a write after the super base changed")
+  unless s.out == #["key", "old.get", "rhs"] do throw (IO.userError "wrong effects at the changed-base stop")
+  expectBorrowed (change "old") #["key", "old.get", "rhs", "old.set", "13", "13", "0", "99"]
+
+  let badKey := Expr.seq (mark "key") (invoke (.throw (.num 41)))
+  for expr in [Expr.getSuper badKey, .callSuper badKey [rhs], .assign (.superMember badKey) rhs] do
+    let .throw (.num 41) s ← borrowed expr | throw (IO.userError "lost a computed key throw")
+    unless s.out == #["key"] do throw (IO.userError "a failed key ran its consumer")
+
 def main : IO Unit := do
   superAssignment
+  superEffects
   let getter := PropDef.getter (.str "m") (fn (.throw (.num 3)))
   superThrow (invoke (.throw (.num 2))) getter 2
   superThrow (.str "m") getter 3

@@ -65,6 +65,14 @@ def Flow.functionResult : Flow → M W Val
   | .ret v => pure v
   | _ => pure .undef
 
+/-- [MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
+for a write target. Read the home object's prototype after evaluating
+the key expression and before evaluating the right-hand side. GetValue
+and PutValue convert the saved key and pass the original receiver. -/
+def makeSuperRef (home : Option Addr) (receiver key : Val) : M W Ref := do
+  let some home := home | unknown "super property requires a home object"
+  pure (.superProp home (← getNonProxyObj home).proto receiver key)
+
 def getRef (call : Call W) (env : Env) : Ref → M W Val
   | .name x | .frozen x => readVar env x
   | .prop base key => getProp call base key

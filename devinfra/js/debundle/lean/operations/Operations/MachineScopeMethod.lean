@@ -35,23 +35,12 @@ theorem Scoped.callSuper (property : Scoped key) (args : Args es) : Scoped (.cal
   | zero => rfl
   | succ n =>
     simp only [Expr.free] at agree
-    refine property (agree.mono fun x hx => List.mem_append_left _ hx)
-      (k := .superCallKey e es :: k) (l := .superCallKey e' es :: l) ?_ n
-    constructor
-    · intro m v
-      cases m with
-      | zero => rfl
-      | succ m =>
-        have read (env : Env) (stack : List Frame) :
-            (Machine.run (m+1) (.ret (.val v), .superCallKey env es :: stack) : M w Ret) =
-              (Next.over stack <$> guarded (lookupMethod
-                (getSuperProp (Machine.call m) env.home env.this v) env.this env es) >>= Machine.run m) := rfl
-        rw [read, read, agree.home, agree.this]
-        exact afterKey args (agree.mono fun x hx => List.mem_append_right _ hx) ret _ _ m
-    · intro m err
-      cases m with
-      | zero => rfl
-      | succ m => exact ret.raised m err
+    refine property.computedKey (agree.mono fun x hx => List.mem_append_left _ hx) ret
+      (fun env => .superCallKey env es) (fun _ _ _ _ => rfl) ?_ n
+    intro m v
+    simp only [resume, Ret.val?, pure_bind, agree.home, agree.this]
+    exact afterKey args (agree.mono fun x hx => List.mem_append_right _ hx) ret
+      (getSuperProp (Machine.call m) e'.home e'.this v) e'.this m
 
 /-- [EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) for ordinary
 property references. The evaluated base is thisValue, even
@@ -70,19 +59,11 @@ theorem Scoped.callMethod (base : Scoped o) (property : Scoped key) (args : Args
       cases m with
       | zero => rfl
       | succ m =>
-        refine property (agree.mono fun x hx => List.mem_append_right _ (List.mem_append_left _ hx))
-          (k := .methodKey e receiver es :: k) (l := .methodKey e' receiver es :: l) ?_ m
-        constructor
-        · intro i v
-          cases i with
-          | zero => rfl
-          | succ i =>
-            exact afterKey args (agree.mono fun x hx => List.mem_append_right _ (List.mem_append_right _ hx))
-              ret (getProp (Machine.call i) receiver v) receiver i
-        · intro i err
-          cases i with
-          | zero => rfl
-          | succ i => exact ret.raised i err
+        refine property.computedKey (agree.mono fun x hx => List.mem_append_right _ (List.mem_append_left _ hx))
+          ret (fun env => .methodKey env receiver es) (fun _ _ _ _ => rfl) ?_ m
+        intro i v
+        exact afterKey args (agree.mono fun x hx => List.mem_append_right _ (List.mem_append_right _ hx))
+          ret (getProp (Machine.call i) receiver v) receiver i
     · intro m err
       cases m with
       | zero => rfl

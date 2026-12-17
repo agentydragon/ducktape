@@ -3,6 +3,12 @@ const base = {
     return "base " + this.name;
   },
   name: "plain",
+  get score() {
+    return this.seed + 1;
+  },
+  set score(value) {
+    this.seen = value;
+  },
 };
 const child = {
   greet() {
@@ -10,6 +16,11 @@ const child = {
   },
   deferred() {
     return () => super.greet();
+  },
+  adjust(delta) {
+    const before = super.score;
+    super.score = before + delta;
+    return before;
   },
   rename(name) {
     super.name = name;

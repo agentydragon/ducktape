@@ -5,6 +5,37 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: a borrowed method and its home object
+
+[MakeSuperPropertyReference](https://tc39.es/ecma262/#sec-makesuperpropertyreference)
+reads the home object's prototype after the key expression runs. The
+[evaluator](../EsmSplit/CoreJS/Eval.lean) and the
+[machine](../EsmSplit/CoreJS/Machine.lean) now build assignment targets
+with [makeSuperRef](../EsmSplit/CoreJS/Runtime/EvalOps.lean). The
+[scope proof](../EsmSplit/CoreJS/ScopeKernel.lean) shows that the
+result needs no more name lookups. The [machine target proof](Operations/MachineScopeReference.lean)
+uses [advanceBindOk](Operations/MachineAdvance.lean) to apply this fact
+to the reference actually returned in the state left by the key.
+
+[Scoped.computedKey](Operations/MachineScope.lean) relates the two
+continuations at every budget. A throw skips the waiting frame.
+Super reads, calls and targets use this rule, as do ordinary method
+calls and the active branch of a chain lookup. A nullish guard can
+still skip the key entirely.
+
+In the [machine controls](Operations/MachineScopeMethodTest.lean),
+changing the home prototype during the key selects the new getter
+and setter. The borrower supplies 7 and receives 22. Its own x stays 99. A later argument can replace the prototype without changing a
+callee already read. The [Node comparisons](../model/cases.mjs)
+exercise both orders. The [split fixture](object_super_test.mjs)
+borrows the same method before and after replacing the prototype,
+both with the base moved alone and with the method's home moved too.
+
+A right-hand side that changes the saved base still stops before either
+setter. The specification and V8 disagree on that write. Reinstalling
+the same parent succeeds. Key conversion remains in the property
+operations, and a key that suspends still needs separate evidence.
+
 ## 2026-12-17: unwinding a machine step
 
 [MachineScope.advance_bind](Operations/MachineAdvance.lean) factors

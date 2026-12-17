@@ -214,6 +214,19 @@ def Ref.names : Ref → List Name
   | .name x | .frozen x => [x]
   | .prop .. | .superProp .. => []
 
+/-- A successful super target already holds the home, the parent chosen
+in this state, the receiver and the key. Using that reference requires
+no further name lookup, even when the parent is null. -/
+theorem makeSuperRef_names {home : Option Addr} {receiver key : Val} {s t : State W} {ref : Ref}
+    (made : makeSuperRef home receiver key s = .ok ref t) : ref.names = [] := by
+  cases home with
+  | none => cases made
+  | some home =>
+    unfold makeSuperRef at made
+    obtain ⟨obj, _, _, result⟩ := bind_ok made
+    cases result
+    rfl
+
 theorem getRef_agree (call : Call W) {env env' : Env} {r : Ref} (h : Agree r.names env env') :
     getRef call env r = getRef call env' r := by
   cases r with

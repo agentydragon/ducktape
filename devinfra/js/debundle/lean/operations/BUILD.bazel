@@ -2689,6 +2689,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineScope.advance_bind",
         "EsmSplit.Approaches.Operations.MachineScope.advance_saved",
+        "EsmSplit.Approaches.Operations.MachineScope.advanceBindOk",
         "EsmSplit.Approaches.Operations.MachineScope.advanceBind",
     ],
     deps = [":operations_machine_advance"],
@@ -3062,6 +3063,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.bounded",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.regexp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.get",
+        "EsmSplit.Approaches.Operations.MachineScope.Scoped.computedKey",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.getSuper",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.hasProp",
         "EsmSplit.Approaches.Operations.MachineScope.Scoped.primitive",

@@ -134,13 +134,12 @@ the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it
   Compare descriptors too: methods are writable and configurable;
   accessors have get/set entries and no writable flag. Test a literal,
   a class prototype and a static member.
-- **O5. Home versus receiver.** `Runtime/ClassOps.getSuperProp` looks
-  up a method's current home prototype, while the getter receives the
-  call receiver. Give an object literal a method that reads and writes
-  `super.x`. Change its prototype, then call the method with a different
-  receiver. Check which parent supplies the accessor and which object
-  receives the write. Preserve these facts when sharing member proofs.
-  This is a proposed coverage check, not a known runtime failure.
+- **O5. Home versus receiver.** [Super references](ENGINEERING_LOG.md#2026-12-17-a-borrowed-method-and-its-home-object)
+  save the parent chosen after the computed key and keep the original
+  receiver. The borrowed method reads and writes through a replacement
+  accessor pair, including across module moves. A changed base during
+  the right-hand side still stops the write. Keep that boundary when
+  extending property key conversion.
 
 ## Calls, construction and exchanges
 
