@@ -1,0 +1,24 @@
+load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+
+package(default_visibility = ["//agentplane:__subpackages__"])
+
+go_library(
+    name = "notificationprovider",
+    srcs = ["client.go"],
+    importpath = "github.com/agentydragon/ducktape/agentplane/notificationprovider",
+    deps = [
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+go_test(
+    name = "unit_test",
+    srcs = ["client_test.go"],
+    embed = [":notificationprovider"],
+    deps = [
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
+        "@org_golang_google_grpc//:grpc",
+    ],
+)

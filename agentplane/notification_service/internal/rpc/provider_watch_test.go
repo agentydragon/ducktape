@@ -22,7 +22,7 @@ func (s testServer) followDispatcherWatch(t *testing.T) string {
 		t.Fatal(err)
 	}
 	c := &watchClient{watch: &dispatcherpb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}
-	if err := s.notifications.scanProvider(t.Context(), c, "actions"); err != nil {
+	if err := scanProvider(t.Context(), s.notifications, c, "actions"); err != nil {
 		t.Fatal(err)
 	}
 	return c.watch.SubscriptionId
