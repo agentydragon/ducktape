@@ -21,7 +21,7 @@ def exitFrame? [DecidableEq w.σ] (allowed : HeapNode → Bool) (v : Val) (s t :
 
 private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
-inductive Rows (s : State World.probe) : List LinkedUnit → List LinkedUnit → Prop where
+inductive Rows (s : State w) : List LinkedUnit → List LinkedUnit → Prop where
   | swap {i j : Nat} {arg rhs : Expr} {name : Name} {v x : Val} {reader writer : Env}
       {c : Addr} {vs : List LinkedUnit}
       (thrown : arg.literalValue? = some v) (written : rhs.literalValue? = some x)
@@ -35,7 +35,8 @@ structure Checked (pair : CheckedProbePair p q) : Prop where
   exports : SameExports p q
   rows : Rows pair.before.ready (unitsOf pair.before.linked) (unitsOf pair.after.linked)
 
-private def rows? (s : State World.probe) : (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
+/-- Check the two installed rows from the state at which they start. -/
+def rows? [DecidableEq w.σ] (s : State w) : (us vs : List LinkedUnit) → Option (PLift (Rows s us vs))
   | [(i,.throw arg,reader),(j,.decl .const name rhs,writer)], vs => do
     let ⟨v,thrown⟩ ← arg.literalValue?.attach
     let ⟨x,written⟩ ← rhs.literalValue?.attach
