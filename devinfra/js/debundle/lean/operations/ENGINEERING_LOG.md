@@ -303,6 +303,21 @@ at dispatch two and preserves both enqueues with extra budget. In
 runs the waiting handler and the next reaches a blocked append. The
 successful first step alone cannot certify a completed checkpoint.
 
+## 2026-12-17: sharing a live export across machine starts
+
+[SharedPresentation.inspectMachine](Operations/SharedPresentation.lean)
+checks the saved ordered placement at the requested fuel. It transfers
+the source checkpoint to the reinstalled program, then reads the live
+export from the source's final state. A normal run drains jobs first.
+A user throw must leave no pending jobs. The [regression](Operations/MachinePresentationTest.lean)
+replaces a sibling with the renamed reader in a queued job or just
+before throwing. It also checks rejection of a pending job, an engine
+diagnostic and exhaustion.
+
+The [recursive comparison](Operations/RecursiveSharedPresentation.lean)
+still allows a helper to read the verified source during startup. Both
+paths check the same physical spelling, live receiver and name descriptor.
+
 ## 2026-12-17: reflecting a live export after startup
 
 [SharedPresentation.Client.reflection](Operations/SharedPresentation.lean)
