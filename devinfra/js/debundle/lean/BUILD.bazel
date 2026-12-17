@@ -988,6 +988,7 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_linked_step",
+        ":corejs_ordered_rows",
         ":corejs_state_image",
     ],
 )
@@ -2759,8 +2760,8 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_linked_behavior",
+        ":corejs_linked_image",
         ":corejs_request_eval_frame",
-        ":corejs_schedule",
     ],
 )
 
@@ -3938,9 +3939,9 @@ lean_library(
     deps = [
         ":corejs_binding_update",
         ":corejs_link_world",
+        ":corejs_linked_image",
         ":corejs_linked_pivot_check",
         ":corejs_reached_string_eval",
-        ":corejs_schedule",
         ":corejs_string_append_prefix",
     ],
 )
@@ -4165,9 +4166,37 @@ lean_library(
     deps = [
         ":corejs_abrupt_region",
         ":corejs_linked_behavior",
+        ":corejs_linked_image",
         ":corejs_opaque_frame",
-        ":corejs_schedule",
         ":corejs_strength",
+    ],
+)
+
+assert_no_deps(
+    name = "linked_pivots_no_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
+    targets = [
+        "//devinfra/js/debundle/lean:corejs_linked_pivot",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "linked_pivot_outcomes_axioms_test",
+    modules = [
+        "EsmSplit.CoreJS.LinkedPivot",
+        "EsmSplit.CoreJS.ThrowEquivalent",
+    ],
+    required_theorems = [
+        "CoreJS.Img.cross",
+        "CoreJS.Img.fold_preserves",
+        "CoreJS.LinkedBehavior.runUnits_pivot_normal",
+        "CoreJS.LinkedBehavior.runUnits_pivot_stop",
+        "CoreJS.LinkedBehavior.runUnits_pivot_throw",
+    ],
+    deps = [
+        ":corejs_linked_pivot",
+        ":corejs_throw_equivalent",
     ],
 )
 

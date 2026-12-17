@@ -65,6 +65,38 @@ theorem img_comm {α β : Type} {A : M W α} {B : M W β} (hab : Commute A B) (h
     (X : State W → Prop) : Img B (Img A X) = Img A (Img B X) :=
   img_comm_on (P := fun _ => True) (fun _ _ => trivial) (fun s _ => hab s) (fun s _ => hba s)
 
+/-- Every intermediate successful endpoint stays in the invariant. -/
+theorem Img.fold_preserves {ι α : Type} (step : ι → M W α) (us : List ι)
+    {X P : State W → Prop} (start : ∀ t, X t → P t)
+    (keep : ∀ u ∈ us, ∀ t t' f, P t → step u t = .ok f t' → P t') :
+    ∀ t, us.foldl (fun Y u => Img (step u) Y) X t → P t := by
+  induction us generalizing X with
+  | nil => exact start
+  | cons u us ih =>
+    apply ih
+    · rintro t' ⟨t, f, hX, ran⟩
+      exact keep u List.mem_cons_self t t' f (start t hX) ran
+    · exact fun v hv => keep v (List.mem_cons_of_mem _ hv)
+
+/-- A pivot can cross a block inside an invariant when each step commutes
+with it in both directions. This compares only successful endpoints. -/
+theorem Img.cross {ι α : Type} (step : ι → M W α) (pivot : ι) (us : List ι)
+    (X P : State W → Prop) (start : ∀ t, X t → P t)
+    (keep : ∀ u ∈ us, ∀ t t' f, P t → step u t = .ok f t' → P t')
+    (comm : ∀ u ∈ us, CommuteOn P (step pivot) (step u) ∧ CommuteOn P (step u) (step pivot)) :
+    us.foldl (fun Y u => Img (step u) Y) (Img (step pivot) X) =
+      Img (step pivot) (us.foldl (fun Y u => Img (step u) Y) X) := by
+  induction us generalizing X with
+  | nil => rfl
+  | cons u us ih =>
+    obtain ⟨ab, ba⟩ := comm u List.mem_cons_self
+    simp only [List.foldl_cons, img_comm_on start ab ba]
+    apply ih
+    · rintro t' ⟨t, f, hX, ran⟩
+      exact keep u List.mem_cons_self t t' f (start t hX) ran
+    · exact fun v hv => keep v (List.mem_cons_of_mem _ hv)
+    · exact fun v hv => comm v (List.mem_cons_of_mem _ hv)
+
 end CoreJS
 
 end

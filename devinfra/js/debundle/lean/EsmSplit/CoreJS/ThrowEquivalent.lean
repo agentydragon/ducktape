@@ -3,7 +3,7 @@ module
 public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.OpaqueFrame
-public import EsmSplit.CoreJS.Schedule
+public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.Strength
 
 @[expose] public section
