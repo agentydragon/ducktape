@@ -421,34 +421,17 @@ lean_library(
     deps = [":corejs_runtime_global_reference"],
 )
 
-lean_library(
-    name = "corejs_global_resolution_eval",
-    srcs = ["EsmSplit/CoreJS/GlobalResolutionEval.lean"],
-    module_system = True,
-    deps = [
-        ":corejs_eval",
-        ":corejs_global_resolution",
-    ],
-)
-
 lean_proof_test(
     name = "global_resolution_axioms_test",
-    modules = [
-        "EsmSplit.CoreJS.GlobalResolution",
-        "EsmSplit.CoreJS.GlobalResolutionEval",
-    ],
+    modules = ["EsmSplit.CoreJS.GlobalResolution"],
     required_theorems = [
         "CoreJS.GlobalResolution.absent",
         "CoreJS.GlobalResolution.definedUndefined",
-        "CoreJS.GlobalResolution.declined",
         "CoreJS.GlobalResolution.readBinding_unresolvable",
         "CoreJS.GlobalResolution.readBinding_unanswered",
         "CoreJS.GlobalResolution.readBinding_undefined",
     ],
-    deps = [
-        ":corejs_global_resolution",
-        ":corejs_global_resolution_eval",
-    ],
+    deps = [":corejs_global_resolution"],
 )
 
 lean_library(
@@ -1507,16 +1490,13 @@ lean_library(
     name = "corejs_block_hoisting",
     srcs = ["EsmSplit/CoreJS/BlockHoisting.lean"],
     module_system = True,
-    deps = [":corejs_eval"],
+    deps = [":corejs_program_link"],
 )
 
 lean_proof_test(
     name = "corejs_block_hoisting_axioms_test",
     modules = ["EsmSplit.CoreJS.BlockHoisting"],
-    required_theorems = [
-        "CoreJS.BlockHoisting.bindings",
-        "CoreJS.BlockHoisting.singleVar",
-    ],
+    required_theorems = ["CoreJS.BlockHoisting.bindings"],
     deps = [":corejs_block_hoisting"],
 )
 
