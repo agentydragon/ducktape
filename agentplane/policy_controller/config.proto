@@ -21,6 +21,12 @@ enum ClaimOwnerKind {
 
 message Settings {
   option (buf.validate.message).oneof = {fields: ["claim_owner_kinds", "claim_owners"]};
+  option (buf.validate.message).oneof = {
+    fields: [
+      "workload_reader_scopes",
+      "workload_reader_namespaces"
+    ]
+  };
   option (buf.validate.message).cel = {
     id: "settings.binding_sweep_interval.required"
     message: "binding_sweep_interval or binding_sweep_interval_seconds is required"
@@ -34,7 +40,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.service_client_trust"
     message: "PolicyService service allowlists require grpc_tls.client_ca_file"
-    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.claim_owners) + size(this.workload_reader_namespaces) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
+    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.claim_owners) + size(this.workload_reader_namespaces) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
     id: "settings.kubernetes_mode"
@@ -55,6 +61,11 @@ message Settings {
     id: "settings.workload_writer_scope"
     message: "workload writer scopes require issuer namespaces"
     expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.workload_namespaces)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.workload_reader_scope"
+    message: "workload reader scopes must be issuer namespaces"
+    expression: "this.workload_reader_scopes.all(caller, this.workload_reader_scopes[caller].namespaces.all(ns, ns in this.workload_namespaces))"
   };
   option (buf.validate.message).cel = {
     id: "settings.distinct_listeners"
@@ -123,10 +134,14 @@ message Settings {
       ]
     }
   ];
-  // Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials. A ListValue keeps the
-  // file's `caller: [namespace, ...]` shape, which a map of a wrapper message would nest one level deeper. The Policy
-  // Controller checks the scopes at startup: protovalidate-py's CEL misreads ListValue items.
-  map<string, google.protobuf.ListValue> workload_reader_namespaces = 12;
+  // Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials. The Policy Controller
+  // checks the callers' SPIFFE IDs at startup.
+  map<string, Namespaces> workload_reader_scopes = 21;
+  // Deprecated: use workload_reader_scopes. The Policy Controller checks these scopes at startup: protovalidate-py's
+  // CEL misreads ListValue items.
+  // CLEANUP(added 2026-12-17): step 2, producers write workload_reader_scopes once every Policy Controller runs this
+  //   release; step 3, reserve this field.
+  map<string, google.protobuf.ListValue> workload_reader_namespaces = 12 [deprecated = true];
   WorkloadWriterNamespaces workload_writer_namespaces = 13;
   // cert-manager ClusterIssuer that signs workload registrations' certificates; set with workload_namespaces.
   string workload_issuer = 14 [(buf.validate.field).string.min_len = 1];
@@ -168,6 +183,13 @@ message Settings {
 
   // Retired; a file still carrying them gets the unknown-key warning.
   reserved identity_store, workload_reader_services;
+}
+
+message Namespaces {
+  repeated string namespaces = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
 }
 
 message WorkloadWriterNamespaces {

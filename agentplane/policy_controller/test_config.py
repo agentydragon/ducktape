@@ -90,6 +90,16 @@ _ISSUING: dict[str, Any] = {
             },
             id="workload issuance with scoped readers and writers",
         ),
+        pytest.param(
+            _ISSUING
+            | {
+                "workload_reader_scopes": {
+                    EGRESS_PROXY_URI: {"namespaces": ["tools"]},
+                    LLM_INGRESS_URI: {"namespaces": ["agents", "tools"]},
+                }
+            },
+            id="workload issuance with typed reader scopes",
+        ),
     ],
 )
 def test_valid_settings(overrides: dict[str, Any]) -> None:
@@ -119,6 +129,10 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
         # health_probe_bind_address defaults to :8081.
         pytest.param({"grpc_tls": _TLS | {"listen": ":8081"}}, id="gRPC on the health listener"),
         pytest.param({"workload_issuer": "test-issuer"}, id="issuer without namespaces"),
+        pytest.param(
+            _ISSUING | {"workload_reader_scopes": {LLM_INGRESS_URI: {"namespaces": ["other"]}}},
+            id="typed reader scope outside the issuer namespaces",
+        ),
         pytest.param(
             _ISSUING | {"workload_writer_namespaces": {"sandbox_controller": ["agents"], "actions": ["other"]}},
             id="writer outside",
