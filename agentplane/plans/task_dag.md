@@ -217,6 +217,7 @@ flowchart LR
     MANAGED_SUBSCRIPTION_PROTECTION[Unscheduled hardening: managed subscriptions the agent cannot cancel]
     SCHEDULED_AGENT_WAKE --> MANAGED_SUBSCRIPTION_PROTECTION
     NOTIFICATION_SERVICE_SPLIT[Deferred split: keep Notifications in one service]
+    PROVIDER_SUBSCRIPTION_WATCH[Unscheduled: stream Dispatcher subscription changes to providers]
     GITHUB_OBSERVATION_SERVICE[Unscheduled: decide whether to share GitHub observations]
     DISPATCHER_INBOX_APPEND_CONVERGENCE[Deferred: unify Dispatcher mailbox writes]
     DISPATCHER_MAILBOX_LIMITS[Unscheduled: mailbox entry limits and retention]
@@ -350,6 +351,16 @@ canary. Running Environment Runtimes selected Dispatcher, new subscriptions reac
 and the legacy inventory had no uncancelled watches. Follow the
 [rollout checks](../notification_service/README.md#dispatcher-subscription-cutover) when removing
 compatibility settings, including checking the App and rollback images.
+
+### `PROVIDER_SUBSCRIPTION_WATCH` — stream subscription changes to providers
+
+**Unscheduled; independent of the service split.** Replace the ten-second `ListProviderSubscriptions`
+polling loop for Actions and GitHub with a Dispatcher watch. Each provider should receive its
+current pending and accepted subscriptions, then changes as they happen.
+
+**Exit:** tests show that reconnecting after a missed change restores the correct set of watches,
+including renewals, cancellations and expirations. An idle stream keeps valid watches active
+without periodic full scans.
 
 ### `GITHUB_OBSERVATION_SERVICE` — shared GitHub observations
 

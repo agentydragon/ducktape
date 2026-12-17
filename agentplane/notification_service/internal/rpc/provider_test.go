@@ -9,12 +9,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+func scanProvider(ctx context.Context, s *Notifications, c pb.SessionDispatcherClient, provider string) error {
+	return (notificationprovider.Client{Dispatcher: c}).Scan(ctx, provider, s.timeout, s.prepareWatch)
+}
 
 type watchClient struct {
 	pb.SessionDispatcherClient
@@ -54,7 +59,7 @@ func TestRecoverProviderWatchAfterLostDecision(t *testing.T) {
 			}
 			c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}, loseReply: true}
 			for range 3 {
-				if err := s.notifications.scanProvider(t.Context(), c, provider); err != nil {
+				if err := scanProvider(t.Context(), s.notifications, c, provider); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -77,11 +82,11 @@ func TestActionAuthorizationBeforeDecision(t *testing.T) {
 	}
 	c := &watchClient{watch: &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), Identity: s.identity, SourceSpec: data, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}
 	s.actions.failWith(errors.New("temporary"))
-	if err := s.notifications.scanProvider(t.Context(), c, "actions"); err != nil || len(c.decisions) != 0 {
+	if err := scanProvider(t.Context(), s.notifications, c, "actions"); err != nil || len(c.decisions) != 0 {
 		t.Fatalf("temporary: %v %v", err, c.decisions)
 	}
 	s.actions.failWith(&sources.ProviderError{Kind: model.FailureAccessDenied, Message: "private details"})
-	if err := s.notifications.scanProvider(t.Context(), c, "actions"); err != nil || len(c.decisions) != 1 || c.decisions[0].GetAccepted() || c.decisions[0].Detail != "actions source unavailable or unauthorized" {
+	if err := scanProvider(t.Context(), s.notifications, c, "actions"); err != nil || len(c.decisions) != 1 || c.decisions[0].GetAccepted() || c.decisions[0].Detail != "actions source unavailable or unauthorized" {
 		t.Fatalf("denied: %v %v", err, c.decisions)
 	}
 	if claim, err := s.store.ClaimSource(t.Context()); err != nil || claim != nil {

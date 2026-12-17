@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
+	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
@@ -57,26 +58,14 @@ func (o Observations) AppendMailboxEvent(ctx context.Context, r *dispatcherpb.Ap
 	if r.SessionId != "dispatcher:"+e.SubscriptionIds[0] {
 		return nil, errors.New("legacy watch has retired")
 	}
-	receipt, err := o.Client.DeliverProviderObservation(ctx, &dispatcherpb.DeliverProviderObservationRequest{
+	deliveries, err := (notificationprovider.Client{Dispatcher: o.Client}).Deliver(ctx, &dispatcherpb.DeliverProviderObservationRequest{
 		Provider: e.GetProvider(), SourceEventKey: e.GetSourceEventKey(), SubscriptionIds: e.GetSubscriptionIds(), Payload: e.GetPayload(),
 	}, opts...)
 	if err != nil {
 		return nil, err
 	}
-	if len(receipt.GetDeliveries()) != len(e.SubscriptionIds) {
-		return nil, errors.New("missing provider delivery receipt")
-	}
-	for i, d := range receipt.GetDeliveries() {
-		if d.GetSubscriptionId() != e.SubscriptionIds[i] {
-			return nil, errors.New("provider delivery receipt mismatch")
-		}
-		switch d.GetOutcome() {
-		case dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED, dispatcherpb.ProviderDelivery_OUTCOME_BEFORE_DECISION,
-			dispatcherpb.ProviderDelivery_OUTCOME_REJECTED, dispatcherpb.ProviderDelivery_OUTCOME_CANCELLED,
-			dispatcherpb.ProviderDelivery_OUTCOME_EXPIRED:
-		default:
-			return nil, errors.New("provider observation not settled")
-		}
+	if !notificationprovider.Settled(deliveries[0]) {
+		return nil, errors.New("provider observation not settled")
 	}
 	return &dispatcherpb.AppendMailboxEventResponse{}, nil
 }
