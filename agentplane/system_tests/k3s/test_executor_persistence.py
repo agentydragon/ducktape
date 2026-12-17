@@ -121,21 +121,39 @@ def test_image_cleanup_protects_imported_layout_during_cri_publication(
 @pytest.mark.parametrize(
     ("image", "removed"),
     [
-        ({"id": "sha256:mcp", "repoTags": ["git.allegedly.works/ducktape-ci/mcp-fixture:unset"]}, ["sha256:mcp"]),
-        ({"id": "sha256:pod", "repoTags": ["git.allegedly.works/ducktape-ci/pod-fixture:unset"]}, []),
+        (
+            {
+                "id": "sha256:mcp",
+                "repoTags": ["registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-fixture:unset"],
+            },
+            ["sha256:mcp"],
+        ),
+        (
+            {
+                "id": "sha256:pod",
+                "repoTags": ["registry-gitlab.allegedly.works/agentydragon/ducktape/pod-fixture:unset"],
+            },
+            [],
+        ),
         # The same layout under a declared and an undeclared tag still serves this target.
         (
             {
                 "id": "sha256:shared",
                 "repoTags": [
-                    "git.allegedly.works/ducktape-ci/mcp-fixture:unset",
-                    "git.allegedly.works/ducktape-ci/pod-fixture:unset",
+                    "registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-fixture:unset",
+                    "registry-gitlab.allegedly.works/agentydragon/ducktape/pod-fixture:unset",
                 ],
             },
             [],
         ),
         ({"id": "sha256:upstream", "repoTags": ["registry.example.test/upstream:1"], "pinned": True}, []),
-        ({"id": "sha256:running", "repoTags": ["git.allegedly.works/ducktape-ci/mcp-fixture:unset"]}, []),
+        (
+            {
+                "id": "sha256:running",
+                "repoTags": ["registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-fixture:unset"],
+            },
+            [],
+        ),
     ],
 )
 def test_undeclared_fixture_image_removal_keeps_declared_foreign_and_used_images(
@@ -143,7 +161,7 @@ def test_undeclared_fixture_image_removal_keeps_declared_foreign_and_used_images
 ) -> None:
     removals = _cri_inventory(monkeypatch, k3s, [image], in_use=["sha256:running"])
 
-    k3s.remove_undeclared_fixture_images({"git.allegedly.works/ducktape-ci/pod-fixture:unset"})
+    k3s.remove_undeclared_fixture_images({"registry-gitlab.allegedly.works/agentydragon/ducktape/pod-fixture:unset"})
 
     assert removals == removed
 

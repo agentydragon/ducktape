@@ -20,7 +20,7 @@ from agentplane.system_tests.k3s.baseline import K3s
 from agentplane.system_tests.k3s.image_manifest import ImageManifest
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
-_IMAGE_REFERENCE = "git.allegedly.works/ducktape-ci/retained-store-probe:v1"
+_IMAGE_REFERENCE = "registry-gitlab.allegedly.works/agentydragon/ducktape/retained-store-probe:v1"
 
 
 def _probe_digests(layout: Path) -> set[str]:

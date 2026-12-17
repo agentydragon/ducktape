@@ -71,7 +71,7 @@ let
   '';
 in
 pkgs.dockerTools.buildLayeredImage {
-  name = "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker";
+  name = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker";
   contents = [ bootFiles ];
   # buildLayeredImage uses symlinkJoin for contents. Dereference those links
   # into the custom layer: includeStorePaths=false intentionally omits the

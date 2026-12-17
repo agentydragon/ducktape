@@ -43,7 +43,7 @@ _MCP_EVERYTHING_LABELS = {"app.kubernetes.io/name": _MCP_EVERYTHING_NAME}
 
 _OAUTH_FIXTURE_NAME = "oauth-fixture"
 # The k3s fixture imports its build under this name.
-_OAUTH_FIXTURE_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-oauth-fixture:unset"
+_OAUTH_FIXTURE_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-oauth-fixture:unset"
 _OAUTH_FIXTURE_PORT = 8080
 _OAUTH_FIXTURE_LABELS = {"app.kubernetes.io/name": _OAUTH_FIXTURE_NAME}
 _MCP_EVERYTHING_URL = f"http://{_MCP_EVERYTHING_NAME}.{NAMESPACE}.svc.cluster.local:{_MCP_EVERYTHING_PORT}/mcp"

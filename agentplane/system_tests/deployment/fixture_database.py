@@ -34,7 +34,7 @@ from cluster.cdk8s.secret_ref import SecretRef
 _BOOTSTRAP_CONFIG = f"{POSTGRES_NAME}-bootstrap"
 SERVICE = "postgres-primary"
 PORT = 5432
-IMAGE = "git.allegedly.works/ducktape-ci/agentplane-postgres:unset"
+IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-postgres:unset"
 
 _BOOTSTRAP_CREDENTIALS = f"{_BOOTSTRAP_CONFIG}-credentials"
 _PASSWORD = "test-k3s-database-password"
