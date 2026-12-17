@@ -14,7 +14,7 @@ private def eval (expr : Expr) : M world Val :=
 
 private def newRegistry (callback : Expr) : M world Val := do
   let ctor ← readHostRef (.binding "FinalizationRegistry")
-  let closure ← eval (.func callback)
+  let closure ← eval callback
   Machine.construct 100 ctor ctor [closure]
 
 private def callback : Expr :=
