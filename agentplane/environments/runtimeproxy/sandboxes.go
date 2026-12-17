@@ -35,6 +35,7 @@ const (
 )
 
 type sandboxView struct {
+	assignment  *sandboxapi.RuntimeAssignment
 	identity    *sandboxreader.Identity
 	phase       string
 	incarnation *sandboxapi.Incarnation
@@ -70,7 +71,7 @@ func newSandboxResolver(namespace string, objects client.Reader, names Environme
 }
 
 func routingView(view sandboxreader.View) sandboxView {
-	return sandboxView{identity: view.Identity, phase: sandboxPhase(view.Resource), incarnation: view.Resource.Status.Incarnation}
+	return sandboxView{assignment: view.Resource.Status.RuntimeAssignment, identity: view.Identity, phase: sandboxPhase(view.Resource), incarnation: view.Resource.Status.Incarnation}
 }
 
 func unavailable(err error) error {

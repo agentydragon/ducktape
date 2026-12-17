@@ -120,3 +120,19 @@ EnvironmentRuntime Session paths stop at Environments with `UNIMPLEMENTED` and n
 Runtime. An old Runtime's `GetStatus` can still contain field 2 (Session rows); Environments selects
 only process, boot and lifecycle diagnostic fields before returning it, including through
 EnvironmentService.GetRuntimeDiagnostics. Unknown legacy Session data is not forwarded.
+
+## Assignment discovery canaries
+
+After checking per-replica shadow comparisons, set
+`environment_service.runtime_proxy.assignment_canary_uids` to the immutable Environment
+UIDs to exercise on an mTLS replica. The default list is empty. Remove a UID and roll
+the replica back to ordinary workload discovery to undo the opt-in.
+
+A canary requires a complete assignment snapshot. The same observer queue handles
+assignment and workload changes. Before dialing, the endpoint must agree with the
+independently verified workload address, incarnation and credential. New calls also
+require a synchronized watch, the generation from the current Sandbox read, and the
+authenticated serving boot. Draining permits controller operations and continuation of
+held execution sessions. Loss of the watch closes admission while preserving existing
+observers and streams. A completed withdrawal stops the observer. No automatic fallback
+to the workload alone occurs during a watch outage.

@@ -60,7 +60,7 @@ func newRuntimeProxy(settings *environmentsconfig.RuntimeProxy, namespace string
 	// No bearer accounts or workload SVID resolver are installed on the proxy's methods.
 	// Only the four exact service allowlists confer authority; delegation stays absent.
 	server, err := runtimeproxy.New(runtimeproxy.Config{
-		Namespace: namespace, RunnerSecurity: security,
+		Namespace: namespace, RunnerSecurity: security, AssignmentCanaryUIDs: settings.GetAssignmentCanaryUids(),
 		RuntimeReaders: settings.GetReaders(), SessionServices: settings.GetSessionCallers(),
 		ControllerServices: settings.GetControllerCallers(), ExecutorServices: settings.GetExecutorCallers(),
 	}, recordstore.Reader{Store: rows, Objects: inventory}, rows, health, identities)

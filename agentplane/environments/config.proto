@@ -199,6 +199,12 @@ message RuntimeProxy {
     }
   }];
 
+  // Opt in by immutable Environment UID. Empty keeps all discovery in shadow mode.
+  repeated string assignment_canary_uids = 10 [(buf.validate.field).repeated = {
+    unique: true
+    items: {string: {uuid: true}}
+  }];
+
   // How often to send a complete observation snapshot. Default 5s.
   google.protobuf.Duration report_interval = 7 [(buf.validate.field).duration.gt = {}];
   // Drop freshness and fence silent streams after this delay. Default 30s.

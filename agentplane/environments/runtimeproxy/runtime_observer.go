@@ -120,7 +120,7 @@ func (g *Server) reconcileObserver(ctx context.Context, name string, active map[
 	case err != nil:
 		return fmt.Errorf("read Sandbox: %w", err)
 	default:
-		destination, err := g.runtimeDestination(readCtx, &sandbox)
+		destination, err := g.discoveryDestination(readCtx, &sandbox)
 		if _, verdict := status.FromError(err); !verdict {
 			return err
 		}
@@ -293,7 +293,8 @@ func (g *Server) observeRuntime(ctx context.Context, destination runtimeDestinat
 			err := g.validateRuntimeDestination(validateCtx, destination)
 			if err == nil && connection == nil {
 				connection = &runtimeConnection{
-					identity: destination.identity, podUID: destination.podUID,
+					destination: destination,
+					identity:    destination.identity, podUID: destination.podUID,
 					bootID: response.EnvironmentRuntimeBootId, ended: make(chan struct{}), closeDirect: cancel,
 				}
 				connection.direct = &fencedRuntimeConn{conn: conn, connection: connection, identity: metadata.Pairs(

@@ -46,6 +46,9 @@ func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "connection_unavailable"))
 		return nil, err
 	}
+	if !g.assignmentAdmits(view, connection, allowSuspending) {
+		return nil, status.Error(codes.Unavailable, "Runtime assignment is not serving this connection")
+	}
 	if !connection.matches(view.identity, view.incarnation.UID) {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "incarnation_mismatch"))
 		return nil, status.Error(codes.Unavailable, "Environment Runtime connection belongs to another incarnation")
