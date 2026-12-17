@@ -135,6 +135,33 @@ def test_rejects_invalid_platform_route(route: PlatformRoute) -> None:
         protovalidate.validate(settings)
 
 
+def test_route_transport_messages_are_valid() -> None:
+    settings = _settings()
+    settings.platform_routes.routes["telemetry"].transport.CopyFrom(
+        RouteTransport(plaintext=RouteTransport.Plaintext(token_file="/token"))
+    )
+    settings.platform_routes.routes["rules"].transport.CopyFrom(
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri="spiffe://agentplane/egress-proxy"))
+    )
+    protovalidate.validate(settings)
+
+
+@pytest.mark.parametrize(
+    "transport",
+    [
+        RouteTransport(mode="plaintext", plaintext=RouteTransport.Plaintext()),
+        RouteTransport(plaintext=RouteTransport.Plaintext(), token_file="/token"),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect()),
+        RouteTransport(),
+    ],
+)
+def test_rejects_mixed_or_incomplete_route_transport(transport: RouteTransport) -> None:
+    settings = _settings()
+    settings.platform_routes.routes["rules"].transport.CopyFrom(transport)
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
 def test_service_prefixes_are_unique_across_routes() -> None:
     settings = _settings()
     settings.platform_routes.routes["copy"].CopyFrom(_route("/telemetry.Service/"))

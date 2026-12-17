@@ -234,6 +234,54 @@ func TestProxyTransportAndAuthModesAreOptional(t *testing.T) {
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the legacy forms once RouteTransport.mode is reserved.
+func TestRouteTransportReadsEitherFormButNotBoth(t *testing.T) {
+	route := func(transport string) string {
+		return requiredSidecarSettings + "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: " + transport + "}}}\n"
+	}
+	load := func(t *testing.T, transport string) (*sidecarconfig.RouteTransport, error) {
+		t.Helper()
+		config, err := loadConfig(configtest.WriteSettings(t, route(transport)))
+		if err == nil {
+			err = validate(config)
+		}
+		return routeTransport(config.GetPlatformRoutes().GetRoutes()["rules"].GetTransport()), err
+	}
+	for _, forms := range [][2]string{
+		{"{mode: plaintext}", "{plaintext: {}}"},
+		{"{mode: plaintext, token_file: /token}", "{plaintext: {token_file: /token}}"},
+		{"{mode: tls_connect, server_uri: " + peertls.EgressProxyURI + "}", "{tls_connect: {server_uri: " + peertls.EgressProxyURI + "}}"},
+	} {
+		legacy, err := load(t, forms[0])
+		if err != nil {
+			t.Fatalf("%s: %v", forms[0], err)
+		}
+		current, err := load(t, forms[1])
+		if err != nil {
+			t.Fatalf("%s: %v", forms[1], err)
+		}
+		if !proto.Equal(legacy, current) {
+			t.Errorf("%s read as %v, %s as %v", forms[0], legacy, forms[1], current)
+		}
+	}
+	for transport, rule := range map[string]string{
+		"{}":                                  "route_transport.one_form",
+		"{mode: plaintext, plaintext: {}}":    "route_transport.one_form",
+		"{plaintext: {}, token_file: /token}": "route_transport.one_form",
+		"{tls_connect: {}, server_uri: " + peertls.EgressProxyURI + "}": "route_transport.one_form",
+		"{tls_connect: {}}":                "required",
+		"{plaintext: {token_file: token}}": "string.prefix",
+	} {
+		_, err := load(t, transport)
+		if got := settingstest.RuleIDs(t, err); !slices.Contains(got, rule) {
+			t.Errorf("%s violated rules %v, want %s", transport, got, rule)
+		}
+	}
+	if _, err := load(t, "{tls_connect: {server_uri: 'https://rules.test'}}"); err == nil {
+		t.Error("accepted a TLS CONNECT route whose server_uri is not a SPIFFE ID")
+	}
+}
+
 func TestSidecarIgnoresUnknownSettingsAtEveryLevel(t *testing.T) {
 	content := `
 future_listener: {address: 127.0.0.1:15432}
