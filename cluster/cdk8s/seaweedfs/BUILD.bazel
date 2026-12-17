@@ -81,6 +81,7 @@ py_library(
     name = "monitoring",
     srcs = ["monitoring.py"],
     data = [
+        "repair-failures.promql",
         "s3-gateway-latency-high.promql",
         "s3-gateway-metrics-missing.promql",
         "s3-gateway-target-count-low.promql",

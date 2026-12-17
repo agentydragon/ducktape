@@ -881,6 +881,22 @@ spec:
               )
             ) < 86400
           record: seaweedfs:volume_server_oom_last_24h_age_seconds
+        - alert: SeaweedFSReplicationRepairFailed
+          annotations:
+            description: At least two scheduled replication-repair Jobs failed since the last success. Check Job logs for volume copy or tail DNS timeouts (ducktape#25665), then check replica placement separately. Balancing can fail after repair succeeds.
+            summary: SeaweedFS replication repair or balancing failed repeatedly
+          expr: |
+            count(
+              (
+                max by (job_name) (kube_job_created{namespace="seaweedfs",job_name=~"replication-repair-[0-9]+"})
+                > scalar(max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="replication-repair"}) or vector(0))
+              )
+              and on (job_name) (kube_job_failed{namespace="seaweedfs",condition="true"} == 1)
+            ) >= 2
+            and on () (kube_cronjob_spec_suspend{namespace="seaweedfs",cronjob="replication-repair"} == 0)
+          for: 5m
+          labels:
+            severity: warning
         - alert: SeaweedFSFilerLogPurgeOverdue
           annotations:
             description: Check the filer-log-purge AdminScript, CronJob and Job logs in seaweedfs. Verify filer connectivity and inspect /topics/.system/log before retrying. See cluster/docs/runbooks/seaweedfs_filer_logs.md.

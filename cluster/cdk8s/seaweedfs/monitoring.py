@@ -139,6 +139,21 @@ def chart(app: App) -> Chart:
                             health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H_RECORDING,
                             health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H,
                         ),
+                        # The CronJob keeps three failed Jobs even after a success. Count only
+                        # terminal failures created since that success. A single run can take
+                        # six hours, so elapsed time alone cannot identify two failed runs.
+                        Rule.alert(
+                            "SeaweedFSReplicationRepairFailed",
+                            (_PROMQL_DIR / "repair-failures.promql").read_text(),
+                            for_="5m",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS replication repair or balancing failed repeatedly",
+                            description=(
+                                "At least two scheduled replication-repair Jobs failed since the last success. "
+                                "Check Job logs for volume copy or tail DNS timeouts (ducktape#25665), "
+                                "then check replica placement separately. Balancing can fail after repair succeeds."
+                            ),
+                        ),
                         Rule.alert(
                             "SeaweedFSFilerLogPurgeOverdue",
                             # Allow a new CronJob its first scheduled run. A missing CronJob
