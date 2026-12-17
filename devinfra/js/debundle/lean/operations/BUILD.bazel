@@ -4200,6 +4200,7 @@ executable_test(
     src = "Operations/OrderedPublicationTest.lean",
     module_system = True,
     deps = [
+        ":operations_machine_reply_prefix",
         ":operations_ordered_publication",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
