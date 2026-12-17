@@ -9,7 +9,7 @@ private def exercise (abrupt : Bool) : IO Unit := do
   let fn : Addr := ⟨3, 0⟩
   let env : Env := { vars := [("first", src), ("keep", fn), ("other", fn), ("hidden", src)], this := .undef }
   let start := { initialState World.probe 3 [] with
-    region := 3, cells := #[#[], #[⟨some (.str "old"), true⟩], #[], #[⟨none, true⟩]] }
+    region := 3, cells := #[#[], #[⟨some (.str "old"), true⟩], #[⟨none, false⟩], #[⟨none, true⟩]] }
   let keep := Expr.func (.mk (.fixed "") .normal false ["saved", "ignored"] [.ret (.var "saved")])
   let .ok (.val callee) ready := Machine.run 64 (.expr env keep, []) start
     | throw (IO.userError "failed to create the callee")
@@ -26,6 +26,27 @@ private def exercise (abrupt : Bool) : IO Unit := do
     throw (IO.userError "wrong tail capture")
   let stack := [Frame.exprStmt]
   let call := Expr.call (.var "keep") (.var "first" :: tail)
+  let dest : Addr := ⟨2, 0⟩
+  let other : Env := { vars := [("copy", dest), ("renamed", src)], this := .undef }
+  let some a := argumentAlias? 2 other "copy" "renamed"
+    | throw (IO.userError "rejected a local destination and renamed source")
+  have _local := alias_local (w := World.probe) (kind := .const) a 120
+  if (argumentAlias? 3 other "copy" "renamed").isSome then
+    throw (IO.userError "accepted a destination outside the local region")
+  let alias : LinkedUnit := (1, .decl .const "copy" (.var "renamed"), other)
+  let invoke : LinkedUnit := (2, .expr call, env)
+  let before := Machine.runUnits 128 [alias, invoke] s
+  let after := Machine.runUnits 128 [invoke, alias] s
+  match abrupt, before, after with
+  | false, .ok () u, .ok () v =>
+    for final in [u, v] do
+      unless final.cellAt dest == some ⟨some (.str "old"), false⟩ &&
+          final.cellAt fn == some ⟨some (.num 9), true⟩ do
+        throw (IO.userError "lost the alias value or callback write")
+  | true, .throw (.str "stop") u, .throw (.str "stop") v =>
+    unless u.cellAt dest == some ⟨some (.str "old"), false⟩ && v.cellAt dest == some ⟨none, false⟩ do
+      throw (IO.userError "reordered a throw past the alias")
+  | _, _, _ => throw (IO.userError "incorrect call/alias result")
   for fuel in [:129] do
     have _same := hit.captured stack fuel
     match Machine.run fuel (.expr env call, stack) s, hit.rest closed stack (fuel - 6) s with
