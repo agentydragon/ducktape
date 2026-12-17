@@ -1008,23 +1008,40 @@ func TestStoreRecoverSessionRejectsCompactionAndSetupBoundaries(t *testing.T) {
 }
 
 func TestHealthyCodeHostSkipsRetainedContext(t *testing.T) {
-	store, _, owner := claimedSession(t)
-	host := uuid.NewString()
-	if err := store.StampCodeHostInstance(t.Context(), owner, host); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.AppendInput(t.Context(), owner, "retained input"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_conversation SET transcript_control='{}' WHERE id=$1`, owner.ConversationID); err != nil {
-		t.Fatal(err)
-	}
-	corruptTranscriptContent(t, store, owner)
-	if changed, err := store.ReconcileCodeHostLoss(t.Context(), owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
-		t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
-	}
-	if _, err := store.ReconcileCodeHostLoss(t.Context(), owner, uuid.NewString(), protocol.ExecEncodingFreeform); err == nil {
-		t.Fatal("host loss must validate an unmarked retained transcript before modifying it")
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
+			store, _, owner := claimedSession(t)
+			ctx := t.Context()
+			host := uuid.NewString()
+			if err := store.StampCodeHostInstance(ctx, owner, host); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.AppendInput(ctx, owner, "retained input"); err != nil {
+				t.Fatal(err)
+			}
+			if legacy {
+				if _, err := store.DB().ExecContext(ctx, `UPDATE sampler_conversation SET transcript_control='{}' WHERE id=$1`, owner.ConversationID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			corruptTranscriptContent(t, store, owner)
+			if changed, err := store.ReconcileCodeHostLoss(ctx, owner, host, protocol.ExecEncodingFreeform); err != nil || changed {
+				t.Fatalf("healthy probe read transcript or changed state: changed=%v err=%v", changed, err)
+			}
+			changed, err := store.ReconcileCodeHostLoss(ctx, owner, uuid.NewString(), protocol.ExecEncodingFreeform)
+			if legacy {
+				if err == nil || changed {
+					t.Fatalf("host loss accepted an unmarked unreadable transcript: changed=%v err=%v", changed, err)
+				}
+				return
+			}
+			if err != nil || !changed {
+				t.Fatalf("host loss did not share the checkpointed prefix: changed=%v err=%v", changed, err)
+			}
+			if _, err := store.Read(ctx, owner); err == nil {
+				t.Fatal("full read accepted damaged historical content after recovery")
+			}
+		})
 	}
 }
 
@@ -1726,6 +1743,19 @@ func TestStoreCodeHostLossAfterSettledCellWithoutLiveHandles(t *testing.T) {
 
 func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) {
 	store, session, owner := claimedSession(t)
+	if err := store.transaction(t.Context(), "fixture.compacted_context", func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwner(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		conversation.ActiveContext = conversation.Transcript.Clone()
+		if err := conversation.ActiveContext.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "compacted context"}}, protocol.RecordOrigin{}); err != nil {
+			return err
+		}
+		return store.updateConversation(ctx, tx, conversation)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.StampCodeHostInstance(t.Context(), owner, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
@@ -1737,6 +1767,10 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	if err := store.Finish(t.Context(), owner, intentID, map[string]any{"id": "response"}, testsupport.NativeResponsesRecords(t, call), nil); err != nil {
 		t.Fatal(err)
 	}
+	before, err := store.Read(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Release(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
@@ -1745,9 +1779,18 @@ func TestStoreCodeHostLossLeavesUnrelatedPendingCallForDispatcher(t *testing.T) 
 	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform); err != nil || changed {
 		t.Fatalf("unrelated pending call was auto-settled: changed=%v err=%v", changed, err)
 	}
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_session SET blocked=TRUE,blocked_reason='fixture block' WHERE id=$1`, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := store.ReconcileCodeHostLoss(t.Context(), successor, instance, protocol.ExecEncodingFreeform); err != nil || !changed {
+		t.Fatalf("host loss did not clear the block while deferring the notice: changed=%v err=%v", changed, err)
+	}
 	conversation, err := store.Read(t.Context(), successor)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if conversation.ActiveContext == nil || conversation.activeContextID != before.activeContextID {
+		t.Fatal("unblocking with a deferred notice changed the compacted context")
 	}
 	calls, err := conversation.Transcript.PendingCalls()
 	if err != nil || len(calls) != 1 || calls[0].CallID != call.CallID {
