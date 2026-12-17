@@ -267,11 +267,9 @@ def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(
     assert not uncovered(expected, actual)
 
 
-@pytest.mark.parametrize("caller", ["claude-ai", "haku-agent"])
-def test_standing_identity_accounts_preserve_exact_previous_kubernetes_rights(
-    rendering: Rendering, caller: str
-) -> None:
-    """The new named account retains the old direct and mixed-policy Kubernetes rights."""
+def test_standing_identity_account_preserves_exact_previous_kubernetes_rights(rendering: Rendering) -> None:
+    """claude-ai's named account retains the old direct and mixed-policy Kubernetes rights."""
+    caller = "claude-ai"
     previous = rendering.rbac.identity("ServiceAccount", caller, _NAMESPACE)
     # Reconstruct the former direct grants independently of the account's role sets.
     previous |= rendering.rbac.bound(
@@ -284,6 +282,19 @@ def test_standing_identity_accounts_preserve_exact_previous_kubernetes_rights(
 
     assert not uncovered(previous, current), f"Identity account lost {sorted(map(str, uncovered(previous, current)))}"
     assert not uncovered(current, previous), f"Identity account gained {sorted(map(str, uncovered(current, previous)))}"
+
+
+def test_haku_agent_acts_as_the_haku_preset_account_and_loses_no_rights(rendering: Rendering) -> None:
+    """haku-agent shares the `haku` preset's account, a superset of the rights it held before."""
+    previous = rendering.rbac.identity("ServiceAccount", "haku-agent", _NAMESPACE)
+    previous |= rendering.rbac.bound(
+        {
+            BoundRole("Role", "claude-ai-coinbase-reader", _NAMESPACE),
+            BoundRole("Role", "plaid-finance-diagnostics-reader", "plaid-mcp"),
+        }
+    )
+    current = rendering.binding("haku-agent")
+    assert not uncovered(previous, current), f"haku-agent lost {sorted(map(str, uncovered(previous, current)))}"
 
 
 def test_agent_permission_denials(rendering: Rendering) -> None:
@@ -343,9 +354,7 @@ def test_agent_permission_denials(rendering: Rendering) -> None:
     for name, permissions in profiles.items():
         assert bool(uncovered({coinbase}, permissions)) == (name == "public-coder"), name
         ovh_billing = Permission(_NAMESPACE, "", "secrets", "get", "ovh-billing-credentials")
-        assert bool(uncovered({ovh_billing}, permissions)) == (name in {"public-coder", "claude-ai", "haku-agent"}), (
-            name
-        )
+        assert bool(uncovered({ovh_billing}, permissions)) == (name in {"public-coder", "claude-ai"}), name
         assert uncovered(denied, permissions) == denied, name
         if name == "claude-ai":
             sandbox_writes = {

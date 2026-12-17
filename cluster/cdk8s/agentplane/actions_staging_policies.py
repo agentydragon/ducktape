@@ -167,7 +167,7 @@ _HAKU_CLAUDE_BASE_POLICIES = (
 
 
 def caller_role_sets() -> list[str]:
-    """The exact role sets granted to `claude-ai`'s and `haku-agent`'s Kubernetes accounts."""
+    """The role sets granted to `claude-ai`'s Kubernetes account; the egress halves are shared with `haku-agent`."""
     return [name for name in _HAKU_CLAUDE_BASE_POLICIES if name in access.POLICY_SETS]
 
 
@@ -225,10 +225,12 @@ def _exact_actions_policy_set(
     )
 
 
-def _account_binding(scope: Construct, caller: StandingCaller, *, policies: Sequence[str]) -> None:
-    """Bind the caller's Identity to its policies and its own Kubernetes account."""
+def _account_binding(
+    scope: Construct, caller: StandingCaller, *, policies: Sequence[str], kubernetes_account: str
+) -> None:
+    """Bind the caller's Identity to its policies and the named Kubernetes account."""
     account = caller.service_account
-    account_use = kubernetes_account_ref.account(_NAMESPACE, caller.identity).credential_name
+    account_use = kubernetes_account_ref.account(_NAMESPACE, kubernetes_account).credential_name
     PolicyBinding(
         scope,
         f"policybinding-{account.name}",
@@ -785,6 +787,7 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
             POSTSCANMAIL_READ_POLICY,
         ],
+        kubernetes_account="claude-ai",
     )
 
     # haku-ui, Haku's operator UI, shares the Home Assistant and Grocy SF read sets with haku-anki.
@@ -897,7 +900,13 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.
-    _account_binding(scope, HAKU_AGENT, policies=[*shared_policies, *HAKU_SHARED_ACTION_SETS, POSTSCANMAIL_READ_POLICY])
+    # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku.
+    _account_binding(
+        scope,
+        HAKU_AGENT,
+        policies=[*shared_policies, *HAKU_SHARED_ACTION_SETS, POSTSCANMAIL_READ_POLICY],
+        kubernetes_account="haku",
+    )
 
     # Every sandbox Action, auto-approved. Approving each one individually would not be a
     # boundary: a sandbox runs as the account that asked for it, so the whole group can do

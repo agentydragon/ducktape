@@ -143,7 +143,7 @@ def test_haku_and_claude_account_policy_order(staging_manifests: list[dict[str, 
         kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name,
     }
     haku, claude = bindings["haku-agent"], bindings["claude-ai"]
-    haku_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "haku-agent").credential_name
+    haku_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "haku").credential_name
     claude_account_use = kubernetes_account_ref.account(staging.ENV.namespace, "claude-ai").credential_name
     assert len(haku) == len(set(haku))
     assert len(claude) == len(set(claude))
