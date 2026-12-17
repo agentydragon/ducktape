@@ -9416,7 +9416,7 @@ executable_test(
     module_system = True,
     deps = [
         ":operations_display_move",
-        ":operations_host_exchange",
+        ":operations_graph_trace",
         ":operations_host_exchange_writer",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -9981,6 +9981,19 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean/operations:operations_machine_private_registration"],
 )
 
+assert_no_deps(
+    name = "registration_runners_no_direct_call_schedule_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
+        "//devinfra/js/debundle/lean:corejs_open_call$",
+        "//devinfra/js/debundle/lean:corejs_private_call$",
+    ],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:host_exchange_test_runner_modules",
+        "//devinfra/js/debundle/lean/operations:private_registration_comparison_test_runner_modules",
+    ],
+)
+
 executable_test(
     name = "private_registration_comparison_test",
     src = "Operations/PrivateRegistrationComparisonTest.lean",
@@ -9989,8 +10002,6 @@ executable_test(
         ":operations_machine_direct_call",
         ":operations_machine_private_registration",
         ":operations_private_registration_fixture",
-        "//devinfra/js/debundle/lean:corejs_open_call",
-        "//devinfra/js/debundle/lean:corejs_private_call",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
