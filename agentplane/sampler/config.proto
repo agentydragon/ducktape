@@ -1,6 +1,6 @@
 // The central Sampler's settings file (JSON). AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL overrides database_url.
-// URL shapes, the direct executor address, context compatibility groups, extra headers, chat compaction templates,
-// peer TLS details and time.Duration overflow are checked in Go (settings.Load).
+// URL shapes, the direct executor address, the deprecated context_compatibility_groups, extra headers, chat compaction
+// templates, peer TLS details and time.Duration overflow are checked in Go (settings.Load).
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
 edition = "2023";
 
@@ -35,6 +35,27 @@ message Settings {
     id: "settings.model_auth"
     message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
     expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) || auth.type == 'anthropic_api_key' : has(auth.bearer) || has(auth.agentplane_ingress) || auth.type in ['bearer', 'agentplane_ingress']))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.context_groups_form"
+    message: "set only one of context_compatibility_route_groups and the deprecated context_compatibility_groups"
+    expression: "size(this.context_compatibility_groups) == 0 || size(this.context_compatibility_route_groups) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.context_group_routes"
+    message: "context_compatibility_route_groups lists only configured model routes"
+    expression: "this.context_compatibility_route_groups.all(group, this.context_compatibility_route_groups[group].routes.all(route, route in this.models))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.context_group_membership"
+    message: "a model route belongs to at most one context compatibility group"
+    expression: "this.context_compatibility_route_groups.all(left, this.context_compatibility_route_groups.all(right, left == right || this.context_compatibility_route_groups[left].routes.all(route, !(route in this.context_compatibility_route_groups[right].routes))))"
+  };
+  // CLEANUP(added 2026-12-17): drop the responses.dialect branch when Responses.dialect is reserved.
+  option (buf.validate.message).cel = {
+    id: "settings.context_group_shape"
+    message: "a context compatibility group's routes share one API and Responses dialect"
+    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (has(model.responses.api_dialect) ? (model.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE ? 'lite' : 'standard') : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
   };
   option (buf.validate.message).cel = {
     id: "settings.omit_http_body_capture"
@@ -157,9 +178,12 @@ message Settings {
       string: {min_len: 1}
     }
   }];
-  // Groups of routes whose provider contexts are interchangeable; each value is a list of route names. A ListValue
-  // keeps the file's `group: [route, ...]` shape.
-  map<string, google.protobuf.ListValue> context_compatibility_groups = 10;
+  // Groups of model routes whose provider contexts are interchangeable, keyed by group name.
+  map<string, RouteGroup> context_compatibility_route_groups = 82 [(buf.validate.field).map.keys.string.pattern = "^\\S(?:.*\\S)?$"];
+  // Deprecated: use context_compatibility_route_groups. Each value is a list of route names, checked in Go.
+  // CLEANUP(added 2026-12-17): reserve once the producers write context_compatibility_route_groups (step 2 of the
+  // roll) and step 2 is deployed; then drop the google/protobuf/struct.proto import.
+  map<string, google.protobuf.ListValue> context_compatibility_groups = 10 [deprecated = true];
   string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
   // Exact service SPIFFE IDs admitted on the mTLS listener.
   repeated string service_callers = 12 [(buf.validate.field).repeated = {
@@ -517,6 +541,14 @@ message DirectExecutor {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
+}
+
+// Model routes, each named at most once.
+message RouteGroup {
+  repeated string routes = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
 }
 
 message Actions {
