@@ -36,7 +36,7 @@ theorem lexical {s : State w} {id : Nat} {env : Env} {kind : DeclKind} {x : Name
 
 /-- At the minimum exchange budget we also record exact exhaustion,
 since the family checker must compare the two prefixes below eight. -/
-private def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
+@[expose] def Step (s : State World.probe) (n id : Nat) (env : Env) (stmt : Stmt)
     (next : State World.probe) : Prop :=
   ∀ w d k, n+6 ≤ k ∨ n = 0 →
     inRegion id (Machine.execStmt (k+2) env stmt) (linkState w d s) =
@@ -109,7 +109,7 @@ def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKin
         simp only [M.bind_apply, value_ok live] <;> rfl⟩
     | _ => none
 
-private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
+def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
     Option {next // Step s n id env (.decl .const x e) next} := do
   match he : e with
   | .call (.var f) [] =>
@@ -147,27 +147,5 @@ private def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e
     let resolved ← resolve? env x e
     let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved
     return ⟨next, fun w d k _ => run w d k⟩
-
-/-- Construct a single post-state that describes the machine run for
-every instantiation of a link snapshot. Check each read in the state left
-by its predecessors, including writes to a callee's binding. -/
-def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
-    Option {next : State World.probe // ∀ w d k, n+6 ≤ k ∨ n = 0 →
-      Machine.runUnits (k+2) us (linkState w d s) =
-        if k < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d next)} :=
-  match us with
-  | [] => some ⟨s, by
-      intro w d k _
-      simp [Machine.runUnits] <;> rfl⟩
-  | (id, .decl .const x e, env) :: tail => do
-    let ⟨mid, first⟩ ← step? s n id env x e
-    let ⟨last, rest⟩ ← checkBudget? mid n tail
-    return ⟨last, by
-      intro w d k h
-      rw [Machine.runUnits, M.bind_apply, first w d k h]
-      by_cases short : k < 2
-      · simp [short]
-      · simpa only [short, false_and, ↓reduceIte] using rest w d k h⟩
-  | _ => none
 
 end EsmSplit.Approaches.Operations.SharedPrefix

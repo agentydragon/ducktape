@@ -3522,18 +3522,20 @@ lean_proof_test(
     name = "operations_shared_prefix_axioms_test",
     modules = [
         "Operations.MachineInitializer",
+        "Operations.MachinePrefix",
         "Operations.SharedPrefix",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.SharedPrefix.finish",
         "EsmSplit.Approaches.Operations.SharedPrefix.constantInitializer",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
-        "EsmSplit.Approaches.Operations.SharedPrefix.checkBudget?",
+        "EsmSplit.Approaches.Operations.MachinePrefix.checkBudget?",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexical",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexicalValue?",
     ],
     deps = [
         ":operations_machine_initializer",
+        ":operations_machine_prefix",
         ":operations_shared_prefix",
     ],
 )
@@ -3546,6 +3548,7 @@ lean_library(
     deps = [
         ":operations_machine_declaration",
         ":operations_machine_dense_spread",
+        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
@@ -3573,9 +3576,9 @@ lean_library(
     deps = [
         ":operations_graph_realization",
         ":operations_machine_exchange",
+        ":operations_machine_prefix",
         ":operations_machine_schedule",
         ":operations_ordered_machine",
-        ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
     ],
 )
@@ -3584,7 +3587,10 @@ executable_test(
     name = "operations_shared_prefix_test",
     src = "Operations/SharedPrefixTest.lean",
     module_system = True,
-    deps = [":operations_suspend_exchange"],
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_suspend_exchange",
+    ],
 )
 
 lean_proof_test(

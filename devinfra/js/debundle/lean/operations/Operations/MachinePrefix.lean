@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineDeclaration
 public import Operations.MachineDenseSpread
+public import Operations.SharedPrefix
 public import EsmSplit.CoreJS.StateMatch
 
 public section
@@ -39,57 +40,95 @@ structure LexicalBudget (s : State World.probe) (us : List LinkedUnit) (initial 
 private def empty (s : State World.probe) : PrefixBudget s [] :=
   ⟨0, s, by intro fuel w d; rw [ite_eq_right (Nat.not_lt_zero fuel)]; rfl⟩
 
+/-- Each row starts with the same fuel. A short head stops the whole
+prefix; otherwise the tail starts in the head's actual post-state. -/
+private theorem runCons {w : World} {s mid : State w} {fuel : Nat} (u : LinkedUnit)
+    (us : List LinkedUnit) {short : Prop} [Decidable short]
+    (first : CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) s =
+      if short then .fuel else .ok .normal mid) :
+    Machine.runUnits fuel (u :: us) s = if short then .fuel else Machine.runUnits fuel us mid := by
+  rw [Machine.runUnits, M.bind_apply, first]
+  by_cases h : short <;> simp only [h, ↓reduceIte] <;> rfl
+
 private def prepend {s : State World.probe} {u : LinkedUnit} {us : List LinkedUnit}
     (first : MachineDeclaration.Budget s u) (rest : PrefixBudget first.next us) :
     PrefixBudget s (u :: us) :=
   ⟨max first.threshold rest.threshold, rest.next, by
     intro fuel w d
-    rw [Machine.runUnits, M.bind_apply, first.run fuel w trivial]
+    rw [runCons u us (first.run fuel w trivial d)]
     by_cases h : fuel < first.threshold
     · rw [ite_eq_left h, ite_eq_left (show fuel < max first.threshold rest.threshold by omega)]
     · rw [ite_eq_right h]
-      change Machine.runUnits fuel us (linkState w d first.next) = _
       rw [rest.run fuel w]
       simp only [show (fuel < max first.threshold rest.threshold) ↔ fuel < rest.threshold by omega]⟩
 
-/-- Only the lexical mode carries a list of initialized destinations. -/
-private def Result (s : State World.probe) (us : List LinkedUnit) : Option (List Addr) → Type
-  | none => PrefixBudget s us
-  | some known => LexicalBudget s us known
+/-- Only lexical mode tracks prior writes. Exchange mode checks const
+rows at the caller's bound, including calls with a minimum budget. -/
+private inductive Mode where
+  | ordinary
+  | lexical (known : List Addr)
+  | exchange (n : Nat)
+
+abbrev ExchangeBudget (s : State World.probe) (us : List LinkedUnit) (n : Nat) :=
+  {next : State World.probe // ∀ w d k, n+6 ≤ k ∨ n = 0 →
+    Machine.runUnits (k+2) us (linkState w d s) =
+      if k < 2 ∧ us.isEmpty = false then .fuel else .ok () (linkState w d next)}
+
+private def Result (s : State World.probe) (us : List LinkedUnit) : Mode → Type
+  | .ordinary => PrefixBudget s us
+  | .lexical known => LexicalBudget s us known
+  | .exchange n => ExchangeBudget s us n
 
 private def fold? (nativeSpread : Bool) (s : State World.probe) :
-    (us : List LinkedUnit) → (track : Option (List Addr)) → Option (Result s us track)
-  | [], none => some (empty s)
-  | [], some known => some (show LexicalBudget s [] known from ⟨empty s, known, .nil s known⟩)
-  | u :: us, none => do
+    (us : List LinkedUnit) → (mode : Mode) → Option (Result s us mode)
+  | [], .ordinary => some (empty s)
+  | [], .lexical known => some (show LexicalBudget s [] known from ⟨empty s, known, .nil s known⟩)
+  | [], .exchange _ => some ⟨s, by
+      intro w d k _
+      simp [Machine.runUnits] <;> rfl⟩
+  | u :: us, .ordinary => do
     let literalArray := match u.stmt with
       | .decl .const _ (.arr es) => es.all fun e => e.literalValue?.isSome
       | _ => false
     let first ← MachineDeclaration.scalar? s u <|> MachineDeclaration.emptyObject? s u <|>
       (if nativeSpread || literalArray then MachineDenseSpread.arrayBudget? s u else none)
-    let rest ← fold? nativeSpread first.next us none
+    let rest ← fold? nativeSpread first.next us .ordinary
     return prepend first rest
-  | (id, .decl kind x e, env) :: us, some known => do
+  | (id, .decl kind x e, env) :: us, .lexical known => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let r ← SharedPrefix.resolve? env x e
     let .isTrue reads := (inferInstance : Decidable (∀ a ∈ r.source.reads, a ∈ known)) | none
     let ⟨first, present, value⟩ ← MachineDeclaration.lexicalBudget? s id lex r
     let rest : LexicalBudget first.next us (r.dest :: known) ←
-      fold? nativeSpread first.next us (some (r.dest :: known))
+      fold? nativeSpread first.next us (.lexical (r.dest :: known))
     return ⟨prepend first rest.toPrefixBudget, rest.known, by
       obtain ⟨v, hit, eq⟩ := value
       refine Lexical.cons r lex present reads hit ?_
       rw [← eq]
       exact rest.lexical⟩
-  | _ :: _, some _ => none
+  | (id, .decl .const x e, env) :: us, .exchange n => do
+    let ⟨mid, first⟩ ← SharedPrefix.step? s n id env x e
+    let ⟨last, rest⟩ ← fold? nativeSpread mid us (.exchange n)
+    return ⟨last, by
+      intro w d k h
+      rw [runCons (id, .decl .const x e, env) us (first w d k h)]
+      by_cases short : k < 2
+      · simp [short]
+      · simpa only [short, false_and, ↓reduceIte] using rest w d k h⟩
+  | _ :: _, _ => none
 
 def prefixBudget? (s : State World.probe) (us : List LinkedUnit) (nativeSpread := true) :
     Option (PrefixBudget s us) :=
-  fold? nativeSpread s us none
+  fold? nativeSpread s us .ordinary
 
 /-- Start with no known writes, even when the supplied state has live cells. -/
 def lexicalBudget? (s : State World.probe) (us : List LinkedUnit) : Option (LexicalBudget s us) :=
-  fold? false s us (some [])
+  fold? false s us (.lexical [])
+
+/-- Static exchange prefixes must agree even below eight ticks when n is zero. -/
+def checkBudget? (s : State World.probe) (n : Nat) (us : List LinkedUnit) :
+    Option (ExchangeBudget s us n) :=
+  fold? false s us (.exchange n)
 
 /-- With equal thresholds even exhaustion agrees. At and above the threshold
 compare the complete state, including the queue and allocation regions. -/

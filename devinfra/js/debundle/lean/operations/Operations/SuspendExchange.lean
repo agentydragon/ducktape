@@ -1,9 +1,9 @@
 module
 
 public import Operations.MachineExchange
+public import Operations.MachinePrefix
 public import Operations.MachineSchedule
 public import Operations.OrderedMachine
-public import Operations.SharedPrefix
 public import Operations.GraphRealization
 public import EsmSplit.CoreJS.ExactProjectedSwap
 
@@ -25,8 +25,8 @@ def budgetPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
       Machine.runUnits (k+2) vs (linkState w d ready))) := do
   if let some ⟨direct⟩ := MachineExchange.checkStatic? us vs plan then
     return ⟨fun w d k _ => congrFun (direct w k) (linkState w d ready)⟩
-  let some ⟨_, left⟩ := SharedPrefix.checkBudget? ready n us | throw "unsupported source prefix"
-  let some ⟨_, right⟩ := SharedPrefix.checkBudget? ready n vs | throw "unsupported target prefix"
+  let some ⟨_, left⟩ := MachinePrefix.checkBudget? ready n us | throw "unsupported source prefix"
+  let some ⟨_, right⟩ := MachinePrefix.checkBudget? ready n vs | throw "unsupported target prefix"
   let .isTrue empty := (inferInstance : Decidable (us.isEmpty = vs.isEmpty))
     | throw "different prefix exhaustion"
   let some ⟨same⟩ := MachineExchange.checkSchedule? us vs n (linkState World.probe [] ready) plan
