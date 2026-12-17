@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/internal/volumebacking"
+	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // createClaim records layout with the claim, before its identity is persisted on the Sandbox.
@@ -24,12 +26,16 @@ func (r *Reconciler) createClaim(ctx context.Context, sandbox *sandboxapi.Sandbo
 		},
 		Spec: *spec.DeepCopy(),
 	}
-	if err := r.Create(ctx, pvc); err != nil {
-		if !apierrors.IsAlreadyExists(err) {
-			return nil, err
-		}
-		// The uncached read exposes foreign collisions and observes the API-assigned UID.
-		return r.claim(ctx, sandbox, name)
+	return volumebacking.CreateClaim(ctx, r.Objects, r.Client, pvc)
+}
+
+func (r *Reconciler) claim(ctx context.Context, sandbox *sandboxapi.Sandbox, name string) (*corev1.PersistentVolumeClaim, error) {
+	return volumebacking.ReadClaim(ctx, r.Objects, client.ObjectKey{Namespace: sandbox.Namespace, Name: name})
+}
+
+func checkAttachedClaim(pvc *corev1.PersistentVolumeClaim, uid string, layout templatespec.VolumeLayout) *unready {
+	if err := volumebacking.ValidateAttachment(pvc, uid, layout); err != nil {
+		return layoutMismatch(err.Error())
 	}
-	return pvc, nil
+	return nil
 }
