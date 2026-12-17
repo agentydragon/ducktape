@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 import pytest_bazel
 from fastapi.testclient import TestClient
@@ -46,7 +46,7 @@ def test_login_keeps_existing_username_ownership_and_websocket_admission(setting
         app = create_app(
             settings.model_copy(update={"oidc_issuer": idp.origin, "public_url": server.origin}), store=store
         )
-        with idp.serve_sync(idp_app), server.serve_sync(app), httpx.Client(base_url=server.origin) as browser:
+        with idp.serve_sync(idp_app), server.serve_sync(app), httpx2.Client(base_url=server.origin) as browser:
             browser.get("/auth/login", follow_redirects=True)
             assert browser.get("/me").json() == {"username": "fixture-user", "is_admin": True}
             assert browser.get("/state").status_code == 200
