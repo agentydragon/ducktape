@@ -748,6 +748,20 @@ def _chat_compaction_max_tokens(route: Route) -> int:
     return limits.max_output_tokens if isinstance(limits, TokenLimits) else 8_192
 
 
+def _chat_sampling(route: Route) -> sampler_config.ChatSampling | None:
+    # Qwen recommends top_p=.95 and top_k=20 in thinking mode; keep
+    # neutral parameters omitted. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
+    qwen = route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
+    limits = route.model.limits
+    max_tokens = limits.max_output_tokens if isinstance(limits, TokenLimits) else None
+    if not qwen and max_tokens is None:
+        return None
+    sampling = sampler_config.ChatSampling(top_p=0.95, top_k=20) if qwen else sampler_config.ChatSampling()
+    if max_tokens is not None:
+        sampling.max_tokens = max_tokens
+    return sampling
+
+
 def environment() -> Environment:
     """Build staging with Identity grants for both app and orchestration presets."""
     # Subscription routes follow Codex's pinned route metadata. Direct API routes
@@ -900,13 +914,7 @@ def environment() -> Environment:
                             role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
                         ),
                     ),
-                    # Qwen recommends top_p=.95 and top_k=20 in thinking mode; keep
-                    # neutral parameters omitted. https://huggingface.co/Qwen/Qwen4-35B-A3B#api-usage
-                    chat_sampling=(
-                        sampler_config.ChatSampling(top_p=0.95, top_k=20)
-                        if route in (*TABBY_FLASH_NEXT_CHAT_ROUTES, *QWEN4_CHAT_ROUTES)
-                        else None
-                    ),
+                    chat_sampling=_chat_sampling(route),
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },

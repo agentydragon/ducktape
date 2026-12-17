@@ -66,13 +66,9 @@ A [synthetic 923,503-byte benchmark](https://app.buildbuddy.io/invocation/bf7a89
 reduced median preparation time from 43.7 ms to 12.0 ms with warm wire reuse and 3.5 ms with
 journal reuse too. Measure hit rate, retained memory and end-to-end latency under watch churn.
 
-## Bound Chat Completions sampling output
+## Chat Completions compaction output limits
 
-Staging's Chat routes set no `chat_sampling.max_tokens`, so the backend decides and a runaway
-sample can fill the context. Once an image with that field runs in staging, set it from the route's
-`limits.max_output_tokens` in `cluster/cdk8s/agentplane/staging.py`.
-
-Then decide what an output-limit compaction failure should do. Today it is a permanent failure
+Decide what an output-limit compaction failure should do. Today it is a permanent failure
 that fails the turn, and the next turn retries the same compaction. Also consider validating
 `auto_compact_tokens` plus the compaction budget against the context window: the 2026-12-17
 staging failure was a 1M-context Qwen4 session whose compaction had an 8,192-token budget shared
