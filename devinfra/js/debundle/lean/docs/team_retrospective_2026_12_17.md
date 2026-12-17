@@ -100,11 +100,21 @@ build and test actions. Measure those queues separately.
 | Zod registry      |              62 ms |             6 |            60.5 ms |             64.0 ms |
 | Suspended aliases |              61 ms |            67 |            57.7 ms |             68.4 ms |
 
-The child builds ran for 17 and 195 seconds respectively. Both exposed
-source issues: an unmatched spec selector and a Lean type error. The
-runner executions did not overlap, so these observations say little about
-peak capacity. They show why a request that waits minutes for permission
-to submit deserves separate tracking from remote execution latency.
+The child builds ran for 17 and 195 seconds respectively. They exposed
+an unmatched spec selector and a Lean type error. The two runs did not
+overlap each other.
+
+The suspended-alias run did overlap four other builds. Between 11:55:16
+and 11:56:26 UTC, at least four of these five runners were active for
+about 70 seconds. Count a runner as active from `workerStartTimestamp`
+until `workerCompletedTimestamp`. Of 180 child actions, 78 entered the
+queue while at least four runners were active. Their median wait was
+59 ms, the 95th percentile was 68 ms and the longest wait was 95 ms.
+
+Keep independent focused checks concurrent. This short sample gives
+us no reason to serialize them. Track longer busy periods before
+estimating peak capacity. Record time waiting for a teammate separately:
+it never appears in the execution timestamps.
 
 Two workers also hit the local `bbr` stale-base check before any
 invocation existed. The fork's `devel` and upstream had diverged.
@@ -114,8 +124,8 @@ commit pushed to the configured fork, verify the remote SHA and use
 runner. Give the preflight error the two relevant revisions and this
 recovery path.
 
-We started a trial of direct submission for independent checks. Credit existing CI when
-the commit, patch, configuration and targets match. Reconcile an interrupted
+Credit existing CI when the commit, patch, configuration and targets
+match. Reconcile an interrupted
 watcher against the remote invocation before retrying. If a concurrency
 limit proves necessary, keep one visible list of outstanding requests,
 with an owner, labels and claim time. Release running slots on confirmed
