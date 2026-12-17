@@ -10,6 +10,53 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.HoistedFunctionLink CoreJS.LinkedBehavior
 
+/-- The existing recursive proof retains every resolved export-read
+observation through the accepted ordered batch. -/
+abbrev BatchReadbackExportReads (state next : GraphState) : Prop :=
+  ∀ (m : CoreJS.Module), m ∈ state.before.modules →
+    ∀ (probe : CheckedLink state.installed World.probe []),
+    ∀ (cells : EntryExports.Bindings),
+      EntryExports.resolve m.name probe.linked = .ok cells →
+      ∀ (w : World) (exportDisplay : Display) (dispatch : Nat → Call w) (fuel : Nat)
+        (name : Name) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val),
+        ExportRead state.installed exportDisplay dispatch fuel m.name name addr outcome reading ↔
+          ExportRead next.layout.installed exportDisplay dispatch fuel m.name name addr outcome reading
+
+/-- Preserve the original universal ExportRead contract as a specialization
+of the scheduler-free batch/readback transfer. -/
+abbrev BatchReadbackTransfer (state next : GraphState) (existing : List String)
+    (pre post : List Operation) (moves : List MoveOperation) (imports : List (String × List String))
+    (levels : Array (Option Level)) (actual : Except String Program) (contract : Program → Prop) : Prop :=
+  BatchReadbackTransferWithContract state next existing pre post moves imports levels actual contract
+    (BatchReadbackExportReads state next)
+
+/-- An accepted batch retained by a keep-going log has its own checked
+intermediate graph, followed by the rest of the accepted subset. The ordered
+contract reaches the decoded final readback; refused requests are absent from
+that subset. -/
+theorem GraphState.applyKeepGoing_batchReadback_transfer
+    {ps entry input} {state next : GraphState} {ops pre post : List Operation}
+    {existing moves imports} {levels : Array (Option Level)} {refused : List LogRefusal}
+    (initialized : GraphState.init ps entry input = .ok state)
+    (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · existing)) (state, #[]) ops =
+      ((next, levels), refused))
+    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post)
+    (ordered : (next.layout.proof matches .ordered _) = true)
+    {actual : Except String Program}
+    (readback : next.Readback false actual)
+    (contract : Program → Prop)
+    (certify : OrderedLinks state.installed next.layout.installed → contract next.layout.installed) :
+    BatchReadbackTransfer state next existing pre post moves imports levels actual contract := by
+  have reads : BatchReadbackExportReads state next := by
+    intro (m : CoreJS.Module) original (probe : CheckedLink state.installed World.probe [])
+      (cells : EntryExports.Bindings) resolved (w : World) (exportDisplay : Display)
+      (dispatch : Nat → Call w) (fuel : Nat) (name : Name) (addr : Addr)
+      (outcome : Except Val Unit) (reading : Res w Val)
+    exact GraphState.applyKeepGoing_exportReads initialized run ordered original resolved
+      exportDisplay dispatch fuel name addr outcome reading
+  exact GraphState.applyKeepGoing_batchReadback_transfer_withContract initialized run kept ordered
+    readback contract (BatchReadbackExportReads state next) reads certify
+
 /-- A retained-reply transfer whose candidate is the installed program
 reconstructed from the CLI's decoded graph readback. -/
 abbrev DecodedRetainedReplyTransfer {source : Program} (state : GraphState)

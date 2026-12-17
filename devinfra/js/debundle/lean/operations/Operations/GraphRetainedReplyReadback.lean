@@ -1,7 +1,6 @@
 module
 
 public import Operations.Graph
-public import Operations.GraphOpenCall
 public import Operations.GraphTrace
 
 @[expose] public section
@@ -38,9 +37,10 @@ theorem GraphState.Readback.orderedTransfer {state : GraphState}
 
 /-- The retained operation, its position, and the final readback are tied
 to the same sequence, including the original modules' live export reads. -/
-abbrev BatchReadbackTransfer (state next : GraphState) (existing : List String)
+abbrev BatchReadbackTransferWithContract (state next : GraphState) (existing : List String)
     (pre post : List Operation) (moves : List MoveOperation) (imports : List (String × List String))
-    (levels : Array (Option Level)) (actual : Except String Program) (contract : Program → Prop) : Prop :=
+    (levels : Array (Option Level)) (actual : Except String Program) (contract : Program → Prop)
+    (readContract : Prop) : Prop :=
   ∃ prior checked : GraphState,
     applyAll (·.apply · existing) state pre = .ok prior ∧
     prior.apply (.batch moves imports) existing = .ok checked ∧
@@ -50,20 +50,11 @@ abbrev BatchReadbackTransfer (state next : GraphState) (existing : List String)
     ((checked.layout.proof matches .ordered _) = true →
       OrderedLinks state.installed checked.layout.installed) ∧
     DecodedOrderedTransfer (source := state.installed) next actual contract ∧
-    (∀ (m : CoreJS.Module), m ∈ state.before.modules →
-      ∀ (probe : CheckedLink state.installed World.probe []),
-      ∀ (cells : EntryExports.Bindings),
-        EntryExports.resolve m.name probe.linked = .ok cells →
-        ∀ (w : World) (exportDisplay : Display) (dispatch : Nat → Call w) (fuel : Nat)
-          (name : Name) (addr : Addr) (outcome : Except Val Unit) (reading : Res w Val),
-          ExportRead state.installed exportDisplay dispatch fuel m.name name addr outcome reading ↔
-            ExportRead next.layout.installed exportDisplay dispatch fuel m.name name addr outcome reading)
+    readContract
 
-/-- An accepted batch retained by a keep-going log has its own checked
-intermediate graph, followed by the rest of the accepted subset. The ordered
-contract reaches the decoded final readback; refused requests are absent from
-that subset. -/
-theorem GraphState.applyKeepGoing_batchReadback_transfer
+/-- The ordered batch/readback facts are independent of the law used to
+preserve caller-selected observations. A consumer supplies that contract. -/
+theorem GraphState.applyKeepGoing_batchReadback_transfer_withContract
     {ps entry input} {state next : GraphState} {ops pre post : List Operation}
     {existing moves imports} {levels : Array (Option Level)} {refused : List LogRefusal}
     (initialized : GraphState.init ps entry input = .ok state)
@@ -74,20 +65,17 @@ theorem GraphState.applyKeepGoing_batchReadback_transfer
     {actual : Except String Program}
     (readback : next.Readback false actual)
     (contract : Program → Prop)
+    (readContract : Prop)
+    (readContractProof : readContract)
     (certify : OrderedLinks state.installed next.layout.installed → contract next.layout.installed) :
-    BatchReadbackTransfer state next existing pre post moves imports levels actual contract := by
+    BatchReadbackTransferWithContract state next existing pre post moves imports levels actual
+      contract readContract := by
   obtain ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch⟩ :=
     GraphState.applyKeepGoing_batchAt initialized run kept
   have links := GraphState.applyKeepGoing_orderedLinks run ordered
   have baseline := GraphState.applyKeepGoing_baseline run
   refine ⟨prior, checked, prefixRun, accepted, suffix, level, installed, orderedBatch,
-    readback.orderedTransfer (contract := contract) baseline links (certify links), ?_⟩
-  intro (m : CoreJS.Module) original (probe : CheckedLink state.installed World.probe [])
-    (cells : EntryExports.Bindings) resolved (w : World) (exportDisplay : Display)
-    (dispatch : Nat → Call w) (fuel : Nat) (name : Name) (addr : Addr)
-    (outcome : Except Val Unit) (reading : Res w Val)
-  exact GraphState.applyKeepGoing_exportReads initialized run ordered original resolved
-    exportDisplay dispatch fuel name addr outcome reading
+    readback.orderedTransfer (contract := contract) baseline links (certify links), readContractProof⟩
 
 end EsmSplit.Approaches.Operations
 

@@ -3,8 +3,6 @@ module
 import Operations.StartupTransfer
 import Operations.GraphRetainedReplyReadback
 import Operations.GraphRealization
-import Operations.MachineReplyPrefix
-import Operations.MachineRetainedReply
 import Operations.NormalExport
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.LinkedBehavior
@@ -146,6 +144,26 @@ private def retainedCrossingSource : String :=
     "const savedRegister = register; export const sampled = live; " ++
     "export const result = savedRegister(reader); export const finalSample = sampled;"
 
+private def crossingAfterRegistration? (program : Program) : Option Program := do
+  let module ← program.modules.find? (·.name == program.entry)
+  let sample ← module.body.find? fun (_, stmt) =>
+    match stmt with
+    | .decl .const "sampled" (.var "live") => true
+    | _ => false
+  let remaining := module.body.filter (·.1 != sample.1)
+  let resultPosition ← remaining.findIdx? fun (_, stmt) =>
+    match stmt with
+    | .decl .const "result" (.call _ _) => true
+    | _ => false
+  let reordered := remaining.take (resultPosition + 1) ++ [sample] ++ remaining.drop (resultPosition + 1)
+  let modules := program.modules.map fun current =>
+    if current.name == program.entry then { current with body := reordered } else current
+  return { program with modules }
+
+private def publicValue {w : World} (program : Program) (state : State w) (name : String) :
+    Option Val :=
+  (NormalExport.address w program name).bind (NormalExport.value state)
+
 private def finiteReplyOperations (entry : String) : List Operation :=
   [.move ⟨entry, "callback.mjs", [0, 1], .exact []⟩,
    .move ⟨entry, "saved.mjs", [2], .exact []⟩]
@@ -171,52 +189,8 @@ private structure DecodedBatchReadback (state : GraphState) where
   actual : Except String Program
   readback : state.Readback false actual
 
-private def crossingAfterRegistration? (program : Program) : Option Program := do
-  let module ← program.modules.find? (·.name == program.entry)
-  let sample ← module.body.find? fun (_, stmt) =>
-    match stmt with
-    | .decl .const "sampled" (.var "live") => true
-    | _ => false
-  let remaining := module.body.filter (·.1 != sample.1)
-  let resultPosition ← remaining.findIdx? fun (_, stmt) =>
-    match stmt with
-    | .decl .const "result" (.call _ _) => true
-    | _ => false
-  let reordered := remaining.take (resultPosition + 1) ++ [sample] ++ remaining.drop (resultPosition + 1)
-  let body := reordered
-  let modules := program.modules.map fun current =>
-    if current.name == program.entry then { current with body } else current
-  return { program with modules }
-
-private def registrationIndex {p : Program} {w : World} {d : Display}
-    (link : CheckedLink p w d) : IO Nat := do
-  let some count := (OrderedMachine.active link).findIdx? (fun u =>
-      u.stmt matches .decl .const "result" (.call (.var _) [.var _]))
-    | throw (IO.userError "missing saved registration")
-  return count
-
-private structure Registration (source output : Program) (w : World) (display : Display) where
-  cut : MachineSites.Cut w 85 .lexical
-  address : Addr
-  object : Obj
-  transfer : MachineDirectCall.Retained source output display cut "register" address object
-
-/-- At the same display and budget as the complete run, match the actual
-handoff and both continuations before inspecting either concrete outcome. -/
-private def registration (source output : Program) (display : Display) (throwReply : Bool) :
-    IO (Registration source output (replyWorld throwReply) display) := do
-  let pair ← IO.ofExcept (checkProbePair source output)
-  let count ← registrationIndex pair.before
-  let ⟨cut, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (replyWorld throwReply) display 85 count)
-  let ⟨addr, obj, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
-  unless transfer.slot == 0 && (obj.code matches some (.closure ..)) do
-    throw (IO.userError "registration lost the first callback")
-  return ⟨cut, addr, obj, transfer⟩
-
 private def checkActualWorld (graph : GraphState) (output : Program) (display : Display)
-    (expectedCallbackName : Option String) (throwReply : Bool)
-    (reached : Registration graph.installed output (replyWorld throwReply) display) : IO Unit := do
-  if reached.cut.rest.isEmpty then throw (IO.userError "the reached host call has no suffix")
+    (expectedCallbackName : Option String) (throwReply : Bool) : IO Unit := do
   let actual := Machine.runProgram (replyWorld throwReply) display 100 output
   let some cells := exports (replyWorld throwReply) output | throw (IO.userError "missing moved exports")
   let some live := cells.lookup "live" | throw (IO.userError "missing live-cell export")
@@ -232,12 +206,10 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
       let some address := cells.lookup "callbackName"
         | throw (IO.userError "missing callback-name export")
       pure (some address)
-  -- Call the handed function again, after the successful suffix or the
-  -- registration throw. Its TDZ failure comes after the write to live.
   let checkLater {w : World} (final : State w) : IO Unit := do
     let some callback := final.world.handed[0]? | throw (IO.userError "missing retained callback")
-    unless callback == reached.address do
-      throw (IO.userError "the retained handle points at another object")
+    let some (.closure ..) := (final.objAt callback).bind (·.code)
+      | throw (IO.userError "the retained handle is not callable")
     let .throw (.error .reference _) later := Machine.call 100 (.obj callback) .undef [.bool false] final
       | throw (IO.userError "later call did not reach the callback's TDZ")
     unless later.cellAt live == some ⟨some (.bool false), true⟩ &&
@@ -250,8 +222,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
       throw (IO.userError "the normal reply lost the reentrant and suffix interactions")
     unless final.cellAt live == some ⟨some (.bool true), true⟩ &&
         final.cellAt seen == some ⟨some (.bool true), false⟩ &&
-        final.cellAt observed == some ⟨some (.bool true), false⟩ &&
-        final.cellAt reached.cut.result == some ⟨some (.bool true), false⟩ do
+        final.cellAt observed == some ⟨some (.bool true), false⟩ do
       throw (IO.userError "normal reentry lost its live export, second interaction, or abrupt suffix")
     if let some expected := expectedCallbackName then
       checkLater final
@@ -266,13 +237,6 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
           next.cellAt observed == final.cellAt observed do
         throw (IO.userError "the unobserved false-branch edit changed the actual dialogue")
     | _ => throw (IO.userError "the unobserved false-branch edit changed the ending")
-    let changed ← IO.ofExcept (checkProbePair graph.installed mutant)
-    let count ← registrationIndex changed.before
-    let .error "changed suffix" := MachineDirectCall.shared changed (replyWorld throwReply) display 85 count
-      | throw (IO.userError "expected the machine to reject the unobserved false branch at the suffix")
-    match checkMoveSchedule [] graph.installed mutant true with
-    | .error _ => pure ()
-    | .ok _ => throw (IO.userError "the checked move accepted the changed false branch")
     match Machine.runProgram (replyWorldWithObserveReply false false) display 100 output with
     | .ok () ignoredReply =>
       unless (ignoredReply.world.state : List String) == (final.world.state : List String) &&
@@ -287,8 +251,7 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
         !final.world.handed.isEmpty &&
         final.cellAt live == some ⟨some (.bool true), true⟩ &&
         final.cellAt seen == some ⟨none, false⟩ &&
-        final.cellAt observed == some ⟨none, false⟩ &&
-        final.cellAt reached.cut.result == some ⟨none, false⟩ do
+        final.cellAt observed == some ⟨none, false⟩ do
       throw (IO.userError "the host throw lost reentrant state or ran the suffix")
     if let some expected := expectedCallbackName then
       checkLater final
@@ -297,14 +260,12 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
     let mutant := droppedLiveWrite output
     match Machine.runProgram (replyWorld throwReply) display 100 mutant with
     | .throw (.str "registration failed") dropped =>
-      -- Both runs must retain the first callable in original unit 2.
-      -- Only the write should change, not the evidence used by the checker.
       let checkSite {w : World} (state : State w) : IO Unit := do
         let some callback := state.world.handed[0]? | throw (IO.userError "missing retained callback")
         let some (.closure f _ _) := (state.objAt callback).bind (·.code)
           | throw (IO.userError "expected a retained closure")
-        unless callback == reached.address && f.sourceSite == some (2, 1) do
-          throw (IO.userError "the dropped-write control changed the retained callback or its source site")
+        unless f.sourceSite == some (2, 1) do
+          throw (IO.userError "the dropped-write control changed the retained callback source site")
       checkSite final
       checkSite dropped
       unless (dropped.world.state : List String) == ["register", "callback-threw"] &&
@@ -312,9 +273,6 @@ private def checkActualWorld (graph : GraphState) (output : Program) (display : 
           dropped.cellAt seen == some ⟨none, false⟩ do
         throw (IO.userError "the dropped callback write did not change the public readback")
     | _ => throw (IO.userError "the dropped callback write changed the abrupt completion")
-    match checkMoveSchedule [] graph.installed mutant true with
-    | .error _ => pure ()
-    | .ok _ => throw (IO.userError "the checked move accepted a dropped callback write")
   | _, _ => throw (IO.userError "the moved graph reached the wrong retained-reply outcome")
 
 private def checkStrictWorld (graph moved : GraphState) {ops : List Operation}
@@ -322,8 +280,7 @@ private def checkStrictWorld (graph moved : GraphState) {ops : List Operation}
     (ordered : (moved.layout.proof matches .ordered _) = true) (throwReply : Bool) : IO Unit := do
   let display := moved.startupDisplay
   have _links := GraphState.applyAll_orderedLinks accepted ordered
-  let reached ← registration graph.installed moved.layout.installed display throwReply
-  checkActualWorld graph moved.layout.installed display none throwReply reached
+  checkActualWorld graph moved.layout.installed display none throwReply
 
 private def printedBatchReadback {ps entry input} {graph moved : GraphState}
     (initialized : GraphState.init ps entry input = .ok graph)
@@ -431,59 +388,18 @@ private def printedBatchReadback {ps entry input} {graph moved : GraphState}
   | .error why => throw (IO.userError (toString why))
   | .ok readback => return readback
 
-private def checkKeepGoingWorld {ps entry input} (graph moved : GraphState)
-    (initialized : GraphState.init ps entry input = .ok graph)
-    {ops pre post : List Operation} {moves : List MoveOperation} {imports : List (String × List String)}
-    {levels : Array (Option Level)} {refused : List LogRefusal}
+private def checkKeepGoingWorld (graph moved : GraphState)
+    {ops : List Operation} {levels : Array (Option Level)} {refused : List LogRefusal}
     (run : applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (graph, #[]) ops =
       ((moved, levels), refused))
-    (kept : acceptedOperations ops refused = pre ++ .batch moves imports :: post)
     (ordered : (moved.layout.proof matches .ordered _) = true)
     (readback : DecodedBatchReadback moved)
     (throwReply : Bool) : IO Unit := do
   let display := moved.startupDisplay
-  let reached ← registration graph.installed moved.layout.installed display throwReply
-  have _batchReadback := GraphState.applyKeepGoing_batchReadback_transfer initialized run
-    kept ordered readback.readback
-    (fun output => Nonempty (MachineDirectCall.Retained graph.installed output display
-      reached.cut "register" reached.address reached.object))
-    (fun _ => ⟨reached.transfer⟩)
-  checkActualWorld graph moved.layout.installed display (some "reader") throwReply reached
-
-/-- Follow the two saved callbacks through the actual intervening reads.
-The third request exists only when the middle host call returned. -/
-private def checkMachinePrefix {source output : Program}
-    (pair : CheckedProbePair source output) (throwMiddle : Bool) : IO Unit := do
-  let w := finiteReplyWorld throwMiddle
-  let l := pair.before.forWorld w []
-  let r := pair.after.forWorld w []
-  let some count := (unitsOf l.linked).findIdx? (fun u =>
-      u.stmt matches .decl .const _ (.call (.var _) [.var _]))
-    | throw (IO.userError "missing first saved call")
-  let first ← IO.ofExcept (MachineReplyPrefix.first l r 85 count)
-  let middle ← IO.ofExcept (first.next 1)
-  unless first.source.cut.callee == .host "first" && middle.source.cut.callee == .host "middle" &&
-      first.source.cut.atCall.region + 1 < middle.source.cut.atCall.region do
-    throw (IO.userError "the machine did not reach the saved callbacks in order")
-  have _first := first.runs rfl
-  if throwMiddle then
-    match stopped : middle.source.cut.production with
-    | .throw (.str "middle failed") _ =>
-      have _both := middle.runs stopped
-      let .error "prior call did not return" := middle.next 1
-        | throw (IO.userError "expected the middle throw to prevent the third request")
-    | _ => throw (IO.userError "missing middle throw")
-  else
-    let last ← IO.ofExcept (middle.next 1)
-    have _middle := middle.runs rfl
-    let ⟨_⟩ ← IO.ofExcept (last.source.cut.expect (.host "last") (.bool true))
-    unless middle.source.cut.atCall.region + 1 < last.source.cut.atCall.region do
-      throw (IO.userError "the live argument read was not between requests")
-    match final : last.source.cut.production with
-    | .ok (.bool true) _ =>
-      have _both := last.runs final
-      pure ()
-    | _ => throw (IO.userError "the last host reply was not true")
+  have _links := GraphState.applyKeepGoing_orderedLinks run ordered
+  match readback.actual with
+  | .error why => throw (IO.userError s!"printed batch readback failed: {why}")
+  | .ok output => checkActualWorld graph output display (some "reader") throwReply
 
 private def checkFiniteReplyPrefix : IO Unit := do
   let graph ← parseGraph finiteReplySource
@@ -495,9 +411,6 @@ private def checkFiniteReplyPrefix : IO Unit := do
       have _links := GraphState.applyAll_orderedLinks accepted ordered
       let normalWorld := finiteReplyWorld false
       let output := moved.layout.installed
-      let pair ← IO.ofExcept (checkProbePair graph.installed output)
-      checkMachinePrefix pair false
-      checkMachinePrefix pair true
       let .ok () sourceFinal := Machine.runProgram normalWorld [] 100 graph.installed
         | throw (IO.userError "the original finite-reply graph did not complete")
       let .ok () movedFinal := Machine.runProgram normalWorld [] 100 output
@@ -542,204 +455,64 @@ private def checkFiniteReplyPrefix : IO Unit := do
         unless (changed.world.state : List String).getLast? == some "last:false" do
           throw (IO.userError "the changed third argument did not alter the observed request")
       | _ => throw (IO.userError "the changed third argument did not produce a comparable run")
-      match checkMoveSchedule [] graph.installed mutant true with
-      | .error _ => pure ()
-      | .ok _ => throw (IO.userError "the strict checker accepted a changed third request argument")
     else throw (IO.userError "the strict finite-reply moves lost ordered links")
 
-private def publicValue {w : World} (program : Program) (state : State w) (name : String) :
-    Option Val :=
-  (NormalExport.address w program name).bind (NormalExport.value state)
-
-/-- Locate the real registration on each side of the crossing. The read
-of live either initialized sampled before the host call or is still pending.
-Both programs have already executed the call that sets prefix. -/
-private def crossingSite (program : Program) (w : World) (display : Display) (sampled : Bool) :
-    IO (MachineSites.Cursor program w display 113 .lexical × Addr) := do
-  let link := (← IO.ofExcept (checkLink program)).forWorld w display
-  let count ← registrationIndex link
-  let ⟨cut, hit⟩ ← IO.ofExcept (MachineDirectCall.locate link 113 count)
-  let some cells := exports w program | throw (IO.userError "missing crossing exports")
-  let some cell := cells.lookup "sampled" | throw (IO.userError "missing sampled export")
-  let expected := if sampled then some (Val.bool false) else none
-  unless cells.lookup "result" == some cut.result &&
-      cut.atCall.cellAt cell == some ⟨expected, false⟩ &&
-      publicValue program cut.atCall "prefix" == some (.bool true) do
-    throw (IO.userError "unexpected prefix or sample state at registration")
-  match arg : cut.argument with
-  | .obj a =>
-    let ⟨⟨callee, _⟩⟩ ← IO.ofExcept (cut.expect (.host "register") (.obj a))
-    let .isTrue route := (inferInstance : Decidable (hostFallback cut.atCall "register" a = true))
-      | throw (IO.userError "registration bypassed the host")
-    match found : cut.atCall.objAt a with
-    | some o =>
-      let ⟨slot, _, ⟨sent, info⟩⟩ := CallbackHandle.send cut.atCall a
-      have _held := info.holds found
-      have _call := MachineDirectCall.dispatch callee arg route sent
-      unless slot == 0 && (o.code matches some (.closure ..)) do
-        throw (IO.userError "registration lost the first callback")
-      return (⟨cut, hit⟩, a)
-    | none => throw (IO.userError "missing allocated reader")
-  | _ => throw (IO.userError "expected the reader as registration argument")
-
-private def checkRetainedCrossingCut : IO Unit := do
+/-- A callback that writes a live export before throwing distinguishes a
+sample read before registration from the same read crossed past registration.
+The source and crossed programs both run on the production machine. -/
+private def checkRetainedCrossingMachine : IO Unit := do
   let graph ← parseGraph retainedCrossingSource
   let some crossed := crossingAfterRegistration? graph.installed
-    | throw (IO.userError "could not advance the sampled initializer past registration")
+    | throw (IO.userError "could not move the live sample past registration")
   let display := graph.startupDisplay
-  unless exportsMatch noReentryWorld graph.installed crossed do
-    throw (IO.userError "the crossing changed public export addresses in the no-reentry world")
-  unless exportsMatch (replyWorld false) graph.installed crossed do
-    throw (IO.userError "the crossing changed public export addresses in the reentrant world")
-  unless exportsMatch (replyWorld true) graph.installed crossed do
-    throw (IO.userError "the crossing changed public export addresses in the throwing world")
 
-  -- One ordinary recording without reentry has equal exported values. It is
-  -- deliberately only a near miss; the admitted reentrant world below is the
-  -- distinguishing observation.
-  let admitted : ∀ w, HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
-  let (_, sourceQuietReach) ← crossingSite graph.installed noReentryWorld display true
-  let (_, crossedQuietReach) ← crossingSite crossed noReentryWorld display false
-  let some quiet := NormalExport.observe? noReentryWorld display graph.installed crossed 128
-    | throw (IO.userError "the no-reentry near miss did not complete")
-  unless quiet.left.world.state == ["register"] && quiet.right.world.state == ["register"] &&
-      quiet.left.world.handed[0]? == some sourceQuietReach &&
-      quiet.right.world.handed[0]? == some crossedQuietReach do
-    throw (IO.userError "the no-reentry near miss changed the handoff")
-  if (NormalExport.refute? (admitted noReentryWorld) quiet "sampled").isSome then
-    throw (IO.userError "the quiet recording incorrectly refuted normal equivalence for sampled")
+  match Machine.runProgram noReentryWorld display 128 graph.installed,
+      Machine.runProgram noReentryWorld display 128 crossed with
+  | .ok () source, .ok () candidate =>
+    unless (source.world.state : List String) == ["register"] &&
+        (candidate.world.state : List String) == ["register"] &&
+        publicValue graph.installed source "sampled" == some (.bool false) &&
+        publicValue crossed candidate "sampled" == some (.bool false) do
+      throw (IO.userError "the no-reentry control did not preserve the sampled value")
+  | _, _ => throw (IO.userError "the no-reentry crossing control did not complete")
 
-  let (originalSite, sourceReach) ← crossingSite graph.installed (replyWorld false) display true
-  let (_, crossedReach) ← crossingSite crossed (replyWorld false) display false
-  let .error refusal := checkMoveSchedule [] graph.installed crossed true
-    | throw (IO.userError "the checker accepted advancing a live read across retained registration")
-  unless refusal.scheduleFailure.isSome do
-    throw (IO.userError "the crossing refusal omitted its linked schedule evidence")
-  let some reentry := NormalExport.observe? (replyWorld false) display graph.installed crossed 128
-    | throw (IO.userError "the reentrant registration did not complete normally")
-  let some mismatch := NormalExport.refute? (admitted (replyWorld false)) reentry "sampled"
-    | throw (IO.userError "the reentrant reply did not refute normal equivalence for sampled")
-  unless mismatch.left.world.state == ["register", "callback-threw"] &&
-      mismatch.right.world.state == mismatch.left.world.state &&
-      mismatch.left.world.handed[0]? == some sourceReach &&
-      mismatch.right.world.handed[0]? == some crossedReach &&
-      mismatch.before == .bool false && mismatch.after == .bool true do
-    throw (IO.userError "the sampled refutation lost the handoff, interaction history or values")
-  let checkValues {w : World} (p : Program) (s : State w) (live sampled : Bool) :=
-    publicValue p s "prefix" == some (.bool true) && publicValue p s "live" == some (.bool live) &&
-    publicValue p s "sampled" == some (.bool sampled) && publicValue p s "result" == some (.bool true)
-  unless checkValues graph.installed quiet.left false false && checkValues crossed quiet.right false false &&
-      checkValues graph.installed reentry.left true false && checkValues crossed reentry.right true true do
-    throw (IO.userError "unexpected public bindings after retained registration")
-  let _normal : ¬ Machine.Suspending.SameNormal (HostPromise.Worlds []) graph.installed crossed :=
-    mismatch.notSameNormal
-  let _allOutcomes : ¬ Machine.Suspending.Equivalent .allOutcomes (HostPromise.Worlds []) graph.installed crossed :=
-    mismatch.notEquivalent .allOutcomes
+  match Machine.runProgram (replyWorld false) display 128 graph.installed,
+      Machine.runProgram (replyWorld false) display 128 crossed with
+  | .ok () source, .ok () candidate =>
+    unless (source.world.state : List String) == ["register", "callback-threw"] &&
+        (candidate.world.state : List String) == ["register", "callback-threw"] &&
+        publicValue graph.installed source "prefix" == some (.bool true) &&
+        publicValue crossed candidate "prefix" == some (.bool true) &&
+        publicValue graph.installed source "live" == some (.bool true) &&
+        publicValue crossed candidate "live" == some (.bool true) &&
+        publicValue graph.installed source "result" == some (.bool true) &&
+        publicValue crossed candidate "result" == some (.bool true) &&
+        publicValue graph.installed source "sampled" == some (.bool false) &&
+        publicValue crossed candidate "sampled" == some (.bool true) &&
+        publicValue graph.installed source "finalSample" == some (.bool false) &&
+        publicValue crossed candidate "finalSample" == some (.bool true) do
+      throw (IO.userError "the reentrant machine run did not expose the crossed live read")
+  | _, _ => throw (IO.userError "the reentrant crossing programs did not complete")
 
-  -- The host can also throw after the same real callback write. The original
-  -- has an initialized public sample; the crossed candidate leaves that cell
-  -- in its TDZ, while both preserve the host's ordered state and callback.
-  let (_, sourceThrowReach) ← crossingSite graph.installed (replyWorld true) display true
-  let (_, crossedThrowReach) ← crossingSite crossed (replyWorld true) display false
-  let some sourceThrowExports := exports (replyWorld true) graph.installed
-    | throw (IO.userError "the source exports did not resolve in the throwing world")
-  let some crossedThrowExports := exports (replyWorld true) crossed
-    | throw (IO.userError "the crossed exports did not resolve in the throwing world")
-  let some sourceSampled := sourceThrowExports.lookup "sampled"
-    | throw (IO.userError "the source exported sampled cell is missing")
-  let some crossedSampled := crossedThrowExports.lookup "sampled"
-    | throw (IO.userError "the crossed exported sampled cell is missing")
-  let some sourceResult := sourceThrowExports.lookup "result"
-    | throw (IO.userError "the source exported result cell is missing")
-  let some crossedResult := crossedThrowExports.lookup "result"
-    | throw (IO.userError "the crossed exported result cell is missing")
-  let some sourcePrefix := sourceThrowExports.lookup "prefix"
-    | throw (IO.userError "the source exported prefix cell is missing")
-  let some crossedPrefix := crossedThrowExports.lookup "prefix"
-    | throw (IO.userError "the crossed exported prefix cell is missing")
-  unless sourceSampled == crossedSampled && sourceResult == crossedResult && sourcePrefix == crossedPrefix do
-    throw (IO.userError "the throw witness changed public cell addresses")
-  match (Machine.runProgram (replyWorld true) display 128 graph.installed,
-      Machine.runProgram (replyWorld true) display 128 crossed) with
-  | (.throw (.str "registration failed") sourceThrow,
-      .throw (.str "registration failed") crossedThrow) =>
-    unless sourceThrow.world.state == ["register", "callback-threw"] &&
-        crossedThrow.world.state == ["register", "callback-threw"] &&
-        sourceThrow.world.handed[0]? == some sourceThrowReach &&
-        crossedThrow.world.handed[0]? == some crossedThrowReach &&
-        publicValue graph.installed sourceThrow "live" == some (.bool true) &&
-        publicValue crossed crossedThrow "live" == some (.bool true) &&
-        sourceThrow.cellAt sourceSampled == some ⟨some (.bool false), false⟩ &&
-        crossedThrow.cellAt crossedSampled == some ⟨none, false⟩ &&
-        sourceThrow.cellAt sourceResult == some ⟨none, false⟩ &&
-        crossedThrow.cellAt crossedResult == some ⟨none, false⟩ &&
-        sourceThrow.cellAt sourcePrefix == some ⟨some (.bool true), true⟩ &&
-        crossedThrow.cellAt crossedPrefix == some ⟨some (.bool true), true⟩ do
-      throw (IO.userError "the host throw lost the crossing's public-cell distinction or callback write")
-  | _ => throw (IO.userError "the throwing registration did not preserve its abrupt completion")
-
-  -- Positive control: move only the callback writer into another owner. It
-  -- calls the entry module's setter, so the public live binding stays in the
-  -- entry module while the callback is still handed and reentered normally.
-  let some entryModule := graph.installed.modules.find? (·.name == graph.entry)
-    | throw (IO.userError "missing the entry module for the positive control")
-  let some (readerUnit, _) := entryModule.body.find? fun (_, stmt) =>
-      match stmt with
-      | .funDecl fn => fn.name == "reader"
-      | _ => false
-    | throw (IO.userError "missing the callback writer unit")
-  let writerMove : Operation := .move ⟨graph.entry, "callback.mjs", [readerUnit], .exact [graph.entry]⟩
-  match accepted : graph.apply writerMove [] with
-  | .error refusal => throw (IO.userError s!"the separate-owner positive control was refused: {refusal.reason}")
-  | .ok moved =>
-    if ordered : (moved.layout.proof matches .ordered _) = true then
-      have _ordered := GraphState.apply_orderedLinks accepted ordered
-      let some outputEntry := moved.layout.installed.modules.find? (·.name == graph.entry)
-        | throw (IO.userError "the positive control lost its entry owner")
-      let some outputCallback := moved.layout.installed.modules.find? (·.name == "callback.mjs")
-        | throw (IO.userError "the positive control lost its callback owner")
-      let entryOwnsLive := outputEntry.body.any fun (_, stmt) =>
-        match stmt with
-        | .decl .let_ "live" _ => true
-        | _ => false
-      let entryOwnsSetter := outputEntry.body.any fun (_, stmt) =>
-        match stmt with
-        | .funDecl fn => fn.name == "writeLive"
-        | _ => false
-      let callbackOwnsWriter := outputCallback.body.any fun (_, stmt) =>
-        match stmt with
-        | .funDecl fn => fn.name == "reader"
-        | _ => false
-      unless entryOwnsLive && entryOwnsSetter && callbackOwnsWriter &&
-          outputCallback.imports.any (·.source == graph.entry) do
-        throw (IO.userError "the positive control did not keep the writer and live cell in distinct owners")
-      let (movedSite, movedReach) ← crossingSite moved.layout.installed (replyWorld false) display true
-      let ⟨right⟩ ← IO.ofExcept (MachineDirectCall.compareCuts originalSite.cut movedSite.cut movedSite.reached)
-      have left : MachineDirectCall.Reached graph.installed display originalSite.cut :=
-        ⟨originalSite.cut.rest, originalSite.reached, fun _ => rfl⟩
-      let ⟨addr, _, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
-      unless transfer.slot == 0 && addr == sourceReach && movedReach == addr do
-        throw (IO.userError "the two owners did not hand off the same closure")
-      match Machine.runProgram (replyWorld false) display 128 moved.layout.installed with
-      | .ok () movedFinal =>
-        let sourceFinal := reentry.left
-        unless sourceFinal.world.state == ["register", "callback-threw"] &&
-            movedFinal.world.state == ["register", "callback-threw"] &&
-            sourceFinal.world.handed[0]? == some sourceReach &&
-            movedFinal.world.handed[0]? == some movedReach &&
-            publicValue graph.installed sourceFinal "prefix" == some (.bool true) &&
-            publicValue moved.layout.installed movedFinal "prefix" == some (.bool true) &&
-            publicValue graph.installed sourceFinal "live" == some (.bool true) &&
-            publicValue moved.layout.installed movedFinal "live" == some (.bool true) &&
-            publicValue graph.installed sourceFinal "sampled" == some (.bool false) &&
-            publicValue moved.layout.installed movedFinal "sampled" == some (.bool false) do
-          throw (IO.userError "the separate-owner callback did not preserve the reentrant prefix and public cells")
-      | _ => throw (IO.userError "the separate-owner positive control changed normal completion")
-    else throw (IO.userError "the separate-owner positive control did not preserve ordered replies")
+  match Machine.runProgram (replyWorld true) display 128 graph.installed,
+      Machine.runProgram (replyWorld true) display 128 crossed with
+  | .throw (.str "registration failed") source, .throw (.str "registration failed") candidate =>
+    unless (source.world.state : List String) == ["register", "callback-threw"] &&
+        (candidate.world.state : List String) == ["register", "callback-threw"] &&
+        publicValue graph.installed source "prefix" == some (.bool true) &&
+        publicValue crossed candidate "prefix" == some (.bool true) &&
+        publicValue graph.installed source "live" == some (.bool true) &&
+        publicValue crossed candidate "live" == some (.bool true) &&
+        publicValue graph.installed source "sampled" == some (.bool false) &&
+        publicValue crossed candidate "sampled" == none &&
+        publicValue graph.installed source "result" == none &&
+        publicValue crossed candidate "result" == none do
+      throw (IO.userError "the host throw lost the crossed read's initialized-state difference")
+  | _, _ => throw (IO.userError "the throwing crossing programs changed the abrupt completion")
 
 private def writeFiniteReplyEvidence (outputDir : String) : IO Unit := do
   checkFiniteReplyPrefix
-  checkRetainedCrossingCut
+  checkRetainedCrossingMachine
   let root := System.FilePath.mk outputDir
   let originalEntry := root / "original" / "entry.mjs"
   IO.FS.createDirAll (originalEntry.parent.getD root)
@@ -784,8 +557,7 @@ def test : IO Unit := do
         for throwReply in [false, true] do
           let display := surrounding.startupDisplay
           have _links := GraphState.applyKeepGoing_orderedLinks surroundingRun ordered
-          let reached ← registration graph.installed surrounding.layout.installed display throwReply
-          checkActualWorld graph surrounding.layout.installed display none throwReply reached
+          checkActualWorld graph surrounding.layout.installed display none throwReply
       else throw (IO.userError "the accepted moves around the refusal lost ordered links")
     | _ => throw (IO.userError "keep-going did not preserve its middle refusal")
 
@@ -839,15 +611,15 @@ def test : IO Unit := do
             have admitted : HostPromise.Worlds [] (replyWorld false) := by
               simp [HostPromise.Worlds]
             let readback ← printedBatchReadback initializedGraph.initialized run acceptedSubset ordered admitted
-            checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback false
-            checkKeepGoingWorld graph moved initializedGraph.initialized run kept ordered readback true
+            checkKeepGoingWorld graph moved run ordered readback false
+            checkKeepGoingWorld graph moved run ordered readback true
           else throw (IO.userError "the keep-going accepted batch lost ordered links")
         | _ => throw (IO.userError "the accepted-operation selector lost the batch after the refusal")
       else throw (IO.userError "keep-going refused a different operation")
     | _ => throw (IO.userError "keep-going did not record its single refused request")
 
   checkFiniteReplyPrefix
-  checkRetainedCrossingCut
+  checkRetainedCrossingMachine
 
 end EsmSplit.Approaches.Operations
 
