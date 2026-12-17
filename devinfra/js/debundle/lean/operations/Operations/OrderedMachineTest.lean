@@ -98,7 +98,6 @@ private def checkRun {p : Program} {w : World} {d : Display}
 private def check (source : String) (outputDir : System.FilePath) (reject twice : Bool) (layout : String) : IO Unit := do
   let callPrefix := layout == "call"
   let exchange := callPrefix || layout == "exchange"
-  let count := if callPrefix then 3 else 2
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program
     (some parsed.writtenImports.toList))
@@ -144,7 +143,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
           IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
           unless printed.files.size > 1 do
             throw (IO.userError "expected a physical split")
-          let staged ← IO.ofExcept (MachineStartup.stage (n := 248) initialized log printed count src)
+          let staged ← IO.ofExcept (MachineStartup.stage (n := 248) initialized log printed src)
           have _both := staged.both
           let actual := GraphRealization.decode input next printed
           have decoded : actual = .ok checked.program := staged.decoded
@@ -169,7 +168,7 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               let otherSrc ← IO.ofExcept (MachineStartup.produce [.ecmascript] graph.installed
                 different.startupDisplay 256 observed)
               let .error "output filenames differ from the constructed modules" :=
-                  MachineStartup.stage (n := 248) initialized alternate printed 2 otherSrc
+                  MachineStartup.stage (n := 248) initialized alternate printed otherSrc
                 | throw (IO.userError "expected refusal of the stale physical readback")
               pure (.ok ())
           else if exchange then
@@ -177,14 +176,16 @@ private def check (source : String) (outputDir : System.FilePath) (reject twice 
               | throw (IO.userError "expected all-outcomes layout")
             if callPrefix then
               let .error "unsupported source prefix" :=
-                  SuspendExchange.check graph.installed next.layout.installed count 7
+                  SuspendExchange.checkPrefix probe.ready 7
+                    ((OrderedMachine.active src.linked).take 3)
+                    ((OrderedMachine.active staged.target.linked).take 3)
                 | throw (IO.userError "expected refusal below the direct call budget")
-            let c ← IO.ofExcept (SuspendExchange.check graph.installed next.layout.installed count 248)
             match h : graph.before.modules.find? (·.name == graph.entry) with
             | none => throw (IO.userError "missing entry module")
             | some m =>
-              let run ← checkRun (c.pair.before.forWorld world next.startupDisplay) m.name reject
-              have transfer := SuspendExchange.staged (n := 248) initialized log strength decoded c
+              let run ← checkRun src.linked m.name reject
+              have transfer := SuspendExchange.staged initialized log strength decoded
+                src.linked staged.target.linked staged.beforeDrain
                 (List.mem_of_find?_eq_some h) run.resolved run.hit run.saved run.done
               match installed : reinstall actual next.templates with
               | .error why => throw (IO.userError why)

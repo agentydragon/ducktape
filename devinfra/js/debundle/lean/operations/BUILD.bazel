@@ -3539,7 +3539,6 @@ lean_proof_test(
     name = "operations_suspend_exchange_axioms_test",
     modules = ["Operations.SuspendExchange"],
     required_theorems = [
-        "EsmSplit.Approaches.Operations.SuspendExchange.Checked.beforeDrain",
         "EsmSplit.Approaches.Operations.SuspendExchange.budgetPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.checkPrefix",
         "EsmSplit.Approaches.Operations.SuspendExchange.staged",
@@ -3645,6 +3644,7 @@ lean_library(
     srcs = ["Operations/MachineStartup.lean"],
     module_system = True,
     deps = [
+        ":operations_startup_transfer",
         ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_host_admission",
     ],
@@ -3665,7 +3665,9 @@ lean_proof_test(
     modules = ["Operations.MachineStartup"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineStartup.Evidence.normal",
+        "EsmSplit.Approaches.Operations.MachineStartup.Staged.beforeDrain",
         "EsmSplit.Approaches.Operations.MachineStartup.Staged.both",
+        "EsmSplit.Approaches.Operations.MachineStartup.stage",
     ],
     deps = [":operations_machine_startup"],
 )

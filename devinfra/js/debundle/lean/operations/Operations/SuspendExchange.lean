@@ -13,7 +13,7 @@ namespace EsmSplit.Approaches.Operations.SuspendExchange
 
 open CoreJS CoreJS.LinkedBehavior CoreJS.HoistedFunctionLink OrderedMachine
 
-variable {p q : Program} {w : World} {d : Display}
+variable {p : Program} {w : World} {d : Display}
 
 /-- A static exchange works as soon as inert rows can be skipped.
 For reached reads, compare the post-states at the probe bound, then
@@ -54,30 +54,8 @@ def checkPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit)
   let ⟨same⟩ ← uniformPrefix ready n us vs plan
   return ⟨same n (Nat.le_refl n)⟩
 
-/-- A prefix checked at one bound and the same scope evidence as the
-all-bounds checker. Retain the links for subsequent readback. -/
-structure Checked (p q : Program) (n : Nat) where
-  pair : CheckedProbePair p q
-  count : Nat
-  schedule : MachineFamily.Schedule pair count
-  exchanged : MachineFamily.EqualPrefix pair.before.ready n
-    ((active pair.before).take count) ((active pair.after).take count)
-
-def check (p q : Program) (count n : Nat) : Except String (Checked p q n) := do
-  let pair ← checkProbePair p q
-  let rows := scheduleRows pair
-  let ⟨schedule⟩ ← MachineFamily.schedule pair count rows
-  let ⟨runs⟩ ← checkPrefix pair.before.ready n
-    (rows.before.units.take count) (rows.after.units.take count)
-  return ⟨pair, count, schedule, runs⟩
-
 def startup (l : CheckedLink p w d) (fuel : Nat) :=
   Machine.runUnits fuel (unitsOf l.linked) l.ready
-
-theorem Checked.beforeDrain {n : Nat} (c : Checked p q n) (w : World) (d : Display) :
-    startup (c.pair.before.forWorld w d) (n+8) = startup (c.pair.after.forWorld w d) (n+8) := by
-  simpa only [startup, beforeJobs, M.bind_apply, (c.pair.before.forWorld w d).equation,
-    (c.pair.after.forWorld w d).equation] using c.schedule.before c.exchanged w d
 
 /-- The saved activation must be the unique pending reaction and target
 the returned promise. The flag distinguishes normal resume from unwinding. -/
@@ -111,25 +89,27 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     (strength : next.layout.strength = .allOutcomes)
     {tree : EsmSplit.ModuleFiles.Readback}
     (decoded : GraphRealization.decode input next tree = .ok next.checked.program)
-    {n : Nat} (c : Checked state.installed next.layout.installed n)
+    (before : CheckedLink state.installed w next.startupDisplay)
+    (after : CheckedLink next.layout.installed w next.startupDisplay)
+    {fuel : Nat} (same : startup before fuel = startup after fuel)
     {original : CoreJS.Module} (member : original ∈ state.before.modules)
     {cells : EntryExports.Bindings}
-    (resolved : EntryExports.resolve original.name c.pair.before.linked = .ok cells)
+    (resolved : EntryExports.resolve original.name before.linked = .ok cells)
     {paused : State w} {live result promise : Addr} {reject : Bool} {value answer : Val}
-    (hit : startup (c.pair.before.forWorld w next.startupDisplay) (n+8) = .ok () paused)
+    (hit : startup before fuel = .ok () paused)
     (saved : waiting paused result promise reject = true)
     (done : observed cells live result promise value answer
-      (Machine.drainJobs (n+8) (n+8) paused) = true) :
+      (Machine.drainJobs fuel fuel paused) = true) :
     reinstall (GraphRealization.decode input next tree) next.templates =
       .ok next.layout.installed ∧
     Strength.Holds .allOutcomes (HostPromise.Worlds next.promises) state.installed next.layout.installed ∧
-    startup (c.pair.after.forWorld w next.startupDisplay) (n+8) = .ok () paused ∧
+    startup after fuel = .ok () paused ∧
     waiting paused result promise reject = true ∧
     ∃ published final,
-      EntryExports.resolve original.name c.pair.after.linked = .ok published ∧
+      EntryExports.resolve original.name after.linked = .ok published ∧
       ("live", live) ∈ published ∧ ("result", result) ∈ published ∧
-      Machine.runProgram w next.startupDisplay (n+8) state.installed = .ok () final ∧
-      Machine.runProgram w next.startupDisplay (n+8) next.layout.installed = .ok () final ∧
+      Machine.runProgram w next.startupDisplay fuel state.installed = .ok () final ∧
+      Machine.runProgram w next.startupDisplay fuel next.layout.installed = .ok () final ∧
       readCell live final = .ok value final ∧ readCell result final = .ok (.obj promise) final ∧
       (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
   have baseline := GraphState.applyKeepGoing_baseline log
@@ -137,9 +117,9 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     rw [← (GraphState.applyKeepGoing_context log).1, ← baseline]
     exact next.preservesPublicExports
   obtain ⟨published, resolve, perm⟩ :=
-    exports c.pair.before c.pair.after original member cells resolved
+    exports before after original member cells resolved
   obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
-  have target := (c.beforeDrain w next.startupDisplay).symm.trans hit
+  have target := same.symm.trans hit
   refine ⟨?_, ?_, target, saved, published, final, resolve,
     perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
     completes _ hit drain, completes _ target drain, read, identity, settled⟩
