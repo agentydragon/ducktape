@@ -167,7 +167,19 @@ private def strings : IO Unit := do
   if (project objectState label).isSome || swap [obj] spare then
     throw (IO.userError "treated object conversion as an unchanged string")
 
+/-- Even identical layouts must resolve the entry's exported cells. -/
+private def unchanged : IO Unit := do
+  for localName in ["marker", "missing"] do
+    let p : Program := ⟨"entry", [⟨"entry", [], [(0, .decl .const "marker" (.num 1))],
+      [("result", localName)]⟩]⟩
+    let link ← IO.ofExcept (checkLink p)
+    let layout : CheckedSchedule [] p p :=
+      ⟨⟨link, link⟩, .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ p) (.initial rfl)⟩
+    unless (scheduleBefore? [] link link 0 (some layout)).isSome == (localName == "marker") do
+      throw (IO.userError "wrong export check for an unchanged layout")
+
 public def main : IO Unit := do
+  unchanged
   promised
   fields
   proxyAlias
