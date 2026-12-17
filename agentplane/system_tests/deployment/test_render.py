@@ -441,7 +441,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     sessions_env = {entry["name"]: entry for entry in container["env"]}
     assert "AGENTPLANE_SESSIONS_CONFIG_FILE" in sessions_env
     sessions_config = mounted_settings.sessions(docs)
-    assert "runner_token_file" not in sessions_config
     sessions_tls_mount = one(
         mount for mount in container["volumeMounts"] if mount["name"] == "sessions-client-workload-tls"
     )
@@ -889,7 +888,6 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     gateway_config = mounted_settings.sessions(docs)
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority
-    assert "token_file" not in sampler_target
     assert sampler_target["tls"]["server_uri"] == CENTRAL_SAMPLER_URI
     assert sampler_target["tls"]["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):

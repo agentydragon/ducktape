@@ -35,8 +35,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_caller"
-    message: "the Environments connection needs exactly one caller credential: the Sessions SVID or runner_token_file"
-    expression: "has(this.gateway_tls.client_uri) ? this.gateway_tls.client_uri == 'spiffe://agentplane/sessions' && !has(this.runner_token_file) : has(this.runner_token_file)"
+    message: "gateway_tls.client_uri must be the Sessions SVID"
+    expression: "this.gateway_tls.client_uri == 'spiffe://agentplane/sessions'"
   };
   option (buf.validate.message).cel = {
     id: "settings.identity_claim_sync_interval.one_form"
@@ -105,8 +105,6 @@ message Settings {
   google.protobuf.Duration identity_claim_timeout = 26 [(buf.validate.field).duration.gte = {seconds: 1}];
   // PolicyService serves Identity reads and workload authentication.
   agentplane.net.peertls.PolicyServicePeer policy_service = 6 [(buf.validate.field).required = true];
-  // Projected caller token; omitted when gateway_tls uses the Sessions SVID.
-  string runner_token_file = 7 [(buf.validate.field).string.min_len = 1];
   // The shared TLS gRPC listener and its explicitly enabled auth modes.
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
   // Verifies the Environments SVID and authenticates as Sessions, for EnvironmentService and each Runtime proxy.
@@ -201,6 +199,9 @@ message Settings {
 
   // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
   reserved resolve_workloads_via_policy_service, dispatcher_database_url, delegation;
+  // Retired bearer caller credential; the Sessions SVID is the only one.
+  reserved 7;
+  reserved runner_token_file;
 }
 
 message HandoffHistory {
@@ -224,20 +225,22 @@ message CentralSampler {
   option (buf.validate.message).cel = {
     id: "central_sampler.server_uri"
     message: "central_sampler.tls.server_uri must identify the Central Sampler"
-    expression: "!has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/central-sampler'"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/central-sampler'"
   };
   option (buf.validate.message).cel = {
     id: "central_sampler.caller"
-    message: "central_sampler needs exactly one caller credential: the Sessions SVID or a bearer token file"
-    expression: "has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/sessions' && !has(this.token_file) : has(this.token_file)"
+    message: "central_sampler.tls.client_uri must be the Sessions SVID"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/sessions'"
   };
 
   string target = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Projected bearer token; omitted when tls uses the Sessions SVID.
-  string token_file = 2 [(buf.validate.field).string.min_len = 1];
-  // Verifies the Central Sampler server SVID and optionally authenticates with the Sessions SVID.
-  agentplane.net.peertls.ClientTLS tls = 3;
+  // Verifies the Central Sampler server SVID and authenticates with the Sessions SVID.
+  agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
+
+  // Retired bearer caller credential.
+  reserved 2;
+  reserved token_file;
 }

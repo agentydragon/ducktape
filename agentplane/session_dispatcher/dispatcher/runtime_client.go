@@ -21,9 +21,8 @@ import (
 // HarnessHostClient reaches Environment-hosted harnesses through the Environments proxy.
 type HarnessHostClient struct {
 	Namespace string
-	TokenFile string
 	Timeout   time.Duration
-	// GatewayTLS pins the Environments server SVID and may present the Sessions role SVID.
+	// GatewayTLS pins the Environments server SVID and presents the Sessions role SVID.
 	GatewayTLS *peertls.ClientTLS
 	// A template of `{namespace}`, defaulting to the stable Environments Service when empty. It can also
 	// be a fixed target for host-process integration tests.
@@ -40,12 +39,11 @@ func (r *HarnessHostClient) target() string {
 
 // A resolved host owns the transport for both commands and activity watches.
 type harnessHostTarget struct {
-	guard     *harnesshostpb.DeliveryGuard
-	timeout   time.Duration
-	address   string
-	tokenFile string
-	tls       *peertls.ClientTLS
-	metadata  metadata.MD
+	guard    *harnesshostpb.DeliveryGuard
+	timeout  time.Duration
+	address  string
+	tls      *peertls.ClientTLS
+	metadata metadata.MD
 }
 
 func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTarget, error) {
@@ -53,7 +51,7 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
 	return harnessHostTarget{
-		address: r.target(), tokenFile: r.TokenFile, tls: r.GatewayTLS,
+		address: r.target(), tls: r.GatewayTLS,
 		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
 	}, nil
 }
@@ -62,7 +60,7 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 // IDs reconcile uncertain replies. bearer.Dial disables retries and bounds
 // unary RPCs. Activity watches apply the timeout only until headers arrive.
 func (target harnessHostTarget) withClient(ctx context.Context, call func(context.Context, harnesshostpb.HarnessHostClient) error) error {
-	conn, err := bearer.Dial(target.address, target.tokenFile, target.timeout, target.tls)
+	conn, err := bearer.Dial(target.address, "", target.timeout, target.tls)
 	if err != nil {
 		return err
 	}

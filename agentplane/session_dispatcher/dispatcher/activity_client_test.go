@@ -22,7 +22,7 @@ type activityWireHost struct {
 }
 
 func (h *activityWireHost) WatchSessions(_ *harnesshostpb.WatchSessionsRequest, stream grpc.ServerStreamingServer[harnesshostpb.WatchSessionsResponse]) error {
-	checkHostMetadata(h.t, stream.Context(), h.sandbox, "")
+	checkHostMetadata(h.t, stream.Context(), h.sandbox)
 	if _, ok := stream.Context().Deadline(); ok {
 		h.t.Error("header timeout must not bound the lifetime of the activity stream")
 	}
@@ -77,7 +77,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				ctx := callerContext(t)
 				var err error
 				if central {
-					sampler := &CentralActivityClient{Target: centralSampler(addr, tls, ""), Timeout: 5 * time.Second}
+					sampler := &CentralActivityClient{Target: centralSampler(addr, tls), Timeout: 5 * time.Second}
 					err = sampler.WatchActivity(ctx, apply)
 				} else {
 					client := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: 5 * time.Second, TargetTemplate: addr, GatewayTLS: tls}

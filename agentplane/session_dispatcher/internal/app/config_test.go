@@ -14,9 +14,8 @@ const databaseURLEnv = settingPrefix + "DISPATCHER_DATABASE_URL=postgres://user:
 const requiredFile = `sandbox_namespace: agentplane
 policy_namespace: agentplane
 identity_claims: disabled
-runner_token_file: /var/run/token
 runner_control_target_template: 'environments.{namespace}.svc:8082'
-gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}
+gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher, ` + sessionsSVID + `}
 rpc:
   listen_address: ':8080'
   tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}
@@ -110,7 +109,7 @@ func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 		"empty policy_namespace":         strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),
 		"no policy_namespace":            strings.Replace(requiredFile, "policy_namespace: agentplane\n", "", 1),
 		"no sandbox_namespace":           strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1),
-		"no Gateway caller credential":   strings.Replace(requiredFile, "runner_token_file: /var/run/token\n", "", 1),
+		"no Gateway caller SVID":         strings.Replace(requiredFile, ", "+sessionsSVID+"}", "}", 1),
 		"listener SVID without TLS":      strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
 		"listener without SPIFFE":        strings.Replace(requiredFile, "    - {mode: spiffe, ca_file: /tmp/workload-ca}\n", "", 1),
 		"invalid service caller":         requiredFile + "dispatcher_service_callers: [not-an-account]\n",
@@ -202,31 +201,23 @@ func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
 	}
 }
 
-func TestCentralSamplerNeedsItsServerAndExactlyOneSessionsCallerCredential(t *testing.T) {
-	const bearer = `central_sampler:
-  target: sampler:8080
-  token_file: /run/token
-  tls: {ca_file: /run/ca.pem, server_uri: spiffe://agentplane/central-sampler}
-`
-	c, err := loadTestConfig(t, requiredFile+bearer)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if sampler := c.settings.GetCentralSampler(); sampler.GetTarget() != "sampler:8080" ||
-		sampler.GetTls().GetServerUri() != peertls.CentralSamplerURI {
-		t.Fatalf("configured sampler: %v", sampler)
-	}
+func TestCentralSamplerNeedsItsServerAndTheSessionsSVID(t *testing.T) {
 	const svid = `central_sampler:
   target: sampler:8080
   tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/central-sampler, ` + sessionsSVID + `}
 `
-	if _, err := loadTestConfig(t, requiredFile+svid); err != nil {
-		t.Fatalf("Sessions SVID sampler caller: %v", err)
+	c, err := loadTestConfig(t, requiredFile+svid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sampler := c.settings.GetCentralSampler(); sampler.GetTarget() != "sampler:8080" ||
+		sampler.GetTls().GetServerUri() != peertls.CentralSamplerURI || sampler.GetTls().GetClientUri() != peertls.SessionsURI {
+		t.Fatalf("configured sampler: %v", sampler)
 	}
 	for name, file := range map[string]string{
-		"another server identity": strings.Replace(bearer, peertls.CentralSamplerURI, peertls.PolicyControllerURI, 1),
-		"no caller credential":    "central_sampler: {target: sampler:8080}\n",
-		"SVID with a token":       strings.Replace(svid, "  tls:", "  token_file: /run/token\n  tls:", 1),
+		"another server identity": strings.Replace(svid, peertls.CentralSamplerURI, peertls.PolicyControllerURI, 1),
+		"no TLS":                  "central_sampler: {target: sampler:8080}\n",
+		"no caller SVID":          strings.Replace(svid, ", "+sessionsSVID, "", 1),
 		"another caller SVID":     strings.Replace(svid, "client_uri: spiffe://agentplane/sessions", "client_uri: spiffe://agentplane/app", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -237,26 +228,17 @@ func TestCentralSamplerNeedsItsServerAndExactlyOneSessionsCallerCredential(t *te
 	}
 }
 
-func TestGatewayAcceptsEachCutoverReceiverAndExactlyOneSessionsCallerCredential(t *testing.T) {
-	tokenless := strings.Replace(requiredFile, "runner_token_file: /var/run/token\n", "", 1)
+func TestGatewayAcceptsEachCutoverReceiverWithTheSessionsSVID(t *testing.T) {
 	for _, uri := range []string{peertls.SessionDispatcherURI, peertls.SandboxControllerURI} {
-		svid := strings.Replace(tokenless,
-			"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}",
-			"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: "+uri+", "+sessionsSVID+"}", 1)
-		c, err := loadTestConfig(t, svid)
-		if err != nil || c.gatewayTLS().ServerURI != uri || c.gatewayTLS().ClientURI != peertls.SessionsURI ||
-			c.settings.GetRunnerTokenFile() != "" {
+		file := strings.Replace(requiredFile, "server_uri: spiffe://agentplane/session-dispatcher", "server_uri: "+uri, 1)
+		c, err := loadTestConfig(t, file)
+		if err != nil || c.gatewayTLS().ServerURI != uri || c.gatewayTLS().ClientURI != peertls.SessionsURI {
 			t.Fatalf("Runtime proxy peer %q: %v", uri, err)
 		}
 	}
-	svid := strings.Replace(requiredFile,
-		"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher}",
-		"gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher, "+sessionsSVID+"}", 1)
 	for name, file := range map[string]string{
 		"unrelated server identity": strings.Replace(requiredFile, peertls.SessionDispatcherURI, peertls.ActionsURI, 1),
-		"SVID with a token":         svid,
-		"another caller SVID": strings.Replace(strings.Replace(svid, "runner_token_file: /var/run/token\n", "", 1),
-			"client_uri: spiffe://agentplane/sessions}", "client_uri: spiffe://agentplane/app}", 1),
+		"another caller SVID":       strings.Replace(requiredFile, "client_uri: spiffe://agentplane/sessions}", "client_uri: spiffe://agentplane/app}", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := loadTestConfig(t, file); err == nil {

@@ -1006,7 +1006,7 @@ func TestCentralCommandsAndInterruptIgnoreExecutorReadiness(t *testing.T) {
 func TestCentralSessionUsesConfiguredSampler(t *testing.T) {
 	ctx := admitted(t)
 	queueStore := testStore(t, 3)
-	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured"), TokenFile: proto.String("configured")}}
+	service := &Service{Store: queueStore, DispatcherServices: sets.New(peertls.AppURI), Sandboxes: oneSandbox{blocker: "sandbox_suspended"}, CentralTarget: &dispatcherconfig.CentralSampler{Target: proto.String("configured")}}
 	request := &dispatcherpb.CreateSessionRequest{
 		SessionId: uuid.NewString(), Identity: testExecutionIdentity(),
 		Spec: &sessionpb.SessionSpec{
