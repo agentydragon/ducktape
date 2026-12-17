@@ -2,6 +2,7 @@ module
 
 public import Operations.LiveClosureSource
 public import EsmSplit.CoreJS.OrderedLinks
+public import EsmSplit.CoreJS.StateMatch
 
 public section
 
@@ -28,5 +29,21 @@ def check (p : CallableReceiver.Plan) (tree : Readback) : Except String (Certifi
   else throw "source replay requires ordered links"
 
 end EsmSplit.Approaches.Operations.SourceReplayWorld
+
+namespace EsmSplit.Approaches.Operations.SourceEvidenceReplay
+
+open CoreJS
+
+/-- Fail closed even for identical model stops. Compare the entire probe
+state, including private rows, captures, handed handles and presentation. -/
+def agree (original staged : Res World.probe Unit) :
+    Except String { s // original = .ok () s ∧ staged = .ok () s } := do
+  match ho : original, hs : staged with
+  | .ok () a, .ok () b =>
+    let some ⟨same⟩ := StateMatch.probe a b | throw "startup states differ"
+    return ⟨a, ho, by rw [hs, same]⟩
+  | _, _ => throw "startup did not finish normally"
+
+end EsmSplit.Approaches.Operations.SourceEvidenceReplay
 
 end

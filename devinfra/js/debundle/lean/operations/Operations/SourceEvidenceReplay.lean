@@ -2,23 +2,13 @@ module
 
 public import Operations.RecursiveSource
 public import Operations.SourceIsolation
-public import EsmSplit.CoreJS.StateMatch
+public import Operations.SourceInstallation
 
 public section
 
 namespace EsmSplit.Approaches.Operations.SourceEvidenceReplay
 
 open CoreJS ModuleFiles
-
-/-- Fail closed even for identical model stops. Compare the entire probe
-state, including private rows, captures, handed handles and presentation. -/
-def agree (original staged : Res World.probe Unit) :
-    Except String { s // original = .ok () s ∧ staged = .ok () s } := do
-  match ho : original, hs : staged with
-  | .ok () a, .ok () b =>
-    let some ⟨same⟩ := StateMatch.probe a b | throw "startup states differ"
-    return ⟨a, ho, by rw [hs, same]⟩
-  | _, _ => throw "startup did not finish normally"
 
 /-- Re-entry uses the same complete projection and authenticated readback. -/
 def invoke {p : CallableReceiver.Plan} {tree : Readback} (view : LiveClosureSource.View p tree) :
@@ -62,6 +52,13 @@ def Checked.privateCall? (c : Checked p tree fuel) (s : State World.probe)
     (r : Nat) (callee this : Val) (args : List Val) :
     Option (PrivateResult s r (invoke c.view fuel callee this args)) :=
   privateCallWith? s r callee this args _ (isolated_frame c.view fuel)
+
+/-- The executable gate used by the machine test is exactly the one
+that selects a private call certificate here. -/
+theorem Checked.privateCall_isSome (c : Checked p tree fuel) (s : State World.probe)
+    (r : Nat) (callee this : Val) (args : List Val) :
+    (c.privateCall? s r callee this args).isSome = isolated s r callee this args :=
+  privateCallWith_isSome s r callee this args _ (isolated_frame c.view fuel)
 
 /-- The same dispatcher, final spellings and bound executed both actual
 installations before the staging callback could return success. -/

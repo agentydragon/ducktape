@@ -314,6 +314,18 @@ A visible capture pointing into the private row rules out the swap.
 own call frame to the same proof. The machine proof covers only the
 intrinsic after operand evaluation.
 
+[MachineSourceCalls](Operations/MachineSourceCalls.lean) follows direct
+calls from a const initializer through single-return helpers. Once a
+method lookup and all arguments finish, the saved receiver determines
+which source to read. With stock dispatch, the linked units and job
+drain give the same result as `Machine.runProgram` at every budget.
+
+The [re-entry test](Operations/SourceEvidenceReplayTest.lean) runs both
+installations with the final display. It calls the helper again after
+startup, compares the complete states for both write orders, and swaps
+out both private rows. These observations cover the concrete helper.
+The proof for arbitrary recursive calls remains separate.
+
 ## 2026-12-17: dispatch budgets for checked jobs
 
 [CallbackQueue.drain](Operations/CallbackQueue.lean) and

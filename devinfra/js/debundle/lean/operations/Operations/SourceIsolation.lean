@@ -105,6 +105,12 @@ def privateCallWith? (s : State W) (r : Nat) (callee this : Val) (args : List Va
     some ⟨m s, rfl, frame.preserves, frame.replace⟩
   else none
 
+theorem privateCallWith_isSome (s : State W) (r : Nat) (callee this : Val) (args : List Val) (m : M W Val)
+    (framed : isolated s r callee this args → FramesAt r (fun _ => False) m s) :
+    (privateCallWith? s r callee this args m framed).isSome = isolated s r callee this args := by
+  unfold privateCallWith?
+  split <;> simp_all
+
 /-- Read at one tick plus the spare budget. -/
 def privateIntrinsic? (view : View p tree) (n : Nat) (s : State W) (r : Nat) (addr : Addr)
     (args : List Val) :
