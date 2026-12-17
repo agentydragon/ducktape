@@ -173,6 +173,8 @@ flowchart LR
   F3 --> L3
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
   R2[R2 Move proof and test clients] --> R4[R4 Delete recursive evaluator]
+  R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
+  R6 --> R4
   F3 --> R3
   R3 --> R4
   H1[H1 Production interaction cursor] --> H2[H2 Installed client theorem]
@@ -261,16 +263,29 @@ other callers of each law.
 - [ ] **R2** Move graph reply/readback, ordered publication and recursive
       registration tests onto production machine runs with their real
       remaining units, frames and pending jobs. Retain the claims and
-      axiom audits. Delete test runners with no independent claim.
+      axiom audits. [Registration runners](https://github.com/agentydragon/ducktape/pull/26056)
+      now use the installed programs. Preserve universal reply coverage
+      when retiring the remaining host exchange proof.
 - [ ] **R3** Replace dense, then general fallback evidence with shared
       prepared rows, export boundary, exact strength and startup route.
-      Check equal-valued but distinct import cells, strict vs preview and
-      first refusals with each fallback off. Remove `BehaviorEvidence.legacy`
+      With the dense route off, [check redirected imports](Operations/DenseRedirectTest.lean)
+      directly: the general route can hide a lost placement. With the
+      general route off, preserve [host crossing](literal_host_crossing_test.mjs)
+      preview emission and the first strict refusal. Remove `BehaviorEvidence.legacy`
       and its transports when the final producer goes.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit
       actual runner calls separately.
+- [ ] **R5** Prove when changing unused bindings preserves machine
+      execution across suspension. [The extra import](Operations/OrderedAliasTest.lean)
+      preserves free reads but changes saved frames. Distinguish a top-level
+      pause ending in a model stop from an async activation retaining
+      handlers in the heap. Check both resumption paths and low bounds.
+- [ ] **R6** Replace [recursive graph readback](Operations/GraphRetainedReplyReadbackRecursive.lean)
+      with export-read transfer for every accepted ordered link, including
+      changed scopes. Preserve the quantifiers over dispatch, fuel and
+      outcomes. Requiring optional machine evidence would narrow coverage.
 
 **H · Prove interaction after publication.**
 
