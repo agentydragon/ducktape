@@ -80,7 +80,7 @@ def test_github_api_replaces_the_legacy_gate_fields() -> None:
     settings = _settings()
     settings.github_api.CopyFrom(GitHubAPI(stack_pr_lookup_parallelism=4))
     assert _rule_ids(settings) == set()
-    settings.feature_gates.CopyFrom(FeatureGates(github_api=True))
+    settings.github_stack_pr_lookup_parallelism = 4
     assert _rule_ids(settings) == {"settings.github_api_once"}
 
 
