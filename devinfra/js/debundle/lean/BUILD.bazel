@@ -2852,7 +2852,6 @@ lean_library(
     deps = [
         ":corejs_frame",
         ":corejs_host_promise",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -2992,7 +2991,6 @@ lean_library(
     deps = [
         ":corejs_host_promise",
         ":corejs_ready_completion",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -3013,7 +3011,6 @@ lean_library(
     deps = [
         ":corejs_allocating_initializer",
         ":corejs_scope_kernel",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -3121,7 +3118,6 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_ready_completion",
         ":corejs_record_initializer",
-        ":corejs_stable_intrinsic",
     ],
 )
 
@@ -3159,6 +3155,7 @@ lean_library(
         ":corejs_host_promise",
         ":corejs_intrinsic_initializer",
         ":corejs_linked_pivot_structure",
+        ":corejs_stable_intrinsic",
         ":corejs_string_initializer",
     ],
 )

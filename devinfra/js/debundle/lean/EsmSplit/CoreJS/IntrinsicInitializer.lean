@@ -9,7 +9,6 @@ public import EsmSplit.CoreJS.FreshPropertyWrite
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordInitializer
-public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 

@@ -5,6 +5,7 @@ public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.IntrinsicInitializer
 public import EsmSplit.CoreJS.LinkedPivotStructure
 public import EsmSplit.CoreJS.StringInitializer
+import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 
