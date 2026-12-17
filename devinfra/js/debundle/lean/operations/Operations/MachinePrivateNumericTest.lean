@@ -34,7 +34,23 @@ private def check (arg : Expr) (target : Name) : IO Nat := do
       throw (IO.userError "wrong state after throw")
   return spare
 
+private def paired (second : Float) : IO Unit := do
+  let left ← IO.ofExcept (checkLink (exampleProgram (.decl .const "hidden" (.bool false)) (.num 2) "result"))
+  let arg := Expr.binary .add (.num 1) (.num second)
+  let right ← IO.ofExcept (checkLink (exampleProgram (.decl .const "hidden" (.bool true)) arg "result"))
+  let l ← IO.ofExcept (request left 98 1)
+  let r ← IO.ofExcept (request right 98 1)
+  let .bindResult env _ := l.call.site.use | throw (IO.userError "discarded numeric result")
+  let some hidden := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
+  let a ← IO.ofExcept (ending (n := 85) l hidden)
+  let b ← IO.ofExcept (ending (n := 85) r hidden)
+  letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+  unless (MachinePrivate.compare a b hidden (.bool true)).isOk == (second == 1) do
+    throw (IO.userError "incorrect numeric replay decision")
+
 public def main : IO Unit := do
+  paired 1
+  paired 2
   let literal ← check (.num 2) "result"
   let sum ← check (.binary .add (.num 1) (.num 1)) "result"
   unless sum < literal do throw (IO.userError "lost operand evaluation cost")

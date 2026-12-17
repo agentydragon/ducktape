@@ -889,9 +889,10 @@ open PrivateRegistrationFixture
 
 /-- Inspect the real argument stack. Equal numeric inputs need not
 consume the same number of steps before the outer dispatch. -/
-private def numericRequest {p : Program} (link : CheckedLink p World.probe []) :
+private def numericRequest {p : Program} {link : CheckedLink p World.probe []}
+    (a : MachinePrivate.Request link 98) :
     IO (Nat × Val × Val × State World.probe) := do
-  let a ← IO.ofExcept (MachinePrivate.request link 98 1)
+  unless a.call.rest.length == 1 do throw (IO.userError "wrong numeric suffix length")
   have _ending := a.program
   let site := a.call.site
   let fuel := a.call.spare
@@ -913,8 +914,10 @@ private def testNumericChain : IO Unit := do
     let links ← IO.ofExcept (checkLinkedMove [] (← IO.ofExcept (checkProbePair input.installed moved.layout.installed)))
     let pair ← IO.ofExcept (checkProbePair p input.installed)
     let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
-    let (n, f, x, s) ← numericRequest actual.before
-    let (m, g, y, t) ← numericRequest actual.after
+    let l ← IO.ofExcept (MachinePrivate.request actual.before 98 1)
+    let r ← IO.ofExcept (MachinePrivate.request actual.after 98 1)
+    let (n, f, x, s) ← numericRequest l
+    let (m, g, y, t) ← numericRequest r
     unless f == g && x == .num 2 && y == expected && m < n do
       throw (IO.userError "wrong numeric call, argument or residual budget")
     match PrivatePrefix.check pair.before pair.after .numeric with
@@ -922,6 +925,10 @@ private def testNumericChain : IO Unit := do
       unless expected == .num 2 do throw (IO.userError "accepted changed numeric input")
       let some ⟨_⟩ := StateMatch.probe t (s.assign e.cell (.bool true))
         | throw (IO.userError "numeric dispatch changed more than the private cell")
+      let before ← IO.ofExcept (MachinePrivate.ending (n := 85) l e.cell)
+      let after ← IO.ofExcept (MachinePrivate.ending (n := 85) r e.cell)
+      letI : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
+      let ⟨_paired⟩ ← IO.ofExcept (MachinePrivate.compare before after e.cell (.bool true))
       let some roots := PrivateRoot.check actual e.cell | throw (IO.userError "private numeric export")
       if unique : (roots.bindings.map Prod.fst).Nodup then
         have _exports := MachinePrivate.exported roots unique (.bool true) (Machine.runProgram World.probe [] 100 p)

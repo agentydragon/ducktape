@@ -9613,6 +9613,7 @@ lean_library(
         ":operations_machine_outer_ordered",
         ":operations_machine_private",
         ":operations_machine_sites",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -9620,6 +9621,7 @@ lean_proof_test(
     name = "machine_private_numeric_axioms_test",
     modules = ["Operations.MachinePrivateNumeric"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.MachinePrivate.Ending.compare",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.before",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.program",
         "EsmSplit.Approaches.Operations.MachinePrivate.Request.raiseResult",

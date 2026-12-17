@@ -3,6 +3,7 @@ module
 public import Operations.MachineOuterOrdered
 public import Operations.MachineSites
 public import Operations.MachinePrivate
+public import EsmSplit.CoreJS.StateMatch
 
 @[expose] public section
 
@@ -83,6 +84,52 @@ def request (l : CheckedLink p w d) (n count : Nat) : Except String (Request l n
           (List.take_append_drop count rows).symm.trans (congrArg (pre ++ ·) cut), ran, found⟩
       | _ => throw "missing outer call"
     | _ => throw "incomplete prefix"
+
+/-- A checked result binding and the exact singleton suffix. Retain the
+actual budget and reply of this side; neither is inferred from its peer. -/
+structure Ending (a : Request l (n+13)) where
+  result : Addr
+  id : Nat
+  value : Val
+  returned : State w
+  runs : Machine.runProgram w d (n+15) p =
+    .throw value { returned.assign result value with region := id+1 }
+
+def ending (a : Request l (n+13)) (hidden : Addr) : Except String (Ending a) := do
+  let .isTrue enough := (inferInstance : Decidable (3 ≤ a.call.spare)) | throw "short resumption"
+  match bind : a.call.site.use with
+  | .discard => throw "missing destination"
+  | .bindResult env x =>
+    match dest : env.vars.lookup x with
+    | none => throw "unresolved result"
+    | some result =>
+      let some ⟨.raiseResult id, tail⟩ := describe hidden result a.call.rest
+        | throw "expected exactly throw result"
+      match reply : Machine.call a.call.spare a.call.site.callee .undef a.call.site.args a.state with
+      | .ok value t =>
+        match bound : t.cellAt result with
+        | some _ => return ⟨result, id, value, t, a.raiseResult enough bind dest tail reply bound⟩
+        | none => throw "missing result cell"
+      | _ => throw "call did not return"
+
+variable {q : Program} {r : CheckedLink q w d} {a : Request l (n+13)} {b : Request r (n+13)}
+
+theorem Ending.compare (left : Ending a) (right : Ending b) (hidden : Addr) (flag : Val)
+    (apart : hidden ≠ left.result) (dest : right.result = left.result)
+    (same : right.id = left.id) (equal : right.value = left.value)
+    (state : right.returned = left.returned.assign hidden flag) :
+    Machine.runProgram w d (n+15) q = replay hidden flag (Machine.runProgram w d (n+15) p) := by
+  rw [left.runs, right.runs, dest, same, equal, state, State.assign_comm _ _ _ _ _ apart]
+  rfl
+
+def compare [DecidableEq w.σ] (left : Ending a) (right : Ending b) (hidden : Addr) (flag : Val) :
+    Except String (PLift (Machine.runProgram w d (n+15) q =
+      replay hidden flag (Machine.runProgram w d (n+15) p))) := do
+  let .isTrue same := (inferInstance : Decidable (hidden ≠ left.result ∧ right.result = left.result ∧
+    right.id = left.id ∧ right.value = left.value)) | throw "different public result"
+  let some ⟨state⟩ := StateMatch.state right.returned (left.returned.assign hidden flag)
+    | throw "other reply effects"
+  return ⟨left.compare right hidden flag same.1 same.2.1 same.2.2.1 same.2.2.2 state⟩
 
 end EsmSplit.Approaches.Operations.MachinePrivate
 
