@@ -87,6 +87,34 @@ where
       let some v := rhs.literalValue?.attach | none
       return .literal v.val v.property
 
+private theorem writeVar_assign {s : State w} {env : Env} {x : Name} {dest : Addr}
+    {old : Val} {v : Val} (bound : env.vars.lookup x = some dest)
+    (live : s.cellAt dest = some ⟨some old, true⟩) :
+    writeVar env x v s = .ok () (s.assign dest v) := by
+  simp [writeVar, bound, M.bind_apply, getState, live, setCell, State.assign]
+
+/-- A literal `var` initializer writes an existing mutable binding. This is
+the machine step used when a shared prefix seeds a later lexical read. -/
+theorem varLiteral {s : State w} {id : Nat} {env : Env} {x : Name} {e : Expr}
+    {v : Val} {dest : Addr} {old : Val} (bound : env.vars.lookup x = some dest)
+    (live : s.cellAt dest = some ⟨some old, true⟩)
+    (literal : e.literalValue? = some v) (n : Nat) :
+    inRegion id (Machine.execStmt (n+2) env (.decl .var x e)) s =
+      if n < 2 then .fuel else .ok .normal {s.assign dest v with region := 0} := by
+  have value := congrFun (OrderedMachine.literalTwo literal env .var x n) {s with region := id+1}
+  simp only [CoreJS.inRegion, modifyState, M.bind_apply] at value ⊢
+  rw [value]
+  match n with
+  | 0 => rfl
+  | k+1 =>
+    have step : (Machine.run (k+1) (.ret (.val v), [.declStmt env .var x]) : M w Ret) =
+        ((Next.over [] <$> guarded (do writeVar env x v; give (.flow .normal))) >>= Machine.run k) := by rfl
+    rw [step]
+    have localLive : ({s with region := id+1}).cellAt dest = some ⟨some old, true⟩ := by
+      simpa using live
+    rw [writeVar_assign bound localLive]
+    cases k <;> rfl
+
 /-- A literal or a live lexical read leaves the same value on the declaration
 frame after two ticks. Read the cell in the state reached by earlier rows. -/
 def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKind}
@@ -155,5 +183,25 @@ def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr)
     let resolved ← resolve? env x e
     let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved
     return ⟨next, fun w d k _ => run w d k⟩
+
+/-- A literal `var` can seed later lexical reads only from a live mutable cell. -/
+def varStep? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
+    Option {next // Step s n id env (.decl .var x e) next} := do
+  let some dest := (env.vars.lookup x).attach | none
+  let some value := e.literalValue?.attach | none
+  match cell : s.cellAt dest.val with
+  | some ⟨some old, true⟩ =>
+    let next := {s.assign dest.val value.val with region := 0}
+    return ⟨next, by
+      intro w d k _
+      have live : (linkState w d s).cellAt dest.val = some ⟨some old, true⟩ := by
+        simpa [linkState, State.cellAt] using cell
+      have run := varLiteral (s := linkState w d s) (id := id) dest.property live value.property k
+      rw [run]
+      by_cases short : k < 2
+      · simp [short]
+      · simp [short, next, linkState, State.assign]
+    ⟩
+  | _ => none
 
 end EsmSplit.Approaches.Operations.SharedPrefix

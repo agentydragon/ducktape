@@ -134,8 +134,37 @@ private def checkPlacement : IO Unit := do
     throw (IO.userError "accepted a spread without native iteration")
   discard <| IO.ofExcept (checkPair work [.nativeArrayIteration])
 
+private def checkVarSeed : IO Unit := do
+  let program := fun body => Program.mk "main" [⟨"main", [], body, []⟩]
+  let seed := (0, Stmt.decl .var "seed" (.num 7))
+  let alias := (1, Stmt.decl .const "alias" (.var "seed"))
+  let marker := (2, Stmt.decl .const "marker" (.num 2))
+  let source := program [seed, alias, marker]
+  let target := program [seed, marker, alias]
+  let family ← IO.ofExcept (MachineFamily.check source target)
+  for fuel in [0, 1, 2, 3, 4, 5, 6, 7, 8, 12] do
+    have _same := small family World.probe [] fuel
+
+  let early := program [alias, seed, marker]
+  if (MachineFamily.check source early).isOk then
+    throw <| IO.userError "accepted a lexical read before the var seed"
+  let .ok sourceLink := checkLink source | throw <| IO.userError "var source link"
+  let .ok earlyLink := checkLink early | throw <| IO.userError "early var link"
+  let [_, sourceAlias, _] := unitsOf sourceLink.linked | throw <| IO.userError "var source rows"
+  let [earlyAlias, _, _] := unitsOf earlyLink.linked | throw <| IO.userError "early var rows"
+  let some sourceCell := sourceAlias.env.vars.lookup "alias" | throw <| IO.userError "source alias cell"
+  let some earlyCell := earlyAlias.env.vars.lookup "alias" | throw <| IO.userError "early alias cell"
+  let .ok () sourceFinal := Machine.runUnits 64 (unitsOf sourceLink.linked) sourceLink.ready
+    | throw <| IO.userError "var source run"
+  let .ok () earlyFinal := Machine.runUnits 64 (unitsOf earlyLink.linked) earlyLink.ready
+    | throw <| IO.userError "early var run"
+  unless (sourceFinal.cellAt sourceCell).bind Binding.value == some (.num 7) &&
+      (earlyFinal.cellAt earlyCell).bind Binding.value == some .undef do
+    throw <| IO.userError "the var seed control did not distinguish read order"
+
 public def main (args : List String) : IO Unit := do
   checkPlacement
+  checkVarSeed
   let [path] := args | throw (IO.userError "expected the denial fixture")
   let text ← IO.FS.readFile path
   let graph ← split text
