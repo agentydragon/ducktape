@@ -4107,7 +4107,7 @@ lean_library(
     srcs = ["Operations/DenseDecision.lean"],
     module_system = True,
     deps = [
-        ":operations_machine_schedule",
+        ":operations_joint_placement_machine",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_unit_match",
@@ -4130,6 +4130,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_dense_decision",
+        ":operations_joint_placement",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",
     ],
 )

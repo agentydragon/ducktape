@@ -1,6 +1,6 @@
 module
 
-public import Operations.MachineSchedule
+public import Operations.JointPlacementMachine
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.UnitMatch
@@ -219,13 +219,28 @@ private def trace? (s : State World.probe) (tables : List Addr) :
 private def copy (u : LinkedUnit) : Bool :=
   u.stmt matches .decl .const _ (.arr [.spreadArg (.var _)])
 
+/-- An unchanged tail is lifted by the checked schedule. Keep the
+original literal subset without replaying its allocations. -/
+private def literalTail (s : State World.probe) (u : LinkedUnit) : Bool := Id.run do
+  unless u.id+1 < s.heap.size && u.id+1 < s.cells.size do return false
+  match u.stmt with
+  | .decl .const x e =>
+    let some c := u.env.vars.lookup x | return false
+    unless c.region == u.id+1 && (s.cellAt c).isSome do return false
+    match e with
+    | .num _ | .str _ => return true
+    | .arr es => return es.all (· matches .str _)
+    | _ => return false
+  | .expr (.arr es) => return es.all (· matches .str _)
+  | _ => return false
+
 /-- Both traces start from the actual common link state. Only the audit
 interprets their shared depth as a recursive evaluator bound. -/
 inductive Checked (ps : List HostPromise) (p q : Program) : Prop where
   | mk (work : MachineFamily.Prepared p q) (offered : HostPromise.nativeArrayIteration ∈ ps)
-      (ready : work.pair.before.ready = work.pair.after.ready) {last n cost}
-      (left : Trace work.pair.before.ready work.rows.before.full last n cost)
-      (right : Trace work.pair.before.ready work.rows.after.full last n cost) : Checked ps p q
+      (saved : JointPlacement.Saved (fun _ => True) work) {last n cost}
+      (left : Trace work.pair.before.ready work.left last n cost)
+      (right : Trace work.pair.before.ready work.right last n cost) : Checked ps p q
 
 /-- A single swap of a native copy across a local declaration or discarded
 literal array. All rows are active, so the script selects the same pair
@@ -237,16 +252,14 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
     Option (MachineFamily.Checked p q × PLift (Checked ps p q)) := do
   let some [index] := plan | none
   let .isTrue offered := (inferInstance : Decidable (HostPromise.nativeArrayIteration ∈ ps)) | none
-  let ⟨ready⟩ ← work.initial
-  let us := work.rows.before.full
-  let vs := work.rows.after.full
-  let .isTrue count := (inferInstance : Decidable (work.count = us.length ∧ work.count = vs.length)) | none
-  let .isTrue activeLeft := (inferInstance : Decidable (us.all (fun u => !u.stmt.inert) = true)) | none
-  let .isTrue activeRight := (inferInstance : Decidable (vs.all (fun u => !u.stmt.inert) = true)) | none
+  guard (work.rows.before.full.all (fun u => !u.stmt.inert) &&
+    work.rows.after.full.all (fun u => !u.stmt.inert))
+  let us := work.left
+  let vs := work.right
   let pos ← ExchangeScript.position? us index
-  guard (copy pos.left != copy pos.right && pos.left.id != pos.right.id)
-  let _ ← sameUnits? (pos.pre ++ pos.right :: pos.left :: pos.tail) vs
-  let ⟨lift⟩ ← (MachineFamily.checkedLift work (some ⟨boundary⟩)).toOption
+  guard (copy pos.left != copy pos.right && pos.left.id != pos.right.id && pos.tail.isEmpty)
+  let _ ← sameUnits? (pos.pre ++ [pos.right, pos.left]) vs
+  guard ((work.rows.before.units.drop work.count).all (literalTail work.pair.before.ready))
   let start := work.pair.before.ready
   let _ ← nativeArrayIteration? start
   let ⟨t, n, cost, ⟨left⟩⟩ ← trace? start [] us
@@ -254,16 +267,10 @@ def joint? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : O
   let .isTrue depth := (inferInstance : Decidable (n = m)) | none
   let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
   let ⟨same⟩ ← StateMatch.probe t u
-  have leftFull : work.left = us := by
-    rw [work.left_active, OrderedMachine.active, work.rows.before.all_eq, OrderedMachine.activeRows,
-      List.filter_eq_self.mpr (List.all_eq_true.mp activeLeft), count.1, List.take_length]
-  have rightFull : work.right = vs := by
-    rw [work.right_active, OrderedMachine.active, work.rows.after.all_eq, OrderedMachine.activeRows,
-      List.filter_eq_self.mpr (List.all_eq_true.mp activeRight), count.2, List.take_length]
-  let machine := (lift.lift (fun _ => True) (by
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work (Thunk.mk fun _ => some ⟨boundary⟩) (by
     intro w _ d fuel
-    rw [leftFull, rightFull, left.machine, right.machine, same, budget])).unconditional
-  return (machine, ⟨.mk work offered ready left (by rw [same, depth, budget]; exact right)⟩)
+    rw [left.machine, right.machine, same, budget])
+  return (saved.checked.unconditional, ⟨.mk work offered saved left (by rw [same, depth, budget]; exact right)⟩)
 
 end EsmSplit.Approaches.Operations.DenseDecision
 

@@ -48,7 +48,10 @@ public def main : IO Unit := do
   check [table, twin, marker, copy] [table, twin, changed, marker] false
   let inert := (3, Stmt.varDecl "unused")
   check [inert, table, marker, copy] [inert, table, copy, marker] false
-  check [table, marker, copy, twin] [table, copy, marker, twin] false (fallback := true)
+  check [table, marker, copy, twin] [table, copy, marker, twin] true
+  check [table, copy, marker, twin] [table, marker, copy, twin] true
+  let different := (3, Stmt.decl .const "twin" (.arr [.str "different"]))
+  check [table, marker, copy, twin] [table, copy, marker, different] false
   let combined := (2, Stmt.decl .const "copy" (.arr [.spreadArg (.var "table"), .spreadArg (.var "twin")]))
   let prefixed := (2, Stmt.decl .const "copy" (.arr [.str "date:", .spreadArg (.var "table")]))
   for row in [combined, prefixed] do
