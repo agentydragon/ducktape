@@ -146,9 +146,22 @@ func clearDefaults(message protoreflect.Message) {
 	})
 }
 
+// AuthType is the AuthType* constant naming auth's method: the method oneof, else the deprecated type.
+func AuthType(auth *samplerconfig.Auth) string {
+	switch auth.GetMethod().(type) {
+	case *samplerconfig.Auth_Bearer:
+		return AuthTypeBearer
+	case *samplerconfig.Auth_AnthropicApiKey:
+		return AuthTypeAnthropicAPIKey
+	case *samplerconfig.Auth_AgentplaneIngress:
+		return AuthTypeAgentplaneIngress
+	}
+	return auth.GetType()
+}
+
 // UsesServiceSVID reports a connection that authenticates with the central Sampler's service SVID.
 func UsesServiceSVID(connection *samplerconfig.Connection) bool {
-	return connection.GetAuth().GetType() == AuthTypeAgentplaneIngress && peertls.ClientTLSFromConfig(connection.GetTls()).UsesSVID()
+	return AuthType(connection.GetAuth()) == AuthTypeAgentplaneIngress && peertls.ClientTLSFromConfig(connection.GetTls()).UsesSVID()
 }
 
 // httpClient builds the connection's own client and connection pool. A service-SVID connection
@@ -199,25 +212,37 @@ func (p *ProviderClients) Client(name string) (*http.Client, error) {
 	return client, nil
 }
 
+// credentialSource is auth's inline credential and credential file, "" when absent: the method oneof's, else the
+// deprecated fields'.
+func credentialSource(auth *samplerconfig.Auth) (credential, file string) {
+	switch method := auth.GetMethod().(type) {
+	case *samplerconfig.Auth_Bearer:
+		return method.Bearer.GetCredential(), method.Bearer.GetCredentialFile()
+	case *samplerconfig.Auth_AnthropicApiKey:
+		return method.AnthropicApiKey.GetCredential(), method.AnthropicApiKey.GetCredentialFile()
+	case *samplerconfig.Auth_AgentplaneIngress:
+		return method.AgentplaneIngress.GetCredential(), method.AgentplaneIngress.GetCredentialFile()
+	}
+	return auth.GetCredential(), auth.GetCredentialFile()
+}
+
 // ReadCredential returns the inline credential or the trimmed contents of credential_file, read on each call so a
 // rotated file takes effect.
 func ReadCredential(auth *samplerconfig.Auth) (string, error) {
-	if auth.Credential == nil {
-		if auth.CredentialFile == nil {
-			return "", errors.New("connection auth requires exactly one of credential and credential_file")
-		}
-		data, err := os.ReadFile(auth.GetCredentialFile())
-		if err != nil {
-			return "", fmt.Errorf("read provider credential file: %w", err)
-		}
-		credential := strings.TrimSpace(string(data))
-		if credential == "" {
-			return "", errors.New("provider credential file is empty")
-		}
-		return credential, nil
-	}
-	if auth.CredentialFile != nil {
+	credential, file := credentialSource(auth)
+	if (credential == "") == (file == "") {
 		return "", errors.New("connection auth requires exactly one of credential and credential_file")
 	}
-	return auth.GetCredential(), nil
+	if credential != "" {
+		return credential, nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("read provider credential file: %w", err)
+	}
+	credential = strings.TrimSpace(string(data))
+	if credential == "" {
+		return "", errors.New("provider credential file is empty")
+	}
+	return credential, nil
 }

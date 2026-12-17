@@ -44,7 +44,7 @@ func providerAuthorization(connection *samplerconfig.Connection, attribution pro
 			return "", nil, err
 		}
 	}
-	if connection.GetAuth().GetType() != samplersettings.AuthTypeAgentplaneIngress {
+	if samplersettings.AuthType(connection.GetAuth()) != samplersettings.AuthTypeAgentplaneIngress {
 		return "Bearer " + credential, map[string]string{"x-agentplane-session-id": attribution.SessionID}, nil
 	}
 	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" ||

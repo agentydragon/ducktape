@@ -600,6 +600,133 @@ func TestReadCredential(t *testing.T) {
 	}
 }
 
+// CLEANUP(added 2026-12-17): drop the legacy form once Auth.type is reserved.
+func TestReadCredentialFromTheMethodForm(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("file-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		auth *samplerconfig.Auth
+		want string
+	}{
+		"bearer inline": {&samplerconfig.Auth{Method: &samplerconfig.Auth_Bearer{Bearer: &samplerconfig.BearerAuth{
+			Source: &samplerconfig.BearerAuth_Credential{Credential: "inline"},
+		}}}, "inline"},
+		"Anthropic key file": {&samplerconfig.Auth{Method: &samplerconfig.Auth_AnthropicApiKey{AnthropicApiKey: &samplerconfig.AnthropicApiKeyAuth{
+			Source: &samplerconfig.AnthropicApiKeyAuth_CredentialFile{CredentialFile: path},
+		}}}, "file-token"},
+		"ingress workload token": {&samplerconfig.Auth{Method: &samplerconfig.Auth_AgentplaneIngress{AgentplaneIngress: &samplerconfig.AgentplaneIngressAuth{
+			Source: &samplerconfig.AgentplaneIngressAuth_CredentialFile{CredentialFile: path},
+		}}}, "file-token"},
+	} {
+		if got, err := ReadCredential(tc.auth); err != nil || got != tc.want {
+			t.Errorf("%s: credential %q, %v; want %q", name, got, err, tc.want)
+		}
+	}
+	if _, err := ReadCredential(&samplerconfig.Auth{Method: &samplerconfig.Auth_AgentplaneIngress{AgentplaneIngress: &samplerconfig.AgentplaneIngressAuth{}}}); err == nil {
+		t.Error("read a credential from SVID-only ingress auth")
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the legacy form once Auth.type is reserved.
+func TestAuthMethodForms(t *testing.T) {
+	bearer := func(c *samplerconfig.Settings) *samplerconfig.Auth {
+		auth := &samplerconfig.Auth{Method: &samplerconfig.Auth_Bearer{Bearer: &samplerconfig.BearerAuth{
+			Source: &samplerconfig.BearerAuth_CredentialFile{CredentialFile: "/fixture/token"},
+		}}}
+		c.Connections["provider"].Auth = auth
+		return auth
+	}
+	anthropicKey := func(c *samplerconfig.Settings) *samplerconfig.Auth {
+		auth := &samplerconfig.Auth{Method: &samplerconfig.Auth_AnthropicApiKey{AnthropicApiKey: &samplerconfig.AnthropicApiKeyAuth{
+			Source: &samplerconfig.AnthropicApiKeyAuth_Credential{Credential: "test-anthropic-key"},
+		}}}
+		c.Connections["anthropic"].Auth = auth
+		return auth
+	}
+	// ingress uses the central Sampler SVID, like ingressConnection.
+	ingress := func(c *samplerconfig.Settings) *samplerconfig.AgentplaneIngressAuth {
+		method := &samplerconfig.AgentplaneIngressAuth{}
+		connection := ingressConnection(c)
+		connection.Auth = &samplerconfig.Auth{Method: &samplerconfig.Auth_AgentplaneIngress{AgentplaneIngress: method}}
+		return method
+	}
+	for _, tc := range []struct {
+		name     string
+		mutate   func(*samplerconfig.Settings)
+		authType string // of the "provider" connection, or "anthropic" for AuthTypeAnthropicAPIKey
+		rules    []string
+	}{
+		{"bearer", func(c *samplerconfig.Settings) { bearer(c) }, AuthTypeBearer, nil},
+		{"Anthropic API key", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			anthropicKey(c)
+		}, AuthTypeAnthropicAPIKey, nil},
+		{"ingress over the service SVID", func(c *samplerconfig.Settings) { ingress(c) }, AuthTypeAgentplaneIngress, nil},
+		{"ingress with a workload token", func(c *samplerconfig.Settings) {
+			ingress(c).Source = &samplerconfig.AgentplaneIngressAuth_CredentialFile{CredentialFile: "/fixture/token"}
+			c.Connections["provider"].Tls = nil
+		}, AuthTypeAgentplaneIngress, nil},
+
+		{"no method", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth = &samplerconfig.Auth{} }, "", []string{"settings.model_auth", "auth.method"}},
+		// The legacy credential rule also sees a type without its credential.
+		{"method beside type", func(c *samplerconfig.Settings) { bearer(c).Type = proto.String(AuthTypeBearer) }, "", []string{"connection.credential", "auth.method"}},
+		{"method beside a legacy credential", func(c *samplerconfig.Settings) {
+			bearer(c).Credential = proto.String("test-credential")
+		}, "", []string{"auth.legacy_credential"}},
+		{"bearer without a credential", func(c *samplerconfig.Settings) {
+			bearer(c).GetBearer().Source = nil
+		}, "", []string{"required"}},
+		{"SVID on bearer auth", func(c *samplerconfig.Settings) {
+			bearer(c)
+			c.Connections["provider"].Tls = svid(peertls.LLMIngressURI)
+		}, "", []string{"connection.service_svid"}},
+		{"ingress wrong server", func(c *samplerconfig.Settings) {
+			ingress(c)
+			c.Connections["provider"].Tls.ServerUri = proto.String(peertls.HistoryIngressURI)
+		}, "", []string{"connection.ingress_server"}},
+		{"ingress without caller", func(c *samplerconfig.Settings) {
+			ingress(c)
+			c.Connections["provider"].Tls = nil
+		}, "", []string{"connection.ingress_caller"}},
+		{"ingress mixed credentials", func(c *samplerconfig.Settings) {
+			ingress(c).Source = &samplerconfig.AgentplaneIngressAuth_Credential{Credential: "test-token"}
+		}, "", []string{"connection.ingress_caller"}},
+		{"Responses route on an Anthropic key", func(c *samplerconfig.Settings) {
+			anthropicKey(c)
+			c.Models["test-model"].Connection = proto.String("anthropic")
+		}, "", []string{"settings.model_auth"}},
+		{"Anthropic route on bearer auth", func(c *samplerconfig.Settings) {
+			c.Models["claude"] = anthropicModel()
+			c.Models["claude"].Connection = proto.String("provider")
+			bearer(c)
+		}, "", []string{"settings.model_auth"}},
+	} {
+		s, err := newSettings(tc.mutate)
+		if tc.rules != nil {
+			if _, rules := validationError(t, err); !slices.Equal(rules, tc.rules) {
+				t.Errorf("%s: violated rules %v, want %v", tc.name, rules, tc.rules)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+			continue
+		}
+		connection := "provider"
+		if tc.authType == AuthTypeAnthropicAPIKey {
+			connection = "anthropic"
+		}
+		if got := AuthType(s.Connections[connection].GetAuth()); got != tc.authType {
+			t.Errorf("%s: auth type %q, want %q", tc.name, got, tc.authType)
+		}
+	}
+	if got := AuthType(fixtureConfig().Connections["anthropic"].GetAuth()); got != AuthTypeAnthropicAPIKey {
+		t.Errorf("legacy auth type %q", got)
+	}
+}
+
 func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	var opened atomic.Int32
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))

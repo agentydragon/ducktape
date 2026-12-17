@@ -253,7 +253,7 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	// ChatGPT subscription Lite routes also have an established continuation policy for
 	// older catalogs and removed routes whose provider request history identifies the account.
 	subscription := samplersettings.Dialect(target) == responses.DialectLite &&
-		connection.GetAuth().GetType() == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.GetProviderModel()) &&
+		samplersettings.AuthType(connection.GetAuth()) == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.GetProviderModel()) &&
 		(!currentConfigured || isChatGPTResponsesRoute(current.GetProviderModel()))
 	members := s.Settings.ContextCompatibleRoutes(targetID)
 	// A removed route has no catalog ID, so only its recorded requests (checked below) can tie it
