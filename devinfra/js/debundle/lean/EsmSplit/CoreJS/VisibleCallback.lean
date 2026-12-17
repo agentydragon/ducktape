@@ -118,8 +118,7 @@ theorem extraDelivery (n : Nat) :
       (∀ b, converse (n + 6) hostCode [] initial (start b) = .ok (.bool false) (start false)) ∧
       Visible 0 (n + 6) initial (start false) once ∧ Visible 0 (n + 6) initial (start true) twice ∧
       ¬ Visible 0 (n + 6) initial (start true) once := by
-  have same : SameUnit original original := ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host repeatHost same
+  obtain ⟨s, sent, seen⟩ := eval_hoist repeatHost
   let start := fun b => withHostState s (b, 0)
   let initial := Told.host "register" (.prim .undef) [.handle 0] false
   let ask := Request.call (.handle 0) (.prim .undef) []

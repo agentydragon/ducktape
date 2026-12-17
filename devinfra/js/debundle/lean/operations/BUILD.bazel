@@ -2170,8 +2170,8 @@ lean_library(
     module_system = True,
     deps = [
         "//devinfra/js/debundle/lean:corejs_class_parents",
+        "//devinfra/js/debundle/lean:corejs_eval_retained_callback",
         "//devinfra/js/debundle/lean:corejs_reachability",
-        "//devinfra/js/debundle/lean:corejs_retained_callback",
         "//devinfra/js/debundle/lean:hoisted_function_link",
     ],
 )

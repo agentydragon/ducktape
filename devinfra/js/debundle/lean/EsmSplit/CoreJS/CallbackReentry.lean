@@ -19,12 +19,12 @@ def ask (slot : Nat) : Request := .call (.handle slot) (.prim .undef) []
 the actual callback reply and its entire successor state. -/
 theorem converse_call {W : World} {s mid t : State W} {msg reply : Told} {slot fuel : Nat}
     (request : talk msg s = .ok (ask slot) mid)
-    (called : invoke fuel slot mid = .ok reply t) :
-    converse (fuel + 1) hostCode [] msg s = converse fuel hostCode [] reply t := by
-  rw [converse]
+    (called : invokeMachine fuel slot mid = .ok reply t) :
+    Machine.converse (fuel + 1) hostCode [] msg s = Machine.converse fuel hostCode [] reply t := by
+  rw [Machine.converse]
   simp only [conversationStep, M.bind_apply, request, ask]
-  change ((attempt (invoke fuel slot) >>= fun ans =>
-    toldOf ans >>= converse fuel hostCode []) mid) = _
+  change ((attempt (invokeMachine fuel slot) >>= fun ans =>
+    toldOf ans >>= Machine.converse fuel hostCode []) mid) = _
   simp only [M.bind_apply, attempt, called]
   rfl
 
@@ -50,7 +50,7 @@ def host (extra : Nat) : World where
 variable {extra : Nat}
 
 def Reads (s : State (host extra)) (k : Nat) (v : Bool) : Prop :=
-  ∀ state n, invoke (n + 4) k (withHostState s state) =
+  ∀ state n, invokeMachine (n + 7) k (withHostState s state) =
     .ok (.value (.prim (.bool v))) (withHostState s state)
 
 /-- Each repeat consumes another unit of fuel. No completed conversation
@@ -59,7 +59,7 @@ theorem deliver {s : State (host extra)} {k : Nat} {v : Bool} (reads : Reads s k
     (n count : Nat) (msg : Told) (state : Option Delivery) (vs : List Bool)
     (next : talk msg (withHostState s state) =
       .ok (ask k) (withHostState s (some ⟨k, count, vs⟩))) :
-    converse (n + count + 5) hostCode [] msg (withHostState s state) =
+    Machine.converse (n + count + 8) hostCode [] msg (withHostState s state) =
       .ok (.bool v) (withHostState s (some ⟨k, 0, vs ++ List.replicate (count + 1) v⟩)) := by
   induction count generalizing msg state vs with
   | zero => exact (converse_call next (reads _ n)).trans rfl
@@ -73,9 +73,9 @@ def run (unit : LinkedUnit) (extra n : Nat) (early : Bool) : Res (host extra) Va
     let arg ← register unit
     let write : M (host extra) Unit := writeVar owner "value" (.bool true)
     if early then write
-    let _ ← converse (n + extra + 5) hostCode [] (.host "register" (.prim .undef) [arg] false)
+    let _ ← Machine.converse (n + extra + 8) hostCode [] (.host "register" (.prim .undef) [arg] false)
     unless early do write
-    converse (n + 5) hostCode [] (.host "later" (.prim .undef) [] false))
+    Machine.converse (n + 8) hostCode [] (.host "later" (.prim .undef) [] false))
     (initialState (host extra) 2 [])
 
 /-- The final reply agrees in both orders. Every reentrant read during
@@ -89,7 +89,7 @@ theorem repeated_reads {unit : LinkedUnit} (same : SameUnit original unit)
   have before : Reads s 0 false := fun st i => (seen st i).1
   have after : Reads t 0 true := fun st i => (seen st i).2.2
   have submit {u : State (host extra)} {b : Bool} (reads : Reads u 0 b) :
-      converse (n + extra + 5) hostCode [] (.host "register" (.prim .undef) [.handle 0] false) u =
+      Machine.converse (n + extra + 8) hostCode [] (.host "register" (.prim .undef) [.handle 0] false) u =
         .ok (.bool b) (withHostState u (some ⟨0, 0, List.replicate (extra + 1) b⟩)) :=
     deliver reads n extra _ u.world.state [] rfl
   have later (vs : List Bool) := deliver after n 0 (.host "later" (.prim .undef) [] false)

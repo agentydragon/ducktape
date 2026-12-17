@@ -1,12 +1,12 @@
 module
 
-public import EsmSplit.CoreJS.HostDispatchClient
+public import EsmSplit.CoreJS.RetainedCallback
 
 @[expose] public section
 
 namespace CoreJS.CallbackInitialization
 
-open RetainedCallback HoistedFunctionLink
+open RetainedCallback
 
 /-- Keep the slot even when the first call throws. -/
 def host (propagate : Bool) : World where
@@ -29,9 +29,9 @@ theorem early (held : s.world.handed[k]? = some a)
     (code : o.code = some (.closure reader closed []))
     (capture : closed.vars.lookup "value" = some cell)
     (pending : s.cellAt cell = some ⟨none, true⟩) (n : Nat) :
-    invoke (n + 4) k s = Error.raiseNative .reference message s := by
+    invokeMachine (n + 7) k s = Error.raiseNative .reference message s := by
   have resolve : fromW (.handle k) s = .ok (.obj a) s := by simp [fromW, held]
-  change ((fromW (.handle k) >>= fun fn => callFn (n + 4) fn .undef [] >>= fun result =>
+  change ((fromW (.handle k) >>= fun fn => Machine.call (n + 7) fn .undef [] >>= fun result =>
     toW result >>= fun out => pure (Told.value out)) s) = _
   simp only [M.bind_apply, resolve, call_reader atObj ordinary code, readVar, capture, getState, pending]
   cases hp : Error.prototype? w.errorRealm (some .reference) <;> cases row : s.heap[s.region]? <;>
@@ -39,9 +39,7 @@ theorem early (held : s.world.handed[k]? = some a)
 
 /-- Stop after hoisting and handing over the function, before the let. -/
 def handReader : M w WVal := do
-  let frames ← declareTops [(0, declaration), (1, .funDecl reader)]
-  let env := bundleEnv [declaration, .funDecl reader] frames
-  initFunctions [original]
+  let env ← hoist original
   toW (← readVar env "read")
 
 private def Ready (r : Res w WVal) : Prop :=
@@ -61,11 +59,13 @@ def Outcome (propagate : Bool) (n : Nat) (r : Res (host propagate) WVal) : Prop 
       let initial := Told.host "register" (.prim .undef) [.handle 0] false
       r = .ok (.handle 0) t ∧
       t.cellAt ⟨1, 0⟩ = some ⟨none, true⟩ ∧
-      invoke (n + 4) 0 saved = .throw (.error .reference message) saved ∧
-      RetainedReply 0 (n + 5) initial t
-        (if propagate then .error (.error .reference message) else .ok .undef) saved ∧
-      (propagate = false → runUnit 2 owner 0 declaration saved = .ok .normal next ∧
-        converse (n + 5) hostCode [] (.host "later" (.prim .undef) [] false) next = .ok (.bool false) next)
+      invokeMachine (n + 7) 0 saved = .throw (.error .reference message) saved ∧
+      (attempt (invokeMachine (n + 7) 0) >>= toldOf) saved =
+        .ok (.threw (.error .reference message)) saved ∧
+      Machine.converse (n + 8) hostCode [] initial t =
+        (if propagate then .throw (.error .reference message) saved else .ok .undef saved) ∧
+      (propagate = false → initializeValue owner saved = .ok .normal next ∧
+        Machine.converse (n + 8) hostCode [] (.host "later" (.prim .undef) [] false) next = .ok (.bool false) next)
 
 private theorem of_ready {propagate : Bool} {r : Res (host propagate) WVal} (n : Nat) (ready : Ready r) :
     Outcome propagate n r := by
@@ -78,28 +78,29 @@ private theorem of_ready {propagate : Bool} {r : Res (host propagate) WVal} (n :
       obtain ⟨held, ordinary, code, pending, root⟩ := ready
       let saved := withHostState t (some 0)
       let next := saved.assign ⟨1, 0⟩ (.bool false)
-      have thrown : invoke (n + 4) 0 saved = .throw (.error .reference message) saved :=
+      have thrown : invokeMachine (n + 7) 0 saved = .throw (.error .reference message) saved :=
         early (s := saved) (k := 0) (cell := ⟨1, 0⟩) held atObj ordinary code rfl pending n
-      refine ⟨t, rfl, pending, thrown, ?_, ?_⟩
-      · unfold invoke at thrown
-        refine .call (entered := saved) (receiver := .prim .undef) (args := [])
-          (result := .error (.error .reference message)) (next := saved) rfl ?_ rfl ?_
-        · simp only [attempt, thrown]
-        · cases propagate
-          · exact .done rfl rfl
-          · exact .threw rfl rfl
+      have report : (attempt (invokeMachine (n + 7) 0) >>= toldOf) saved =
+          .ok (.threw (.error .reference message)) saved := by
+        rw [M.attempt_bind_apply, thrown]
+        rfl
+      refine ⟨t, rfl, pending, thrown, report, ?_, ?_⟩
+      · rw [Machine.converse]
+        change ((attempt (invokeMachine (n + 7) 0) >>= fun ans =>
+          toldOf ans >>= Machine.converse (n + 7) hostCode []) saved) = _
+        rw [← bind_assoc, M.bind_apply, report]
+        cases propagate <;> rfl
       · intro _
-        have live : next.cellAt ⟨1, 0⟩ = some ⟨some (.bool false), true⟩ := by
-          rw [State.cellAt_assign_self, show saved.cellAt ⟨1, 0⟩ = _ from pending]
-          rfl
+        have live : next.cellAt ⟨1, 0⟩ = some ⟨some (.bool false), true⟩ :=
+          assigned (s := saved) (cell := ⟨1, 0⟩) pending (.bool false)
         have read := (across_write (s := next) (before := .bool false) (writer := owner) (slot := 0)
           (cell := ⟨1, 0⟩) held atObj ordinary code rfl rfl live (.bool true) n).1
         constructor
         · change Res.ok Flow.normal { next with region := 0 } = .ok .normal next
           rw [← show next.region = 0 from root]
-        · rw [converse]
-          change ((attempt (invoke (n + 4) 0) >>= fun ans =>
-            toldOf ans >>= converse (n + 4) hostCode []) next) = _
+        · rw [Machine.converse]
+          change ((attempt (invokeMachine (n + 7) 0) >>= fun ans =>
+            toldOf ans >>= Machine.converse (n + 7) hostCode []) next) = _
           simp only [M.bind_apply, attempt, read]
           rfl
     · exact False.elim ready

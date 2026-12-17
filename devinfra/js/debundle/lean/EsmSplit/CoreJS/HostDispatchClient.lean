@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.CallbackHandle
+public import EsmSplit.CoreJS.EvalRetainedCallback
 public import EsmSplit.CoreJS.HostDispatch
 public import EsmSplit.CoreJS.ThrowingRegistration
 
@@ -118,8 +119,7 @@ theorem sameReturn (n : Nat) :
         .ok (.value (.prim (.bool false))) (withHostState s (some 0)) ∧
       invoke (n + 4) 0 (withHostState t (some 0)) =
         .ok (.value (.prim (.bool true))) (withHostState t (some 0)) := by
-  have same : SameUnit original original := ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host acknowledge same
+  obtain ⟨s, sent, seen⟩ := eval_hoist acknowledge
   have deliver {u : State acknowledge} {b : Bool}
       (call : invoke (n + 4) 0 (withHostState u (some 0)) =
         .ok (.value (.prim (.bool b))) (withHostState u (some 0))) :
@@ -152,7 +152,7 @@ theorem OrderedLinks.registerReader {source candidate : Program} {display : Disp
       runProgram host display (n + 4) candidate = .throw (.str "registration failed") t ∧
       t.cells = s.cells ∧ t.world.state = some k ∧ CallbackHandle.Holds t k a o ∧
       writeVar writer "value" (.bool true) t = .ok () next ∧
-      ∀ m, callSaved (m + 5) t = .ok (.bool false) t ∧ callSaved (m + 5) next = .ok (.bool true) next := by
+      ∀ m, callSaved (m + 8) t = .ok (.bool false) t ∧ callSaved (m + 8) next = .ok (.bool true) next := by
   have route : hostFallback s "register" a := hostFallback_register s a
   obtain ⟨k, handed, sent, _, before, after⟩ := proof.hostDispatch hit callee args route
   obtain ⟨_, _, other, held⟩ := CallbackHandle.handoff atObj

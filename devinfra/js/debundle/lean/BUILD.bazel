@@ -1137,8 +1137,9 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_callback_reader",
-        ":corejs_reachability",
-        ":corejs_split",
+        ":corejs_cell_assignment",
+        ":corejs_machine",
+        ":corejs_scope_kernel",
     ],
 )
 
@@ -1150,10 +1151,28 @@ lean_proof_test(
         "CoreJS.RetainedCallback.call_reads",
         "CoreJS.RetainedCallback.across_write",
         "CoreJS.RetainedCallback.Observations.no_snapshot",
+        "CoreJS.RetainedCallback.registered_reader",
         "CoreJS.RetainedCallback.ordered_hoist_host",
         "CoreJS.RetainedCallback.ordered_hoist",
     ],
     deps = [":corejs_retained_callback"],
+)
+
+lean_library(
+    name = "corejs_eval_retained_callback",
+    srcs = ["EsmSplit/CoreJS/EvalRetainedCallback.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_eval",
+        ":corejs_retained_callback",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_eval_retained_callback_axioms_test",
+    modules = ["EsmSplit.CoreJS.EvalRetainedCallback"],
+    required_theorems = ["CoreJS.RetainedCallback.eval_hoist"],
+    deps = [":corejs_eval_retained_callback"],
 )
 
 lean_library(
@@ -1162,8 +1181,8 @@ lean_library(
     module_system = True,
     deps = [
         ":corejs_callback_handle",
-        ":corejs_callback_reader",
         ":corejs_external_call",
+        ":corejs_retained_callback",
     ],
 )
 
@@ -1202,7 +1221,7 @@ lean_library(
     name = "corejs_callback_initialization",
     srcs = ["EsmSplit/CoreJS/CallbackInitialization.lean"],
     module_system = True,
-    deps = [":corejs_host_dispatch_client"],
+    deps = [":corejs_retained_callback"],
 )
 
 lean_proof_test(
@@ -1252,12 +1271,30 @@ lean_proof_test(
     deps = [":corejs_callback_reentry"],
 )
 
+executable_test(
+    name = "corejs_retained_callback_test",
+    src = "RetainedCallbackTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_callback_initialization",
+        ":corejs_callback_reentry",
+        ":corejs_throwing_registration",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_retained_callback_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = ["//devinfra/js/debundle/lean:corejs_retained_callback_test"],
+)
+
 lean_library(
     name = "corejs_host_dispatch_client",
     srcs = ["EsmSplit/CoreJS/HostDispatchClient.lean"],
     module_system = True,
     deps = [
         ":corejs_callback_handle",
+        ":corejs_eval_retained_callback",
         ":corejs_host_dispatch",
         ":corejs_throwing_registration",
     ],
@@ -1507,10 +1544,18 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_cell_assignment",
+    srcs = ["EsmSplit/CoreJS/CellAssignment.lean"],
+    module_system = True,
+    deps = [":corejs_state"],
+)
+
+lean_library(
     name = "corejs_reachability",
     srcs = ["EsmSplit/CoreJS/Reachability.lean"],
     module_system = True,
     deps = [
+        ":corejs_cell_assignment",
         ":corejs_heap_graph",
         ":corejs_opaque_frame",
     ],
@@ -2493,6 +2538,7 @@ lean_library(
 lean_proof_test(
     name = "corejs_map_key_axioms_test",
     modules = [
+        "EsmSplit.CoreJS.CellAssignment",
         "EsmSplit.CoreJS.HostFrame",
         "EsmSplit.CoreJS.InvocationFrame",
         "EsmSplit.CoreJS.Reachability",
@@ -2513,6 +2559,7 @@ lean_proof_test(
         "CoreJS.setKey_safe",
     ],
     deps = [
+        ":corejs_cell_assignment",
         ":corejs_host_frame",
         ":corejs_invocation_frame",
         ":corejs_reachability",
@@ -5471,6 +5518,7 @@ lean_proof_test(
     name = "corejs_axioms_test",
     allow_empty = True,
     modules = [
+        "EsmSplit.CoreJS.CellAssignment",
         "EsmSplit.CoreJS.BindingFrame",
         "EsmSplit.CoreJS.CellFootprint",
         "CellFootprintExamples",
@@ -5526,6 +5574,7 @@ lean_proof_test(
         "EsmSplit.CoreJS.ThrowPivot",
     ],
     required_theorems = [
+        "CoreJS.State.cellAt_assign_self",
         "CoreJS.evaluatorFrames",
         "CoreJS.evaluatorFramesIn",
         "CoreJS.execStmt_preservesLiveAndSealed",
@@ -5761,6 +5810,7 @@ lean_proof_test(
     ],
     deps = [
         ":corejs_binding_frame",
+        ":corejs_cell_assignment",
         ":corejs_cell_footprint",
         ":corejs_cell_footprint_examples",
         ":corejs_cells_agree",
