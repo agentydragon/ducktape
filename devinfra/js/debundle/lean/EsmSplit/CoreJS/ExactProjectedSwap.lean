@@ -1299,7 +1299,7 @@ theorem AliasLocal.runs {ready pre a b} (cert : AliasLocal ready pre a b) :
   | checked alias apart away owns live partner =>
     obtain ⟨kind, name, e, cell, shape, linked, writable, checked⟩ := partner
     have other : Uniform ready b := by
-      have unit : b = (b.id, .decl kind name e, b.env) := by rw [← shape]; rfl
+      have unit : b = (b.id, .decl kind name e, b.env) := by rw [← shape]
       rw [unit]
       exact checked.uniform linked writable
     exact swapUniform pre alias.uniform other live ⟨trivial, trivial⟩ fun w n =>

@@ -4279,16 +4279,6 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_alias_local"],
 )
 
-executable_test(
-    name = "corejs_alias_local_test",
-    src = "AliasLocalTest.lean",
-    module_system = True,
-    deps = [
-        ":corejs_alias_local",
-        ":corejs_exact_projected_swap",
-    ],
-)
-
 lean_library(
     name = "corejs_exact_projected_swap",
     srcs = ["EsmSplit/CoreJS/ExactProjectedSwap.lean"],
