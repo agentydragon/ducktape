@@ -3383,7 +3383,18 @@ lean_library(
         ":operations_machine_callee",
         ":operations_machine_reduction",
         ":operations_shared_prefix",
-        "//devinfra/js/debundle/lean:corejs_regexp_factory",
+        "//devinfra/js/debundle/lean:corejs_fresh_cell",
+        "//devinfra/js/debundle/lean:corejs_regexp_factory_runtime",
+    ],
+)
+
+assert_no_deps(
+    name = "operations_machine_schedule_no_eval_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_eval$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_machine_construction",
+        "//devinfra/js/debundle/lean/operations:operations_machine_exchange",
+        "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
     ],
 )
 

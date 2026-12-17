@@ -3,7 +3,8 @@ module
 public import Operations.MachineCallee
 public import Operations.MachineReduction
 public import Operations.SharedPrefix
-public import EsmSplit.CoreJS.RegExpFactory
+public import EsmSplit.CoreJS.FreshCell
+public import EsmSplit.CoreJS.RegExpFactoryRuntime
 
 @[expose] public section
 

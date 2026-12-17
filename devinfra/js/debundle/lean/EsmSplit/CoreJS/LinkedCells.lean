@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.FreshCell
 public import EsmSplit.CoreJS.Move
 
 @[expose] public section
@@ -19,16 +20,6 @@ variable {W : World}
 /-- Every address in a frame identifies just one entry, even if its input had repeated names. -/
 def DistinctCells (frame : List (Name × Addr)) : Prop :=
   ∀ p ∈ frame, ∀ q ∈ frame, p.2 = q.2 → p = q
-
-theorem newCell_value {b : Binding} {s s' : State W} {a : Addr} (h : newCell b s = .ok a s') :
-    s'.cellAt a = some b := by
-  unfold newCell at h
-  split at h
-  · rename_i bs hbs
-    cases h
-    rw [cellAt_push hbs]
-    simp
-  · cases h
 
 /-- Ordered allocation facts for each input binding and returned address. -/
 inductive BindingAllocation (s : State W) : List (Name × Binding) → List (Name × Addr) → Prop
