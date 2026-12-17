@@ -1432,20 +1432,32 @@ theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready 
   cases peer with
   | decl bound writable rows => exact uniformFresh bound writable rows rfl rfl rfl rfl rfl
 
-/-- Keep append and single-call certificates at their original priorities. -/
+/-- The checked constant call can move past the marker in either direction. -/
+inductive ConstantCallPair (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) : Prop where
+  | forward (cert : ConstantCallSwap.Certificate ready pre a b)
+  | backward (cert : ConstantCallSwap.Certificate ready pre b a)
+
+theorem ConstantCallPair.runs {ready pre a b} (pair : ConstantCallPair ready pre a b) :
+    EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]) := by
+  cases pair with
+  | forward cert => exact cert.runs
+  | backward cert => exact fun w d n => (cert.runs w d n).symm
+
+/-- Retain the selected certificate at its original place in replay. -/
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit)
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
     (append : AppendExchange.Certificate ready pre a b → α)
-    (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
+    (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs)
+    (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs) : Option α :=
   let use := fun (h : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))) =>
     h.map fun ⟨proof⟩ => ordinary proof
   use (checkLocalSwap ready pre a b <|>
     checkIndepSwap ready pre a b <|>
-    checkMemberArrays ready pre a b <|>
-    ConstantCallSwap.check? ready pre a b <|>
-    ((ConstantCallSwap.check? ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
-    checkScalarArray ready pre a b <|>
+    checkMemberArrays ready pre a b) <|>
+    ((ConstantCallSwap.certificate? ready pre a b).map fun ⟨cert⟩ => constant (.forward cert)) <|>
+    ((ConstantCallSwap.certificate? ready pre b a).map fun ⟨cert⟩ => constant (.backward cert)) <|>
+    use (checkScalarArray ready pre a b <|>
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b) <|>
     ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => append cert) <|>
@@ -1548,6 +1560,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (embed : ∀ {us vs}, RunsFor P ready us vs → Step us vs)
     (group : ∀ {us vs}, VarCallBatch ready us vs → Step us vs)
     (single : ∀ {pre a b}, VarCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
+    (constant : ∀ {pre a b}, ConstantCallPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
       Step (pre ++ [a,b]) (pre ++ [b,a]))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
@@ -1560,7 +1573,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (groupedVarCallBatch? ready group)
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
-        (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩))
+        (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩))
     after before script
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
@@ -1569,7 +1582,7 @@ def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
-    (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w)
+    (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
     (fun cert w _ => certReplay cert w) (extra ready) before after plan
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws

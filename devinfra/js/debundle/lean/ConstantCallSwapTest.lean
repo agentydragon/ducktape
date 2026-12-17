@@ -24,6 +24,10 @@ public def main : IO Unit := do
   for reverse in [false, true] do
     let pair := fun u => if reverse then [copy, tag, u] else [copy, u, tag]
     let moved := fun u => if reverse then [copy, u, tag] else [copy, tag, u]
+    let (a,b) := if reverse then (tag,call) else (call,tag)
+    let selected := ExactProjectedSwap.checkExchangeWithAppend ready [copy] a b
+      (fun _ => false) (fun _ => false) (fun _ => false) (fun _ => true)
+    unless selected == some true do throw (IO.userError "constant-call evidence bypassed")
     let .ok (1, _) := ExactProjectedSwap.checkScheduleSteps ready (pair call) (moved call) (some [1])
       | throw (IO.userError "lost the prefixed constant-call swap")
     let .error why := ExactProjectedSwap.checkScheduleSteps ready (pair redirected) (moved redirected) (some [1,99])
