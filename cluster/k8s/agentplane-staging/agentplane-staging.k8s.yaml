@@ -4077,23 +4077,6 @@ data:
     central_sampler_identity_callers: true
     log_llm_requests: false
     attribution:
-      json_headers:
-        - name: x-litellm-spend-logs-metadata
-          fields:
-            - key: agentplane.namespace
-              source: namespace
-            - key: agentplane.service_account
-              source: service_account
-            - key: agentplane.pod_name
-              source: pod_name
-            - key: agentplane.pod_uid
-              source: pod_uid
-            - key: agentplane.identity
-              source: identity
-            - key: agentplane.identity_uid
-              source: identity_uid
-            - key: agentplane.session_id
-              source: session_id
       baggage:
         - key: litellm.metadata.spend_logs_metadata.agentplane.namespace
           source: namespace
