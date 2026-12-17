@@ -820,7 +820,7 @@ cluster credentials.
 
 **Planning direction.** Today [two binaries](../docs/adr_two_binaries.md) use separate databases.
 Target two independently deployable components for this part of Agentplane. Keep the existing
-gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). The gateway contract remains open.
+gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). See the [component diagram and proposed interfaces](control_plane_components.md).
 
 - **Control plane.** Combine Dispatcher and Environment management in one binary. Keep distinct
   Session and Environment APIs. Only this component accesses the shared PostgreSQL database for
@@ -828,7 +828,7 @@ gateway function throughout the transition. See the [rollout order and continuit
   admission, wake policy and placement.
   Crossplane can submit declarations through the management API.
 - **Kubernetes backend inside the control plane.** Keep the reconciler as Go code with
-  direct Kubernetes clients and typed access to Environment records. It renders templates,
+  direct Kubernetes clients. Management supplies pinned inputs from Environment records. It renders templates,
   manages Pods, VMs and claims, and interprets native watches. Preserve workload UIDs,
   attachments and resource readings for diagnosis. Expose guarantees to placement: a cold
   restart with retained disks cannot satisfy a requirement to preserve processes.
@@ -856,7 +856,7 @@ Before reuse, reconcile Runtime shutdown evidence and the backend's storage rele
 
 After a commit, reconcile the latest desired generation against live resources.
 Recheck ownership and UID pins before mutations and resynchronize after watch gaps.
-A failed read never proves removal. Keep Kubernetes retries outside SQL transactions.
+A failed read never proves removal. Move Kubernetes retries outside SQL transactions only after replacing the current Volume row lock with [durable allocation recovery](control_plane_components.md#storage-and-recovery).
 
 Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
 and incarnation changes. The gateway verifies the peer against that assignment and reports
