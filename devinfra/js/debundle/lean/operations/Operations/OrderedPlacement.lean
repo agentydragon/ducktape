@@ -26,10 +26,8 @@ def checkLinkBoundary (pair : CheckedProbePair a b) (rows : OrderedMachine.Sched
       pair.before.ready.region = 0 ∧ SameExports a b)) := do
   let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty)) |
     throw { reason := "one linked schedule is empty" }
-  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0)) |
-    throw { reason := "hoisted linker did not leave the root allocation region" }
   if exports : exportsMatchFrom pair.before pair.after = true then
-    return ⟨by rwa [rows.before.all_eq, rows.after.all_eq], root, pair.sameExports exports⟩
+    return ⟨by rwa [rows.before.all_eq, rows.after.all_eq], pair.before.ready_root, pair.sameExports exports⟩
   else
     throw { reason := "entry exports do not resolve to the same live cells" }
 
