@@ -9535,3 +9535,21 @@ lean_proof_test(
     required_theorems = ["EsmSplit.Approaches.Operations.RecordScalar.Witness.machine"],
     deps = [":operations_record_scalar"],
 )
+
+lean_library(
+    name = "operations_record_scalar_audit",
+    testonly = True,
+    srcs = ["Operations/RecordScalarAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_record_rotation_audit",
+        ":operations_record_scalar",
+    ],
+)
+
+lean_proof_test(
+    name = "record_scalar_audit_axioms_test",
+    modules = ["Operations.RecordScalarAudit"],
+    required_theorems = ["EsmSplit.Approaches.Operations.RecordScalar.Witness.runs"],
+    deps = [":operations_record_scalar_audit"],
+)

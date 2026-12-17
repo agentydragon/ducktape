@@ -64,7 +64,7 @@ private def first? (s : State World.probe) : (r m : LinkedUnit) → Option (PLif
 theorem First.machine {s r m} (h : First s r m) (w : World) (d : Display) (fuel : Nat) :
     Machine.runUnits fuel [r,m] (linkState w d s) = Machine.runUnits fuel [m,r] (linkState w d s) := by
   cases h with
-  | @mk r m dest v mid addr marker first second =>
+  | @mk dest v mid addr marker first second =>
     have hw : HostPromise.Worlds [] w := by simp [HostPromise.Worlds]
     let left := MachineCapture.pair (budget first) (marker.budget mid)
     let right := MachineCapture.pair (marker.budget s) (budget second)
