@@ -118,13 +118,22 @@ func withoutDefaults(message proto.Message) proto.Message {
 	return message
 }
 
-// toLegacyForm rewrites the enum settings in message into their deprecated string form, so either form compares
-// equal. CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
+// toLegacyForm rewrites the enum settings and the thinking mode in message into their deprecated form, so either
+// form compares equal. CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
 func toLegacyForm(message proto.Message) {
 	switch settings := message.(type) {
 	case *samplerconfig.Responses:
 		if settings.GetApiDialect() != samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED {
 			settings.Dialect, settings.ApiDialect = proto.String(string(responsesDialect(settings))), nil
+		}
+	case *samplerconfig.AnthropicMessages:
+		switch mode := settings.GetThinking().GetMode().(type) {
+		case *samplerconfig.AnthropicThinking_Adaptive:
+			settings.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("adaptive"), BlockBinding: mode.Adaptive.GetBlockBinding()}
+		case *samplerconfig.AnthropicThinking_Disabled:
+			settings.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("disabled")}
+		case *samplerconfig.AnthropicThinking_Enabled:
+			settings.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled"), BudgetTokens: proto.Int32(mode.Enabled.GetBudgetTokens())}
 		}
 	case *samplerconfig.ChatCompaction:
 		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {

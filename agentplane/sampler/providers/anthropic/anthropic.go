@@ -176,7 +176,7 @@ func anthropicBetas(config *samplerconfig.AnthropicMessages) string {
 	if config.GetPerMessageEffort() {
 		betas = append(betas, "mid-conversation-output-config-2026-07-01")
 	}
-	if config.GetThinking().GetBlockBinding() != nil {
+	if thinking := thinkingRequest(config.GetThinking()); thinking != nil && thinking.BlockBinding != nil {
 		betas = append(betas, "thinking-binding-controls-2026-08-01")
 	}
 	return strings.Join(betas, ",")
