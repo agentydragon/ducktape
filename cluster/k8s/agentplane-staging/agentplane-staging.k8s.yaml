@@ -10619,7 +10619,7 @@ spec:
               pod: {}
           volumes:
             - containerDisk:
-                image: git.allegedly.works/ducktape-ci/agentplane-environment-vm:unset
+                image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-vm:unset
                 imagePullPolicy: IfNotPresent
               name: rootdisk
             - configMap:
@@ -10874,7 +10874,7 @@ metadata:
 spec:
   forProvider:
     firecracker:
-      bootImage: git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset
+      bootImage: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environment-firecracker:unset
       memoryMiB: 8192
       pod:
         metadata:

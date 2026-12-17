@@ -32,7 +32,7 @@ from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, N
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "environment-firecracker"
-BOOT_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset"
+BOOT_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-environment-firecracker:unset"
 LAUNCHER_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-firecracker-launcher:unset"
 GATEWAY = "192.0.2.1"
 # Settings fields the Sandbox controller sets in the launcher Pod's environment
