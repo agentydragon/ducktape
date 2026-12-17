@@ -34,7 +34,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.model_auth"
     message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
-    expression: "this.models.all(route, !(this.models[route].connection in this.connections) || (this.models[route].api == 'anthropic_messages' ? this.connections[this.models[route].connection].auth.type == 'anthropic_api_key' : this.connections[this.models[route].connection].auth.type in ['bearer', 'agentplane_ingress']))"
+    expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) || auth.type == 'anthropic_api_key' : has(auth.bearer) || has(auth.agentplane_ingress) || auth.type in ['bearer', 'agentplane_ingress']))"
   };
   option (buf.validate.message).cel = {
     id: "settings.omit_http_body_capture"
@@ -485,25 +485,26 @@ message Connection {
     message: "connection tls requires an https base_url"
     expression: "!has(this.tls) || this.base_url.startsWith('https://')"
   };
+  // CLEANUP(added 2026-12-17): delete with Auth.type; the auth messages' own rules replace it.
   option (buf.validate.message).cel = {
     id: "connection.credential"
     message: "bearer and anthropic_api_key auth need exactly one of credential and credential_file; agentplane_ingress at most one"
-    expression: "this.auth.type == 'agentplane_ingress' ? !(has(this.auth.credential) && has(this.auth.credential_file)) : has(this.auth.credential) != has(this.auth.credential_file)"
+    expression: "!has(this.auth.type) || (this.auth.type == 'agentplane_ingress' ? !(has(this.auth.credential) && has(this.auth.credential_file)) : has(this.auth.credential) != has(this.auth.credential_file))"
   };
   option (buf.validate.message).cel = {
     id: "connection.service_svid"
     message: "service SVID authentication is only supported for agentplane_ingress connections"
-    expression: "this.auth.type == 'agentplane_ingress' || !has(this.tls.client_uri)"
+    expression: "has(this.auth.agentplane_ingress) || this.auth.type == 'agentplane_ingress' || !has(this.tls.client_uri)"
   };
   option (buf.validate.message).cel = {
     id: "connection.ingress_server"
     message: "agentplane_ingress connections must verify the LLM ingress service"
-    expression: "this.auth.type != 'agentplane_ingress' || !has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/llm-ingress'"
+    expression: "!(has(this.auth.agentplane_ingress) || this.auth.type == 'agentplane_ingress') || !has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/llm-ingress'"
   };
   option (buf.validate.message).cel = {
     id: "connection.ingress_caller"
     message: "agentplane_ingress needs either the central Sampler SVID or a credential, not both"
-    expression: "this.auth.type != 'agentplane_ingress' || (has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/central-sampler' && !has(this.auth.credential) && !has(this.auth.credential_file) : has(this.auth.credential) || has(this.auth.credential_file))"
+    expression: "!(has(this.auth.agentplane_ingress) || this.auth.type == 'agentplane_ingress') || [has(this.auth.credential) || has(this.auth.credential_file) || has(this.auth.agentplane_ingress.credential) || has(this.auth.agentplane_ingress.credential_file)].all(credential, has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/central-sampler' && !credential : credential)"
   };
 
   agentplane.net.peertls.ClientTLS tls = 1;
@@ -512,10 +513,28 @@ message Connection {
 }
 
 message Auth {
-  // `agentplane_ingress` uses a projected workload token or the sampler's service SVID; a Session executing as an
-  // Identity is sampled as a delegating actor for it (SPEC.md).
+  option (buf.validate.message).cel = {
+    id: "auth.method"
+    message: "set exactly one of bearer, anthropic_api_key, agentplane_ingress and the deprecated type"
+    expression: "[has(this.bearer), has(this.anthropic_api_key), has(this.agentplane_ingress), has(this.type)].filter(set, set).size() == 1"
+  };
+  option (buf.validate.message).cel = {
+    id: "auth.legacy_credential"
+    message: "with an auth method message, set credential or credential_file inside it"
+    expression: "has(this.type) || !has(this.credential) && !has(this.credential_file)"
+  };
+
+  oneof method {
+    BearerAuth bearer = 4;
+    AnthropicApiKeyAuth anthropic_api_key = 5;
+    // Agentplane's LLM ingress. A Session executing as an Identity is sampled as a delegating actor for it (SPEC.md).
+    AgentplaneIngressAuth agentplane_ingress = 6;
+  }
+  // Deprecated: use the method oneof. type, credential and credential_file are the legacy form.
+  // CLEANUP(added 2026-12-17): reserve type, credential and credential_file once the producers write the method oneof
+  // (step 2 of the roll) and step 2 is deployed.
   string type = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "bearer",
@@ -524,8 +543,41 @@ message Auth {
       ]
     }
   ];
-  string credential = 2 [(buf.validate.field).string.min_len = 1];
-  string credential_file = 3 [(buf.validate.field).string.min_len = 1];
+  string credential = 2 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string credential_file = 3 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// The credential is inline or a file, read on each request so a rotated file takes effect.
+message BearerAuth {
+  oneof source {
+    option (buf.validate.oneof).required = true;
+    string credential = 1 [(buf.validate.field).string.min_len = 1];
+    string credential_file = 2 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// The credential is inline or a file, read on each request so a rotated file takes effect.
+message AnthropicApiKeyAuth {
+  oneof source {
+    option (buf.validate.oneof).required = true;
+    string credential = 1 [(buf.validate.field).string.min_len = 1];
+    string credential_file = 2 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// A projected workload token (credential or credential_file), or with neither, the central Sampler's service SVID
+// from the connection's tls.
+message AgentplaneIngressAuth {
+  oneof source {
+    string credential = 1 [(buf.validate.field).string.min_len = 1];
+    string credential_file = 2 [(buf.validate.field).string.min_len = 1];
+  }
 }
 
 // One model route: the provider settings and sampler policy for it.
