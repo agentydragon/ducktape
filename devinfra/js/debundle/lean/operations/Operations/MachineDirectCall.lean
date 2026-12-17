@@ -24,13 +24,24 @@ theorem Reached.before (hit : Reached p d c) :
   rw [actual.before]
   exact (same c.production).symm
 
-def locate (link : CheckedLink p w d) (n count : Nat) :
+private def checked (link : CheckedLink p w d) (root : link.ready.region = 0)
+    (found : MachineSites.Found n (OrderedMachine.active link) link.ready .lexical) :
     Except String { c : MachineSites.Cut w n .lexical // MachineSites.Reached p d c } := do
-  let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
-  let found ← MachineSites.locate n count (OrderedMachine.active link) link.ready .lexical
   let .isTrue _ := (inferInstance : Decidable (found.cut.atCall.cellAt found.cut.result = some ⟨none, false⟩))
     | throw "expected an uninitialized const"
   return ⟨found.cut, .active link root found⟩
+
+def locate (link : CheckedLink p w d) (n count : Nat) :
+    Except String { c : MachineSites.Cut w n .lexical // MachineSites.Reached p d c } := do
+  let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
+  checked link root (← MachineSites.locate n count (OrderedMachine.active link) link.ready .lexical)
+
+private def afterPrefix (link : CheckedLink p w d) (n count : Nat) (s : State w)
+    (ran : Machine.runUnits (n+15) ((OrderedMachine.active link).take count) link.ready = .ok () s) :
+    Except String { c : MachineSites.Cut w n .lexical // MachineSites.Reached p d c } := do
+  let .isTrue root := (inferInstance : Decidable (link.ready.region = 0)) | throw "not at root"
+  let found ← MachineSites.locate n 0 ((OrderedMachine.active link).drop count) s .lexical
+  checked link root (found.prepend (List.take_append_drop count _).symm ran)
 
 /-- Check the live operands, destination and complete state, then prove
 that every reply runs equivalent suffixes. -/
@@ -61,6 +72,29 @@ def shared (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Dis
   let ⟨b, right⟩ ← locate (pair.after.forWorld w d) n count
   let ⟨target⟩ ← compareCuts a b right
   return ⟨a, ⟨a.rest, left, fun _ => rfl⟩, target⟩
+
+/-- Run only the source prefix. Transfer its successful state through
+the checked exchange, then resolve both call sites and check every
+resumption. Equality at a stopped prefix cannot establish a call. -/
+def sharedAfter (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display) (n count : Nat)
+    (same : MachineExchange.EqualRuns ((OrderedMachine.active pair.before).take count)
+      ((OrderedMachine.active pair.after).take count)) :
+    Except String { c : MachineSites.Cut w n .lexical // Reached p d c ∧ Reached q d c } := do
+  let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready | throw "different link states"
+  let before := pair.before.forWorld w d
+  let after := pair.after.forWorld w d
+  match ran : Machine.runUnits (n+15) ((OrderedMachine.active before).take count) before.ready with
+  | .ok () s =>
+    have target : Machine.runUnits (n+15) ((OrderedMachine.active after).take count) after.ready = .ok () s := by
+      change Machine.runUnits (n+15) ((OrderedMachine.active pair.after).take count)
+        (linkState w d pair.after.ready) = _
+      rw [← ready, ← same w (n+13)]
+      exact ran
+    let ⟨a, left⟩ ← afterPrefix before n count s ran
+    let ⟨b, right⟩ ← afterPrefix after n count s target
+    let ⟨hit⟩ ← compareCuts a b right
+    return ⟨a, ⟨a.rest, left, fun _ => rfl⟩, hit⟩
+  | _ => throw "incomplete machine prefix"
 
 /-- After resolving the operands, dispatch spends one tick before the
 host sees the handed state. The remaining budget depends on the callee form. -/

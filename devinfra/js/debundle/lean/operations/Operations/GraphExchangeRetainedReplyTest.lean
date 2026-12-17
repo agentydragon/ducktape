@@ -1,6 +1,7 @@
 module
 
 import Operations.StartupTransfer
+import Operations.MachineExchange
 import Operations.MachineRetainedReply
 import Operations.RetainedDelivery
 import Operations.GraphRealization
@@ -10,7 +11,6 @@ import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.CoreJS.ExactProjectedSwap
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.LinkedBehavior
-import EsmSplit.CoreJS.StateMatch
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import NativeJs.Input
@@ -103,20 +103,19 @@ private def printGraph (input : GraphInput) (state : GraphState) : IO (StagedGra
     | .ok () => pure staged
     | .error why => throw (IO.userError s!"emitted exchange failed certification: {why}")
 
-/-- The concrete machine cut checks the reached states. Separately certify
-the actual prefix transposition on the captured probe schedules. -/
-private def registrationIndex (pair : CheckedProbePair source candidate) : IO Nat := do
+/-- Certify the actual machine prefix through markPrefix and the
+registrar lookup. The call itself and the rest are checked separately. -/
+private def registration (pair : CheckedProbePair source candidate) :
+    IO { count : Nat // MachineExchange.EqualRuns ((OrderedMachine.active pair.before).take count)
+      ((OrderedMachine.active pair.after).take count) } := do
   let before := OrderedMachine.active pair.before
   let after := OrderedMachine.active pair.after
   let some count := before.findIdx? (fun u =>
       u.stmt matches .decl .const _ (.call (.var _) [.var _]))
     | throw (IO.userError "the linked schedule has no register(callback) request")
-  let some ⟨_⟩ := StateMatch.probe pair.before.ready pair.after.ready
-    | throw (IO.userError "the checked links did not have a shared pre-prefix state")
-  let .ok ⟨_⟩ := ExactProjectedSwap.checkSchedule pair.before.ready
-      (captureUnits (before.take count)) (captureUnits (after.take count))
-    | throw (IO.userError "the actual prefixes were not an exact supported transposition")
-  return count
+  let some ⟨same⟩ := MachineExchange.checkStatic? (before.take count) (after.take count)
+    | throw (IO.userError "the actual prefixes did not have a machine exchange proof")
+  return ⟨count, same⟩
 
 private def checkReplies (throwReply : Bool) (display : Display) (live : Addr)
     {c : MachineSites.Cut (exchangeWorld throwReply) 93 .lexical} {a : Addr} {o : Obj}
@@ -180,8 +179,10 @@ private def checkRetainedSecondUse {throwReply : Bool} (final : State (exchangeW
   | _ => throw (IO.userError "the retained callback handle did not resolve to the handed object")
 
 private def checkWorld {source candidate : Program} (pair : CheckedProbePair source candidate)
-    (count : Nat) (display : Display) (throwReply : Bool) : IO Unit := do
-  let ⟨_, left, right⟩ ← IO.ofExcept (MachineDirectCall.shared pair (exchangeWorld throwReply) display 93 count)
+    (count : Nat) (same : MachineExchange.EqualRuns ((OrderedMachine.active pair.before).take count)
+      ((OrderedMachine.active pair.after).take count)) (display : Display) (throwReply : Bool) : IO Unit := do
+  let ⟨_, left, right⟩ ← IO.ofExcept
+    (MachineDirectCall.sharedAfter pair (exchangeWorld throwReply) display 93 count same)
   let ⟨address, _, transfer⟩ ← IO.ofExcept (MachineDirectCall.checkRetained left right "register")
   let some sourceExports := exports (exchangeWorld throwReply) source
     | throw (IO.userError "source linking omitted its exports")
@@ -268,6 +269,10 @@ private def checkMissedBranch (graph : GraphState) (display : Display) : IO Unit
     mismatch.notSameNormal
   let _exact : ¬ Machine.Suspending.Equivalent .allOutcomes (HostPromise.Worlds []) graph.installed mutant :=
     mismatch.notEquivalent .allOutcomes
+  let pair ← IO.ofExcept (checkProbePair graph.installed mutant)
+  let ⟨count, same⟩ ← registration pair
+  let .error "changed suffix" := MachineDirectCall.sharedAfter pair (exchangeWorld false) display 93 count same
+    | throw (IO.userError "the reached call did not reject the changed false branch")
   match checkMoveSchedule [] graph.installed mutant true with
   | .error refusal =>
     unless refusal.scheduleFailure.isSome do
@@ -310,9 +315,12 @@ def test : IO Unit := do
       unless steps > 0 do throw (IO.userError "the exact schedule check recorded no transposition")
     let display := moved.startupDisplay
     let pair ← IO.ofExcept (checkProbePair graph.installed moved.layout.installed)
-    let count ← registrationIndex pair
-    checkWorld pair count display false
-    checkWorld pair count display true
+    let ⟨count, same⟩ ← registration pair
+    let missing := { exchangeWorld false with hostRef := fun _ _ => none }
+    let .error "incomplete machine prefix" := MachineDirectCall.sharedAfter pair missing display 93 count same
+      | throw (IO.userError "an unanswered registrar lookup supplied a call site")
+    checkWorld pair count same display false
+    checkWorld pair count same display true
     checkMissedBranch graph display
     let world := exchangeWorld false
     have context := GraphState.applyKeepGoing_context accepted
