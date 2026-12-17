@@ -526,10 +526,10 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 	}
 	attribution := defaultAttribution()
 	attribution.Baggage = []*llmingressconfig.Field{
-		claimField("litellm.metadata.spend_logs_metadata.agentplane.namespace", verifiedNamespace),
-		claimField("litellm.metadata.spend_logs_metadata.agentplane.service_account", verifiedServiceAccount),
-		claimField("litellm.metadata.spend_logs_metadata.agentplane.pod_name", verifiedPodName),
-		claimField("litellm.metadata.spend_logs_metadata.agentplane.pod_uid", verifiedPodUID),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.namespace", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.service_account", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SERVICE_ACCOUNT),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.pod_name", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.pod_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID),
 	}
 	forwarded, err := forwardedHeaders(headers, principal, attribution)
 	if err != nil {
@@ -576,8 +576,8 @@ func TestCredentialAndIdentityHeadersAreReplacedByVerifiedOnes(t *testing.T) {
 		})
 	}
 	custom := &llmingressconfig.Attribution{
-		JsonHeaders: []*llmingressconfig.JsonHeader{{Name: proto.String("X-Custom-Verified"), Fields: []*llmingressconfig.Field{claimField("Pod.Name", verifiedPodName)}}},
-		Baggage:     []*llmingressconfig.Field{claimField("custom.PodUid", verifiedPodUID)},
+		JsonHeaders: []*llmingressconfig.JsonHeader{{Name: proto.String("X-Custom-Verified"), Fields: []*llmingressconfig.Field{claimField("Pod.Name", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME)}}},
+		Baggage:     []*llmingressconfig.Field{claimField("custom.PodUid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID)},
 	}
 	headers.Set("X-Custom-Verified", `{"Pod.Name":"forged"}`)
 	customForwarded, err := forwardedHeaders(headers, principal, custom)
@@ -602,9 +602,9 @@ func TestIdentityCallerIsAttributedByIdentityWithoutAccountClaims(t *testing.T) 
 	}
 	attribution := defaultAttribution()
 	attribution.Baggage = []*llmingressconfig.Field{
-		claimField("agentplane.namespace", verifiedNamespace),
-		claimField("agentplane.identity", verifiedIdentity),
-		claimField("agentplane.pod_uid", verifiedPodUID),
+		claimField("agentplane.namespace", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE),
+		claimField("agentplane.identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
+		claimField("agentplane.pod_uid", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID),
 	}
 	forwarded, err := forwardedHeaders(http.Header{}, subject, attribution)
 	if err != nil {

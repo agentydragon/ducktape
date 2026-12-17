@@ -64,8 +64,8 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
 	c.settings.Attribution.Baggage = []*llmingressconfig.Field{
-		claimField("litellm.metadata.spend_logs_metadata.agentplane.identity", verifiedIdentity),
-		claimField("litellm.metadata.spend_logs_metadata.agentplane.session_id", verifiedSessionID),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.session_id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID),
 		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.step_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID.Enum()},
 		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID.Enum()},
 		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_no"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO.Enum()},
@@ -217,10 +217,10 @@ func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
 	attribution := &llmingressconfig.Attribution{
 		JsonHeaders: []*llmingressconfig.JsonHeader{{
 			Name:   proto.String("x-test-verified"),
-			Fields: []*llmingressconfig.Field{claimField("test.session", verifiedSessionID)},
+			Fields: []*llmingressconfig.Field{claimField("test.session", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)},
 		}},
-		Baggage: []*llmingressconfig.Field{claimField("test.baggage.session", verifiedSessionID)},
-		Headers: []*llmingressconfig.Field{claimField("x-test-session", verifiedSessionID)},
+		Baggage: []*llmingressconfig.Field{claimField("test.baggage.session", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)},
+		Headers: []*llmingressconfig.Field{claimField("x-test-session", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)},
 	}
 	const sessionID = "00000000-0000-4000-8000-000000000088"
 	withSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, map[verifiedClaim]string{verifiedSessionID: sessionID})
@@ -269,7 +269,7 @@ func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
 	c := testConfig(backend.URL)
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
-	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)}
+	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)}
 	var logs bytes.Buffer
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
@@ -313,7 +313,7 @@ func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
 // strip_headers removes the named caller headers whatever their spelling, reports each once, and leaves the rest.
 func TestStripHeadersRemovesNamedCallerHeaders(t *testing.T) {
 	attribution := &llmingressconfig.Attribution{
-		Headers:      []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)},
+		Headers:      []*llmingressconfig.Field{claimField("x-litellm-session-id", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID)},
 		StripHeaders: []string{"x-litellm-trace-id", "session-id"},
 	}
 	headers := http.Header{"X-Litellm-Trace-Id": {"forged"}, "Session-Id": {"forged"}, "X-Litellm-Session-Id": {"forged"}, "X-Other": {"kept"}}
