@@ -38,12 +38,12 @@ private theorem discard {w : World} {s : State w} {env : Env} {x : Name} {c : Ad
 declaration budget at the reached state, not the starting state of the program.
 Both orders use the same fuel, including when the read itself cannot finish.
 The suffix receives the same full state (including jobs and saved frames). -/
-theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display)
+theorem crossApart {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display)
     {initial reached : State World.probe} {pre : List LinkedUnit}
     {id peer : Nat} {kind : DeclKind} {name x : Name} {e : Expr} {env reader : Env}
     {c : Addr} {v : Val} {mutable : Bool}
     (owned : localPivotOk (id, .decl kind name e, env) = true)
-    (frame : CheckedPivot initial pre [(peer, .expr (.var x), reader)] (id, .decl kind name e, env))
+    (away : c.region ≠ id+1)
     (budget : MachineDeclaration.BudgetFor worlds reached (id, .decl kind name e, env))
     (operand : MachineRegion.Operand w (id+1) (fun _ => False) env e)
     (bound : reader.vars.lookup x = some c) (live : reached.cellAt c = some ⟨some v, mutable⟩)
@@ -59,10 +59,6 @@ theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display
   let s := linkState w d reached
   let t := linkState w d budget.next
   let pivot := CoreJS.inRegion id (Machine.execStmt n env (.decl kind name e) : M w Flow)
-  have away : c.region ≠ id+1 := by
-    have isolated := frame.scope (peer, .expr (.var x), reader) (by simp)
-    apply (isolated.2 (.cell c) ?_).1
-    simp [Stmt.free, Expr.free, Env.capture, Env.nodes, bound]
   have first : pivot s = if n < budget.threshold then .fuel else .ok .normal t :=
     budget.run n w hw d
   have again : pivot {s with region := 0} = pivot s := rfl
@@ -84,6 +80,28 @@ theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display
     have root : ({t with region := 0} : State w) = t := by rw [eq]
     have read' := discard (s := t) bound (preserved.trans live) peer n
     by_cases low : n < 4 <;> simp only [M.bind_apply, read, read', low, ↓reduceIte, again, first, root]
+
+/-- The full linked frame establishes separation for the captured read. -/
+theorem cross {worlds : World → Prop} {w : World} (hw : worlds w) (d : Display)
+    {initial reached : State World.probe} {pre : List LinkedUnit}
+    {id peer : Nat} {kind : DeclKind} {name x : Name} {e : Expr} {env reader : Env}
+    {c : Addr} {v : Val} {mutable : Bool}
+    (owned : localPivotOk (id, .decl kind name e, env) = true)
+    (frame : CheckedPivot initial pre [(peer, .expr (.var x), reader)] (id, .decl kind name e, env))
+    (budget : MachineDeclaration.BudgetFor worlds reached (id, .decl kind name e, env))
+    (operand : MachineRegion.Operand w (id+1) (fun _ => False) env e)
+    (bound : reader.vars.lookup x = some c) (live : reached.cellAt c = some ⟨some v, mutable⟩)
+    (n : Nat) (reaches : ∀ mid, Machine.runUnits n pre (linkState w d initial) = .ok () mid →
+      mid = linkState w d reached) (suffix : List LinkedUnit) :
+    Machine.runUnits n (pre ++ (peer, .expr (.var x), reader) :: (id, .decl kind name e, env) :: suffix)
+        (linkState w d initial) =
+      Machine.runUnits n (pre ++ (id, .decl kind name e, env) :: (peer, .expr (.var x), reader) :: suffix)
+        (linkState w d initial) := by
+  have away : c.region ≠ id+1 := by
+    have isolated := frame.scope (peer, .expr (.var x), reader) (by simp)
+    apply (isolated.2 (.cell c) ?_).1
+    simp [Stmt.free, Expr.free, Env.capture, Env.nodes, bound]
+  exact crossApart hw d owned away budget operand bound live n reaches suffix
 
 end EsmSplit.Approaches.Operations.LinkedPivotRead
 end
