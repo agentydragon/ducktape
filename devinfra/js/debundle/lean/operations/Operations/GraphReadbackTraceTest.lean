@@ -386,11 +386,31 @@ private def checkStagedRejection
     | .error why => throw (IO.userError s!"delivery installation failed: {why}")
     | .ok (.ok r reached) =>
       have _sameStates : Res.ok r reached = originalTrace := Except.ok.inj (decoded.symm.trans transported)
-      have _completed := DeliveryCompletion.staged_success decoded
       checkTrace "installed" (.ok r reached)
+      if empty : reached.jobs = #[] then
+        throw (IO.userError "expected a residual job at the named delivery")
+      else
+        have _exhausted : ∃ first before,
+            ThenRejection.staged world valid cells display fuel actual templates = .ok (.ok first before) ∧
+            Machine.drainJobs fuel 4 before = .fuel := by
+          obtain ⟨first, before, _, prior, ran, _⟩ := DeliveryCompletion.staged_success decoded
+          exact ⟨first, before, prior, (Machine.runJobPrefix_pending ran empty).1⟩
+        pure ()
       unless (reached.objAt trailing).bind Obj.promise == some (.pending []) do
         throw (IO.userError "delivery consumed the independent job")
     | .ok result => checkTrace "installed" result
+
+    -- The fifth dispatch reads the value at delivery and appends its own digit.
+    let .fuel := Machine.drainJobs fuel 4 afterThrow
+      | throw (IO.userError "the named delivery was mistaken for a checkpoint")
+    let .ok () drained := Machine.drainJobs fuel 5 afterThrow
+      | throw (IO.userError "the independent listener did not finish")
+    let .ok (.num progress) _ := readCell cells.progress drained
+      | throw (IO.userError "missing live progress after the checkpoint")
+    let prior : Float := if extra.callbackThrows then 34568 else 34567
+    unless drained.jobs.isEmpty && progress == prior * 10 + 9 &&
+        (drained.objAt trailing).bind Obj.promise == some (.fulfilled (.num prior)) do
+      throw (IO.userError "the trailing listener saw the wrong delivery state")
 
     -- Substitute another real closure with the same live capture and digit update.
     let swapped := { afterThrow with world := { afterThrow.world with
