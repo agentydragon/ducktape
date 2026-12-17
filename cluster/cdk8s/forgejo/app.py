@@ -1,8 +1,7 @@
 """Forgejo: the Helm release, its git volume, S3 bucket, identity and credentials, metrics
 token, route, public SSH listener, disruption budget and ServiceMonitor.
 
-Hand-written beside the generated outputs: `forgejo-admin-password.sops.yaml`. OAuth OIDC credentials
-come from `tf/gitops/sso-providers/`.
+Hand-written beside the generated outputs: `forgejo-admin-password.sops.yaml`.
 """
 
 from __future__ import annotations
@@ -134,29 +133,9 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                 # Username and password from SOPS secret
                 "existingSecret": "forgejo-admin-password",
                 "email": "admin@allegedly.works",
-                # Password set once on creation, never reset (SSO for normal use)
+                # Password set once on creation, never reset
                 "passwordMode": "initialOnlyNoReset",
             },
-            # OAuth2 authentication sources
-            "oauth": [
-                {
-                    "name": "authentik",
-                    "provider": "openidConnect",
-                    "existingSecret": "forgejo-oauth-client-secret",
-                    "autoDiscoverUrl": (
-                        "https://auth.allegedly.works/application/o/forgejo/.well-known/openid-configuration"
-                    ),
-                    "iconUrl": "https://auth.allegedly.works/static/dist/assets/icons/icon.png",
-                    "scopes": "email profile",
-                    # Map the Authentik `groups` claim (emitted by the default `profile`
-                    # scope mapping) to Forgejo site-admin: members of the `forgejo-admins`
-                    # Authentik group (tf/gitops/sso-providers/main.tf) are promoted to admin
-                    # on OIDC login, non-members demoted. The built-in local admin account is
-                    # unaffected (not an OAuth2 user). Takes effect on the user's next login.
-                    "groupClaimName": "groups",
-                    "adminGroup": "forgejo-admins",
-                }
-            ],
             "config": {
                 "APP_NAME": "Forgejo: Beyond coding. We forge.",
                 "RUN_MODE": "prod",
@@ -214,16 +193,8 @@ def _values(storage: s3.PrivateBucket) -> dict[str, object]:
                     "NAME": db.DATABASE,
                     "USER": db.DATABASE,
                 },
-                # Block public signup. Authentik first login provisions agentydragon before
-                # the forgejo-agentydragon Workspace attaches SSH keys.
+                # Block public signup.
                 "service": {"DISABLE_REGISTRATION": True},
-                "oauth2_client": {
-                    "REGISTER_EMAIL_CONFIRM": False,
-                    "ENABLE_AUTO_REGISTRATION": True,
-                    "USERNAME": "nickname",
-                    "UPDATE_AVATAR": True,
-                    "ACCOUNT_LINKING": "login",
-                },
                 # Object storage on SeaweedFS S3: packages (container registry), LFS,
                 # attachments, artifacts. Git repos stay on the seaweedfs-ovh-ssd PVC — git
                 # needs a POSIX filesystem, so there's no S3 backend for repos. Creds are

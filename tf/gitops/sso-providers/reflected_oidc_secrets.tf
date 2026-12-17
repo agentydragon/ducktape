@@ -12,10 +12,6 @@ locals {
       name               = "cli-proxy-api-admin-oidc"
       allowed_namespaces = "cli-proxy-api"
     }
-    forgejo = {
-      name               = "forgejo-oauth-client-secret"
-      allowed_namespaces = "forgejo,flux-system"
-    }
     grafana = {
       name               = "grafana-oidc-config"
       allowed_namespaces = "monitoring"
@@ -58,11 +54,6 @@ locals {
       MANAGEMENT_OIDC_CLIENT_SECRET    = authentik_provider_oauth2.providers["cli_proxy_api_admin"].client_secret
       MANAGEMENT_OIDC_REDIRECT_URL     = "https://cli-proxy-api-admin.allegedly.works/v8/management/auth/oidc/callback"
       MANAGEMENT_OIDC_ALLOWED_SUBJECTS = tostring(authentik_user.agentydragon.id)
-    }
-    forgejo = {
-      # The Forgejo chart expects `key` for client ID and `secret` for client secret.
-      key    = authentik_provider_oauth2.providers["forgejo"].client_id
-      secret = authentik_provider_oauth2.providers["forgejo"].client_secret
     }
     grafana = {
       GF_AUTH_GENERIC_OAUTH_CLIENT_ID     = authentik_provider_oauth2.providers["grafana"].client_id
@@ -133,10 +124,6 @@ moved {
 moved {
   from = kubernetes_secret.cli_proxy_api_admin_oidc
   to   = kubernetes_secret.reflected_oidc["cli_proxy_api_admin"]
-}
-moved {
-  from = kubernetes_secret.forgejo_oauth
-  to   = kubernetes_secret.reflected_oidc["forgejo"]
 }
 moved {
   from = kubernetes_secret.grafana_oidc

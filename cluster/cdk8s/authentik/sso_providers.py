@@ -36,6 +36,8 @@ def chart(app: App) -> Chart:
                     "airlock-oidc-config",
                     "claude-session-sync-oidc",
                     "cli-proxy-api-admin-oidc",
+                    # CLEANUP(added 2026-12-17): Remove once an sso-providers apply has deleted the
+                    #   retired Forgejo OIDC client Secret (tf/gitops/sso-providers dropped it).
                     "forgejo-oauth-client-secret",
                     "gitlab-oidc",
                     "grafana-oidc-config",

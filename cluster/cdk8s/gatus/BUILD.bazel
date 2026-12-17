@@ -26,7 +26,6 @@ py_library(
         "//cluster/cdk8s:website",
         "//cluster/cdk8s/atuin:server",
         "//cluster/cdk8s/authentik:app",
-        "//cluster/cdk8s/forgejo:app",
         "//cluster/cdk8s/grocy:app",
         "//cluster/cdk8s/litellm:endpoint",
         "//cluster/cdk8s/matrix",
