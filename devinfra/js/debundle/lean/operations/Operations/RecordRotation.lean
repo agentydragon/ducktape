@@ -31,16 +31,16 @@ def value? (ps : List HostPromise) (s : State World.probe) (a : Option Addr) (en
       let f ← ReachedRecord.field? s addr env root key
       return ⟨_,_,⟨.field fresh f⟩⟩
   | .get (.prim (.globalRef name) []) (.str key) => do
-    let ⟨entry, member, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps)
+    let ⟨_, member, same, direct⟩ ← StableIntrinsic.selectDirect? (HostPromise.intrinsics ps)
       (.get (.prim (.globalRef name) []) (.str key))
     return ⟨_,_,⟨same.symm ▸ Value.host member direct⟩⟩
-  | .binary .mul (.num k) (.var x) => do
+  | .binary .mul (.num _) (.var x) => do
     let ⟨cell,bound⟩ ← (env.vars.lookup x).attach
     match live : s.cellAt cell with
-    | some ⟨some (.num n), mutable⟩ => return ⟨_,_,⟨.scale bound live⟩⟩
+    | some ⟨some (.num _), _⟩ => return ⟨_,_,⟨.scale bound live⟩⟩
     | _ => none
   | e => do
-    let ⟨v,hit⟩ ← e.literalValue?.attach
+    let ⟨_,hit⟩ ← e.literalValue?.attach
     return ⟨_,_,⟨.literal hit⟩⟩
 
 theorem Value.machine {ps s a env e v m} (f : Value ps s a env e v m)
@@ -75,11 +75,11 @@ inductive Rows (ps : List HostPromise) (a : Option Addr) :
 def rows? (ps : List HostPromise) (a : Option Addr) (s : State World.probe) : (us : List LinkedUnit) →
     Option ((next : State World.probe) × PLift (Rows ps a s us next))
   | [] => some ⟨s,⟨.nil⟩⟩
-  | (id, .decl .const x e, env) :: us => do
+  | (_, .decl .const x e, env) :: us => do
     let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
     guard (s.cellAt dest).isSome
-    let ⟨v,m,⟨value⟩⟩ ← value? ps s a env e
-    let ⟨next,⟨tail⟩⟩ ← rows? ps a {s.assign dest v with region := 0} us
+    let ⟨v,_,⟨value⟩⟩ ← value? ps s a env e
+    let ⟨_,⟨tail⟩⟩ ← rows? ps a {s.assign dest v with region := 0} us
     return ⟨_,⟨.cons bound value tail⟩⟩
   | _ => none
 

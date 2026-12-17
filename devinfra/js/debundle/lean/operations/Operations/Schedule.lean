@@ -389,7 +389,7 @@ theorem checkDensePlacement_discarded_scalar (ps : List HostPromise) {p q : Prog
       have ok := List.all_eq_true.mp h _ member
       cases e <;> first | contradiction | cases ok
   cases offered : ps.contains .nativeArrayIteration <;>
-    simp [checkDensePlacement?, checkDenseWork?, MachineFamily.prepare, offered, reject, guard]
+    simp [checkDensePlacement?, checkDenseWork?, MachineFamily.prepare, reject, guard]
 
 /-- Prove the move by exact adjacent exchanges when possible. Otherwise run
 allocation-only declarations ahead of crossed units by the linked pivot rule:
