@@ -23,6 +23,31 @@
       notification `Source` (`session_dispatcher/internal/store/subscription.go:305`); sampler code-mode
       action receipt in a protocol event (`sampler/internal/residentruntime/session/codemode_actions.go:253`).
 
+- [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
+      carry a name only for an explicit search by name. Agentplane has one namespace, so drop
+      namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
+      stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
+      each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
+      Remaining:
+  - Runtime and app protos: `sandbox_uid` in `env/runtime/control/environment_runtime.proto`
+    and `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
+    `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
+  - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
+    `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,
+    `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
+    (`proto/identity.proto`).
+  - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
+    columns (`session_dispatcher/migrations/dispatcher/00042_baseline.sql`). Rename them in new
+    migrations that old and new replicas can both run against.
+  - Decide where History gets Environment names, so `ExactEnvironment.name`
+    (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
+    asks EnvironmentService when it records each event.
+  - Decide one noun, Session or Thread, for the same object across the APIs.
+  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`,
+    `firecracker/config.proto`'s `sandbox_uid`) wait for protobuf settings adoption: settings
+    files are keyed by field name.
+  - Rename the `sandboxes/api` package last, once nothing uses the old names.
+
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
       Kubernetes declarations and PolicyService clients together, including unknown future variants.
