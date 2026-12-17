@@ -5174,6 +5174,13 @@ executable_test(
 )
 
 executable_test(
+    name = "dense_redirect_test",
+    src = "Operations/DenseRedirectTest.lean",
+    module_system = True,
+    deps = [":operations_schedule"],
+)
+
+executable_test(
     name = "dense_scalar_test",
     src = "Operations/DenseScalarTest.lean",
     module_system = True,
