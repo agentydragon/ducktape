@@ -2699,6 +2699,16 @@ assert_no_deps(
     targets = ["//devinfra/js/debundle/lean:corejs_factory_scope"],
 )
 
+executable_test(
+    name = "corejs_factory_scope_test",
+    src = "EsmSplit/CoreJS/FactoryScopeTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_factory_scope",
+        ":corejs_link_world",
+    ],
+)
+
 lean_library(
     name = "corejs_factory_frame",
     srcs = ["EsmSplit/CoreJS/FactoryFrame.lean"],
@@ -2727,6 +2737,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.FactoryBinding.transfer",
+        "CoreJS.PrefixProjection.FactoryAt.transferExcept",
         "CoreJS.factoryInitializerLocal",
         "CoreJS.local_enterFactory",
         "CoreJS.local_factory",
