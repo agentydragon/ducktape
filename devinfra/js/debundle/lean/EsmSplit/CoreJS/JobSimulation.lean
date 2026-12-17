@@ -144,7 +144,7 @@ theorem transfer_throw_at {pre : List Job} {x : State W} {v : Val}
       have right := stepExpectedJob_throw_iff.mp checked
       obtain ⟨actual, later, fifo⟩ : ∃ actual later, x.jobs.toList = actual :: later := by
         cases q : x.jobs.toList with
-        | nil => simp [stepJob, q] at failed
+        | nil => simp [stepJob_eq, q] at failed
         | cons head tail => exact ⟨head, tail, rfl⟩
       exact ⟨user, y, b, actual, later, other, fifo, by rw [← initial.jobs, fifo],
         right, seen, fun budget => ⟨drainJobs_throw_after_prefix ran failed budget,

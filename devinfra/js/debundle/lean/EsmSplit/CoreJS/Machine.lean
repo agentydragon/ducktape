@@ -789,10 +789,10 @@ def runJob (fuel : Nat) (job : Job) : M W Unit :=
 /-- Remove exactly the oldest job before dispatch, so both calls enqueue
 behind the remaining FIFO. Only an empty queue returns `none`. -/
 def stepJob (fuel : Nat) : M W (Option (Job × ReactionResult W)) := fun s =>
-  match s.jobs.toList with
-  | [] => .ok none s
-  | job :: later =>
-    ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := later.toArray }
+  match s.jobs[0]? with
+  | none => .ok none s
+  | some job =>
+    ((fun r => some (job, r)) <$> executeJob fuel job) { s with jobs := s.jobs.eraseIdxIfInBounds 0 }
 
 /-- Reporting a callback exception does not abort dispatch. Until host error
 events are modeled, such a checkpoint cannot certify a normal startup. -/

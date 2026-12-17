@@ -617,6 +617,7 @@ lean_proof_test(
     ],
     required_theorems = [
         "CoreJS.Machine.runJob_reaction",
+        "CoreJS.Machine.stepJob_eq",
         "CoreJS.Machine.stepJob_none_iff",
         "CoreJS.Machine.stepJob_some_iff",
         "CoreJS.Machine.stepJob_calls",
