@@ -1,5 +1,5 @@
 rule_files:
-  - platform-monitoring-rules.yaml
+  - control-plane-io-alerts.yaml
 evaluation_interval: 1m
 tests:
   - name: system disk info covers workers while control-plane alerts remain scoped
@@ -13,12 +13,16 @@ tests:
         values: 0+57x39
       - series: kube_node_role{node="test-control-plane",role="control-plane"}
         values: 1x40
+      - series: container_fs_writes_bytes_total{node="test-control-plane",namespace="test-ns",pod="control-plane-writer",container="app",device="/dev/nvme1n1"}
+        values: 0+70000000x39
       - series: kube_pod_info{namespace="monitoring",pod="prometheus-node-exporter-test-worker",node="test-worker"}
         values: 1x40
       - series: node_filesystem_size_bytes{namespace="monitoring",pod="prometheus-node-exporter-test-worker",device="/dev/sda5",mountpoint="/var"}
         values: 100x40
       - series: node_disk_io_time_seconds_total{namespace="monitoring",pod="prometheus-node-exporter-test-worker",device="sda"}
         values: 0+57x39
+      - series: container_fs_writes_bytes_total{node="test-worker",namespace="test-ns",pod="worker-writer",container="app",device="/dev/sda"}
+        values: 0+70000000x39
     promql_expr_test:
       - expr: cluster:talos_system_disk_device_info
         eval_time: 1m
@@ -27,13 +31,17 @@ tests:
             value: 1
           - labels: cluster:talos_system_disk_device_info{node="test-worker",disk="sda",device_path="/dev/sda"}
             value: 1
-      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|WorkerSystemDiskBusy",alertstate="firing"}
+      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|ControlPlanePodSystemDiskWriterHigh|WorkerSystemDiskBusy",alertstate="firing"}
         eval_time: 24m
-        exp_samples: []
-      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|WorkerSystemDiskBusy",alertstate="firing"}
+        exp_samples:
+          - labels: ALERTS{alertname="ControlPlanePodSystemDiskWriterHigh",alertstate="firing",node="test-control-plane",namespace="test-ns",pod="control-plane-writer",device_path="/dev/nvme1n1",severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname=~"ControlPlaneSystemDiskBusy|ControlPlanePodSystemDiskWriterHigh|WorkerSystemDiskBusy",alertstate="firing"}
         eval_time: 26m
         exp_samples:
           - labels: ALERTS{alertname="ControlPlaneSystemDiskBusy",alertstate="firing",node="test-control-plane",disk="nvme1n1",device_path="/dev/nvme1n1",severity="warning"}
+            value: 1
+          - labels: ALERTS{alertname="ControlPlanePodSystemDiskWriterHigh",alertstate="firing",node="test-control-plane",namespace="test-ns",pod="control-plane-writer",device_path="/dev/nvme1n1",severity="warning"}
             value: 1
           - labels: ALERTS{alertname="WorkerSystemDiskBusy",alertstate="firing",node="test-worker",disk="sda",device_path="/dev/sda",severity="warning"}
             value: 1
