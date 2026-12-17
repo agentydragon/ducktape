@@ -20,18 +20,13 @@ func goldenIngest(t *testing.T, d githubfixture.GoldenDelivery) githubstate.Inge
 	}
 	ingest := githubstate.Ingest{
 		AppID: d.Ingest.AppID, DeliveryID: d.Ingest.DeliveryID, InstallationID: d.Ingest.InstallationID,
-		Event: d.Ingest.Event, Digest: digest, Payload: d.Ingest.Payload, Action: d.Ingest.Action, HeadSHA: d.Ingest.HeadSHA,
+		Event: d.Ingest.Event, Digest: digest, Payload: d.Ingest.Payload, Action: d.Ingest.Action, Projection: githubstate.Projection{HeadSHA: d.Ingest.HeadSHA},
 	}
 	if d.Ingest.RepositoryID != nil {
 		ingest.Repository = &githubmodel.Repository{ID: *d.Ingest.RepositoryID, Name: *d.Ingest.RepositoryName}
 	}
 	for _, subject := range d.Ingest.Subjects {
 		ingest.Subjects = append(ingest.Subjects, githubstate.SubjectKey{RepositoryID: subject.RepositoryID, Kind: subject.Kind, Key: subject.SubjectKey})
-	}
-	for _, revision := range d.Ingest.Revisions {
-		ingest.Revisions = append(ingest.Revisions, githubmodel.HeadRevision{
-			Repository: githubmodel.Repository{ID: revision.RepositoryID, Name: revision.RepositoryName}, SHA: revision.SHA,
-		})
 	}
 	return ingest
 }

@@ -1,0 +1,324 @@
+// The Policy Controller's settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.policy_controller;
+
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/policy_controller/policycontrollerconfig";
+
+// The kind of Identity claim a service owns.
+enum ClaimOwnerKind {
+  CLAIM_OWNER_KIND_UNSPECIFIED = 0;
+  CLAIM_OWNER_KIND_SANDBOX = 1;
+  CLAIM_OWNER_KIND_SESSION = 2;
+  CLAIM_OWNER_KIND_CONNECTION = 3;
+}
+
+message Settings {
+  option (buf.validate.message).oneof = {fields: ["claim_owner_kinds", "claim_owners"]};
+  option (buf.validate.message).oneof = {
+    fields: [
+      "workload_reader_scopes",
+      "workload_reader_namespaces"
+    ]
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.binding_sweep_interval.required"
+    message: "binding_sweep_interval or binding_sweep_interval_seconds is required"
+    expression: "has(this.binding_sweep_interval) || has(this.binding_sweep_interval_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.binding_sweep_interval.one_form"
+    message: "set binding_sweep_interval or binding_sweep_interval_seconds, not both"
+    expression: "!(has(this.binding_sweep_interval) && has(this.binding_sweep_interval_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.service_client_trust"
+    message: "PolicyService service allowlists require grpc_tls.client_ca_file"
+    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.claim_owners) + size(this.workload_reader_namespaces) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.kubernetes_one_form"
+    message: "kubernetes replaces kubernetes_enabled, subject_namespaces, accounts_namespace, environment_service, workload_issuer and workload_namespaces"
+    expression: "!has(this.kubernetes) || !has(this.kubernetes_enabled) && size(this.subject_namespaces) == 0 && !has(this.accounts_namespace) && !has(this.environment_service) && !has(this.workload_issuer) && size(this.workload_namespaces) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.kubernetes_mode"
+    message: "Kubernetes mode requires subject_namespaces, accounts_namespace and environment_service"
+    expression: "has(this.kubernetes) || !this.kubernetes_enabled || size(this.subject_namespaces) > 0 && has(this.accounts_namespace) && has(this.environment_service)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.kubernetes_settings"
+    message: "Kubernetes settings require kubernetes_enabled"
+    expression: "this.kubernetes_enabled || size(this.subject_namespaces) == 0 && !has(this.accounts_namespace) && !has(this.workload_issuer) && size(this.workload_namespaces) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.workload_issuance"
+    message: "workload_issuer and workload_namespaces are set together"
+    expression: "has(this.workload_issuer) == (size(this.workload_namespaces) > 0)"
+  };
+  // settings.kubernetes_one_form leaves at most one of the two issuer namespace lists non-empty, here and in
+  // settings.workload_reader_scope.
+  option (buf.validate.message).cel = {
+    id: "settings.workload_writer_scope"
+    message: "workload writer scopes require issuer namespaces"
+    expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.workload_namespaces || ns in this.kubernetes.workload_issuance.namespaces)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.workload_reader_scope"
+    message: "workload reader scopes must be issuer namespaces"
+    expression: "this.workload_reader_scopes.all(caller, this.workload_reader_scopes[caller].namespaces.all(ns, ns in this.workload_namespaces || ns in this.kubernetes.workload_issuance.namespaces))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.distinct_listeners"
+    message: "grpc_tls.listen must differ from metrics and health listeners"
+    expression: "this.grpc_tls.listen != this.metrics_bind_address && this.grpc_tls.listen != this.health_probe_bind_address"
+  };
+
+  // Kubernetes mode: Kubernetes reconciliation and live target reads. While the deprecated flat fields remain, an
+  // absent kubernetes falls back to them, and so to Kubernetes mode unless kubernetes_enabled is false.
+  Kubernetes kubernetes = 22;
+  // Deprecated: use kubernetes. The flat Kubernetes fields below are subject_namespaces, accounts_namespace,
+  // environment_service, workload_issuer and workload_namespaces.
+  // CLEANUP(added 2026-12-17): step 2, producers write kubernetes once every Policy Controller runs this release (API-only
+  //   producers keep kubernetes_enabled: false until step 3); step 3, reserve the flat fields, drop the
+  //   settings.kubernetes_* and settings.workload_issuance rules and the flat-field reader, and absent kubernetes
+  //   means API-only.
+  bool kubernetes_enabled = 1 [
+    deprecated = true,
+    default = true
+  ];
+  // Policy catalog namespace returned by the API.
+  string policy_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  ];
+  // Deprecated: use kubernetes.subject_namespaces.
+  repeated string subject_namespaces = 3 [
+    deprecated = true,
+    (buf.validate.field).repeated = {
+      unique: true
+      items: {
+        string: {
+          max_len: 63
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
+      }
+    }
+  ];
+  // Deprecated: use kubernetes.accounts_namespace.
+  string accounts_namespace = 4 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  ];
+  // Where Prometheus metrics are served; "0" disables them.
+  string metrics_bind_address = 5 [
+    default = ":8080",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Where /healthz and /readyz are served: a TCP address, or "fd:N" for an inherited listener.
+  string health_probe_bind_address = 6 [
+    default = ":8081",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Server-authenticated TLS listener for PolicyService.
+  agentplane.net.peertls.ServerTLSListener grpc_tls = 7 [(buf.validate.field).required = true];
+  // Exact service SPIFFE IDs allowed to read all policy resources.
+  repeated string reader_services = 8 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to create and revoke operator policy resources.
+  repeated string writer_services = 9 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to create, update and delete policy sets and bindings.
+  repeated string policy_manager_services = 10 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed the Identity claim methods, each with the kind of claim it owns. A claim's owner
+  // kind is derived from the caller's entry, never from a request.
+  map<string, ClaimOwnerKind> claim_owner_kinds = 20 [(buf.validate.field).map.values.enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use claim_owner_kinds.
+  // CLEANUP(added 2026-12-17): reserve once the producers write claim_owner_kinds (step 2 of the enum roll).
+  map<string, string> claim_owners = 11 [
+    deprecated = true,
+    (buf.validate.field).map.values.string = {
+      in: [
+        "sandbox",
+        "session",
+        "connection"
+      ]
+    }
+  ];
+  // Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials. The Policy Controller
+  // checks the callers' SPIFFE IDs at startup.
+  map<string, Namespaces> workload_reader_scopes = 21;
+  // Deprecated: use workload_reader_scopes. The Policy Controller checks these scopes at startup: protovalidate-py's
+  // CEL misreads ListValue items.
+  // CLEANUP(added 2026-12-17): step 2, producers write workload_reader_scopes once every Policy Controller runs this
+  //   release; step 3, reserve this field.
+  map<string, google.protobuf.ListValue> workload_reader_namespaces = 12 [deprecated = true];
+  WorkloadWriterNamespaces workload_writer_namespaces = 13;
+  // Deprecated: use kubernetes.workload_issuance.issuer.
+  string workload_issuer = 14 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Deprecated: use kubernetes.workload_issuance.namespaces.
+  repeated string workload_namespaces = 15 [
+    deprecated = true,
+    (buf.validate.field).repeated = {
+      unique: true
+      items: {
+        string: {
+          max_len: 63
+          pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
+      }
+    }
+  ];
+  // Deprecated: use kubernetes.environment_service.
+  EnvironmentServicePeer environment_service = 16 [deprecated = true];
+  // Upper bound of the Policy Controller's database connection pool.
+  int32 database_max_connections = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 100
+    }
+  ];
+  // Deprecated: use binding_sweep_interval. CLEANUP(added 2026-12-16): remove after producers write
+  // binding_sweep_interval (contract PRs).
+  int32 binding_sweep_interval_seconds = 18 [
+    deprecated = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 3600
+    }
+  ];
+  // How often to sweep policies for expiry and, in Kubernetes mode, check their owners.
+  google.protobuf.Duration binding_sweep_interval = 19 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 3600}
+  }];
+
+  // Retired; a file still carrying them gets the unknown-key warning.
+  reserved identity_store, workload_reader_services;
+}
+
+message Namespaces {
+  repeated string namespaces = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+}
+
+// Kubernetes mode's settings.
+message Kubernetes {
+  // Namespaces whose ServiceAccounts a PolicyBinding may bind.
+  repeated string subject_namespaces = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      string: {
+        max_len: 63
+        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    }
+  }];
+  // Additional namespace whose standing ServiceAccounts a ServiceAccountGrant may name.
+  string accounts_namespace = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  ];
+  // EnvironmentService, which answers the Sandbox checks of launcher grants, Sandbox grants and registrations, and the
+  // owner checks.
+  EnvironmentServicePeer environment_service = 3 [(buf.validate.field).required = true];
+  // Absent issues no workload registrations.
+  WorkloadIssuance workload_issuance = 4;
+}
+
+// Workload registrations this controller issues certificates for.
+message WorkloadIssuance {
+  // cert-manager ClusterIssuer that signs workload registrations' certificates.
+  string issuer = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Namespaces whose workload registrations this controller issues.
+  repeated string namespaces = 2 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      string: {
+        max_len: 63
+        pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    }
+  }];
+}
+
+message WorkloadWriterNamespaces {
+  // Namespaces the Sandbox Controller may manage workload registrations in.
+  repeated string sandbox_controller = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+  // Namespaces in which Actions may manage Action-box registrations.
+  repeated string actions = 2 [(buf.validate.field).repeated.unique = true];
+  // Namespaces in which the Crossplane provider may manage standing registrations.
+  repeated string standing = 3 [(buf.validate.field).repeated.unique = true];
+}
+
+// EnvironmentService over mutual TLS with the Policy Controller's SVID.
+message EnvironmentServicePeer {
+  option (buf.validate.message).cel = {
+    id: "environment_service.server_uri"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.caller_svid"
+    message: "environment_service.tls.client_uri must be spiffe://agentplane/policy-controller"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/policy-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.request_timeout.required"
+    message: "request_timeout or request_timeout_s is required"
+    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
+
+  // Environments gRPC host:port for EnvironmentService.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
+  // PRs).
+  double request_timeout_s = 2 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
+  // Verify the Environments SVID and present the Policy Controller SVID.
+  agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
+}

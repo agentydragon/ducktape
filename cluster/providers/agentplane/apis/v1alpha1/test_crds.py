@@ -49,7 +49,6 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         pod_template = {"spec": {"containers": [{"name": "test-runtime", "image": "test-image:1"}]}}
         state_volume = {"name": "test-state", "claim": {}, "layout": {"type": "DirectoryTree"}}
         for kind, plural, valid, invalid in (
-            ("ManagedServiceAccount", "managedserviceaccounts", {}, {"expiresAt": "invalid"}),
             (
                 "KubernetesRoleSet",
                 "kubernetesrolesets",
@@ -63,6 +62,12 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
                 {"roleSets": [], "serviceAccount": {"namespace": "test", "name": "reader"}},
             ),
             ("Identity", "identities", {"description": "A test agent"}, {"description": ""}),
+            (
+                "StandingWorkloadRegistration",
+                "standingworkloadregistrations",
+                {"identityName": "test-agent", "identityUid": "identity-uid"},
+                {"identityName": ""},
+            ),
             ("PolicySet", "policysets", {"rules": [action_rule]}, {"rules": [{"type": "egress"}]}),
             (
                 "EnvironmentTemplate",
@@ -85,6 +90,7 @@ async def test_generated_crds_validate_the_agentplane_specs() -> None:
         await _check_policy_set_rules(api)
         await _check_policy_bindings(api)
         await _check_reference_policies(api)
+        await _check_standing_workload_reference_policies(api)
 
 
 async def _check_egress_credentials(api: k8s.CustomObjectsApi) -> None:
@@ -224,9 +230,13 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
             ]
         ),
         environment([{"boundIdentity": {"name": "worker"}}]),
+        environment([{"boundIdentity": pinned}]),
         environment([{"boundIdentity": {"self": True}}]),
         environment([{"boundIdentity": {"self": True}}], operations=["bind_session"]),
-        environment([{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["resume", "bind_session"]),
+        environment([{"sandbox": pinned}], operations=["read"]),
+        environment(
+            [{"sandbox": pinned, "boundIdentity": {"name": "worker"}}], operations=["read", "resume", "bind_session"]
+        ),
         environment([{"sandbox": {"name": "worker"}}, {"boundIdentity": {"self": True}}]),
     )
     for index, rule in enumerate(rules):
@@ -270,10 +280,11 @@ async def _check_policy_set_rules(api: k8s.CustomObjectsApi) -> None:
         environment([{"sandbox": {"name": "worker"}}], operations=["send_message"]),
         environment([{"sandbox": {"name": "worker"}}], operations=["bind_session"]),
         environment([{"sandbox": {"name": "worker"}}], operations=["resume", "bind_session"]),
-        environment([{"boundIdentity": {"self": True}}], operations=["read"]),
+        environment([{"boundIdentity": {"self": True}}], operations=["delete"]),
         environment([{}]),
         environment([{"sandbox": {}}]),
         environment([{"boundIdentity": {}}]),
+        environment([{"boundIdentity": {"self": True, "uid": pinned["uid"]}}]),
         environment([{"boundIdentity": {"name": "worker", "self": True}}]),
         environment([{"sandbox": {"name": "worker"}}], targets={"allSandboxes": True}),
     )
@@ -363,6 +374,29 @@ async def _check_reference_policies(api: k8s.CustomObjectsApi) -> None:
     )
     with pytest.raises(ApiException) as rejected:
         await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "policybindings", invalid)
+    assert rejected.value.status == 422, rejected.value.body
+
+
+async def _check_standing_workload_reference_policies(api: k8s.CustomObjectsApi) -> None:
+    declaration = _resource(
+        "StandingWorkloadRegistration",
+        "identity-resolution",
+        {"identityName": "test-agent"},
+        {"identity": {"resolve": "Always"}},
+    )
+    created = await api.create_namespaced_custom_object(
+        GROUP, "v1alpha1", "test", "standingworkloadregistrations", declaration
+    )
+    assert created["spec"]["referencePolicies"] == declaration["spec"]["referencePolicies"]
+
+    invalid = _resource(
+        "StandingWorkloadRegistration",
+        "invalid-identity-resolution",
+        {"identityName": "test-agent"},
+        {"identity": {"resolve": "Sometimes"}},
+    )
+    with pytest.raises(ApiException) as rejected:
+        await api.create_namespaced_custom_object(GROUP, "v1alpha1", "test", "standingworkloadregistrations", invalid)
     assert rejected.value.status == 422, rejected.value.body
 
 

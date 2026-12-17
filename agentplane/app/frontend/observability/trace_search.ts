@@ -1,9 +1,9 @@
-import type { TraceSearchSettings } from "../../app_service_pb";
+import type { TraceSearch } from "../../public_config_pb";
 
 type TraceTarget = { kind: "sandbox" | "session"; id: string };
 
 /** Make an Explore link whose TraceQL literal and URL query are independently escaped. */
-export function traceSearchUrl(settings: TraceSearchSettings, target: TraceTarget): string {
+export function traceSearchUrl(settings: TraceSearch, target: TraceTarget): string {
   const attribute = target.kind === "sandbox" ? "span.sandbox.name" : "span.session.id";
   const query = `{ ${attribute} = ${JSON.stringify(target.id)} && resource.deployment.environment.name = ${JSON.stringify(settings.deploymentEnvironment)} }`;
   const base = settings.grafanaBaseUrl.endsWith("/") ? settings.grafanaBaseUrl : `${settings.grafanaBaseUrl}/`;

@@ -142,7 +142,7 @@ function FormattedBody({
 }): JSX.Element {
   switch (format) {
     case "markdown":
-      return <Markdown source={body} streaming={streaming} openLinksInNewTab />;
+      return <Markdown source={body} streaming={streaming} openLinksInNewTab diagrams />;
     case "code":
       return <HighlightedText text={body} />;
     case "text":
@@ -335,7 +335,7 @@ function ReasoningPreview({
     >
       {body !== null && (
         <DisclosureBody>
-          <Markdown source={body} openLinksInNewTab />
+          <Markdown source={body} openLinksInNewTab diagrams />
         </DisclosureBody>
       )}
     </StepLine>

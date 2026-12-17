@@ -1,6 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.Iterator
+public import EsmSplit.CoreJS.OwnDataRead
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Array.Prototype
 
 @[expose] public section
 
@@ -12,14 +14,14 @@ namespace CoreJS
 
 variable {W : World}
 
-abbrev arrayIteratorKey : PropertyKey := .wellKnownSymbol .iterator
+abbrev arrayIteratorKey : PropertyKey := .symbol (.wellKnown .iterator)
 
 /-- The two own data descriptors needed to acquire a native Array cursor. -/
 def NativeArrayIteration (s : State W) : Prop :=
   (∃ o, s.objAt arrayProto = some o ∧ o.proxy = none ∧
     o.props.lookup arrayIteratorKey = some (.data (.host "Array.prototype.values") true false true)) ∧
   (∃ o, s.objAt arrayIteratorProto = some o ∧ o.proxy = none ∧
-    o.props.lookup (.str "next") = some (.data (.host "ArrayIterator.prototype.next") true false true))
+    o.props.lookup (.str "next") = some (.data arrayIteratorNextValue true false true))
 
 theorem NativeArrayIteration.extend {s t : State W} (h : NativeArrayIteration s)
     (keep : ∀ a o, s.objAt a = some o → t.objAt a = some o) : NativeArrayIteration t := by
@@ -48,32 +50,15 @@ def nativeArrayIteration? (s : State W) : Option (PLift (NativeArrayIteration s)
   | some p, some q =>
     match hm : p.props.lookup arrayIteratorKey, hn : q.props.lookup (.str "next") with
     | some (.data (.host "Array.prototype.values") true false true),
-        some (.data (.host "ArrayIterator.prototype.next") true false true) =>
-      if ordinary : p.proxy = none ∧ q.proxy = none then
-        some ⟨⟨⟨p, hp, ordinary.1, hm⟩, ⟨q, hq, ordinary.2, hn⟩⟩⟩
+        some (.data (.obj next) true false true) =>
+      if hNext : next = arrayIteratorNextAddr then
+        if ordinary : p.proxy = none ∧ q.proxy = none then
+          some ⟨⟨⟨p, hp, ordinary.1, hm⟩,
+            ⟨q, hq, ordinary.2, by simpa [arrayIteratorNextValue, hNext] using hn⟩⟩⟩
+        else none
       else none
     | _, _ => none
   | _, _ => none
-
-private theorem index_lt_objectCount {s : State W} {a : Addr} {o : Obj}
-    (hObj : s.objAt a = some o) : a.index < s.objectCount := by
-  unfold State.objAt at hObj
-  obtain ⟨region, hRegion, hLookup⟩ := Option.bind_eq_some_iff.mp hObj
-  have hIndex := (Array.getElem?_eq_some_iff.mp hLookup).1
-  rw [State.objectCount, ← Array.foldl_toList, ← List.foldl_map (f := Array.size) (g := (· + ·)), ←
-    List.sum_eq_foldl]
-  have leSum : ∀ xs : List Nat, region.size ∈ xs → region.size ≤ xs.sum := by
-    intro xs hm
-    induction xs with
-    | nil => contradiction
-    | cons x xs ih =>
-      simp only [List.mem_cons, List.sum_cons] at hm ⊢
-      rcases hm with hx | hxs
-      · omega
-      · have := ih hxs
-        omega
-  exact Nat.lt_of_lt_of_le hIndex (leSum _ (List.mem_map_of_mem (f := Array.size)
-    (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hRegion))))
 
 private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     (source : s.objAt a = some o) (ordinary : o.proxy = none) (parent : o.proto = some arrayProto)
@@ -91,7 +76,7 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
       simp [count, findProp, proxyLookup, proxyLookupStep, hostConstructorLookup, hostConstructorLookupStep,
         different, findOnPrototype, ordinary, ordinaryP,
         propertyAt, source, own, parent, hp, hm, h, integerIndex, arrayIteratorKey, PropertyKey.string?]
-  have method : getProp call (.obj a) (.wellKnownSymbol .iterator) s =
+  have method : getProp call (.obj a) (.symbol (.wellKnown .iterator)) s =
       .ok (.host "Array.prototype.values") s := by
     change getFrom call a (.obj a) arrayIteratorKey s = _
     have noProxy : proxyLookup s a arrayIteratorKey = none := by
@@ -101,10 +86,11 @@ private theorem getIterator_native {s : State W} {a : Addr} {o : Obj}
     rw [getFrom_of_noProxy call _ noProxy]
     simp only [getOrdinaryFromWith, M.bind_apply, found]
     rfl
-  have next : checkArrayIteratorNext s = .ok () s := by
-    simp only [checkArrayIteratorNext, M.bind_apply, getNonProxyObj, hq, ordinaryQ, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, hn]
+  have next : (checkArrayIteratorNext : M W Unit) s = .ok () s := by
+    simp [checkArrayIteratorNext, checkOwnDataMethod, M.bind_apply, getNonProxyObj, hq, ordinaryQ, hn,
+      arrayIteratorNextValue]
     rfl
-  simp only [getIterator, M.bind_apply, method, requireIteratorObject]
+  simp only [getIterator, M.bind_apply, method, arrayValuesSource]
   have addrResult : (pure a : M W Addr) s = .ok a s := rfl
   simp only [addrResult, next]
   rfl

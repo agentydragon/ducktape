@@ -10,17 +10,24 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
+	"go.opentelemetry.io/otel/metric"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -32,6 +39,14 @@ var (
 	untrustedMetadataHeaders = map[string]struct{}{
 		"x-litellm-agent-id": {}, "x-litellm-customer-id": {}, "x-litellm-spend-logs-metadata": {},
 	}
+	// providerCallHeaders are the headers a delegating central sampler sets to name the provider call it
+	// makes. Like every x-agentplane- header they are removed before forwarding; delegatedClaims turns the
+	// accepted ones into claims.
+	providerCallHeaders = map[string]verifiedClaim{
+		"x-agentplane-step-id":    verifiedStepID,
+		"x-agentplane-attempt-id": verifiedAttemptID,
+		"x-agentplane-attempt-no": verifiedAttemptNo,
+	}
 	identityHeaderPrefixes = []string{"x-agentplane-", "x-sandbox-", "x-pod-", "x-agent-", "x-thread-"}
 	proxyMethods           = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions, http.MethodHead}
 )
@@ -39,36 +54,37 @@ var (
 type ingressHandler struct {
 	// admission admits every inference request: a workload subject directly, or a configured
 	// central sampler acting for an Identity.
-	admission       auth.Rule
-	transport       *http.Transport
-	roundTripper    http.RoundTripper
-	baseURL         *url.URL
-	key             string
-	attribution     attributionConfig
-	codex           *codexCatalog
-	logBody         bool
-	logger          *slog.Logger
+	admission    auth.Rule
+	transport    *http.Transport
+	roundTripper http.RoundTripper
+	baseURL      *url.URL
+	key          string
+	attribution  *llmingressconfig.Attribution
+	codex        *codexCatalog
+	logBody      bool
+	logger       *slog.Logger
+	// strippedHeaders counts caller copies of configured attribution and strip_headers headers the ingress removed.
+	strippedHeaders metric.Int64Counter
 	pool            chan struct{}
 	poolWaitTimeout time.Duration
 }
 
 // newIngressHandler serves inference for the subjects resolver authenticates. identities, required
-// by central_sampler_identity_callers, reads the live Identities the central samplers may act for.
+// when central_sampler_services is non-empty, reads the live Identities the central samplers may act for.
 func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.IdentityUIDReader, logger *slog.Logger) (*ingressHandler, error) {
-	baseURL, err := url.Parse(c.LiteLLMURL)
+	settings := c.settings
+	baseURL, err := url.Parse(settings.GetLitellmUrl())
 	if err != nil {
 		return nil, errors.New("invalid LiteLLM URL")
 	}
 	admission := auth.AnySubject(resolver)
-	if c.CentralSamplerIdentityCallers {
-		if len(c.CentralSamplerServices) > 0 {
-			actors := make([]auth.ServiceDelegator, 0, len(c.CentralSamplerServices))
-			for _, id := range c.CentralSamplerServices {
-				actors = append(actors, auth.ServiceDelegator{SPIFFEID: id})
-			}
-			if admission, err = admission.AllowServiceDelegationFrom(actors, identities); err != nil {
-				return nil, err
-			}
+	if services := settings.GetCentralSamplerServices(); len(services) > 0 {
+		actors := make([]auth.ServiceDelegator, 0, len(services))
+		for _, id := range services {
+			actors = append(actors, auth.ServiceDelegator{SPIFFEID: id})
+		}
+		if admission, err = admission.AllowServiceDelegationFrom(actors, identities); err != nil {
+			return nil, err
 		}
 	}
 	transport, ok := http.DefaultTransport.(*http.Transport)
@@ -90,21 +106,29 @@ func newIngressHandler(c config, resolver auth.SubjectResolver, identities auth.
 		return writeTimeoutConn{Conn: conn, timeout: 60 * time.Second}, nil
 	}
 	var codex *codexCatalog
-	if c.CodexModelCatalogFile != "" {
-		if codex, err = loadCodexCatalog(c.CodexModelCatalogFile); err != nil {
+	if catalog := settings.GetCodexModelCatalogFile(); catalog != "" {
+		if codex, err = loadCodexCatalog(catalog); err != nil {
 			return nil, err
 		}
+	}
+	strippedHeaders, err := otel.Meter("agentplane/llm_ingress").Int64Counter(
+		"agentplane_llm_ingress_caller_attribution_headers_stripped_total",
+		metric.WithDescription("Caller-sent copies of a configured attribution header, removed before forwarding."),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create stripped-header counter: %w", err)
 	}
 	return &ingressHandler{
 		admission:       admission,
 		transport:       transport,
 		roundTripper:    observability.HTTPTransport(transport),
 		baseURL:         baseURL,
-		key:             c.LiteLLMKey,
-		attribution:     c.Attribution,
+		key:             c.liteLLMKey,
+		attribution:     settings.GetAttribution(),
 		codex:           codex,
-		logBody:         c.LogLLMRequests,
+		logBody:         settings.GetLogLlmRequests(),
 		logger:          logger,
+		strippedHeaders: strippedHeaders,
 		pool:            make(chan struct{}, 100),
 		poolWaitTimeout: 5 * time.Second,
 	}, nil
@@ -235,18 +259,12 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 		return
 	}
 
-	sessionID := incoming.Header.Get("x-agentplane-session-id")
-	switch {
-	case caller.sessionID != "" && sessionID != "":
-		writeJSONError(writer, http.StatusForbidden, "a delegated call names its Session in the envelope, not a header")
-		return
-	case caller.sessionID != "":
-		sessionID = caller.sessionID
-	case sessionID != "":
-		writeJSONError(writer, http.StatusForbidden, "Session attribution requires typed delegation")
+	delegated, refusal := delegatedClaims(incoming.Header, caller)
+	if refusal != nil {
+		writeJSONError(writer, refusal.status, refusal.detail)
 		return
 	}
-	verified, err := verifiedRequestHeaders(caller.claims, h.key, h.attribution, sessionID)
+	verified, err := verifiedRequestHeaders(caller.claims, h.key, h.attribution, delegated)
 	if err != nil {
 		writeJSONError(writer, http.StatusInternalServerError, "Could not attach verified attribution")
 		return
@@ -268,7 +286,10 @@ func (h *ingressHandler) forward(writer http.ResponseWriter, incoming *http.Requ
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(out *httputil.ProxyRequest) {
 			out.SetURL(h.baseURL)
-			dropUntrustedRequestHeaders(out.Out.Header, h.attribution)
+			for _, name := range dropUntrustedRequestHeaders(out.Out.Header, h.attribution) {
+				h.logger.Warn("caller sent a header the ingress removes or sets itself; removed", append(requestLogAttrs(requestID, incoming, caller), "header", name)...)
+				h.strippedHeaders.Add(incoming.Context(), 1, metric.WithAttributes(attribute.String("header", name)))
+			}
 			maps.Copy(out.Out.Header, verified)
 			// A bodyless request has a nil or NoBody Body. Wrapping nil makes the transport's body
 			// probe dereference it on its own goroutine, outside the handler's recovery, and the
@@ -397,8 +418,9 @@ func (b *loggedResponseBody) Close() error {
 }
 
 // dropUntrustedRequestHeaders removes what the caller must not choose. ReverseProxy has already
-// removed hop-by-hop headers and `Connection`-named ones.
-func dropUntrustedRequestHeaders(headers http.Header, attribution attributionConfig) {
+// removed hop-by-hop headers and `Connection`-named ones. It returns the lowercase names of
+// configured attribution headers the caller sent, which the ingress replaces with its own values.
+func dropUntrustedRequestHeaders(headers http.Header, attribution *llmingressconfig.Attribution) []string {
 	for name := range headers {
 		lower := strings.ToLower(name)
 		_, credential := credentialHeaders[lower]
@@ -408,9 +430,26 @@ func dropUntrustedRequestHeaders(headers http.Header, attribution attributionCon
 			delete(headers, name)
 		}
 	}
-	for _, header := range attribution.JSONHeaders {
-		headers.Del(header.Name)
+	removed := map[string]struct{}{}
+	for _, header := range attribution.GetJsonHeaders() {
+		removed[strings.ToLower(header.GetName())] = struct{}{}
 	}
+	for _, field := range attribution.GetHeaders() {
+		removed[strings.ToLower(field.GetKey())] = struct{}{}
+	}
+	for _, name := range attribution.GetStripHeaders() {
+		removed[name] = struct{}{}
+	}
+	var stripped []string
+	for name := range headers {
+		lower := strings.ToLower(name)
+		if _, ok := removed[lower]; ok {
+			stripped = append(stripped, lower)
+			delete(headers, name)
+		}
+	}
+	slices.Sort(stripped)
+	return slices.Compact(stripped)
 }
 
 // subjectClaims are the verified claims a caller has. A ServiceAccount caller has no identity
@@ -437,81 +476,104 @@ func subjectClaims(subject auth.Subject) map[verifiedClaim]string {
 	}
 }
 
+// refusal is the error response for a request whose delegated attribution the ingress will not accept.
+type refusal struct {
+	status int
+	detail string
+}
+
+// delegatedClaims are the claims only a delegating central sampler has: the Session its envelope names,
+// and the provider call it names in x-agentplane-step-id, -attempt-id and -attempt-no. The sampler
+// authenticates as the actor, so these headers are audit correlation, not authority. Any other caller
+// sending one is refused, and so is a malformed value.
+func delegatedClaims(header http.Header, caller verifiedCaller) (map[verifiedClaim]string, *refusal) {
+	claims := map[verifiedClaim]string{}
+	sessionHeader := header.Get("x-agentplane-session-id")
+	switch {
+	case caller.sessionID != "" && sessionHeader != "":
+		return nil, &refusal{http.StatusForbidden, "a delegated call names its Session in the envelope, not a header"}
+	case caller.sessionID != "":
+		claims[verifiedSessionID] = caller.sessionID
+	case sessionHeader != "":
+		return nil, &refusal{http.StatusForbidden, "Session attribution requires typed delegation"}
+	}
+	for name, claim := range providerCallHeaders {
+		values := header.Values(name)
+		if len(values) == 0 {
+			continue
+		}
+		if caller.sessionID == "" {
+			return nil, &refusal{http.StatusForbidden, "provider call attribution requires typed delegation"}
+		}
+		if len(values) != 1 || !validProviderCallValue(claim, values[0]) {
+			return nil, &refusal{http.StatusBadRequest, "malformed " + name}
+		}
+		claims[claim] = values[0]
+	}
+	return claims, nil
+}
+
+// validProviderCallValue accepts a canonical UUID for an ID and a positive integer that fits the
+// sampler's smallint attempt number.
+func validProviderCallValue(claim verifiedClaim, value string) bool {
+	if claim == verifiedAttemptNo {
+		number, err := strconv.Atoi(value)
+		return err == nil && number > 0 && number <= math.MaxInt16 && strconv.Itoa(number) == value
+	}
+	parsed, err := uuid.Parse(value)
+	return err == nil && parsed.String() == value
+}
+
 // verifiedRequestHeaders are the headers LiteLLM trusts: the server-held key and attribution
-// derived from the admitted caller's verified claims, plus the central Session (sessionID != "")
-// an authorized sampler claimed or delegated for. A field whose claim the caller lacks is omitted.
+// derived from the admitted caller's verified claims plus the delegated claims a central sampler
+// supplied. A field whose claim the caller lacks is omitted.
 func verifiedRequestHeaders(
 	claims map[verifiedClaim]string,
 	key string,
-	attribution attributionConfig,
-	sessionID string,
+	attribution *llmingressconfig.Attribution,
+	delegated map[verifiedClaim]string,
 ) (http.Header, error) {
 	forwarded := make(http.Header)
 	forwarded.Set("Authorization", "Bearer "+key)
-	for _, header := range attribution.JSONHeaders {
-		members := make(map[string]string, len(header.Fields))
-		for _, field := range header.Fields {
-			if value, ok := claims[field.Source]; ok {
-				members[field.Key] = value
+	claims = maps.Collect(maps.All(claims))
+	maps.Copy(claims, delegated)
+	for _, header := range attribution.GetJsonHeaders() {
+		members := make(map[string]string, len(header.GetFields()))
+		for _, field := range header.GetFields() {
+			if value, ok := claims[fieldClaim(field)]; ok {
+				members[field.GetKey()] = value
 			}
 		}
 		metadata, err := json.Marshal(members)
 		if err != nil {
 			return nil, err
 		}
-		forwarded.Set(header.Name, string(metadata))
+		forwarded.Set(header.GetName(), string(metadata))
 	}
-	if len(attribution.Baggage) > 0 {
-		value, err := agentplaneIdentityBaggage(attribution.Baggage, claims)
+	for _, field := range attribution.GetHeaders() {
+		if value, ok := claims[fieldClaim(field)]; ok {
+			forwarded.Set(field.GetKey(), value)
+		}
+	}
+	if fields := attribution.GetBaggage(); len(fields) > 0 {
+		value, err := agentplaneIdentityBaggage(fields, claims)
 		if err != nil {
 			return nil, err
 		}
 		forwarded.Set("baggage", value)
 	}
-	if sessionID == "" {
-		return forwarded, nil
-	}
-	// This claim is supplied by an explicitly trusted sampler, not inferred from
-	// its service certificate. Workload attribution comes from the verified SVID.
-	members := map[string]string{}
-	if value := forwarded.Get("x-litellm-spend-logs-metadata"); value != "" {
-		if err := json.Unmarshal([]byte(value), &members); err != nil {
-			return nil, err
-		}
-	}
-	members["agentplane.session_id"] = sessionID
-	encoded, err := json.Marshal(members)
-	if err != nil {
-		return nil, err
-	}
-	forwarded.Set("x-litellm-spend-logs-metadata", string(encoded))
-	// LiteLLM creates its pre-call span before spend-log metadata promotion.
-	// Extend only the freshly verified baggage; caller baggage was stripped.
-	verifiedBaggage, err := baggage.Parse(forwarded.Get("baggage"))
-	if err != nil {
-		return nil, err
-	}
-	member, err := baggage.NewMemberRaw("litellm.metadata.spend_logs_metadata.agentplane.session_id", sessionID)
-	if err != nil {
-		return nil, err
-	}
-	verifiedBaggage, err = verifiedBaggage.SetMember(member)
-	if err != nil {
-		return nil, err
-	}
-	forwarded.Set("baggage", verifiedBaggage.String())
 	return forwarded, nil
 }
 
-func agentplaneIdentityBaggage(fields []attributionField, claims map[verifiedClaim]string) (string, error) {
+func agentplaneIdentityBaggage(fields []*llmingressconfig.Field, claims map[verifiedClaim]string) (string, error) {
 	// Baggage is derived only from the authenticated subject.
 	outgoing := baggage.Baggage{}
 	for _, field := range fields {
-		value, ok := claims[field.Source]
+		value, ok := claims[fieldClaim(field)]
 		if !ok {
 			continue
 		}
-		member, err := baggage.NewMemberRaw(field.Key, value)
+		member, err := baggage.NewMemberRaw(field.GetKey(), value)
 		if err != nil {
 			return "", err
 		}

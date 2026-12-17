@@ -68,16 +68,14 @@ Target granularity, dependency declarations, generated inputs, lint and tests co
 - [ ] Pick and adopt one naming convention for first-party Rust crates. Today a `rust_library`
       for `foo/bar/baz/quux.rs` is just `quux::Whatever` unless the BUILD sets `crate_name`. Crate
       names are single identifiers, so `foo::bar::baz::quux` paths are impossible. Candidates:
-      derive `crate_name` from the package path in a small macro (precedent: `debundle_cli`,
-      `debundle_e2e_support`, `claude_hook_config`), or enable
+      derive `crate_name` from the package path in a small macro (precedent: `claude_hook_config`), or enable
       `@rules_rust//rust/settings:rename_first_party_crates` workspace-wide. Per-dependent `aliases`
       and facade re-export crates conflict with STYLE.md's aliasing rule (a facade also defeats
       incremental compilation). Pressing since debundle's 2026-11-26 crate split minted many small crates.
 
 ## Dependency patch retirement
 
-- [ ] Remove the two `rules_tf` provider-mirror exit-code patches after [rules_tf PR #28](https://github.com/yanndegat/rules_tf/pull/28) merges; retain `rules_tf_exclude_dotterraform.patch`, which is a separate source-packaging fix.
-- [ ] Retire the rugged Mutter patch after nixpkgs selects Mutter 51.0 or newer and rugged passes fresh-login, reboot, and external-monitor auto-rotate checks without the local patch. GNOME Mutter [MR !4962](https://gitlab.gnome.org/GNOME/mutter/-/merge_requests/4962) merged to `main` on 2026-08-04 and its fix is in Mutter 51.0 (GNOME 51, released 2026-09-16). As of 2026-10-22, the lock selects 50.5 from stable and 50.4 from unstable/master; current nixpkgs branch definitions still select 50.5. Reconcile the overlapping patch hunks at the eventual bump before testing rugged.
+- [ ] Remove the two `rules_tf` provider-mirror exit-code patches after [rules_tf PR #28](https://github.com/yanndegat/rules_tf/pull/28) merges; the other `rules_tf` patches (`exclude_dotterraform`, `tflint064_config`) are separate fixes.
 - [ ] On the next OpenClaw bump, re-audit the remaining local `2026.9.5` dist patch: retire it only after both images build and the corresponding Nix-mode, plugin, and startup contracts are proven against upstream.
 
 ## Skills
@@ -100,7 +98,7 @@ Already covered (verified on dashboard; the first three by built-in managers):
 
 Not covered — need custom regex managers or restructuring:
 
-- [ ] OpenTofu version in `MODULE.bazel` (`version = "1.12.6"` in `tf.download`) — a sibling key of the covered `mirror` map, so the mirror manager's shape does not match it.
+- [ ] OpenTofu `version` in `MODULE.bazel`'s `tf.download` — a sibling key of the covered `mirror` map, so the mirror manager's shape does not match it.
 - [ ] `tfdoc_version` and `tflint_version` in `MODULE.bazel`
 - [ ] Talos installer/imager versions — the `var.talos_version` and `var.proxmox_talos_version` defaults in `cluster/terraform/main/variables.tf`, and the `factory.talos.dev/metal-installer/<schematic>` image URLs they interpolate into. The `siderolabs/talos` provider pin is covered (by the `terraform` manager's `~> 0.11.0` in `cluster/terraform/main/terraform.tf` and by the mirror manager above); these are not.
 
@@ -114,6 +112,85 @@ Not covered — need custom regex managers or restructuring:
       rewrites `messages.json`. Fetch only messages newer than the highest saved ID (`min_id`) and merge
       them into the existing file. Edits and deletions to old messages are not seen by this approach;
       decide whether that matters before building it.
+
+## Agentplane config proto migration: steps 2 and 3
+
+Roll per field: 1 expand (landed; gate SHAs below) → 2 producers (cdk8s, `fixture_chart.py`, test fixtures) write
+the new form → 3 reserve the old field, drop its fallback reader and both-set rule. Sites:
+`git grep -n 'CLEANUP(added 2026-12-1' -- 'agentplane/**/*.proto' 'agentplane/**/*.go'`, plus `deprecated = true` in
+`agentplane/**/config.proto`.
+
+**Gates.** Step 2: the step-1 SHA is an ancestor of every reader's deployed image
+(`kubectl -n agentplane-staging get deploy -o jsonpath=…` → `devel-<date>-<sha>`;
+`git merge-base --is-ancestor <step-1> <sha>`). Readers in Sandbox images (Environment Runtime, egress sidecar,
+Firecracker launcher; the peertls `Security` message reaches them) also wait for no running Sandbox older than step 1.
+Step 3: same check against the step-2 SHA. Old form written by no producer → step 3 directly, gated on step 1.
+
+- [ ] **App** (`app/config.proto`, `app/public_config.proto`)
+  - [ ] Duration siblings (`*_timeout_s`, `egress_admin_timeout`, `shutdown_timeout`, `Oidc.*_seconds`,
+        `EnvironmentServicePeer.request_timeout_s`, `idle_suspend_after_seconds`; the last also needs the frontend
+        reading `idle_suspend_after`): step 2, gate `fbd5272058`.
+  - [ ] `log_levels` → `log_level`: step 3, never written; gate `9dc17d1075`.
+  - [ ] `ActionFederation.mode`, `token_endpoint` → `exchange`/`direct`: step 2, gate `b74e4af1b6`.
+  - [ ] `login_token_profile`, `token_profile` → `login_profile`, `profile` (also `OperatorOidc.token_profile` in
+        `identity/operator/config.proto`): step 3, gate step 2 `f09677bde3` (#25605) deployed.
+- [ ] **Action Service** (`action_service/config.proto`)
+  - [ ] `direct_wait_seconds`, `argument_pattern_budget_seconds`, `ServicePeer.request_timeout_s` → Duration:
+        step 2, gate `edea63138b`.
+  - [ ] `Executor.max_timeout_seconds` → `max_timeout`: blocked on protovalidate-py — no both-set rule, since
+        `has()` reads an unset field of a map value as set (comment on `ActionGroup`).
+  - [ ] `ExecutionProfile.mode` → `execution_mode`: step 3, gate step 2 `ad2fd9a273` (#25628) deployed.
+  - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
+        blocked on protovalidate-py.
+- [ ] **MCP edge** (`mcp_edge/config.proto`): `*_seconds` → Duration: step 2, gate `5bfe00784e`.
+- [ ] **Policy Controller** (`policy_controller/config.proto`)
+  - [ ] `binding_sweep_interval_seconds`, `EnvironmentServicePeer.request_timeout_s` → Duration: step 2,
+        gate `edea63138b`.
+  - [ ] Flat Kubernetes fields (`kubernetes_enabled`, `subject_namespaces`, `accounts_namespace`,
+        `environment_service`, `workload_issuer`, `workload_namespaces`) → `kubernetes`: step 2, gate `f7893cc200`.
+  - [ ] `claim_owners` → `claim_owner_kinds`: step 2 in progress (#25618), gate `214209cd71`.
+  - [ ] `workload_reader_namespaces` → `workload_reader_scopes`: step 2, gate `d5ff65c802`.
+- [ ] **Notification Service** (`notification_service/config.proto`)
+  - [ ] `request_timeout_s` (three peers) → Duration: step 2, gate `ee18fc6250`.
+  - [ ] Flat GitHub App fields (`async_receipts` … `webhook_timeout`, incl. `wake_mode`/`wake_policy`) →
+        `github.app`: step 2, gate `e378f0830e`.
+  - [ ] `wake_mode` → `wake_policy`: step 2 in progress (#25610), gate `b98c6b32bc`.
+  - [ ] `fact_retention[_hours]`, `raw_body_retention[_hours]`, `retain_*_indefinitely` → `retention`: step 2,
+        gate `4fd0bb9920`.
+- [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2, gate `c2fcc2934d`.
+- [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2,
+      gate `c97ee25c46`.
+- [ ] **History** (`history_service/config.proto`)
+  - [ ] `*_s` → Duration: step 2, gate `da2a898c4b`.
+  - [ ] `http_body_retention` → `retain_http_bodies`: step 2, gate `49d6ef864b`.
+  - [ ] `EventBlockProfile.codec` → `compression`: step 3, gate step 2 `2e1f8f3621` (#25638) deployed.
+- [ ] **LLM ingress** (`llm_ingress/config.proto`)
+  - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
+  - [ ] `Field.source` → `claim`: step 2 in progress (#25637), gate `268c740512`.
+  - [ ] `central_sampler_identity_callers`: producers stop writing it, then reserve; gate `d1767f0b1a`.
+- [ ] **Egress proxy** (`egress/config.proto`; readers also in `cluster/cdk8s/{haku_gitlab_ci,public_coder}`)
+  - [ ] `*_seconds`, `decision_retention_days` → Duration: step 2, gate `07a3fd59c2`.
+  - [ ] `github_author_timeout[_seconds]`, `github_stack_pr_lookup_parallelism`, `FeatureGates.github_api` →
+        `Settings.github_api`: step 2, gate `83777d0136`.
+  - [ ] `log_levels` → `log_level`: step 3, never written; gate `920a5d7a90`.
+- [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
+  - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, gate `6fd20062bc`;
+        `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
+  - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;
+        `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration, gate `891959a90a`.
+  - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2,
+        gate `1bc750e4d5`.
+- [ ] **Sampler** (`sampler/config.proto`)
+  - [ ] `*_seconds`, `*_ms`, `*_s`, `Model.response_header_timeout_seconds` → Duration: step 2, gate `da2a898c4b`.
+  - [ ] `provider_capacity_retry_window_seconds` → `provider_retry_window`: step 2 in progress (#25677).
+  - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
+  - [ ] `keep_http_bodies_after_export`, `omit_http_body_capture` → `http_body_capture`: step 2, gate `3522117336`.
+  - [ ] `gateway_target`, `gateway_tls`, `direct_executor_*` → `executor` oneof: step 2, gate `e00a399ff6`.
+  - [ ] `Auth.type`, `credential`, `credential_file` → method oneof: step 2, gate `aa11f5ed33`.
+  - [ ] `AnthropicThinking.type`, `budget_tokens`, `block_binding` → mode oneof: step 2, gate `35c3aac60b`.
+  - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
+        `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
+- [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
 
 ## Repository
 

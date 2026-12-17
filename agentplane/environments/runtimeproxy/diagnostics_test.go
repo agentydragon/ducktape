@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -27,7 +28,7 @@ func (r *diagnosticRuntime) GetStatus(ctx context.Context, _ *sessionpb.GetStatu
 		return nil, err
 	}
 	md, _ := metadata.FromIncomingContext(ctx)
-	if len(md.Get("authorization")) != 0 || len(md.Get("x-agentplane-sandbox")) != 0 {
+	if len(md.Get("authorization")) != 0 || len(md.Get(environmentruntimeclient.EnvironmentUIDMetadataKey)) != 0 {
 		return nil, status.Error(codes.PermissionDenied, "caller metadata leaked")
 	}
 	r.calls.Add(1)
@@ -58,7 +59,7 @@ func TestRuntimeDiagnosticsUsesFencedLiveConnection(t *testing.T) {
 	cancel, done, _ := runObserver(t, proxy, destination)
 	connection := awaitConnection(t, proxy, string(f.sandbox.UID), runtime.bootID, done)
 	// Neither a previous client context nor untrusted proxy headers supply the Runtime fence.
-	ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer foreign", "x-agentplane-sandbox", "other"))
+	ctx := metadata.NewOutgoingContext(t.Context(), metadata.Pairs("authorization", "Bearer foreign", environmentruntimeclient.EnvironmentUIDMetadataKey, "other"))
 	got, err := proxy.RuntimeStatus(ctx, destination.identity, destination.podUID)
 	if err != nil || !proto.Equal(got, expected) {
 		t.Fatalf("live diagnostics = %v, %v", got, err)

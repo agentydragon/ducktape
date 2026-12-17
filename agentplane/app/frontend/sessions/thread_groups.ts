@@ -1,4 +1,4 @@
-import { sessionEnvironment, type ThreadView } from "./client";
+import { sessionEnvironment, summaryEnvironment, type ThreadView } from "./client";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 
 /**
@@ -34,12 +34,12 @@ export function groupThreads(
   for (const thread of threads) {
     const threadId = thread.metadata.threadId;
     const historical = thread.historical === true;
-    const recordedSandbox = historical ? thread.summary.sandbox : undefined;
+    const recordedSandbox = historical ? summaryEnvironment(thread.summary) : undefined;
     const sandbox = historical
       ? undefined
       : thread.session
         ? sessionEnvironment(thread.session)
-        : thread.summary.sandbox;
+        : summaryEnvironment(thread.summary);
     const sandboxName = historical
       ? recordedSandbox?.name
         ? `Historical · ${recordedSandbox.name}`
@@ -56,7 +56,7 @@ export function groupThreads(
         identity: key,
         sandboxName,
         sandbox:
-          !historical && sandboxUID && sandboxes[sandboxName]?.target?.uid === sandboxUID
+          !historical && sandboxUID && sandboxes[sandboxName]?.uid === sandboxUID
             ? (sandboxes[sandboxName] ?? null)
             : null,
         historical,
@@ -67,7 +67,7 @@ export function groupThreads(
     group.threads.push(thread);
   }
   for (const sandbox of Object.values(sandboxes)) {
-    const { name, uid } = sandbox.target!;
+    const { name, uid } = sandbox;
     const key = identity(name, uid);
     if (!groups.has(key)) {
       groups.set(key, { identity: key, sandboxName: name, sandbox, historical: false, threads: [] });

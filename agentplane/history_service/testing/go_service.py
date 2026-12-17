@@ -18,26 +18,24 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import grpc
-import yaml
+from google.protobuf import json_format
 from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
 
 from agentplane.grpc.calls import ServiceError
+from agentplane.history_service import config_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
 from agentplane.history_service.client import HistoryServiceClient
-from agentplane.history_service.settings import IngressSettings, Settings
-from agentplane.identity.auth import listener as workload_listener
-from agentplane.identity.auth.delegation import ServiceDelegation
+from agentplane.identity.auth import delegation_pb2, listener_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ClientTLS,
-    PolicyServicePeer,
 )
 from agentplane.policy.v1 import policy_service_pb2
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController, PolicyControllers
@@ -65,6 +63,14 @@ _UNCOVERED_CURSOR = 2**62
 WRITER = ServiceAccountRef(namespace="test-sandbox-namespace", name="test-sandbox-runner")
 
 
+def _listener(listen_address: str, *, cert_file: Path, key_file: Path, ca_file: Path) -> listener_pb2.Listener:
+    return listener_pb2.Listener(
+        listen_address=listen_address,
+        tls=listener_pb2.TLS(cert_file=str(cert_file), key_file=str(key_file)),
+        auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+    )
+
+
 def migrate_history_database(database_url: str) -> None:
     """Bring a database to the History Service's schema with the serving binary's migration-only mode."""
     with tempfile.TemporaryDirectory() as temporary_directory:
@@ -74,26 +80,27 @@ def migrate_history_database(database_url: str) -> None:
         cert_file, key_file = issue_workload_leaf(
             ca, "spiffe://agentplane/history-ingress", directory, dns_name="localhost"
         )
-        settings = Settings(
-            policy_service=PolicyServicePeer(
+        settings = config_pb2.Settings(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target="test-policy-controller:8443",
-                tls=ClientTLS(
-                    ca_file=ca_file,
+                tls=peertls_config_pb2.ClientTLS(
+                    ca_file=str(ca_file),
                     server_uri=POLICY_CONTROLLER_URI,
-                    cert_file=cert_file,
-                    key_file=key_file,
+                    cert_file=str(cert_file),
+                    key_file=str(key_file),
                     client_uri=HISTORY_SERVICE_URI,
                 ),
             ),
-            rpc=workload_listener.Listener(
-                listen_address="127.0.0.1:8080",
-                tls=workload_listener.TLS(cert_file=cert_file, key_file=key_file),
-                auth=[workload_listener.SPIFFEAuth(ca_file=ca_file)],
+            rpc=_listener("127.0.0.1:8080", cert_file=cert_file, key_file=key_file, ca_file=ca_file),
+            ingress=config_pb2.Ingress(
+                writer_namespaces=[WRITER.namespace],
+                commit_entry_limit=128,
+                commit_byte_limit=1 << 20,
+                frame_queue_limit=16,
             ),
-            ingress=IngressSettings(writer_namespaces=frozenset((WRITER.namespace,))),
         )
         config = directory / "history-service.yaml"
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
+        config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
         result = subprocess.run(
             [_SERVICE, "--migrate-only"],
             env={_DATABASE_URL_ENV: go_postgres_url(database_url), _CONFIG_FILE_ENV: str(config)},
@@ -130,8 +137,8 @@ class GoHistoryService:
     reader: HistoryServiceClient
     api: KubernetesApiServer
     process: GoProcess
-    history_tls: ClientTLS
-    reader_tls: ClientTLS
+    history_tls: peertls_config_pb2.ClientTLS
+    reader_tls: peertls_config_pb2.ClientTLS
     svid_ca: CertificateAuthority
     directory: Path
     policy_controller: PolicyController
@@ -207,7 +214,7 @@ class GoHistoryService:
         records = self.policy_controllers.sandbox_records
         if (sandbox := await records.get(writer.namespace, writer.name)) is not None:
             owner = policy_service_pb2.WorkloadRegistrationOwner(
-                namespace=writer.namespace, name=writer.name, sandbox_uid=sandbox["metadata"]["uid"]
+                namespace=writer.namespace, name=writer.name, environment_uid=sandbox["metadata"]["uid"]
             )
             async with self.policy_controller.client(SANDBOX_CONTROLLER_URI) as policy:
                 current = await policy.inspect_workload_registration(owner)
@@ -232,7 +239,7 @@ class GoHistoryService:
             identity_uid=identity.uid,
         )
         owner = policy_service_pb2.WorkloadRegistrationOwner(
-            namespace=writer.namespace, name=name, sandbox_uid=sandbox["metadata"]["uid"], subject=identity
+            namespace=writer.namespace, name=name, environment_uid=sandbox["metadata"]["uid"], subject=identity
         )
         return owner, await self._register(owner, pod_name=name)
 
@@ -400,7 +407,7 @@ async def go_history_service(
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
     watch_lease_s: float = 300,
     sampler_service_actor: str | None = None,
-    actions_delegation: ServiceDelegation | None = None,
+    actions_delegation: delegation_pb2.ServiceDelegation | None = None,
     svid_ca: CertificateAuthority | None = None,
 ) -> AsyncIterator[GoHistoryService]:
     """The Go History Service on `database_url`, using service SVID reads and workload SVID writes.
@@ -433,35 +440,33 @@ async def go_history_service(
         sampler_cert, sampler_key = issue_workload_leaf(
             svid_ca, CENTRAL_SAMPLER_URI, sampler_directory, dns_name="localhost"
         )
-        history_tls = ClientTLS(
-            ca_file=ca_file,
+        history_tls = peertls_config_pb2.ClientTLS(
+            ca_file=str(ca_file),
             server_uri=HISTORY_SERVICE_URI,
-            cert_file=sampler_cert,
-            key_file=sampler_key,
+            cert_file=str(sampler_cert),
+            key_file=str(sampler_key),
             client_uri=CENTRAL_SAMPLER_URI,
         )
-        rpc = workload_listener.Listener(
-            listen_address=f"fd:{reader_fd}",
-            tls=workload_listener.TLS(cert_file=server_cert, key_file=server_key),
-            auth=[workload_listener.SPIFFEAuth(ca_file=ca_file)],
-        )
-        settings = Settings(
-            reader_service_callers=frozenset({APP_URI, CENTRAL_SAMPLER_URI}),
+        settings = config_pb2.Settings(
+            reader_service_callers=[APP_URI, CENTRAL_SAMPLER_URI],
             service_delegation=actions_delegation,
             policy_service=policy_service,
             request_timeout_s=10,
-            rpc=rpc,
-            ingress=IngressSettings(
-                writer_namespaces=frozenset(writer_namespaces),
+            rpc=_listener(f"fd:{reader_fd}", cert_file=server_cert, key_file=server_key, ca_file=ca_file),
+            ingress=config_pb2.Ingress(
+                writer_namespaces=writer_namespaces,
                 sampler_service_actor=sampler_service_actor,
                 # Tests compare the archive with the runner's journal entry by entry.
                 settle_deltas=False,
+                commit_entry_limit=128,
+                commit_byte_limit=1 << 20,
+                frame_queue_limit=16,
             ),
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
             fold_interval_s=0.05,
             watch_lease_s=watch_lease_s,
         )
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
+        config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
 
         async with restartable_grpc_service(
             _SERVICE,
@@ -482,11 +487,11 @@ async def go_history_service(
                 process=process,
                 _restart=restart,
                 history_tls=history_tls,
-                reader_tls=ClientTLS(
-                    ca_file=ca_file,
+                reader_tls=peertls_config_pb2.ClientTLS(
+                    ca_file=str(ca_file),
                     server_uri=HISTORY_SERVICE_URI,
-                    cert_file=reader_cert,
-                    key_file=reader_key,
+                    cert_file=str(reader_cert),
+                    key_file=str(reader_key),
                     client_uri=APP_URI,
                 ),
                 svid_ca=svid_ca,

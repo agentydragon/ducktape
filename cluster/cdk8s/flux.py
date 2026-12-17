@@ -24,6 +24,7 @@ from typing import Annotated
 import jsii
 from cdk8s import ApiObjectMetadata, App, Chart, Yaml
 from constructs import IValidation
+from flux_gitrepository_crds.io.fluxcd.toolkit.source import GitRepository
 from flux_kustomize.io.fluxcd.toolkit.kustomize import (
     Kustomization,
     KustomizationSpec,
@@ -160,7 +161,7 @@ def health_checks(chart: Chart, kinds: Sequence[str]) -> list[KustomizationSpecH
 def flux_kustomization(
     chart: Chart,
     name: str,
-    source: RenderedDirectory | ArtifactGeneratorSpecArtifacts | KustomizationSpecSourceRef,
+    source: RenderedDirectory | ArtifactGeneratorSpecArtifacts | GitRepository | KustomizationSpecSourceRef,
     *,
     path: str | None = None,
     interval: str = "10m",
@@ -186,11 +187,11 @@ def flux_kustomization(
 ) -> Kustomization:
     """Add and return a Flux `Kustomization` custom resource in `chart`.
 
-    `source` is the node's `RenderedDirectory`, from which `sourceRef`, `path` and
-    `decryption` derive; or its `ArtifactGenerator` artifact, from which `sourceRef` and
-    `path` (its first directory) derive; or a direct `sourceRef` -- a `GitRepository` --
-    which takes an explicit `path`. The spec keywords are `KustomizationSpec` fields under
-    the same names and types. Our policy, which a node overrides only where it differs:
+    A `RenderedDirectory` supplies `sourceRef`, `path` and `decryption`. An artifact
+    supplies `sourceRef` and its first directory as `path`. A `GitRepository` supplies
+    its name and namespace. Both a repository and a direct `sourceRef` need an explicit `path`.
+
+    The spec keywords match `KustomizationSpec` fields in name and type. Our defaults are
     `interval="10m"`, `retry_interval="1m"`, `prune=True`, `wait=True`. `None` leaves a
     field unset, so Flux's own default applies (which for `retry_interval` is `interval`
     and for `wait` is false). `health_checks` needs `wait` off: with `wait=True` Flux ignores
@@ -205,6 +206,10 @@ def flux_kustomization(
             raise ValueError(f"{name=}: a rendered directory derives its decryption; got {decryption=}")
         decryption = source.decryption
         source = source.artifact
+    if isinstance(source, GitRepository):
+        source = KustomizationSpecSourceRef(
+            kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY, name=source.name, namespace=source.metadata.namespace
+        )
     metadata_annotations = dict(annotations or {})
     match source:
         case ArtifactGeneratorSpecArtifacts():

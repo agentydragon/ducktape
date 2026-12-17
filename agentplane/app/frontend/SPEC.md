@@ -2,7 +2,14 @@
 
 ## Agent messages
 
-Links in agent-written Markdown open in a new tab or window, leaving the thread open.
+Links in agent-written Markdown open in a new tab or window, leaving the thread open. Completed
+Mermaid code fences render as diagrams with their source available; invalid diagrams retain their
+source. Diagrams shrink to the message width and viewport height, never below 60% of natural size
+(the message scrolls past that); a reduced diagram opens at full size on click. Incomplete fences remain readable while the response streams.
+
+## Notification diagnostics
+
+Subscription details show shared GitHub refresh state by category. Pull requests include separate rows for conversation comments and inline review comments, so an error or retry in one read does not hide the state of the other.
 
 ## Service responses
 
@@ -78,6 +85,11 @@ status fields for listed Sessions; detailed lists additionally watch last-event 
 Thread alone watches model activity and idle timestamps.
 
 The Thread page uses Dispatcher placement to identify the exact Environment before History exists.
+A detached native Session shows “Detached” separately from suspension. Its Environment
+address identifies the previous host; it does not establish that a harness is running.
+When the Dispatcher retains admission, messages queue until attachment. For a pinned
+native continuation, select a ready Environment with the same Identity and retained storage.
+The Dispatcher verifies the previous seal before queued work resumes.
 Failed or unknown materialization and its reason are visible and command controls are disabled. Retained History remains visible when available. Missing identity
 is reported as unknown; only an identified Environment absent from a fresh inventory is deleted.
 
@@ -155,13 +167,17 @@ replacement explicitly. Launching with a newly created Identity uses the UID Pol
 
 ## Sandbox deletion and identity cleanup
 
+Before offering deletion and again on confirmation, the app reads all Dispatcher Session
+pages. It links to hosted and central Sessions using this exact Environment and blocks
+deletion until all are closed. An unavailable Session inventory also blocks deletion.
+Recorded threads remain readable, but hosted Sessions lose their harness data.
+
 The Sandbox list and page offer an independent identity-cleanup choice in the delete dialog when the
 selected Sandbox names an Identity. Cleanup requires a live Identity that matches the Sandbox's
 recorded Identity UID. The choice starts off and is unavailable for a Flux-owned Identity, an
 incomplete or unhealthy Sandbox/Policy watch, a failed Session inventory, or an unowned PolicyBinding
 still naming that Identity. Another Sandbox or a retained Session blocks cleanup if it has the
-Identity's UID or reports the same name without a UID. Deleting the Sandbox alone remains
-available. A selected cleanup waits for the Sandbox to disappear from the live inventory before
+Identity's UID or reports the same name without a UID. These Identity checks do not prevent deleting the Sandbox alone. A selected cleanup waits for the Sandbox to disappear from the live inventory before
 deleting the Identity, and shows a refusal or error with a retry action if cleanup cannot finish.
 
 The browser's paginated Session scan and live watches are advisory, not an atomic reference snapshot.
@@ -178,7 +194,7 @@ Sandboxes using it. A verified binding enables the watch even after the bound Id
 
 ## Langfuse trace links
 
-Sandbox and Thread menus label the link **Identity LLM traces in Langfuse** and filter by the
+Sandbox and Thread menus label the link **Identity LLM traces Langfuse** and filter by the
 Sandbox's bound Identity name and UID. The
 Thread menu's Session trace link remains filtered by Session ID. A Sandbox trace link is hidden
 when the descriptor does not include both Identity fields.
@@ -275,13 +291,15 @@ to an older generation, it is labeled as last progress and its blocker and error
 
 A reader's refusal applies only to the binding generation it observed. A condition for another
 generation keeps the binding "Not yet judged" until readers catch up. A current refusal or a
-missing selected PolicySet still shows "Refused".
+missing or recreated selected PolicySet still shows "Refused". Binding views follow each ordered
+PolicySet reference by both name and UID; a same-named replacement does not inherit a binding, and
+missing or unpinned references contribute no effective sets or Kubernetes accounts.
 
 The Policies table displays the conditions delivered by the PolicyService binding watch.
 The Identity page's **Action policy** tab and the Sandbox **Identity** tab show the Action
 Service's effective auto-approval rules in evaluation order. Both watch an exact Identity
-name and UID. A missing or replaced binding never selects a successor's policy. Only a Sandbox
-without a bound Identity uses its execution ServiceAccount. A disconnected watch labels the
+UID. A missing or replaced binding never selects a successor's policy. A Sandbox without
+a verified Identity opens neither policy watch. A disconnected watch labels the
 last complete result until a new frame arrives.
 Egress catalog details come from PolicyService diagnostics.
 Each PolicySet name previews up to two of its rules on hover or keyboard focus. Activating a name

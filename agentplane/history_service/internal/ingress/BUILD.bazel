@@ -4,9 +4,14 @@ package(default_visibility = ["//agentplane/history_service:__subpackages__"])
 
 go_library(
     name = "ingress",
-    srcs = ["ingress.go"],
+    srcs = [
+        "http_body_maintenance.go",
+        "ingress.go",
+        "protection.go",
+    ],
     importpath = "github.com/agentydragon/ducktape/agentplane/history_service/internal/ingress",
     deps = [
+        "//agentplane/canonicaluuid",
         "//agentplane/environments/reference",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
@@ -37,6 +42,7 @@ go_test(
     embed = [":ingress"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/eventblock",
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/history_service/api/history:history_service_go_proto",
         "//agentplane/history_service/api/ingress:session_ingress_go_proto",
@@ -53,6 +59,7 @@ go_test(
         "//agentplane/proto:event_log_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/historyexport",
         "//agentplane/sampler/migrations",

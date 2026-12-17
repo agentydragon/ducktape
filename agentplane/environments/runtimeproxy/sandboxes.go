@@ -6,7 +6,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxreader"
@@ -41,26 +40,33 @@ type sandboxView struct {
 	incarnation *sandboxapi.Incarnation
 }
 
+// EnvironmentNames resolves an environment UID to the name its record is stored under; in production the
+// Environments record store. A Kubernetes NotFound means no such environment.
+type EnvironmentNames interface {
+	NameByUID(ctx context.Context, namespace, uid string) (string, error)
+}
+
 // sandboxResolver names the Sandbox and Environment Runtime Pod a request is for, and admits it only while the Pod serves it.
 // It reads objects, in production the informer cache, with Sandboxes from their rows when those serve reads, and
-// admits nothing while health says the cache may not be acted on. identities resolves the live incarnation of each
-// Sandbox's execution Identity.
+// admits nothing while health says the cache may not be acted on. names resolves the environment UID a request
+// carries; identities resolves the live incarnation of each Sandbox's execution Identity.
 type sandboxResolver struct {
 	namespace string
+	names     EnvironmentNames
 	sandboxes *sandboxreader.Reader
 	objects   client.Reader
 	health    *watchhealth.Health
 }
 
-func newSandboxResolver(namespace string, objects client.Reader, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
-	if health == nil {
-		return nil, fmt.Errorf("Kubernetes cache health is required")
+func newSandboxResolver(namespace string, objects client.Reader, names EnvironmentNames, health *watchhealth.Health, identities auth.IdentityUIDReader) (*sandboxResolver, error) {
+	if health == nil || names == nil {
+		return nil, fmt.Errorf("Kubernetes cache health and environment names are required")
 	}
 	sandboxes, err := sandboxreader.New(namespace, objects, identities)
 	if err != nil {
 		return nil, err
 	}
-	return &sandboxResolver{namespace: namespace, sandboxes: sandboxes, objects: objects, health: health}, nil
+	return &sandboxResolver{namespace: namespace, names: names, sandboxes: sandboxes, objects: objects, health: health}, nil
 }
 
 func routingView(view sandboxreader.View) sandboxView {
@@ -143,11 +149,21 @@ func sandboxPhase(resource *sandboxapi.Sandbox) string {
 // allowSuspending admits the controller's Quiesce through a held suspend: the controller calls it
 // right after publishing `Quiescing`, while this replica can still read the prior `Suspending`
 // snapshot, which otherwise returned UNAVAILABLE until the controller's one-minute retry.
-func (r *sandboxResolver) destination(ctx context.Context, destination *identitypb.SandboxDestination, writes, allowSuspending bool) (sandboxView, error) {
+func (r *sandboxResolver) destination(ctx context.Context, environmentUID string, writes, allowSuspending bool) (sandboxView, error) {
+	if environmentUID == "" {
+		return sandboxView{}, status.Error(codes.InvalidArgument, "environment UID is required")
+	}
 	if !r.health.Available() {
 		return sandboxView{}, status.Error(codes.Unavailable, "Sandbox inventory is not synchronized")
 	}
-	incarnation, err := r.sandboxes.Incarnation(ctx, destination)
+	name, err := r.names.NameByUID(ctx, r.namespace, environmentUID)
+	if apierrors.IsNotFound(err) {
+		return sandboxView{}, status.Error(codes.NotFound, "environment not found")
+	}
+	if err != nil {
+		return sandboxView{}, fmt.Errorf("resolve environment UID: %w", err)
+	}
+	incarnation, err := r.sandboxes.Incarnation(ctx, name, environmentUID)
 	if err != nil {
 		return sandboxView{}, err
 	}

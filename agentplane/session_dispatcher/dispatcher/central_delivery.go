@@ -2,22 +2,25 @@ package dispatcher
 
 import (
 	"context"
+	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/placement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// CentralTarget is deployment-owned. The Dispatcher selects the service for new sessions.
-type CentralTarget struct {
-	Target    string             `mapstructure:"target"`
-	TokenFile string             `mapstructure:"token_file"`
-	TLS       *peertls.ClientTLS `mapstructure:"tls"`
+// centralHostTarget dials the deployment-owned Central Sampler; the Dispatcher selects it for new sessions.
+func centralHostTarget(c *dispatcherconfig.CentralSampler, timeout time.Duration) harnessHostTarget {
+	return harnessHostTarget{
+		address: c.GetTarget(), tls: peertls.ClientTLSFromConfig(c.GetTls()), timeout: timeout,
+	}
 }
 
 type sessionReader interface {
@@ -30,17 +33,20 @@ type sessionReader interface {
 type SessionDeliveryRouter struct {
 	Host   *HarnessHostClient
 	Store  sessionReader
-	Target *CentralTarget
+	Target *dispatcherconfig.CentralSampler
 }
 
 func validateSessionExecutor(session *store.Session, sandbox SandboxSnapshot) error {
+	if session.PlacementGeneration != sandbox.PlacementGeneration {
+		return status.Error(codes.FailedPrecondition, "session placement generation changed")
+	}
 	if session.SandboxName != sandbox.Name || session.SandboxUID != sandbox.UID {
 		return status.Error(codes.FailedPrecondition, "session executor identity changed")
 	}
 	return nil
 }
 
-func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string, target *CentralTarget) error {
+func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string, target *dispatcherconfig.CentralSampler) error {
 	if sessionPlacement != placement.CentralSampler {
 		return nil
 	}
@@ -53,17 +59,21 @@ func ValidateRuntime(sessionPlacement placement.SessionPlacement, setup *string,
 	return nil
 }
 
-func (r *SessionDeliveryRouter) hostTarget(sessionPlacement placement.SessionPlacement, sandbox SandboxSnapshot) (harnessHostTarget, error) {
-	if sessionPlacement == placement.EnvironmentHosted {
-		return r.Host.proxyTarget(sandbox)
+func (r *SessionDeliveryRouter) hostTarget(session *store.Session, sandbox SandboxSnapshot) (harnessHostTarget, error) {
+	if session.Placement == placement.EnvironmentHosted {
+		target, err := r.Host.proxyTarget(sandbox)
+		target.guard = &harnesshostpb.DeliveryGuard{
+			Continuation: session.Continuation, PlacementGeneration: session.PlacementGeneration, EnvironmentUid: session.SandboxUID,
+		}
+		return target, err
 	}
 	if r.Target == nil {
 		return harnessHostTarget{}, status.Error(codes.FailedPrecondition, "central sampler service is not enabled")
 	}
-	if r.Target.Target == "" {
+	if r.Target.GetTarget() == "" {
 		return harnessHostTarget{}, status.Error(codes.Internal, "invalid configured central sampler target")
 	}
-	return harnessHostTarget{address: r.Target.Target, tokenFile: r.Target.TokenFile, tls: r.Target.TLS}, nil
+	return centralHostTarget(r.Target, r.Host.Timeout), nil
 }
 
 func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox SandboxSnapshot, id string, spec *sessionpb.SessionSpec, setup *string, execution store.SessionExecution) error {
@@ -80,11 +90,11 @@ func (r *SessionDeliveryRouter) CreateSession(ctx context.Context, sandbox Sandb
 	if err := ValidateRuntime(session.Placement, setup, r.Target); err != nil {
 		return err
 	}
-	target, err := r.hostTarget(session.Placement, sandbox)
+	target, err := r.hostTarget(session, sandbox)
 	if err != nil {
 		return err
 	}
-	return r.Host.createSession(ctx, target, id, spec, setup, execution)
+	return target.createSession(ctx, id, spec, setup, execution)
 }
 
 func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnapshot, id string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
@@ -95,9 +105,9 @@ func (r *SessionDeliveryRouter) Deliver(ctx context.Context, sandbox SandboxSnap
 	if err := validateSessionExecutor(session, sandbox); err != nil {
 		return nil, err
 	}
-	target, err := r.hostTarget(session.Placement, sandbox)
+	target, err := r.hostTarget(session, sandbox)
 	if err != nil {
 		return nil, err
 	}
-	return r.Host.deliver(ctx, target, id, command)
+	return target.deliver(ctx, id, command)
 }

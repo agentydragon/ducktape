@@ -47,7 +47,7 @@ func TestTheRealPolicyServiceRefusesToDeleteAnIdentityABoundConnectionNames(t *t
 	}
 	wantCode(t, "delete of the bound Identity", deleteIdentity(a), codes.FailedPrecondition)
 	if _, err := s.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: id.String(), ExpectedVersion: 1, Identity: identityMessage(b),
+		ConnectionId: id.String(), ExpectedVersion: 1, IdentityUid: &b.UID,
 	}); err != nil {
 		t.Fatal(err)
 	}

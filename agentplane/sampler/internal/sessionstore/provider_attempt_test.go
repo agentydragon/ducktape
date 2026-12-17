@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -21,7 +22,9 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
@@ -91,12 +94,12 @@ func providerAttemptTestPolicyPointer() *ProviderAttemptPolicy {
 }
 
 func providerAttemptTestPreparation(kind PendingIntentKind) (IntentPayload, *providerrequest.Preparation) {
-	connection := samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}
-	model := samplersettings.ModelConfig{
-		Connection: "fixture-connection", ProviderModel: "fixture-provider-model", API: protocol.APIStyleResponses,
-		ExecEncoding: protocol.ExecEncodingFreeform, Responses: responses.Config{Dialect: responses.DialectLite},
+	connection := &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}
+	model := &samplerconfig.Model{
+		Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"), Api: proto.String("responses"),
+		ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
 	}
-	return ProviderRequestIntent(kind, connection, model), &providerrequest.Preparation{ModelConfig: model, Compaction: kind == PendingIntentCompaction}
+	return ProviderRequestIntent(kind, connection, model), &providerrequest.Preparation{Model: model, Compaction: kind == PendingIntentCompaction}
 }
 
 func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, commandID string, compact bool) {
@@ -266,7 +269,7 @@ func TestProviderAdvanceStateCombinesAttemptFrontierAndLiveCellChecks(t *testing
 		t.Fatalf("current provider attempt state=%+v err=%v", state, err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "fixture retry frontier", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+		Class: ProviderAttemptTransient, Reason: "fixture retry frontier",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +309,7 @@ func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (dead
 }
 
 func (e *ResponseEvidence) Record(ctx context.Context, payload protocol.ProviderEvidence, semanticProgress bool, observations ...*eventpb.Event) error {
-	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}})
+	return e.RecordBatch(ctx, []protocol.EvidenceRecord{{Payload: payload, SemanticProgress: semanticProgress, Observations: observations}}, nil)
 }
 
 func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
@@ -410,7 +413,7 @@ func TestResponseEvidenceRollsBackLeaseWhenObservationAppendFails(t *testing.T) 
 	if err := evidence.RecordBatch(t.Context(), []protocol.EvidenceRecord{
 		{Payload: protocol.WireBytes{Bytes: []byte("first")}, SemanticProgress: true},
 		{Payload: protocol.WireBytes{Bytes: []byte("response bytes")}, Observations: []*eventpb.Event{observation}},
-	}); err == nil || len(observation.GetSourceSequences()) == 0 {
+	}, nil); err == nil || len(observation.GetSourceSequences()) == 0 {
 		t.Fatalf("want observation append failure after raw append, err=%v sources=%v", err, observation.GetSourceSequences())
 	}
 	if got, _ := readProviderAttemptLease(t, store, intentID); !got.Equal(initialLease) {
@@ -465,7 +468,7 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 		}
 		records[i] = protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: []byte(fmt.Sprintf("frame-%d", i))}, Observations: observations}
 	}
-	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records); err != nil {
+	if err := (&ResponseEvidence{Store: store, Owner: owner, IntentID: intentID}).RecordBatch(t.Context(), records, nil); err != nil {
 		t.Fatal(err)
 	}
 	for table, wantRows := range map[string]int{
@@ -488,10 +491,10 @@ func TestResponseEvidenceBatchWritesStartedProjectionsOnce(t *testing.T) {
 func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const coalescingSeconds, retrySeconds = 61, 45
-	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{
-		ProviderProgressLeaseCoalescingSeconds: new(coalescingSeconds),
-		ProviderRetryMaxBackoffSeconds:         new(retrySeconds),
-	})
+	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
+		ProviderProgressLeaseCoalescingSeconds: proto.Int32(int32(coalescingSeconds)),
+		ProviderRetryMaxBackoffSeconds:         proto.Int32(int32(retrySeconds)),
+	}})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)
 	intentID, _, err := store.Begin(t.Context(), owner, request, prepare, providerAttemptTestPolicyPointer())
@@ -509,16 +512,12 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 		!deadline.Before(after.Add(progressLease+coalescingSeconds*time.Second)) {
 		t.Fatalf("deadline=%s, want a %ds epoch boundary covering the progress lease", deadline, coalescingSeconds)
 	}
-	failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "retry configured fixture", RetryAfter: (retrySeconds + 1) * time.Second, RetryWindow: 10 * time.Minute}
-	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, failure); !errors.Is(err, protocol.ErrInvalid) {
-		t.Fatalf("retry above configured cap: %v", err)
-	}
-	failure.RetryAfter = retrySeconds * time.Second
+	failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: "retry configured fixture", RetryHint: (retrySeconds + 1) * time.Second}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, failure); err != nil {
-		t.Fatalf("retry at configured cap: %v", err)
+		t.Fatalf("retry hint above configured cap: %v", err)
 	}
 	frontier, err := store.ProviderRecoveryFrontier(t.Context(), owner, session.ID)
-	if err != nil || frontier == nil || !frontier.Retryable || frontier.Ready || frontier.RetryIn <= 0 || frontier.RetryIn > failure.RetryAfter {
+	if err != nil || frontier == nil || !frontier.Retryable || frontier.Ready || frontier.RetryIn <= 0 || frontier.RetryIn > retrySeconds*time.Second {
 		t.Fatalf("configured retry frontier=%+v err=%v", frontier, err)
 	}
 }
@@ -622,7 +621,7 @@ func TestCheckRecoveryAllowsOldProviderIntentButBlocksOldNativeIntent(t *testing
 		t.Fatalf("old-generation provider intent=%+v err=%v", current, err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), newProviderOwner, providerIntent, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "previous owner ended before provider completion", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+		Class: ProviderAttemptTransient, Reason: "previous owner ended before provider completion",
 	}); err != nil {
 		t.Fatalf("current owner could not fence and settle the old provider request: %v", err)
 	}
@@ -634,6 +633,15 @@ func TestCheckRecoveryAllowsOldProviderIntentButBlocksOldNativeIntent(t *testing
 	next, err := store.CurrentProviderAttempt(t.Context(), newProviderOwner, providerSession.ID)
 	if err != nil || next == nil || next.IntentID != newIntent || next.Number != 2 || next.StepID != providerIntent {
 		t.Fatalf("recovered provider attempt=%+v err=%v", next, err)
+	}
+	for _, call := range []struct {
+		intentID string
+		attempt  int
+	}{{providerIntent, 1}, {newIntent, 2}} {
+		stepID, attemptNo, err := store.ProviderCall(t.Context(), call.intentID)
+		if err != nil || stepID != providerIntent || attemptNo != call.attempt {
+			t.Fatalf("ProviderCall(%s) = step %s attempt %d err %v, want step %s attempt %d", call.intentID, stepID, attemptNo, err, providerIntent, call.attempt)
+		}
 	}
 
 	nativeSession := openSessionForStore(t, store, "")
@@ -661,7 +669,7 @@ func TestFailProviderCommandPreservesUnrelatedLiveCell(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "first response was unavailable", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+		Class: ProviderAttemptTransient, Reason: "first response was unavailable",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -764,7 +772,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 		}
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: 5 * time.Millisecond, RetryWindow: 10 * time.Minute,
+		Class: ProviderAttemptTransient, Reason: "provider stream stalled",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -803,8 +811,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	for _, entry := range events {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			var evidence protocol.WireBytes
-			if err := json.Unmarshal(boundary.GetPayload(), &evidence); err == nil && bytes.Equal(evidence.Bytes, []byte("partial native provider frame")) {
+			if boundary.GetMediaType() == "application/octet-stream" && bytes.Equal(boundary.GetPayload(), []byte("partial native provider frame")) {
 				rawEvidence = true
 			}
 		}
@@ -866,14 +873,13 @@ func TestTransientRetryWindowSurvivesRestartAndAttemptBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	window := 10 * time.Minute
 	firstID := id
 	for attempt := 1; attempt <= 12; attempt++ {
 		reason := "stream timeout"
 		if attempt%2 == 0 {
 			reason = "model at capacity"
 		}
-		failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: reason, RetryAfter: time.Second, RetryWindow: window}
+		failure := ProviderAttemptFailure{Class: ProviderAttemptTransient, Reason: reason}
 		if err := store.AbandonProviderAttempt(t.Context(), owner, id, failure); err != nil {
 			t.Fatal(err)
 		}
@@ -895,7 +901,7 @@ func TestTransientRetryWindowSurvivesRestartAndAttemptBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "timeout", RetryAfter: time.Second, RetryWindow: window,
+		Class: ProviderAttemptTransient, Reason: "timeout",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -916,9 +922,9 @@ func TestZeroTransientRetryWindowDisablesRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	window := time.Duration(0)
+	store.providerRetry.window = 0
 	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "timeout", RetryAfter: time.Second, RetryWindow: window,
+		Class: ProviderAttemptTransient, Reason: "timeout",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -940,8 +946,10 @@ func TestProviderRecoveryFrontierPersistsExhaustedFailureAcrossStoreReopen(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A zero window grants no further attempt, so the one-attempt budget stays exhausted.
+	store.providerRetry.window = 0
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "one-attempt budget exhausted", RetryAfter: time.Second,
+		Class: ProviderAttemptTransient, Reason: "one-attempt budget exhausted",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1004,8 +1012,7 @@ func TestProviderEvidenceRaceWithAbandonmentIsFenced(t *testing.T) {
 	for _, entry := range events {
 		event := entry.GetEvent()
 		if boundary := event.GetBoundaryRecord(); boundary != nil && boundary.GetCorrelationId() == intentID {
-			var evidence protocol.WireBytes
-			if json.Unmarshal(boundary.GetPayload(), &evidence) == nil && bytes.Equal(evidence.Bytes, []byte("frame racing abandonment")) {
+			if boundary.GetMediaType() == "application/octet-stream" && bytes.Equal(boundary.GetPayload(), []byte("frame racing abandonment")) {
 				evidenceSequence = entry.GetCursor()
 			}
 		}
@@ -1042,7 +1049,7 @@ func TestCompactionRetryRetainsOriginalNativeContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "compaction provider stream stalled", RetryAfter: time.Millisecond, RetryWindow: 10 * time.Minute,
+		Class: ProviderAttemptTransient, Reason: "compaction provider stream stalled",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1099,7 +1106,7 @@ func TestProviderRetryDistinguishesSourceAndNativeChanges(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := store.AbandonProviderAttempt(ctx, owner, id, ProviderAttemptFailure{
-				Class: ProviderAttemptTransient, Reason: "provider unavailable", RetryAfter: time.Millisecond, RetryWindow: 10 * time.Minute,
+				Class: ProviderAttemptTransient, Reason: "provider unavailable",
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -1162,7 +1169,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, ProviderAttemptFailure{
-		Class: ProviderAttemptTransient, Reason: "provider\x00stalled", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+		Class: ProviderAttemptTransient, Reason: "provider\x00stalled",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -1259,7 +1266,7 @@ func TestProviderHostLossSuccessorsPreserveFiniteLineageAndUseFreshContext(t *te
 			}
 			if tc.abandon {
 				if err := store.AbandonProviderAttempt(t.Context(), owner, initialID, ProviderAttemptFailure{
-					Class: ProviderAttemptTransient, Reason: "provider stream stalled", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+					Class: ProviderAttemptTransient, Reason: "provider stream stalled",
 				}); err != nil {
 					t.Fatal(err)
 				}
@@ -1445,16 +1452,22 @@ func TestProviderBatchPreservesJournalOrderAndSources(t *testing.T) {
 			Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: delta}}},
 		}
 	}
-	if err := sink.RecordBatch(t.Context(), records); err != nil {
+	next := make(chan []byte, 1)
+	next <- []byte("next read")
+	if err := sink.RecordBatch(t.Context(), records, next); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 301)
-	if err != nil || len(entries) != 300 {
+	entries, err := store.Events(t.Context(), session.ID, before.Cursor, 303)
+	if err != nil || len(entries) != 302 {
 		t.Fatalf("entries=%d err=%v", len(entries), err)
+	}
+	wantWire := []byte("next read")
+	if !bytes.Equal(entries[300].Event.GetBoundaryRecord().GetPayload(), wantWire) || entries[301].Event.GetExecutionProgress() == nil {
+		t.Fatalf("next read was not last in the batch: %v", entries[300:])
 	}
 	for i, r := range records {
 		raw, progress, delta := entries[3*i], entries[3*i+1], entries[3*i+2]
-		want, _ := json.Marshal(r.Payload)
+		want := r.Payload.(protocol.WireBytes).Bytes
 		if !bytes.Equal(raw.Event.GetBoundaryRecord().GetPayload(), want) ||
 			progress.Event.GetExecutionProgress() == nil ||
 			delta.Event.GetTextDelta().GetText() != r.Observations[0].GetTextDelta().GetText() ||
@@ -1494,4 +1507,27 @@ func TestReadAdvanceSamplingInputs(t *testing.T) {
 	check("turn", true, false)
 	admitInput(t, store, session.ID, "more", "another")
 	check("turn", true, true)
+}
+
+func TestProviderRetryDelayDoublesUpToTheCap(t *testing.T) {
+	policy := providerRetryPolicy{initialBackoff: 2 * time.Second, maxBackoff: 7 * time.Second}
+	for _, tc := range []struct {
+		attempt int
+		hint    time.Duration
+		want    time.Duration
+	}{
+		{1, 0, 2 * time.Second},
+		{2, 0, 4 * time.Second},
+		{2, 6 * time.Second, 6 * time.Second},
+		{1, 24 * time.Second, 7 * time.Second},
+		{3, 0, 7 * time.Second},
+	} {
+		if got := policy.delay(tc.attempt, tc.hint); got != tc.want {
+			t.Errorf("attempt %d hint %s: delay %s, want %s", tc.attempt, tc.hint, got, tc.want)
+		}
+	}
+	policy = providerRetryPolicy{initialBackoff: (math.MaxInt32/2 + 1) * time.Second, maxBackoff: math.MaxInt32 * time.Second}
+	if got := policy.delay(16, 0); got != policy.maxBackoff {
+		t.Fatalf("large delay %s, want the cap %s", got, policy.maxBackoff)
+	}
 }

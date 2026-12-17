@@ -320,7 +320,7 @@ func TestFirecrackerLauncherLossAfterStatusConflictRetainsState(t *testing.T) {
 			if deleting {
 				deleteSandbox(t, r)
 			}
-			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: credentials, Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
+			restarted := &Reconciler{Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true), Credentials: credentials, Identities: r.Identities, States: NewRuntimeStates(nil, r.Now), Now: r.Now, Quiescer: &fakeQuiescer{}, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
 			if _, err := restarted.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

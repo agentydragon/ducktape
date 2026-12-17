@@ -3,7 +3,6 @@ import { expect, it } from "vitest";
 
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { IdentitySchema, PolicyBindingSchema } from "../../../policy/v1/policy_service_pb";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { SessionSchema } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 import { identityBindings, remainingIdentityReferences } from "./references";
@@ -18,7 +17,7 @@ function binding(name: string, subject: string, ownerUid: string | null, legacyO
     ownerReferences: ownerUid && legacyOwnerReference ? [{ kind: "Identity", name: subject, uid: ownerUid }] : [],
     spec: {
       subject: { identity: { name: subject, ...(subject === "fake-agent" ? { uid: ownerUid ?? "current" } : {}) } },
-      policySets: ["base"],
+      policySetRefs: [{ name: "base", uid: "base-uid" }],
     },
   });
 }
@@ -34,7 +33,10 @@ it("splits the bindings naming an identity into its own and those referencing it
     binding("other-agent", "other-agent", null),
     create(PolicyBindingSchema, {
       identity: { namespace: "policies", name: "account", uid: "uid-account" },
-      spec: { subject: { namespace: "policies", name: "fake-agent" }, policySets: ["base"] },
+      spec: {
+        subject: { namespace: "policies", name: "fake-agent" },
+        policySetRefs: [{ name: "base", uid: "base-uid" }],
+      },
     }),
   ]);
   expect(split.own.map((item) => item.identity?.name)).toEqual(["launch"]);
@@ -45,16 +47,17 @@ it("does not match bindings without a resolved subject UID to an incomplete Iden
   const incomplete = create(IdentitySchema, { identity: { namespace: "policies", name: "fake-agent", uid: "" } });
   const unresolved = create(PolicyBindingSchema, {
     identity: { namespace: "policies", name: "unresolved", uid: "uid-unresolved" },
-    spec: { subject: { identity: { name: "fake-agent" } }, policySets: ["base"] },
+    spec: { subject: { identity: { name: "fake-agent" } }, policySetRefs: [{ name: "base", uid: "base-uid" }] },
   });
   expect(identityBindings(incomplete, [unresolved])).toEqual({ own: [], referencing: [] });
 });
 
 it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings", () => {
-  const deleting = create(EnvironmentTargetSchema, { namespace: "tools", name: "one", uid: "one-uid" });
+  const deleting = { uid: "one-uid" };
   const sandbox = (name: string, uid: string, identityName: string, identityUid?: string) =>
     create(EnvironmentDescriptorSchema, {
-      target: { namespace: "tools", name, uid },
+      name,
+      uid,
       identityName,
       identityUid,
     });
@@ -79,8 +82,8 @@ it("blocks cleanup for other Sandboxes, retained Sessions and unowned bindings",
     )
   ).toEqual([
     "PolicyBinding external",
-    "Sandbox tools/two",
-    "Sandbox tools/unverified-sandbox (unknown Identity UID)",
+    "Sandbox two",
+    "Sandbox unverified-sandbox (unknown Identity UID)",
     "Session same-sandbox-session",
     "Session unverified-incarnation (unknown Identity UID)",
   ]);

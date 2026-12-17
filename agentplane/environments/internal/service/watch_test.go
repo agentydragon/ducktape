@@ -119,7 +119,7 @@ func TestWatchEnvironmentDoesNotReadForUnrelatedPods(t *testing.T) {
 	ctx, cancel := context.WithCancel(delegatedServiceContext(t, peertls.ActionsURI, delegated))
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		EnvironmentUid: sandboxUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	if err := objects.Update(ctx, account); err != nil {
 		t.Fatal(err)
 	}
-	policy := policyservicetesting.New(t, objects, namespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, namespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, "watch-identity")
 	sandbox.Spec.Identity.UID = identity.UID
 	recordstoretesting.Record(t, db, sandbox)
@@ -227,7 +227,7 @@ func newWatchFixtureWith(t *testing.T, setup watchFixtureOptions) watchFixture {
 	}
 	service.collectionAuthInterval = setup.authInterval
 	revalidation := &switchableIdentities{inner: identities}
-	methods, err := WithServiceCallers(Methods(nil), []string{peertls.CentralSamplerURI}, nil, nil, nil, nil)
+	methods, err := Callers{Readers: []string{peertls.CentralSamplerURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,12 +298,12 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 	sandbox := f.sandbox(t)
 	sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	f.record(t, sandbox)
-	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{Target: f.target})
+	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil || got.GetObservedState().GetOperatingMode() != environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED {
 		t.Fatalf("GetEnvironment on a suspended target = %v, %v", got, err)
 	}
 	ctx, cancel := context.WithCancel(f.ctx)
-	stream, err := f.rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+	stream, err := f.rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +335,7 @@ func TestWatchEnvironmentSendsCurrentStateUpdatesAndFreshReconnectSnapshot(t *te
 		t.Fatalf("canceled watch = %v, want Canceled", err)
 	}
 
-	reconnected, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+	reconnected, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	sandbox := f.sandbox(t)
 	sandbox.Status.Incarnation = &sandboxapi.Incarnation{Name: pod.Name, UID: string(pod.UID)}
 	f.record(t, sandbox)
-	stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+	stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +399,7 @@ func TestWatchEnvironmentCoalescesCurrentPodStatusAndFencesReplacement(t *testin
 	if replacement.UID == pod.UID {
 		t.Fatal("replacement Pod reused the previous UID")
 	}
-	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{Target: f.target})
+	got, err := f.rpc.GetEnvironment(f.ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil || got.GetKubernetesDiagnostics().GetPod() != nil {
 		t.Fatalf("same-name replacement GetEnvironment = %v, %v, want no current Pod", got, err)
 	}
@@ -410,7 +410,7 @@ func TestWatchEnvironmentEndsWhenTargetOrIdentityBindingIsNoLongerAccessible(t *
 		t.Run(change, func(t *testing.T) {
 			f := newWatchFixture(t)
 			target := &identitypb.EnvironmentTarget{Name: f.target.GetName(), Uid: f.target.GetUid()}
-			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: target})
+			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: target.GetUid()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -470,7 +470,7 @@ func TestWatchEnvironmentIdentityRevokedDuringDescriptorRead(t *testing.T) {
 					policy.DeleteIdentityAndWait(t, admitted)
 				}
 			}})
-			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+			stream, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -495,7 +495,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 	ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, effective), 5*time.Second)
 	defer cancel()
 	stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+		EnvironmentUid: sandboxUID,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -516,7 +516,7 @@ func TestWatchEnvironmentDelegationUsesTheEffectiveIdentity(t *testing.T) {
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, denied.actor, identity), 5*time.Second)
 			defer cancel()
 			refused, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-				Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+				EnvironmentUid: sandboxUID,
 			})
 			if err == nil {
 				_, err = refused.Recv()
@@ -549,7 +549,7 @@ func TestWatchEnvironmentClosesItsPodWatchOnWatchLoss(t *testing.T) {
 			ctx, cancel := context.WithTimeout(delegatedServiceContext(t, peertls.ActionsURI, delegated), 5*time.Second)
 			defer cancel()
 			stream, err := rpc.WatchEnvironment(ctx, &environmentpb.WatchEnvironmentRequest{
-				Target: &identitypb.EnvironmentTarget{Namespace: discoveryNamespace, Name: sandboxName, Uid: sandboxUID},
+				EnvironmentUid: sandboxUID,
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -615,7 +615,7 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 		t.Fatal(err)
 	}
 	ownRows := receiveCollection(t, own)
-	if len(ownRows) != 1 || ownRows[0].GetTarget().GetName() != sandboxName {
+	if len(ownRows) != 1 || ownRows[0].GetName() != sandboxName {
 		t.Fatalf("own snapshot = %v", ownRows)
 	}
 	all, err := f.rpc.WatchEnvironments(f.readerCtx, &emptypb.Empty{})
@@ -623,12 +623,12 @@ func TestWatchEnvironmentsScopesAndIncludesSandboxesWithoutAccounts(t *testing.T
 		t.Fatal(err)
 	}
 	allRows := receiveCollection(t, all)
-	if len(allRows) != 2 || allRows[0].GetTarget().GetName() != "other" || allRows[1].GetTarget().GetName() != sandboxName {
+	if len(allRows) != 2 || allRows[0].GetName() != "other" || allRows[1].GetName() != sandboxName {
 		t.Fatalf("reader snapshot = %v", allRows)
 	}
 	f.forget(t, other)
 	after, err := all.Recv()
-	if err != nil || after.GetRemoved().GetName() != other.Name || after.GetRemoved().GetUid() != string(other.UID) {
+	if err != nil || after.GetRemoved().GetUid() != string(other.UID) {
 		t.Fatalf("after deletion = %v, %v; want UID-fenced removal", after, err)
 	}
 }
@@ -671,7 +671,7 @@ func TestCollectionIdentityWatchRevalidatesIdleReplacementAndDeletion(t *testing
 				t.Fatal(err)
 			}
 			initial := receiveCollection(t, stream)
-			if len(initial) != 1 || initial[0].GetTarget().GetName() != f.target.Name {
+			if len(initial) != 1 || initial[0].GetName() != f.target.Name {
 				t.Fatalf("initial Identity inventory = %v", initial)
 			}
 			identity := auth.Identity{Name: f.identityName, UID: f.identityUID}
@@ -747,7 +747,7 @@ func TestCollectionWatchRevalidatesIdleDelegatedIdentity(t *testing.T) {
 	other.Spec.Identity = &sandboxapi.IdentityRef{Name: f.identityName, UID: f.identityUID}
 	f.record(t, other)
 	frame, err := stream.Recv()
-	if err != nil || frame.GetUpsert().GetTarget().GetUid() != string(other.UID) {
+	if err != nil || frame.GetUpsert().GetUid() != string(other.UID) {
 		t.Fatalf("stream did not remain open: %v, %v", frame, err)
 	}
 	f.identities.revoked.Store(true)
@@ -805,7 +805,7 @@ func TestCollectionWatchFencesSameNameReplacement(t *testing.T) {
 	replacement.Namespace = f.target.Namespace
 	f.record(t, replacement)
 	updated, err := stream.Recv()
-	if err != nil || updated.GetUpsert().GetTarget().GetUid() != string(replacement.UID) || replacement.UID == old.UID {
+	if err != nil || updated.GetUpsert().GetUid() != string(replacement.UID) || replacement.UID == old.UID {
 		t.Fatalf("replacement = %v, %v (old uid %s)", updated, err, old.UID)
 	}
 }

@@ -22,9 +22,13 @@ from agentplane.system_tests.vm import boot_rcu, guest_busybox
 
 def _readiness_view(*, pod_namespace: str = "scope") -> environment_service_pb2.EnvironmentDescriptor:
     return environment_service_pb2.EnvironmentDescriptor(
-        target=identity_pb2.EnvironmentTarget(namespace="scope", name="sandbox", uid="sandbox-uid"),
+        name="sandbox",
+        uid="sandbox-uid",
+        execution_account=identity_pb2.ServiceAccountIdentity(
+            account=identity_pb2.ServiceAccount(namespace="scope", name="sandbox")
+        ),
         kubernetes_diagnostics=environment_service_pb2.KubernetesDiagnostics(
-            pod=environment_service_pb2.SandboxPod(
+            pod=environment_service_pb2.EnvironmentPod(
                 name="virt-launcher-sandbox", namespace=pod_namespace, uid="launcher-pod-uid"
             )
         ),

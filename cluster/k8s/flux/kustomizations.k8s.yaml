@@ -1899,7 +1899,7 @@ spec:
   healthChecks:
     - apiVersion: apps/v1
       kind: Deployment
-      name: tabbyapi
+      name: basalt
       namespace: ollama
     - apiVersion: external-secrets.io/v1
       kind: ExternalSecret
@@ -2359,30 +2359,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  annotations:
-    description: Creates the agentplane staging CNPG backup schedule and its SeaweedFS storage.
-  name: agentplane-staging-db-backups
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: cnpg
-      namespace: ducktape-flux
-    - name: seaweedfs-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane-staging/db-backups
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: agentplane-staging-db-backups
-    namespace: ducktape-flux
-  timeout: 15m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: loki
   namespace: ducktape-flux
 spec:
@@ -2751,31 +2727,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  name: gitlab-integrations
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: gitlab-gitops
-      namespace: ducktape-flux
-  healthChecks:
-    - apiVersion: helm.toolkit.fluxcd.io/v2
-      kind: HelmRelease
-      name: gitlab-runner
-      namespace: gitlab-ci
-  interval: 10m
-  path: ./cluster/generated/gitlab/integrations
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: gitlab-integrations
-    namespace: ducktape-flux
-  timeout: 10m
-  wait: false
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: matrix
   namespace: ducktape-flux
 spec:
@@ -2873,36 +2824,6 @@ spec:
     name: gatus
     namespace: ducktape-flux
   timeout: 10m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  name: langfuse
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  deletionPolicy: Orphan
-  dependsOn:
-    - name: cnpg
-      namespace: ducktape-flux
-    - name: valkey
-      namespace: ducktape-flux
-    - name: seaweedfs-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/k8s/langfuse
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: langfuse
-    namespace: ducktape-flux
-  suspend: false
-  timeout: 20m
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -3100,6 +3021,40 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
+  name: langfuse
+  namespace: ducktape-flux
+spec:
+  decryption:
+    provider: sops
+    secretRef:
+      name: sops-age-cluster-secrets
+  deletionPolicy: Orphan
+  dependsOn:
+    - name: cnpg
+      namespace: ducktape-flux
+    - name: valkey
+      namespace: ducktape-flux
+    - name: seaweedfs-operator
+      namespace: ducktape-flux
+    - name: external-secrets-operator
+      namespace: ducktape-flux
+    - name: forgejo-images
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/k8s/langfuse
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: ExternalArtifact
+    name: langfuse
+    namespace: ducktape-flux
+  suspend: false
+  timeout: 20m
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
   annotations:
     description: Install the LiteLLM Upjet provider after Crossplane core; LiteLLM resources reconcile separately.
   name: crossplane-provider-litellm
@@ -3108,15 +3063,7 @@ spec:
   dependsOn:
     - name: crossplane
       namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: forgejo-images
-      namespace: ducktape-flux
   healthCheckExprs:
-    - apiVersion: external-secrets.io/v1
-      current: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'True')
-      failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Ready' && c.status == 'False')
-      kind: ExternalSecret
     - apiVersion: pkg.crossplane.io/v1
       current: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'True')
       failed: has(status.conditions) && status.conditions.exists(c, c.type == 'Healthy' && c.status == 'False')
@@ -4946,6 +4893,46 @@ spec:
     - apiVersion: trust.cert-manager.io/v1alpha1
       kind: Bundle
       name: agentplane-staging-egress-upstream-ca-internal
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-app
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-actions
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-egress
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-mcp-edge
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-notifications
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-sandbox-service
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-session-dispatcher
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-central-sampler
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-policy
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
+      name: database-reader-grants-environments
+      namespace: agentplane-staging
     - apiVersion: v1
       kind: ConfigMap
       name: agentplane-egress-ca
@@ -5784,6 +5771,27 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
+    description: Delegates managed RoleBinding reconciliation in seaweedfs.
+  name: agentplane-staging-binding-delegation-seaweedfs
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: seaweedfs-operator
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/seaweedfs
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: ducktape
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
     description: Delegates managed RoleBinding reconciliation in study-casino.
   name: agentplane-staging-binding-delegation-study-casino
   namespace: ducktape-flux
@@ -6423,6 +6431,27 @@ spec:
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agents/namespace-rbac/public-coder-agent
+  prune: true
+  retryInterval: 1m
+  sourceRef:
+    kind: GitRepository
+    name: ducktape
+    namespace: ducktape-flux
+  wait: true
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  annotations:
+    description: Static agent diagnostics in seaweedfs; policy shared with managed agents.
+  name: agent-namespace-rbac-seaweedfs
+  namespace: ducktape-flux
+spec:
+  dependsOn:
+    - name: claude-rbac
+      namespace: ducktape-flux
+  interval: 10m
+  path: ./cluster/generated/agents/namespace-rbac/seaweedfs
   prune: true
   retryInterval: 1m
   sourceRef:

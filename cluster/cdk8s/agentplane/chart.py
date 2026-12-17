@@ -33,6 +33,7 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     environment_vm,
     frontend,
+    guest_contract,
     history_service,
     launcher_relay,
     llm_ingress,
@@ -48,7 +49,7 @@ from cluster.cdk8s.agentplane.codex_config import PRODUCTION_CONFIG
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.cert_manager import cluster_ca
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as REGISTRY_SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -83,7 +84,7 @@ def environment_chart(
     environment_template_name: str,
     environment_tools_image: str,
     environment_runtime_key_files: Sequence[environment_sandbox.KeyFile] = (),
-    egress_upstream_ca_secret: str | None = None,
+    egress_upstream_ca_secrets: Sequence[str] = (),
 ) -> Chart:
     """The shared objects. The fleet rules attach as a synth-time validation, so a caller
     may keep adding objects to the returned chart and they are still checked."""
@@ -102,7 +103,11 @@ def environment_chart(
     app_account = ServiceAccountRef(namespace=env.namespace, name=app_component.NAME)
     electric.Electric(chart, "electric", env, placement=node_scheduling.HIL_OVH).add_platform_resources()
     llm_ingress.LlmIngress(
-        chart, "llm-ingress", env, placement=node_scheduling.HIL_OVH, registry_secret_name=REGISTRY_SECRET_NAME
+        chart,
+        "llm-ingress",
+        env,
+        placement=node_scheduling.HIL_OVH,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     egress.Egress(
         chart,
@@ -111,8 +116,8 @@ def environment_chart(
         database_url=Database.EGRESS.url(chart, namespace=env.namespace),
         runners=environment_sandbox.pods(env.namespace),
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
-        upstream_ca_secret=egress_upstream_ca_secret,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
+        upstream_ca_secrets=egress_upstream_ca_secrets,
         tls_passthrough_services=[
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
@@ -146,7 +151,7 @@ def environment_chart(
         callers=app_caller | notifications_caller | orchestration_callers | actions.history_service_callers(env),
         delegation_actor=history_delegation_actor,
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     if env.central_sampler is not None:
         central_sampler_workload.CentralSampler(
@@ -155,7 +160,7 @@ def environment_chart(
             env,
             database_url=Database.CENTRAL_SAMPLER.url(chart, namespace=env.namespace),
             placement=node_scheduling.HIL_OVH,
-            registry_secret_name=REGISTRY_SECRET_NAME,
+            registry_secret_name=image_automation.GITLAB_PULL_SECRET,
         ).add_platform_resources()
     app_component.App(
         chart,
@@ -164,7 +169,7 @@ def environment_chart(
         electric=electric.service(env.namespace),
         database_url=app_database_url,
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     frontend.Frontend(chart, "frontend", env).add_platform_resources()
     docs.Docs(chart, "docs", env)
@@ -176,7 +181,7 @@ def environment_chart(
         name=environment_template_name,
         image=environment_tools_image,
         key_files=environment_runtime_key_files,
-        image_pull_secret_name=sandbox_pod.SECRET_NAME,
+        image_pull_secret_names=sandbox_pod.PULL_SECRETS,
         codex_config_values=PRODUCTION_CONFIG,
     )
     if env.vm_sandboxes:
@@ -196,7 +201,7 @@ def environment_chart(
             data=environment_guest.guest_config_data(
                 env,
                 gateway=launcher_relay.GUEST_GATEWAY,
-                block_devices=("/dev/disk/by-id/virtio-workspace",),
+                guest_contract=guest_contract.KUBEVIRT,
                 codex_config_values=PRODUCTION_CONFIG,
             ),
         )
@@ -219,7 +224,7 @@ def environment_chart(
             labels=environment_sandbox.ENVIRONMENT_RUNTIME_LABELS,
             storage_class=env.vm_storage_class or runner_template.storage_class,
             runner_image=environment_vm.RUNNER_DISK_IMAGE,
-            image_pull_secret_name=sandbox_pod.SECRET_NAME,
+            image_pull_secret_names=sandbox_pod.PULL_SECRETS,
             codex_config_values=PRODUCTION_CONFIG,
         )
     runner_template.add_platform_resources(runner_scope)
@@ -227,7 +232,7 @@ def environment_chart(
         chart,
         "sandbox-controller",
         env,
-        environments_image="git.allegedly.works/ducktape-ci/agentplane-environments:unset",
+        environments_image=f"{image_automation.GITLAB_REGISTRY}/agentplane-environments:unset",
         authority=sandbox_controller.environment_service_authority(
             env,
             launchers=orchestration_callers,
@@ -240,7 +245,7 @@ def environment_chart(
         template_writers={CROSSPLANE_PROVIDER_AGENTPLANE_URI},
         crossplane_provider_agentplane=crossplane_provider_agentplane.PODS,
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     actions.Actions(
         chart,
@@ -255,7 +260,7 @@ def environment_chart(
             else None
         ),
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     mcp_edge.McpEdge(
         chart, "mcp-edge", env, database_url=Database.MCP_EDGE.url(chart, namespace=env.namespace)
@@ -269,6 +274,6 @@ def environment_chart(
         dispatcher=runner_gateway.sessions_service(env.namespace),
         callers=[app_component.service(env.namespace).pods],
         placement=node_scheduling.HIL_OVH,
-        registry_secret_name=REGISTRY_SECRET_NAME,
+        registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()
     return chart

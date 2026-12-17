@@ -53,7 +53,7 @@ a setter. The ordinary write guard still applies. -/
 theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call : Call w)
     (k : PropertyKey) (v : Val) (atReceiver : s.objAt a = some o)
     (proto : o.proto = none) (noProxy : o.proxy = none) (absent : o.props.lookup k = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false) :
+    (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true) :
     setFrom call a (.obj a) k v s = writeObj a (insertField k v) s := by
   have lookup : lookupProp a k s = .ok none s := by
     cases count : s.objectCount with
@@ -66,7 +66,8 @@ theorem setFrom_nullProto {w : World} {s : State w} {a : Addr} {o : Obj} (call :
     · cases s.objectCount <;> simp [findOnPrototype, atReceiver, noView, proto]
     · rfl
   simp only [setFrom, ordinarySetOutcome, SetOutcome.requireSuccess, M.bind_apply, lookup, inspectMissingIntegerIndex, ordinaryMiss, setOnReceiverOutcome, getNonProxyObj, atReceiver, noProxy, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, absent,
-    defineOwn, extensible, ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+    ordinarySetWithOwnDescriptorReceiver, defineOwnForSet, defineOwnWith, extensible, Bool.not_true,
+    ordinary, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
     ownIndexWrite, noView, Option.isSome_none, Bool.false_and, Option.isNone_some, Option.getD_some]
   change ((writeObj a (insertField k v) >>= fun _ => pure SetOutcome.applied) >>=
     SetOutcome.requireSuccess) s = writeObj a (insertField k v) s
@@ -115,7 +116,8 @@ private theorem eval_write (env : Env) (n : Nat) {text : JSString} {key : String
       rw [setFromWithFuel.eq_1]
       rw [setFromWithOutcomeFuel.eq_1]
       simp only [M.bind_apply, inspectLookup, directProxy, setFrom]
-    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject]
+    simp only [setProp, M.bind_apply, toKey_literal decodes, directProxy, get, withoutPrototype, emptyObject,
+      Obj.integerView, ObjKind.integerView?]
     rw [dispatch]
     exact setFrom_nullProto _ _ _ receiver rfl rfl rfl rfl rfl rfl
   simp only [M.bind_apply, step]

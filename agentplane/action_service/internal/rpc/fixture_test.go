@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
@@ -27,10 +29,9 @@ import (
 	operatoroidc "github.com/agentydragon/ducktape/agentplane/identity/operator" // The API package has an operator projection helper.
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/testissuer"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -42,10 +43,6 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 const (
@@ -61,8 +58,6 @@ var (
 	otherAccount  = auth.Account{Namespace: testNamespace, Name: "test-other-caller"}
 
 	kube *kubeapiserver.Server
-	// policyObjects writes PolicySets and PolicyBindings.
-	policyObjects client.WithWatch
 	// validKubernetesToken proves callerAccount, from a Pod running as it. The service refuses every Kubernetes bearer.
 	validKubernetesToken string
 	// policyNamespaces numbers the policy namespaces.
@@ -71,14 +66,7 @@ var (
 
 func useAPIServer(server *kubeapiserver.Server) error {
 	kube = server
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		return err
-	}
 	var err error
-	if policyObjects, err = client.NewWithWatch(server.Config, client.Options{Scheme: scheme}); err != nil {
-		return err
-	}
 	validKubernetesToken, err = server.WorkloadToken(context.Background(), callerAccount, testAudience)
 	return err
 }
@@ -123,7 +111,7 @@ func serve(t *testing.T) *served {
 }
 
 // serveWith serves the API with a policy index and live Identity credentials of its own.
-func serveWith(t *testing.T, groups *catalog.Catalog, servers ...linkage.Server) *served {
+func serveWith(t *testing.T, groups *catalog.Catalog, servers ...*actionconfig.McpServer) *served {
 	t.Helper()
 	namespace := newPolicyNamespace(t)
 	index := namespace.watch(t)
@@ -140,11 +128,7 @@ type policyNamespace struct {
 func newPolicyNamespace(t *testing.T) policyNamespace {
 	t.Helper()
 	name := fmt.Sprintf("test-policy-%d", policyNamespaces.Add(1))
-	_, err := kube.Clientset.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}, metav1.CreateOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return policyNamespace{name: name, identities: policyservicetesting.New(t, policyObjects, name, peertls.ActionsURI)}
+	return policyNamespace{name: name, identities: policyservicetesting.New(t, name, peertls.ActionsURI)}
 }
 
 // watch runs a policy informer of the namespace until the test ends, and returns its index once the index is available.
@@ -247,7 +231,7 @@ func (s *served) submissions(t *testing.T) Submissions {
 // serveWithPolicy serves the API over real TLS, reading policy from the supplied index.
 func serveWithPolicy(
 	t *testing.T, groups *catalog.Catalog, namespace policyNamespace, index *informer.Index,
-	servers ...linkage.Server,
+	servers ...*actionconfig.McpServer,
 ) *served {
 	t.Helper()
 	return serveWithPolicyOptions(t, groups, namespace, index, nil, IntegrationPreviews{}, servers...)
@@ -260,30 +244,27 @@ func serveWithGateOptions(t *testing.T, configure func(*grpcgate.Options, policy
 }
 
 func serveWithPolicyOptions(t *testing.T, groups *catalog.Catalog, namespace policyNamespace, index *informer.Index,
-	configure func(*grpcgate.Options, policyNamespace), previews IntegrationPreviews, servers ...linkage.Server,
+	configure func(*grpcgate.Options, policyNamespace), previews IntegrationPreviews, servers ...*actionconfig.McpServer,
 ) *served {
 	t.Helper()
 	dsn := integrationDatabase.Clone(t)
 	db := postgres.Open(t, dsn)
 	// The LISTEN connection is named so a test can drop it.
 	listening := postgres.URLWithApplicationName(t, dsn, updatesConnection)
-	updates, err := wakeups.Listen(t.Context(), listening.String(), store.UpdatesChannel, linkage.UpdatesChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { updates.Close() })
+	updates := testwakeups.NewHub(t, listening.String(), store.UpdatesChannel, linkage.UpdatesChannel)
 	s := &served{
 		store: store.New(db), db: db, issuer: testissuer.New(t), policy: namespace.name, namespace: namespace, index: index, databaseURL: dsn,
 	}
 	s.operatorToken = s.issuer.Token(t, nil)
-	configured := map[string]linkage.Server{}
+	configured := map[string]*actionconfig.McpServer{}
 	for _, server := range servers {
-		configured[server.ServerID] = server
+		configured[server.GetServerId()] = server
 	}
-	if err := linkage.Validate(configured, linkage.ClientMetadata{}); err != nil {
+	if err := linkage.Validate(configured, nil); err != nil {
 		t.Fatal(err)
 	}
-	if s.linkages, err = linkage.New(db, configured, linkage.ClientMetadata{}); err != nil {
+	var err error
+	if s.linkages, err = linkage.New(db, configured, nil); err != nil {
 		t.Fatal(err)
 	}
 	operators, err := operatoroidc.NewVerifier(s.issuer.Settings(operatoroidc.ProfileAuthentik))
@@ -323,7 +304,7 @@ func as(t *testing.T, token string) context.Context {
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	t.Cleanup(cancel)
 	if strings.HasPrefix(token, certificatePrefix) {
-		return context.WithValue(ctx, certificateConnectionKey{}, token)
+		return grpcmethods.Caller(ctx, token)
 	}
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 }

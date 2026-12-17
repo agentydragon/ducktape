@@ -5,7 +5,7 @@ Audit findings deferred for later.
 ## LiteLLM Crossplane provider pin
 
 - [ ] Replace the pinned `agentydragon/provider-litellm` commit and
-      `git.allegedly.works/ducktape-ci/provider-litellm` package with an upstream
+      `registry-gitlab.allegedly.works/agentydragon/ducktape/provider-litellm` package with an upstream
       release that clears stale `organization_id` state and preserves the planned
       sensitive `key_wo` value through Create and Update. Verify root-scoped Keys
       reconcile through read and update cycles before removing the private pin.
@@ -285,6 +285,13 @@ checked whether each reruns exactly when its inputs change. Reloader never rerun
 
 - [ ] Inventory every Job, CronJob and init container with its inputs (image, ConfigMaps,
       Secrets, external state) and which of them must trigger a rerun.
+- [ ] Stop `clickhouse-schema` depending on a manual name bump. The ClickHouse image bumps of
+      2026-12-02 (#21374, #21740) changed the Job's immutable template without bumping
+      `clickhouse-aiquota-schema-vN`, so Flux's dry-run failed (`Invalid`) until `v13`.
+      Every future image bump repeats this. Likely fix: drop the version from the name and
+      add `kustomize.toolkit.fluxcd.io/force: enabled` so Flux recreates the Job on a template
+      change; the DDL is `CREATE DATABASE IF NOT EXISTS`, so reruns are safe. Then update
+      the `schema.py` docstring, which tells people to bump the name.
 - [ ] Check which rerun mechanism each actually has against what it needs:
   - a template change, with `kustomize.toolkit.fluxcd.io/force` recreating the Job:
     reruns on a hash-suffixed ConfigMap or image change, never on an unhashed Secret;

@@ -11,15 +11,18 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/eventcodec"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func appendAPBTestJournalThrough(t *testing.T, store *Store, id string, through uint64) {
@@ -106,7 +109,7 @@ func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	replaceRowsWithBlock(t, store, session.ID, 1, 1)
 	replaceRowsWithBlock(t, store, session.ID, 2, 32)
 	replaceRowsWithBlock(t, store, session.ID, 33, 64)
-	postgres.Exec(t, store.DB(), `DELETE FROM sampler_event WHERE session_id=$1 AND sequence=150`, session.ID)
+
 	want := eventFrames(t, store, session.ID, 1, 300)
 
 	before, err := store.VerifyJournalInventory(t.Context())
@@ -116,8 +119,8 @@ func TestCompactJournalRepacksCurrentBlocksAndRows(t *testing.T) {
 	if len(before.Owners) != 1 || before.Owners[0].CurrentBlocks != 3 {
 		t.Fatalf("pre-repack inventory=%+v", before.Owners)
 	}
-	if totals := before.Totals(); totals.CoverageGaps != 1 || totals.MissingSequences != 1 || totals.VerificationError() != nil {
-		t.Fatalf("pre-repack inventory did not report the skipped cursor: %+v", before.Owners[0])
+	if totals := before.Totals(); totals.VerificationError() != nil {
+		t.Fatalf("invalid pre-repack inventory: %+v", before.Owners[0])
 	}
 	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_event_block WHERE session_id=$1`, session.ID); got != 3 {
 		t.Fatalf("dry-run fixture started with %d blocks", got)
@@ -243,9 +246,9 @@ func TestRepackCompareAndSwapDetectsLiveWriterSealingPreparedRows(t *testing.T) 
 	}
 
 	liveDB := postgres.Open(t, dsn)
-	live := New(liveDB, 30*time.Second, &settings.Settings{
-		EventBlockV2Writes: true, EventBlockProfile: eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 32, Level: 3},
-	})
+	live := New(liveDB, 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
+		EventBlockV2Writes: proto.Bool(true), EventBlockProfile: &historyconfig.EventBlockProfile{TargetBytes: proto.Int32(64 << 10), TargetEntries: proto.Int32(32), Level: proto.Int32(3)},
+	}})
 	if err := appendOneJournalEvent(t.Context(), live, session.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -367,9 +370,11 @@ func TestCompactJournalKeepsCurrentBlocksAtTheSameProfile(t *testing.T) {
 	profile := eventblock.Profile{TargetBytes: 64 << 10, TargetEntries: 4, Level: 3}
 	store.eventBlockProfile = profile
 	writerDB := postgres.Open(t, dsn)
-	writer := New(writerDB, 30*time.Second, &settings.Settings{
-		EventBlockV2Writes: true, EventBlockProfile: profile,
-	})
+	writer := New(writerDB, 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
+		EventBlockV2Writes: proto.Bool(true), EventBlockProfile: &historyconfig.EventBlockProfile{
+			TargetBytes: proto.Int32(int32(profile.TargetBytes)), TargetEntries: proto.Int32(int32(profile.TargetEntries)), Level: proto.Int32(int32(profile.Level)),
+		},
+	}})
 	session := openSessionForStore(t, store, "")
 	for range profile.TargetEntries {
 		if err := appendOneJournalEvent(t.Context(), writer, session.ID); err != nil {

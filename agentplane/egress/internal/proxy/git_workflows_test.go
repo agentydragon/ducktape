@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 )
@@ -117,13 +118,13 @@ func TestGitSmartHTTPWorkflows(t *testing.T) {
 	}))
 	origin := "https://" + fixtureHost + ":" + portOf(server) + "/" + repo
 	credential := resources.Credential{
-		Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
+		UID: policytest.CredentialUID("scm"), Name: "scm", Source: resources.SecretKey{Name: "scm", Key: "token"},
 		Targets: []resources.Target{resources.BasicPassword{Header: "Authorization"}},
 	}
 	l.index.PutCredential(credential)
 	l.index.PutSecret(resources.NewSecret("scm", map[string]string{"token": "fixture-token"}))
 	l.allow(policyapi.Rule{
-		Type: resources.GitSmartHTTPRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name},
+		Type: resources.GitSmartHTTPRuleType, CredentialRef: &policyapi.CredentialRef{Name: credential.Name, UID: credential.UID},
 		GitSmartHTTP: &policyapi.GitSmartHTTPRule{
 			RepositoryURL: origin, Fetch: true,
 			Push: []policyapi.GitPushRule{{Refs: "refs/heads/agent/*", Operations: []string{"create"}}},

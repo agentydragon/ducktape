@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from python.runfiles import Runfiles
 
-from agentplane.env.config import Endpoint, EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.fixtures import config, endpoint, model, spec, workspace
@@ -43,6 +43,9 @@ from agentplane.testing.native_gateway_fixtures import (
     runtime_client,
     sandbox,
 )
+
+# The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+# gazelle:include_dep @pypi//protobuf
 
 __all__ = [
     "api_server",
@@ -104,7 +107,7 @@ async def history_service(
 
 
 @pytest.fixture
-async def ingress(history_service: GoHistoryService) -> AsyncIterator[Endpoint]:
+async def ingress(history_service: GoHistoryService) -> AsyncIterator[config_pb2.Endpoint]:
     async with history_ingress(history_service.ingress_target) as history:
         yield history
 
@@ -112,8 +115,8 @@ async def ingress(history_service: GoHistoryService) -> AsyncIterator[Endpoint]:
 @pytest.fixture
 async def start_runtime(
     config: RunnerTestConfig,
-    control: EnvironmentRuntimeControl,
-    ingress: Endpoint,
+    control: config_pb2.EnvironmentRuntimeControl,
+    ingress: config_pb2.Endpoint,
     gateway_service: DispatcherProcess,
     sandbox: SandboxCluster,
     runtime_binary: Path,

@@ -3,7 +3,7 @@
 resource "authentik_application" "forgejo" {
   name              = "Forgejo"
   slug              = "forgejo"
-  protocol_provider = authentik_provider_oauth2.confidential["forgejo"].id
+  protocol_provider = authentik_provider_oauth2.providers["forgejo"].id
   meta_description  = "Forgejo Git Repository Management"
   meta_publisher    = "Forgejo"
   meta_icon         = "https://cdn.simpleicons.org/forgejo"

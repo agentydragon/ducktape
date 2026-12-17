@@ -1,0 +1,88 @@
+load("//devinfra/oci:py_image.bzl", "py_oci_image")
+load("//devinfra/python:defs.bzl", "py_library", "py_test")
+
+py_library(
+    name = "settings",
+    srcs = ["settings.py"],
+    # The deployment renders its env var names from `Settings`.
+    visibility = ["//cluster/cdk8s:__subpackages__"],
+    deps = [
+        "@pypi//pydantic",
+        "@pypi//pydantic_settings",
+    ],
+)
+
+py_library(
+    name = "object_store",
+    srcs = ["object_store.py"],
+    deps = ["@pypi//types_boto3_s3"],
+)
+
+py_library(
+    name = "borg",
+    srcs = ["borg.py"],
+    deps = [
+        "@pypi//pydantic",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "archiver",
+    srcs = ["archiver.py"],
+    deps = [
+        ":borg",
+        ":object_store",
+        ":settings",
+        "@pypi//pydantic",
+    ],
+)
+
+py_library(
+    name = "cli",
+    srcs = ["cli.py"],
+    deps = [
+        ":archiver",
+        ":borg",
+        ":object_store",
+        ":settings",
+        "@pypi//boto3",
+        "@pypi//botocore",
+    ],
+)
+
+# Also declares `:cli_bin`, the launcher for local runs.
+py_oci_image(
+    name = "image",
+    data = ["//third_party/borg"],
+    module = "cli",
+)
+
+py_test(
+    name = "test_archiver",
+    # 41 s on RBE (2026-12-15): ~25 Borg calls, each unpacking the one-file binary.
+    size = "medium",
+    srcs = ["test_archiver.py"],
+    data = ["//third_party/borg"],
+    deps = [
+        ":archiver",
+        ":borg",
+        ":object_store",
+        ":settings",
+        "//:conftest",
+        "@pypi//boto3",
+        "@pypi//moto",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//types_boto3_s3",
+    ],
+)
+
+py_library(
+    name = "demo_restore_drill",
+    srcs = ["demo_restore_drill.py"],
+    deps = [
+        "@pypi//boto3",
+        "@pypi//botocore",
+    ],
+)

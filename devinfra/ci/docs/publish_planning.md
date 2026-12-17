@@ -122,7 +122,6 @@ Some rows are outside the sweep, and no amount of care here brings them in:
 | ------------- | -------------------------------------------------------------------------- |
 | `aw-importer` | `@ducktape_activitywatch//importer:…` — external repo; `//...` misses it   |
 | `gterm-theme` | `tags = ["manual"]` (needs libgirepository, libdbus), so wildcards skip it |
-| `debundle`    | builds under `-c opt`, a different configuration                           |
 
 **Rows in that table are slow paths:** the default devel sweep cannot prove
 their identity. They stay in the publish matrix, where their own jobs build and

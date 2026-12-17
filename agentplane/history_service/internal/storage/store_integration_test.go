@@ -1,16 +1,20 @@
 package storage
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"math"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/httpbody"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
@@ -19,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 var testWriter = ServiceAccountWriter{Namespace: "testing", Name: "worker", UID: "test-worker-account-uid"}
@@ -272,11 +277,11 @@ func TestASessionBindsToItsFirstSandboxUID(t *testing.T) {
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
 		t.Fatalf("same Sandbox reconnect: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrSandboxMismatch) {
-		t.Fatalf("same-name replacement: %v, want ErrSandboxMismatch", err)
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("same-name replacement: %v, want ErrEnvironmentMismatch", err)
 	}
 	var got string
-	if err := db.QueryRowContext(t.Context(), `SELECT sandbox_uid FROM session_history WHERE id = $1`, sessionID).Scan(&got); err != nil {
+	if err := db.QueryRowContext(t.Context(), `SELECT environment_uid FROM session_history WHERE id = $1`, sessionID).Scan(&got); err != nil {
 		t.Fatal(err)
 	}
 	if got != "sandbox-uid-first" {
@@ -293,8 +298,8 @@ func TestAReconnectedWriterFillsAnUnknownSandboxUIDOnce(t *testing.T) {
 	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-first"); err != nil {
 		t.Fatalf("fill unknown UID: %v", err)
 	}
-	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrSandboxMismatch) {
-		t.Fatalf("replacement after fill: %v, want ErrSandboxMismatch", err)
+	if _, err := store.BindWriter(t.Context(), sessionID, testWriter, "sandbox-uid-replacement"); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("replacement after fill: %v, want ErrEnvironmentMismatch", err)
 	}
 }
 
@@ -748,8 +753,66 @@ func TestReadSequencesRequiresAPositiveBatchAndNonzeroSequences(t *testing.T) {
 
 var (
 	testIdentityWriter  = IdentityWriter{Identity{Name: "test-agent", UID: "test-agent-uid"}}
-	testIdentitySandbox = Sandbox{Namespace: "testing", Name: "test-sandbox", UID: "test-sandbox-uid"}
+	testIdentitySandbox = Environment{Name: "test-sandbox", UID: "test-sandbox-uid"}
 )
+
+func TestTransferRequiresExactSealAndRetainsHistory(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	owner := testIdentityWriter.Identity
+	old := testIdentitySandbox
+	next := Environment{Name: old.Name, UID: uuid.NewString()}
+	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner); err != nil {
+		t.Fatal(err)
+	}
+	appendEntries(t, store, id, entry(1))
+	incarnation := uuid.NewString()
+	seal := &sessionpb.Sealed{Cursor: 1, IncarnationUid: &incarnation}
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, seal), ErrConflict)
+	attached := &sessionpb.Attached{SessionId: id.String(), LastCursor: 1, Spec: &sessionpb.SessionSpec{
+		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
+			EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: old.Name, Uid: old.UID}},
+		}},
+	}}
+	if err := store.RecordFeedState(ctx, id, &historypb.SessionFeedState{Attached: attached, Sealed: seal}); err != nil {
+		t.Fatal(err)
+	}
+	bad := proto.CloneOf(seal)
+	bad.Cursor++
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.TransferSealedNative(ctx, id, owner, old.UID, next, seal); err != nil {
+		t.Fatalf("retry after lost transfer response: %v", err)
+	}
+	assertError(t, store.TransferSealedNative(ctx, id, owner, old.UID, next, bad), ErrConflict)
+	_, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, old, &owner)
+	assertError(t, err, ErrEnvironmentMismatch)
+	checkpoint, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, next, &owner)
+	if err != nil || checkpoint.Cursor != 1 || !proto.Equal(checkpoint.Seal, seal) {
+		t.Fatalf("transferred checkpoint: %+v %v", checkpoint, err)
+	}
+}
+
+func TestNativeStreamCannotWriteAfterHostChange(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	id := uuid.New()
+	if _, err := store.BindIdentityWriter(ctx, id, testIdentityWriter, testIdentitySandbox, nil); err != nil {
+		t.Fatal(err)
+	}
+	old := store.ForNativeStream(id, testIdentityWriter, testIdentitySandbox)
+	if _, err := store.db.ExecContext(ctx, "UPDATE session_history SET environment_uid=$2 WHERE id=$1", id, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := old.Append(ctx, id, nil)
+	assertError(t, err, ErrEnvironmentMismatch)
+	_, err = old.ReopenSealed(ctx, id, uuid.NewString(), 0)
+	assertError(t, err, ErrEnvironmentMismatch)
+	assertError(t, old.RecordFeedState(ctx, id, nil), ErrEnvironmentMismatch)
+}
 
 func TestAnIdentityWriterBindsByIncarnationAndSandbox(t *testing.T) {
 	store := testStore(t)
@@ -767,7 +830,7 @@ func TestAnIdentityWriterBindsByIncarnationAndSandbox(t *testing.T) {
 	otherSandbox := testIdentitySandbox
 	otherSandbox.Name, otherSandbox.UID = "test-other-sandbox", "test-other-sandbox-uid"
 	_, err = store.BindIdentityWriter(t.Context(), sessionID, testIdentityWriter, otherSandbox, nil)
-	assertError(t, err, ErrSandboxMismatch)
+	assertError(t, err, ErrEnvironmentMismatch)
 	_, err = store.BindWriter(t.Context(), sessionID, testWriter, "")
 	assertError(t, err, ErrWriterMismatch)
 
@@ -787,28 +850,27 @@ func TestAServiceWriterKeepsItsCertificateAndExecutionIdentitySeparate(t *testin
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Sandbox{}, &identity); err != nil {
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Environment{}, &identity); err != nil {
 		t.Fatalf("reconnect without Sandbox provenance: %v", err)
 	}
 	replacementSandbox := testIdentitySandbox
 	replacementSandbox.UID = "replacement-sandbox-uid"
-	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementSandbox, &identity); !errors.Is(err, ErrSandboxMismatch) {
-		t.Fatalf("replacement Sandbox UID: %v, want ErrSandboxMismatch", err)
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, replacementSandbox, &identity); !errors.Is(err, ErrEnvironmentMismatch) {
+		t.Fatalf("replacement Sandbox UID: %v, want ErrEnvironmentMismatch", err)
 	}
 	var serviceURI, identityName, identityUID string
-	var accountUID, sandboxNamespace, sandboxName, sandboxUID sql.NullString
+	var accountUID, environmentName, environmentUID sql.NullString
 	if err := db.QueryRowContext(t.Context(), `SELECT writer_service_uri, writer_uid, execution_identity_name, execution_identity_uid,
-		sandbox_namespace, sandbox_name, sandbox_uid FROM session_history WHERE id=$1`, sessionID).Scan(
-		&serviceURI, &accountUID, &identityName, &identityUID, &sandboxNamespace, &sandboxName, &sandboxUID,
+		environment_name, environment_uid FROM session_history WHERE id=$1`, sessionID).Scan(
+		&serviceURI, &accountUID, &identityName, &identityUID, &environmentName, &environmentUID,
 	); err != nil {
 		t.Fatal(err)
 	}
 	if serviceURI != serviceWriter.SPIFFEID || accountUID.Valid || identityName != identity.Name || identityUID != identity.UID ||
-		!sandboxNamespace.Valid || sandboxNamespace.String != testIdentitySandbox.Namespace ||
-		!sandboxName.Valid || sandboxName.String != testIdentitySandbox.Name ||
-		!sandboxUID.Valid || sandboxUID.String != testIdentitySandbox.UID {
-		t.Fatalf("writer=%q account=%v execution identity=%s/%s sandbox=%v/%v/%v", serviceURI, accountUID,
-			identityName, identityUID, sandboxNamespace, sandboxName, sandboxUID)
+		!environmentName.Valid || environmentName.String != testIdentitySandbox.Name ||
+		!environmentUID.Valid || environmentUID.String != testIdentitySandbox.UID {
+		t.Fatalf("writer=%q account=%v execution identity=%s/%s environment=%v/%v", serviceURI, accountUID,
+			identityName, identityUID, environmentName, environmentUID)
 	}
 
 	listed := func(scope ReadScope) bool {
@@ -837,21 +899,21 @@ func TestAServiceWriterMayBindWithoutSandboxProvenance(t *testing.T) {
 	serviceWriter := ServiceWriter{SPIFFEID: "spiffe://agentplane/central-sampler"}
 	sessionID := uuid.New()
 	for range 2 {
-		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Sandbox{}, nil); err != nil {
+		if _, err := store.BindServiceWriter(t.Context(), sessionID, serviceWriter, Environment{}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
 	var serviceURI string
-	var sandboxNamespace, sandboxName, sandboxUID sql.NullString
-	if err := store.db.QueryRowContext(t.Context(), `SELECT writer_service_uri, sandbox_namespace, sandbox_name, sandbox_uid
-		FROM session_history WHERE id=$1`, sessionID).Scan(&serviceURI, &sandboxNamespace, &sandboxName, &sandboxUID); err != nil {
+	var environmentName, environmentUID sql.NullString
+	if err := store.db.QueryRowContext(t.Context(), `SELECT writer_service_uri, environment_name, environment_uid
+		FROM session_history WHERE id=$1`, sessionID).Scan(&serviceURI, &environmentName, &environmentUID); err != nil {
 		t.Fatal(err)
 	}
-	if serviceURI != serviceWriter.SPIFFEID || sandboxNamespace.Valid || sandboxName.Valid || sandboxUID.Valid {
-		t.Fatalf("service writer=%q sandbox=%v/%v/%v", serviceURI, sandboxNamespace, sandboxName, sandboxUID)
+	if serviceURI != serviceWriter.SPIFFEID || environmentName.Valid || environmentUID.Valid {
+		t.Fatalf("service writer=%q environment=%v/%v", serviceURI, environmentName, environmentUID)
 	}
-	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Sandbox{Namespace: "testing"}, nil); !errors.Is(err, ErrInvalidArgument) {
-		t.Fatalf("incomplete Sandbox attribution: %v", err)
+	if _, err := store.BindServiceWriter(t.Context(), uuid.New(), serviceWriter, Environment{UID: "test-environment-uid"}, nil); !errors.Is(err, ErrInvalidArgument) {
+		t.Fatalf("environment UID without a name: %v", err)
 	}
 }
 
@@ -947,5 +1009,408 @@ func TestLegacyHistoryCannotAcquireAnIdentityFromALaterWriter(t *testing.T) {
 	}
 	if namespace != testWriter.Namespace || name != testWriter.Name || uid != testWriter.UID || identityName.Valid || identityUID.Valid {
 		t.Fatalf("retained legacy ownership was rewritten: %s/%s/%s, %v/%v", namespace, name, uid, identityName, identityUID)
+	}
+}
+
+const testSamplerSPIFFEID = "spiffe://agentplane/central-sampler"
+
+func samplerHTTPBodyStore(t *testing.T, policy *HTTPBodyRetentionPolicy) (*Store, uuid.UUID, Identity) {
+	t.Helper()
+	store := NewStore(testDB(t), Options{HTTPBodyRetention: policy, SamplerServiceActor: testSamplerSPIFFEID})
+	sessionID := uuid.New()
+	identity := Identity{Name: "http-body-test", UID: uuid.NewString()}
+	if _, err := store.BindServiceWriter(t.Context(), sessionID, ServiceWriter{SPIFFEID: testSamplerSPIFFEID}, Environment{}, &identity); err != nil {
+		t.Fatal(err)
+	}
+	return store, sessionID, identity
+}
+
+func samplerHTTPBodyEntry(cursor uint64, payload []byte, withDigest bool, capturedAt time.Time) *eventlogpb.EventEntry {
+	var digest []byte
+	if withDigest {
+		sum := sha256.Sum256(payload)
+		digest = sum[:]
+	}
+	return &eventlogpb.EventEntry{
+		Cursor: cursor,
+		Origin: &eventlogpb.EventOrigin{SourceId: "sampler-http-body-journal", Sequence: cursor},
+		Event: &eventpb.Event{
+			At: timestamppb.New(capturedAt),
+			Observation: &eventpb.Event_BoundaryRecord{BoundaryRecord: &eventpb.BoundaryRecord{
+				Boundary: "provider_wire", Direction: "received", Payload: append([]byte(nil), payload...), HttpBodySha256: digest,
+			}},
+		},
+	}
+}
+
+func storedHTTPBodyReference(t *testing.T, store *Store, sessionID uuid.UUID, cursor uint64) *eventlogpb.EventEntry {
+	t.Helper()
+	var encoded []byte
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=$2`, sessionID, cursor).
+		Scan(&encoded); err != nil {
+		t.Fatal(err)
+	}
+	entry := &eventlogpb.EventEntry{}
+	if err := proto.Unmarshal(encoded, entry); err != nil {
+		t.Fatal(err)
+	}
+	return entry
+}
+
+func httpBodyCount(t *testing.T, store *Store, sessionID uuid.UUID) int {
+	t.Helper()
+	return postgres.Count(t, store.db, `SELECT count(*) FROM session_http_body WHERE session_id=$1`, sessionID)
+}
+
+func TestCentralSamplerHTTPBodiesRehydrateAndExpireWithoutChangingJournalReferences(t *testing.T) {
+	policy, err := ParseHTTPBodyRetention("1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, sessionID, identity := samplerHTTPBodyStore(t, &policy)
+	payload := []byte(`{"bytes":"` + strings.Repeat("YWFh", 512) + `"}`)
+	original := samplerHTTPBodyEntry(1, payload, true, time.Now().UTC().Truncate(time.Millisecond))
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
+		t.Fatal(err)
+	}
+	reference := storedHTTPBodyReference(t, store, sessionID, 1)
+	digest := sha256.Sum256(payload)
+	if len(reference.GetEvent().GetBoundaryRecord().GetPayload()) != 0 ||
+		!slices.Equal(reference.GetEvent().GetBoundaryRecord().GetHttpBodySha256(), digest[:]) {
+		t.Fatalf("stored event is not a hash-only reference: %v", reference.GetEvent().GetBoundaryRecord())
+	}
+	if count := httpBodyCount(t, store, sessionID); count != 1 {
+		t.Fatalf("retained HTTP bodies = %d, want 1", count)
+	}
+	var storedPayload []byte
+	var format httpbody.Format
+	var originalBytes int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&storedPayload, &format, &originalBytes); err != nil {
+		t.Fatal(err)
+	}
+	if format != httpbody.Zstd || bytes.Equal(storedPayload, payload) || len(storedPayload) >= len(payload) || originalBytes != len(payload) {
+		t.Fatalf("stored HTTP body is not compressed with its original size: stored=%d original_bytes=%d input=%d", len(storedPayload), originalBytes, len(payload))
+	}
+	decoded, err := httpbody.Decode(storedPayload, format, originalBytes)
+	if err != nil || !bytes.Equal(decoded, payload) {
+		t.Fatalf("stored canonical JSON body did not decode exactly: err=%v", err)
+	}
+
+	reader := store.WithReadScope(OwnedByIdentity(identity))
+	page := readPage(t, reader, sessionID, 0, 10)
+	assertEntries(t, page.GetEntries(), original)
+	follow, err := reader.ReadFollowEntries(t.Context(), sessionID, 0, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEntries(t, follow.Entries, original)
+	sequences, err := reader.ReadSequences(t.Context(), sessionID, []uint64{1}, 1)
+	if err != nil || len(sequences.Reads) != 1 || !proto.Equal(sequences.Reads[0].NextEntry, original) {
+		t.Fatalf("sequence read = %+v, err=%v; want rehydrated entry", sequences, err)
+	}
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
+		t.Fatalf("compressed body replay: %v", err)
+	}
+	var replayPayload []byte
+	var replayFormat httpbody.Format
+	var replayOriginalBytes int
+	if err := store.db.QueryRowContext(t.Context(), `SELECT payload, payload_format, original_bytes FROM session_http_body WHERE session_id=$1 AND cursor=1`, sessionID).
+		Scan(&replayPayload, &replayFormat, &replayOriginalBytes); err != nil {
+		t.Fatal(err)
+	}
+	if replayFormat != format || !bytes.Equal(replayPayload, storedPayload) || replayOriginalBytes != originalBytes {
+		t.Fatal("replay rewrote the compressed HTTP body")
+	}
+	if _, err := store.WithReadScope(OwnedByIdentity(Identity{Name: "other", UID: "other-uid"})).
+		ReadPage(t.Context(), sessionID, 0, 10); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unauthorized body read returned %v, want ErrNotFound", err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload='bad' WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
+		t.Fatal("read a malformed compressed HTTP body")
+	}
+	wrongPayload := bytes.Clone(payload)
+	wrongPayload[len(`{"bytes":"`)] = 'x'
+	wrongStoredPayload, err := httpbody.Encode(wrongPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, wrongStoredPayload); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadPage(t.Context(), sessionID, 0, 10); err == nil {
+		t.Fatal("read compressed HTTP body whose content disagrees with its journal digest")
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3 WHERE session_id=$1 AND cursor=$2`, sessionID, 1, storedPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
+		SET captured_at=statement_timestamp()-interval '2 hours'
+		WHERE session_id=$1 AND cursor=1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	assertExpired := func() {
+		t.Helper()
+		page := readPage(t, reader, sessionID, 0, 10)
+		if got := page.GetEntries()[0].GetEvent().GetBoundaryRecord(); len(got.GetPayload()) != 0 ||
+			!slices.Equal(got.GetHttpBodySha256(), digest[:]) {
+			t.Fatalf("expired read = %v, want hash reference without body", got)
+		}
+	}
+	assertExpired()
+	expiredFollow, err := reader.ReadFollowEntries(t.Context(), sessionID, 0, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(expiredFollow.Entries) != 1 || len(expiredFollow.Entries[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
+		t.Fatalf("follow read rehydrated expired body: %v", expiredFollow.Entries)
+	}
+	if sequences, err = reader.ReadSequences(t.Context(), sessionID, []uint64{1}, 1); err != nil ||
+		len(sequences.Reads) != 1 || len(sequences.Reads[0].NextEntry.GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
+		t.Fatalf("expired sequence read = %+v, err=%v", sequences, err)
+	}
+
+	// A replay carrying the original bytes compares through its immutable digest but cannot recreate
+	// an expired copy, either before or after bounded cleanup deletes the side row.
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
+		t.Fatalf("replay before body deletion: %v", err)
+	}
+	if count := httpBodyCount(t, store, sessionID); count != 1 {
+		t.Fatalf("replay refreshed expired HTTP body, count=%d", count)
+	}
+	deleted, err := store.DeleteExpiredHTTPBodies(t.Context(), 1)
+	if err != nil || deleted != 1 {
+		t.Fatalf("expired body deletion = %d, err=%v; want one", deleted, err)
+	}
+	if count := postgres.Count(t, store.db, `SELECT count(*) FROM session_event WHERE session_id=$1`, sessionID); count != 1 {
+		t.Fatalf("body cleanup changed ordinary journal rows: count=%d", count)
+	}
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{original}); err != nil {
+		t.Fatalf("replay after body deletion: %v", err)
+	}
+	if count := httpBodyCount(t, store, sessionID); count != 0 {
+		t.Fatalf("replay resurrected deleted HTTP body, count=%d", count)
+	}
+	assertExpired()
+	changed := proto.CloneOf(original)
+	changed.GetEvent().GetBoundaryRecord().Payload = []byte(`{"different":true}`)
+	changedDigest := sha256.Sum256(changed.GetEvent().GetBoundaryRecord().GetPayload())
+	changed.GetEvent().GetBoundaryRecord().HttpBodySha256 = changedDigest[:]
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{changed}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("conflicting HTTP replay = %v, want ErrConflict", err)
+	}
+}
+
+func TestLegacyInlineSamplerReplayRemainsCompatibleAndDoesNotRewriteRows(t *testing.T) {
+	store, sessionID, _ := samplerHTTPBodyStore(t, nil)
+	payload := []byte(`{"legacy":"inline"}`)
+	legacy := samplerHTTPBodyEntry(1, payload, false, time.Now().UTC())
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{legacy}); err != nil {
+		t.Fatal(err)
+	}
+	digestBearing := samplerHTTPBodyEntry(1, payload, true, legacy.GetEvent().GetAt().AsTime())
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{digestBearing}); err != nil {
+		t.Fatalf("old inline event did not compare against its digest-bearing replay: %v", err)
+	}
+	if stored := storedHTTPBodyReference(t, store, sessionID, 1); !proto.Equal(stored, legacy) {
+		t.Fatalf("replay rewrote the old inline row: got %v, want %v", stored, legacy)
+	}
+	if count := httpBodyCount(t, store, sessionID); count != 0 {
+		t.Fatalf("legacy replay created an HTTP body row: %d", count)
+	}
+
+	otherStore := NewStore(testDB(t), Options{SamplerServiceActor: testSamplerSPIFFEID})
+	otherID := uuid.New()
+	otherActor := ServiceWriter{SPIFFEID: "spiffe://agentplane/another-service"}
+	if _, err := otherStore.BindServiceWriter(t.Context(), otherID, otherActor, Environment{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	otherLegacy := samplerHTTPBodyEntry(1, payload, false, time.Now().UTC())
+	if _, err := otherStore.Append(t.Context(), otherID, []*eventlogpb.EventEntry{otherLegacy}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := otherStore.Append(t.Context(), otherID, []*eventlogpb.EventEntry{samplerHTTPBodyEntry(1, payload, true, otherLegacy.GetEvent().GetAt().AsTime())}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("non-Sampler replay equivalence = %v, want ErrConflict", err)
+	}
+}
+
+func TestRetentionNoneAndExpiredOnArrivalKeepOnlyTheDigestReference(t *testing.T) {
+	none, err := ParseHTTPBodyRetention("none")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, sessionID, _ := samplerHTTPBodyStore(t, &none)
+	payload := []byte(`{"body":"drop"}`)
+	entry := samplerHTTPBodyEntry(1, payload, true, time.Now().UTC())
+	if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{entry}); err != nil {
+		t.Fatal(err)
+	}
+	ref := readPage(t, store, sessionID, 0, 10).GetEntries()[0].GetEvent().GetBoundaryRecord()
+	if len(ref.GetPayload()) != 0 || !slices.Equal(ref.GetHttpBodySha256(), entry.GetEvent().GetBoundaryRecord().GetHttpBodySha256()) || httpBodyCount(t, store, sessionID) != 0 {
+		t.Fatalf("none policy returned body %q, hash %x, side rows %d", ref.GetPayload(), ref.GetHttpBodySha256(), httpBodyCount(t, store, sessionID))
+	}
+
+	duration, err := ParseHTTPBodyRetention("1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lateStore, lateID, _ := samplerHTTPBodyStore(t, &duration)
+	late := samplerHTTPBodyEntry(1, payload, true, time.Now().Add(-2*time.Hour))
+	if _, err := lateStore.Append(t.Context(), lateID, []*eventlogpb.EventEntry{late}); err != nil {
+		t.Fatal(err)
+	}
+	if count := httpBodyCount(t, lateStore, lateID); count != 0 {
+		t.Fatalf("expired-on-arrival body rows = %d, want 0", count)
+	}
+	lateRef := readPage(t, lateStore, lateID, 0, 10).GetEntries()[0].GetEvent().GetBoundaryRecord()
+	if len(lateRef.GetPayload()) != 0 || len(lateRef.GetHttpBodySha256()) != sha256.Size {
+		t.Fatalf("expired-on-arrival entry = %v", lateRef)
+	}
+}
+
+func TestHTTPBodyCleanupDeletesBoundedExpiredBatchesOnly(t *testing.T) {
+	policy, err := ParseHTTPBodyRetention("1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, sessionID, _ := samplerHTTPBodyStore(t, &policy)
+	for cursor := uint64(1); cursor <= 2; cursor++ {
+		entry := samplerHTTPBodyEntry(cursor, []byte(`{"cursor":1}`), true, time.Now().UTC())
+		if _, err := store.Append(t.Context(), sessionID, []*eventlogpb.EventEntry{entry}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body
+		SET captured_at=statement_timestamp()-interval '2 hours'
+		WHERE session_id=$1`, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		deleted, err := store.DeleteExpiredHTTPBodies(t.Context(), 1)
+		if err != nil || deleted != 1 {
+			t.Fatalf("bounded cleanup deleted %d, err=%v; want one", deleted, err)
+		}
+		if count := postgres.Count(t, store.db, `SELECT count(*) FROM session_event WHERE session_id=$1`, sessionID); count != 2 {
+			t.Fatalf("cleanup changed ordinary journal row count: %d", count)
+		}
+	}
+	if count := httpBodyCount(t, store, sessionID); count != 0 {
+		t.Fatalf("expired body rows remain after two batches: %d", count)
+	}
+}
+
+func TestHTTPBodyDeadlineUsesCaptureTime(t *testing.T) {
+	policy := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: time.Hour}
+	store, id, _ := samplerHTTPBodyStore(t, &policy)
+	captured := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Millisecond)
+	dated := samplerHTTPBodyEntry(1, []byte("dated"), false, captured)
+	undated := samplerHTTPBodyEntry(2, []byte("undated"), false, captured)
+	undated.Event.At = nil
+	appendEntries(t, store, id, dated, undated)
+	var deadline time.Time
+	if err := store.db.QueryRowContext(t.Context(), "SELECT expires_at FROM session_http_body WHERE session_id=$1 AND cursor=1", id).Scan(&deadline); err != nil {
+		t.Fatal(err)
+	}
+	if !deadline.Equal(captured.Add(time.Hour)) || httpBodyCount(t, store, id) != 1 {
+		t.Fatalf("expected only the dated body with a capture-based deadline, got deadline=%s, rows=%d", deadline, httpBodyCount(t, store, id))
+	}
+}
+
+func TestHTTPBodyFollowBudgetAndDigest(t *testing.T) {
+	store, id, _ := samplerHTTPBodyStore(t, nil)
+	body := make([]byte, FollowBytesLimit/2)
+	first := samplerHTTPBodyEntry(1, body, true, time.Now())
+	second := samplerHTTPBodyEntry(2, body, true, time.Now())
+	appendEntries(t, store, id, first, second)
+	// Model a pre-codec row: its bytes are raw and original_bytes was not present.
+	if _, err := store.db.ExecContext(t.Context(), `UPDATE session_http_body SET payload=$3, payload_format='identity', original_bytes=NULL WHERE session_id=$1 AND cursor=$2`, id, 1, body); err != nil {
+		t.Fatal(err)
+	}
+	page := followPage(t, store, id, 0)
+	if page.ThroughCursor != 1 || len(page.Entries) != 1 || !proto.Equal(page.Entries[0], first) {
+		t.Fatalf("hydrated Follow budget returned %d entries through %d", len(page.Entries), page.ThroughCursor)
+	}
+	if _, err := store.db.ExecContext(t.Context(), "UPDATE session_http_body SET payload='bad' WHERE session_id=$1 AND cursor=2", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ReadPage(t.Context(), id, 1, 1); err == nil {
+		t.Fatal("read a body that disagrees with its journal digest")
+	}
+	fold, err := store.ReadFoldPage(t.Context(), id, 0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fold.Entries) != 2 || len(fold.Entries[0].GetEvent().GetBoundaryRecord().GetPayload()) != 0 {
+		t.Fatal("fold should read both references without loading diagnostic copies")
+	}
+}
+
+func TestHTTPBodyRetentionAppliesToSurvivingCopies(t *testing.T) {
+	ctx := t.Context()
+	long := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 14 * 24 * time.Hour}
+	short := HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: 7 * 24 * time.Hour}
+	forever := HTTPBodyRetentionPolicy{Retain: true}
+	none := HTTPBodyRetentionPolicy{}
+	store, id, identity := samplerHTTPBodyStore(t, &long)
+	captured := time.Now().Add(-10 * 24 * time.Hour)
+	entry := samplerHTTPBodyEntry(1, []byte(`{"bytes":"YQ=="}`), true, captured)
+	appendEntries(t, store, id, entry)
+
+	// Reopen the same database as a separate read store for each configuration.
+	check := func(policy *HTTPBodyRetentionPolicy, visible bool) {
+		t.Helper()
+		reader := NewStore(store.db, Options{HTTPBodyRetention: policy}).WithReadScope(OwnedByIdentity(identity))
+		want := entry
+		if !visible {
+			want = proto.CloneOf(entry)
+			want.GetEvent().GetBoundaryRecord().Payload = nil
+		}
+		assertEntries(t, readPage(t, reader, id, 0, 1).GetEntries(), want)
+		assertEntries(t, followPage(t, reader, id, 0).Entries, want)
+		result, err := reader.ReadSequences(ctx, id, []uint64{1}, 1)
+		if err != nil || len(result.Reads) != 1 || !proto.Equal(result.Reads[0].NextEntry, want) {
+			t.Fatalf("sequence visibility = %v, want visible=%v, err=%v", result, visible, err)
+		}
+	}
+	check(&long, true)
+	check(&short, false)
+	check(&none, false)
+	check(&forever, true)
+	// A lengthened window must also override an already elapsed original
+	// deadline, right up until a cleanup transaction actually removes the row.
+	if _, err := store.db.ExecContext(ctx, `UPDATE session_http_body SET expires_at=captured_at + interval '1 day' WHERE session_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	check(nil, false)
+	check(&long, true)
+	for _, policy := range []*HTTPBodyRetentionPolicy{&forever, &long} {
+		worker := NewStore(store.db, Options{HTTPBodyRetention: policy})
+		if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 0 {
+			t.Fatalf("extended policy removed a surviving copy: deleted=%d err=%v", deleted, err)
+		}
+	}
+	worker := NewStore(store.db, Options{HTTPBodyRetention: &short})
+	if deleted, err := worker.DeleteExpiredHTTPBodies(ctx, 10); err != nil || deleted != 1 {
+		t.Fatalf("shortened policy deleted=%d err=%v", deleted, err)
+	}
+	appendEntries(t, store, id, entry)
+	check(&forever, false)
+}
+
+func TestNoHTTPBodyRetentionClearsDetachedCopiesOnly(t *testing.T) {
+	store, id, _ := samplerHTTPBodyStore(t, nil)
+	inline := samplerHTTPBodyEntry(1, []byte("inline"), false, time.Now())
+	detached := samplerHTTPBodyEntry(2, []byte("detached"), true, time.Now())
+	appendEntries(t, store, id, inline, detached)
+	worker := NewStore(store.db, Options{HTTPBodyRetention: &HTTPBodyRetentionPolicy{}})
+	if deleted, err := worker.DeleteExpiredHTTPBodies(t.Context(), 1); err != nil || deleted != 1 {
+		t.Fatalf("none deleted=%d err=%v", deleted, err)
+	}
+	if !proto.Equal(storedHTTPBodyReference(t, store, id, 1), inline) {
+		t.Fatal("expiry changed legacy inline evidence")
 	}
 }

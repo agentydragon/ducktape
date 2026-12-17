@@ -4,9 +4,6 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
-	"os"
-	"path/filepath"
-	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -31,7 +28,6 @@ import (
 const (
 	testConnectionID = "018f4e32-6632-7e7f-83dd-7f90ccf84f68"
 	testGrantID      = "018f4e32-6632-7e7f-83dd-7f90ccf84f69"
-	projectedToken   = "projected-action-audience-token"
 )
 
 var (
@@ -56,35 +52,21 @@ func (s *watchActionServer) WatchActionRequest(_ *pb.WatchActionRequestRequest, 
 	return stream.Context().Err()
 }
 
-func dialActions(t *testing.T, resolve actionclient.GrantResolver, useSVID bool) (pb.ActionServiceClient, <-chan metadata.MD) {
+func dialActions(t *testing.T, resolve actionclient.GrantResolver) (pb.ActionServiceClient, <-chan metadata.MD) {
 	t.Helper()
-	var options []grpc.ServerOption
-	var transport *peertls.ClientTLS
-	var tokenPath string
-	if useSVID {
-		ca := peertlstesting.NewCA(t)
-		clientCertificate := ca.IssueWithUsage(t, peertls.MCPEdgeURI, x509.ExtKeyUsageClientAuth)
-		serverCertificate := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
-		serverCredentials, err := serverCertificate.ServerCredentials(peertls.MCPEdgeURI)
-		if err != nil {
-			t.Fatal(err)
-		}
-		options = append(options, grpc.Creds(serverCredentials))
-		transport = &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.ActionsURI,
-			CertFile: clientCertificate.CertFile, KeyFile: clientCertificate.KeyFile, ClientURI: peertls.MCPEdgeURI,
-		}
-	} else {
-		tokenPath = filepath.Join(t.TempDir(), "action-token")
-		if err := os.WriteFile(tokenPath, []byte(projectedToken), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	ca := peertlstesting.NewCA(t)
+	clientCertificate := ca.IssueWithUsage(t, peertls.MCPEdgeURI, x509.ExtKeyUsageClientAuth)
+	serverCertificate := ca.IssueWithUsage(t, peertls.ActionsURI, x509.ExtKeyUsageServerAuth)
+	serverCredentials, err := serverCertificate.ServerCredentials(peertls.MCPEdgeURI)
+	if err != nil {
+		t.Fatal(err)
 	}
-	server := grpc.NewServer(options...)
+	transport := peertlstesting.ClientTLS(clientCertificate, peertls.MCPEdgeURI, peertls.ActionsURI)
+	server := grpc.NewServer(grpc.Creds(serverCredentials))
 	started := make(chan metadata.MD, 1)
 	pb.RegisterActionServiceServer(server, &watchActionServer{started: started})
 	client := actionclient.Config{ResolveGrant: resolve, RecheckPeriod: 10 * time.Millisecond}
-	conn, err := client.Dial(grpcserver.Serve(t, server), tokenPath, time.Second, transport)
+	conn, err := client.Dial(grpcserver.Serve(t, server), time.Second, transport)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +95,11 @@ func wantDelegation(t *testing.T, md metadata.MD) {
 
 func TestConnectionDelegationRechecksLiveGrant(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		useSVID bool
-		change  func(*connections.ResolvedGrant)
+		name   string
+		change func(*connections.ResolvedGrant)
 	}{
 		{name: "revoked grant"},
-		{name: "replacement identity", useSVID: true, change: func(g *connections.ResolvedGrant) { g.Identity.UID = "replacement" }},
+		{name: "replacement identity", change: func(g *connections.ResolvedGrant) { g.Identity.UID = "replacement" }},
 		{name: "different connection", change: func(g *connections.ResolvedGrant) { g.ConnectionID = uuid.New() }},
 		{name: "different grant", change: func(g *connections.ResolvedGrant) { g.GrantID = uuid.New() }},
 	} {
@@ -131,7 +112,7 @@ func TestConnectionDelegationRechecksLiveGrant(t *testing.T) {
 					return nil, mcpauth.ErrInvalidToken
 				}
 				return grant, nil
-			}, tc.useSVID)
+			})
 
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -144,12 +125,8 @@ func TestConnectionDelegationRechecksLiveGrant(t *testing.T) {
 				t.Fatalf("first Action frame: %v", err)
 			}
 			md := <-started
-			var want []string
-			if !tc.useSVID {
-				want = []string{auth.DelegatedScheme + " " + projectedToken}
-			}
-			if got := md.Get("authorization"); !slices.Equal(got, want) {
-				t.Fatalf("Action actor credentials %q, want %q", got, want)
+			if got := md.Get("authorization"); len(got) != 0 {
+				t.Fatalf("Action actor credentials %q, want none beside the SVID", got)
 			}
 			wantDelegation(t, md)
 
@@ -170,7 +147,7 @@ func TestConnectionDelegationRechecksLiveGrant(t *testing.T) {
 func TestConnectionDelegationRefusesInvalidBearerWithoutActorFallback(t *testing.T) {
 	client, started := dialActions(t, func(context.Context, string) (*connections.ResolvedGrant, error) {
 		return nil, errors.Join(mcpauth.ErrInvalidToken, errors.New("revoked grant"))
-	}, false)
+	})
 	ctx := actionclient.WithBearer(t.Context(), "revoked-token")
 	_, err := client.WatchActionRequest(ctx, &pb.WatchActionRequestRequest{})
 	if status.Code(err) != codes.Unauthenticated {

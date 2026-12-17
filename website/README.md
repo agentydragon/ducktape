@@ -24,8 +24,8 @@ docker load < result && docker run --rm -p 8080:8080 website:latest
 To convert a Jupyter notebook into Markdown:
 
 ```bash
-sudo apt install jupyter-nbconvert
-jupyter-nbconvert --to markdown --template basic <...>.ipynb
+nix shell nixpkgs#python3Packages.nbconvert -c \
+  jupyter-nbconvert --to markdown <...>.ipynb
 ```
 
 # Syntax highlighting

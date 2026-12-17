@@ -1,18 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//devinfra/python:defs.bzl", "py_library")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
-
-py_library(
-    name = "binding",
-    srcs = ["binding.py"],
-    # The generator writes the binding staging offers.
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-    deps = ["@pypi//pydantic"],
-)
 
 go_library(
     name = "sandbox",
@@ -29,8 +17,8 @@ go_library(
         "//agentplane/action_service/internal/store",
         "//agentplane/action_service/internal/worker",
         "//agentplane/action_service/sandbox/contract",
+        "//agentplane/canonicaluuid",
         "//agentplane/identity/credentials/requester",
-        "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",
         "@io_k8s_apimachinery//pkg/api/errors",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:meta",
@@ -73,6 +61,7 @@ go_test(
         "//agentplane/net/peertls/testing",
         "//agentplane/policy/api/v1alpha1",
         "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/testing/jsonassert",
         "//agentplane/testing/kubeapiserver",
         "@com_github_google_uuid//:uuid",
         "@io_k8s_api//core/v1:core",

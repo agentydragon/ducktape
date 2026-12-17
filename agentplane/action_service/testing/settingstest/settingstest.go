@@ -1,0 +1,66 @@
+// Package settingstest builds Action Service settings around the part a test is about, as the service decodes and
+// checks its settings file.
+package settingstest
+
+import (
+	"errors"
+	"os"
+	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+)
+
+// PolicyNamespace is the settings' policy_namespace unless an orchestration_v1 group names another.
+const PolicyNamespace = "test-agentplane"
+
+// ActionGroups decodes document, an `action_groups` mapping in YAML or JSON, as the service decodes its settings file,
+// with profiles as `execution_profiles`. It completes the settings a catalog doesn't need, including the peers and
+// policy_namespace an orchestration_v1 group requires, and checks config.proto's rules.
+func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionProfile) (*actionconfig.Settings, error) {
+	settings := &actionconfig.Settings{}
+	indented := "action_groups:\n  " + strings.ReplaceAll(strings.TrimSpace(document), "\n", "\n  ") + "\n"
+	file, err := os.CreateTemp("", "settingstest-*.yaml")
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.WriteString(indented); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	if err := protosettings.Decode(file.Name(), settings); err != nil {
+		return nil, err
+	}
+	settings.ExecutionProfiles = profiles
+	settings.Rpc = &listenerconfig.Listener{
+		ListenAddress: new("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key")},
+		Auth:          []*listenerconfig.Auth{{Mode: new("spiffe"), CaFile: new("/test/workload-ca.crt")}},
+	}
+	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
+	settings.PolicyNamespace = new(PolicyNamespace)
+	for _, group := range settings.GetActionGroups() {
+		if executor := group.GetExecutor(); executor.GetKind() == "orchestration_v1" {
+			settings.PolicyNamespace = new(executor.GetNamespace())
+			settings.SessionDispatcher = peer("test-sessions:8080", "session-dispatcher")
+			settings.HistoryService = peer("test-history:8080", "history-ingress")
+		}
+	}
+	return settings, protosettings.Validate(settings)
+}
+
+func svid(server string) *peertlsconfig.ClientTLS {
+	return &peertlsconfig.ClientTLS{
+		CaFile: new("/test/workload-ca.crt"), ServerUri: new("spiffe://agentplane/" + server),
+		CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key"), ClientUri: new("spiffe://agentplane/actions"),
+	}
+}
+
+func peer(target, server string) *actionconfig.ServicePeer {
+	return &actionconfig.ServicePeer{Target: new(target), RequestTimeoutS: new(5.0), Tls: svid(server)}
+}

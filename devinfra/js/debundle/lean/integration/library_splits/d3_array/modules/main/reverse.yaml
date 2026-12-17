@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function reverse(values) { STMT_LIST; return Array.from(values).reverse(); }"
+    bindings: [reverse]

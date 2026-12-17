@@ -111,13 +111,14 @@ use_repo(
 )
 
 # The Identity provider's Crossplane/Kubernetes graph is isolated the same way; the PolicyService
-# client and its mutual-TLS credentials come from the first-party graph, so it shares gRPC and
-# protobuf with it.
+# client, its mutual-TLS credentials and the settings loader (`agentplane/protosettings`) come from
+# the first-party graph, so it shares gRPC, protobuf and YAML with it.
 agentplane_provider_deps = use_extension("@bazel_gazelle//:extensions.bzl", "go_deps", dev_dependency = True, isolate = True)
 agentplane_provider_deps.from_file(go_mod = "//cluster/providers/agentplane:go.mod")
 
 override_repo(
     agentplane_provider_deps,
+    "in_yaml_go_yaml_v3",
     "org_golang_google_grpc",
     "org_golang_x_net",
     "org_golang_x_sys",
@@ -172,6 +173,14 @@ go_deps.gazelle_override(
     build_file_generation = "clean",
     directives = ["gazelle:proto disable"],
     path = "github.com/grpc-ecosystem/grpc-gateway/v2",
+)
+
+# cel-go ships BUILD files with go_default_library targets; protovalidate-go's generated BUILD
+# refers to import-named targets, so regenerate cel-go's.
+go_deps.gazelle_override(
+    build_file_generation = "clean",
+    directives = ["gazelle:proto disable"],
+    path = "cel.dev/cel-go",
 )
 
 # KubeVirt ships gomock and helper files for its test client in the production
@@ -567,6 +576,9 @@ go_deps.module(
 # entries (gazelle needs them visible for resolution).
 use_repo(
     go_deps,
+    "build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go",
+    "build_buf_go_protovalidate",
+    "build_buf_go_protoyaml",
     "cc_mvdan_garble",
     "cc_mvdan_sh_v3",
     "co_honnef_go_tools",
@@ -596,7 +608,6 @@ use_repo(
     "com_github_go_kit_log",
     "com_github_go_logfmt_logfmt",
     "com_github_go_logr_logr",
-    "com_github_go_viper_mapstructure_v2",
     "com_github_gobuffalo_flect",
     "com_github_godbus_dbus_v5",
     "com_github_google_go_github_v88",
@@ -604,6 +615,7 @@ use_repo(
     "com_github_google_uuid",
     "com_github_goretk_gore",
     "com_github_goretk_redress",
+    "com_github_hashicorp_go_immutable_radix_v2",
     "com_github_henvic_httpretty",
     "com_github_invopop_jsonschema",
     "com_github_jackc_pgpassfile",

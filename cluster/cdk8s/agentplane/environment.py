@@ -8,24 +8,33 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Literal
 from urllib.parse import urlsplit
 
 from agentplane_m_policyset_crds.works.allegedly.m.agentplane import PolicySetSpecForProviderRules
 from cdk8s import Duration
 from cdk8s_plus_34 import DeploymentStrategy
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
+from google.protobuf import struct_pb2
 
-from agentplane.action_service.catalog import ActionGroup, ExecutionProfile, Key
-from agentplane.action_service.mcp_settings import McpClientMetadataSettings, McpOAuthServer
-from agentplane.action_service.orchestration_v1.binding import LaunchPreset
-from agentplane.app.settings import Settings
-from agentplane.egress.settings import FeatureGates
-from agentplane.env.config import Executor, GuestResources
-from agentplane.eventblock.settings import EventBlockProfile
-from agentplane.identity.operator.settings import OperatorOidcSettings
-from agentplane.llm_ingress.models import AttributionConfig, ModelConfig, default_attribution
-from agentplane.sampler import settings
-from agentplane.sandboxes.runtimeconfig.model_catalog import Catalog
+# Aliased: the LLM ingress's config_pb2 is also imported.
+from agentplane.action_service import config_pb2 as action_config_pb2
+from agentplane.action_service.catalog import Key
+
+# Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
+from agentplane.app import config_pb2 as app_config
+from agentplane.egress.config_pb2 import FeatureGates
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.env import config_pb2 as env_config
+from agentplane.history_service import config_pb2 as history_config
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
+from agentplane.llm_ingress import config_pb2
+from agentplane.llm_ingress.models import default_attribution
+
+# Aliased: the LLM ingress schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s.secret_ref import SecretKey
 from model_catalog.catalog import Route
 
@@ -44,10 +53,10 @@ class ReplicaProfile:
 @dataclass(frozen=True)
 class LlmIngressProps:
     litellm_key_secret_name: str
-    models: Sequence[ModelConfig]
+    models: Sequence[config_pb2.Model]
     # The routes the Codex harness offers; the ingress serves Codex a catalog entry for those that need one.
     codex_routes: Sequence[Route]
-    attribution: AttributionConfig = field(default_factory=default_attribution)
+    attribution: config_pb2.Attribution = field(default_factory=default_attribution)
     log_llm_requests: bool = False
 
 
@@ -55,8 +64,8 @@ class LlmIngressProps:
 class CentralSamplerProps:
     """The opt-in central code-mode service's model contracts and runtime limits."""
 
-    models: Mapping[str, settings.ModelConfig]
-    connections: Mapping[str, settings.ConnectionConfig]
+    models: Mapping[str, sampler_config.Model]
+    connections: Mapping[str, sampler_config.Connection]
     max_live_sessions: int
     rpc_timeout_seconds: int
     lease_seconds: int
@@ -65,7 +74,7 @@ class CentralSamplerProps:
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
-    executor_initialize_timeout_seconds: int = settings.DEFAULT_EXECUTOR_INITIALIZE_TIMEOUT_SECONDS
+    executor_initialize_timeout_seconds: int = 30
     # None keeps the sampler's own reconnect budget default.
     executor_reconnect_timeout_seconds: int | None = None
     database_operation_timeout_seconds: int | None = None
@@ -83,13 +92,17 @@ class CentralSamplerProps:
     provider_retry_window_seconds: int | None = None
     provider_attempt_budget: int | None = None
     turn_timeout_seconds: int | None = None
-    actions: settings.ActionsConfig | None = None
+    actions: sampler_config.Actions | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
+    keep_http_bodies_after_export: bool | None = None
+    http_body_gc_batch_size: int | None = None
+    http_body_gc_interval_s: int | None = None
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
-    follow_events_page_entries: int | None = None
-    event_block_profile: EventBlockProfile | None = None
+    history_export_coalesce_window_ms: int | None = None
+    history_export_coalesce_entries: int | None = None
+    event_block_profile: history_config.EventBlockProfile | None = None
 
 
 @dataclass(frozen=True)
@@ -119,7 +132,7 @@ class EgressProps:
 
 @dataclass(frozen=True)
 class AppProps:
-    config: Settings
+    config: app_config.Settings
     # Where a browser reaches the app, which OIDC redirects return to.
     origin: str
     oidc_issuer: str
@@ -170,7 +183,7 @@ class WebPushProps:
 
 @dataclass(frozen=True)
 class OrchestrationProps:
-    presets: Mapping[str, LaunchPreset]
+    presets: struct_pb2.Struct
 
     # The group's Actions external Connections also see as MCP tools of their own; None offers none.
     direct_tools: frozenset[Key] | None = None
@@ -194,17 +207,17 @@ class ServiceActionGroupProps:
 class ActionsProps:
     """This environment's Actions settings and secret wiring."""
 
-    operator_oidc: OperatorOidcSettings | None
+    operator_oidc: operator_config_pb2.OperatorOidc | None
     # Its own namespace included; the Action Service watches policies in its own.
     caller_service_account_namespaces: frozenset[str]
-    mcp_servers: Mapping[Key, McpOAuthServer]
-    action_groups: Mapping[Key, ActionGroup]
-    execution_profiles: Mapping[Key, ExecutionProfile] = field(default_factory=dict)
+    mcp_servers: Mapping[Key, action_config_pb2.McpServer]
+    action_groups: Mapping[Key, action_config_pb2.ActionGroup]
+    execution_profiles: Mapping[Key, action_config_pb2.ExecutionProfile] = field(default_factory=dict)
     # Enable only after releasing the matching Action Service receiver image.
     central_sampler_session_delegation: bool = False
     # Public origin for upstream client metadata; None omits public exposure.
     hostname: str | None = None
-    mcp_client_metadata: McpClientMetadataSettings | None = None
+    mcp_client_metadata: action_config_pb2.McpClientMetadata | None = None
     web_push: WebPushProps | None = None
     # Keys for upstream MCP OAuth clients mounted for Action Service linkage; none mounts nothing.
     oauth_secret_items: Sequence[str] = ()
@@ -226,7 +239,7 @@ class ActionsProps:
 class McpEdgeProps:
     """The independently staged MCP/Connection authority; no Actions settings imply its scope."""
 
-    operator_oidc: OperatorOidcSettings
+    operator_oidc: operator_config_pb2.OperatorOidc
     oauth_secret_name: str | None
     hostname: str | None
     extra_egress: Sequence[CiliumNetworkPolicySpecEgress] = field(default_factory=tuple)
@@ -239,6 +252,14 @@ class GitHubAppProps:
 
 
 @dataclass(frozen=True)
+class FirecrackerImageSizes:
+    """The launcher's sparse ext4 images: state on the state claim, workspace on the workspace claim."""
+
+    state_mib: int
+    workspace_mib: int
+
+
+@dataclass(frozen=True)
 class Environment:
     namespace: str
     # The Namespace's `description` annotation.
@@ -247,6 +268,9 @@ class Environment:
     # Whether the History Service's writers remove an item's streamed delta entries once its
     # completion provably holds them (agentplane/history_service/README.md#delta-settlement).
     settle_deltas: bool
+    history_commit_entry_limit: int
+    history_commit_byte_limit: int
+    history_frame_queue_limit: int
     llm_ingress: LlmIngressProps
     egress: EgressProps
     app: AppProps | None
@@ -255,27 +279,35 @@ class Environment:
     # Whether this environment has VM Sandboxes: the runner VM template (environment_vm.py) and the egress
     # relay for their KubeVirt launchers (launcher_relay.py).
     vm_sandboxes: bool
+    # Every runner template's workspace claim request, e.g. "50Gi".
+    workspace_claim_size: str
+    # Deploy compatible readers before enabling providers, then switch clients.
+    subscription_rollout: Literal["legacy", "providers", "dispatcher"] = "legacy"
     history_event_block_writes: bool = False
+    history_http_body_retention: str | None = None
+    history_http_body_gc_batch_size: int | None = None
+    history_http_body_gc_interval_s: float | None = None
     # Deployment-published runtime facts shared with the co-hosted discovery service.
-    runtime_catalog: Catalog | None = None
+    runtime_catalog: catalog_pb2.Catalog | None = None
     # Query the cluster Mimir gateway for Sandbox resource readings.
     resource_metrics_enabled: bool = False
+    independent_volume_defaults: bool = False
+    native_session_handoff: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
-    # Whether the policy catalog renders in the identity shapes: every Flux `PolicyBinding` names an
-    # `Identity`, Kubernetes rules are `KubernetesRoleSet`s, and agents reach the API server only as
-    # accounts (kubernetes_account_ref.py), not as the Sandbox's own ServiceAccount through `basic`.
-    identity_catalog: bool = False
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner
     # template's state claim class.
     vm_storage_class: str | None = None
     # Guest sizing and Runner cgroup budgets shared by the VM template and guest config seed.
-    vm_resources: GuestResources | None = None
-    vm_executor: Executor | None = None
+    vm_resources: env_config.GuestResources | None = None
+    vm_executor: env_config.Executor | None = None
     # Opt-in: trusted KVM launcher with same-Pod RAM checkpoints.
     firecracker_sandboxes: bool = False
+    # Required with firecracker_sandboxes. A retained checkpoint resumes only under an equal launcher
+    # config, so changing these stops existing Firecracker Sandboxes from resuming.
+    firecracker_image_sizes: FirecrackerImageSizes | None = None
     # Whether runner Pods delegate Codex command execution to a companion with its own PID namespace.
     isolated_codex_executor: bool = True
     # Whether a VM Sandbox's serial console is a root shell, for whoever holds the VMI `console`
@@ -296,6 +328,8 @@ class Environment:
     def __post_init__(self) -> None:
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
+        if self.firecracker_sandboxes != (self.firecracker_image_sizes is not None):
+            raise ValueError("firecracker_image_sizes is set exactly when firecracker_sandboxes is")
         if self.vm_storage_class is not None:
             if not self.vm_storage_class:
                 raise ValueError("vm_storage_class cannot be empty")

@@ -46,22 +46,8 @@ psql "host=plaid-mcp-db-rw.plaid-mcp.svc.cluster.local hostaddr=127.0.0.1 port=1
 ```
 
 Use the guest relay address instead of loopback in a VM (KubeVirt: `10.0.2.1`; Firecracker:
-`192.0.2.1`). If the direct grant is not yet available, the finance preset also grants the
-read-only pgweb API.
+`192.0.2.1`).
 
-The pgweb Kubernetes Service listens on the default HTTP port 80 and forwards to the container's
-unprivileged port 8081. Use the Service hostname and default port;
-if a request times out, verify the _live_ Service port (older deployments expose 8081) before
-assuming the database is down or debugging Cilium. Send pgweb's placeholder as the HTTP Basic
-password for username `plaid`. A read-only connectivity probe is:
-
-```bash
-curl -sS -u 'plaid:agentplane-credential-plaid-pgweb' \
-  --data-urlencode 'query=SELECT 1 AS probe' \
-  'http://plaid-pgweb.plaid-mcp.svc.cluster.local/api/query'
-```
-
-The pgweb query API accepts POST to `/api/query`; the underlying Postgres role can only `SELECT`.
 Do not use direct database credentials or bypass the egress proxy. Never commit transaction data,
 account numbers, or balances to either repo's git history.
 

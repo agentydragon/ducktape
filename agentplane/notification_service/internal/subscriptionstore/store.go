@@ -17,15 +17,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/metric"
 )
 
-// Quotas bound what one owner or Session may hold. The service's config holds them under its
-// `quotas` key, named by the mapstructure tags.
+// Quotas bound what one owner or Session may hold.
 type Quotas struct {
 	// SessionsPerAccount is the most Sessions with subscriptions one execution Identity may have.
-	SessionsPerAccount int `mapstructure:"sessions_per_account"`
+	SessionsPerAccount int
 	// ActiveSubscriptionsPerSession is the most subscriptions of a Session that are neither cancelled nor expired.
-	ActiveSubscriptionsPerSession int `mapstructure:"active_subscriptions_per_session"`
+	ActiveSubscriptionsPerSession int
 }
 
 // Owner identifies the Session execution Identity.
@@ -36,7 +36,8 @@ type Owner struct {
 // ownerPredicate selects subscriptions created for the exact execution Identity. A Sandbox is not part
 // of ownership: workloads running as the same Identity may manage the Session's subscriptions.
 func ownerPredicate(owner Owner, alias string, first int) (string, []any) {
-	return fmt.Sprintf("%[1]sowner_identity_name = $%[2]d AND %[1]sowner_identity_uid = $%[3]d AND $%[2]d <> '' AND $%[3]d <> ''",
+	// Provider scheduling rows have no legacy owner-facing management surface.
+	return fmt.Sprintf("%[1]ssession_id <> ('dispatcher:' || %[1]sid::text) AND %[1]sowner_identity_name = $%[2]d AND %[1]sowner_identity_uid = $%[3]d AND $%[2]d <> '' AND $%[3]d <> ''",
 			alias, first, first+1),
 		[]any{owner.Identity.Name, owner.Identity.UID}
 }
@@ -77,9 +78,10 @@ func (e *QuotaError) Error() string {
 
 // Store reads and writes the Notification Service's database.
 type Store struct {
-	db     *sql.DB
-	runner *transaction.Runner
-	quotas Quotas
+	db             *sql.DB
+	runner         *transaction.Runner
+	quotas         Quotas
+	mailboxRetries metric.Int64Counter
 }
 
 func New(db *sql.DB, runner *transaction.Runner, quotas Quotas) *Store {

@@ -2,8 +2,7 @@ module
 
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 public import EsmSplit.CoreJS.Runtime.Web.Window.Premises
-public import EsmSplit.CoreJS.StableIntrinsic
-public import EsmSplit.CoreJS.ThrowEquivalent
+public import EsmSplit.CoreJS.StableIntrinsicDescriptor
 
 @[expose] public section
 
@@ -223,11 +222,25 @@ def admitObservations {facts : HostPremises} {w : World} (h : facts.Satisfied w)
 
 def ecmascript := HostPromise.observations "ecmascript" HostPremises.ecmascript
 
+def ecmascriptGlobal := HostPromise.observations "ecmascript-global" HostPremises.ecmascriptGlobal
+
 def windowStartup := HostPromise.observations "window-startup" HostPremises.windowStartup
 
 /-- An effect-free `typeof` observation of the named ambient binding. -/
 def typeofUndefined (binding : String) : HostPromise :=
   .observations s!"typeof-undefined:{binding}" { typeofBindings := [(binding, .undefined)] }
+
+/-- A stable, effect-free property read on the isolated global object.
+This gives no answer for an ambient binding or a presence check. -/
+def globalPropertyUndefined (key : String) : HostPromise :=
+  .observations s!"global-property-undefined:{key}" { refs := [(.property "globalThis" key, .undef)] }
+
+/-- Prevent a stable read from hiding a write to the modeled prototype
+that would introduce an inherited property during startup. -/
+def globalAbsentRootKeys (ps : List HostPromise) : List (PropertyKey × String) :=
+  ps.flatMap fun p => p.reads.filterMap fun
+    | (.property "globalThis" key, .undef) => some (.str key, p.id)
+    | _ => none
 
 /-- An effect-free read of a Window property that evaluates to undefined. -/
 def windowPropertyUndefined (key : String) : HostPromise :=
@@ -240,19 +253,32 @@ def typeofRequireUndefined :=
 
 /-- The CLI's fixed promise names. Key-specific promises are parsed by `ofId`. -/
 def catalog : List HostPromise :=
-  [ecmascript, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
+  [ecmascript, ecmascriptGlobal, windowStartup, typeofRequireUndefined, .importMetaAbsent "env", .nativeArrayIteration,
     .intrinsic .objectFreeze, .intrinsic .mathMin]
 
 def ofId (name : String) : Except String HostPromise :=
   let keyPrefix := "object-prototype-own-absent:"
   let typeofPrefix := "typeof-undefined:"
   let windowPrefix := "window-property-undefined:"
+  let globalPrefix := "global-property-undefined:"
   if name.startsWith keyPrefix then
     pure (.objectPrototypeOwnAbsent (name.drop keyPrefix.length).toString)
   else if name.startsWith typeofPrefix then do
     let binding := (name.drop typeofPrefix.length).toString
     if binding.isEmpty then throw s!"host promise `{name}` requires an ambient binding name"
     pure (typeofUndefined binding)
+  else if name.startsWith globalPrefix then do
+    let key := (name.drop globalPrefix.length).toString
+    if key.isEmpty then throw s!"host promise `{name}` requires a global property name"
+    if ["NaN", "Infinity"].contains key then
+      throw s!"host promise `{name}` contradicts an immutable global property"
+    -- BigInt is present even without its typeof observation. The optional
+    -- error snapshots can also supply constructors outside ecmascriptBindings.
+    if key == "BigInt" || NativeErrorKind.all.any (·.name == key) then
+      throw s!"host promise `{name}` conflicts with a reference constructor"
+    if (objectPrototype.props.lookup (.str key)).isSome then
+      throw s!"host promise `{name}` names an inherited Object.prototype property"
+    pure (globalPropertyUndefined key)
   else if name.startsWith windowPrefix then do
     let key := (name.drop windowPrefix.length).toString
     if key.isEmpty then throw s!"host promise `{name}` requires a Window property name"
@@ -260,7 +286,7 @@ def ofId (name : String) : Except String HostPromise :=
   else
     match catalog.find? (·.id == name) with
     | some p => pure p
-    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>, {windowPrefix}<name>)"
+    | none => throw s!"unknown host promise `{name}` (known: {", ".intercalate (catalog.map (·.id))}, {keyPrefix}<key>, {typeofPrefix}<name>, {windowPrefix}<name>, {globalPrefix}<name>)"
 
 end HostPromise
 
@@ -318,17 +344,6 @@ end HostPromises
 
 instance : Repr HostPromise where
   reprPrec p prec := reprPrec p.id prec
-
-namespace LinkedBehavior
-
-theorem ScheduleEquivalent.mono {level : Guarantee} {worlds worlds' : World → Prop} {a b : Program}
-    (h : ScheduleEquivalent level worlds a b) (sub : ∀ w, worlds' w → worlds w) :
-    ScheduleEquivalent level worlds' a b := by
-  cases level with
-  | allOutcomes => exact fun w hw => h w (sub w hw)
-  | normalCompletion => exact fun w hw => h w (sub w hw)
-
-end LinkedBehavior
 
 end CoreJS
 

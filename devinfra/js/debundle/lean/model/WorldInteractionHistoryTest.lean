@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -34,20 +34,34 @@ inductive Interaction where
   [.reply (.property "window" "innerWidth") (.number 0x3ff0000000000000),
     .reply (.property "window" "innerHeight") (.number 0x4000000000000000)]
 
-/-- The real evaluator retains both ordered stateful property replies when the
+/-- The machine retains both ordered stateful property replies when the
 following statement throws, constraining more than the final thrown value. -/
 @[expose] def preservesInteractionOrder : Bool :=
-  match execStmts 20 ⟨[], .undef, none⟩ interactionStmts (initialState historyWorld 0 []) with
+  match Machine.runProgram historyWorld [] 20 (.single interactionStmts) with
   | .throw value s =>
     decide (value = .str "after window reads") &&
       decide ((show List Interaction from s.world.state) = expectedHistory)
   | _ => false
 
-theorem property_replies_then_throw_records_order : preservesInteractionOrder = true := by
-  decide
+/- The linker gives all three statements the same empty module scope. Keep the
+kernel-checked machine regression over those linked units; the executable
+assertion below separately exercises the full runProgram/link path. -/
+@[expose] def preservesLinkedUnitInteractionOrder : Bool :=
+  let env : Env := ⟨[], .undef, none⟩
+  let units : List LinkedUnit := interactionStmts.zipIdx.map fun (stmt, id) => (id, stmt, env)
+  match Machine.runUnits 20 units (initialState historyWorld 3 []) with
+  | .throw value s =>
+    decide (value = Val.str "after window reads") &&
+      decide ((show List Interaction from s.world.state) = expectedHistory)
+  | _ => false
+
+theorem property_replies_then_throw_records_order : preservesLinkedUnitInteractionOrder = true := by
+  decide +kernel
 
 def main : IO Unit := do
   unless preservesInteractionOrder do
-    throw (IO.userError "the evaluator did not preserve the ordered window reply history")
+    throw (IO.userError "the machine did not preserve the ordered window reply history")
+  unless preservesLinkedUnitInteractionOrder do
+    throw (IO.userError "the linked machine units did not preserve the ordered window reply history")
 
 end

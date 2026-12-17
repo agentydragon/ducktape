@@ -1,25 +1,6 @@
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: forgejo-images-creds
-  namespace: grocy-sf
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
   annotations:
     description: PostgreSQL DSN for the grocy-sf MCP OAuth state store.
   name: mcp-oauth-db-credentials
@@ -98,7 +79,7 @@ spec:
               value: INFO
             - name: GROCY_MCP_CONFIG_FILE
               value: /etc/grocy-mcp/config.yaml
-          image: git.allegedly.works/ducktape-ci/grocy-mcp:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/grocy-mcp:unset
           imagePullPolicy: Always
           livenessProbe:
             initialDelaySeconds: 15
@@ -133,7 +114,7 @@ spec:
               name: public-web-pki
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:

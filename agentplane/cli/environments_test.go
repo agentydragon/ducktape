@@ -12,6 +12,7 @@ import (
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	statuspb "google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -32,7 +33,7 @@ func (f *environmentFixture) GetEnvironmentByName(
 	request *environmentpb.GetEnvironmentByNameRequest,
 ) (*environmentpb.EnvironmentDescriptor, error) {
 	return f.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: "agentplane-staging", Name: request.GetName(), Uid: "sandbox-uid-1"},
+		EnvironmentUid: "sandbox-uid-1",
 	})
 }
 
@@ -44,7 +45,8 @@ func (f *environmentFixture) GetEnvironment(
 		return nil, f.getErr
 	}
 	descriptor := &environmentpb.EnvironmentDescriptor{
-		Target: request.GetTarget(),
+		Name: "sandbox-one",
+		Uid:  request.GetEnvironmentUid(),
 		ObservedState: &environmentpb.EnvironmentObservedState{
 			Readiness: &environmentpb.Readiness{State: environmentpb.ReadinessState_READINESS_STATE_NOT_READY},
 		},
@@ -61,8 +63,8 @@ func (f *environmentFixture) ResumeEnvironment(_ context.Context, request *envir
 		return nil, f.resumeErr
 	}
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target:  request.GetTarget(),
-		Outcome: environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
+		EnvironmentUid: request.GetEnvironmentUid(),
+		Outcome:        environmentpb.ResumeOutcome_RESUME_OUTCOME_REQUESTED,
 	}, nil
 }
 
@@ -110,7 +112,7 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 		{name: "empty", flags: []string{"--resume-token="}, diagnostic: "--resume-token must not be empty"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{"environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1"}, tc.flags...)
+			args := append([]string{"environments", "resume", "sandbox-one", "sandbox-uid-1"}, tc.flags...)
 			code, stdout, stderr := invoke(nil, args...)
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.diagnostic) {
 				t.Fatalf("resume with %s token: exit %d stdout %q stderr %q", tc.name, code, stdout, stderr)
@@ -119,21 +121,36 @@ func TestEnvironmentResumeRequiresOpaqueToken(t *testing.T) {
 	}
 }
 
+func TestResumeRejectsWrongNameBeforeWriting(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, _, _ := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "resume", "wrong-name", "sandbox-uid-1", "--resume-token", "observed")
+	if code == 0 || len(received[*environmentpb.ResumeEnvironmentRequest](&fixture.unaryLog)) != 0 {
+		t.Fatal("mismatched name allowed resume")
+	}
+}
+
 func TestEnvironmentResumeUsesExactTargetAndToken(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
 	if code != 0 || stderr != "" {
 		t.Fatalf("resume: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}
 	request := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 	if request.GetResumeToken() != "opaque-generation-bound-token" ||
-		request.GetTarget().GetNamespace() != "agentplane-staging" || request.GetTarget().GetName() != "sandbox-one" ||
-		request.GetTarget().GetUid() != "sandbox-uid-1" {
+		request.GetEnvironmentUid() != "sandbox-uid-1" {
 		t.Fatalf("ResumeEnvironment request=%v", request)
 	}
 	if !strings.Contains(stdout, `"outcome":"RESUME_OUTCOME_REQUESTED"`) || strings.Contains(stdout, "ready") {
 		t.Fatalf("resume response conflated acceptance and readiness: %q", stdout)
+	}
+}
+
+func TestEnvironmentReadByUID(t *testing.T) {
+	fixture := &environmentFixture{}
+	code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "environments", "get", "--uid", "sandbox-uid-1")
+	if code != 0 || !strings.Contains(stdout, "sandbox-one uid=sandbox-uid-1") {
+		t.Fatalf("get by UID: exit %d output %q stderr %q", code, stdout, stderr)
 	}
 }
 
@@ -142,20 +159,19 @@ func TestEnvironmentExactCommandsAcceptNameAndUID(t *testing.T) {
 	env := environmentVars(environmentEndpoint(t, fixture))
 	code, _, stderr := invoke(env, "environments", "get", "sandbox-one", "sandbox-uid-1")
 	if code != 0 || stderr != "" {
-		t.Fatalf("get without namespace: exit %d stderr %q", code, stderr)
+		t.Fatalf("get by name and UID: exit %d stderr %q", code, stderr)
 	}
-	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetTarget()
-	if get.GetNamespace() != "" || get.GetName() != "sandbox-one" || get.GetUid() != "sandbox-uid-1" {
+	get := onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog).GetEnvironmentUid()
+	if get != "sandbox-uid-1" {
 		t.Fatalf("get target = %v; want name and UID", get)
 	}
 
 	code, _, stderr = invoke(env, "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "observed")
 	if code != 0 || stderr != "" {
-		t.Fatalf("resume without namespace: exit %d stderr %q", code, stderr)
+		t.Fatalf("resume by name and UID: exit %d stderr %q", code, stderr)
 	}
 	resume := onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
-	if resume.GetTarget().GetNamespace() != "" || resume.GetTarget().GetName() != "sandbox-one" ||
-		resume.GetTarget().GetUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
+	if resume.GetEnvironmentUid() != "sandbox-uid-1" || resume.GetResumeToken() != "observed" {
 		t.Fatalf("resume request = %v; want name, UID and token", resume)
 	}
 }
@@ -219,7 +235,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 				t.Fatal(err)
 			}
 			fixture := &environmentFixture{resumeErr: resumeStatus.Err()}
-			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "agentplane-staging", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
+			code, stdout, stderr := invoke(environmentVars(environmentEndpoint(t, fixture)), "--json", "environments", "resume", "sandbox-one", "sandbox-uid-1", "--resume-token", "opaque-generation-bound-token")
 			onlyRequest[*environmentpb.ResumeEnvironmentRequest](t, &fixture.unaryLog)
 			if code != tc.wantExit || stdout != "" {
 				t.Fatalf("exit %d stdout %q stderr %q, want exit %d", code, stdout, stderr, tc.wantExit)
@@ -250,7 +266,7 @@ func TestEnvironmentResumeFailuresKeepTheBackendsDetails(t *testing.T) {
 func TestEnvironmentGetReturnsCurrentFacts(t *testing.T) {
 	fixture := &environmentFixture{}
 	endpoint := environmentEndpoint(t, fixture)
-	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "agentplane-staging", "sandbox-one", "sandbox-uid-1")
+	code, stdout, stderr := invoke(environmentVars(endpoint), "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
 	onlyRequest[*environmentpb.GetEnvironmentRequest](t, &fixture.unaryLog)
 	if code != 0 || stderr != "" {
 		t.Fatalf("get: exit %d stdout %q stderr %q", code, stdout, stderr)
@@ -273,7 +289,7 @@ func TestEnvironmentSendsOnlyAConfiguredCredential(t *testing.T) {
 			env := environmentVars(environmentEndpoint(t, fixture))
 			env["AGENTPLANE_ENVIRONMENTS_CREDENTIAL"] = tc.credential
 
-			code, _, stderr := invoke(env, "--json", "environments", "get", "test-ns", "test-sandbox", "test-uid")
+			code, _, stderr := invoke(env, "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
 			if code != 0 || stderr != "" {
 				t.Fatalf("get: exit %d stderr %q", code, stderr)
 			}
@@ -293,14 +309,37 @@ func TestEnvironmentsNeedAUsableEndpointOfTheirOwn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Nothing listens at the Sessions URL, so a call that reached it would exit 3, not 2.
 			env := map[string]string{
-				"AGENTPLANE_SESSIONS_URL":        "http://127.0.0.1:1",
+				"AGENTPLANE_SESSIONS_URL":        "http://" + listenertest.RefusingAddress(t),
 				"AGENTPLANE_SESSIONS_CREDENTIAL": testCredential,
 				"AGENTPLANE_ENVIRONMENTS_URL":    tc.endpoint,
 			}
-			code, stdout, stderr := invoke(env, "--json", "environments", "get", "test-ns", "test-sandbox", "test-uid")
+			code, stdout, stderr := invoke(env, "--json", "environments", "get", "sandbox-one", "sandbox-uid-1")
 			if code != invocation.ExitUsage || stdout != "" || !strings.Contains(stderr, tc.wantStderr) {
 				t.Fatalf("exit %d stdout %q stderr %q, want a usage error naming %q", code, stdout, stderr, tc.wantStderr)
 			}
 		})
+	}
+}
+
+func (f *environmentFixture) CreateEnvironment(_ context.Context, r *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
+	if r.ActingIdentityUid != "owner" || r.HarnessStoreUid != "state" || r.WorkspaceVolumeUid != "tree" || r.Template != "pod" {
+		return nil, status.Error(codes.InvalidArgument, "wrong attachment request")
+	}
+	return &environmentpb.CreateEnvironmentResponse{Name: r.Name, Uid: "new"}, nil
+}
+
+func TestCreateWithIndependentVolumes(t *testing.T) {
+	code, out, stderr := invoke(environmentVars(environmentEndpoint(t, &environmentFixture{})), "environments", "create", "box", "--identity-uid", "owner", "--template", "pod", "--harness-store-uid", "state", "--workspace-volume-uid", "tree")
+	if code != 0 || !strings.Contains(out, "uid=new") {
+		t.Fatalf("%d: %s %s", code, out, stderr)
+	}
+}
+
+func TestVolumeRejectsMixedCredentials(t *testing.T) {
+	env := environmentVars("https://example.invalid")
+	env["AGENTPLANE_ENVIRONMENTS_CERT_FILE"] = "/unused"
+	code, _, stderr := invoke(env, "environments", "volumes", "list")
+	if code == 0 || !strings.Contains(stderr, "no bearer credential") {
+		t.Fatalf("%d %s", code, stderr)
 	}
 }

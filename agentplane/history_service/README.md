@@ -69,9 +69,52 @@ authorization metadata. For runner writes the WorkloadCredential must name an Id
 [Session writer binding](#session-writer-and-execution-sandbox) for announcement and reconnect checks.
 
 `Store.Append` accepts exact replays and refuses gaps and conflicting entries. Each acknowledgement
-follows its commit. The ingress queues at most 16 decoded frames and commits at most 128 entries
-or 1 MiB of serialized entries per transaction (one oversized entry forms its own transaction).
-A full queue applies backpressure to the stream.
+follows its commit. The required `ingress.frame_queue_limit` bounds decoded frames waiting per stream.
+A full queue applies backpressure. Each transaction accepts up to `ingress.commit_entry_limit`
+entries or `ingress.commit_byte_limit` serialized entry bytes. One oversized entry commits alone.
+Staging configures these to 16 frames, 512 entries and 4 MiB. The advertised byte budget is capped
+to leave room for protobuf framing within the 4 MiB gRPC receive limit. Sampler controls its own reads
+and scheduling with `history_export_page_entries` and `history_export_pages_per_turn`. Runtime pushes commit when the queue drains
+so a writer waiting for an acknowledgement can make progress. On a Central Sampler stream, History advertises
+the transaction limits in the initial acknowledgement. Sampler divides each export page into
+consecutive `EventBatch` frames that fit both limits. History commits and acknowledges each
+batch as a unit. Sampler reads acknowledgements concurrently and waits for the page's final
+cursor before sending another page. A failed stream resumes from the durable cursor.
+
+Older receivers omit `batch_limits`, so Sampler sends individual entries followed by a page
+heartbeat. It also uses this framing for a single oversized entry. History accepts older
+senders and flushes their pending entries on a heartbeat, transaction limit, seal or clean EOF.
+
+For authenticated central sampler pushes, `Acknowledgement.http_body_handoff` confirms that
+History committed the retention decision through the acknowledged cursor. Set
+`ingress.retain_http_bodies` to `{indefinite: {}}` or `{duration: 604800s}`; a zero duration keeps
+no body. The deprecated `ingress.http_body_retention` takes `none`, `indefinite`, or a positive
+integer duration such as `24h` or `7d`. Omission retains digest-bearing bodies indefinitely and
+leaves older boundaries without a digest inline. See the [sampler policy matrix](../sampler/README.md#provider-http-diagnostics).
+
+History stores each new detached fragment as one standard zstd frame. The `payload_format`
+column identifies `zstd` or the older uncompressed `identity` representation. History preserves
+the exact bytes and media type sent by Sampler. Reads verify the journal SHA-256. Follow uses
+the original byte count for pagination. Adding the columns leaves existing data in place.
+
+An explicit policy applies to **all surviving detached bodies**. The duration runs from
+the original event capture time. For example, changing `14d` to `7d` hides a ten-day-old
+body as soon as the reader picks up the new config. The next cleanup passes remove it.
+Lengthening the window can make a still-present copy visible again. Neither replay nor a
+longer window recovers a deleted copy. During a rolling change, old replicas can still
+apply their previous window until they stop.
+
+`none` hides and removes detached bodies. `indefinite` keeps surviving copies. Omitting
+the setting preserves deadlines recorded at initial acceptance and keeps new digest-bearing
+copies indefinitely. Under a timed policy, History skips already expired or undated bodies
+on arrival. Their cursor and SHA-256 reference still commit. The serving process leaves existing
+inline journals in place.
+
+The cleanup worker deletes up to `ingress.http_body_gc_batch_size` expired rows per transaction.
+It drains full batches continuously, then waits `ingress.http_body_gc_interval_s` between scans.
+The defaults are `fold_page_size` and `fold_interval_s`, respectively. The worker resumes on
+restart even if the policy has changed. A backlog or outage can delay physical deletion.
+PostgreSQL vacuum makes freed space reusable. Backups keep their own retention period.
 
 An admitted Push stream does not retain writer authority for its lifetime. Before binding or
 reopening a journal, each durable entry batch or attached-snapshot write, and the final seal write,
@@ -89,6 +132,104 @@ A replacement Runtime can continue a sealed journal if its announcement names a 
 incarnation and reaches the committed seal cursor. History drops the prior seal and acknowledges
 that cursor as unsealed. An announcement from the sealing incarnation, or one without an
 incarnation UID, receives the existing seal. Runtime-generated seals carry the incarnation UID.
+
+### Protect original Sampler journal entries
+
+[SamplerJournalRetention](api/ingress/session_ingress.proto) admits only the configured
+Sampler service SVID directly. History matches the existing Session, writer, source ID,
+execution Identity name and UID, and executor namespace, name and UID. A retired Identity
+still qualifies. These calls cannot bind a writer, authorize a push or reopen a seal.
+
+1. `GetProtection` returns this History database's UUID, the binding, committed data and
+   announcement cursors, seal status and durable `protected_through` cursor. A new database
+   gets a fresh UUID. A restore keeps its UUID. A backup can contain the full data tail while
+   the committed announcement still describes an earlier cursor. Sampler reannounces if the
+   returned announcement cursor lags or an older receiver omits it.
+2. `ProtectPrefix` requires that UUID, the binding, an `after` cursor within the protected
+   prefix (initially zero) and up to 256 consecutive [entry digests](api/ingress/journalproof/digest.go).
+   History rejects sealed Sessions. Under the Session append lock it compares original entries
+   in order, up to 8 MiB of indexed entry bytes per call. Verification stops at the first
+   missing, removed, settled or mismatched entry. An inline provider HTTP body also stops
+   verification. A detached reference qualifies on exact equality. Its optional diagnostic
+   bytes remain subject to the independent HTTP body policy.
+3. History commits any advance before replying. Only the range `(after, verified_through]`
+   matched this request. The durable watermark may be higher after a concurrent call.
+   Retry the same page after a lost reply. An empty verified range gives no new proof.
+
+Append and historical settlement retain the entire item if settlement would delete a
+protected delta or linked frame. The database also rejects removal and settlement ranges
+that touch the prefix. HTTP cleanup rechecks its candidates under the same lock. Lossless
+packing and repacking may still change the physical rows.
+
+**Rollout and rollback.** New proofs require `ingress.allow_sampler_protection: true`, off
+by default. Drain incompatible History writers and maintenance jobs before enabling it.
+Turning issuance off preserves existing protections. Before the first proof, an older image
+can run with the additive schema. Afterward use only images and jobs that honor protection.
+Check that the committed and protected cursors still cover the expected prefix. No Sampler
+journal deletion is enabled by this RPC.
+
+### Temporary cleanup of inline HTTP bodies
+
+The read-only `HTTPBodyMaintenance.GetHTTPBodyHandoff` RPC on the ingress listener admits only
+the configured Sampler service SVID, without delegation. One database read matches the Session,
+writer, source ID, executor namespace/name/UID and execution Identity name/UID. History returns
+the committed cursor and seal status for this journal even after the Identity retires or a body
+expires. A missing or mismatched binding yields no acknowledgement. The RPC cannot create a
+binding or reopen a seal. Normal `Push` authorization still checks live delegated Identities.
+
+`history-service prune-http-bodies` applies the deployed HTTP body retention to legacy
+inline `provider_wire` / `received` fragments from `ingress.sampler_service_actor`. It reads
+`AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` and `AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. Both ingress
+settings must be explicit. A timed policy measures age from the original capture time using the
+database clock at run start. A zero duration (`none`) clears every eligible inline body.
+`indefinite` keeps them.
+Missing or invalid capture timestamps and invalid digest references require manual review.
+
+Run a single-Session preview with the deployed settings and database secret. Check the counts and
+the aggregate payload bytes before applying to that Session.
+
+```sh
+history-service prune-http-bodies --session "$SESSION_ID" --dry-run
+history-service prune-http-bodies --session "$SESSION_ID" --apply \
+  --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
+```
+
+For an old central Sampler journal whose retained writer is a ServiceAccount, add the exact
+`--legacy-sampler-writer=namespace/name/uid` pin to either `--session` or `--all`. Supply the
+original writer UID recorded in History in canonical lowercase UUID form. Do not substitute the
+ServiceAccount's current UID. A pinned scan selects only rows with that exact writer namespace,
+name and UID. Service writers, Identity writers and other ServiceAccount UIDs are skipped. The
+`--all` estimate and progress totals include only the pinned writer's Sessions and cursors. This
+reads retained writer provenance and does not require an execution Identity or change a journal
+binding. Malformed pins, including a nil or noncanonical UID, fail before the database scan starts.
+Before applying, verify any corresponding Sampler copies. History expiry can remove the body bytes
+needed to compare against those copies.
+
+```sh
+history-service prune-http-bodies --all --legacy-sampler-writer="$NAMESPACE/$SERVICE_ACCOUNT/$HISTORY_WRITER_UID" --dry-run
+history-service prune-http-bodies --session "$SESSION_ID" \
+  --legacy-sampler-writer="$NAMESPACE/$SERVICE_ACCOUNT/$HISTORY_WRITER_UID" --apply \
+  --guard-file "$HEALTH_JSON" --pause-file "$PAUSE_FILE" --bytes-per-second 1048576
+```
+
+Use `--all` in place of `--session` to include inactive Sessions. The [maintenance guard](../httpbody/maintenance/README.md)
+describes the health file and pause thresholds. Apply checks the guard before acquiring the Session
+writer lock. A transaction updates at most 64 ordinary rows totaling 8 MiB of input or one APB
+block of at most 256 frames and 8 MiB decoded. Unexpired inline bodies remain inline. The cleanup
+replaces expired payloads with SHA-256 references and preserves metadata, sparse cursors and the
+projection state. Batches compare the original bytes and index under the writer lock. Restarting
+the command scans from the beginning and leaves previously rewritten entries alone.
+
+The result counts body fragments, ordinary rows, APB blocks and original body bytes. The before
+and applied after totals use PostgreSQL's physical payload column sizes. A preview estimates the
+after total from encoded replacements before TOAST compression. The totals exclude table/index
+overhead and dead tuples. `skipped_retained_bodies` counts fragments still inside the configured
+window. For malformed, oversized, changed or busy data, each affected Session emits one warning
+with the affected cursor bounds. Rerun changed or busy Sessions and investigate malformed or
+over-limit inputs before declaring cleanup complete. Verify the canary with a History page or
+Follow read before expanding to `--all`. For a timed policy, run again after the remaining inline
+bodies reach their capture-time deadlines. Remove the temporary command after the final dry-run
+reports zero eligible bodies and every exceptional skip is resolved or accounted for.
 
 ## Read and follow one Session
 
@@ -178,8 +319,8 @@ is the authorized sampler's service SVID, and the Sandbox comes from the sampler
 Another writer or Sandbox UID gets `PERMISSION_DENIED`. The `history_writer_one_kind` constraint
 keeps legacy ServiceAccount, Identity, and service writer bindings mutually exclusive.
 
-History serves the stored Sandbox reference through `SessionSummary.sandbox`. It supports
-`FindSessions` by Sandbox name or UID even after the Sandbox is deleted. Older ServiceAccount
+History serves the recorded environment as `SessionSummary.environment_{name,uid}`. It supports
+`FindSessions` by environment name or UID even after the environment is deleted. Older ServiceAccount
 writers derived the UID from the account's Sandbox controller ownerReference. A matching writer
 may fill a missing UID on a legacy record.
 
@@ -196,11 +337,65 @@ one to an unassociated legacy Session. Configured platform readers can still rea
 
 History ingress uses the APB v1 zstd writer configured by `ingress.event_block_writes`,
 `ingress.event_block_profile` and `ingress.event_block_target_bytes_by_kind`. Every concrete
-event kind can be packed into bounded blocks. Existing completion-based settlement applies
-independently to packed and ordinary storage.
+event kind can be packed into bounded blocks.
 
-This packs retained events; it does not share bodies across raw history and projection tables or
-backfill old Sessions. Ordinary insertion/deletion still generates WAL.
+Under the Session lock, [Append](internal/storage/store.go) checks replays against both the
+committed prefix and the pending batch. A completion can settle deltas across that boundary.
+History records the settlement and skips writing the new deltas it covers.
+
+[Live packing](internal/storage/pack.go) combines each kind’s eligible ordinary tail with its
+new frames. Complete groups that save space go straight into APB blocks. Only previously
+committed rows consumed by a block need deletion. The size comparison uses PostgreSQL’s stored
+size for existing rows and wire length for new ones, which can overestimate the cost of a
+TOAST-compressible row. A partial group can also seal when the append contributes at least
+eight same-kind frames, the group has at least half the profile’s target entry count, and the
+whole block is small relative to those new frames. The partial seal caps wire data at 64 KiB and
+reads at most as many bytes from the tail as the append supplies.
+Other incomplete groups commit immediately as ordinary rows that a later append can pack.
+
+HTTP body storage, blocks, ordinary rows, settlements, the cursor and the notification all
+commit together. The change uses the existing block format and leaves historical repacking
+to the separate maintenance command.
+
+### Append and packing metrics
+
+The live History Service emits append metrics through its OpenTelemetry meter. In Mimir, select
+`job="agentplane/history-service"`; the service resource is `service.name="history-service"` in
+`service.namespace="agentplane"`.
+
+- `agentplane_history_append_entries` (`{event}`) and
+  `agentplane_history_append_wire_bytes` (`By`) record one sample per successful append that
+  advances the cursor. Replays are excluded. Entries later elided by settlement still count as
+  fresh cursor advances. Wire bytes sum the serialized incoming `EventEntry` sizes before HTTP
+  body normalization. Labels: `writer` (`runner`, `sampler`, `service`, `unknown`) and `trigger`
+  (`sampler_batch`, `entry_limit`, `byte_limit`, `heartbeat`, `runner_drain`, `eof`, `seal`,
+  `unknown`).
+- `agentplane_history_pack_fresh_entries`, `agentplane_history_pack_fresh_wire_bytes`,
+  `agentplane_history_pack_old_entries` and `agentplane_history_pack_old_wire_bytes` histogram
+  the per-kind input at each packing cut. Fresh bytes are serialized stored frames; old bytes
+  use `octet_length(payload)`, the same sizes used by partial-seal gates. Each has only a bounded
+  `kind` label for one of the 29 concrete packable EventKinds. Unspecified and unknown kinds are
+  omitted.
+- `agentplane_history_pack_cuts_total` (`{cut}`) records one mutually exclusive `outcome` per
+  evaluated cut, by `kind`: `packing_disabled`, `oversized_frame`, `full_sealed`, `partial_sealed`,
+  `partial_below_half_target`, `partial_too_few_fresh`, `partial_old_bytes_exceed_fresh`,
+  `partial_input_over_limit`, `partial_size_rejected`, `full_compression_rejected`,
+  `partial_encode_error`, `full_encode_error`, `old_tail_read_error`, or `old_tail_changed`.
+  These report packing decisions attempted, including an append transaction that later rolls
+  back.
+- `agentplane_history_storage_events_total` (`{event}`) counts committed operations by `kind`
+  and `operation`: `ordinary_insert`, `packed_fresh`, `packed_old_tail_delete`, `settled_fresh`,
+  or `settlement_survivor_insert`. `packed_fresh` counts logical entries represented by blocks;
+  `packed_old_tail_delete` counts prior ordinary rows deleted by a successful pack. Settlement
+  survivors have their own operation and are not included in `ordinary_insert`.
+
+The explicit histogram bounds group append sizes around the configured entry and byte caps and
+the packing limits: entries through 1,024, append bytes through 8 MiB, per-cut entries through
+256, and per-cut bytes through 8 MiB. With 29 concrete kinds, four writer values, eight trigger
+values, 14 cut outcomes, and five storage operations, these eight metric families produce at most
+2,743 classic Prometheus series per replica (including histogram buckets, sum and count, before
+runtime and resource metrics). Counters include `_total` in their instrument names; Alloy has
+`add_metric_suffixes=false`, so it does not append another counter suffix.
 
 ### Online historical repack
 
@@ -460,9 +655,12 @@ query. It is independent of the public `ReadNativeFrames` page limit of `200`: s
 share a repeatable-read snapshot and committed-history watermark.
 
 Bazel targets: `//agentplane/history_service/cmd:history-service` and `//agentplane/history_service:service_image`. All non-secret settings come from the required YAML file named
-by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE` ([`cmd/config.go`](cmd/config.go), `settings.py`). Generic `AGENTPLANE_HISTORY_SERVICE_*`
+by `AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE`; [`config.proto`](config.proto) is its schema. Unknown keys are logged and ignored. Generic `AGENTPLANE_HISTORY_SERVICE_*`
 environment variables do not override it. The database URL remains an explicit Secret input in
-`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`.
+`AGENTPLANE_HISTORY_SERVICE_DATABASE_URL`. For startup on an existing database or an explicit
+`--migrate-only` run, check the [History baseline](../postgres/migrate/README.md#sampler-and-history-baselines).
+Successful migration startup alone does not establish runtime rollback support.
+
 The read API and journal ingress share `rpc.listen_address`, where `grpc.health.v1.Health` reports NOT_SERVING until the
 PolicyService Identity view has completed its first snapshot, and SERVING after that: a workload authenticated earlier
 would be refused as UNAVAILABLE. A later PolicyService outage does not change it; the view answers through its grace and
@@ -483,19 +681,6 @@ and execution-progress observations remain retained evidence; source-linked norm
 the ordinary Thread fold. History does not own the provider continuation. See the
 [sampler contract](../sampler/SPEC.md).
 
-Migration 18 is the selected Goose baseline. It creates the current schema on a fresh database and
-adopts a completed version-17 database after validating its schema. Adoption preserves existing rows,
-schema object identities, and Goose history. A deployed database below version 17 must first complete
-the previous image's audit rewrite (migration 17, run with writers stopped;
-[details](../postgres/migrate/README.md#sampler-and-history-audit-rewrite)); version 18 fails closed
-for older or partial predecessors.
-
-Use a version-18-compatible image for fresh databases. Their ledger starts at version 18, so a
-version-17 image would reject it as missing out-of-order migrations. On a database adopted from
-version 17, the prior migration rows remain present and the version-17 Goose provider sees no
-pending migrations after the baseline. That check covers migration startup; runtime rollback to an
-older image is unsupported.
-
 ### Versioned event blocks
 
 After every History reader supports versioned blocks, ingress can seal events of
@@ -504,7 +689,7 @@ any concrete kind. These YAML fields configure the new writer:
 ```yaml
 ingress:
   event_block_writes: true
-  event_block_profile: { target_bytes: 65536, target_entries: 32, codec: zstd, level: 3 }
+  event_block_profile: { target_bytes: 65536, target_entries: 32, compression: EVENT_BLOCK_COMPRESSION_ZSTD, level: 3 }
   event_block_target_bytes_by_kind: { BOUNDARY_RECORD: 2097152 }
 ```
 

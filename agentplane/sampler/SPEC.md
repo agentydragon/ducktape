@@ -53,9 +53,9 @@ choice until the separate outbound-setting cleanup; a selected SVID connection n
 to a bearer. During the Runtime proxy cutover, `gateway_tls.server_uri` may pin
 `spiffe://agentplane/session-dispatcher` (Gateway) or `spiffe://agentplane/sandbox-controller`
 (Environments). Each connection verifies only its configured identity; it never falls back between
-receivers. Staging selects the Environments receiver at `environments.{namespace}.svc:8082`.
+receivers. Staging selects the Environments receiver at `environments.<namespace>.svc:8082`.
 The Dispatcher uses its one configured central sampler target; callers select the V1 placement. Model and effort must be server-configured. HarnessHost RPCs require a verified client
-service SVID in the exact `service_callers` allowlist. `SamplerAdmin` diagnostics and recovery RPCs
+service SVID in the exact `service_callers` allowlist. `SamplerAdmin` compaction and recovery RPCs
 use the separate `admin_service_callers` allowlist; those callers use the same verified service-SVID
 admission and retain their exact SPIFFE ID as the Session owner key. The receiver does not use bearer tokens,
 ServiceAccount admission or TokenReview. The admitted service SPIFFE ID is the owner key; it is
@@ -82,8 +82,7 @@ admission nor the continuation database.
 separate plaintext `health_listen` listener defaults to `:8081` and serves only gRPC health, so
 kubelet probes do not require TLS. There is no plaintext application RPC listener.
 
-`SamplerAdmin` owns `RecoverSession`, `GetSession`, `GetCommand`, `ReadProviderRequest`,
-`FollowEvents` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
+`SamplerAdmin` owns `RecoverSession` and `Compact`. They are not part of the Session Dispatcher delivery API. HarnessHost
 owns Session creation, control and current status, including `ListSessions` and `WatchSessions`.
 
 `spec.instructions` is the caller's briefing. Callers that expose an additive
@@ -102,10 +101,9 @@ Creating or briefing a Session does not start a provider turn. Optional setup ma
 the first model turn starts only after an explicit `SubmitInput`.
 
 `SubmitInput`, `ChangeModel`, `ChangeReasoningEffort` and `InterruptTurn` admit durable,
-idempotent commands. A returned admission is not execution completion. `SamplerAdmin.GetCommand`
-exposes command outcomes; `SamplerAdmin.FollowEvents` replays committed evidence.
-`SamplerAdmin.GetSession` and `HarnessHost.ListSessions` provide persisted
-inventory without the executor or History. Interrupts target the current turn and bypass ordinary
+idempotent commands. An admission confirms persistence. History serves command and turn
+evidence after export. `HarnessHost.ListSessions` provides persisted status without the executor
+or History. Interrupts target the current turn and bypass ordinary
 queued input while work is running. Compaction preserves standing instructions and opaque provider
 continuation, replacing context transactionally with the compaction command outcome.
 Each interrupt request also records its target turn. Completing or failing that turn settles its
@@ -300,8 +298,8 @@ scans also read those rows, so missed or coalesced notifications do not strand w
 Pod CPU and memory limits are aggregate bounds for the Go service and the shared host, so container
 exhaustion can interrupt all live Sessions. `store()` / `load()` values and live JavaScript cells
 remain process memory and cannot be restored after host exit. Completed-cell outcomes and provider
-continuation are checkpointed in PostgreSQL. Lost live cells and unresolved effects block automatic
-continuation; executor operations whose transport outcome is unknown are settled as abandoned and
+continuation are checkpointed in PostgreSQL. The sampler abandons lost cells and records uncertain effects before
+continuation. Executor operations whose transport outcome is unknown are settled as abandoned and
 remain inspectable without blocking the JavaScript cell, model step, or Session. Model-facing `exec`
 and `wait`, yielded process handles, stdin and external interrupts use the pinned upstream protocol.
 For an ordinary step, the originating `exec` or `wait` result reports the outcome: a yield includes
@@ -318,8 +316,8 @@ JSON rejection string containing the original failure, `remote_outcome: unknown`
 `automatic_replay: false`, the last observed `after_seq` cursor, process and executor intent IDs,
 where available, and a text view of at most 8 KiB of retained bytes plus an omission marker. Byte counts distinguish
 bytes omitted by the retained head/tail buffer from bytes hidden only in the error view. The complete
-retained bytes are base64 in the `tool` result `BoundaryRecord` found through `SamplerAdmin.FollowEvents`;
-correlate by process ID and the executor intent ID when available. The process remains abandoned and no exit is inferred. Other nested failures
+retained bytes are base64 in the `tool` result `BoundaryRecord` in History after export.
+Correlate by process ID and the executor intent ID when available. The process remains abandoned and no exit is inferred. Other nested failures
 retain their ordinary string messages unless Gateway or scoped Runtime supplies a typed,
 pre-dispatch environment failure. That structured error includes `environment_state` and
 `request_outcome`; a process/read error also retains the observed cursor and output. Large result records use the normal `record_id` and
@@ -409,21 +407,22 @@ unchanged, including any opaque compaction, and preserves the full transcript. T
 omit incompatible reasoning, as documented in
 [OpenAI's Responses reasoning guide](https://developers.openai.com/api/docs/guides/reasoning#reasoning-item-removal-across-requests).
 
-The top-level `context_compatibility_groups` map names lists of route IDs from `models`.
-Each route can appear at most once across the lists. Membership declares that each
+The top-level `context_compatibility_route_groups` map names groups of route IDs from `models`
+(`group: {routes: [...]}`). It replaces the deprecated `context_compatibility_groups` map of plain
+lists; a file sets at most one of them. Each route can appear at most once across the groups. Membership declares that each
 model can consume the context windows produced by every other member, including retained
 reasoning, tool calls and results, and compaction. All members must use one API shape.
 Responses Lite and Standard count as distinct shapes. The sampler rejects a mixed group at startup.
 
 Chat Completions, Responses and Anthropic Messages support switching between group members in a settled Session.
 Both routes must share their connection, exec encoding and dialect or chat compaction settings.
-For Responses and Anthropic Messages, each recorded sampling and compaction request must also match the endpoint and
-history projection and come from a compatible provider model. The ChatGPT subscription policy
+Each recorded sampling and compaction request must also match the endpoint and history projection and come
+from a compatible provider model; Chat Completions history is not exempt, since replayed reasoning text is model-specific. The ChatGPT subscription policy
 above also recognizes historical subscription models. The switch requires no active or queued work.
 A subsequent input uses the replacement model and the existing conversation window.
 
-A removed Chat Completions route can still be replaced by another Chat Completions route in an idle,
-settled Session. The sampler replays the retained messages and tool calls. Other route changes
+A removed route can be replaced by a group member when every recorded request came from that group, under the
+same checks; a Session with no recorded request cannot leave a removed route. Other route changes
 require the original continuation contract. The sampler declines incompatible switches with
 `FAILED_PRECONDITION`.
 Anthropic requires matching Messages options and replays signed thinking and compaction blocks with the original system prompt and tools. The provider can omit unreadable thinking for the current turn. See [preserved thinking](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking). Route contracts must remain fixed
@@ -462,9 +461,20 @@ same source, such as an environment diff in the transcript and a full rendering 
 context. The projection on each entry identifies a diff or shortened user text. Provider requests
 use the native payload. Current `notify()` output uses its existing tool-call and cell provenance.
 
+The sampler can commit a result and the next intent together in either direction between a
+provider and a connected code host. After the last tool output, it checks for queued input,
+notifications, interrupts and recovery work under the conversation and Session locks. If any
+are present, the host changed, or compaction may be due, it saves just the result and returns
+to the turn loop. Input admitted after the check waits for the next step. The sampler only
+sends a prepared request after commit and a fresh check of the owner and attempt leases.
+
 The native API packages receive a provider-neutral evidence sink. Each
 stream event and its derived History observations commit atomically before parsing continues;
 evidence failure stops the stream without acknowledging the pending effect.
+After the first projection commits, a drained HTTP stream buffer allows one read to overlap
+a parsed batch write. Ready raw bytes may commit at the end of that batch. The parser sees
+those bytes only after commit. If the write fails, the sampler cancels and joins the read
+and discards any uncommitted bytes.
 Each provider-evidence write also requires its sampling or compaction intent to remain the current
 open intent under the owner fence, so late stream evidence from a settled or superseded intent is rejected.
 
@@ -533,13 +543,13 @@ their fields.
 Native text/thinking/tool observations reference the original event evidence. `message_stop` with
 `end_turn` completes a turn; `tool_use` requires at least one complete object input. Eager JSON
 fragments are observed but never executed before terminal validation. Errors, unsupported blocks,
-inconsistent stop reasons and incomplete JSON cannot execute partial calls. A missing terminal
-event leaves the sampling intent outcome unknown.
+inconsistent stop reasons and incomplete JSON cannot execute partial calls. A stream that ends
+before `message_stop` is a transient truncated-stream failure.
 
 Anthropic's stable `system` contains base and standing instructions. Environment and active-handle
 changes append durable user context. Automatic prompt caching uses configured `5m` or `1h` TTL.
-Cache diagnostics reference the last ordinary provider message ID in append-only conversation,
-including after restart and compaction. Native usage preserves cache counters and compaction
+Cache diagnostics reference the immediately previous provider response in the active context,
+including after restart; after a compaction, that is the compaction response. Native usage preserves cache counters and compaction
 iterations. Context estimates include input, cache-creation, cache-read and output tokens.
 
 With `per_message_effort`, the launch `output_config.effort` stays fixed. Applying an effort command
@@ -655,8 +665,7 @@ opens. A host restart within one Pod rotates that generation. Before the next mo
 owner compares it under the lease fence. If it differs, or an older owner generation left an intent
 or live cell behind without blocking the Session (that generation is fenced and can never settle
 them), the sampler settles the lost work in one transaction and continues; it never blocks the
-Session on it. A native-uncertainty block an owner recorded on the host still serving the Session
-is left alone until that host is replaced or an operator recovers it. Every unresolved
+Session on it. A retained block from an older image on the current host still requires review. Every unresolved
 intent is abandoned as an unknown remote outcome with no automatic replay: nested tool and executor
 intents, the cell intent of the running cell, and a pending provider sampling or compaction
 intent, whose partial stream is not committed as model output (`ConversationReconciled` marks its
@@ -683,14 +692,17 @@ state and other live cells/processes. JavaScript syntax errors and exceptions li
 normal `Script failed` output. Internal store, host-protocol and transport failures are not
 classified as model input errors.
 
-Provider sampling and compaction use one time window for transient failures. HTTP 408, 429 and
-5xx, upstream transport/truncated-stream failures, explicit Responses `request_timeout`,
-response-head/semantic-idle timeouts, and a
-Chat Completions sample that reaches `finish_reason: length` or emits an empty or malformed
-function call are transient. No tool from the rejected sample has run.
-The sampler logs a warning for the empty tool-call response. After the joined call ends, the
+Provider sampling and compaction use one time window for transient failures. Every provider reports
+a failure kind, and one table decides which kinds are retried
+([`providerFailureRetry`](internal/residentruntime/session/provider_recovery.go)). Transient:
+transport failures, streams that end before their terminal event, HTTP 408, 429 and 5xx, the matching
+error codes (rate limit, quota exhaustion, overload or capacity, server error, `request_timeout`),
+the Responses `Request blocked.` failure, and response-head/semantic-idle timeouts. Quota exhaustion
+is retried for now, like the other 429 responses it arrives as. No tool from the rejected sample has run.
+After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
-and records retry due time using PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
+and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
+the retry due time and window in PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
 `Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
 The sampler retries transient failures until `provider_retry_window_seconds` has elapsed since the first transient
@@ -711,7 +723,11 @@ notifications queued during the summary request. That transaction also appends o
 current model-visible execution handles to the replacement context, since compaction may discard
 the tool outputs that introduced the handles. The snapshot is empty if all handles have settled;
 an opaque summary can still refer to them. Later samples use ordinary tool results for changes.
-Other provider failures are permanent. Permanent failure or exhausted attempts atomically fails
+Other provider failures are permanent, because the frozen request would fail the same way again:
+reaching the output token limit, content filtering, refusals, context overflow, other provider
+rejections, and malformed output (undecodable or inconsistent events, an empty or malformed tool
+call, a stream past 64 MiB). The sampler logs a warning when Chat Completions finishes with
+`tool_calls` but sends none. An unrecognized failure kind is logged and treated as permanent. Permanent failure or exhausted attempts atomically fails
 only the original command and turn, leaving the Session usable and known live cells/processes
 intact. Unresolved native effects prevent this settlement, except for effects that a live cell
 can still settle independently of a failed compaction. No partial response dispatches a model
@@ -725,7 +741,7 @@ whose Finish reply is lost is read back under the exact intent and owner fence. 
 only persistence of that in-memory response may be retried; a confirmed commit is never sampled
 again. A durable interrupt prevents a new provider result commit.
 The original driver error is retained in command and turn failure reasons and, for blocked sessions,
-in `SamplerAdmin.GetSession.blocked_reason`.
+in the HarnessHost Session’s `central_sampler_v1.blocked.detail`.
 An explicit Code Mode `operation/response` with `status: "error"` is returned to the model as a failed
 tool result with the host message and method/phase evidence. For `session/execute`, the host's operation
 error is emitted before it starts a cell, so the result records that no execution started; errors in the
@@ -759,7 +775,7 @@ Its reads and result journal digests, not image bytes. Images a cell emits are p
 tool output (bounded to high- or original-detail size, labelled with their real MIME type) before
 entering the conversation; ones that cannot be prepared become upstream's placeholder text.
 A submitted input is effected in History when it is confirmed and retained in the conversation;
-a later turn failure may still leave `SamplerAdmin.GetCommand` as `FAILED` or `UNKNOWN`. The failure settles the turn
+a later turn failure may still leave the stored command outcome as `FAILED` or `UNKNOWN`. The failure settles the turn
 without changing that confirmed input outcome, while queued commands follow the existing failure policy.
 
 Process exit can precede stdout/stderr closure. Setup, tool reads and idle reconciliation retain the
@@ -825,15 +841,27 @@ reconciliation, which continues with unrelated live handles. The delegate bindin
 for later tool calls; uncaught JavaScript promise rejections still follow the normal cell failure
 behavior.
 
-When a Session is blocked, `SamplerAdmin.GetSession.blocked_reason` names the unresolved intent or live handle and
-points operators to the linked boundary evidence. Ordinary executor connection or operation
-uncertainty is settled at its tool boundary and does not by itself block a Session. A blocked
-Session whose recorded JavaScript host is gone is selected by the next runtime's work scan,
-settled and unblocked as described above without an operator. A Session blocked on the host that
-still serves it after native cleanup could not confirm every handle waits: it settles the same
-way once that host is replaced, or an operator recovers it earlier. Provider-only failures use
-the attempt chain above and do not require this operator path. An authenticated caller for the same account can
-call `SamplerAdmin.RecoverSession` with the current `attached.last_cursor` from `SamplerAdmin.GetSession` and an operator note
+### Automatic recovery after execution failure or incomplete interrupt cleanup
+
+A driver failure ends the turn as failed. An interrupt with uncertain cleanup ends it as interrupted.
+When effects are uncertain, the affected command retains its unknown outcome. In the same transaction,
+the fenced owner pairs unanswered model calls with failed outputs, abandons outstanding native intents
+and live handles, advances the JavaScript epoch and releases ownership. The recovery event records
+`automatic_recovery`, the abandoned work and `automatic_replay: false`. The next owner can process
+queued or newly admitted input. Recovery itself never starts a new turn.
+
+The next model request includes a notice describing lost JavaScript state, possible external effects,
+and available operation and process IDs. A process may still be running after its handle is abandoned.
+For Action submissions the tool intent ID is the idempotency key. Reconcile external state before
+repeating work. Recovery keeps the executor incarnation fence and never reissues an uncertain operation.
+
+Setup failures remain terminal. Unresolved provider requests require separate stream reconciliation.
+If the sampler cannot validate the pending intent or its ownership, it leaves the Session blocked or
+rejects the transaction. HarnessHost reports persistent blocks in `central_sampler_v1.blocked`.
+A retained block from a previous image may also settle when its recorded JavaScript host is replaced.
+
+An authenticated caller for the same account can
+call `SamplerAdmin.RecoverSession` with the reviewed History cursor and an operator note
 to abandon a blocked cell/runtime or provider-sampling failure. Its transaction locks the conversation
 before its session and requires an expired owner lease and an exact cursor match. It supports
 unresolved cell, nested tool, and executor intents or lost live cells/processes. It also supports one
@@ -907,13 +935,18 @@ Provider requests/responses, tool intents/results, commands and context checkpoi
 sampler DB. Each provider intent commits immutable context/profile references before dispatch.
 Preparation returns the rendered bytes directly to the dispatcher; provider objects and rendered
 bytes are absent from the persisted intent. The retained contract is equivalent provider JSON.
-`SamplerAdmin.ReadProviderRequest` streams the request metadata and body for an authorized Session/request pair;
-content hashes alone grant no read access. The public read metadata and new dispatch boundaries expose
-the request ID and route, not private content, context or profile IDs.
-Transport
-bytes, HTTP status/request ID, ordered native events, partial streams, errors, final content and
-usage are retained; credentials and authentication headers are excluded. Parsing buffers are capped
-at 64 MiB per response; received bytes are recorded before parsing, including incomplete SSE tails.
+Dispatch boundaries expose the request ID and route. The profile and context references
+stay private to Sampler, which reconstructs the request internally for retries.
+The sampler retains HTTP status and request ID, ordered native events, errors, final content and
+usage. Credentials and authentication headers are excluded. A response stream past 64 MiB fails
+permanently, without resampling. When [HTTP capture](README.md#provider-http-diagnostics) is
+enabled, the sampler also records received bytes before parsing, including incomplete SSE tails.
+A provider attempt uses the same capture setting throughout the call. Errors retain status metadata
+without a second copy of the HTTP body. New `provider_wire/received` boundaries use `application/octet-stream`.
+Their payload is the original HTTP response read, including any incomplete UTF-8 sequence.
+Sampler hashes and exports those bytes directly. Older `application/json` boundaries still
+contain the original base64 wrapper. Detached rows use `payload_format` to distinguish standard
+zstd frames from older uncompressed rows. Reads check the original size and journal digest.
 Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
 `executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
@@ -931,11 +964,12 @@ Successful sampling and compaction audits retain the terminal response and metad
 embedded `events` array. Their result boundary and individual ordered provider boundaries share the
 intent ID as `correlation_id` within the Session. Read that stream for the provider events; derived
 observations retain exact fragment references in `source_sequences`. Failure diagnostics may retain
-transient event collections. `SamplerAdmin.FollowEvents` and History expose this same compact result shape.
+transient event collections. History exposes this same compact result shape.
 Thread is a lossy display projection; it is not suitable for reconstructing provider continuation.
 Raw records use at most 1 MiB byte fragments with a shared record ID, zero-based fragment index
-and total count. Concatenating payload bytes in index order reconstructs the full UTF-8 JSON
-record; derived Events reference every fragment sequence. Normalized display strings cap at
+and total count. When all fragments are available, concatenating their payloads in index order
+reconstructs the exact payload described by `media_type`. Derived Events reference every fragment
+sequence. Normalized display strings cap at
 256 KiB with an explicit truncation marker. Exact full content remains in raw evidence and
 continuation. At startup and during periodic reconciliation, a replica queries pending commands
 for locally held lease tokens and scans pending work whose Session lease is unowned or expired.
@@ -954,6 +988,35 @@ sampler journal. The exporter validates newer cursors against a fresh source rea
 remains separate from the acknowledged cursor: entries within one stream stay consecutive even
 when a peer advances History ahead of it. Gaps and conflicting retained entries remain errors.
 
+With `keep_http_bodies_after_export: false`, each captured `provider_wire/received` fragment
+commits in `sampler_http_body` alongside its immutable journal entry. The entry contains the
+SHA-256 digest of the exact fragment payload. The exporter attaches
+the verified bytes while available. A digest with an absent payload identifies an unavailable
+fragment. When capture is skipped there is no wire record. Recovery uses the original source links,
+request recipe and parsed observations regardless of byte availability.
+
+A validated `http_body_handoff` acknowledgement from the configured destination permits deletion
+through its cursor, including on reconnect. Each deletion batch is bounded by
+`http_body_gc_batch_size`, which falls back to `history_export_page_entries`. Pending fragments
+survive an interrupted cleanup and the startup scan retries them even if another exporter has
+completed the snapshot. When release is configured, `http_body_gc_interval_s` periodically rescans
+the same pending export queue in case a notification was missed. Validated acknowledgements still
+drive deletion. A receiver without handoff support cannot accept detached entries. Restoring
+History behind a released cursor can recover the journal references without their diagnostic bytes.
+
+Ordinary manual pruning of inline bodies requires a live, read-only handoff lookup by the Sampler
+service. History verifies the original writer, Session, source, executor and execution Identity
+against the retained journal. Retirement of that Identity does not invalidate an existing handoff.
+The lookup cannot upload events, bind a Session, change a seal or authorize a normal export.
+A failed lookup leaves the inline bytes in Sampler.
+
+For a journal written under a former ServiceAccount, the operator can explicitly pin that
+writer's namespace, name and UID and one Session. This temporary maintenance mode requires
+a full comparison with the History primary, an exact checkpoint for the configured destination,
+an unsealed journal and an idle Sampler Session. Each inline body must match History before
+release. Under lock Sampler rechecks local state and replaces the verified bodies with digests
+in one transaction. The comparison grants no authority to write History or remove journal entries.
+
 The durable local export checkpoint records a completed snapshot, not an intermediate data ACK.
 It advances monotonically to the announced snapshot's cursor only after History covers that cursor
 and the RPC ends successfully, confirming the snapshot was committed or superseded. A partial
@@ -965,7 +1028,12 @@ ordered by cursor. Newer commits receive a fresh announcement. A sampler Pod rep
 seal its Sessions' logical journals. History export never retries model/tool operations.
 
 Bounded pages and concurrent send/ack handling apply backpressure independently of sampling.
-The exporter reuses its connection and drains pending pages without an unconditional timer delay.
+The exporter reuses its connection for pending pages. Optional collection delays queue admission
+for short backlogs on active turns after the first completed snapshot. The deadline starts at the
+first pending scan and stays fixed across wakeups. Startup and recovery scans, first snapshots,
+terminal and idle work, body-only recovery, and incomplete snapshots bypass collection. A finished
+snapshot advances the checkpoint before new commits become eligible for their own window.
+Cancellation leaves durable pending work for the next replica to catch up.
 Bounded exporter scheduling quanta share exporter capacity between Sessions, independently of
 active-execution slots. The shared PostgreSQL wakeups Hub dispatches `central_sampler_work` signals
 to resident Session drivers and `central_sampler_outbox` signals to the idle exporter. Listener
@@ -1009,8 +1077,8 @@ general JSON node format or serializer.
 Native `anthropic`/`responses`/`chatcompletions` packages own their private stored types, packing/reconstruction
 codecs, API types, request construction, streaming and continuation semantics. They use the
 sampler-private `internal/content` content reader/writer: typed IDs/kinds, standard JSON encoding,
-content hashing and integrity checks. The content package imports neither provider nor semantic
-protocol packages and does not interpret provider payloads. The shared `protocol` package defines
+content hashing and integrity checks. The content package imports no provider package, uses only
+the `protocol.ErrInvalid` sentinel from `protocol`, and does not interpret provider payloads. The shared `protocol` package defines
 semantic contracts, not persisted records. The sampler owns PostgreSQL, transactions, context roots,
 authorization and request history. The shared table holds native item/block JSON, small
 provider-specific message/profile references, and sampler context entries with sources.
@@ -1046,9 +1114,9 @@ The journal cursor, interrupts and lease checks still come from PostgreSQL at th
 
 Each sampling and compaction intent also records its provider step, 1-based attempt number, finite
 budget, predecessor, original accepted command, owner generation and PostgreSQL-clock attempt lease;
-an eligible transient abandonment stores its retry due time in that same journal row. Existing
-provider intents migrate as one-attempt steps, so migration does not invent retry allowance. The
-conversation owner lock remains the first fence: attempt expiry is observable but never transfers
+an eligible transient abandonment stores its retry due time in that same journal row. The original
+backfill gave existing intents one attempt to avoid granting extra retries. The conversation
+owner lock remains the first fence: attempt expiry is observable but never transfers
 Session ownership. Renew, evidence writes and Finish require the current owner generation and a live
 attempt lease. Retry begin creates a fresh intent ID in the same step only after the predecessor is
 due and the same model-visible source context still validates; it returns the exact stored prepared
@@ -1070,16 +1138,22 @@ A new owner can abandon an unfinished provider intent while old-owner writes rem
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,
 attempt count and budget. There is no elapsed turn deadline.
 
-Migration 25 stores only the recovery projection keyed by sampling attempt UUID: dispatch turn and
-the final dispatch-boundary sequence on `sampler_intent`, source sequences actually referenced by
-`ItemStarted`, and deduplicated started item IDs. The projection reconstructs the same sorted source
-sequences, turn ID and sorted `ABSENT` items as the journal scan. A complete projection avoids
-reading journal blocks. Existing attempts have null dispatch metadata and use the journal fallback.
-During mixed-version operation, an older writer's journal insert clears the dispatch metadata, so a
-new owner falls back rather than trusting a projection that may have missed evidence. The newer
-writer records dispatch and source-linked item facts in the same transactions as their journal
-events. Settlement deletes the attempt's projection in that settlement transaction; the journal
-continues to retain the raw evidence.
+### Sampling recovery
+
+[Reconciliation](internal/sessionstore/sampling_recovery.go) uses the attempt's dispatch turn
+and final dispatch-boundary sequence on `sampler_intent`, the source sequences referenced by
+`ItemStarted` and the started item IDs. It produces the same sorted, deduplicated source sequences
+and `ABSENT` items without reading old journal entries or contacting History. A dispatch outside
+a turn records an empty turn ID. NULL dispatch metadata, out-of-range sequences or item IDs
+without sources (or vice versa) fail recovery and leave the attempt unresolved. Successful
+settlement clears the projection in its transaction.
+
+Every writer, including a rollback image, must record dispatch and source-linked item facts in
+the same transactions as the journal events. The [legacy invalidation trigger was retired](https://github.com/agentydragon/ducktape/pull/23399).
+A journal append by an incompatible writer can leave dispatch metadata present but stale,
+so these checks cannot prove that all started items were recorded.
+
+### Continuation and schema compatibility
 
 Sampling appends new records without editing the sampled prefix, including historical handle
 notices and encrypted reasoning. Prepared requests still replay their original records and controls.
@@ -1090,11 +1164,10 @@ Compaction atomically verifies the expected active context and lease before repl
 settling its intent/command. It never rewrites the transcript. New responses append to both the
 transcript and active context using shared content records.
 
-Baseline 15 creates the initial schema on a fresh empty database. An existing database is adopted
-only with completed Goose version 14 (the audit rewrite) and a validated native schema. Adoption
-preserves existing rows. Older or partial histories fail startup and require the previous image
-to finish upgrading them. Later schema changes use new Goose migrations. Schema rollback
-requires restoring the pre-migration database backup together with the old service image.
+The [Sampler baseline](../postgres/migrate/README.md#sampler-and-history-baselines) requires
+provider-attempt metadata on sampling and compaction intents. A binary that omits it cannot
+write those intents. A schema rollback requires the matching database backup and service image.
+Preserve work accepted since the backup.
 
 The staging sampler Deployment uses two rolling replicas. Compatible migrations can roll normally.
 The host-instance marker is nullable.

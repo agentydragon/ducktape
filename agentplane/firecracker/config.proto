@@ -1,0 +1,87 @@
+// The Firecracker launcher's settings. The Sandbox controller's Pod environment supplies the identity, sizing and
+// image fields; the mounted file usually carries only the relay and route ports. host.LoadConfig validates once, after
+// merging the environment into the file. cdk8s renders the file alone, so it waives `required` on the fields marked
+// "Pod environment" (cluster/cdk8s/agentplane/environment_firecracker.py).
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.firecracker;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/firecracker/firecrackerconfig";
+
+message Config {
+  // Pod environment.
+  string pod_uid = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Pod environment.
+  string sandbox_uid = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Pod environment.
+  int32 vcpu_count = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 32
+    }
+  ];
+  // Pod environment.
+  int32 memory_mib = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 128
+  ];
+  // Pod environment.
+  string boot_image = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Pod environment.
+  string runner_image = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string boot_directory = 7 [default = "/images/boot"];
+  string runner_directory = 8 [default = "/images/runner"];
+  // Pod environment.
+  string workspace_kind = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "RawDiskImage",
+        "BlockFilesystem"
+      ]
+    }
+  ];
+  int32 state_size_mib = 10 [
+    default = 2048,
+    (buf.validate.field).int32.gte = 256
+  ];
+  int32 workspace_size_mib = 11 [
+    default = 8192,
+    (buf.validate.field).int32.gte = 256
+  ];
+  int32 relay_port = 12 [
+    default = 3128,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 65535
+    }
+  ];
+  // 9090 and 9092 are the launcher's own control ports.
+  repeated int32 platform_route_ports = 13 [
+    (buf.validate.field).repeated.unique = true,
+    (buf.validate.field).repeated.items.int32 = {
+      gte: 1
+      lte: 65535
+      not_in: [
+        9090,
+        9092
+      ]
+    }
+  ];
+}

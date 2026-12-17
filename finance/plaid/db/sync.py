@@ -27,7 +27,7 @@ from plaid.model_utils import ModelNormal
 from urllib3.response import HTTPResponse
 
 from finance.plaid.db.client import PlaidClient
-from finance.plaid.db.errors import SyncAlreadyRunningError
+from finance.plaid.db.errors import SyncAlreadyRunningError, SyncLeaseLostError
 from finance.plaid.db.link_store import ApiEvent, PlaidLinkStorage, StoredLink
 from finance.plaid.db.products import Product
 from finance.plaid.db.secret_store import SecretStore
@@ -118,13 +118,20 @@ async def _sync_run(
     try:
         yield run_id
     except asyncio.CancelledError:
-        await storage.finish_sync_run(run_id, status="failed", error_summary="sync task was cancelled")
+        await _finish_failed_run(storage, run_id, "sync task was cancelled")
         raise
     except Exception as exc:
-        await storage.finish_sync_run(run_id, status="failed", error_summary=f"{type(exc).__name__}: {exc}")
+        await _finish_failed_run(storage, run_id, f"{type(exc).__name__}: {exc}")
         raise
     else:
         await storage.finish_sync_run(run_id, status="succeeded")
+
+
+async def _finish_failed_run(storage: PlaidLinkStorage, run_id: UUID, summary: str) -> None:
+    try:
+        await storage.finish_sync_run(run_id, status="failed", error_summary=summary)
+    except SyncLeaseLostError:
+        logger.info("sync run %s already lost ownership", run_id)
 
 
 async def sync_link(
@@ -188,7 +195,9 @@ async def _refresh_accounts(
         item_id,
         response_model=AccountsGetResponse,
     )
-    await storage.apply_accounts(item_id=item_id, accounts=result.response.accounts, captured_at=captured_at)
+    await storage.apply_accounts(
+        run_id=run_id, item_id=item_id, accounts=result.response.accounts, captured_at=captured_at
+    )
 
 
 async def _sync_link_inner(
@@ -217,6 +226,7 @@ async def _sync_link_inner(
     ).response
     item_payload = item.item
     await storage.upsert_link(
+        run_id=run_id,
         item_id=link.item_id,
         access_token_secret=link.access_token_secret,
         products_requested=link.products_requested,
@@ -282,6 +292,7 @@ async def _sync_link_inner(
             if holdings.securities is None or holdings.holdings is None or holdings.accounts is None:
                 raise ValueError("investments/holdings/get response must include accounts, holdings, and securities")
             await storage.apply_holdings(
+                run_id=run_id,
                 item_id=link.item_id,
                 securities=holdings.securities,
                 holdings=holdings.holdings,
@@ -293,7 +304,7 @@ async def _sync_link_inner(
             start = end - timedelta(days=windows.investment_transaction_days)
             txns = await _fetch_investment_transactions(api, storage, run_id, access_token, link.item_id, start, end)
             await storage.upsert_investment_transactions(
-                item_id=link.item_id, transactions=txns, captured_at=captured_at
+                run_id=run_id, item_id=link.item_id, transactions=txns, captured_at=captured_at
             )
 
     if Product.LIABILITIES.value in link.products_requested:
@@ -317,7 +328,7 @@ async def _sync_link_inner(
             logger.warning("liabilities/get: item %s has no liability accounts; skipping", link.item_id)
         else:
             await storage.append_liability_snapshots(
-                item_id=link.item_id, liabilities=liabilities.liabilities or {}, captured_at=captured_at
+                run_id=run_id, item_id=link.item_id, liabilities=liabilities.liabilities or {}, captured_at=captured_at
             )
 
 
@@ -366,6 +377,7 @@ async def _sync_transactions_inner(
             continue
 
         await storage.apply_transaction_delta(
+            run_id=run_id,
             item_id=item_id,
             added=[txn.model_dump(mode="json", exclude_unset=True) for txn in added],
             modified=[txn.model_dump(mode="json", exclude_unset=True) for txn in modified],

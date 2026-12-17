@@ -4,21 +4,23 @@ shared LiteLLM deployment.
 
 from __future__ import annotations
 
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
 from cdk8s import ApiObjectMetadata, Duration, Size
 from cdk8s_plus_34 import ConfigMap, ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources, Probe, Volume
 from constructs import Construct
 from pydantic import AnyHttpUrl
 
-from agentplane.llm_ingress.settings import Settings
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI, PolicyServicePeer
+from agentplane.llm_ingress import config_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, LLM_INGRESS_URI, POLICY_CONTROLLER_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import central_sampler, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.codex_models import codex_catalog
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
@@ -28,8 +30,10 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 _NAME = "llm-ingress"
-_IMAGE_NAME = "git.allegedly.works/ducktape-ci/agentplane-llm-ingress"
+_IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/agentplane-llm-ingress"
 # The Codex catalog is its own ConfigMap, so a catalog edit does not change the settings file.
+CONFIG_FILE_ENV = "AGENTPLANE_LLM_INGRESS_CONFIG_FILE"
+LITELLM_KEY_ENV = "AGENTPLANE_LLM_INGRESS_LITELLM_KEY"
 _CODEX_CATALOG_PATH = PurePosixPath("/etc/agentplane-llm-ingress-codex/codex_models.json")
 
 
@@ -62,7 +66,7 @@ class LlmIngress(Construct):
         *,
         litellm_url: str = litellm.API_BASE,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
@@ -92,9 +96,7 @@ class LlmIngress(Construct):
             env_variables={
                 "SSL_CERT_FILE": EnvValue.from_value(public_web_pki.CA_FILE),
                 # The only real model credential in this service; runners never mount it.
-                Settings.litellm_key_env: SecretRef(
-                    namespace=env.namespace, name=env.llm_ingress.litellm_key_secret_name
-                )
+                LITELLM_KEY_ENV: SecretRef(namespace=env.namespace, name=env.llm_ingress.litellm_key_secret_name)
                 .key("api-key")
                 .env_value(self, "litellm-key-secret"),
             },
@@ -115,7 +117,9 @@ class LlmIngress(Construct):
             tolerate_control_plane=True,
             placement=placement,
             telemetry_enabled=True,
+            metrics_enabled=True,
             registry_secret_name=registry_secret_name,
+            go_memory_limit=True,
         )
         public_web_pki.mount(self, workload.container)
         if catalog_map is not None:
@@ -127,9 +131,9 @@ class LlmIngress(Construct):
         serving_tls = workload_tls.service_certificate(
             self, env, container=workload.container, name=_NAME, uri=LLM_INGRESS_URI
         )
-        static_settings = Settings(
-            allowed_service_account_namespaces=frozenset({env.namespace}),
-            policy_service=PolicyServicePeer(
+        static_settings = config_pb2.Settings(
+            allowed_service_account_namespaces=[env.namespace],
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
             ),
@@ -138,9 +142,8 @@ class LlmIngress(Construct):
             log_llm_requests=env.llm_ingress.log_llm_requests,
             models=list(env.llm_ingress.models),
             attribution=env.llm_ingress.attribution,
-            codex_model_catalog_file=None if catalog_map is None else Path(str(_CODEX_CATALOG_PATH)),
-            litellm_url=AnyHttpUrl(litellm_url),
-            log_levels={},
+            codex_model_catalog_file=None if catalog_map is None else str(_CODEX_CATALOG_PATH),
+            litellm_url=str(AnyHttpUrl(litellm_url)),
             rpc=serving_tls.spiffe_listener(self.service.pod_port),
         )
         settings = SettingsFile(
@@ -150,7 +153,7 @@ class LlmIngress(Construct):
             content=yaml_config(static_settings),
             path="/etc/agentplane-llm-ingress/settings.yaml",
         )
-        settings.mount_into(workload.container, env=Settings.config_file_env)
+        settings.mount_into(workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add fleet Cilium network admission."""

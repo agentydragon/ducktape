@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.RealmLayout
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 
 @[expose] public section
 
@@ -8,13 +8,13 @@ public import EsmSplit.CoreJS.RealmLayout
 
 namespace CoreJS
 
-/-- The constructor identity returned by a host observation. The modeled heap
-constructor uses the plain kind name when sending a construction request. -/
-def IntegerViewKind.identity (kind : IntegerViewKind) : String :=
-  IntrinsicName.ofPath kind.name
+/-- Global lookup and the heap constructor use the same intrinsic identity.
+The binding name alone does not authorize native dispatch. -/
+def IntegerViewKind.identity (kind : IntegerViewKind) : IntrinsicIdentity :=
+  IntrinsicIdentity.ofPath kind.name
 
 def IntegerViewKind.ofHostHandle? (handle : String) : Option IntegerViewKind :=
-  all.find? (·.identity == handle)
+  all.find? (·.identity.handle == handle)
 
 def integerViewBaseObject : Obj :=
   { proto := some objectProto,
@@ -27,7 +27,7 @@ def integerViewBaseObject : Obj :=
          "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "values", "with"] ++
       [((PropertyKey.str "toString"), .data (.host "Array.prototype.toString") true false true),
        hostIterator "TypedArray.prototype.values",
-       (.wellKnownSymbol .toStringTag, .accessor (.host "get TypedArray.prototype.[Symbol.toStringTag]") .undef false true)] }
+       (.symbol (.wellKnown .toStringTag), .accessor (.host "get TypedArray.prototype.[Symbol.toStringTag]") .undef false true)] }
 
 def integerViewBaseConstructorObject : Obj :=
   { proto := some functionProto, code := some (.host "%TypedArray%"),
@@ -35,16 +35,17 @@ def integerViewBaseConstructorObject : Obj :=
       [fixedProperty "prototype" (.obj integerViewBase)] ++
       hostMembers "TypedArray" ["from", "of"] }
 
+/-- [TypedArray constructors](https://tc39.es/ecma262/#sec-typedarray-constructors)
+and [their prototypes](https://tc39.es/ecma262/#sec-properties-of-the-typedarray-prototype-objects)
+for the integer views supported by this runtime. CreateIntrinsics populates
+reserved slots before user code runs. The generated rows keep property
+order and resolve both links through the same addresses as global lookup.
+Later mutations affect the heap, never these initialization records. -/
 def integerViewPrototypeObject (kind : IntegerViewKind) : Obj :=
-  { proto := some integerViewBase,
-    props := [constructorLink (integerViewConstructor kind),
-      fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
+  SpecRealm.materialize (IntrinsicName.ofPath s!"{kind.name}.prototype")
 
 def integerViewConstructorObject (kind : IntegerViewKind) : Obj :=
-  { proto := some integerViewBaseConstructor, code := some (.host kind.name),
-    props := nativeFunctionProperties kind.name 3 ++
-      [fixedProperty "prototype" (.obj (integerViewProto kind)),
-       fixedProperty "BYTES_PER_ELEMENT" (.num (Float.ofNat kind.width))] }
+  SpecRealm.materialize kind.identity.handle
 
 end CoreJS
 

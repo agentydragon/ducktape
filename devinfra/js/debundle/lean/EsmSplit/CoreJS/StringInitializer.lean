@@ -1,7 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LiteralValue
-public import EsmSplit.CoreJS.Scope
+public import EsmSplit.CoreJS.EvalLiteralValue
 
 @[expose] public section
 

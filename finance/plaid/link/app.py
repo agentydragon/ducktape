@@ -34,6 +34,7 @@ from finance.plaid.db.secret_store import K8sSecretStore, SecretStore
 from finance.plaid.db.sync import sync_link, sync_transactions_only
 from finance.plaid.link.webhooks import InvalidPlaidWebhookError, PlaidWebhookVerifier
 from finance.plaid.models import AccountDeletionPreview, ItemInventory
+from util.async_cleanup import finish_before_cancellation
 from util.oidc_login import LoginConfig, install_login
 
 logger = logging.getLogger(__name__)
@@ -493,6 +494,7 @@ def create_app(
             secret_name = _secret_name_for_item(exchange.item_id)
             await secrets.write_access_token(secret_name, exchange.access_token)
             link = await storage.upsert_link(
+                run_id=None,
                 item_id=exchange.item_id,
                 access_token_secret=secret_name,
                 products_requested=requested,
@@ -506,7 +508,7 @@ def create_app(
             )
             return exchange.item_id, link
 
-        item_id, link = await _finish_before_cancellation(state, exchange_and_persist())
+        item_id, link = await finish_before_cancellation(state.start_lifespan_operation(exchange_and_persist()))
         await sync_link(
             api=client,
             storage=storage,
@@ -611,7 +613,7 @@ def create_app(
             await secrets.delete_access_token(link.access_token_secret)
             await storage.purge_link_data(item_id)
 
-        await _finish_before_cancellation(state, remove_and_purge())
+        await finish_before_cancellation(state.start_lifespan_operation(remove_and_purge()))
         return {"status": "removed"}
 
     return app
@@ -732,21 +734,6 @@ def _requested_products_for_update(link: StoredLink, body: LinkUpdateTokenReques
     if body.reason != "add_scope" or body.products is None:
         return link.products_requested
     return [product.value for product in body.products]
-
-
-async def _finish_before_cancellation[T](state: AppState, operation: Coroutine[Any, Any, T]) -> T:
-    """Complete paired remote and local state changes before propagating request cancellation."""
-    task = state.start_lifespan_operation(operation)
-    cancellation_requested = False
-    while not task.done():
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            cancellation_requested = True
-    result = task.result()
-    if cancellation_requested:
-        raise asyncio.CancelledError
-    return result
 
 
 async def _run_sdk_call[T](state: AppState, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:

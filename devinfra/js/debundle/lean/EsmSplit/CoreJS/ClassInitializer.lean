@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.ReadyCompletion
+public import EsmSplit.CoreJS.StableIntrinsic
 
 @[expose] public section
 
@@ -20,7 +21,7 @@ abbrev StableSymbol (w : World) :=
   w.StableRead (.binding "Symbol") (.identity IntrinsicName.symbol)
 
 private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
-    evalExpr (W := W) (n + 3) env iteratorExpr = pure (.wellKnownSymbol .iterator) := by
+    evalExpr (W := W) (n + 3) env iteratorExpr = pure (.symbol (.wellKnown .iterator)) := by
   change (readObservedRef (.binding "Symbol") >>= fun base =>
     getProp (callFn _) base (.str "iterator") : M W Val) = _
   rw [stable.readObservedRef_eq_pure (by decide), pure_bind]
@@ -45,7 +46,7 @@ private theorem evalIterator (stable : StableSymbol W) (n : Nat) (env : Env) :
 inductive MethodKey (static : Bool) : Expr → PropertyKey → Prop where
   | literal {text : JSString} {name : String} : text.toString? = some name →
       (static = true → name ≠ "prototype") → MethodKey static (.str text) (.str name)
-  | iterator : MethodKey static iteratorExpr (.wellKnownSymbol .iterator)
+  | iterator : MethodKey static iteratorExpr (.symbol (.wellKnown .iterator))
 
 def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' MethodKey static e key)
   | .str text => do
@@ -57,7 +58,7 @@ def methodKey? (static : Bool) : (e : Expr) → Option ((key : PropertyKey) ×' 
       else none
   | .get (.prim (.globalRef "Symbol") []) (.str key) =>
     if h : key = "iterator" then
-      some ⟨.wellKnownSymbol .iterator, by rw [h]; exact MethodKey.iterator⟩
+      some ⟨.symbol (.wellKnown .iterator), by rw [h]; exact MethodKey.iterator⟩
     else none
   | _ => none
 
@@ -106,7 +107,7 @@ private theorem MethodKey.total (stable : StableSymbol W) {static e key}
 
 private theorem MethodKey.allowed {static e key} (proof : MethodKey static e key) :
     (static = true → key ≠ .str "prototype") ∧
-      ((∃ name, key = .str name) ∨ ∃ sym, key = .wellKnownSymbol sym) := by
+      ((∃ name, key = .str name) ∨ ∃ sym, key = .symbol (.wellKnown sym)) := by
   cases proof with
   | literal _ allowed => exact ⟨fun h eq => allowed h (PropertyKey.str.inj eq), Or.inl ⟨_, rfl⟩⟩
   | iterator => exact ⟨by simp, Or.inr ⟨.iterator, rfl⟩⟩
@@ -170,7 +171,7 @@ theorem classInitializer_local (stable : StableSymbol W) {name self ctor ms}
 
 private theorem total_method {proto c : Addr} {base : State W}
     (env : Env) (home : Addr) (key : PropertyKey) (affix : String) (f : Func)
-    (allowed : (∃ name, key = .str name) ∨ ∃ sym, key = .wellKnownSymbol sym) :
+    (allowed : (∃ name, key = .str name) ∨ ∃ sym, key = .symbol (.wellKnown sym)) :
     TotalR (fun s => ClassInv proto c [] s ∧ Extends base s) (fun v => ∃ a, v = .obj a)
       (makeClassMethod env home key affix f) := by
   intro s ⟨inv, keep⟩

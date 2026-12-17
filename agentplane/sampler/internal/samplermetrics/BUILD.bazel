@@ -4,6 +4,7 @@ go_library(
     name = "samplermetrics",
     srcs = [
         "metrics.go",
+        "recovery.go",
         "request.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics",
@@ -20,6 +21,7 @@ go_test(
     srcs = ["metrics_test.go"],
     embed = [":samplermetrics"],
     deps = [
+        "//agentplane/testing/metrics",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_sdk_metric//:metric",
         "@io_opentelemetry_go_otel_sdk_metric//metricdata",

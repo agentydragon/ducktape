@@ -6,10 +6,12 @@ go_library(
     name = "streaming",
     srcs = [
         "receive.go",
+        "reconnect.go",
         "send.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/grpc/streaming",
     deps = [
+        "@com_github_sethvargo_go_retry//:go-retry",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
     ],
@@ -19,6 +21,7 @@ go_test(
     name = "unit_test",
     srcs = [
         "receive_test.go",
+        "reconnect_test.go",
         "send_test.go",
     ],
     embed = [":streaming"],

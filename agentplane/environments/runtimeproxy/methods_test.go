@@ -8,8 +8,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"google.golang.org/grpc/credentials"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -18,7 +16,6 @@ import (
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -116,25 +113,10 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 	g.config.SessionServices = []string{peertls.SessionsURI}
 	g.config.ControllerServices = []string{peertls.SandboxControllerURI}
 	g.config.ExecutorServices = []string{peertls.CentralSamplerURI}
-	ca := transporttesting.NewCA(t)
-	serverTLS, err := ca.Issue(t, peertls.SessionDispatcherURI).WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(append(serverMethods(t, g).ServerOptions(0), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	registerStandIns(server)
-	address := grpcserver.Serve(t, server)
-	for _, actor := range []string{peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI, peertls.SandboxControllerURI, peertls.CentralSamplerURI, peertls.SessionDispatcherURI} {
+	server := serveServer(t, g, registerStandIns)
+	for _, actor := range proxyCallers {
 		t.Run(actor, func(t *testing.T) {
-			clientTLS, err := ca.Issue(t, actor).ClientTLSConfig(peertls.SessionDispatcherURI)
-			if err != nil {
-				t.Fatal(err)
-			}
-			conn, err := grpc.NewClient(address, grpc.WithNoProxy(), grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer conn.Close()
+			conn := grpcmethods.AsCaller(server, actor)
 			for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
 				for _, method := range grpcmethods.Of(desc) {
 					allowed := false
@@ -143,7 +125,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 						allowed = actor == peertls.AppURI || actor == peertls.NotificationsURI
 					case harnesshostpb.HarnessHost_ListSessions_FullMethodName:
 						allowed = actor == peertls.AppURI || actor == peertls.SessionsURI || actor == peertls.NotificationsURI
-					case harnesshostpb.HarnessHost_CreateSession_FullMethodName, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
+					case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
 						allowed = actor == peertls.SessionsURI
 					case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName, environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
 						allowed = actor == peertls.SandboxControllerURI
@@ -157,7 +139,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 						want = codes.Unimplemented
 					}
 					ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-					err = method.Call(ctx, conn)
+					err := method.Call(ctx, conn)
 					cancel()
 					if status.Code(err) != want {
 						t.Fatalf("%s actor=%s: %v,want=%s", method.Name, actor, err, want)
@@ -185,8 +167,8 @@ func TestHarnessHostListSessionsIncludesConfiguredReadersAndSessionCallers(t *te
 		t.Fatal("HarnessHost.ListSessions method not found")
 	}
 	for _, actor := range []string{peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI} {
-		ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), serviceConnectionKey{}, actor), 5*time.Second)
-		err := list.Call(ctx, connection)
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		err := list.Call(ctx, grpcmethods.AsCaller(connection, actor))
 		cancel()
 		want := codes.PermissionDenied
 		if actor == peertls.AppURI || actor == peertls.SessionsURI {
@@ -207,9 +189,9 @@ func TestEmptyServiceGrantsAdmitNobody(t *testing.T) {
 	connection := serveServer(t, g, registerStandIns)
 	for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
 		for _, method := range grpcmethods.Of(desc) {
-			for _, actor := range []string{peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI, peertls.SandboxControllerURI, peertls.CentralSamplerURI} {
-				ctx, cancel := context.WithTimeout(context.WithValue(t.Context(), serviceConnectionKey{}, actor), 5*time.Second)
-				err := method.Call(ctx, connection)
+			for _, actor := range proxyCallers {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				err := method.Call(ctx, grpcmethods.AsCaller(connection, actor))
 				cancel()
 				if status.Code(err) != codes.PermissionDenied {
 					t.Errorf("%s %s = %v, want PermissionDenied", method.Name, actor, err)

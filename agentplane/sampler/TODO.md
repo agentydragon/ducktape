@@ -4,7 +4,7 @@
 
 Decide whether the sampler should persist a machine-readable block cause and evidence, or derive
 it from its journal, before using it for recovery decisions. Human-readable `blocked_reason` is not
-a machine contract. Compare the typed HarnessHost `Blocked` projection with SamplerAdmin and the
+a machine contract. Compare the typed HarnessHost `Blocked` projection with the
 stored Session state; distinguish the original failure from the current unresolved effect. Cover
 legacy unknown causes, owner and host fencing, and evidence needed before automatic recovery. The
 decision is tracked by [`SAMPLER_BLOCK_CAUSE_DESIGN`](../plans/task_dag.md#sampler_block_cause_design--represent-blocked-session-causes).
@@ -47,11 +47,9 @@ interactive sessions should use batches. This TODO does not authorize a runtime 
 
 ## Revisit conversation retention across the central sampler and History
 
-The central sampler retains conversation items and exports journal entries covering the same
-conversation to History. How much of that overlap do we need? If the sampler only needs the
-current context window to continue a conversation, could it discard superseded items after
-successful compaction? If the sampler keeps the full conversation, could History read older
-items from it on demand, or could the two services share one retained copy?
+Track [what Sampler needs after compaction](../plans/task_dag.md#sampler_context_retention--measure-what-sampler-still-needs-after-compaction)
+separately from [who keeps exported journal entries](../plans/task_dag.md#sampler_journal_retention_design--decide-how-much-exported-history-sampler-keeps)
+and [whether to keep provider exchanges](../plans/task_dag.md#provider_diagnostics_design--decide-whether-to-retain-provider-exchanges-and-where).
 
 ## Consider notifying the agent when the Action catalog changes
 
@@ -67,3 +65,11 @@ submission and verify byte-for-byte wire and journal replay across updates and r
 A [synthetic 923,503-byte benchmark](https://app.buildbuddy.io/invocation/bf7a89b2-58ea-4a0d-8027-c1fbaa8a2bc2)
 reduced median preparation time from 43.7 ms to 12.0 ms with warm wire reuse and 3.5 ms with
 journal reuse too. Measure hit rate, retained memory and end-to-end latency under watch churn.
+
+## Chat Completions compaction output limits
+
+Decide what an output-limit compaction failure should do. Today it is a permanent failure
+that fails the turn, and the next turn retries the same compaction. Also consider validating
+`auto_compact_tokens` plus the compaction budget against the context window: the 2026-12-17
+staging failure was a 1M-context Qwen4 session whose compaction had an 8,192-token budget shared
+with reasoning.

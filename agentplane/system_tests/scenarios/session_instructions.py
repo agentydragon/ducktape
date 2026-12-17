@@ -52,14 +52,7 @@ async def the_model_obeys_the_standing_instruction_its_session_was_created_with(
         "system_test.session_instructions.instructed_turn", record_exception=False, set_status_on_exception=False
     ):
         instructed = await Agent.create(
-            client,
-            dispatcher,
-            sandbox=view.target.name,
-            sandbox_uid=view.target.uid,
-            identity_name=view.identity_name,
-            harness=harness,
-            model=model,
-            instructions=INSTRUCTIONS,
+            client, dispatcher, sandbox=view, harness=harness, model=model, instructions=INSTRUCTIONS
         )
         obeyed = await instructed.run(PROMPT)
     assert MARKER in obeyed.answer, (
@@ -70,15 +63,7 @@ async def the_model_obeys_the_standing_instruction_its_session_was_created_with(
     with tracer.start_as_current_span(
         "system_test.session_instructions.plain_turn", record_exception=False, set_status_on_exception=False
     ):
-        plain = await Agent.create(
-            client,
-            dispatcher,
-            sandbox=view.target.name,
-            sandbox_uid=view.target.uid,
-            identity_name=view.identity_name,
-            harness=harness,
-            model=model,
-        )
+        plain = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model)
         uninstructed = await plain.run(PROMPT)
     assert MARKER not in uninstructed.transcript, (
         f"a session created with no instructions produced {MARKER} anyway, so the instructed half "

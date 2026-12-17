@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.T) {
 	h := newHarness(t)
-	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: new(3), PayloadHours: new(3)}}
+	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: &notificationconfig.GitHub{FactRetentionHours: proto.Int32(3), RawBodyRetentionHours: proto.Int32(3)}}
 	repositoryID := seedMergeabilityHistory(t, h)
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
@@ -40,7 +41,7 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	h := newHarness(t)
 	repositoryID := seedMergeabilityHistory(t, h)
-	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: new(7), PayloadHours: new(3)}}
+	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: &notificationconfig.GitHub{FactRetentionHours: proto.Int32(7), RawBodyRetentionHours: proto.Int32(3)}}
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, repository_id, event, digest, payload, fact, received_at)
 		VALUES
@@ -83,7 +84,7 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 
 func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testing.T) {
 	h := newHarness(t)
-	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: settings.Retention{Hours: nil}}
+	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: &notificationconfig.GitHub{RetainFactsIndefinitely: proto.Bool(true), RetainRawBodiesIndefinitely: proto.Bool(true)}}
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7), "retention")
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery

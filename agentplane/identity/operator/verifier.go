@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
@@ -30,10 +31,32 @@ const (
 // a presented token.
 type Settings struct {
 	// Issuer is compared with a token's `iss` exactly, unnormalized (RFC 7519 section 4.1.1).
-	Issuer       string       `mapstructure:"issuer" yaml:"issuer"`
-	Audience     string       `mapstructure:"audience" yaml:"audience"`
-	JWKSURI      string       `mapstructure:"jwks_uri" yaml:"jwks_uri"`
-	TokenProfile TokenProfile `mapstructure:"token_profile" yaml:"token_profile"`
+	Issuer       string
+	Audience     string
+	JWKSURI      string
+	TokenProfile TokenProfile
+}
+
+// SettingsFromConfig is the runtime form of an `operator_oidc` settings block.
+func SettingsFromConfig(settings *operatorconfig.OperatorOidc) Settings {
+	return Settings{
+		Issuer: settings.GetIssuer(), Audience: settings.GetAudience(), JWKSURI: settings.GetJwksUri(),
+		TokenProfile: ProfileFromConfig(settings.GetProfile(), settings.GetTokenProfile()),
+	}
+}
+
+// ProfileFromConfig resolves a profile setting moving to the TokenProfile enum: profile when set, else legacy, the
+// deprecated string field (pass its getter, so an unset field yields its schema default).
+// CLEANUP(added 2026-12-17): drop legacy once the token_profile strings are reserved.
+func ProfileFromConfig(profile operatorconfig.TokenProfile, legacy string) TokenProfile {
+	switch profile {
+	case operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK:
+		return ProfileAuthentik
+	case operatorconfig.TokenProfile_TOKEN_PROFILE_DEX:
+		return ProfileDex
+	default:
+		return TokenProfile(legacy)
+	}
 }
 
 func DefaultSettings() Settings {

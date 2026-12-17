@@ -139,7 +139,7 @@ export async function renameConnection(connection: Connection, displayName: stri
 export async function rebindConnection(connection: Connection, identity: Identity): Promise<Connection> {
   const request = create(RebindConnectionRequestSchema, {
     expectedVersion: expectedVersion(connection.version),
-    identity,
+    identityUid: identity.uid,
   });
   const body = toJson(RebindConnectionRequestSchema, request);
   const response = fromJsonString(
@@ -195,7 +195,7 @@ export async function decideConsent(
           decision: {
             case: "allow",
             value: create(EnrollmentAllowSchema, {
-              identity: decision.identity,
+              identityUid: decision.identity.uid,
               connection:
                 decision.connection.kind === "new"
                   ? {

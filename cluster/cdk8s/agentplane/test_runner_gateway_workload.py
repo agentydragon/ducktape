@@ -11,23 +11,24 @@ from cdk8s import App
 from cdk8s_plus_34 import ConfigMap
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
+from agentplane.action_service import config_pb2
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.session_dispatcher.settings import Settings
 from cluster.cdk8s.agentplane import (
     actions,
     app,
     egress,
     environment_sandbox,
-    history_service,
+    mounted_settings,
     notifications,
     runner_gateway,
     runner_gateway_workload,
@@ -35,7 +36,7 @@ from cluster.cdk8s.agentplane import (
     staging,
 )
 from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 
 
 def test_dispatcher_serves_and_dials_with_its_respective_identities(
@@ -49,20 +50,22 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     mounts = {PurePosixPath(mount["mountPath"]): volumes[mount["name"]] for mount in container["volumeMounts"]}
 
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
-    assert env.keys() <= {Settings.config_file_env, Settings.dispatcher_database_url_env}
-    path = PurePosixPath(env[Settings.config_file_env]["value"])
-    settings = config_map_yaml(docs, mounts[path.parent]["configMap"]["name"], path.name)
+    assert env.keys() <= {runner_gateway_workload.CONFIG_FILE_ENV, runner_gateway_workload.DATABASE_URL_ENV}
+    settings = mounted_settings.sessions(docs)
 
     rpc = settings["rpc"]
     auth = one(rpc["auth"])
     assert auth["mode"] == "spiffe"
     gateway = settings["gateway_tls"]
     sampler = settings["central_sampler"]["tls"]
+    history = settings["handoff_history"]["tls"]
+    assert history["server_uri"] == HISTORY_SERVICE_URI
+    assert history["client_uri"] == GATEWAY_SESSIONS_URI
     assert gateway["server_uri"] == SANDBOX_CONTROLLER_URI
     assert sampler["server_uri"] == CENTRAL_SAMPLER_URI
     assert gateway["client_uri"] == sampler["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
-        assert sampler[field] == gateway[field]
+        assert history[field] == sampler[field] == gateway[field]
     assert auth["ca_file"] == gateway["ca_file"]
 
     for tls, expected_uri in ((rpc["tls"], SESSION_DISPATCHER_URI), (gateway, GATEWAY_SESSIONS_URI)):
@@ -93,7 +96,7 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
     container = one(c for c in pod["containers"] if c["name"] == runner_gateway.NAME)
     assert pod["serviceAccountName"] == runner_gateway.NAME
     listener_ports = {port["name"]: port["containerPort"] for port in container["ports"]}
-    settings = config_map_yaml(docs, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.sessions(docs)
     assert settings["policy_namespace"] == staging.ENV.namespace
     assert settings["rpc"]["listen_address"] == "0.0.0.0:8080"
     assert int(settings["rpc"]["listen_address"].rsplit(":", 1)[1]) == listener_ports["grpc"]
@@ -130,16 +133,17 @@ def test_gateway_preserves_services_and_fences_listener_ingress(
 
 
 def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manifests: list[dict[str, Any]]) -> None:
-    gateway = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
-    history = config_map_yaml(staging_manifests, f"{history_service.NAME}-config", "config.yaml")
+    gateway = mounted_settings.sessions(staging_manifests)
+    history = mounted_settings.history(staging_manifests)
     gateway_delegation = gateway["dispatcher_service_delegation"]
-    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+    assert gateway_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert gateway_delegation["methods"] == [
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+        "/agentplane.runner_gateway.dispatcher.SessionDispatcher/AttachSession",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
@@ -148,7 +152,7 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
         "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
     ]
     history_delegation = history["service_delegation"]
-    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI, "connection_provenance": False}]
+    assert history_delegation["actors"] == [{"spiffe_id": ACTIONS_URI}]
     assert history_delegation["methods"] == [
         "/agentplane.history_service.HistoryService/ReadSessionEvents",
         "/agentplane.history_service.HistoryService/FollowSession",
@@ -164,6 +168,18 @@ def test_actions_delegation_is_explicit_for_each_receiving_backend(staging_manif
     assert history["reader_service_callers"] == [ACTIONS_URI, APP_URI]
 
 
+def test_provider_rollout_enables_subscription_limits(scratch_app: App) -> None:
+    env = replace(staging.ENV, subscription_rollout="providers")
+    chart = runner_gateway_workload.serving_chart(scratch_app, env=env)
+    config = one(
+        node
+        for node in chart.node.find_all()
+        if isinstance(node, ConfigMap) and node.name == f"{runner_gateway.NAME}-settings"
+    )
+    settings = yaml.safe_load(config.data["settings.yaml"])
+    assert settings["subscription_limits"] == {"active_per_session": 64, "sessions_per_identity": 64}
+
+
 @pytest.mark.parametrize("service_profile", [False, True])
 def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, service_profile: bool) -> None:
     env = replace(
@@ -172,8 +188,9 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
             staging.ENV.actions,
             orchestration_v1=None,
             execution_profiles={
-                "broker-reviewed": ExecutionProfile(
-                    mode="action_service", description="Request an operator-reviewed model or effort change."
+                "broker-reviewed": config_pb2.ExecutionProfile(
+                    execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+                    description="Request an operator-reviewed model or effort change.",
                 )
             },
             environments=None,
@@ -194,9 +211,7 @@ def test_dispatcher_component_role_for_a_service_profile(scratch_app: App, servi
     assert set(settings["dispatcher_service_callers"]) == {APP_URI, NOTIFICATIONS_URI} | (
         {ACTIONS_URI} if service_profile else set()
     )
-    assert settings["dispatcher_service_delegation"]["actors"] == [
-        {"spiffe_id": ACTIONS_URI, "connection_provenance": False}
-    ]
+    assert settings["dispatcher_service_delegation"]["actors"] == [{"spiffe_id": ACTIONS_URI}]
 
 
 def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: list[dict[str, Any]]) -> None:
@@ -243,7 +258,7 @@ def test_runner_mtls_is_direct_and_outside_platform_routes(staging_manifests: li
 def test_dispatcher_senders_have_credentials_and_egress(staging_manifests: list[dict[str, Any]]) -> None:
     pod = find_resource(staging_manifests, "Deployment", runner_gateway.NAME)["spec"]["template"]["spec"]
     container = one(pod["containers"])
-    settings = config_map_yaml(staging_manifests, f"{runner_gateway.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.sessions(staging_manifests)
     callers = set(settings["dispatcher_service_callers"])
     senders = (app.NAME, notifications.NAME, actions.NAME)
     assert callers == {
@@ -280,7 +295,7 @@ def test_app_uses_dispatcher_grpc_target(staging_manifests: list[dict[str, Any]]
     service = find_resource(staging_manifests, "Service", runner_gateway.sessions_service(staging.ENV.namespace).name)
     grpc_port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     endpoint = f"{service['metadata']['name']}.{staging.ENV.namespace}.svc.cluster.local:{grpc_port['port']}"
-    app_config = config_map_yaml(staging_manifests, "app-config", "config.yaml")
+    app_config = mounted_settings.app(staging_manifests)
     assert app_config["session_dispatcher_target"] == endpoint
 
 

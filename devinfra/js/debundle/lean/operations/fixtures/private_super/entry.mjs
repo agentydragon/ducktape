@@ -40,5 +40,5 @@ class Child extends Base {
     log.push(Child.describe(), new Child().run());
   }
 }
-console.log(log.join(","));
+export const startup = [log.join(",")];
 export { Base, Child, log };

@@ -856,10 +856,163 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
+  name: network-health-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: network-health
+      rules:
+        - alert: OvhNicReceiveLoss
+          annotations:
+            description: The OVH eno1 driver reports more than 100 missed receive packets per million received packets for 15 minutes. This host-level signal covers all ingress traffic; compare missed, no-buffer, FIFO, and per-queue counters before attributing loss to a workload or protocol.
+            summary: OVH {{ $labels.node }} {{ $labels.device }} is losing receive packets ({{ $value | humanize }} ppm)
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_ethtool_received_missed_errors{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_ethtool_received_packets_total{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 100)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            level: warning
+            severity: warning
+        - alert: OvhNicReceiveLoss
+          annotations:
+            description: The OVH eno1 driver reports more than 1000 missed receive packets per million received packets for 10 minutes. This host-level signal covers all ingress traffic; compare missed, no-buffer, FIFO, and per-queue counters before attributing loss to a workload or protocol.
+            summary: OVH {{ $labels.node }} {{ $labels.device }} has severe receive packet loss ({{ $value | humanize }} ppm)
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_ethtool_received_missed_errors{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_ethtool_received_packets_total{job="node-exporter",device="eno1"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 1000)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 10m
+          keep_firing_for: 5m
+          labels:
+            level: severe
+            severity: warning
+        - alert: NebulaTransmitLoss
+          annotations:
+            description: The host has dropped more than 1 Nebula transmit packet per second and more than 100 packets per million transmitted for 15 minutes. These interface counters include all tunnel traffic and do not identify an individual workload or destination.
+            summary: "{{ $labels.node }} {{ $labels.device }} is dropping Nebula transmit packets"
+          expr: |-
+            (1000000 * max by (node, device) (rate(node_network_transmit_drop_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) / max by (node, device) (rate(node_network_transmit_packets_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 100)
+            and on (node, device) (max by (node, device) (rate(node_network_transmit_drop_total{job="node-exporter",device=~"nebula.*"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 1)
+            and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            severity: warning
+        - alert: LinuxSoftnetDrops
+          annotations:
+            description: Linux has reported softnet packet drops on this CPU for at least 15 minutes. Check receive processing pressure, CPU scheduling, and the NIC queue counters on the same node.
+            summary: "{{ $labels.node }} CPU {{ $labels.cpu }} is dropping softnet packets"
+          expr: (max by (node, cpu) (rate(node_softnet_dropped_total{job="node-exporter"}[5m]) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info{namespace="monitoring",pod=~"prometheus-node-exporter-.+"})) > 0) and on (node) max by (node) (kube_node_info{node=~"ovh-ns[0-9]+"})
+          for: 15m
+          keep_firing_for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ovh-dns-probes
+  namespace: monitoring
+spec:
+  groups:
+    - name: ovh-dns-probes
+      rules:
+        - alert: OVHDNSProbeFailures
+          annotations:
+            description: At least three DNS exchanges or Kubernetes Service lookups failed in five minutes over {{ $labels.protocol }}. Compare Blackbox probe_success with probe_dns_query_succeeded to distinguish a rejected answer from a failed exchange.
+            summary: DNS probes from {{ $labels.node }} to {{ $labels.server }} have failed
+          expr: sum by (node,server,server_type,protocol) ((count_over_time(probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",name!="kubernetes.default.svc.cluster.local"}[5m]) - sum_over_time(probe_dns_query_succeeded{job="monitoring/ovh-dns-probes",name!="kubernetes.default.svc.cluster.local"}[5m])) or (count_over_time(probe_success{job="monitoring/ovh-dns-probes",name="kubernetes.default.svc.cluster.local"}[5m]) - sum_over_time(probe_success{job="monitoring/ovh-dns-probes",name="kubernetes.default.svc.cluster.local"}[5m]))) >= 3
+          for: 1m
+          labels:
+            severity: warning
+        - alert: OVHDNSProbeMissing
+          annotations:
+            description: Check node-local Alloy, kube-dns Service and ready EndpointSlice discovery.
+            summary: No vip DNS probe results from {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",node=~"ovh-ns1001419|ovh-ns102453|ovh-ns103656|ovh-ns103711|ovh-ns104952|ovh-ns104963"}) unless on (node) (probe_success{job="monitoring/ovh-dns-probes",server_type="vip"})
+          for: 5m
+          labels:
+            severity: warning
+        - alert: OVHDNSProbeHasNoBackends
+          annotations:
+            description: Check node-local Alloy, kube-dns Service and ready EndpointSlice discovery.
+            summary: No backend DNS probe results from {{ $labels.node }}
+          expr: group by (node) (kube_node_info{job="kube-state-metrics",node=~"ovh-ns1001419|ovh-ns102453|ovh-ns103656|ovh-ns103711|ovh-ns104952|ovh-ns104963"}) unless on (node) (probe_success{job="monitoring/ovh-dns-probes",server_type="backend"})
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
   name: replication
   namespace: seaweedfs
 spec:
   groups:
+    - name: seaweedfs-maintenance
+      rules:
+        - expr: |-
+            (
+              time() - max by (namespace, pod, uid) (
+                max_over_time(
+                  (
+                    kube_pod_container_status_last_terminated_timestamp{
+                      namespace="seaweedfs", container="volume"
+                    }
+                    and on (namespace, pod, uid, container)
+                    (
+                      kube_pod_container_status_last_terminated_reason{
+                        namespace="seaweedfs", container="volume", reason="OOMKilled"
+                      } == 1
+                    )
+                  )[24h:1m]
+                )
+              )
+            ) < 86400
+          record: seaweedfs:volume_server_oom_last_24h_age_seconds
+        - alert: SeaweedFSReplicationRepairFailed
+          annotations:
+            description: At least two scheduled replication-repair Jobs failed since the last success. Check Job logs for volume copy or tail DNS timeouts (ducktape#25665), then check replica placement separately. Balancing can fail after repair succeeds.
+            summary: SeaweedFS replication repair or balancing failed repeatedly
+          expr: |
+            count(
+              (
+                max by (job_name) (kube_job_created{namespace="seaweedfs",job_name=~"replication-repair-[0-9]+"})
+                > scalar(max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="replication-repair"}) or vector(0))
+              )
+              and on (job_name) (kube_job_failed{namespace="seaweedfs",condition="true"} == 1)
+            ) >= 2
+            and on () (kube_cronjob_spec_suspend{namespace="seaweedfs",cronjob="replication-repair"} == 0)
+          for: 5m
+          labels:
+            severity: warning
+        - alert: SeaweedFSFilerLogPurgeOverdue
+          annotations:
+            description: Check the filer-log-purge AdminScript, CronJob and Job logs in seaweedfs. Verify filer connectivity and inspect /topics/.system/log before retrying. See cluster/docs/runbooks/seaweedfs_filer_logs.md.
+            summary: SeaweedFS filer log retention is overdue
+          expr: time() - (max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="filer-log-purge"}) or max(kube_cronjob_created{namespace="seaweedfs",cronjob="filer-log-purge"}) or vector(0)) > 36 * 3600
+          for: 1h
+          labels:
+            severity: warning
+    - name: seaweedfs-volume-density
+      rules:
+        - expr: |
+            sum by (collection) (
+              clamp_min(
+                max by (collection, pod) (SeaweedFS_volumeServer_volumes{namespace="seaweedfs",type="volume",collection!=""})
+                - floor(max by (collection, pod) (SeaweedFS_volumeServer_total_disk_size{namespace="seaweedfs",type="normal",collection!=""}) / 1048576),
+                0
+              )
+            )
+          record: seaweedfs:small_volume_replicas:lower_bound
+        - alert: SeaweedFSSparseVolumes
+          annotations:
+            description: At least 36 tiny replicas persisted for an hour. Check volume.list and volume-server outages before planning consolidation. Small replicas can contain live data. See Storage workload and collector details.
+            summary: SeaweedFS {{ $labels.collection }} has at least {{ $value }} replicas under 1 MiB
+          expr: seaweedfs:small_volume_replicas:lower_bound >= 36
+          for: 1h
+          labels:
+            severity: warning
     - name: seaweedfs-replication
       rules:
         - alert: SeaweedFSReplicaPlacementMismatch
@@ -868,6 +1021,23 @@ spec:
             summary: SeaweedFS has {{ $value }} volume(s) off their replica count
           expr: sum(SeaweedFS_master_replica_placement_mismatch) > 0
           for: 15m
+          labels:
+            severity: warning
+    - name: seaweedfs-volume-health
+      rules:
+        - alert: SeaweedFSMasterHeartbeatStreamErrorsHigh
+          annotations:
+            description: The SeaweedFS master heartbeat error counter increased by more than 10 in the trailing 5 minutes for 2 minutes. This records heartbeat stream errors; it does not prove that a volume server missed the master's 15-second timeout or left the topology. Check the master and volume-server logs, heartbeat traffic, and replica placement.
+            summary: SeaweedFS master heartbeat stream errors are elevated
+          expr: sum(increase(SeaweedFS_master_received_heartbeats{namespace="seaweedfs",type="error"}[5m])) > 10
+          for: 2m
+          labels:
+            severity: warning
+        - alert: SeaweedFSVolumeServerOOMKilled
+          annotations:
+            description: kube-state-metrics reports the latest volume-container termination for this pod as OOMKilled within the past 15 minutes. Check previous pod logs, events, memory usage and replica placement.
+            summary: SeaweedFS volume server {{ $labels.pod }} was OOMKilled recently
+          expr: seaweedfs:volume_server_oom_last_24h_age_seconds < 15 * 60
           labels:
             severity: warning
 ---

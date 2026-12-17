@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/outputbuffer"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	execfake "github.com/agentydragon/ducktape/agentplane/testing/executor"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -27,7 +28,7 @@ import (
 )
 
 func TestExecutorRejectsMalformedInputBeforeDispatch(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{OnOpenSession: func(ctx context.Context, _ *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
 		return &execfake.Stream{Ctx: ctx, Initial: &executorpb.OpenSessionResponse{
 			Status: execfake.CompletedStatus(), ExecutionSessionId: "fake-shell-session",
@@ -66,7 +67,7 @@ func TestExecutorRejectsMalformedInputBeforeDispatch(t *testing.T) {
 }
 
 func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{}
 	opens, starts := 0, 0
 	client.OnOpenSession = func(context.Context, *executorpb.OpenSessionRequest) (grpc.ServerStreamingClient[executorpb.OpenSessionResponse], error) {
@@ -116,7 +117,7 @@ func TestOpenSessionEnvironmentFailureIsCatchableAndNotDispatched(t *testing.T) 
 }
 
 func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{}
 	starts := 0
 	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
@@ -153,7 +154,7 @@ func TestTypedStartEnvironmentFailureIsNotReplayed(t *testing.T) {
 }
 
 func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	registerRunningModelProcess(t, store, owner, "suspended-process", 1400, 8, "output before suspension\n")
 	client := &execfake.Client{}
 	reads := 0
@@ -222,7 +223,7 @@ func TestTypedReadEnvironmentFailurePreservesUnknownProcessEvidence(t *testing.T
 }
 
 func TestTypedNotDispatchedStartSettlesWithZeroCursor(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "not-dispatched-start", 1402, false); err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +314,7 @@ func TestExecutionFailureEvidencePreservesCursorAndOutputPresence(t *testing.T) 
 }
 
 func TestTypedWriteEnvironmentFailureDoesNotReplayInput(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "refused-write-process", 1401, true); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +353,7 @@ func TestTypedWriteEnvironmentFailureDoesNotReplayInput(t *testing.T) {
 }
 
 func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{}
 	client.OnStartProcess = func(context.Context, *executorpb.StartProcessRequest) (*executorpb.StartProcessResponse, error) {
 		return &executorpb.StartProcessResponse{Status: rejectedExecutionStatus("patch rejected")}, nil
@@ -384,7 +385,7 @@ func TestApplyPatchStartRejectionIsReturnedAsNestedToolFailure(t *testing.T) {
 }
 
 func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	registerRunningModelProcess(t, store, owner, "expired-native-process", 1200, 7, "observed output")
 	registerRunningModelProcess(t, store, owner, "unrelated-live-process", 1201, 3, "other output")
 	client := &execfake.Client{}
@@ -438,7 +439,7 @@ func TestRejectedProcessReadDuringToolAbandonsOnlyThatHandle(t *testing.T) {
 }
 
 func TestReconcileRejectedProcessReadContinuesPastUnrelatedLiveProcess(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	registerRunningModelProcess(t, store, owner, "expired-native-process", 1300, 9, "observed output")
 	registerRunningModelProcess(t, store, owner, "unrelated-live-process", 1301, 4, "other output")
 	reads := map[string]int{}
@@ -478,7 +479,7 @@ func TestReconcileRejectedProcessReadContinuesPastUnrelatedLiveProcess(t *testin
 
 func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.T) {
 	t.Run("intent result", func(t *testing.T) {
-		store, owner := claimedExecutorStore(t)
+		store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 		_, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT test_rejected_executor_intent CHECK (
 			result_json IS NULL OR request_json->>'method' <> 'process/start' OR result_json->>'outcome' <> 'rejected')`)
 		if err != nil {
@@ -501,7 +502,7 @@ func TestRejectedExecutorOperationRemainsOperationalWhenJournalFails(t *testing.
 	})
 
 	t.Run("process settlement", func(t *testing.T) {
-		store, owner := claimedExecutorStore(t)
+		store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 		_, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_process ADD CONSTRAINT test_rejected_process_settlement CHECK (
 			status <> 'exited' OR model_session_id IS NULL)`)
 		if err != nil {
@@ -570,30 +571,16 @@ func registerRunningModelProcess(t *testing.T, store *sessionstore.Store, owner 
 }
 
 func TestAbandonedWriteStdinIsARecoverableToolError(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "unknown-remote-process", 77, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.FailExecution(t.Context(), owner, session.ID, nil, errors.New("executor disconnected")); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := store.GetSession(t.Context(), session.ID, "fixture-account")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !blocked.Blocked {
-		t.Fatal("unconfirmed executor process did not block the session")
-	}
-	if err := store.Release(t.Context(), owner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.RecoverSession(t.Context(), session.ID, "fixture-account", blocked.Cursor, "remote process outcome reviewed", ""); err != nil {
-		t.Fatal(err)
+	recovered, err := store.GetSession(t.Context(), session.ID, "fixture-account")
+	if err != nil || recovered.Blocked {
+		t.Fatalf("automatic recovery after executor disconnect: session=%+v err=%v", recovered, err)
 	}
 	newOwner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
@@ -625,7 +612,7 @@ func TestAbandonedWriteStdinIsARecoverableToolError(t *testing.T) {
 }
 
 func TestNotDispatchedJournalEvidenceKeepsLegacyProjection(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	executor := newFakeExecutor(t, store, owner, &execfake.Client{})
 	handled := executor.outcomeToolError(t.Context(), &transport.Failure{
 		Kind: transport.FailureNotDispatched, Method: transport.MethodInitialize, Cause: errors.New("connection refused"),
@@ -662,7 +649,7 @@ func TestNotDispatchedJournalEvidenceKeepsLegacyProjection(t *testing.T) {
 }
 
 func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "observed-process", 78, false); err != nil {
 		t.Fatal(err)
 	}
@@ -704,7 +691,7 @@ func TestTransportFailureExposesObservedProcessOutputAndCursor(t *testing.T) {
 	evidence, ok := rejected.Evidence().(executionFailureEvidence)
 	if !ok || evidence.BufferedOutputBase64 == nil || *evidence.BufferedOutputBase64 == nil ||
 		!bytes.Equal(*evidence.BufferedOutputBase64, output.RetainedBytes()) || evidence.OmittedBytes == nil || *evidence.OmittedBytes != 0 {
-		t.Fatalf("full output is missing from FollowEvents evidence: %+v", rejected.Evidence())
+		t.Fatalf("full output is missing from tool result evidence: %+v", rejected.Evidence())
 	}
 }
 
@@ -765,12 +752,7 @@ func TestExecutionFailureEvidencePreservesZeroCursorAndPresentEmptyOutput(t *tes
 }
 
 func TestStoreBindingsJournalFencesStaleOwner(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	var workspacePrepared atomic.Bool
 	frame := transport.NativeFrame{
 		OperationID: "fake-active-notification", ExecutionSession: "fake-execution-session",
@@ -855,7 +837,7 @@ func TestExecutorDrainsOutputThatArrivesAfterExit(t *testing.T) {
 	)
 	for _, operation := range []string{setupOperation, commandOperation, reconcileOperation} {
 		t.Run(operation, func(t *testing.T) {
-			store, owner := claimedExecutorStore(t)
+			store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 			reads := 0
 			client := &execfake.Client{}
 			var e *Executor
@@ -924,7 +906,7 @@ func TestExecutorDrainsOutputThatArrivesAfterExit(t *testing.T) {
 }
 
 func TestExitedOpenProcessYieldsAndRetainsLateOutput(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	const processID = "exited-open"
 	const modelID = 4242
 	if err := store.RegisterModelProcess(t.Context(), owner, processID, modelID, true); err != nil {
@@ -1005,7 +987,7 @@ func TestExitedOpenProcessYieldsAndRetainsLateOutput(t *testing.T) {
 }
 
 func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	ctx, cancel := context.WithCancel(t.Context())
 	client := &execfake.Client{}
 	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
@@ -1047,7 +1029,7 @@ func TestCompletedReadIsJournaledAfterCallerCancellation(t *testing.T) {
 }
 
 func TestExecutorReplacesDefinitivelyLostSessionWithoutReplayingCurrentOperation(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterProcess(t.Context(), owner, "old-process", false); err != nil {
 		t.Fatal(err)
 	}
@@ -1271,7 +1253,7 @@ func TestProcessReadsKeepShortPerAttemptDeadlines(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			store, owner := claimedExecutorStore(t)
+			store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 			if err := store.RegisterProcess(t.Context(), owner, "running-process", false); err != nil {
 				t.Fatal(err)
 			}
@@ -1300,7 +1282,7 @@ func TestProcessReadsKeepShortPerAttemptDeadlines(t *testing.T) {
 }
 
 func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	if err := store.RegisterProcess(t.Context(), owner, "old-process", false); err != nil {
 		t.Fatal(err)
 	}
@@ -1377,7 +1359,7 @@ func TestReadReportsDefinitiveSessionLossAfterGatewayReturns(t *testing.T) {
 }
 
 func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	registerRunningModelProcess(t, store, owner, "lost", 1200, 7, "before ")
 	client := &execfake.Client{}
 	client.OnReadProcess = func(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
@@ -1403,7 +1385,7 @@ func TestReconcileRetainsFinalOutputWhenStreamClosesWithoutExit(t *testing.T) {
 }
 
 func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	for _, id := range []string{"live-process-1", "live-process-2"} {
 		if err := store.RegisterProcess(t.Context(), owner, id, false); err != nil {
 			t.Fatal(err)
@@ -1463,22 +1445,8 @@ func TestReconcileAbandonsProcessesAfterTransportLoss(t *testing.T) {
 	}
 }
 
-func claimedExecutorStore(t *testing.T) (*sessionstore.Store, sessionstore.Owner) {
-	t.Helper()
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.SetExecutorSession(t.Context(), owner, "retained-executor", nil); err != nil {
-		t.Fatal(err)
-	}
-	return store, owner
-}
-
 func TestEffectJournalWaitsPastFiveSecondsForConversationLock(t *testing.T) {
-	store, owner := claimedExecutorStore(t)
+	store, owner := storetest.ClaimedExecutorStore(t, integrationDatabase)
 	client := &execfake.Client{}
 	e := newFakeExecutor(t, store, owner, client, fakeExecutorConfig{rpcTimeout: 30 * time.Second, effectJournalTimeout: 10 * time.Second})
 	if _, err := e.transport.EnsureSession(t.Context()); err != nil {
@@ -1603,12 +1571,7 @@ func assertNoUnresolvedNestedIntents(t *testing.T, store *sessionstore.Store, ow
 }
 
 func TestRetainedTerminalOutputCanBeConsumedAfterTakeover(t *testing.T) {
-	store := newTestStore(t)
-	session := openSessionForStore(t, store, "")
-	owner, err := store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	if err := store.RegisterModelProcess(t.Context(), owner, "retained", 4242, false); err != nil {
 		t.Fatal(err)
 	}

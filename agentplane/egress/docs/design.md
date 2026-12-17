@@ -34,10 +34,8 @@ malformed requests without the `X-Agentplane-Egress` diagnostic header. CONNECT 
 
 ## Settings: a required YAML file, not Viper
 
-Both Go proxy processes read one required YAML settings file and reject unknown keys and extra
-documents. The main proxy decodes YAML through `mapstructure` with its existing listener decode
-hooks, keeping its structured authentication settings in sync with the application model. The
-sidecar uses `yaml.v3` directly because its `platform_routes.routes` map is keyed by route name; each
+Both Go proxy processes read one required YAML settings file into their `config.proto` through
+`agentplane/protosettings`. The sidecar's `platform_routes.routes` map is keyed by route name; each
 route also allowlists exact gRPC service prefixes. Viper lowercases every key, map keys included.
 With v1.21.0 (`ExperimentalBindStruct`, `UnmarshalExact`) route names that differ only in case merge
 into one entry and each loses its case. Static settings have no per-setting environment or CLI

@@ -3,78 +3,170 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/eventblock"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
+	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 const (
-	settingPrefix                  = "AGENTPLANE_HISTORY_SERVICE_"
-	databaseURLKey                 = settingPrefix + "DATABASE_URL"
-	defaultMigrationTimeoutSeconds = 600
+	settingPrefix  = "AGENTPLANE_HISTORY_SERVICE_"
+	configFileEnv  = settingPrefix + "CONFIG_FILE"
+	databaseURLKey = settingPrefix + "DATABASE_URL"
+	// boundaryRecordTargetBytes packs BOUNDARY_RECORD events unless event_block_target_bytes_by_kind names the kind.
+	boundaryRecordTargetBytes = 2 << 20
 )
 
-// config is the History Service's deployment contract: static settings come from the YAML file named by
-// AGENTPLANE_HISTORY_SERVICE_CONFIG_FILE. The database URL is the only service-specific runtime environment input.
-//
-// The database URL is a Secret, so it is an environment value.
+// config is the settings file (config.proto) plus what the file does not hold: the database URL, which a Secret
+// supplies, and the resolved HTTP body retention.
 type config struct {
-	PolicyNamespace         string  `mapstructure:"policy_namespace"`
-	DatabaseURL             string  `mapstructure:"-"`
-	MigrationTimeoutSeconds float64 `mapstructure:"migration_timeout_s"`
-	// ReaderServiceCallers are exact component SPIFFE IDs admitted as backend-wide History readers.
-	ReaderServiceCallers []string                      `mapstructure:"reader_service_callers"`
-	ServiceDelegation    *auth.ServiceDelegationConfig `mapstructure:"service_delegation"`
-	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
-	RequestTimeoutSeconds float64            `mapstructure:"request_timeout_s"`
-	RPC                   listener.Config    `mapstructure:"rpc"`
-	PolicyService         identitycache.Peer `mapstructure:"policy_service"`
-	Ingress               ingressConfig      `mapstructure:"ingress"`
-	FoldConcurrency       int                `mapstructure:"fold_concurrency"`
-	// FoldPageSize is how many entries a cycle folds per Session; the history store serves at most 1000.
-	FoldPageSize             int     `mapstructure:"fold_page_size"`
-	FoldIntervalSeconds      float64 `mapstructure:"fold_interval_s"`
-	NativeFrameReadBatchSize int     `mapstructure:"native_frame_read_batch_size"`
-	// WatchLeaseSeconds is how long a watch or follow stream lasts before planned renewal.
-	WatchLeaseSeconds float64 `mapstructure:"watch_lease_s"`
+	settings    *historyconfig.Settings
+	databaseURL string
+	// httpBodyRetention is nil when the file omits both ingress.retain_http_bodies and ingress.http_body_retention.
+	httpBodyRetention *storage.HTTPBodyRetentionPolicy
 }
 
-// ingressConfig is the Session journal ingress's authorization and storage policy. Its RPC shares the service listener.
-type ingressConfig struct {
-	EventBlockWrites            bool               `mapstructure:"event_block_writes"`
-	EventBlockProfile           eventblock.Profile `mapstructure:"event_block_profile"`
-	EventBlockTargetBytesByKind map[string]int     `mapstructure:"event_block_target_bytes_by_kind"`
-
-	// WriterNamespaces scopes the live workload Identity credential records resolved for journal writers.
-	WriterNamespaces []string `mapstructure:"writer_namespaces"`
-	// SamplerServiceActor is the exact service SVID admitted to push central sampler journals.
-	SamplerServiceActor string `mapstructure:"sampler_service_actor"`
-	// SettleDeltas removes an item's streamed delta entries from stored history once its retained completion
-	// provably holds their concatenation. Off keeps every entry, for debugging.
-	SettleDeltas bool `mapstructure:"settle_deltas"`
-}
-
-func (c ingressConfig) packers() (map[historypb.EventKind]*eventblock.Packer, error) {
-	profile := c.EventBlockProfile
-	if profile.Codec != "zstd" {
-		return nil, fmt.Errorf("invalid event block codec %q", profile.Codec)
+func requiredDatabaseURL() (string, error) {
+	value := os.Getenv(databaseURLKey)
+	if value == "" {
+		return "", errors.New("database_url is required")
 	}
-	byKind := map[historypb.EventKind]int{}
-	for name, size := range c.EventBlockTargetBytesByKind {
+	return value, nil
+}
+
+func loadConfig() (config, error) {
+	path := strings.TrimSpace(os.Getenv(configFileEnv))
+	if path == "" {
+		return config{}, fmt.Errorf("%s is required", configFileEnv)
+	}
+	settings := &historyconfig.Settings{}
+	if err := protosettings.Load(path, settings); err != nil {
+		return config{}, protosettings.Redact("History Service", err)
+	}
+	databaseURL, err := requiredDatabaseURL()
+	if err != nil {
+		return config{}, err
+	}
+	c := config{settings: settings, databaseURL: databaseURL}
+	if retention := settings.GetIngress().GetRetainHttpBodies(); retention != nil {
+		policy := httpBodyRetention(retention)
+		c.httpBodyRetention = &policy
+	} else if retention := settings.GetIngress().HttpBodyRetention; retention != nil {
+		// CLEANUP(added 2026-12-17): drop this legacy branch once http_body_retention is reserved.
+		// config.proto checks the shape; the parse also refuses a duration time.Duration cannot hold.
+		policy, err := storage.ParseHTTPBodyRetention(*retention)
+		if err != nil {
+			return config{}, fmt.Errorf("invalid ingress.http_body_retention: %w", err)
+		}
+		c.httpBodyRetention = &policy
+	}
+	if err := c.validate(); err != nil {
+		return config{}, err
+	}
+	return c, nil
+}
+
+// httpBodyRetention is the policy retain_http_bodies selects. A zero duration keeps no body, like the legacy `none`.
+func httpBodyRetention(retention *retentionpb.Retention) storage.HTTPBodyRetentionPolicy {
+	if retention.GetIndefinite() != nil {
+		return storage.HTTPBodyRetentionPolicy{Retain: true}
+	}
+	if duration := retention.GetDuration().AsDuration(); duration > 0 {
+		return storage.HTTPBodyRetentionPolicy{Retain: true, ExpiresAfter: duration}
+	}
+	return storage.HTTPBodyRetentionPolicy{}
+}
+
+// validate checks what config.proto cannot express; protosettings.Load has applied the schema's rules.
+func (c config) validate() error {
+	s := c.settings
+	if err := auth.ValidateServiceCallers(s.GetReaderServiceCallers()); err != nil {
+		return fmt.Errorf("invalid reader_service_callers: %w", err)
+	}
+	if d := s.GetServiceDelegation(); d != nil {
+		if err := auth.ServiceDelegationFromConfig(d).Validate(); err != nil {
+			return fmt.Errorf("service_delegation: %w", err)
+		}
+	}
+	if err := c.policyService().Validate(peertls.HistoryIngressURI); err != nil {
+		return err
+	}
+	if actor := s.GetIngress().SamplerServiceActor; actor != nil {
+		if err := auth.ValidateServiceCallers([]string{*actor}); err != nil {
+			return fmt.Errorf("invalid ingress.sampler_service_actor: %w", err)
+		}
+	}
+	return nil
+}
+
+func (c config) policyService() identitycache.Peer {
+	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
+}
+
+// httpBodyGCBatchSize defaults to the fold page size.
+func (c config) httpBodyGCBatchSize() int {
+	if size := c.settings.GetIngress().HttpBodyGcBatchSize; size != nil {
+		return int(*size)
+	}
+	return int(c.settings.GetFoldPageSize())
+}
+
+func (c config) requestTimeout() time.Duration {
+	return protosettings.Duration(c.settings.GetRequestTimeout(), c.settings.GetRequestTimeoutS(), time.Second)
+}
+
+func (c config) migrationTimeout() time.Duration {
+	return protosettings.Duration(c.settings.GetMigrationTimeout(), c.settings.GetMigrationTimeoutS(), time.Second)
+}
+
+func (c config) foldInterval() time.Duration {
+	return protosettings.Duration(c.settings.GetFoldInterval(), c.settings.GetFoldIntervalS(), time.Second)
+}
+
+func (c config) watchLease() time.Duration {
+	return protosettings.Duration(c.settings.GetWatchLease(), c.settings.GetWatchLeaseS(), time.Second)
+}
+
+// httpBodyGCInterval defaults to the fold interval.
+func (c config) httpBodyGCInterval() time.Duration {
+	ingress := c.settings.GetIngress()
+	if interval, ok := protosettings.OptionalDuration(ingress.GetHttpBodyGcInterval(), ingress.HttpBodyGcIntervalS, time.Second); ok {
+		return interval
+	}
+	return c.foldInterval()
+}
+
+// eventBlockCodec reads compression, else the deprecated codec string.
+// CLEANUP(added 2026-12-17): read compression alone once codec is reserved.
+func eventBlockCodec(file *historyconfig.EventBlockProfile) string {
+	if file.GetCompression() == historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD {
+		return "zstd"
+	}
+	return file.GetCodec()
+}
+
+func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {
+	file := settings.GetEventBlockProfile()
+	profile := eventblock.Profile{
+		TargetBytes: int(file.GetTargetBytes()), TargetEntries: int(file.GetTargetEntries()),
+		Codec: eventBlockCodec(file), Level: int(file.GetLevel()),
+	}
+	byKind := map[historypb.EventKind]int{historypb.EventKind_EVENT_KIND_BOUNDARY_RECORD: boundaryRecordTargetBytes}
+	for name, size := range settings.GetEventBlockTargetBytesByKind() {
 		n, ok := historypb.EventKind_value["EVENT_KIND_"+strings.ToUpper(name)]
 		if !ok || n == 0 {
 			return nil, fmt.Errorf("invalid event block kind %q", name)
 		}
-		byKind[historypb.EventKind(n)] = size
+		byKind[historypb.EventKind(n)] = int(size)
 	}
 	build := func(size int) (*eventblock.Packer, error) {
 		perKind := profile
@@ -99,92 +191,4 @@ func (c ingressConfig) packers() (map[historypb.EventKind]*eventblock.Packer, er
 		result[k] = p
 	}
 	return result, nil
-}
-
-func defaultConfig() config {
-	return config{
-		RequestTimeoutSeconds: 15, MigrationTimeoutSeconds: defaultMigrationTimeoutSeconds,
-		RPC:             listener.Config{ListenAddress: "0.0.0.0:8080"},
-		Ingress:         ingressConfig{SettleDeltas: true, EventBlockProfile: eventblock.DefaultProfile(32), EventBlockTargetBytesByKind: map[string]int{"BOUNDARY_RECORD": 2 << 20}},
-		FoldConcurrency: 4, FoldPageSize: 1000, FoldIntervalSeconds: 2,
-		NativeFrameReadBatchSize: 200, WatchLeaseSeconds: 300,
-	}
-}
-
-func requiredDatabaseURL() (string, error) {
-	value := os.Getenv(databaseURLKey)
-	if value == "" {
-		return "", errors.New("database_url is required")
-	}
-	return value, nil
-}
-
-func loadConfig() (config, error) {
-	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
-	if path == "" {
-		return config{}, fmt.Errorf("%s is required", settingPrefix+"CONFIG_FILE")
-	}
-	c := defaultConfig()
-	if _, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"kubeconfig", "resolve_workloads_via_policy_service", "database_url"}}); err != nil {
-		return config{}, configfile.RedactMapstructureError("History Service", err)
-	}
-	databaseURL, err := requiredDatabaseURL()
-	if err != nil {
-		return config{}, err
-	}
-	c.DatabaseURL = databaseURL
-	if err := c.validate(); err != nil {
-		return config{}, err
-	}
-	return c, nil
-}
-
-func (c *config) validate() error {
-	if err := auth.ValidateServiceCallers(c.ReaderServiceCallers); err != nil {
-		return fmt.Errorf("invalid reader_service_callers: %w", err)
-	}
-	if d := c.ServiceDelegation; d != nil {
-		if err := d.Validate(); err != nil {
-			return fmt.Errorf("service_delegation: %w", err)
-		}
-	}
-	if err := c.PolicyService.Validate(peertls.HistoryIngressURI); err != nil {
-		return err
-	}
-	if c.Ingress.SamplerServiceActor != "" {
-		if err := auth.ValidateServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
-			return fmt.Errorf("invalid ingress.sampler_service_actor: %w", err)
-		}
-	}
-	if err := c.RPC.Validate(); err != nil {
-		return fmt.Errorf("rpc listener: %w", err)
-	}
-	if len(c.Ingress.WriterNamespaces) == 0 {
-		return errors.New("ingress.writer_namespaces must list at least one namespace")
-	}
-	if c.RequestTimeoutSeconds <= 0 || c.RequestTimeoutSeconds > 60 {
-		return errors.New("request_timeout_s must be above 0 and at most 60")
-	}
-	if !validMigrationTimeout(c.MigrationTimeoutSeconds) {
-		return errors.New("migration_timeout_s must be between 0.001 and 86400 seconds")
-	}
-	if c.FoldConcurrency < 1 || c.FoldConcurrency > 64 {
-		return errors.New("fold_concurrency must be between 1 and 64")
-	}
-	if c.FoldPageSize < 1 || c.FoldPageSize > 1000 {
-		return errors.New("fold_page_size must be between 1 and 1000")
-	}
-	if c.NativeFrameReadBatchSize < 1 {
-		return errors.New("native_frame_read_batch_size must be positive")
-	}
-	if c.FoldIntervalSeconds <= 0 || c.WatchLeaseSeconds <= 0 {
-		return errors.New("fold_interval_s and watch_lease_s must be positive")
-	}
-	return nil
-}
-
-func seconds(value float64) time.Duration { return time.Duration(value * float64(time.Second)) }
-
-func validMigrationTimeout(value float64) bool {
-	return !math.IsNaN(value) && value >= 0.001 && value <= 86400
 }

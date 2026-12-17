@@ -81,7 +81,7 @@ func (s claimSync) Start(ctx context.Context) error {
 // dropping claims.
 func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding, error) {
 	var sandboxes sandboxapi.SandboxList
-	if err := r.sandboxes(r.Objects).List(ctx, &sandboxes, client.InNamespace(r.Namespace)); err != nil {
+	if err := r.sandboxes(r.Kube.uncached).List(ctx, &sandboxes, client.InNamespace(r.Namespace)); err != nil {
 		return nil, fmt.Errorf("list Sandboxes: %w", err)
 	}
 	snapshot := r.Identities.Snapshot()
@@ -94,16 +94,7 @@ func (r *Reconciler) listBindings(ctx context.Context) ([]sandboxclaims.Binding,
 		}
 		uid := ref.UID
 		if uid == "" {
-			// Preserve an existing claim until reconcile can pin it. A failed read stops the
-			// sync before it can sweep any claims.
-			var err error
-			uid, err = r.Claims.ClaimedUID(ctx, sandbox)
-			if err != nil {
-				return nil, err
-			}
-			if uid == "" {
-				continue
-			}
+			continue
 		}
 		identity, found, err := snapshot.Lookup(ref.Name)
 		if err != nil {

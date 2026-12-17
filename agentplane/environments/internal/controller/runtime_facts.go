@@ -5,6 +5,7 @@ import (
 	"time"
 
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
@@ -42,12 +43,12 @@ type EnvironmentRuntimeFacts struct {
 func runtimeFactsFromProto(message *environmentruntimestatepb.EnvironmentRuntimeFacts) (EnvironmentRuntimeFacts, error) {
 	var facts EnvironmentRuntimeFacts
 	switch message.GetQuiesceStage() {
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_UNSPECIFIED:
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_DRAINING:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_UNSPECIFIED:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING:
 		facts.Stage = QuiesceDraining
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_FLUSHING:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING:
 		facts.Stage = QuiesceFlushing
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_QUIESCED:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED:
 		facts.Stage = QuiesceQuiesced
 	default:
 		return EnvironmentRuntimeFacts{}, fmt.Errorf("unknown Environment Runtime quiesce stage %d", message.GetQuiesceStage())

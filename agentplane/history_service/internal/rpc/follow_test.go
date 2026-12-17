@@ -3,7 +3,6 @@ package rpc
 import (
 	"context"
 	"io"
-	"net"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +18,7 @@ import (
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -449,20 +449,17 @@ func (s admissionContextHealth) Check(ctx context.Context, _ *healthpb.HealthChe
 }
 
 // directAdmissionContext captures a context from an RPC held behind the real shared auth middleware.
-func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, storage.Sandbox) {
+func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, storage.Environment) {
 	t.Helper()
 	policy := newTestPolicy(t)
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, "follow-lease-"+uuid.NewString()[:8])
+	workload := workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, "follow-lease-"+uuid.NewString()[:8])
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.HistoryIngressURI)
 	serverTLS, err := serverFiles.WorkloadServerTLSConfigWithServices(peertls.HistoryIngressURI, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	service := admissionContextHealth{captured: make(chan context.Context, 1), release: make(chan struct{})}
 	server := grpc.NewServer(append(auth.Methods{
 		healthpb.Health_Check_FullMethodName: auth.AnySubject(newSVIDResolver(t, policy)),
@@ -492,13 +489,11 @@ func directAdmissionContext(t *testing.T) (context.Context, storage.Identity, st
 	t.Cleanup(cleanup)
 	select {
 	case admitted := <-service.captured:
-		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Sandbox{
-			Namespace: workload.Sandbox.Namespace, Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID),
-		}
+		return admitted, storage.Identity{Name: workload.Identity.Name, UID: string(workload.Identity.UID)}, storage.Environment{Name: workload.Sandbox.Name, UID: string(workload.Sandbox.UID)}
 	case <-time.After(5 * time.Second):
 		cleanup()
 		t.Fatal("shared auth middleware did not admit the direct fixture call")
-		return nil, storage.Identity{}, storage.Sandbox{}
+		return nil, storage.Identity{}, storage.Environment{}
 	}
 }
 

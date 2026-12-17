@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/egressconfig"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/admin"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
@@ -27,6 +28,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	llmingress "github.com/agentydragon/ducktape/agentplane/llm_ingress/embed"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
@@ -35,6 +37,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
+	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"k8s.io/client-go/rest"
@@ -65,11 +69,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
 	}
-	var logLevels map[string]string
+	var settings *egressconfig.Settings
 	if c != nil {
-		logLevels = c.LogLevels
+		settings = c.settings
 	}
-	level, err := logLevel(logLevels["root"])
+	level, err := logLevel(settings)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
 		os.Exit(2)
@@ -88,9 +92,12 @@ func main() {
 	}
 }
 
-// logLevel maps a Python-style level name; the empty name is the default, INFO.
-func logLevel(name string) (slog.Level, error) {
-	switch name {
+// logLevel reads log_level, else the deprecated log_levels root name; absent is INFO.
+func logLevel(settings *egressconfig.Settings) (slog.Level, error) {
+	if level := settings.GetLogLevel(); level != loglevelpb.LogLevel_LOG_LEVEL_UNSPECIFIED {
+		return protosettings.SlogLevel(level), nil
+	}
+	switch settings.GetLogLevels()["root"] {
 	case "", "INFO":
 		return slog.LevelInfo, nil
 	case "DEBUG":
@@ -143,12 +150,12 @@ func upstreamRoots(path string) (*x509.CertPool, error) {
 }
 
 func openListener(name, address string) (net.Listener, error) {
-	listener, err := netlistener.Open(address)
+	socket, err := netlistener.Open(address)
 	if err != nil {
 		return nil, fmt.Errorf("%s listener: %w", name, err)
 	}
-	slog.Info("listening", "listener", name, "address", listener.Addr().String())
-	return listener, nil
+	slog.Info("listening", "listener", name, "address", socket.Addr().String())
+	return socket, nil
 }
 
 // serving treats a server shut down on purpose as done and anything else as the failure it is.
@@ -185,22 +192,22 @@ func run(ctx context.Context, c *config, inference *llmingress.Service) error {
 		}
 		return serveInferenceOnly(ctx, inference)
 	}
-	if err := migrate.Run(ctx, c.DatabaseURL, historymigrations.Up); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, historymigrations.Up); err != nil {
 		return err
 	}
-	proxyListener, err := openListener("proxy", c.Forward.ListenAddress)
+	proxyListener, err := openListener("proxy", c.settings.GetForward().GetListenAddress())
 	if err != nil {
 		return err
 	}
 	defer proxyListener.Close()
-	proxyTLS, err := c.Forward.TLSConfig(peertls.EgressProxyURI)
+	proxyTLS, err := listener.TLSConfig(c.settings.GetForward(), peertls.EgressProxyURI)
 	if err != nil {
 		return fmt.Errorf("proxy listener TLS configuration: %w", err)
 	}
 	if proxyTLS != nil {
 		proxyListener = tls.NewListener(proxyListener, proxyTLS)
 	}
-	adminListener, err := openListener("admin", c.AdminListenAddress)
+	adminListener, err := openListener("admin", c.settings.GetAdminListenAddress())
 	if err != nil {
 		return err
 	}
@@ -218,12 +225,12 @@ func serveInferenceOnly(ctx context.Context, inference *llmingress.Service) erro
 }
 
 func serve(ctx context.Context, c config, proxyListener, adminListener net.Listener, inference *llmingress.Service) error {
-	base, err := kubernetesConfig(c.Kubeconfig)
+	base, err := kubernetesConfig(c.settings.GetKubeconfig())
 	if err != nil {
 		return err
 	}
 
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(c.settings.GetPolicyService()), identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("start PolicyService Identity view: %w", err)
 	}
@@ -255,81 +262,83 @@ func serve(ctx context.Context, c config, proxyListener, adminListener net.Liste
 			return err
 		}
 	}
-	records, err := policyservice.Records(policyClient, c.AllowedServiceAccountNamespaces)
+	records, err := policyservice.Records(policyClient, c.settings.GetAllowedServiceAccountNamespaces())
 	if err != nil {
 		return fmt.Errorf("create live WorkloadCredential resolver: %w", err)
 	}
-	ca, err := tls.LoadX509KeyPair(c.CACert, c.CAKey)
+	ca, err := tls.LoadX509KeyPair(c.settings.GetCaCert(), c.settings.GetCaKey())
 	if err != nil {
 		return fmt.Errorf("interception CA: %w", err)
 	}
-	roots, err := upstreamRoots(c.UpstreamCAFile)
+	roots, err := upstreamRoots(c.settings.GetUpstreamCaFile())
 	if err != nil {
 		return err
 	}
 
 	index := policy.NewIndex()
-	if server := c.LocalAPIServer; server != nil {
-		index.LocalAPIServer = &policy.APIServer{Host: server.Host, Port: server.Port, Token: tokenFile(server.TokenFile)}
+	if server := c.settings.GetLocalApiServer(); server != nil {
+		index.LocalAPIServer = &policy.APIServer{Host: server.GetHost(), Port: int(server.GetPort()), Token: tokenFile(server.GetTokenFile())}
 	}
 	watcher, err := informer.New(base, informer.Config{
-		Index: index, RulesNamespace: c.RulesNamespace, CredentialsNamespace: c.CredentialsNamespace,
+		Index: index, RulesNamespace: c.settings.GetRulesNamespace(), CredentialsNamespace: c.settings.GetCredentialsNamespace(),
 		Identities: identities, PolicyService: policyClient,
 	})
 	if err != nil {
 		return err
 	}
 
-	db, err := database.Open(c.DatabaseURL, "agentplane-egress-decision-history")
+	db, err := database.Open(c.databaseURL, "agentplane-egress-decision-history")
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	store, err := history.NewStore(db, time.Duration(c.DecisionRetentionDays)*24*time.Hour, c.DecisionHistorySize)
+	store, err := history.NewStore(db, c.durations.decisionRetention, int(c.settings.GetDecisionHistorySize()))
 	if err != nil {
 		return err
 	}
 	decisions, err := history.NewLog(store, history.LogConfig{
-		QueueSize: c.DecisionQueueSize, BatchSize: c.DecisionBatchSize, FlushTimeout: decisionFlushTimeout,
+		QueueSize: int(c.settings.GetDecisionQueueSize()), BatchSize: int(c.settings.GetDecisionBatchSize()), FlushTimeout: decisionFlushTimeout,
 	})
 	if err != nil {
 		return err
 	}
 	defer decisions.Close()
 	var postgresCancels *pgcancel.Bus
-	if c.Postgres != nil {
-		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, time.Duration(c.Postgres.SetupTimeoutSeconds)*time.Second)
-		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.DatabaseURL, ca.PrivateKey, c.Postgres.CancelCapacity, c.Postgres.CancelWorkers,
-			time.Duration(c.Postgres.CancelTimeoutSeconds)*time.Second)
+	if postgres := c.settings.GetPostgres(); postgres != nil {
+		listenerStartupContext, cancelListenerStartup := context.WithTimeout(ctx, c.durations.postgresSetupTimeout)
+		postgresCancels, err = pgcancel.NewBus(listenerStartupContext, db, c.databaseURL, ca.PrivateKey, int(postgres.GetCancelCapacity()), int(postgres.GetCancelWorkers()),
+			c.durations.postgresCancelTimeout)
 		cancelListenerStartup()
 		if err != nil {
 			return err
 		}
 		defer postgresCancels.Close()
 	}
-	changes, err := history.NewChanges(c.DatabaseURL, changesHeartbeat)
+	changes, err := history.NewChanges(c.databaseURL, changesHeartbeat)
 	if err != nil {
 		return err
 	}
 
-	authentication, err := identity.NewAuthenticator(c.Forward, records)
+	authentication, err := identity.NewAuthenticator(records)
 	if err != nil {
 		return err
 	}
 	proxyOptions := proxy.Options{
 		CA: ca, UpstreamRoots: roots, Authentication: authentication, Policy: index,
-		Upstream: upstream.NewResolver(c.ExemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
-		TLSPassthroughTargets:          c.TLSPassthroughTargets,
-		FeatureGates:                   c.FeatureGates,
-		GitHubAuthorTimeout:            time.Duration(c.GitHubAuthorTimeoutSeconds) * time.Second,
-		GitHubStackPRLookupParallelism: c.GitHubStackPRLookupParallelism,
-		IdleTimeout:                    time.Duration(c.IdleTimeoutSeconds) * time.Second,
-		ReadHeaderTimeout:              time.Duration(c.ReadHeaderTimeoutSeconds) * time.Second,
+		Upstream: upstream.NewResolver(c.exemptNetworks), RecordDenial: decisions.RecordDenial, CommitAdmission: decisions.CommitAdmission,
+		TLSPassthroughTargets: c.settings.GetTlsPassthroughTargets(),
+		FeatureGates: proxy.FeatureGates{
+			GitSmartHTTP: c.settings.GetFeatureGates().GetGitSmartHttp(), GitHubAPI: c.githubAPI.enabled,
+		},
+		GitHubAuthorTimeout:            c.githubAPI.authorTimeout,
+		GitHubStackPRLookupParallelism: c.githubAPI.stackPRLookupParallelism,
+		IdleTimeout:                    c.durations.idleTimeout,
+		ReadHeaderTimeout:              c.durations.readHeaderTimeout,
 	}
-	if c.Postgres != nil {
+	if c.settings.GetPostgres() != nil {
 		proxyOptions.PostgresCancels = postgresCancels
-		proxyOptions.PostgresSetupTimeout = time.Duration(c.Postgres.SetupTimeoutSeconds) * time.Second
-		proxyOptions.PostgresDrainGrace = time.Duration(c.Postgres.DrainGraceSeconds) * time.Second
+		proxyOptions.PostgresSetupTimeout = c.durations.postgresSetupTimeout
+		proxyOptions.PostgresDrainGrace = c.durations.postgresDrainGrace
 	}
 	egress, err := proxy.New(proxyOptions)
 	if err != nil {

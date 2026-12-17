@@ -6,10 +6,12 @@ go_library(
     name = "providerrequest",
     srcs = [
         "content.go",
+        "native.go",
         "preparation.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest",
     deps = [
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/sessionconfig",
         "//agentplane/sampler/internal/settings",
@@ -25,17 +27,19 @@ go_library(
 go_test(
     name = "providerrequest_test",
     srcs = [
+        "compatible_test.go",
         "content_test.go",
         "preparation_test.go",
     ],
     embed = [":providerrequest"],
     deps = [
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/settings",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/anthropic",
-        "//agentplane/sampler/providers/chatcompletions",
         "//agentplane/sampler/providers/responses",
         "//agentplane/sampler/testing/providertest",
+        "@org_golang_google_protobuf//proto",
     ],
 )

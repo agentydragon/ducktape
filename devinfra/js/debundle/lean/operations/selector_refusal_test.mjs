@@ -4,12 +4,12 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 
-function refuse(config, source, name) {
-  const modules = path.join(path.dirname(config), "modules");
+function refuse(source, name) {
+  const modules = path.join(path.dirname(source), "modules");
   const output = path.join(process.env.TEST_TMPDIR, name);
   const result = spawnSync(
     process.env.OPERATIONS,
-    ["--spec-config", config, "--modules-root", modules, "--chunk", "main=main.js", source, output],
+    ["--spec-config", process.env.CONFIG, "--modules-root", modules, "--chunk", "main=main.js", source, output],
     { encoding: "utf8" }
   );
   assert.ifError(result.error);
@@ -23,7 +23,7 @@ function refuse(config, source, name) {
 }
 
 test("no-match refusal carries its authored selector address", () => {
-  const diagnostic = refuse(process.env.NO_MATCH_CONFIG, process.env.NO_MATCH_SOURCE, "no-match-output");
+  const diagnostic = refuse(process.env.NO_MATCH_SOURCE, "no-match-output");
   assert.deepEqual(diagnostic.counts, { no_match: 1 });
   assert.equal(diagnostic.outcomes.length, 1);
   const [outcome] = diagnostic.outcomes;
@@ -39,7 +39,7 @@ test("no-match refusal carries its authored selector address", () => {
 });
 
 test("ambiguity refusal carries at most five indexed candidate locations", () => {
-  const diagnostic = refuse(process.env.AMBIGUOUS_CONFIG, process.env.AMBIGUOUS_SOURCE, "ambiguous-output");
+  const diagnostic = refuse(process.env.AMBIGUOUS_SOURCE, "ambiguous-output");
   assert.deepEqual(diagnostic.counts, { ambiguous: 1 });
   assert.equal(diagnostic.outcomes.length, 1);
   const [outcome] = diagnostic.outcomes;

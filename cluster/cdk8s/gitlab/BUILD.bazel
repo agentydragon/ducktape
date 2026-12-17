@@ -1,4 +1,4 @@
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("//devinfra/python:defs.bzl", "py_library")
 
 package(default_visibility = ["//cluster/cdk8s:__subpackages__"])
 
@@ -8,11 +8,6 @@ filegroup(
         "bootstrap.rb",
         "bootstrap.sh",
     ],
-)
-
-filegroup(
-    name = "runner_config",
-    srcs = ["runner.toml"],
 )
 
 py_library(
@@ -30,7 +25,11 @@ py_library(
         "//cluster/cdk8s:service_ref",
         "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/cnpg:cluster",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
+        "//cluster/cdk8s/platform_sessions:app",
         "//cluster/cdk8s/providers/flux:helmrelease",
+        "//cluster/cdk8s/providers/flux:notification",
+        "//cluster/cdk8s/providers/flux:receiver",
         "@pypi//cdk8s",
     ],
 )
@@ -49,26 +48,6 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@rules_python//python/runfiles",
-    ],
-)
-
-py_library(
-    name = "delivery",
-    srcs = ["delivery.py"],
-    deps = [
-        ":app",
-        ":demo",
-        "//cluster/cdk8s:api_resource",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:image_automation",
-        "//cluster/cdk8s/providers/flux:gitrepository",
-        "//cluster/cdk8s/providers/flux:imagerepository",
-        "//cluster/cdk8s/providers/flux:imageupdateautomation",
-        "//cluster/cdk8s/providers/flux:kustomization",
-        "//cluster/cdk8s/providers/flux:notification",
-        "//cluster/cdk8s/providers/flux:receiver",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
     ],
 )
 
@@ -114,53 +93,5 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//pydantic",
         "@rules_python//python/runfiles",
-    ],
-)
-
-py_library(
-    name = "runner",
-    srcs = ["runner.py"],
-    data = [":runner_config"],
-    deps = [
-        ":app",
-        "//cluster/cdk8s:cilium",
-        "//cluster/cdk8s:helm",
-        "//cluster/cdk8s:namespaces",
-        "//cluster/cdk8s:node_scheduling",
-        "//cluster/cdk8s:vpa_policy",
-        "//cluster/cdk8s/providers/cilium:network_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_runner",
-    srcs = ["test_runner.py"],
-    data = ["@nodejs_linux_amd64//:bin/node"],
-    env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
-    deps = [
-        ":runner",
-        "//:conftest",
-        "//cluster/cdk8s:conftest",
-        "//cluster/cdk8s/testing:manifests",
-        "@pypi//cdk8s",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "demo",
-    srcs = ["demo.py"],
-    deps = [
-        ":app",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:generation",
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:pod_policy",
-        "//cluster/cdk8s:probes",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
     ],
 )

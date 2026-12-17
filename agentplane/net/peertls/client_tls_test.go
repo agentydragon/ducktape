@@ -118,7 +118,7 @@ func TestClientTLSInvalidConfigurationFailsWithoutDowngrade(t *testing.T) {
 
 func TestServiceSVIDCallerValidation(t *testing.T) {
 	valid := peertls.ClientTLS{CAFile: "/ca", ServerURI: peertls.ActionsURI, CertFile: "/cert", KeyFile: "/key", ClientURI: peertls.AppURI}
-	if err := valid.ValidateCaller("", peertls.AppURI); err != nil {
+	if err := valid.ValidateCaller(peertls.AppURI); err != nil {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*peertls.ClientTLS){
@@ -127,17 +127,18 @@ func TestServiceSVIDCallerValidation(t *testing.T) {
 		"missing identity":  func(c *peertls.ClientTLS) { c.ClientURI = "" },
 		"workload identity": func(c *peertls.ClientTLS) { c.ClientURI = "spiffe://agentplane/ns/test/sandbox/agent/uid/uid" },
 		"other role":        func(c *peertls.ClientTLS) { c.ClientURI = peertls.MCPEdgeURI },
+		"server-only TLS":   func(c *peertls.ClientTLS) { c.CertFile, c.KeyFile, c.ClientURI = "", "", "" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			invalid := valid
 			mutate(&invalid)
-			if err := invalid.ValidateCaller("", peertls.AppURI); err == nil {
+			if err := invalid.ValidateCaller(peertls.AppURI); err == nil {
 				t.Fatal("accepted invalid SVID caller")
 			}
 		})
 	}
-	if err := valid.ValidateCaller("/token", peertls.AppURI); err == nil {
-		t.Fatal("accepted mixed SVID and bearer")
+	if err := (*peertls.ClientTLS)(nil).ValidateCaller(peertls.AppURI); err == nil {
+		t.Fatal("accepted a caller without TLS")
 	}
 }
 
@@ -149,7 +150,7 @@ func TestClientSVIDPinsIdentityAndReloadsCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaf := ca.Issue(t, peertls.AppURI)
-	client := peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.ActionsURI, CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: peertls.AppURI}
+	client := environmentruntimetransporttesting.ClientTLS(leaf, peertls.AppURI, peertls.ActionsURI)
 	clientTLS, err := client.TLSConfig()
 	if err != nil {
 		t.Fatal(err)
@@ -166,34 +167,18 @@ func TestClientSVIDPinsIdentityAndReloadsCertificate(t *testing.T) {
 		return peer.PeerCertificates[0].Raw
 	}
 	first := string(check())
-	replace := func(replacement peertls.Config) {
-		t.Helper()
-		for dst, src := range map[string]string{leaf.CertFile: replacement.CertFile, leaf.KeyFile: replacement.KeyFile} {
-			data, err := os.ReadFile(src)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// Atomic replacement matches the projected volume's inode changes.
-			if err := os.WriteFile(dst+".new", data, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Rename(dst+".new", dst); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	replace(ca.Issue(t, peertls.AppURI))
+	rotateLeaf(t, leaf, ca.Issue(t, peertls.AppURI))
 	if string(check()) == first {
 		t.Fatal("client certificate did not rotate")
 	}
-	replace(ca.Issue(t, peertls.MCPEdgeURI))
+	rotateLeaf(t, leaf, ca.Issue(t, peertls.MCPEdgeURI))
 	if _, _, err := tlsHandshake(t, clientTLS, serverTLS); err == nil {
 		t.Fatal("accepted changed local identity")
 	}
 	if _, err := client.TLSConfig(); err == nil {
 		t.Fatal("accepted certificate not matching configured client_uri")
 	}
-	replace(ca.IssueWithUsage(t, peertls.AppURI, x509.ExtKeyUsageServerAuth))
+	rotateLeaf(t, leaf, ca.IssueWithUsage(t, peertls.AppURI, x509.ExtKeyUsageServerAuth))
 	if _, err := client.Credentials(); err == nil {
 		t.Fatal("accepted local leaf without clientAuth")
 	}

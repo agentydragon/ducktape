@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"github.com/google/uuid"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -195,4 +196,17 @@ func decode(object []byte, version, templateUID, identityName, identityUID strin
 		sandbox.Spec.Identity.UID = identityUID
 	}
 	return &sandbox, nil
+}
+
+// NameByUID resolves a live record; a UID that is not a UUID names none. Callers must still check the UID at use.
+func (s *Store) NameByUID(ctx context.Context, namespace, uid string) (string, error) {
+	if _, err := uuid.Parse(uid); err != nil {
+		return "", apierrors.NewNotFound(sandboxResource, uid)
+	}
+	var name string
+	err := s.db.QueryRowContext(ctx, `SELECT name FROM sandbox_record WHERE namespace = $1 AND uid = $2`, namespace, uid).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", apierrors.NewNotFound(sandboxResource, uid)
+	}
+	return name, err
 }

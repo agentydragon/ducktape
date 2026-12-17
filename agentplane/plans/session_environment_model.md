@@ -9,8 +9,8 @@
 
 ## Decision status
 
-**Selected model direction:** public, unscoped Session UUIDs distinct from harness-native IDs; one
-required environment for current native Sessions; central Sessions eventually able to have zero or
+**Selected model direction:** public, unscoped Session UUIDs distinct from harness-native IDs; native
+placement by HarnessStore Volume UID and harness kind; central Sessions eventually able to have zero or
 more environment attachments; Dispatcher PostgreSQL establishes logical Session existence without
 waiting for its owner; History remains separately stored; app archive is not Session deletion; and
 authorized unattended inbox notices can wake an environment. Record attachment transitions in
@@ -40,9 +40,115 @@ Agentplane `Identity` ([Sessions, identities and environments](#sessions-identit
 identities may share a Kubernetes account and none is auto-provisioned. Sessions execute as an exact
 Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cutover)).
 
+## Session placement rollout
+
+**Fixed-host rollout.** The Dispatcher creates a generation-one placement with each
+Session and validates it against the immutable creation receipt. A delivery lease captures
+that generation. The worker resolves the host after acquisition and the router checks
+the generation again before forwarding. The Runtime incarnation check is independent.
+Native delivery carries the generation and Environment UID. A missing guard is
+compatible only with an unfenced generation-one record. Before changing placement a
+future writer must stop routing, obtain a successful `FenceSession` response from the
+current Runtime and drain or reconcile already admitted work. The barrier serializes
+with creation and journal admission and survives restart. It does not cancel an
+existing turn. Failure or an unsupported RPC must block handoff. No writer calls
+this irreversible retirement operation during fixed-host service.
+
+The Dispatcher records the managed HarnessStore Volume UID and harness from a
+lease-fenced Runtime watch, then fills in the native ID after handshake. These fields
+survive loss of the watch and are omitted from public activity. `harness_ready` reports
+live attachment separately from admission; absence means no live native observation.
+A command cannot substitute a different store or native conversation for a saved one.
+
+Replication is asynchronous. A store lost before the watch reports a successful
+handshake can leave the Dispatcher without a complete reference. Treat incomplete
+references and legacy unmanaged Sessions as ineligible for moves. Never infer an old
+store from a Sandbox name. A future destination must validate the complete reference,
+restore the original state and install a new generation before accepting delivery.
+
+**Deployment checks.** Before enabling a placement writer, verify that all serving
+replicas enforce the generation and that the following query returns zero:
+
+```sql
+SELECT count(*) FROM session s LEFT JOIN session_placement p USING (session_id)
+WHERE p.generation IS DISTINCT FROM 1
+   OR p.environment_uid IS DISTINCT FROM s.sandbox_uid
+   OR p.environment_name IS DISTINCT FROM s.sandbox_name;
+```
+
+For rollback while hosts are fixed, roll back the delivery and reader changes first.
+Keep placement rows and the insert trigger. Preserve launch metadata for any Runtime
+that can read pinned records. Check Session creation, pending delivery and restart of
+an existing native Session before removing the rollback hold.
+
+**Target behavior.** An open Session should remain addressable by Session ID
+through the Dispatcher even when no Environment is attached or no harness is running.
+For native Sessions, the mutable part of placement is the execution host. The harness
+kind, HarnessStore Volume and native Session ID still identify the same conversation.
+For central Sessions, the sampler can receive input independently of executor readiness.
+
+1. **Separate placement from Session identity.** Move the Environment association out
+   of the immutable creation spec into an optional, versioned placement record in
+   Dispatcher PostgreSQL. Backfill existing Sessions with their exact Environment UIDs
+   and preserve current routing during migration.
+2. **Identify resumable native state.** Record the HarnessStore Volume UID and
+   harness-native Session ID. If the original store is unavailable, block resumption
+   instead of silently starting a new conversation.
+3. **Route at delivery time.** The Dispatcher resolves placement; the Environment
+   Service resolves the current Runtime incarnation. Expose harness readiness as
+   observed status, separate from command acceptance. Fence stale deliveries by
+   placement generation and Runtime incarnation.
+4. **Support detached Sessions.** Define authorization without a live Environment.
+   Detach automatically on Environment deletion, preserving history, notifications,
+   messages and queued work. Keep work that requires a host pending while detached.
+5. **Allow explicit attachment and reassignment.** Stop or fence the previous harness,
+   check authorization, Identity and storage compatibility, then resume on the chosen
+   Environment. Never adopt a same-name replacement implicitly.
+6. **Expose and verify the lifecycle.** Add management operations to the API, CLI,
+   frontend and Actions. Pass the staging test below before retiring fixed-placement
+   code. Defer automatic scheduling and provisioning.
+
+**Staging acceptance:** Start a native Session on A, have a conversation and create
+files. Delete A and send another message to the same Session ID while detached.
+Create B with the retained harness store and workspace, then explicitly attach the
+Session. Verify the original history and files, delivery of the queued message,
+and rejection of stale delivery from A.
+
+## Session relationships
+
+A **Session** carries the ongoing sequence of model requests, responses, tool calls and
+context compactions. We deliberately avoid “agent” as a domain term because it has several
+meanings. There is no separate Agent object that owns this sequence.
+
+- **Identity.** At any instant a Session has at most one Identity and an Environment serves
+  at most one Identity. Many Sessions and Environments may share it. Whether either binding
+  can [change over time](identity_ownership.md#changing-identity-together) is a separate question.
+- **Central execution.** The target is many-to-many: a central Session can attach to zero
+  or more Environments, each usable by many Sessions. V1 requires one fixed executor.
+- **Hosted execution.** Today native Sessions require one fixed Environment. The target
+  binds each Session to a HarnessStore Volume UID and harness kind. Once the harness
+  assigns a native ID, retain it to select the individual conversation within that store.
+  Two Codex Sessions can share the same Volume and app-server but resume different threads.
+  An unavailable store makes continuation unavailable. Never substitute an empty store.
+- **Inbox.** Each Session has its own inbox. A [subscription needs a destination](service_and_storage_boundaries.md#which-records-have-independent-utility)
+  even when the receiving Session has no attached Environment.
+- **Conversation.** An [authored conversation](../x/authored_conversation/README.md) is a
+  proposed thread that Sessions could read and write through message tools. Its authors
+  choose what to publish independently of each model's context window. The intended
+  relationship is many-to-many: a Session could participate in several conversations and
+  several Sessions could contribute to one. This is not a separate object in today's API.
+- **Workspace.** Sessions in one Environment intentionally share its workspace mount.
+  The Environment is today's workload isolation boundary. Separate Session IDs do not
+  isolate their actions or files. The [storage and compute review](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+  considers whether the workspace needs its own lifecycle.
+
 <a id="central-session-environment-independence"></a>
 
 ## Central Session without a required executor environment
+
+Two intended uses need zero attachments: a central Session that only chats with the user,
+and one whose only tools submit Actions. An Action may itself need compute without the
+Session attaching to it. See [independent lifetimes](service_and_storage_boundaries.md#when-does-an-environment-need-running-compute).
 
 **Later work; not part of Central sampler V1.** V1 stores the sampler conversation centrally but
 requires one exact executor environment in `SessionSpec.placement.central_sampler_v1`. That
@@ -90,11 +196,11 @@ exact-incarnation fencing when resolving or using an attachment.
 
 ## Two relationships, one Session
 
-Identify each Session by a globally unique UUID. Resolve that ID to the **Session owner** responsible for its commands and continuation. The owner tracks the selected harness and its durable state. Represent an environment-hosted native harness with exactly one required environment in its placement. A centrally hosted Session can have zero or more separately managed environment attachments.
-
 ### Who manages the Session
 
-A logical component scope: the Environment Runtime within an exact environment, or a central sampler scope. It accepts commands and knows the Session’s harness and continuation reference; it is not the harness process itself.
+Callers address a Session by its public UUID. The central sampler owns central continuation.
+For native work, resolve the store to the Environment Runtime currently authorized to host
+it. There may be no running host. A Runtime restart changes the route, not the Session.
 
 ### Where central work may happen
 
@@ -102,9 +208,22 @@ A named, optional relationship to an exact environment identity. A central Sessi
 
 ### A harness constraint
 
-A native harness placement names one required environment and a specific harness state store. The running process is replaceable; the environment is not a detachable attachment.
+Suppose Environment E1 hosts a native Session using HarnessStore H and Workspace W.
+A central Session also has an execution attachment to E1.
 
-**Key distinction.** A central Session can continue talking without an environment; one tool call can fail without ending it. A native Claude Session can be retained while its environment is suspended, but its harness cannot run elsewhere merely because the API has a Session ID.
+**Stop compute.** E1 still exists as a [composition](service_and_storage_boundaries.md#what-is-an-environment-across-backends)
+of Identity, storage references and compute configuration. The central attachment still
+targets E1, and E1 retains its reservation on H. Execution needs a running Runtime;
+an authorized wake can supply one without changing either relationship.
+
+**Delete E1.** Once teardown releases its Volumes:
+
+- Mounting W on E2 does not redirect the central Session. Its tools targeting E1 remain
+  unavailable until an explicit, authorized attachment change. Its sampler state survives.
+- A compatible E2 can resume the native Session only with H and its continuation mapping.
+  Confirm the old writer has stopped, recheck the acting Identity and authority, and
+  resolve all native Sessions sharing H to the same exclusive host. Moving W alone is insufficient.
+  Never replay an uncertain in-flight command on E2.
 
 Use _Session owner_, _native harness placement_ and _central environment attachment_ as domain concepts; the chosen Dispatcher PostgreSQL direction does not by itself require new Kubernetes CRDs, COSI resources, or network services. A normalized read-only view may show both environment relationships, but their write APIs and semantics differ.
 
@@ -112,25 +231,21 @@ Use _Session owner_, _native harness placement_ and _central environment attachm
 
 ## What exists, and what points where
 
-**Terminology correction:** the earlier draft used “Session home” for several different things. Here, **Session owner** is the responsible component scope; **harness placement** identifies the backend and any required environment; **continuation reference** identifies the durable store and native Session; and a **running harness process** is replaceable. None of these is the public Session UUID.
-
 ```mermaid
 flowchart LR
-    S[Session] --> O[Session owner]
-    S --> A[Optional central attachments]
-    O --> C[Harness continuation store]
-    O -. required native placement .-> E[Environment]
+    N[Native Session] --> H[HarnessStore Volume]
+    H -. reserved by .-> E[Environment]
+    S[Central Session] --> C[Central sampler]
+    S --> A[Optional execution attachments]
     A --> E
-    E --> I[Replaceable environment incarnation]
+    E -. when running .-> I[Replaceable compute]
 ```
 
-The dashed arrow represents the native harness placement’s required environment. The attachment path is for centrally hosted Sessions; it is not a second writable copy of the native placement.
-
-| Concept                    | What it is                                                                                                                                                                                              | Lifetime and ownership                                                                                                                                                             |
+| Concept                    | Meaning                                                                                                                                                                                                 | Lifetime                                                                                                                                                                           |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session                    | Globally unique public UUID, its logical principal, selected harness backend, and lifecycle.                                                                                                            | Managed by its assigned Session owner. Its identity survives host-process restarts; continuation after data loss depends on retained harness state.                                |
-| Session owner              | The logical component responsible for backend admission, execution and the mapping to a harness and its continuation; found by resolving the Session UUID. The Dispatcher owns the logical reservation. | The scope is an exact environment’s Runtime or a central sampler scope. It is not an individual process or a storage path.                                                         |
-| Harness placement          | The selected environment and harness state store, including which kind of harness manages it. The Session owner also retains the native Session ID once known.                                          | Multiple Sessions can share a harness store and running app-server; a store is not a process. Store identity, path and process identity have different lifetimes.                  |
+| Session owner              | The logical component responsible for backend admission, execution and the mapping to a harness and its continuation; found by resolving the Session UUID. The Dispatcher owns the logical reservation. | Resolve the current Runtime for the store or the sampler scope. It is not an individual process or a storage path.                                                                 |
+| Harness placement          | The selected HarnessStore Volume and harness kind. The Session owner also retains the native Session ID once known.                                                                                     | Multiple Sessions can share a harness store and running app-server; a store is not a process. Store identity, path and process identity have different lifetimes.                  |
 | Running harness            | A transient process: e.g. one Claude process, a shared Codex app-server, or the central sampler’s JavaScript host.                                                                                      | It can serve one or many Sessions. Process death does not itself delete the Session or prove work did not happen. Environment Runtime is the managing component, not this process. |
 | Continuation store         | State required to resume the actual harness. The Session owner locates it through a durable store reference and native conversation ID, which may be exposed to authorized callers.                     | May contain several Sessions; its concurrency and recovery rules are backend-specific. A transcript alone is not a replacement.                                                    |
 | Environment                | A logical execution target with a stable UID, workspace/resources and an execution contract.                                                                                                            | Pod/VM and Runtime instances can change while the same environment persists. Same name with a new UID is a new environment.                                                        |
@@ -150,7 +265,7 @@ The relationships are the same vocabulary; the supported operations are not nece
 
 **Owner and placement** Environment Runtime in exact environment `E1` manages the Session; the selected backend is Claude. Its continuation reference names the relevant Claude state and native Session ID when known.
 
-**Environment** `E1` is an inherent part of native harness placement, not an attachment that can be detached or retargeted. Additional environments for native Sessions are not planned now.
+**Environment** `E1` currently hosts the selected store. Changing its host requires a verified handoff.
 
 **Runtime** One Claude process for this Session under the current adapter; startup is lazy. State needed to resume remains in the designated native store.
 
@@ -164,7 +279,7 @@ The relationships are the same vocabulary; the supported operations are not nece
 
 **Control** Interrupting a turn targets one Session and turn. Restarting the shared server affects its hosted Sessions without silently replaying any of their work.
 
-**Environment** Each Session’s native placement names `E1`. Separate per-Session cwd and instructions do not make E1 an isolation boundary between them.
+**Environment** Both Sessions resolve their shared store to `E1`. Separate per-Session cwd and instructions do not make E1 an isolation boundary between them.
 
 ### A central Session can use zero, one, or many environments
 
@@ -182,7 +297,7 @@ Current behavior: [native Sessions](https://github.com/agentydragon/ducktape/blo
 
 ## Identify globally; resolve placement
 
-Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. Whether placement generations are needed and their precise representation remain implementation questions.
+Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. The [fixed-host rollout](#session-placement-rollout) records generation one and checks it during delivery.
 
 Every Session-targeted command requires a Dispatcher Session record; the record establishes the
 Session to address but is not itself permission to send or wake. When deletion races accepted work,
@@ -195,14 +310,14 @@ Dispatcher retains accepted commands and their delivery outcomes with the Sessio
 public address:  session_id = UUID
 
 resolve(session_id) → {
-  owner: environment_harness_host { environment_uid }
+  owner: native { harness_store_volume_uid, harness_kind }
        | central_sampler          { scope_id },
   placement_generation,
   state: reserving | assigned | unavailable | retired
 }
 
 // Native Session record, maintained by that owner:
-SessionRecord { session_id, environment_uid = E,
+SessionRecord { session_id,
                 harness_store = { kind: codex, store_id: X },
                 native_session_id = 12345  // once known
 }
@@ -211,12 +326,13 @@ SessionRecord { session_id, environment_uid = E,
 SessionRecord { session_id, continuation_key = session_id }
 ```
 
-For a native Session, resolve `S` to the Environment Runtime in environment `E`. The owner’s Session record identifies the harness backend, its actual state store and (once known) native conversation ID. A directory could return an authorized diagnostic view of those facts, but routing to E does not require every client to provide a filesystem path or native ID. For central Sessions, route to the logical sampler scope and use the public ID if that is its durable key.
-
-**Symmetry:** environment UID and native store reference are both placement/continuation facts. Neither is part of the public Session identity. The environment identifies the owner scope to reach; the store reference and native ID tell that owner which harness continuation to resume. Process identity and a connection endpoint are more transient still.
+Resolve the native store to a current host before dispatch. Fence each command to the
+exact Environment UID and Runtime incarnation. The native ID identifies a conversation
+within its harness and store; it grants no authority. Central commands route to the
+sampler scope, resolving a named attachment only when an operation needs one.
 
 **Gap to the target:** `CreateSession` still requires an exact environment, including for a
-central Session, and there is no placement generation. Existing native Runtime IDs also allow
+central Session. Placements remain fixed at generation one. Existing native Runtime IDs also allow
 non-UUID strings, so preserving existing identities needs a deliberate transition or alias policy.
 
 - **One placement authority:** the directory is the source of truth for UUID → assigned Session owner and placement generation. That owner is the authority for harness/store/native mapping. Do not let two independently writable records each claim they select the current owner.
@@ -232,18 +348,16 @@ The tradeoff is an additional availability and consistency dependency for global
 
 ## Make the difference structural
 
-A native harness's environment and specific harness state store are part of where and how it runs and resumes. A central sampler's environments are optional execution targets. Model those as different variants, rather than one editable list plus scattered backend-specific guards.
+The two placement variants identify where continuation lives. Only the central variant
+has independently editable execution attachments in this design.
 
 ```text
 SessionSpec {
   session_id: UUID
   harness_placement: oneof {
-    environment_hosted {
-      environment_uid: E        // required; exactly one
-      harness_store: {
-        kind: CODEX_APP_SERVER | CLAUDE_CLI
-        store_ref: X            // selected durable harness-state store
-      }
+    native {
+      harness_kind: CODEX_APP_SERVER | CLAUDE_CLI
+      harness_store_volume_uid: X
     }
     central_sampler {
       sampler_scope: C
@@ -258,7 +372,9 @@ NativeSession { native_session_id?, creation_state }
 
 ### Placement, not an attachment
 
-The native harness has exactly one environment and a chosen harness state store. Persist the store selection before starting native creation. No attach, detach, or ordinary edit can silently replace them. A future native multi-environment design is possible but not currently planned.
+Reserve the native store and harness kind before materialization. The native ID may
+arrive later. If native creation has an unknown outcome, recover the mapping before
+retrying. Editing attachments cannot replace the store or select another conversation.
 
 ### Explicit optional attachments
 
@@ -268,22 +384,22 @@ Session and Environment listing and pagination must follow this model; the
 [app listing follow-up](../app/TODO.md#session-and-environment-listings) is tracked with
 [`SESSION_HISTORY_PRESENTATION`](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox).
 
-A store reference identifies the particular harness state location (for example a Codex or Claude configuration directory) within the exact environment. It may resolve to a path, but should be stable across ordinary process restarts; it is not a PID or a socket. The Session owner uses the harness kind and store reference to locate or start the right harness. Do not assume every store supports concurrent writers or that one app-server per store is already a proven universal rule.
+A store reference identifies a HarnessStore Volume. The current host resolves the appropriate Codex or Claude directory on that Volume. It may resolve to a path, but should be stable across ordinary process restarts; it is not a PID or a socket. The Session owner uses the harness kind and store reference to locate or start the right harness. Do not assume every store supports concurrent writers or that one app-server per store is already a proven universal rule.
 
 **Two identities, even if their values happen to match:** the public Session UUID is Agentplane’s stable, globally unscoped identity; the harness-native Session ID identifies the conversation within its harness and store. The owner keeps the durable mapping between them. The native ID may be allocated by the harness and may not be known when the public Session is created. The native Session ID is therefore part of the durable Session-to-harness continuation mapping once known. It need not be in the immutable creation request: a harness may choose it during startup. It can be absent before native creation, or unresolved if creation may have happened but the result was lost. If importing an existing native Session, the caller can supply a scoped native reference subject to authorization and conflict checks. A known ID must be durably associated with the public UUID before reporting native creation as resolved; expose uncertain creation when the mapping cannot be proved.
 
 **Current adapters are different:** Claude currently generates a UUID in the adapter and passes it via `--session-id` on first launch; Codex obtains its thread ID from the `thread/start` response; the [upstream app-server request schema](https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/json/v2/ThreadStartParams.json) has no field for choosing that ID. Runtime records the resulting native ID after the handshake. Selecting a stable explicit store reference and handling the unknown-result boundary are proposed contract work, not a claim that the current implementation already guarantees them.
 
-Do not create a second persisted “required attachment” mirroring the environment in native placement. For a common UI or read API, derive a read-only relationship such as `{ environment: E, relationship: native_placement }` alongside central attachment views. It must not make the native environment appear detachable.
+Derive the current host from the store reservation. For a common UI or read API, derive a read-only relationship such as `{ environment: E, relationship: native_host }` alongside central attachment views. It must not make the native environment appear detachable.
 
-**Structure removes invalid representations, not all validation.** The owner validates the placement variant, nonempty exact environment UID and applicable harness-store selection when reserving the Session. A single domain operation enforces immutable native placement across every write path; the receiving Runtime rechecks exact UID and authority. A protobuf `oneof` alone does not enforce required fields, immutability, authorization, or distributed fencing.
+**Structure removes invalid representations, not all validation.** The owner validates the placement variant, exact store UID and applicable harness kind when reserving the Session. A single domain operation enforces immutable native placement across every write path; the receiving Runtime rechecks exact UID and authority. A protobuf `oneof` alone does not enforce required fields, immutability, authorization, or distributed fencing.
 
-| Operation          | Environment-hosted native Session                                                                                                                     | Central sampler Session                                                                       |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Create             | Require one exact environment and select a specific harness state store; durably bind placement. A harness-assigned native ID can be populated later. | Reserve independently of an environment; initial attachments are optional.                    |
-| Attach / detach    | Not supported for now. An attempt returns an explicit unsupported or failed-precondition result.                                                      | Explicit, authorized change of a named attachment, subject to implementation capabilities.    |
-| Change environment | Not a generic spec edit. A future migration would need explicit semantics for native state, authorization and fencing.                                | Attach/detach changes optional targets; never silently retarget an old UID or in-flight work. |
-| Suspend / resume   | The same logical environment can stop and later get a new Runtime incarnation; the required placement stays the same UID.                             | An attachment may become unavailable while the central Session continues.                     |
+| Operation          | Environment-hosted native Session                                                                                      | Central sampler Session                                                                       |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Create             | Reserve a specific HarnessStore Volume and harness kind. A harness-assigned native ID can be populated later.          | Reserve independently of an environment; initial attachments are optional.                    |
+| Attach / detach    | Not supported for now. An attempt returns an explicit unsupported or failed-precondition result.                       | Explicit, authorized change of a named attachment, subject to implementation capabilities.    |
+| Change environment | Not a generic spec edit. A future migration would need explicit semantics for native state, authorization and fencing. | Attach/detach changes optional targets; never silently retarget an old UID or in-flight work. |
+| Suspend / resume   | The same logical environment can stop and later get a new Runtime incarnation; the store UID stays the same.           | An attachment may become unavailable while the central Session continues.                     |
 
 **For central attachments:** use stable Session-local attachment IDs, target UIDs and revisions; reusing a name after detach creates a new attachment identity. Desired attachment state is distinct from reachability and a live connection. Operations capture attachment ID, revision and target fences, and explicit detachment prevents new calls without claiming an in-flight effect was undone.
 
@@ -668,9 +784,20 @@ configuration is corrected by a new Session UUID; a future edit-and-retry operat
 design. Retained rejected Sessions may leave unused records, indefinitely for central Sessions under
 the current lifetime direction.
 
-**Setup and environment wake are explicit policy questions:** the operator suspects today's
-Session `setup_script` belongs to the Environment instead. Decide its owner, possible attachment or
-workspace scope, explicit authority, readiness/failure and no-replay behavior under
+Today a hosted Session starts in an existing Environment. If its `setup_script` fails,
+keep the failure visible for later inspection, even if the harness never becomes ready.
+For example, show which Session attempted setup, the exit status and relevant output.
+Users should be able to close or archive the failed Session and start a new one with
+corrected configuration. Do not offer an in-place retry of a failed setup script.
+
+**Setup remains open (2026-12-14).** Consider removing both Session setup and Environment
+initialization scripts. Instructions could tell the Session which repository to clone and
+how to prepare it. There is no current need for a script that runs on resume.
+
+If scripted workspace setup stays, prefer running it once when creating the workspace.
+The workspace may exist before any compute can act as an Identity authorized to clone
+a private repository. Could setup wait until the first mount with that authority?
+Compare the options for shared workspaces and delegated Sessions under
 [`SESSION_ENVIRONMENT_SETUP_DESIGN`](task_dag.md#session_environment_setup_design--choose-where-setup-belongs).
 A zero-Environment Session cannot run an Environment script; do not silently select a target or
 implicitly repeat setup on later attachments. Opening must not require wake for acknowledgement;
@@ -681,7 +808,19 @@ Where callers need progress, expose it through the existing get/watch mechanisms
 
 ### Environment deletion and explicit Session deletion
 
-Explicit Session deletion is not implemented. The selected identity policy is that callers use
+**Preferred app behavior (2026-12-14).** Block Environment deletion while any open Session
+is hosted there or attached to it. Ask the user to close hosted Sessions and either close
+or detach attached central sampler Sessions. Central V1 has a fixed executor, so detaching
+requires the planned attachment model. Whether the backend also enforces this check remains open.
+
+After deletion, keep the closed hosted Sessions and their History readable. Explain why they
+cannot reopen: deleting the Environment removed the volume containing their Codex or
+Claude Code harness state. Under the [planned storage model](service_and_storage_boundaries.md#what-is-an-environment-across-backends),
+releasing compute preserves that volume. Check [whether the harness store survives](session_lifecycle.md#one-stored-state-restartability-derived)
+when assessing restartability. A missing compute instance alone does not mean the Session is lost.
+
+The [explicit Session deletion policy](service_and_storage_boundaries.md#delete-one-session-by-id)
+is not implemented. The selected identity policy is that callers use
 globally unique Session UUIDs and do not deliberately reuse them; Dispatcher has no permanent UUID
 marker or cross-database uniqueness check after a future explicit deletion. History remains a
 separate store with its own retention and can reject conflicting attribution, but it is not a
@@ -716,6 +855,11 @@ Consumers depend on this: the app sends to eligible dormant Sessions, Actions do
 ### Required: unattended inbox notice can wake
 
 Notification Service already persists a notice’s stable command ID, submits it to Dispatcher, and lets Dispatcher own the delivery wait. When the target’s current wake-on-send policy and authorization allow it, queued notice delivery can trigger a wake. Preserve the capability for an inbox notice to wake its recipient without a human or the app; do not require every inbox message to wake unconditionally. The existing inbox entry, notice, Dispatcher receipt, wake request and agent acknowledgement are separate facts.
+
+For messages between Sessions, confirming that B's inbox stored A's message may suffice.
+At most, Agentplane could tell A that it sent B a notice whose range included the message.
+That status is optional and says nothing about whether B read or acted on the message.
+If A needs a positive acknowledgment, it should ask B to reply.
 
 ### A · Keep Dispatcher wake
 
@@ -799,7 +943,8 @@ future zero-Environment path has shipped.
 **2. Resolve Session UUIDs to an authoritative placement.**
 
 The Dispatcher Session directory, typed native/central placement and Session-ID command routing
-are implemented. Remaining: a placement generation, routing central Sessions to a stable sampler
+are implemented, including generation checks for fixed hosts. Remaining: fencing in-flight
+requests across reassignment, routing central Sessions to a stable sampler
 scope rather than a fixed executor environment, and a review of the separate database-independent
 integration-tier idea on its own merits. Preserve native UID checks, same-ID idempotency, caller
 authority, queued-versus-owner admission, and existing Sessions. Do not guess an owner from a mutable
@@ -837,7 +982,7 @@ Only after the contracts work, assess whether to regroup services, expose a sepa
 
 **Agreed · Attachment transitions in History.** Recording every attachment transition is a correctness requirement, but not high priority. Today History retains one Sandbox association, insufficient for a central Session with zero or many environments. Design durable, time-qualified provenance and historical read authority. If the History view is deferred, identify the temporary coverage gap and avoid claiming complete provenance; consider capturing transition evidence at mutation time because missed changes may not be reconstructible later.
 
-**Agreed · Central Sessions persist.** There is no automatic Session end or garbage collection. Dispatcher owns archive state; archiving closes admission and changes Thread visibility without deleting the Session or History. Notification behavior remains in the [archive design](task_dag.md#session_archive_contract--what-archiving-a-session-means). The App implementation was the conservative starting point. Deleting an attached environment does not delete the central Session. **Low-priority TODO:** consider a future explicit delete operation and its treatment of in-flight work, notices, continuation, History and identity reuse.
+**Agreed · Central Sessions persist.** There is no automatic Session end or garbage collection. Dispatcher owns archive state; archiving closes admission and changes Thread visibility without deleting the Session or History. The [subscription decision](session_lifecycle.md#2-what-does-stop-do-to-subscriptions) covers cancellation on close and the message on reopen. Deleting an attached environment does not delete the central Session. **Low-priority TODO:** consider a future explicit delete operation and its treatment of in-flight work, notices, continuation, History and identity reuse.
 
 **Priority E · Which events can wake?** Unattended inbox notices must be capable of authorized wake; the existing Notification → Dispatcher path already supports it. Recommend keeping that path initially unless a concrete ownership or simplification case supports moving it. Decide whether human sends and central attachment tool calls may also cause wake, and how requested stops, policy and no-replay behavior apply.
 
@@ -980,10 +1125,15 @@ alone, so agent identity is not tied to the API server. A Session's principal is
 therefore an Identity, not a ServiceAccount. Identities that exist only for one
 Session remain wanted from the app; their provisioning is open.
 
+**2026-12-14 · Separate address, placement and readiness.** The
+[placement rollout](#session-placement-rollout) proposes explicit host reassignment
+while preserving native continuation identity. Earlier restrictions on moving native
+Sessions describe the baseline before this rollout. Automatic scheduling is deferred.
+
 **Still open:** directory availability and stale-route fencing; the boundary with
 harness owners; command-receipt, inbox and History cleanup/provenance; cross-store
-recovery and transition from existing non-UUID native IDs; whether Sessions move or
-expose native/store references; and authority for central Sessions without an
+recovery and transition from existing non-UUID native IDs; whether to expose
+native/store references; and authority for central Sessions without an
 Environment. Preserve exact UID fences and retained evidence.
 
 **Maintenance rule:** amend this log when discussion changes the model. Keep approved

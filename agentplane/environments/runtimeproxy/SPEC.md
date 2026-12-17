@@ -29,23 +29,18 @@ Dispatcher delivery Leases coordinate queue delivery independently of proxy conn
 
 ## Destination and deadline
 
-EnvironmentRuntime and HarnessHost callers send each of these metadata keys exactly once, with
-a non-empty value:
+EnvironmentRuntime and HarnessHost callers name the environment by sending
+`x-agentplane-environment-uid` exactly once, with a non-empty value.
 
-- `x-agentplane-sandbox`
-- `x-agentplane-sandbox-namespace`
-- `x-agentplane-sandbox-uid`
-- `x-agentplane-sandbox-owner-namespace`
-- `x-agentplane-sandbox-owner-name`
-
-The proxy returns `INVALID_ARGUMENT` for missing, repeated or empty values, and `NOT_FOUND` for
-a missing Sandbox or a mismatched destination or owner. It checks for a matching ready workload
-and callable local connection. Unavailable routing returns `UNAVAILABLE`.
+The proxy returns `INVALID_ARGUMENT` for a missing, repeated or empty value, and `NOT_FOUND` when no
+environment has that UID. It resolves the UID through the Environments records, then checks for a
+matching ready workload and callable local connection. Unavailable routing returns `UNAVAILABLE`.
 
 Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
 value returns `INVALID_ARGUMENT`. After validating the destination, a changed incarnation
 returns `ABORTED` before forwarding. Executor carries destination and incarnation in its
-[typed request](../../env/runtime/execution/SPEC.md#ownership-and-admission).
+[typed request](../../env/runtime/execution/SPEC.md#ownership-and-admission); the proxy routes on the
+destination's environment UID.
 Forwarded calls retain the caller's deadline.
 
 ## Environment Runtime proxy authorization
@@ -54,7 +49,7 @@ Admission uses exact service SVIDs with no TokenReview resolver or proxy bearer 
 Bearer metadata is refused even alongside an admitted service certificate. Workload Identity
 SVIDs and delegation grant no proxy admission.
 
-- `environment_service.runtime_proxy.session_callers` grants HarnessHost `CreateSession`, `SubmitInput`, `ChangeModel`,
+- `environment_service.runtime_proxy.session_callers` grants HarnessHost `CreateSession`, `FenceSession`, `SubmitInput`, `ChangeModel`,
   `ChangeReasoningEffort`, `InterruptTurn`, `ListSessions` and `WatchSessions`,
   to exact Sessions service actors. Dispatcher workers present their Sessions certificate across replicas; they replace
   outgoing metadata and never forward a caller's credentials. There is no startup TokenReview or own-Pod authentication

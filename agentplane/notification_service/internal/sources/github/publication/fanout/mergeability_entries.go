@@ -10,26 +10,15 @@ import (
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	githubstoragecodec "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/storagecodec"
 
-	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/google/uuid"
 )
 
 // readMergeability runs under current access and subject fences.
 // Each subscription has its own boundary, so a new subscriber can receive an already-observed conflict
 // without replaying historical transitions or changing what existing subscribers receive. Consuming the page
 // moves that boundary.
-func (c *Coordinator) readMergeability(ctx context.Context, tx transaction.Tx, subscriptionID uuid.UUID, subject githubstate.SubjectKey, fences []githubstate.AccessFence) (page, error) {
-	if subject.Kind != "pull_request" {
-		return page{}, nil
-	}
-	var after int64
-	var initialized bool
-	source, err := githubSourceOf(ctx, tx, subscriptionID,
-		"github_mergeability_after_sequence, github_mergeability_initialized", &after, &initialized)
-	if err != nil {
-		return page{}, err
-	}
+func (r *Recording) readMergeability(ctx context.Context, tx transaction.Tx, source githubmodel.Source, after int64, initialized bool) (page, error) {
+	subscriptionID, subject, access := r.SubscriptionID, r.Subject, r.Fence.Key
 	selected := false
 	for _, filter := range source.Filters() {
 		if filter.Event == githubmodel.EventMergeabilityChanged {
@@ -59,17 +48,6 @@ func (c *Coordinator) readMergeability(ctx context.Context, tx transaction.Tx, s
 	}
 	if err != nil {
 		return page{}, err
-	}
-	var access *githubstate.AccessKey
-	for _, fence := range fences {
-		if fence.Key.RepositoryID == subject.RepositoryID {
-			key := fence.Key
-			access = &key
-			break
-		}
-	}
-	if access == nil {
-		return page{}, errors.New("mergeability recording needs its repository access")
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT sequence, payload FROM github_mergeability_event
 		WHERE app_id = $1 AND installation_id = $2 AND repository_id = $3 AND pull_request_number = $4

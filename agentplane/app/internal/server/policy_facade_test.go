@@ -5,15 +5,13 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	egresspb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
 	rulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -26,6 +24,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -65,9 +64,8 @@ func policyUpstream(t *testing.T, service policypb.PolicyServiceServer) streamht
 	server := grpc.NewServer(append(methods.ServerOptions(time.Second), grpc.Creds(serverCredentials))...)
 	policypb.RegisterPolicyServiceServer(server, service)
 	address := grpcserver.Serve(t, server)
-	appSVID := ca.Issue(t, peertls.AppURI)
-	return appFacadesForTest(t, address, settings.Config{
-		PolicyServiceTLS: &peertls.ClientTLS{CAFile: ca.RootFile, ServerURI: peertls.PolicyControllerURI, CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI},
+	return appFacadesForTest(t, address, &appconfig.Settings{
+		PolicyServiceTls: transporttesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, peertls.PolicyControllerURI)),
 	}).PolicyHTTP
 }
 
@@ -141,12 +139,12 @@ func (s *identityDeleteService) DeleteIdentity(_ context.Context, request *polic
 func TestGeneratedPolicyFacadeRelaysIdentityDeleteRefusal(t *testing.T) {
 	service := &identityDeleteService{}
 	upstream := policyUpstream(t, service)
-	request := httptest.NewRequest(http.MethodDelete, "/upstream/policy/v1/identities/fake-policies/fake-agent?uid=uid-1", nil)
+	request := httptest.NewRequest(http.MethodDelete, "/upstream/policy/v1/identity-uids/uid-1?validateOnly=true", nil)
 	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/identities/fake-policies/fake-agent", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/identity-uids/uid-1", ""); err != nil {
 		t.Fatal(err)
 	}
-	if service.request.GetNamespace() != "fake-policies" || service.request.GetName() != "fake-agent" || service.request.GetUid() != "uid-1" {
+	if service.request.GetNamespace() != "" || service.request.GetName() != "" || service.request.GetUid() != "uid-1" || !service.request.GetValidateOnly() {
 		t.Fatalf("request = %v", service.request)
 	}
 	type violation struct {
@@ -172,25 +170,23 @@ func TestGeneratedPolicyFacadeRelaysIdentityDeleteRefusal(t *testing.T) {
 
 type egressFacadeService struct {
 	egresspb.UnimplementedEgressAdminServer
-	authorization []string
+	authorization  []string
+	clientIdentity string
 }
 
 func (s *egressFacadeService) WatchCredentials(_ *egresspb.WatchCredentialsRequest, stream grpc.ServerStreamingServer[egresspb.WatchCredentialsResponse]) error {
+	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
 	return stream.Send(&egresspb.WatchCredentialsResponse{Frame: &egresspb.WatchCredentialsResponse_Snapshot{Snapshot: &egresspb.CredentialSnapshot{Credentials: []*rulespb.Credential{{Name: "github", Uid: "uid", Description: "GitHub access"}}}}})
 }
 
-func TestGeneratedEgressFacadeUsesAppToken(t *testing.T) {
-	server := grpc.NewServer()
+func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
 	service := &egressFacadeService{}
-	egresspb.RegisterEgressAdminServer(server, service)
-	address := grpcserver.Serve(t, server)
-	token := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(token, []byte("egress-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, settings.Config{EgressAdminTokenFile: token, EgressAdminTimeoutSeconds: 1}).EgressHTTP
+	address, tls := appMTLSPeer(t, peertls.EgressProxyURI, func(server *grpc.Server) {
+		egresspb.RegisterEgressAdminServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTls: tls, EgressAdminTimeout: proto.Float64(1)}).EgressHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/egress/v1/credentials:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/credentials:watch", ""); err != nil {
@@ -199,7 +195,7 @@ func TestGeneratedEgressFacadeUsesAppToken(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"description":"GitHub access"`) {
 		t.Fatalf("response = %d %s", response.Code, response.Body.String())
 	}
-	if len(service.authorization) != 1 || service.authorization[0] != "Bearer egress-token" {
-		t.Fatalf("authorization = %v", service.authorization)
+	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
+		t.Fatalf("authorization=%v peer=%q", service.authorization, service.clientIdentity)
 	}
 }

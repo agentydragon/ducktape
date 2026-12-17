@@ -1,13 +1,13 @@
 package proxy
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy/revocationtestsettings"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/bazelbuild/rules_go/go/runfiles"
 )
@@ -17,10 +17,10 @@ const revocationTestConfigEnv = "AGENTPLANE_EGRESS_REVOCATION_TEST_CONFIG_FILE"
 var revocationTestConfigRlocation string
 
 type revocationTestSettings struct {
-	SetupTimeout      time.Duration `yaml:"setup_timeout"`
-	PolicyChangeBound time.Duration `yaml:"policy_change_bound"`
-	KnownExpiryBound  time.Duration `yaml:"known_expiry_bound"`
-	BindingLifetime   time.Duration `yaml:"binding_lifetime"`
+	SetupTimeout      time.Duration
+	PolicyChangeBound time.Duration
+	KnownExpiryBound  time.Duration
+	BindingLifetime   time.Duration
 }
 
 func loadRevocationTestSettings() (revocationTestSettings, error) {
@@ -32,24 +32,16 @@ func loadRevocationTestSettings() (revocationTestSettings, error) {
 			return revocationTestSettings{}, err
 		}
 	}
-	var settings revocationTestSettings
-	if err := configfile.DecodeKnownFieldsFile(path, &settings); err != nil {
+	settings := &revocationtestsettings.RevocationTestSettings{}
+	if err := protosettings.Load(path, settings); err != nil {
 		return revocationTestSettings{}, err
 	}
-	for _, field := range []struct {
-		name  string
-		value time.Duration
-	}{
-		{"setup_timeout", settings.SetupTimeout},
-		{"policy_change_bound", settings.PolicyChangeBound},
-		{"known_expiry_bound", settings.KnownExpiryBound},
-		{"binding_lifetime", settings.BindingLifetime},
-	} {
-		if field.value <= 0 {
-			return revocationTestSettings{}, fmt.Errorf("%s is required and must be positive", field.name)
-		}
-	}
-	return settings, nil
+	return revocationTestSettings{
+		SetupTimeout:      settings.GetSetupTimeout().AsDuration(),
+		PolicyChangeBound: settings.GetPolicyChangeBound().AsDuration(),
+		KnownExpiryBound:  settings.GetKnownExpiryBound().AsDuration(),
+		BindingLifetime:   settings.GetBindingLifetime().AsDuration(),
+	}, nil
 }
 
 func revocationSettings(t *testing.T) revocationTestSettings {
@@ -70,7 +62,6 @@ func TestRevocationTimingsCanBeOverriddenByFile(t *testing.T) {
 	}
 
 	for name, contents := range map[string]string{
-		"unknown key":     overridden + "policy_partition_cutoff: 30s\n",
 		"missing bound":   strings.ReplaceAll(overridden, "known_expiry_bound: 750ms\n", ""),
 		"zero bound":      strings.ReplaceAll(overridden, "750ms", "0s"),
 		"second document": overridden + "---\nsetup_timeout: 1s\n",

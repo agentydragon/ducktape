@@ -66,8 +66,8 @@ func TestCleanupLocksMissingSessionLease(t *testing.T) {
 	if err := store.DB.QueryRowContext(ctx, "SELECT state_value FROM dispatch WHERE command_id=$1", row.CommandID).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
-	if state != FailedState {
-		t.Fatalf("unsent cleanup state = %s, want %s", state, FailedState)
+	if state != QueueState {
+		t.Fatalf("unsent cleanup state = %s, want %s", state, QueueState)
 	}
 	successor := <-acquired
 	if successor.err != nil || successor.owner == nil {
@@ -193,6 +193,25 @@ func TestSessionLeaseDoesNotRequireAnEnvironment(t *testing.T) {
 	}
 }
 
+func TestDetachedInputIsInvisibleToDelivery(t *testing.T) {
+	ctx := t.Context()
+	store := testStore(t, 3)
+	row, err := enqueueWithSession(t, store, ctx, "detached", "gone", sandboxUID, input("held", "pending"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model a retained queue independently of deletion settlement.
+	if _, err := store.DB.ExecContext(ctx, "UPDATE session SET environment_deleted_at=now() WHERE session_id=$1", row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if work, err := store.SessionsWithPendingWork(ctx); err != nil || len(work) != 0 {
+		t.Fatalf("recovery scheduled detached work: %+v %v", work, err)
+	}
+	if session, command, err := store.SessionHead(ctx, row.SessionID); err != nil || session != nil || command != nil {
+		t.Fatalf("detached delivery head: %+v %+v %v", session, command, err)
+	}
+}
+
 func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 	store := testStore(t, 3)
 	ctx := t.Context()
@@ -237,5 +256,88 @@ func TestPendingScanRecoversStrandedWorkWithoutLeaseRows(t *testing.T) {
 	opening, head, err = store.SessionHead(ctx, commandSessionID)
 	if err != nil || opening != nil || head == nil || head.State != QueueState || !head.DeliveryAttempted {
 		t.Fatalf("recovered command head: %v %v %v", opening, head, err)
+	}
+}
+
+func TestSessionCreationRequiresExactPlacement(t *testing.T) {
+	s := testStore(t, 3)
+	ctx := t.Context()
+	const id = "test-placement"
+	create := func() (*Session, error) {
+		return createSession(s, ctx, id, "original", sandboxUID, &sessionpb.SessionSpec{}, nil)
+	}
+	for range 2 {
+		session, err := create()
+		if err != nil || session.PlacementGeneration != 1 {
+			t.Fatalf("create or retry: %v, %v", session, err)
+		}
+	}
+	if _, err := s.DB.ExecContext(ctx, "UPDATE session_placement SET environment_uid=gen_random_uuid() WHERE session_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetSession(ctx, id); err == nil {
+		t.Fatal("accepted placement for a same-name replacement")
+	}
+}
+
+func TestPlacementChangeFencesLiveLease(t *testing.T) {
+	s := testStore(t, 3)
+	ctx := t.Context()
+	row, err := enqueueWithSession(t, s, ctx, "placement-change", "original", sandboxUID, input("pending", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := claimSessionOwner(t, s, row.SessionID)
+	if _, err := s.DB.ExecContext(ctx, "UPDATE session_placement SET generation=generation+1 WHERE session_id=$1", row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RenewSessionLease(ctx, owner); !errors.Is(err, lease.ErrLost) {
+		t.Fatalf("stale lease renewed: %v", err)
+	}
+	if claimed, err := s.Settle(ctx, row.CommandID, owner, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed != nil {
+		t.Fatalf("stale generation claimed work: %v %v", claimed, err)
+	}
+	if err := s.ReleaseSessionLease(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	successor := claimSessionOwner(t, s, row.SessionID)
+	if successor.PlacementGeneration != 2 {
+		t.Fatalf("successor generation = %d", successor.PlacementGeneration)
+	}
+	if claimed, err := s.Settle(ctx, row.CommandID, successor, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed == nil {
+		t.Fatalf("new generation lost queued work: %v %v", claimed, err)
+	}
+}
+
+func TestPeerRecoversAttemptAcrossPlacementGeneration(t *testing.T) {
+	ctx := t.Context()
+	s, url := testStoreWithURL(t, 3)
+	peer, _ := connectStore(t, ctx, url)
+	row, err := enqueueWithSession(t, s, ctx, "moving", "original", sandboxUID, input("attempted", "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := claimSessionOwner(t, s, row.SessionID)
+	if claimed, err := s.Settle(ctx, row.CommandID, stale, []dispatcherpb.DeliveryState{QueueState}, DeliveringState, "", nil); err != nil || claimed == nil {
+		t.Fatalf("claim: %v, %v", claimed, err)
+	}
+	if marked, err := s.MarkDeliveryAttempt(ctx, row.CommandID, stale); err != nil || !marked {
+		t.Fatalf("attempt: %t, %v", marked, err)
+	}
+	// The host name and UID are unchanged. Only the generation distinguishes the attempts.
+	if _, err := peer.DB.ExecContext(ctx, "UPDATE session_placement SET generation=generation+1 WHERE session_id=$1", row.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	if settled, err := s.Settle(ctx, row.CommandID, stale, []dispatcherpb.DeliveryState{DeliveringState}, FailedState, "late", nil); err != nil || settled != nil {
+		t.Fatalf("late result committed: %v, %v", settled, err)
+	}
+	expireSessionLease(t, s, stale)
+	next := claimSessionOwner(t, peer, row.SessionID)
+	if recovered, err := peer.RecoverSession(ctx, next); err != nil || !recovered {
+		t.Fatalf("peer recovery: %t, %v", recovered, err)
+	}
+	got, err := peer.GetDispatch(ctx, row.CommandID)
+	if err != nil || got.State != QueueState || !got.DeliveryAttempted {
+		t.Fatalf("lost uncertain delivery: %v, %v", got, err)
 	}
 }

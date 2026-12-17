@@ -21,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -34,6 +35,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -43,6 +45,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -50,8 +53,6 @@ import (
 )
 
 const (
-	// shutdownGrace bounds how long open calls may finish once the process is told to stop.
-	shutdownGrace = 5 * time.Second
 	// Journal writers heartbeat on an idle call every 10 s (session_ingress.proto).
 	ingressSilenceLimit = 30 * time.Second
 )
@@ -102,25 +103,25 @@ func openDatabaseWithApplicationName(ctx context.Context, databaseURL string, co
 
 // run serves on the configured addresses, authenticating workload certificates through PolicyService.
 func run(ctx context.Context, c config) error {
-	if err := migrate.Run(ctx, c.DatabaseURL, migrations.Up, migrate.WithMigrationTimeout(seconds(c.MigrationTimeoutSeconds))); err != nil {
+	if err := migrate.Run(ctx, c.databaseURL, migrations.Up, migrate.WithMigrationTimeout(c.migrationTimeout())); err != nil {
 		return err
 	}
-	rpcListener, err := netlistener.Open(c.RPC.ListenAddress)
+	rpcListener, err := netlistener.Open(c.settings.GetRpc().GetListenAddress())
 	if err != nil {
 		return err
 	}
 	defer rpcListener.Close()
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.policyService(), identitycache.StandardGrace)
 	if err != nil {
 		return err
 	}
 	defer stopIdentities()
-	if c.PolicyNamespace == "" {
+	if c.settings.GetPolicyNamespace() == "" {
 		return serve(ctx, c, rpcListener, policyClient, identities, nil)
 	}
 	health := watchhealth.New()
 	watches := reader.NewWatches(health)
-	policy, err := reader.WatchPolicy(watches, policyClient, c.PolicyNamespace, identities)
+	policy, err := reader.WatchPolicy(watches, policyClient, c.settings.GetPolicyNamespace(), identities)
 	if err != nil {
 		return err
 	}
@@ -145,12 +146,13 @@ type identityView interface {
 // serve answers the read API and journal ingress on one native gRPC listener until ctx ends. It reports SERVING only
 // once identities can answer: a workload that connected earlier would be refused as UNAVAILABLE.
 func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient policypb.PolicyServiceClient, identities identityView, resolve func(reader.Identity) sessionaccess.Scope) error {
-	svids, err := policyservice.SVIDResolver(policyClient, c.Ingress.WriterNamespaces)
+	ingressSettings := c.settings.GetIngress()
+	svids, err := policyservice.SVIDResolver(policyClient, ingressSettings.GetWriterNamespaces())
 	if err != nil {
 		return err
 	}
 	// Schema initialization precedes the runtime pools; the read API's pool never writes.
-	readURL, err := readOnly(c.DatabaseURL)
+	readURL, err := readOnly(c.databaseURL)
 	if err != nil {
 		return err
 	}
@@ -159,43 +161,54 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	defer readDB.Close()
-	foldDB, err := openDatabase(ctx, c.DatabaseURL, 4)
+	foldDB, err := openDatabase(ctx, c.databaseURL, 4)
 	if err != nil {
 		return err
 	}
 	defer foldDB.Close()
-	ingressDB, err := openDatabase(ctx, c.DatabaseURL, 12)
+	ingressDB, err := openDatabase(ctx, c.databaseURL, 12)
 	if err != nil {
 		return err
 	}
 	defer ingressDB.Close()
-	hub, err := wakeups.Listen(ctx, c.DatabaseURL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
+	hub, err := wakeups.Listen(ctx, c.databaseURL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
 	if err != nil {
 		return fmt.Errorf("History Service PostgreSQL listener unavailable: %w", err)
 	}
 	defer hub.Close()
 
-	// The read store never appends, so it settles nothing.
-	history := storage.NewStore(readDB, storage.Options{})
+	appendMetrics, err := storage.NewAppendMetrics(otel.Meter("agentplane/history-service"))
+	if err != nil {
+		return fmt.Errorf("configure History append metrics: %w", err)
+	}
+	ingressOptions := storage.Options{
+		SettleDeltas:        ingressSettings.GetSettleDeltas(),
+		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
+		AppendMetrics:       appendMetrics,
+		HTTPBodyRetention:   c.httpBodyRetention,
+	}
+	// Readers apply the same capture-time window as the ingress cleanup worker.
+	history := storage.NewStore(readDB, storage.Options{
+		HTTPBodyRetention: ingressOptions.HTTPBodyRetention, SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
+	})
 	service := rpc.NewService(rpc.Options{
 		Access:         resolve,
-		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: c.NativeFrameReadBatchSize},
+		Reader:         &reads.Reader{DB: readDB, History: history, NativeFrameReadBatchSize: int(c.settings.GetNativeFrameReadBatchSize())},
 		Wakeups:        hub,
-		RequestTimeout: seconds(c.RequestTimeoutSeconds), WatchLease: seconds(c.WatchLeaseSeconds),
+		RequestTimeout: c.requestTimeout(), WatchLease: c.watchLease(),
 	})
 	methods := auth.HealthMethods()
 	// A watch or follow carries no deadline of its own, so the request timeout bounds its admission.
 	historyMethods := rpc.Methods(svids)
-	if len(c.ReaderServiceCallers) > 0 {
-		historyMethods, err = historyMethods.WithServiceCallers(rpc.ReadMethods(), c.ReaderServiceCallers)
+	if callers := c.settings.GetReaderServiceCallers(); len(callers) > 0 {
+		historyMethods, err = historyMethods.WithServiceCallers(rpc.ReadMethods(), callers)
 		if err != nil {
 			return fmt.Errorf("configure History service readers: %w", err)
 		}
 	}
-	if c.ServiceDelegation != nil {
-		historyMethods, err = historyMethods.WithServiceDelegation(
-			c.ServiceDelegation.Methods, c.ServiceDelegation.Actors, identities,
-		)
+	if settings := c.settings.GetServiceDelegation(); settings != nil {
+		delegation := auth.ServiceDelegationFromConfig(settings)
+		historyMethods, err = historyMethods.WithServiceDelegation(delegation.Methods, delegation.Actors, identities)
 		if err != nil {
 			return fmt.Errorf("configure History service delegation: %w", err)
 		}
@@ -206,24 +219,36 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 		return err
 	}
 	methods[statspb.JournalStatsService_Measure_FullMethodName] = statsRule
+	placementRule, err := auth.Services([]string{peertls.SessionsURI})
+	if err != nil {
+		return err
+	}
+	methods[session_ingresspb.NativeJournalPlacement_TransferSealed_FullMethodName] = placementRule
 	// Runner writes resolve a live workload SVID; central sampler writes use their exact service actor.
 	pushRule := auth.AnySubject(svids)
-	if c.Ingress.SamplerServiceActor != "" {
-		if pushRule, err = pushRule.AllowServiceCallers([]string{c.Ingress.SamplerServiceActor}); err != nil {
+	if sampler := ingressSettings.GetSamplerServiceActor(); sampler != "" {
+		maintenance, err := auth.Services([]string{sampler})
+		if err != nil {
+			return fmt.Errorf("configure Sampler journal maintenance caller: %w", err)
+		}
+		methods[session_ingresspb.HTTPBodyMaintenance_GetHTTPBodyHandoff_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetention_GetProtection_FullMethodName] = maintenance
+		methods[session_ingresspb.SamplerJournalRetention_ProtectPrefix_FullMethodName] = maintenance
+		if pushRule, err = pushRule.AllowServiceCallers([]string{sampler}); err != nil {
 			return fmt.Errorf("configure sampler service caller: %w", err)
 		}
 		if pushRule, err = pushRule.AllowServiceDelegationFrom(
-			[]auth.ServiceDelegator{{SPIFFEID: c.Ingress.SamplerServiceActor}}, identities,
+			[]auth.ServiceDelegator{{SPIFFEID: sampler}}, identities,
 		); err != nil {
 			return fmt.Errorf("configure sampler service delegation: %w", err)
 		}
 	}
 	methods[session_ingresspb.SessionJournalIngress_Push_FullMethodName] = pushRule
-	options := append(methods.ServerOptions(seconds(c.RequestTimeoutSeconds)), observability.GRPCServerOption(),
+	options := append(methods.ServerOptions(c.requestTimeout()), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
 			MinTime: 30 * time.Second, PermitWithoutStream: false,
 		}))
-	security, err := c.RPC.ServerCredentialsWithServices(peertls.HistoryIngressURI)
+	security, err := listener.ServerCredentialsWithServices(c.settings.GetRpc(), peertls.HistoryIngressURI)
 	if err != nil {
 		return err
 	}
@@ -235,16 +260,28 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	stopGate := identitycache.GateHealth(ctx, healthServer, identities.WaitCurrent)
 	defer stopGate()
 	healthpb.RegisterHealthServer(server, healthServer)
-	ingressOptions := storage.Options{SettleDeltas: c.Ingress.SettleDeltas}
-	if c.Ingress.EventBlockWrites {
-		ingressOptions.EventPackers, err = c.Ingress.packers()
+	if ingressSettings.GetEventBlockWrites() {
+		ingressOptions.EventPackers, err = eventPackers(ingressSettings)
 		if err != nil {
 			return fmt.Errorf("configure History event blocks: %w", err)
 		}
 	}
+	ingressHistory := storage.NewStore(ingressDB, ingressOptions)
+	session_ingresspb.RegisterNativeJournalPlacementServer(server, &ingress.NativeJournalPlacement{
+		History: ingressHistory, RequestTimeout: c.requestTimeout(),
+	})
+	session_ingresspb.RegisterHTTPBodyMaintenanceServer(server, &ingress.HTTPBodyMaintenance{
+		History: history, RequestTimeout: c.requestTimeout(),
+	})
+	session_ingresspb.RegisterSamplerJournalRetentionServer(server, &ingress.SamplerJournalRetention{
+		History: ingressHistory, RequestTimeout: c.requestTimeout(), AllowProtect: ingressSettings.GetAllowSamplerProtection(),
+	})
 	session_ingresspb.RegisterSessionJournalIngressServer(server, &ingress.Service{
-		History:             storage.NewStore(ingressDB, ingressOptions),
-		SamplerServiceActor: c.Ingress.SamplerServiceActor,
+		History:             ingressHistory,
+		CommitEntryLimit:    int(ingressSettings.GetCommitEntryLimit()),
+		CommitByteLimit:     int(ingressSettings.GetCommitByteLimit()),
+		FrameQueueLimit:     int(ingressSettings.GetFrameQueueLimit()),
+		SamplerServiceActor: ingressSettings.GetSamplerServiceActor(),
 		SilenceLimit:        ingressSilenceLimit,
 	})
 	changes, unsubscribe, err := hub.Subscribe(storage.ChannelHistory)
@@ -254,22 +291,28 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	defer unsubscribe()
 	foldContext, stopFold := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopFold()
+	// Keep draining scheduled expiries even after a policy change. Share the
+	// fold worker's lifecycle and configured maintenance bounds.
+	expiryDone := make(chan struct{})
+	go func() {
+		defer close(expiryDone)
+		ingressHistory.RunHTTPBodyExpiry(
+			foldContext,
+			c.httpBodyGCInterval(),
+			c.httpBodyGCBatchSize(),
+		)
+	}()
 	folded := make(chan struct{})
 	go func() {
 		defer close(folded)
-		projection.NewFoldRunner(foldDB, history, c.FoldConcurrency, c.FoldPageSize).
-			Run(foldContext, seconds(c.FoldIntervalSeconds), changes, healthServer)
+		projection.NewFoldRunner(foldDB, history, int(c.settings.GetFoldConcurrency()), int(c.settings.GetFoldPageSize())).
+			Run(foldContext, c.foldInterval(), changes, healthServer)
 	}()
 
 	failed := make(chan error, 1)
 	go func() { failed <- fmt.Errorf("gRPC listener: %w", server.Serve(rpcListener)) }()
 
-	var result error
-	select {
-	case result = <-failed:
-	case <-ctx.Done():
-		result = ctx.Err()
-	}
+	result := graceful.Wait(ctx, failed)
 	stopGate() // first, so a late SERVING cannot overwrite the shutdown status
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	// Open watches end with reconnect_required rather than holding the shutdown until their leases.
@@ -277,10 +320,11 @@ func serve(ctx context.Context, c config, rpcListener net.Listener, policyClient
 	// Let the fold hand back its leases while in-flight RPCs finish draining. Committed ingress history
 	// remains available for the next fold even when it has not yet been projected.
 	stopFold()
-	stopping, release := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
+	stopping, release := graceful.DrainContext(ctx)
 	defer release()
 	graceful.Stop(stopping, server)
 	<-folded
+	<-expiryDone
 	return result
 }
 
@@ -309,6 +353,20 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
+		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+			slog.Error("HTTP body cleanup monitor stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
+		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
+			slog.Error("History inline HTTP body cleanup stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	c, err := loadConfig()
 	if err != nil {
 		slog.Error("invalid History Service configuration", "error", err)
@@ -316,7 +374,7 @@ func main() {
 	}
 	if slices.Contains(os.Args[1:], "--migrate-only") {
 		_, err = migrate.RunOnly(ctx, os.Args[1:], databaseURLKey, migrations.Up,
-			migrate.WithMigrationTimeout(seconds(c.MigrationTimeoutSeconds)))
+			migrate.WithMigrationTimeout(c.migrationTimeout()))
 		if err != nil {
 			slog.Error("History Service migration failed", "error", err)
 			os.Exit(1)

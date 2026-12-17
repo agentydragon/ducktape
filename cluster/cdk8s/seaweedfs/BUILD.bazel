@@ -81,14 +81,17 @@ py_library(
     name = "monitoring",
     srcs = ["monitoring.py"],
     data = [
+        "repair-failures.promql",
         "s3-gateway-latency-high.promql",
         "s3-gateway-metrics-missing.promql",
         "s3-gateway-target-count-low.promql",
         "s3-request-errors-high.promql",
+        "sparse-replicas.promql",
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
         ":endpoints",
+        ":health_promql",
         ":public_s3",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
@@ -96,6 +99,12 @@ py_library(
         "@pypi//cdk8s",
         "@rules_python//python/runfiles",
     ],
+)
+
+py_library(
+    name = "health_promql",
+    srcs = ["health_promql.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
 )
 
 py_library(

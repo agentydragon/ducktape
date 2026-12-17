@@ -6,15 +6,18 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"time"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -62,9 +65,10 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	if err != nil {
 		return nil, status.Error(codes.Unavailable, "Policy access is unavailable")
 	}
-	defaults := &apppb.NewSandboxDefaults{WakeOnSend: h.config.NewSandboxDefaults.WakeOnSend}
-	if seconds := h.config.NewSandboxDefaults.IdleSuspendAfterSeconds; seconds != nil {
-		defaults.IdleSuspendAfterSeconds = seconds
+	configured := h.config.Settings.GetNewSandboxDefaults()
+	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}
+	if idle, ok := h.config.IdleSuspendAfter(); ok {
+		defaults.IdleSuspendAfterSeconds = proto.Int32(int32(idle / time.Second))
 	}
 	return &apppb.GetSandboxFormResponse{
 		PolicySets: sets.GetNames(), NewSandboxDefaults: defaults,
@@ -72,13 +76,7 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 }
 
 func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.ListModelsResponse, error) {
-	response := &apppb.ListModelsResponse{}
-	for _, model := range h.config.Models.Models {
-		response.Models = append(response.Models, &apppb.ModelOption{
-			Model: model.Model, DisplayName: model.DisplayName,
-			ReasoningEfforts: model.ReasoningEfforts,
-		})
-	}
+	response := &apppb.ListModelsResponse{Models: h.config.Settings.GetModels().GetModels()}
 
 	harnessNames := make([]string, 0, len(h.config.Models.Harnesses))
 	for name := range h.config.Models.Harnesses {
@@ -99,42 +97,15 @@ func (h *AppConfigHandler) ListModels(context.Context, *emptypb.Empty) (*apppb.L
 }
 
 func (h *AppConfigHandler) ListSandboxPresets(context.Context, *emptypb.Empty) (*apppb.ListSandboxPresetsResponse, error) {
-	response := &apppb.ListSandboxPresetsResponse{}
-	for _, name := range h.config.SandboxPresetNames() {
-		preset := h.config.SandboxPresets[name]
-		// The ThreadPreset resolves into the same complete SessionDefaults used when a thread is opened.
-		thread := h.config.ThreadPresets[preset.ThreadPreset]
-		defaults := &apppb.SessionDefaults{
-			Model: thread.Model, Cwd: thread.CWD, Instructions: thread.Instructions, SetupScript: thread.SetupScript,
-			ReasoningEffort: thread.ReasoningEffort,
-		}
-		if value, ok := sessionpb.Harness_value[thread.Harness]; ok {
-			defaults.Harness = sessionpb.Harness(value)
-		}
-		response.Presets = append(response.Presets, &apppb.SandboxPreset{
-			Name: name, Title: preset.Title, Template: preset.Template,
-			PolicySets: preset.PolicySets, InboxTags: preset.InboxTags,
-			SessionDefaults: defaults, Bootstrap: preset.Bootstrap,
-		})
+	response := &apppb.ListSandboxPresetsResponse{
+		Presets: h.config.Settings.GetSandboxPresetList(), ThreadPresets: map[string]*publicconfig.ThreadPreset{},
+	}
+	for _, preset := range response.Presets {
+		response.ThreadPresets[preset.GetThreadPreset()] = h.config.Settings.GetThreadPresets()[preset.GetThreadPreset()]
 	}
 	return response, nil
 }
 
 func (h *AppConfigHandler) GetFrontendConfig(context.Context, *apppb.GetFrontendConfigRequest) (*apppb.GetFrontendConfigResponse, error) {
-	config := &apppb.FrontendConfig{}
-	if settings := h.config.FrontendConfig.TraceSearch; settings != nil {
-		config.TraceSearch = &apppb.TraceSearchSettings{
-			GrafanaBaseUrl: settings.GrafanaBaseURL, TempoDatasourceUid: settings.TempoDatasourceUID,
-			DeploymentEnvironment: settings.DeploymentEnvironment,
-		}
-	}
-	if settings := h.config.FrontendConfig.LangfuseSearch; settings != nil {
-		config.LangfuseSearch = &apppb.LangfuseSearchSettings{
-			BaseUrl: settings.BaseURL, ProjectId: settings.ProjectID,
-			SessionMetadataKey:            settings.SessionMetadataKey,
-			SandboxIdentityMetadataKey:    settings.SandboxIdentityMetadataKey,
-			SandboxIdentityUidMetadataKey: settings.SandboxIdentityUIDMetadataKey,
-		}
-	}
-	return &apppb.GetFrontendConfigResponse{FrontendConfig: config}, nil
+	return &apppb.GetFrontendConfigResponse{FrontendConfig: h.config.Settings.GetFrontendConfig()}, nil
 }

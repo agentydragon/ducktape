@@ -10,6 +10,7 @@ in
   rugged = readKey "rugged-default.pub";
   rugged_wyrm = readKey "rugged-wyrm.pub";
   atlas = readKey "atlas-default.pub";
+  atlasMcpAgentydragon = readKey "atlas-mcp-agentydragon.pub";
   gecko = readKey "gecko-default.pub";
   wyrm2McpAgentydragon = readKey "wyrm2-mcp-agentydragon.pub";
   wyrm2McpRoot = readKey "wyrm2-mcp-root.pub";

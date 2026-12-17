@@ -17,11 +17,12 @@ from kubernetes_asyncio import client as k8s
 from opentelemetry.trace import Span
 
 from agentplane.environments.v1 import environment_service_pb2
+from agentplane.grpc.calls import ServiceError
 from agentplane.proto import identity_pb2, session_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.environment_records import sandbox_record, sandbox_records
-from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, sandbox_status
+from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient, is_stopped, record_status
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_platform import (
@@ -123,7 +124,7 @@ async def _condition(
     def holds(view: environment_service_pb2.EnvironmentDescriptor) -> bool:
         return any(
             entry["type"] == condition and entry["status"] == "True"
-            for entry in sandbox_status(view).get("conditions", [])
+            for entry in record_status(view).get("conditions", [])
         )
 
     async with asyncio.TaskGroup() as tasks:
@@ -135,7 +136,7 @@ async def _condition(
 
 
 async def _incarnation(environment: EnvironmentServiceClient, target: identity_pb2.EnvironmentTarget) -> dict:
-    incarnation = sandbox_status(await environment.get_environment(target))["incarnation"]
+    incarnation = record_status(await environment.get_environment(target))["incarnation"]
     assert isinstance(incarnation, dict)
     return incarnation
 
@@ -272,7 +273,7 @@ async def _volumes(
     record = workspace["metadata"].get("annotations", {}).get(RECORD)
     assert workspace["metadata"]["labels"][SANDBOX_UID_LABEL] == uid
     assert record is not None
-    binding = sandbox_status(await environment.get_environment(target))["volumes"]["workspace"]
+    binding = record_status(await environment.get_environment(target))["volumes"]["workspace"]
     assert binding["name"] == workspace["metadata"]["name"]
     assert binding["uid"] == workspace["metadata"]["uid"]
     assert binding["layout"] == json.loads(record)["layout"]
@@ -303,10 +304,15 @@ async def _probe(
     cwd: str,
     workspace_dir: str,
     marker: str,
+    *,
+    initialize: bool = False,
 ) -> dict:
     state = "/state/storage-systest-state"
     workspace = f"{workspace_dir}/storage-systest-workspace"
-    source = f'set -eu\ntest "$(cat {state})" = {shlex.quote(marker)}\nsha256sum {state}\n'
+    source = "set -eu\n"
+    if initialize:
+        source += f"echo {shlex.quote(marker)} > {state}\necho {shlex.quote(marker)} > {workspace}\nsync\n"
+    source += f'test "$(cat {state})" = {shlex.quote(marker)}\nsha256sum {state}\n'
     source += f'test "$(cat {workspace})" = {shlex.quote(marker)}\nsha256sum {workspace}\n'
     if workspace_dir == "/workspace":
         # The Pod image declares awk/coreutils, but not util-linux's findmnt.
@@ -400,7 +406,7 @@ async def fresh_workspace_storage_survives_replacement(
         with stage("create_sandbox"):
             target = await environment.create_environment(
                 environment_service_pb2.CreateEnvironmentRequest(
-                    name=name, template=template, identity=identity["name"], bootstrap=bootstrap
+                    name=name, template=template, acting_identity_uid=identity["uid"], bootstrap=bootstrap
                 )
             )
         uid = target.uid
@@ -537,3 +543,111 @@ async def fresh_workspace_storage_survives_replacement(
         save()
     evidence["cleanup_complete"] = True
     save()
+
+
+async def retained_volumes_survive_environment_deletion(cluster: Cluster, template: str) -> None:
+    name = f"systest-retained-{uuid4().hex[:8]}"
+    marker = uuid4().hex
+    await _ready_controller(cluster, case="retained")
+    async with (
+        native_platform_clients(cluster) as platform,
+        template_writer_client(cluster) as templates,
+        AsyncExitStack() as stack,
+    ):
+        environment = platform.environment
+        spec = MessageToDict(await templates.get_template(template))["spec"]
+        runtime = next(c for c in spec["pod"]["spec"]["containers"] if c["name"] == ENVIRONMENT_RUNTIME_CONTAINER)
+        runtime["volumeMounts"].append({"name": "workspace", "mountPath": "/workspace"})
+        created = await templates.create_template(name, spec)
+        stack.push_async_callback(templates.delete_template, created)
+        identity = await stack.enter_async_context(scenario_identity(cluster, name, list(LAUNCH_DEFAULT_POLICY_SETS)))
+        # Exercise two real class names on the fixture's single local-path provisioner.
+        base = await cluster.get_object("storageclass", "local-path")
+        await cluster.kubectl(
+            "create",
+            "-f",
+            "-",
+            body={
+                "apiVersion": "storage.k8s.io/v1",
+                "kind": "StorageClass",
+                "metadata": {"name": name},
+                "provisioner": base["provisioner"],
+                "volumeBindingMode": base["volumeBindingMode"],
+                "parameters": base.get("parameters", {}),
+            },
+        )
+        stack.push_async_callback(cluster.kubectl, "delete", "storageclass", name)
+
+        async def delete_volume(uid: str) -> None:
+            async with asyncio.timeout(DELETE_SECONDS):
+                while True:
+                    try:
+                        await environment.unary(
+                            environment.stub.DeleteVolume, environment_service_pb2.DeleteVolumeRequest(uid=uid)
+                        )
+                        return
+                    except ServiceError as error:
+                        if error.code.name != "UNAVAILABLE":
+                            raise
+                        await asyncio.sleep(1)
+
+        async def allocate(purpose: str, storage_class: str) -> environment_service_pb2.Volume:
+            request = environment_service_pb2.CreateVolumeRequest(
+                uid=str(uuid4()),
+                purpose=purpose,
+                layout="DirectoryTree",
+                storage_class=storage_class,
+                capacity_bytes=10 << 30,
+            )
+            volume: environment_service_pb2.Volume = await environment.unary(environment.stub.CreateVolume, request)
+            stack.push_async_callback(delete_volume, request.uid)
+            assert volume.claim_uid
+            return volume
+
+        state = await allocate("HarnessStore", "local-path")
+        workspace = await allocate("Workspace", name)
+
+        async def check_reservation(uid: str) -> None:
+            for volume in (state, workspace):
+                observed: environment_service_pb2.Volume = await environment.unary(
+                    environment.stub.GetVolume, environment_service_pb2.GetVolumeRequest(uid=volume.request.uid)
+                )
+                assert observed.environment_uid == uid
+                assert observed.claim_uid == volume.claim_uid
+                pvc = await cluster.get_object("pvc", volume.claim_name)
+                assert pvc["metadata"]["uid"] == volume.claim_uid
+                assert pvc["spec"]["storageClassName"] == volume.request.storage_class
+
+        first_uid = ""
+        for suffix in ("original", "replacement"):
+            # Distinct bootstrap scripts exercise per-Environment selection on the same store.
+            bootstrap = f"echo {suffix}\n"
+            target = await environment.create_environment(
+                environment_service_pb2.CreateEnvironmentRequest(
+                    name=f"{name}-{suffix}",
+                    template=name,
+                    acting_identity_uid=identity["uid"],
+                    bootstrap=bootstrap,
+                    harness_store_uid=state.request.uid,
+                    workspace_volume_uid=workspace.request.uid,
+                )
+            )
+            try:
+                assert target.uid != first_uid
+                first_uid = target.uid
+                await _condition(environment, target, "Ready", check_boot=None)
+                await _condition(environment, target, "Bootstrapped", check_boot=None)
+                await check_reservation(target.uid)
+                await _probe(
+                    platform,
+                    target.name,
+                    target.uid,
+                    identity_ref(identity),
+                    "/workspace",
+                    "/workspace",
+                    marker,
+                    initialize=suffix == "original",
+                )
+            finally:
+                await _cleanup(cluster, environment, target, [], case="retained")
+            await check_reservation("")

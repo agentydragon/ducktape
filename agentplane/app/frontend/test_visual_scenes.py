@@ -379,12 +379,15 @@ async def test_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await expect(page.get_by_role("table")).to_be_visible()
     await view.capture(target=page.locator("#app"))
     await page.get_by_role("button", name="More Sandbox actions").click()
-    await expect(page.get_by_role("menuitem", name="Find Sandbox traces in Grafana")).to_be_visible()
-    await expect(page.get_by_role("menuitem", name="Find Identity LLM traces in Langfuse")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Sandbox traces Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Identity LLM traces Langfuse")).to_be_visible()
+    for brand_item in ("Sandbox traces Grafana", "Identity LLM traces Langfuse"):
+        icon = page.get_by_role("menuitem", name=brand_item).locator("img")
+        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
     await view.capture(name="sandbox_trace_menu")
     await page.get_by_role("button", name="More Sandbox actions").click()
     await page.get_by_role("button", name=f"More actions for {IDLE_THREAD}").click()
-    await expect(page.get_by_role("menuitem", name="Find Thread traces in Grafana")).to_be_visible()
+    await expect(page.get_by_role("menuitem", name="Thread traces Grafana")).to_be_visible()
     await view.capture(name="thread_trace_menu")
 
     await page.get_by_role("button", name="New thread", exact=True).click()
@@ -450,7 +453,7 @@ async def test_central_sampler_unavailable_executor(view: VisualPage, app: Agent
     await expect(page.get_by_role("button", name="Send", exact=True)).to_be_enabled()
     await view.capture()
     await page.get_by_role("button", name="More", exact=True).click()
-    link = page.get_by_role("menuitem", name="Session LLM traces in Langfuse", exact=True)
+    link = page.get_by_role("menuitem", name="Session LLM traces Langfuse", exact=True)
     await expect(link).to_be_visible()
     href = await link.get_attribute("href")
     assert href is not None
@@ -508,6 +511,31 @@ async def test_sandbox_status_details(view: VisualPage, app: AgentplaneFixture, 
     await expect(details.get_by_role("rowheader", name="Wake on message")).to_be_visible()
     await expect(page.get_by_text("Loading Runtime diagnostics…")).to_have_count(0)
     await view.capture(target=details)
+
+
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+async def test_sandbox_status_headlamp_links(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_sandbox_status("ready-sandbox", width=routed_content_width(viewport))
+    page = view.page
+    pod_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name="Pod", exact=True))
+    icons = pod_row.get_by_role("link").filter(has=page.locator("img")).locator("img")
+    await expect(icons).to_have_count(2)
+    # An <img> that fails to decode (e.g. an SVG without xmlns) has naturalWidth 0 and draws nothing.
+    for icon in await icons.all():
+        await page.wait_for_function("img => img.complete && img.naturalWidth > 0", arg=await icon.element_handle())
+        box = await icon.bounding_box()
+        assert box is not None
+        assert box["width"] >= 8, f"{box=}"
+    # The icon must not move the link's text off the baseline of the text around it.
+    node_link = pod_row.get_by_role("link", name="harness-node")
+    offset = await node_link.evaluate(
+        """link => {
+            const box = node => { const r = document.createRange(); r.selectNodeContents(node); return r.getBoundingClientRect(); };
+            return box(link.lastChild).bottom - box(link.parentElement.firstChild).bottom;
+        }"""
+    )
+    assert abs(offset) < 0.5, f"{offset=}"
+    await view.capture(target=pod_row)
 
 
 @DESKTOP_AND_MOBILE
@@ -608,7 +636,13 @@ async def test_session(view: VisualPage, app: AgentplaneFixture) -> None:
 @DESKTOP_AND_MOBILE
 async def test_session_deleted_sandbox(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.mount_thread(DELETED_SANDBOX_THREAD)
-    await view.page.wait_for_selector('[aria-label="Environment down · Sandbox deleted"]', state="attached")
+    await expect(view.page.get_by_role("button", name="Attach and resume")).to_be_visible()
+    await view.page.wait_for_selector(
+        '[aria-label="Session detached · previous Environment deleted"]', state="attached"
+    )
+    await expect(
+        view.page.get_by_text("Session detached. Messages queue until you attach", exact=False)
+    ).to_be_visible()
     await view.capture()
 
 
@@ -650,17 +684,8 @@ async def test_session_inventory_stale_phone(view: VisualPage, app: AgentplaneFi
     await view.capture()
 
 
+@DESKTOP_AND_MOBILE
 async def test_session_inventory_dropped(view: VisualPage, app: AgentplaneFixture) -> None:
-    await app.set_flag(Flag.INVENTORY_STREAM_DROPPED)
-    await app.age_outage(90000)
-    await app.mount_thread(IDLE_THREAD)
-    await view.page.wait_for_selector('[data-connection="stale"]', state="attached")
-    await view.page.wait_for_selector('[data-thread-anchor="34"]', state="attached")
-    await view.capture()
-
-
-@MOBILE_ONLY
-async def test_session_inventory_dropped_phone(view: VisualPage, app: AgentplaneFixture) -> None:
     await app.set_flag(Flag.INVENTORY_STREAM_DROPPED)
     await app.age_outage(90000)
     await app.mount_thread(IDLE_THREAD)
@@ -693,6 +718,124 @@ async def test_session_markdown_code_fence(view: VisualPage, app: AgentplaneFixt
     await expect(code).to_be_visible()
     await expect(code.locator(".cm-content")).to_contain_text("def greet(name: str) -> str:")
     await view.check(context="fixture ready")
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+
+
+@DESKTOP_AND_MOBILE
+@pytest.mark.parametrize("color_scheme", ["light", "dark"])
+async def test_session_mermaid_diagrams(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=(
+            "**Dependencies**\n\n"
+            "```mermaid\n"
+            "flowchart LR\n"
+            "    A[Verify rollout] --> B[Inventory consumers]\n"
+            "    B --> C[Remove legacy executor]\n"
+            "```\n\n"
+            "**Attachment lifecycle**\n\n"
+            "```mermaid\n"
+            "stateDiagram-v2\n"
+            "    Attached --> Detaching: Request detachment\n"
+            "    Detaching --> Detached: History sealed\n"
+            "    Detached --> Attached: Restore\n"
+            "```\n"
+        ),
+    )
+    diagrams = view.page.locator(".ui-mermaid img")
+    await expect(diagrams).to_have_count(2)
+    await expect(diagrams.first).to_be_visible()
+    await expect(diagrams.last).to_be_visible()
+    await view.page.wait_for_function(
+        "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
+    )
+    # A loaded SVG can still lose its labels during sanitization.
+    labels = await diagrams.evaluate_all(
+        """images => images.map(img => {
+          const svg = decodeURIComponent(img.src.split(',').slice(1).join(','));
+          return new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement.textContent;
+        })"""
+    )
+    assert "Verify rollout" in labels[0]
+    assert "Attached" in labels[1]
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+    await view.page.locator(".ui-mermaid summary").first.click()
+    await expect(view.page.locator(".ui-mermaid .cm-content").first).to_contain_text("flowchart LR")
+
+
+_WIDE_MERMAID = "flowchart LR\n" + "\n".join(
+    f"    S{i}[Stage {i} of the release pipeline] --> S{i + 1}[Stage {i + 1} of the release pipeline]" for i in range(3)
+)
+_TALL_MERMAID = "flowchart TB\n" + "\n".join(f"    T{i}[Step {i}] --> T{i + 1}[Step {i + 1}]" for i in range(9))
+
+
+@DESKTOP_AND_MOBILE
+async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=f"**Pipeline**\n\n```mermaid\n{_WIDE_MERMAID}\n```\n\n**Steps**\n\n```mermaid\n{_TALL_MERMAID}\n```\n",
+    )
+    await expect(view.page.locator(".ui-mermaid img")).to_have_count(2)
+    await view.page.wait_for_function(
+        "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
+    )
+    # Both overflow their natural size: the wide one the message, the tall one the viewport height.
+    await expect(view.page.locator(".ui-mermaid-open")).to_have_count(2)
+    sizes = await view.page.locator(".ui-mermaid-image").evaluate_all(
+        """frames => frames.map(frame => {
+          const img = frame.querySelector('img');
+          return {
+            shown: img.getBoundingClientRect().width,
+            natural: Number(img.style.getPropertyValue('--mermaid-width')),
+            scrolls: frame.scrollWidth > frame.clientWidth,
+          };
+        })"""
+    )
+    for size in sizes:
+        assert size["natural"] * 0.6 - 1 <= size["shown"] < size["natural"], size
+        if size["scrolls"]:
+            assert size["shown"] == pytest.approx(size["natural"] * 0.6, abs=1), size
+    await view.capture(name="inline", target=view.page.get_by_test_id("history-row-frame"))
+    await view.page.locator(".ui-mermaid-open").first.click()
+    dialog = view.page.get_by_role("dialog")
+    full = dialog.locator("img.ui-mermaid-full")
+    await expect(full).to_be_visible()
+    assert await full.evaluate("img => img.getBoundingClientRect().width") == pytest.approx(sizes[0]["natural"], abs=1)
+    await view.capture(name="full_size")
+
+
+async def test_session_mermaid_untrusted_link(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text=('```mermaid\nflowchart LR\nA[Start] --> B[Done]\nclick A "javascript:alert(1)"\n```\n'),
+    )
+    diagram = view.page.locator(".ui-mermaid img")
+    await expect(diagram).to_be_visible()
+    assert await diagram.evaluate(
+        """img => {
+          const svg = decodeURIComponent(img.src.split(',').slice(1).join(','));
+          const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          return !doc.querySelector('a, script, foreignObject, image, [onclick]');
+        }"""
+    )
+    await view.capture(target=view.page.get_by_test_id("history-row-frame"))
+
+
+async def test_session_mermaid_error(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
+    await app.mount_message(
+        width=routed_width(viewport),
+        author="assistant",
+        streaming=False,
+        text="An invalid diagram:\n\n```mermaid\nflowchart LR\n  A -->\n```\n",
+    )
+    await expect(view.page.get_by_text("Could not render diagram.")).to_be_visible()
+    await expect(view.page.locator(".ui-mermaid .cm-content")).to_contain_text("flowchart LR")
     await view.capture(target=view.page.get_by_test_id("history-row-frame"))
 
 

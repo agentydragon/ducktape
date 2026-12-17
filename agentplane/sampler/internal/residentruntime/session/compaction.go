@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
@@ -45,12 +46,12 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	if err != nil {
 		return err
 	}
-	config := r.settings.Models[model]
+	config := r.settings.GetModels()[model]
 	adapter, err := adapterFor(config)
 	if err != nil {
 		return err
 	}
-	if config.API != conversation.API {
+	if samplersettings.API(config) != conversation.API {
 		return protocol.ErrPrecondition
 	}
 	plan, err := adapter.PrepareCompaction(conversation, session, metadata)
@@ -66,21 +67,23 @@ func (r *Driver) compact(ctx context.Context, owner sessionstore.Owner, live *li
 	policy := runtimeProviderAttemptPolicy(r.settings, config, frontier)
 	var intentID string
 	var wire []byte
+	extraHeaders := request.ExtraHeaders
 	if frontier == nil {
 		intentID, wire, err = r.store.BeginCompaction(ctx, owner, request, original, plan.Preparation, policy)
 	} else if frontier.RetrySuppressed == sessionstore.ProviderRetrySuppressionHostLoss {
 		intentID, wire, err = r.store.BeginCompactionAfterHostLoss(ctx, owner, session.ID, frontier.IntentID, request, original, plan.Preparation, policy)
 	} else {
+		extraHeaders = frontier.ProviderRequest.ExtraHeaders
 		intentID, wire, err = r.store.BeginCompactionRetry(ctx, owner, frontier.IntentID, original, policy)
 	}
 	if err != nil {
 		return &deferredProviderError{cause: err}
 	}
-	result, err := r.sampleProvider(ctx, owner, session, intentID, adapter, wire, true)
+	result, err := r.sampleProvider(ctx, owner, session, intentID, plan.Sampler, wire, extraHeaders, true)
 	if err != nil {
 		return err
 	}
-	replacement, err := plan.Apply(result, intentID)
+	replacement, err := plan.Apply(intentID)
 	if err != nil {
 		return r.providerFailure(ctx, owner, session, intentID, err)
 	}

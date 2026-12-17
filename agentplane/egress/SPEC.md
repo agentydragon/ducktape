@@ -125,6 +125,10 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   A rule names a credential; the credential names the targets. Its source is exactly one of
   `secretRef`, preserving the central-held Secret behavior, or `kubernetesServiceAccount`, naming
   an account the proxy acts as on its own API server.
+  Each credential reference carries an EgressCredential UID pin. The proxy substitutes only when
+  that nonempty, nonzero UID matches the live definition. Missing pins and the zero UUID fail
+  closed, even when the name resolves; `agentplane egress rules` omits presentation details for
+  an unresolved pin.
 - **A Kubernetes account is acted as by impersonation.** A `kubernetesServiceAccount` credential
   names a namespace and a ServiceAccount on the API server the proxy's own credential reaches. A
   named API server is the intended extension for remote clusters, not modelled for lack of a use
@@ -292,9 +296,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
   no claimed identity; a recorded Pod UID is a snapshot, not a reference to a live object.
 - Recent history is shared PostgreSQL state, not a per-replica ring. Replacing a proxy does not
   remove committed history. `ListDecisions` and `WatchDecisions` accept a ServiceAccount,
-  unauthenticated requests, an Identity name across incarnations, or `exact_identity` with
-  the authenticated name and UID. Exact queries exclude older decisions without a recorded
-  UID. Name queries retain those decisions. `at` is decision time.
+  unauthenticated requests, or `identity_uid` with the authenticated UID. Exact queries
+  exclude decisions without a recorded UID; legacy attribution stays unknown and is never inferred
+  from a same-named Identity. `at` is decision time.
 - `WatchDecisions` sends a complete snapshot on subscribing, then added decisions and removed event
   IDs as the bounded window changes. Records are immutable and ordered by decision time and event ID;
   removals include expiry and capacity eviction. A quiet, healthy history feed sends heartbeats; a lost feed or failed history read ends the stream
@@ -330,9 +334,9 @@ after a successful response, and HTTP upgrades are relayed as protocol switches.
 - Retention defaults to seven days and is a visibility bound: queries exclude expired records, and
   bounded indexed cleanup deletes them eventually. Database outages delay physical cleanup, not
   the visible time window.
-- Schema changes are Goose-managed in the serving binary and run before it opens listeners. The
-  embedded migrations preserve existing history when taking over the verified Alembic baseline;
-  Goose serializes concurrent startup migrations. A startup probe gates readiness, while old
+- Schema changes are Goose-managed in the serving binary and run before it opens listeners. Goose
+  serializes concurrent migrations. The [history baseline](README.md#decision-history) preserves
+  earlier decisions without inventing Identity UIDs. A startup probe gates readiness, while old
   replicas may continue enforcing, so every migration must support writer overlap.
 
 ## Replica scope

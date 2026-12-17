@@ -1,7 +1,8 @@
 /** Presentation of Kubernetes' raw Sandbox and Pod status objects. */
 import { durationMs } from "@bufbuild/protobuf/wkt";
+import type { OwnerReference } from "../../../proto/kubernetes_pb";
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   OperatingMode,
   ReadinessState,
   type EnvironmentDescriptor,
@@ -15,19 +16,19 @@ type RawObject = Record<string, unknown>;
 /** The controller's lifecycle phase, normalized without deriving it from the requested operating mode. */
 export function sandboxPhase(sandbox: EnvironmentDescriptor): string {
   switch (sandbox.observedState?.phase) {
-    case SandboxPhase.UNSPECIFIED:
+    case EnvironmentPhase.UNSPECIFIED:
       return "Unspecified";
-    case SandboxPhase.CREATING:
+    case EnvironmentPhase.CREATING:
       return "Creating";
-    case SandboxPhase.RUNNING:
+    case EnvironmentPhase.RUNNING:
       return "Running";
-    case SandboxPhase.SUSPENDING:
+    case EnvironmentPhase.SUSPENDING:
       return "Suspending";
-    case SandboxPhase.SUSPENDED:
+    case EnvironmentPhase.SUSPENDED:
       return "Suspended";
-    case SandboxPhase.QUIESCING:
+    case EnvironmentPhase.QUIESCING:
       return "Quiescing";
-    case SandboxPhase.TEARING_DOWN:
+    case EnvironmentPhase.TEARING_DOWN:
       return "Tearing down";
     default:
       return "Unspecified";
@@ -115,14 +116,17 @@ export function podIp(sandbox: EnvironmentDescriptor): string | null {
   return rawString(rawObject(sandbox.kubernetesDiagnostics?.pod?.status)?.podIP);
 }
 
+/** The KubeVirt VirtualMachineInstance that owns the current incarnation's launcher Pod, if it is VM-backed. */
+export function launcherVmi(sandbox: EnvironmentDescriptor | null): OwnerReference | undefined {
+  return sandbox?.kubernetesDiagnostics?.pod?.ownerReferences.find(
+    (owner) =>
+      owner.controller && owner.kind === "VirtualMachineInstance" && owner.apiVersion.startsWith("kubevirt.io/")
+  );
+}
+
 /** Whether the current Sandbox incarnation is the VMI-backed Pod whose serial console is available. */
 export function hasVmConsole(sandbox: EnvironmentDescriptor | null): boolean {
-  return (
-    (sandbox ? sandbox.kubernetesDiagnostics?.pod?.ownerReferences : null)?.some(
-      (owner) =>
-        owner.controller && owner.kind === "VirtualMachineInstance" && owner.apiVersion.startsWith("kubevirt.io/")
-    ) ?? false
-  );
+  return launcherVmi(sandbox) !== undefined;
 }
 
 export function sandboxReady(sandbox: EnvironmentDescriptor | null | undefined): boolean {

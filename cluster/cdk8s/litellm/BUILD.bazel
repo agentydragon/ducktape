@@ -122,7 +122,7 @@ py_library(
         "//cluster/cdk8s:probes",
         "//cluster/cdk8s:secret_ref",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/flux:kustomization",
         "//cluster/cdk8s/providers/prometheus_operator:service_monitor",
         "//cluster/cdk8s/providers/prometheus_operator:servicemonitor",
@@ -169,6 +169,7 @@ py_library(
     ],
     deps = [
         ":endpoint",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:generation",
         "//cluster/cdk8s:manifest_roots",
@@ -199,6 +200,7 @@ py_test(
         ":upstreams",
         "//:conftest",
         "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/ollama:backend",
         "//cluster/cdk8s/testing:manifests",
         "//model_catalog:catalog",
         "@pypi//cdk8s",
@@ -242,6 +244,7 @@ py_library(
     name = "upstreams",
     srcs = ["upstreams.py"],
     deps = [
+        "//cluster/cdk8s/ollama:backend",
         "//cluster/cdk8s/ollama:tabby_endpoint",
         "//model_catalog:catalog",
     ],

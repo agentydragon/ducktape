@@ -4,7 +4,6 @@ public import Operations.DeploymentStartup
 public import Operations.Graph
 public import EsmSplit.CoreJS.DirectCallSchedule
 public import EsmSplit.CoreJS.EntryExports
-import EsmSplit.CoreJS.Split
 
 public section
 
@@ -41,7 +40,7 @@ theorem GraphState.orderedPublication {state : GraphState} {deployment startup a
     (published : startup.Verified actual)
     (ordered : (state.layout.proof matches .ordered _) = true) :
     (state.checked.parts.filterMap fun part => if part.standIn then some part.original else none) = [] ∧
-    (actual >>= (LinkedInput.installTemplates · state.templates)) = .ok state.layout.installed ∧
+    reinstall actual state.templates = .ok state.layout.installed ∧
     ∀ {w : World} {display : Display} (before : CheckedLink state.installed w display)
       (m : CoreJS.Module), m ∈ state.before.modules →
       ∀ names, EntryExports.resolve m.name before.linked = .ok names →
@@ -70,19 +69,6 @@ other exports in the resulting state. A startup throw skips the client. -/
     DirectCallSchedule.run dispatch fuel (unitsOf ms)
     client (fun name => cells.lookup name)) (initialState w p.regions display)
 
-private theorem sameLookup {names exported : EntryExports.Bindings} (perm : names.Perm exported)
-    (unique : (names.map Prod.fst).Nodup) (name : Name) :
-    names.lookup name = exported.lookup name := by
-  cases found : names.lookup name with
-  | none =>
-    symm
-    exact lookup_none_iff_not_mem_keys.mpr (fun h =>
-      lookup_none_iff_not_mem_keys.mp found ((perm.map Prod.fst).mem_iff.mpr h))
-  | some addr =>
-    symm
-    exact lookup_of_mem (perm.mem_iff.mp (lookup_mem found)) fun _ h =>
-      nodup_keys unique (perm.mem_iff.mpr h) (lookup_mem found)
-
 /-- Public membership alone cannot justify first-match lookup for a
 malformed namespace with duplicate names. Uniqueness on the original side
 suffices for all subsequent client behavior, including calls that throw.
@@ -101,7 +87,7 @@ theorem GraphState.orderedClient {state : GraphState}
   have calls := (state.orderedLinks ordered).directCalls w display dispatch fuel
   simp only [M.bind_apply, before.equation, after.equation] at calls
   simp only [runPublicClient, attempt, M.bind_apply, before.equation, after.equation, resolved, found,
-    calls, sameLookup perm unique]
+    calls, EntryExports.lookup_eq_of_perm perm unique]
 
 end EsmSplit.Approaches.Operations
 

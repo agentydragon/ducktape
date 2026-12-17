@@ -25,8 +25,6 @@ from agentplane.session_dispatcher.dispatcher.testing_client import (
 # gazelle:include_dep //agentplane/testing:runtime_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures", "agentplane.testing.runtime_fixtures")
 
-SESSIONS = f"/sandboxes/{SANDBOX}/sessions"
-
 
 async def test_history_openings_do_not_create_app_thread_metadata(
     sandbox: SandboxCluster,
@@ -45,7 +43,7 @@ async def test_history_openings_do_not_create_app_thread_metadata(
         with attempt:
             summary = await http.get(f"/upstream/history/v1/sessions/{session_id}/summary")
             assert summary.status_code == 200, summary.text
-            assert summary.json()["sandbox"]["name"] == SANDBOX
+            assert summary.json()["environmentName"] == SANDBOX
     assert (await http.get(f"/upstream/app/v1/threads/{session_id}")).status_code == 404
     client = Client(http)
     view = await client.wait_for_thread_projection(session_id, timeout_s=10)
@@ -67,11 +65,10 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
     sandbox_uid = sandbox.destination.target.uid
 
     opened = await http.post(
-        SESSIONS,
+        f"/environment-uids/{sandbox_uid}/sessions",
         json={
             "session_id": str(session_id),
-            "sandbox_uid": sandbox_uid,
-            "identity_name": sandbox.execution_identity_name,
+            "identity_uid": sandbox.execution_identity_uid,
             "spec": MessageToDict(spec),
         },
     )
@@ -94,7 +91,7 @@ async def test_app_session_route_records_the_exact_dispatcher_session_and_thread
             summary = await http.get(f"/upstream/history/v1/sessions/{session_id}/summary")
             assert summary.status_code == 200, summary.text
             assert summary.json()["sessionId"] == str(session_id)
-            assert summary.json()["sandbox"] == {"namespace": sandbox.namespace, "name": SANDBOX, "uid": sandbox_uid}
+            assert (summary.json()["environmentName"], summary.json()["environmentUid"]) == (SANDBOX, sandbox_uid)
 
 
 if __name__ == "__main__":

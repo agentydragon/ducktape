@@ -38,7 +38,6 @@ ts_library(
         "//agentplane/app/frontend/policy:metadata",
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/proto:identity_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -63,6 +62,7 @@ ts_library(
     srcs = ["accounts.ts"],
     tsconfig = TSCONFIG,
     deps = [
+        "//agentplane/app/frontend/policy:metadata",
         "//agentplane/egress/api/rules:egress_rules_pb",
         "//agentplane/policy/v1:policy_service_pb",
     ],

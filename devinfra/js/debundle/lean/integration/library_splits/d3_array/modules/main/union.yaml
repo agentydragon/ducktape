@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      function union(...inputs) {
+        STMT_LIST;
+        for (const values of inputs) for (const item of values) result.add(item);
+        STMT_LIST;
+      }
+    bindings: [union]

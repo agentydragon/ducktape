@@ -21,7 +21,8 @@ vi.mock("../policy/watch", () => ({
 
 function sandbox(stopped: boolean) {
   return create(EnvironmentDescriptorSchema, {
-    target: { namespace: "team", name: "box", uid: "box-uid" },
+    name: "box",
+    uid: "box-uid",
     identityName: "prior-identity",
     observedState: { stopStage: stopped ? "Stopped" : "" },
   });

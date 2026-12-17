@@ -150,10 +150,7 @@ async def require_llm_access(request: Request, admin_db: ProxyDb) -> LLMAccess:
     authorization = request.headers.get("authorization")
     if not authorization:
         raise HTTPException(status_code=401, detail="Authorization required")
-    parsed = parse_credentials(authorization)
-    if parsed is None:
-        raise HTTPException(status_code=401, detail="Invalid authorization format")
-    username, password = parsed
+    username, password = parse_credentials(authorization)
     agent_run_id = await validate_postgres_credentials_async(username, password, admin_db.config)
 
     if agent_run_id is None:

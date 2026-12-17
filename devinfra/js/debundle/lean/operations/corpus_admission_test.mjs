@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { runSpec } from "./cli_fixture.mjs";
+
+test("a pinned loader can request its own entry after extraction without changing the namespace", async () => {
+  const { out } = runSpec("admission_context");
+  const url = pathToFileURL(path.join(out, "entry.mjs"));
+  const ns = await import(url);
+  assert.equal(ns.here(), url.href);
+  assert.equal(ns.value, "ok");
+  assert.equal(await ns.again(), ns);
+  assert.equal(typeof ns.vendor, "function");
+});
+
+test("indirect eval and Function in a deferred reader do not run at startup", async () => {
+  const { importOutput } = runSpec("admission_context", { entry: "indirect.mjs" });
+  const ns = await importOutput();
+  assert.equal(ns.value, "ok");
+  assert.equal(ns.reader(), 4);
+});
+
+test("an eager indirect eval needs the actual global binding", () => {
+  const { verdict } = runSpec("admission_context", { entry: "eager.mjs", expected: 1 });
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "binding", name: "eval" });
+});
+
+test("renaming cannot hide a reference by spelling inside direct eval", () => {
+  const { verdict } = runSpec("admission_context", { entry: "direct.mjs", flags: ["--renames=on"], expected: 1 });
+  assert.match(verdict.reason, /direct `eval`/);
+});
+
+test("with in a deferred body is still a module syntax error", () => {
+  const { verdict } = runSpec("admission_context", { entry: "with.js", expected: 1 });
+  assert.match(verdict.reason, /with statement is forbidden in strict modules/);
+});
+
+test("moving a top-level import.meta.env read needs absence in every module", async () => {
+  const { verdict } = runSpec("admission_context", { entry: "env.mjs", expected: 1 });
+  assert.match(verdict.reason, /uses import\(\) or import\.meta and must stay/);
+  // TODO: carry the absent-env premise through strict lowering of a moved
+  // import.meta.env read. The source namespace has the key even when its value is undefined.
+  const attempt = runSpec("admission_context", {
+    entry: "env.mjs",
+    expected: 1,
+    ecmascript: true,
+    flags: ["--host-promise", "import-meta-absent-env"],
+  });
+  assert.match(attempt.verdict.reason, /requires source-module or method context/);
+  const ns = await import(pathToFileURL(attempt.entry));
+  assert.ok(Object.hasOwn(ns, "value"));
+  assert.equal(ns.value, undefined);
+});
+
+// TODO: Prove that a deferred computed import keeps its referrer and request
+// when only value moves. Then certify lazy.mjs and call load("./lazy.mjs")
+// on the emitted entry to check that it returns its own namespace.
+test("a deferred import can request the original module itself", async () => {
+  const { entry, verdict } = runSpec("admission_context", { entry: "lazy.mjs", expected: 1 });
+  const ns = await import(entry);
+  assert.equal(await ns.load("./lazy.mjs"), ns);
+  assert.match(verdict.reason, /reference startup stopped at schedule position 1: opaque code/);
+});
+
+test("an eager computed import starts the request during initialization", async () => {
+  const { entry, verdict } = runSpec("admission_context", { entry: "request.mjs", expected: 1 });
+  const { pending } = await import(entry);
+  assert.equal((await pending).marker, "loaded");
+  assert.match(verdict.reason, /reference startup stopped at schedule position 2: opaque code/);
+});
+
+test("mapping registry entries stores the callback until after the write", async () => {
+  const { entry, verdict } = runSpec("admission_callbacks", { ecmascript: true, expected: 1 });
+  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "property", receiver: "%Object%", key: "fromEntries" });
+  // TODO: Model Object.fromEntries iterator consumption and prove it leaves
+  // stored callbacks untouched. Certify this split and check the emitted entry too.
+  const ns = await import(pathToFileURL(entry));
+  assert.deepEqual([ns.duringConstruction, ns.invocations, ns.result], [0, 1, 42]);
+});

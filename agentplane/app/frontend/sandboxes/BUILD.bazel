@@ -28,12 +28,12 @@ ts_library(
         "//agentplane/app/frontend/identities:references",
         "//agentplane/app/frontend/policy:watch",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
+        "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:session_client",
         "//agentplane/app/frontend/transport:client",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/policy/v1:policy_service_pb",
-        "//agentplane/proto:identity_pb",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
@@ -54,6 +54,7 @@ agentplane_vitest_test(
         "//agentplane/environments/v1:environment_service_pb",
         "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/proto:identity_pb",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb",
     ],
 )
 
@@ -108,6 +109,8 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":client",
+        ":headlamp_link",
+        ":headlamp_links",
         ":idle_suspend",
         ":lifecycle",
         ":resources",
@@ -116,6 +119,7 @@ ts_library(
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
         "//:node_modules/react",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/sandboxes:sandbox_status",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions:model_catalog",
@@ -145,7 +149,7 @@ ts_library(
         "//:node_modules/@types/react",
         "//:node_modules/react",
         "//:node_modules/react-router",
-        "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions:policy",
         "//agentplane/app/frontend/app_config:client",
@@ -166,6 +170,7 @@ ts_library(
     srcs = ["sandbox_console.tsx"],
     tsconfig = TSCONFIG,
     deps = [
+        ":client",
         ":console_text",
         "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
@@ -226,6 +231,7 @@ ts_library(
     tsconfig = TSCONFIG,
     deps = [
         ":client",
+        ":headlamp_links",
         ":identity",
         ":lifecycle",
         ":live",
@@ -255,6 +261,7 @@ ts_library(
         "//agentplane/app/frontend/sessions:thread_status",
         "//agentplane/app/frontend/shell:topbar",
         "//agentplane/app/frontend/transport:client",
+        "//agentplane/app/frontend/ui:brand_icons",
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
@@ -271,14 +278,12 @@ agentplane_vitest_test(
         ":live",
         ":sandbox_page",
         "//:node_modules/@bufbuild/protobuf",
-        "//:node_modules/@mantine/core",
         "//:node_modules/@types/react",
-        "//:node_modules/@types/react-dom",
         "//:node_modules/react",
-        "//:node_modules/react-dom",
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/observability:langfuse_search_fixture",
         "//agentplane/app/frontend/sessions:client",
         "//agentplane/app/frontend/sessions/testing:model_catalog",
@@ -286,6 +291,7 @@ agentplane_vitest_test(
         "//agentplane/app/frontend/shell:app",
         "//agentplane/app/frontend/testing:runtime_diagnostics",
         "//agentplane/app/frontend/testing:sandbox",
+        "//agentplane/app/frontend/testing:topbar",
         "//agentplane/app/frontend/testing:watch",
         "//agentplane/app/frontend/transport:live",
         "//agentplane/environments/v1:environment_service_pb",
@@ -294,6 +300,7 @@ agentplane_vitest_test(
         "//agentplane/policy/v1:policy_service_pb",
         "//agentplane/proto:identity_pb",
         "//agentplane/proto:session_pb",
+        "//util/frontend:react_test_utils",
     ],
 )
 
@@ -311,6 +318,7 @@ agentplane_vitest_test(
         "//:node_modules/react-router",
         "//:node_modules/vitest",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/app_config:client",
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:watch",
@@ -337,7 +345,6 @@ ts_library(
         "//agentplane/app/frontend/transport:watch_stream",
         "//agentplane/app/frontend/transport:watch_value",
         "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/proto:identity_pb",
     ],
 )
 
@@ -372,6 +379,7 @@ agentplane_vitest_test(
     name = "live_test",
     srcs = ["live.test.tsx"],
     deps = [
+        ":client",
         ":live",
         "//:node_modules/@bufbuild/protobuf",
         "//:node_modules/@types/react",
@@ -381,6 +389,42 @@ agentplane_vitest_test(
         "//:node_modules/vitest",
         "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/app/frontend/testing:watch",
+        "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+ts_library(
+    name = "headlamp_link",
+    srcs = ["headlamp_link.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@mantine/core",
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/ui:brand_icons",
+    ],
+)
+
+ts_library(
+    name = "headlamp_links",
+    srcs = ["headlamp_links.ts"],
+    tsconfig = TSCONFIG,
+    deps = [
+        ":sandbox_status",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/environments/v1:environment_service_pb",
+    ],
+)
+
+agentplane_vitest_test(
+    name = "headlamp_links_test",
+    srcs = ["headlamp_links.test.ts"],
+    deps = [
+        ":headlamp_links",
+        "//:node_modules/@bufbuild/protobuf",
+        "//:node_modules/vitest",
+        "//agentplane/app:public_config_pb",
+        "//agentplane/app/frontend/testing:sandbox",
         "//agentplane/environments/v1:environment_service_pb",
     ],
 )
@@ -405,6 +449,7 @@ ts_library(
         "//agentplane/app/frontend/ui:mark_glyph",
         "//agentplane/app/frontend/ui:status_mark",
         "//agentplane/environments/v1:environment_service_pb",
+        "//agentplane/proto:kubernetes_pb",
     ],
 )
 
@@ -435,6 +480,5 @@ ts_library(
         "//agentplane/app/frontend/ui:icons",
         "//agentplane/app/frontend/ui:time_ago",
         "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/proto:identity_pb",
     ],
 )

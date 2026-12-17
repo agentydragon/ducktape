@@ -15,7 +15,6 @@ import pytest_bazel
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from itsdangerous import TimestampSigner
 from plaid.api import plaid_api
 from plaid.model.country_code import CountryCode
 from plaid.model.institution import Institution
@@ -43,9 +42,14 @@ from finance.plaid.db.config import PlaidWebSettings
 from finance.plaid.db.errors import SyncAlreadyRunningError
 from finance.plaid.db.link_store import PlaidLinkStorage, StoredLink
 from finance.plaid.link.app import _storage, create_app
+from testing.oidc_session import login_cookie
 
 # TestClient drives the app over httpx, imported inside starlette; gazelle cannot see it.
 # gazelle:include_dep @pypi//httpx
+
+
+# Renaming the cookie would sign out browsers holding existing sessions.
+_SESSION_COOKIE = "__Host-plaid-link-session"
 
 
 class _FakeStorage:
@@ -82,6 +86,7 @@ class _FakeStorage:
     async def upsert_link(
         self,
         *,
+        run_id: UUID | None,
         item_id: str,
         access_token_secret: str,
         products_requested: list[str],
@@ -318,9 +323,7 @@ def _client(
         headers={"Origin": settings.public_base_url},
     )
     if signed_in:
-        test_client.cookies.set(
-            "__Host-plaid-link-session", _session_cookie(settings), domain="plaid-mcp.test", path="/"
-        )
+        test_client.cookies.set(_SESSION_COOKIE, _session_cookie(settings), domain="plaid-mcp.test", path="/")
     return test_client
 
 
@@ -341,27 +344,20 @@ def _settings() -> PlaidWebSettings:
 
 
 def _session_cookie(settings: PlaidWebSettings) -> str:
-    session = {
-        "user": {
-            "issuer": settings.oidc_issuer,
-            "subject": "test-subject",
-            "username": "agentydragon",
-            "expires_at": time.time() + 3600,
-        }
-    }
-    encoded_session = base64.b64encode(json.dumps(session, separators=(",", ":")).encode("utf-8"))
-    # The name browsers already hold sessions under: renaming it signs everyone out.
-    return TimestampSigner(settings.oidc_session_secret.get_secret_value()).sign(encoded_session).decode("utf-8")
+    return login_cookie(
+        settings.oidc_session_secret,
+        issuer=settings.oidc_issuer,
+        subject="test-subject",
+        username="agentydragon",
+        expires_at=time.time() + 3600,
+    )
 
 
 def _async_client(app: FastAPI, settings: PlaidWebSettings) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url=settings.public_base_url,
-        headers={
-            "Origin": settings.public_base_url,
-            "Cookie": f"__Host-plaid-link-session={_session_cookie(settings)}",
-        },
+        headers={"Origin": settings.public_base_url, "Cookie": f"{_SESSION_COOKIE}={_session_cookie(settings)}"},
     )
 
 

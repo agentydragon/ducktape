@@ -1,15 +1,17 @@
 # Recovering a blocked Session
 
-A blocked Session has unresolved native effects, a required one-shot setup failure, or a live
-runtime handle whose cleanup cannot safely be confirmed. Provider sampling and compaction recover
+Check current Session status before intervening. A failed turn or an interrupt with uncertain cleanup
+can leave the Session ready for input. A failed or interrupted one-shot setup still requires a new
+Session. Provider sampling and compaction recover
 through bounded durable attempts; permanent or exhausted provider failure ends the command and
 leaves the Session available for the next input. Ordinary
 executor connection and operation uncertainty is settled at the nested tool boundary and does not
 by itself block the Session. The sampler never automatically replays a possibly accepted external
 operation.
 
-Use the `SamplerAdmin` API for `GetSession`, `GetCommand`, `FollowEvents`, `ReadProviderRequest` and
-`RecoverSession`. Its caller must be listed separately in `admin_service_callers`.
+Read current status with HarnessHost and exported evidence with History. Recovery requires a
+separate `admin_service_callers` grant for `SamplerAdmin.RecoverSession` and the original
+Session owner’s identity.
 
 ## Investigate a PostgreSQL lock wait
 
@@ -90,11 +92,17 @@ owner had blocked whose recorded host is gone, so it settles when the next runti
 Reconcile any possibly completed external effect before asking the model to repeat it: the notice
 is the model's only signal that a nested `exec_command` or `apply_patch` may have run.
 
-The rest of this document covers the state that still waits for an operator: a Session blocked on
-the host that still serves it after an interrupt whose cleanup could not confirm every handle.
-It settles the same way once that host is replaced, or an operator recovers it earlier with
-`RecoverSession`. The same API also handles retained blocks from earlier sampler images, including blocks with no
-remaining unresolved handles or intents after the operator reviews the recorded boundary evidence.
+## Execution failure and uncertain interrupt cleanup
+
+Look for a committed `RECOVERY` boundary with status `automatic_recovery`. The previous command can
+have an unknown outcome even though the Session is ready. Queued inputs remain admitted. The next
+model request includes failed outputs for unanswered calls and a warning about lost JavaScript state,
+unconfirmed operations and potentially running processes. Check the external system before repeating
+work. For an Action submission, use the tool intent ID as the idempotency key to recover its receipt.
+The sampler never repeats the operation during recovery.
+
+The operator path below applies to remaining blocks, including older Sessions and unresolved provider
+requests. If setup failed or was interrupted, inspect its retained output and open a new Session.
 
 The Code Mode host binding is independent of executor reachability. Attaching JavaScript does not
 open an executor stream or prepare the workspace; the sampler acquires execution when a command,
@@ -151,7 +159,7 @@ try {
 
 `after_seq` is the last observed read cursor, not proof of process exit. The error view shows at most
 8 KiB of retained bytes plus an omission marker and labels both retained and display omissions. To
-inspect all retained bytes, call `SamplerAdmin.FollowEvents` for the public Session and find the `tool` result
+inspect all retained bytes, call History’s `ReadSessionEvents` for the public Session and find the `tool` result
 `BoundaryRecord` whose JSON payload
 matches `failure.process_id` and, when present, `failure.intent_id`; its
 `buffered_output_base64` contains the bytes. This
@@ -163,11 +171,17 @@ abandoned with its last observed cursor and buffered output, then returns contro
 
 Use the API to inspect the durable record:
 
-1. Call `SamplerAdmin.GetSession` and read `blocked_reason` for the unresolved intent or handle.
-2. Call `SamplerAdmin.GetCommand` for the active or last command. Its `failure_reason` explains the command
-   outcome when a command was active.
-3. Call `SamplerAdmin.FollowEvents` from the Session cursor. Inspect `ExecutionProgress` and the linked
-   `BoundaryRecord` entries; correlate fragments by record ID and operations by correlation ID.
+1. Call `HarnessHost.ListSessions` as the Session owner and select the matching `session_id`.
+   Verify the response header `x-agentplane-harness-host-session-version` is `1`.
+   Inspect `central_sampler_v1.blocked` for the cause and detail. Confirm the Session is still blocked.
+2. With separate [History read access](../../history_service/README.md#read-and-follow-one-session),
+   run `agentplane history read-session-events SESSION_ID --after 0 --limit 100`.
+   Resume after the final entry of each full page. On a short page, record the reviewed
+   `last_cursor`. Check `settlements` and `removed` for gaps. History may lag Sampler.
+3. Inspect command and turn failures, `ExecutionProgress` and linked `BoundaryRecord` entries
+   by command and correlation ID. Require all fragments before decoding. If History is
+   unavailable, export is disabled, or evidence is missing, leave the operation unresolved
+   until you can establish its outcome independently. Absence does not prove it never ran.
 4. Reconcile the named provider request, executor process, or JavaScript cell with the external
    system using its retained evidence. Confirm whether its side effects occurred before deciding
    what work to perform next.
@@ -176,12 +190,12 @@ Do not resubmit an uncertain operation or edit the database to clear `blocked` o
 reviewing the evidence, an authorized caller may explicitly abandon a blocked cell/runtime failure:
 
 ```text
-SamplerAdmin.GetSession(session_id) -> attached.last_cursor
-SamplerAdmin.RecoverSession(session_id, expected_cursor=attached.last_cursor, operator_note=review_summary)
+SamplerAdmin.RecoverSession(session_id, expected_cursor=reviewed_last_cursor, operator_note=review_summary)
 ```
 
-The caller must be authenticated as the same account that opened the Session. Recovery requires an
-expired owner lease and the current attached cursor, so a stale review cannot clear a newer failure.
+Recovery requires an expired owner lease and an exact match with Sampler’s current cursor.
+If the cursor is stale, wait for export, read the newly available evidence and repeat the
+review. Never guess a newer cursor or advance it automatically.
 It supports unresolved cell, nested tool, and executor intents, and lost live cells or process
 handles. Existing blocked Sessions are not cleared automatically by the executor uncertainty
 contract; this explicit review remains available for older blocked executor boundaries and other

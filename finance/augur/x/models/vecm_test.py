@@ -19,6 +19,7 @@ from finance.augur.model.conditioning import ExogenousObservedPoint, Observation
 from finance.augur.model.exogenous import ExogenousSamplingRequest, level_series_request_channels
 from finance.augur.model.path_models.scenarios import DatedHistoricalSeries, HistoricalSeries
 from finance.augur.model.series import SP500_SYMBOL, HomeValueKey, InflationKey, LocationId, RentKey, SecurityKey
+from finance.augur.synthetic_months import month_labels
 from finance.augur.x.models.vecm import VecmConfig, VecmModel, VecmProviderConfig
 
 
@@ -32,17 +33,9 @@ def _observation(value: float, units: ObservationUnits) -> ExogenousObservedPoin
     )
 
 
-def _month_labels(count: int) -> tuple[str, ...]:
-    labels = []
-    for index in range(count):
-        year, zero_based_month = divmod(2000 * 12 + index, 12)
-        labels.append(f"{year:04d}-{zero_based_month + 1:02d}")
-    return tuple(labels)
-
-
 def _series_from_log_levels(log_levels: np.ndarray) -> HistoricalSeries:
     levels = np.exp(log_levels - log_levels[0])
-    months = _month_labels(levels.shape[0])
+    months = month_labels(levels.shape[0])
     # Synthetic 2-factor cointegration data: the factor identities are arbitrary (the test
     # exercises fit/predictive shapes, not series semantics) — two distinct level keys suffice.
     return HistoricalSeries(
@@ -52,7 +45,7 @@ def _series_from_log_levels(log_levels: np.ndarray) -> HistoricalSeries:
 
 def _historical_series_4factor(log_levels: np.ndarray) -> HistoricalSeries:
     levels = np.exp(log_levels - log_levels[0])
-    months = _month_labels(levels.shape[0])
+    months = month_labels(levels.shape[0])
     return HistoricalSeries(
         series_names=(
             SecurityKey(symbol=SP500_SYMBOL),

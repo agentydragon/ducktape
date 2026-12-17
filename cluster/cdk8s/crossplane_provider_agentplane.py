@@ -16,40 +16,35 @@ from crossplane_deploymentruntimeconfig_crds.io.crossplane.pkg import (
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesConfigMap,
     DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecVolumesSecret,
 )
-from crossplane_pkg_provider_crds.io.crossplane.pkg import (
-    Provider,
-    ProviderSpec,
-    ProviderSpecPackagePullSecrets,
-    ProviderSpecRuntimeConfigRef,
-)
 
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    PolicyServicePeer,
 )
 from cluster.cdk8s import crossplane
 from cluster.cdk8s.agentplane import environment_service, policy_controller, workload_tls
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.cert_manager import cluster_ca
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME as FORGEJO_PULL_SECRET
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.providers.crossplane.deployment_runtime_config import DeploymentRuntimeConfig
 from cluster.cdk8s.service_ref import Pods
 from cluster.cdk8s.settings_file import SettingsFile
-from cluster.providers.agentplane.settings import EnvironmentServicePeer, Settings
+from cluster.providers.agentplane.internal.policyservice import config_pb2
 
 NAME = "crossplane-provider-agentplane"
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/{NAME}-image-pins"
 PROVIDER_NAME = "crossplane-provider-agentplane"
 # The image tag comes from the Component in PINS_DIR.
-_PACKAGE = "git.allegedly.works/ducktape-ci/crossplane-provider-agentplane:unset"
+_PACKAGE = f"{image_automation.GITLAB_REGISTRY}/crossplane-provider-agentplane:unset"
 _SERVICE_ACCOUNT = "crossplane-provider-agentplane"
 _SETTINGS_PATH = "/etc/crossplane-provider-agentplane/settings.yaml"
+# The provider's only bootstrap environment variable (`policyservice.ConfigFileEnv`).
+_CONFIG_FILE_ENV = "CROSSPLANE_PROVIDER_AGENTPLANE_CONFIG_FILE"
 _SVID_SECRET = "crossplane-provider-agentplane-workload-tls"
 
 # Crossplane labels a package's runtime Pods with the Provider's name.
@@ -67,13 +62,13 @@ def chart(app: App) -> Chart:
         secret_name=_SVID_SECRET,
         uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI,
     )
-    settings = Settings(
+    settings = config_pb2.Settings(
         standing_workload_registrations=True,
-        policy_service=PolicyServicePeer(
+        policy_service=peertls_config_pb2.PolicyServicePeer(
             target=policy_controller.tls_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
         ),
-        environment_service=EnvironmentServicePeer(
+        environment_service=config_pb2.EnvironmentServicePeer(
             target=environment_service.environments_service(STAGING_NAMESPACE).authority,
             tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CROSSPLANE_PROVIDER_AGENTPLANE_URI),
         ),
@@ -115,38 +110,16 @@ def chart(app: App) -> Chart:
         },
         env=[
             DeploymentRuntimeConfigSpecDeploymentTemplateSpecTemplateSpecContainersEnv(
-                name=Settings.config_file_env, value=_SETTINGS_PATH
+                name=_CONFIG_FILE_ENV, value=_SETTINGS_PATH
             )
         ],
     )
-    Provider(
+    crossplane.Provider(
         chart,
         "provider",
         metadata=ApiObjectMetadata(name=PROVIDER_NAME),
-        spec=ProviderSpec(
-            package=_PACKAGE,
-            package_pull_secrets=[ProviderSpecPackagePullSecrets(name=FORGEJO_PULL_SECRET)],
-            revision_activation_policy="Automatic",
-            runtime_config_ref=ProviderSpecRuntimeConfigRef(name=runtime.name),
-        ),
+        package=_PACKAGE,
+        package_pull_secrets=crossplane.GITLAB_PULL_SECRETS,
+        runtime_config=runtime,
     )
     return chart
-
-
-def resources(
-    chart: Chart,
-    directory: RenderedDirectory,
-    crossplane_provider: Kustomization,
-    cert_manager_environment: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        timeout="15m",
-        prune=False,
-        wait=True,
-        health_check_exprs=[crossplane.PROVIDER_HEALTH],
-        depends_on=flux_kustomization_depends_on_many(crossplane_provider, cert_manager_environment),
-        description="Install the Agentplane Identity provider after Crossplane, its registry credentials and the workload CA.",
-    )

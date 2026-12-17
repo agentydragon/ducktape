@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 type CompactionPlan struct {
@@ -16,12 +17,10 @@ type CompactionPlan struct {
 	restoreEffort *string
 }
 
-func PrepareCompaction(params RequestParams, config Config, previousMessageID, restoreEffort string) (*CompactionPlan, error) {
-	if err := config.Validate(); err != nil {
-		return nil, err
-	}
-	if config.Compaction == nil {
-		return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "Anthropic compaction is not enabled for this route"}}
+func PrepareCompaction(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID, restoreEffort string) (*CompactionPlan, error) {
+	if config.GetCompaction() == nil {
+		reason := "Anthropic compaction is not enabled for this route"
+		return nil, &protocol.KnownFailureError{Message: reason + ".", Evidence: map[string]any{"reason": reason}}
 	}
 	if params.Context == nil {
 		return nil, errors.New("Anthropic compaction requires a context")
@@ -30,16 +29,20 @@ func PrepareCompaction(params RequestParams, config Config, previousMessageID, r
 	if err != nil {
 		return nil, err
 	}
-	cut := suffixStart(records, config.Compaction.KeepRecentTurns)
+	cut := suffixStart(records, int(config.GetCompaction().GetKeepRecentTurns()))
 	// A kept system control would merge with the summarized prefix, breaking preserved thinking.
 	for cut > 0 && cut < len(records) && isEffortControl(records[cut]) {
 		cut = suffixStart(records[:cut], 1)
 	}
 	if cut == 0 {
-		return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "no settled prefix remains after keeping recent turns"}}
+		reason := "no settled prefix remains after keeping recent turns"
+		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: map[string]any{"reason": reason}}
 	}
 	originalContext := params.Context.Clone().(*Context)
-	prefix := &Context{messages: originalContext.messages[:cut:cut]}
+	prefix := &Context{}
+	if err := prefix.AppendContextRecords(originalContext.messages[:cut]); err != nil {
+		return nil, err
+	}
 	if err := prefix.CheckSettled(); err != nil {
 		return nil, err
 	}
@@ -49,9 +52,9 @@ func PrepareCompaction(params RequestParams, config Config, previousMessageID, r
 		return nil, err
 	}
 	body.Compaction = &CompactionDirective{Type: "summarize"}
-	body.MaxTokens = config.Compaction.MaxTokens
+	body.MaxTokens = int(config.GetCompaction().GetMaxTokens())
 	var restore *string
-	if config.PerMessageEffort {
+	if config.GetPerMessageEffort() {
 		restore = &restoreEffort
 	}
 	return &CompactionPlan{Body: body, original: originalContext, cut: cut, restoreEffort: restore}, nil
@@ -73,13 +76,13 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 				Response          json.RawMessage   `json:"response"`
 			}{audit.ContextTokens, events, audit.HTTPStatus, audit.ProviderRequestID, audit.Replacement, audit.Response}
 		}
-		return nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "response": response}}
+		return nil, &protocol.KnownFailureError{Message: "Anthropic compaction rejected: " + reason, Evidence: map[string]any{"reason": reason, "response": response}}
 	}
 	if len(records) != 1 {
 		return reject("compaction must produce exactly one signed compaction message")
 	}
 	fields := messageFields(records[0])
-	if err := validateAnthropicMessage(fields); err != nil {
+	if err := (&toolIndex{}).validate(fields, 1); err != nil {
 		return reject("compaction response is not a valid native message")
 	}
 	if roleOf(fields) != RoleAssistant || stopReasonOf(fields) != StopCompaction {
@@ -98,7 +101,9 @@ func (p *CompactionPlan) Apply(records []json.RawMessage, audit *Audit, events [
 		Origin: protocol.RecordOrigin{Kind: protocol.RecordOriginCompaction, SourceID: intentID},
 	}
 	replacement := &Context{messages: []protocol.ContextRecord{handoff}, PendingEffort: cloneString(p.original.PendingEffort)}
-	replacement.messages = append(replacement.messages, p.original.messages[p.cut:]...)
+	if err := replacement.AppendContextRecords(p.original.messages[p.cut:]); err != nil {
+		return nil, err
+	}
 	if p.restoreEffort != nil {
 		replacement.PendingEffort = cloneString(p.restoreEffort)
 	}

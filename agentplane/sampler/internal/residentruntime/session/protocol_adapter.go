@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
@@ -15,6 +16,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 // providerAttribution is what a provider call is attributed to: the Session and the Identity the
@@ -22,13 +24,18 @@ import (
 type providerAttribution struct {
 	SessionID string
 	Identity  *identitypb.Identity
+	// StepID, AttemptID and AttemptNo name the provider call: the request shared by its retries, this
+	// attempt's intent, and its number in the step. Only the LLM ingress receives them.
+	StepID    string
+	AttemptID string
+	AttemptNo int
 }
 
 // providerAuthorization is the Authorization value and the attribution headers of one provider
 // call. Agentplane's LLM ingress is called as a delegating actor for the Session's execution
 // Identity. A bearer connection is never delegated to.
-func providerAuthorization(connection samplersettings.ConnectionConfig, attribution providerAttribution) (string, map[string]string, error) {
-	serviceSVID := connection.Auth.Type == samplersettings.AuthTypeAgentplaneIngress && connection.TLS.UsesSVID()
+func providerAuthorization(connection *samplerconfig.Connection, attribution providerAttribution) (string, map[string]string, error) {
+	serviceSVID := samplersettings.UsesServiceSVID(connection)
 	credential := ""
 	if !serviceSVID {
 		var err error
@@ -37,10 +44,11 @@ func providerAuthorization(connection samplersettings.ConnectionConfig, attribut
 			return "", nil, err
 		}
 	}
-	if connection.Auth.Type != samplersettings.AuthTypeAgentplaneIngress {
+	if samplersettings.AuthType(connection.GetAuth()) != samplersettings.AuthTypeAgentplaneIngress {
 		return "Bearer " + credential, map[string]string{"x-agentplane-session-id": attribution.SessionID}, nil
 	}
-	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" {
+	if attribution.Identity == nil || attribution.Identity.GetName() == "" || attribution.Identity.GetUid() == "" ||
+		attribution.StepID == "" || attribution.AttemptID == "" || attribution.AttemptNo <= 0 {
 		return "", nil, protocol.ErrInvalid
 	}
 	encoded, err := auth.EncodeDelegationHeader(&delegationpb.Delegation{
@@ -48,26 +56,44 @@ func providerAuthorization(connection samplersettings.ConnectionConfig, attribut
 		Provenance:      &delegationpb.Delegation_Session{Session: &delegationpb.SessionProvenance{SessionId: attribution.SessionID}},
 	})
 	if err != nil {
-		return "", nil, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
+		return "", nil, &protocol.KnownFailureError{Message: "Could not encode the delegation envelope for the provider request.", Evidence: map[string]any{"reason": "delegation envelope invalid", "error": err.Error(), "dispatched": false}}
+	}
+	headers := map[string]string{
+		auth.DelegationMetadataKey: encoded,
+		"x-agentplane-step-id":     attribution.StepID, "x-agentplane-attempt-id": attribution.AttemptID,
+		"x-agentplane-attempt-no": strconv.Itoa(attribution.AttemptNo),
 	}
 	if serviceSVID {
-		return "", map[string]string{auth.DelegationMetadataKey: encoded}, nil
+		return "", headers, nil
 	}
-	return auth.DelegatedScheme + " " + credential, map[string]string{auth.DelegationMetadataKey: encoded}, nil
+	return auth.DelegatedScheme + " " + credential, headers, nil
 }
 
 type sampleResult struct {
 	Records []json.RawMessage
 	// Audit is the adapter's native stored intent result.
-	Audit           any
-	ResponsesEvents []responses.Event
-	AnthropicEvents []json.RawMessage
-	ContextTokens   *int
+	Audit         any
+	ContextTokens *int
+}
+
+// providerSampler makes one provider call for a committed request.
+type providerSampler interface {
+	Sample(context.Context, *http.Client, *samplerconfig.Connection, []byte, protocol.EvidenceSink, providerAttribution, bool, protocol.ProviderHooks) (*sampleResult, error)
+}
+
+// samplerFunc lets a compaction plan keep its adapter's native response for Apply.
+type samplerFunc func(context.Context, *http.Client, *samplerconfig.Connection, []byte, protocol.EvidenceSink, providerAttribution, bool, protocol.ProviderHooks) (*sampleResult, error)
+
+func (f samplerFunc) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+	return f(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
 }
 
 type compactionPlan struct {
 	Preparation *providerrequest.Preparation
-	Apply       func(*sampleResult, string) (protocol.Context, error)
+	// Sampler calls the provider for this compaction and keeps the native response for Apply.
+	Sampler providerSampler
+	// Apply validates the response Sampler received and returns the replacement context.
+	Apply func(intentID string) (protocol.Context, error)
 	// ValidateReplacement runs after the environment refresh and before new notifications.
 	ValidateReplacement func(protocol.Context) error
 }
@@ -75,79 +101,86 @@ type compactionPlan struct {
 // These adapters compose native packages with sampler-owned session and route policy.
 // Native packages consume snapshots and an evidence sink, never a Store or Runtime.
 type protocolAdapter interface {
-	Sample(context.Context, *http.Client, samplersettings.ConnectionConfig, []byte, protocol.EvidenceSink, providerAttribution, bool, protocol.ProviderHooks) (*sampleResult, error)
+	providerSampler
 	CanAutoCompact(protocol.Context) bool
 	PrepareCompaction(*sessionstore.Conversation, *sessionstore.Session, protocol.SessionAttribution) (*compactionPlan, error)
 }
 
 type (
-	responsesAdapter struct{ config samplersettings.ModelConfig }
-	anthropicAdapter struct{ config samplersettings.ModelConfig }
-	chatAdapter      struct{ config samplersettings.ModelConfig }
+	responsesAdapter struct{ config *samplerconfig.Model }
+	anthropicAdapter struct{ config *samplerconfig.Model }
+	chatAdapter      struct{ config *samplerconfig.Model }
 )
 
-func adapterFor(config samplersettings.ModelConfig) (protocolAdapter, error) {
-	switch config.API {
-	case protocol.APIStyleResponses:
-		return responsesAdapter{config}, nil
-	case protocol.APIStyleAnthropicMessages:
-		return anthropicAdapter{config}, nil
-	case protocol.APIStyleChatCompletions:
-		return chatAdapter{config}, nil
-	default:
+var adapters = map[protocol.APIStyle]func(*samplerconfig.Model) protocolAdapter{
+	protocol.APIStyleResponses:         func(config *samplerconfig.Model) protocolAdapter { return responsesAdapter{config} },
+	protocol.APIStyleAnthropicMessages: func(config *samplerconfig.Model) protocolAdapter { return anthropicAdapter{config} },
+	protocol.APIStyleChatCompletions:   func(config *samplerconfig.Model) protocolAdapter { return chatAdapter{config} },
+}
+
+func adapterFor(config *samplerconfig.Model) (protocolAdapter, error) {
+	adapter, ok := adapters[samplersettings.API(config)]
+	if !ok {
 		return nil, protocol.ErrInvalid
 	}
+	return adapter(config), nil
 }
 
 // requestPreparation captures Session inputs before the Store builds its native request under lock.
-func requestPreparation(config samplersettings.ModelConfig, session *sessionstore.Session, attribution protocol.SessionAttribution, compaction bool) *providerrequest.Preparation {
-	p := &providerrequest.Preparation{ModelConfig: config, SessionEffort: session.Effort, Compaction: compaction}
-	switch config.API {
-	case protocol.APIStyleResponses:
-		p.Attribution = attribution
-	case protocol.APIStyleAnthropicMessages:
-		p.SessionConfiguration = append([]byte(nil), session.Configuration...)
+func requestPreparation(config *samplerconfig.Model, session *sessionstore.Session, attribution protocol.SessionAttribution, compaction bool) *providerrequest.Preparation {
+	return &providerrequest.Preparation{
+		Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
+		Attribution: attribution, Compaction: compaction,
 	}
-	return p
 }
 
-func (a responsesAdapter) Sample(ctx context.Context, client *http.Client, connection samplersettings.ConnectionConfig, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+func (a responsesAdapter) sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*responses.Response, *sampleResult, error) {
 	authorization, headers, err := providerAuthorization(connection, attribution)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	response, err := responses.Sample(ctx, client, connection.BaseURL, authorization, wire, a.config.Responses, evidence, headers, compaction, hooks)
+	response, err := responses.Sample(ctx, client, connection.GetBaseUrl(), authorization, wire, samplersettings.Dialect(a.config), evidence, headers, compaction, hooks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	records := make([]json.RawMessage, 0, len(response.Output))
 	for _, item := range response.Output {
 		record, err := json.Marshal(item)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		records = append(records, record)
 	}
-	return &sampleResult{Records: records, Audit: response.Audit(), ResponsesEvents: response.Events, ContextTokens: response.Terminal.TotalTokens()}, nil
+	return response, &sampleResult{Records: records, Audit: response.Audit(), ContextTokens: response.Terminal.TotalTokens()}, nil
+}
+
+func (a responsesAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+	_, result, err := a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
+	return result, err
 }
 
 // The direct Anthropic API is called with its own key; it attributes nothing to the Session.
-func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, connection samplersettings.ConnectionConfig, wire []byte, evidence protocol.EvidenceSink, _ providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*anthropic.Response, *sampleResult, error) {
 	credential, err := readProviderCredential(connection)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	response, err := anthropic.Sample(ctx, client, connection.BaseURL, credential, *a.config.AnthropicMessages, wire, evidence, compaction, hooks)
+	response, err := anthropic.Sample(ctx, client, connection.GetBaseUrl(), credential, a.config.GetAnthropicMessages(), wire, evidence, compaction, hooks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &sampleResult{Records: []json.RawMessage{response.Message}, Audit: response.Audit(), AnthropicEvents: response.Events, ContextTokens: response.ContextTokens}, nil
+	return response, &sampleResult{Records: []json.RawMessage{response.Message}, Audit: response.Audit(), ContextTokens: response.ContextTokens}, nil
 }
 
-func readProviderCredential(connection samplersettings.ConnectionConfig) (string, error) {
-	credential, err := connection.Auth.ReadCredential()
+func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, _ providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+	_, result, err := a.sample(ctx, client, connection, wire, evidence, compaction, hooks)
+	return result, err
+}
+
+func readProviderCredential(connection *samplerconfig.Connection) (string, error) {
+	credential, err := samplersettings.ReadCredential(connection.GetAuth())
 	if err != nil {
-		return "", &protocol.KnownFailureError{Evidence: map[string]any{"reason": "provider credential unavailable", "error": err.Error(), "dispatched": false}}
+		return "", &protocol.KnownFailureError{Message: "The provider credential for this model route is unavailable.", Evidence: map[string]any{"reason": "provider credential unavailable", "error": err.Error(), "dispatched": false}}
 	}
 	return credential, nil
 }
@@ -157,58 +190,91 @@ func (a responsesAdapter) CanAutoCompact(protocol.Context) bool { return true }
 func (a anthropicAdapter) CanAutoCompact(protocol.Context) bool { return true }
 
 func (a responsesAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
-	return &compactionPlan{Preparation: requestPreparation(a.config, s, attribution, true), Apply: func(result *sampleResult, intentID string) (protocol.Context, error) {
-		return responses.ValidateCompaction(c.Context().(*responses.Context), result.Records, result.Audit.(*responses.Audit), result.ResponsesEvents, intentID)
-	}}, nil
+	original := c.Context().(*responses.Context)
+	var response *responses.Response
+	var result *sampleResult
+	return &compactionPlan{
+		Preparation: requestPreparation(a.config, s, attribution, true),
+		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+			var err error
+			response, result, err = a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
+			return result, err
+		}),
+		Apply: func(intentID string) (protocol.Context, error) {
+			return responses.ValidateCompaction(original, result.Records, response.Audit(), response.Events, intentID)
+		},
+	}, nil
 }
 
+// The Store fills the request's cache-diagnostics previous message ID under the conversation lock.
 func (a anthropicAdapter) PrepareCompaction(c *sessionstore.Conversation, s *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
 	preparation := requestPreparation(a.config, s, attribution, true)
-	params, err := preparation.AnthropicParams(c.Instructions)
+	params, err := providerrequest.AnthropicParams(*preparation, c.Instructions)
 	if err != nil {
 		return nil, err
 	}
 	params.Context = c.Context().(*anthropic.Context)
-	plan, err := anthropic.PrepareCompaction(params, *a.config.AnthropicMessages, anthropic.PreviousMessageID(c.Transcript.(*anthropic.Context)), s.Effort)
+	plan, err := anthropic.PrepareCompaction(params, a.config.GetAnthropicMessages(), "", s.Effort)
 	if err != nil {
 		return nil, err
 	}
-	preparation.AnthropicCompactionRequest = &plan.Body
-	return &compactionPlan{Preparation: preparation, Apply: func(result *sampleResult, intentID string) (protocol.Context, error) {
-		return plan.Apply(result.Records, result.Audit.(*anthropic.Audit), result.AnthropicEvents, intentID)
-	}}, nil
+	preparation.PreparedCompaction = providerrequest.AnthropicCompaction(plan.Body)
+	var response *anthropic.Response
+	var result *sampleResult
+	return &compactionPlan{
+		Preparation: preparation,
+		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, _ providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+			var err error
+			response, result, err = a.sample(ctx, client, connection, wire, evidence, compaction, hooks)
+			return result, err
+		}),
+		Apply: func(intentID string) (protocol.Context, error) {
+			return plan.Apply(result.Records, response.Audit(), response.Events, intentID)
+		},
+	}, nil
 }
 
-func (a chatAdapter) Sample(ctx context.Context, client *http.Client, connection samplersettings.ConnectionConfig, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+func (a chatAdapter) sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*chatcompletions.Result, *sampleResult, error) {
 	authorization, headers, err := providerAuthorization(connection, attribution)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	response, err := chatcompletions.Sample(ctx, client, connection.BaseURL, authorization, wire, evidence, headers, compaction, hooks)
+	response, err := chatcompletions.Sample(ctx, client, connection.GetBaseUrl(), authorization, wire, evidence, headers, compaction, hooks)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return &sampleResult{Records: []json.RawMessage{response.Record}, Audit: response.Audit, ContextTokens: response.ContextTokens}, nil
+	return response, &sampleResult{Records: []json.RawMessage{response.Record}, Audit: response.Audit, ContextTokens: response.ContextTokens}, nil
+}
+
+func (a chatAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+	_, result, err := a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
+	return result, err
 }
 
 func (a chatAdapter) CanAutoCompact(state protocol.Context) bool {
-	config := a.config.ChatCompaction
-	return state.(*chatcompletions.Context).CanCompact(config.RecentTokenBudget())
+	return state.(*chatcompletions.Context).CanCompact(int(a.config.GetChatCompaction().GetKeepRecentTokens()))
 }
 
 func (a chatAdapter) PrepareCompaction(c *sessionstore.Conversation, session *sessionstore.Session, attribution protocol.SessionAttribution) (*compactionPlan, error) {
-	config := a.config.ChatCompaction
+	config := a.config.GetChatCompaction()
 	if config == nil {
 		return nil, protocol.ErrPrecondition
 	}
-	plan, err := c.Context().(*chatcompletions.Context).PrepareCompaction(*config)
+	plan, err := c.Context().(*chatcompletions.Context).PrepareCompaction(config)
 	if err != nil {
 		return nil, err
 	}
+	var response *chatcompletions.Result
 	return &compactionPlan{
 		Preparation: requestPreparation(a.config, session, attribution, true),
-		Apply: func(result *sampleResult, intentID string) (protocol.Context, error) {
-			return plan.Apply(result.Records, result.Audit.(chatcompletions.Audit), intentID)
+		Sampler: samplerFunc(func(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
+			var result *sampleResult
+			var err error
+			response, result, err = a.sample(ctx, client, connection, wire, evidence, attribution, compaction, hooks)
+			return result, err
+		}),
+		Apply: func(intentID string) (protocol.Context, error) {
+			return plan.Apply([]json.RawMessage{response.Record}, response.Audit, intentID)
 		},
 		ValidateReplacement: func(replacement protocol.Context) error {
 			return plan.CheckReduction(replacement.(*chatcompletions.Context))

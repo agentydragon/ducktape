@@ -2,7 +2,6 @@ load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2_grpc //agentplane/policy/v1:policy_service_pb2_grpc
-# gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2_grpc //agentplane/sampler/api:sampler_admin_pb2_grpc
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2 //agentplane/environments/v1:environment_service_pb2
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2_grpc //agentplane/environments/v1:environment_service_pb2_grpc
 # gazelle:exclude test_session.py
@@ -24,6 +23,7 @@ py_library(
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
         "//agentplane/app/testing:models",
+        "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:session_pb2",
@@ -67,6 +67,7 @@ py_library(
     name = "port_forward",
     testonly = True,
     srcs = ["port_forward.py"],
+    deps = ["//util:async_cleanup"],
 )
 
 py_test(
@@ -135,6 +136,7 @@ py_test(
         ":history_fixtures",
         "//:conftest",
         "//agentplane/app/testing:client",
+        "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/proto:command_pb2",
         "//agentplane/proto:event_pb2",
@@ -345,9 +347,10 @@ py_library(
         ":tracing",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
+        "//agentplane/harness_host:harness_host_pb2",
+        "//agentplane/harness_host:harness_host_pb2_grpc",
         "//agentplane/history_service:client",
         "//agentplane/proto:identity_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2_grpc",
         "//agentplane/session_dispatcher:client",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2_grpc",
         "//devinfra/testing:undeclared_outputs",
@@ -388,7 +391,6 @@ py_library(
     deps = [
         ":cluster",
         ":environment_records",
-        ":fixture_database",
         ":host_command",
         ":sandbox",
         ":tracing",
@@ -606,7 +608,6 @@ py_library(
         ":tls",
         "//agentplane/egress/api/admin:egress_admin_pb2",
         "//agentplane/egress/api/admin:egress_admin_pb2_grpc",
-        "//agentplane/egress/api/rules:egress_rules_pb2",
         "//agentplane/grpc:calls",
         "@pypi//grpcio",
         "@pypi//protobuf",
@@ -629,12 +630,14 @@ py_library(
     srcs = ["identity.py"],
     deps = [
         ":cluster",
+        ":dispatcher_transport",
         ":native_platform",
         ":policy_service",
         "//agentplane:crd_group",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
+        "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "@pypi//googleapis_common_protos",
         "@pypi//grpcio",
         "@pypi//protobuf",
@@ -720,6 +723,7 @@ py_library(
 py_library(
     name = "cleanup",
     srcs = ["cleanup.py"],
+    deps = ["//util:async_cleanup"],
 )
 
 py_test(
@@ -749,6 +753,7 @@ py_library(
         "//agentplane:crd_group",
         "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests/vm:boot_rcu",
@@ -785,6 +790,7 @@ py_library(
     srcs = ["environment_transport.py"],
     deps = [
         "//agentplane/environments/testing:environment_inventory",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/environments/v1:environment_service_pb2_grpc",
         "//agentplane/grpc:calls",
@@ -843,6 +849,7 @@ py_library(
         ":sandbox_cleanup",
         ":sandbox_ownership",
         ":tracing",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
@@ -1048,5 +1055,4 @@ py_library(
 py_library(
     name = "fixture_database",
     srcs = ["fixture_database.py"],
-    deps = [":cluster"],
 )

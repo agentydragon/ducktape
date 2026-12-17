@@ -7,27 +7,6 @@ metadata:
   name: gitlab
 spec: {}
 ---
-apiVersion: v1
-kind: Namespace
-metadata:
-  labels:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
-    pod-security.kubernetes.io/enforce: baseline
-  name: gitlab-ci
-spec: {}
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  annotations:
-    goldilocks.fairwinds.com/vpa-min-replicas: "1"
-    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "*", "controlledValues": "RequestsOnly"}]}'
-  labels:
-    goldilocks.fairwinds.com/vpa-update-mode: auto
-    pod-security.kubernetes.io/enforce: baseline
-  name: gitlab-demo
-spec: {}
----
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: Password
 metadata:
@@ -151,6 +130,46 @@ spec:
           cnpg.io/reload: "true"
       type: kubernetes.io/basic-auth
 ---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: Password
+metadata:
+  name: registry-db-credentials-generator
+  namespace: gitlab
+spec:
+  allowRepeat: true
+  digits: 8
+  length: 40
+  noUpper: false
+  symbols: 0
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: registry-db-credentials
+  namespace: gitlab
+spec:
+  dataFrom:
+    - sourceRef:
+        generatorRef:
+          apiVersion: generators.external-secrets.io/v1alpha1
+          kind: Password
+          name: registry-db-credentials-generator
+  refreshInterval: 8760h
+  target:
+    name: registry-db-credentials
+    template:
+      data:
+        DATABASE_URL: postgresql://registry:{{ .password }}@gitlab-db-rw.gitlab.svc:5432/registry
+        dbname: registry
+        host: gitlab-db-rw.gitlab.svc
+        password: "{{ .password }}"
+        port: "5432"
+        username: registry
+      metadata:
+        labels:
+          cnpg.io/reload: "true"
+      type: kubernetes.io/basic-auth
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -178,6 +197,10 @@ spec:
         name: praefect
         passwordSecret:
           name: praefect-db-credentials
+      - login: true
+        name: registry
+        passwordSecret:
+          name: registry-db-credentials
   monitoring:
     enablePodMonitor: true
   plugins:
@@ -303,6 +326,18 @@ spec:
   databaseReclaimPolicy: retain
   name: praefect
   owner: praefect
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: registry
+  namespace: gitlab
+spec:
+  cluster:
+    name: gitlab-db
+  databaseReclaimPolicy: retain
+  name: registry
+  owner: registry
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
@@ -1007,6 +1042,7 @@ spec:
             bucket: gitlab-registry
             pathstyle: true
             checksum_disabled: true
+            multipartcopymaxconcurrency: 4
             objectownership: true
           redirect:
             disable: true

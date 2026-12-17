@@ -81,6 +81,12 @@ grafana_dashboard_visual_test(
 )
 
 grafana_dashboard_visual_test(
+    name = "ovh_network_health_dashboard_visual_test",
+    dashboard = ":ovh-network-health.json",
+    fixture_data = ":visual_fixtures/ovh-network-health.json",
+)
+
+grafana_dashboard_visual_test(
     name = "rugged_power_dashboard_visual_test",
     dashboard = ":rugged-power.json",
     fixture_data = ":visual_fixtures/rugged-power.json",
@@ -113,7 +119,10 @@ grafana_dashboard_visual_test(
 py_library(
     name = "foundation",
     srcs = ["foundation.py"],
-    deps = ["@pypi//grafana_foundation_sdk"],
+    deps = [
+        "//cluster/cdk8s/monitoring:pod_nodes",
+        "@pypi//grafana_foundation_sdk",
+    ],
 )
 
 grafana_dashboard(
@@ -157,6 +166,17 @@ grafana_dashboard(
     srcs = ["node_memory.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard(
+    name = "ovh_network_health",
+    srcs = ["ovh_network_health.py"],
+    deps = [
+        ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -166,6 +186,7 @@ grafana_dashboard(
     srcs = ["cluster_storage_io.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -202,6 +223,8 @@ grafana_dashboard(
     srcs = ["storage_service_details.py"],
     deps = [
         ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
+        "//cluster/cdk8s/seaweedfs:health_promql",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -209,6 +232,16 @@ grafana_dashboard(
 grafana_dashboard(
     name = "io_pressure",
     srcs = ["io_pressure.py"],
+    deps = [
+        ":foundation",
+        "//cluster/cdk8s/monitoring:pod_nodes",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+py_library(
+    name = "home_network",
+    srcs = ["home_network.py"],
     deps = [
         ":foundation",
         "@pypi//grafana_foundation_sdk",
@@ -220,6 +253,7 @@ grafana_dashboard(
     srcs = ["home_network_overview.py"],
     deps = [
         ":foundation",
+        ":home_network",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -231,6 +265,21 @@ grafana_dashboard(
         ":foundation",
         "@pypi//grafana_foundation_sdk",
     ],
+)
+
+grafana_dashboard(
+    name = "basalt",
+    srcs = ["basalt.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "basalt_dashboard_visual_test",
+    src = "test_basalt_dashboard_visual.py",
+    dashboard = ":basalt.json",
 )
 
 grafana_dashboard(
@@ -296,11 +345,20 @@ grafana_dashboard(
     ],
 )
 
+py_library(
+    name = "agentplane_panels",
+    srcs = ["agentplane_panels.py"],
+    deps = [
+        ":foundation",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
 grafana_dashboard(
     name = "agentplane",
     srcs = ["agentplane.py"],
     deps = [
-        ":foundation",
+        ":agentplane_panels",
         "@pypi//grafana_foundation_sdk",
     ],
 )
@@ -309,4 +367,94 @@ grafana_dashboard_visual_test(
     name = "agentplane_dashboard_visual_test",
     src = "test_agentplane_dashboard_visual.py",
     dashboard = ":agentplane.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_notifications",
+    srcs = ["agentplane_notifications.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_notifications_dashboard_visual_test",
+    src = "test_agentplane_notifications_dashboard_visual.py",
+    dashboard = ":agentplane-notifications.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_services",
+    srcs = ["agentplane_services.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_services_dashboard_visual_test",
+    src = "test_agentplane_services_dashboard_visual.py",
+    dashboard = ":agentplane-services.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_go_runtime",
+    srcs = ["agentplane_go_runtime.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_go_runtime_dashboard_visual_test",
+    src = "test_agentplane_go_runtime_dashboard_visual.py",
+    dashboard = ":agentplane-go-runtime.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_environments",
+    srcs = ["agentplane_environments.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_environments_dashboard_visual_test",
+    src = "test_agentplane_environments_dashboard_visual.py",
+    dashboard = ":agentplane-environments.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_postgres",
+    srcs = ["agentplane_postgres.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_postgres_dashboard_visual_test",
+    src = "test_agentplane_postgres_dashboard_visual.py",
+    dashboard = ":agentplane-postgres.json",
+)
+
+grafana_dashboard(
+    name = "agentplane_history",
+    srcs = ["agentplane_history.py"],
+    deps = [
+        ":agentplane_panels",
+        "@pypi//grafana_foundation_sdk",
+    ],
+)
+
+grafana_dashboard_visual_test(
+    name = "agentplane_history_dashboard_visual_test",
+    src = "test_agentplane_history_dashboard_visual.py",
+    dashboard = ":agentplane-history.json",
 )

@@ -35,25 +35,32 @@ def _feedback_select(projections: Sequence[str], tail: str, *, ctes: str = "") -
     return _feedback_query("SELECT\n  " + ",\n  ".join(projections) + "\n" + dedent(tail).strip(), ctes=ctes)
 
 
+_DEFAULT_COLUMN_WIDTH = 120
+
+
 def _column(
-    name: str, title: str, *, unit: str = "short", decimals: int = 0
+    name: str, title: str, *, unit: str = "short", decimals: int = 0, width: int = _DEFAULT_COLUMN_WIDTH
 ) -> dashboard.DashboardFieldConfigSourceOverrides:
-    return field_override(name, {"unit": unit, "decimals": decimals, "displayName": title})
+    return field_override(name, {"unit": unit, "decimals": decimals, "displayName": title, "custom.width": width})
 
 
 def _table_fields(overrides: list[dashboard.DashboardFieldConfigSourceOverrides]) -> dashboard.FieldConfigSource:
     return dashboard.FieldConfigSource(
         defaults=dashboard.FieldConfig(
-            unit="short", decimals=1, custom=common.TableFieldOptions(width=120, min_width=80)
+            unit="short", decimals=1, custom=common.TableFieldOptions(width=_DEFAULT_COLUMN_WIDTH, min_width=80)
         ),
         overrides=overrides,
     )
 
 
-def _latency_columns() -> list[dashboard.DashboardFieldConfigSourceOverrides]:
+_VERDICT_PERCENTILES = (50, 90, 99)
+_COLOR_PERCENTILES = (50, 90)
+
+
+def _latency_columns(quantiles: tuple[int, ...]) -> list[dashboard.DashboardFieldConfigSourceOverrides]:
     return [
         _column("n", "Heads (N)"),
-        *[_column(f"p{quantile}_seconds", f"P{quantile}", unit="s", decimals=1) for quantile in (50, 90, 99)],
+        *[_column(f"p{quantile}_seconds", f"P{quantile}", unit="s", decimals=1) for quantile in quantiles],
     ]
 
 
@@ -159,7 +166,9 @@ def build_dashboard() -> dashboard.Dashboard:
                         sql=_feedback_select(
                             [
                                 f"COUNT(*) FILTER (WHERE {_VERDICT_OBSERVED}) AS n",
-                                *_latency_projections("first_verdict_seconds", (50, 90, 99), where=_VERDICT_OBSERVED),
+                                *_latency_projections(
+                                    "first_verdict_seconds", _VERDICT_PERCENTILES, where=_VERDICT_OBSERVED
+                                ),
                             ],
                             "FROM feedback",
                         ),
@@ -170,7 +179,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 description="P50/P90/P99 from arrival to the first red or green verdict. N counts only heads with a verdict; null quantiles with N=0 are intentionally blank, not zero.",
                 datasource=postgres_datasource(),
                 grid_pos=dashboard.GridPos(h=5, y=6),
-                field_config=_table_fields(_latency_columns()),
+                field_config=_table_fields(_latency_columns(_VERDICT_PERCENTILES)),
             ),
             dashboard.Panel(
                 type_val="table",
@@ -181,7 +190,7 @@ def build_dashboard() -> dashboard.Dashboard:
                             [
                                 "verdicts.verdict",
                                 "COUNT(latencies.seconds) AS n",
-                                *_latency_projections("latencies.seconds", (50, 90)),
+                                *_latency_projections("latencies.seconds", _COLOR_PERCENTILES),
                             ],
                             """\
                                 FROM verdicts
@@ -210,12 +219,7 @@ def build_dashboard() -> dashboard.Dashboard:
                 datasource=postgres_datasource(),
                 grid_pos=dashboard.GridPos(h=5, x=12, y=6),
                 field_config=_table_fields(
-                    [
-                        _column("n", "Heads (N)"),
-                        _column("p50_seconds", "P50", unit="s", decimals=1),
-                        _column("p90_seconds", "P90", unit="s", decimals=1),
-                        field_override("verdict", {"displayName": "Verdict type"}),
-                    ]
+                    [*_latency_columns(_COLOR_PERCENTILES), field_override("verdict", {"displayName": "Verdict type"})]
                 ),
             ),
             dashboard.Panel(
@@ -302,36 +306,13 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=6, w=24, y=20),
                 field_config=_table_fields(
                     [
-                        field_override(
-                            "eligible_heads",
-                            {"unit": "short", "decimals": 0, "displayName": "Eligible", "custom.width": 120},
-                        ),
-                        field_override(
-                            "heads_with_verdict",
-                            {
-                                "unit": "short",
-                                "decimals": 0,
-                                "displayName": "Heads with verdict",
-                                "custom.hidden": True,
-                            },
-                        ),
-                        field_override(
-                            "verdict_rate_percent",
-                            {"unit": "percent", "decimals": 0, "displayName": "Verdict %", "custom.width": 120},
-                        ),
-                        field_override(
-                            "heads_green",
-                            {"unit": "short", "decimals": 0, "displayName": "Heads green", "custom.hidden": True},
-                        ),
-                        field_override(
-                            "green_rate_percent",
-                            {"unit": "percent", "decimals": 0, "displayName": "Green %", "custom.width": 120},
-                        ),
-                        field_override("label", {"displayName": "Window", "custom.width": 130}),
-                        field_override(
-                            "still_observing",
-                            {"displayName": "Still observing", "unit": "short", "decimals": 0, "custom.width": 150},
-                        ),
+                        field_override("label", {"displayName": "Window"}),
+                        _column("eligible_heads", "Eligible"),
+                        _column("still_observing", "Still observing", width=150),
+                        _column("verdict_rate_percent", "Verdict %", unit="percent"),
+                        _column("green_rate_percent", "Green %", unit="percent"),
+                        field_override("heads_with_verdict", {"custom.hidden": True}),
+                        field_override("heads_green", {"custom.hidden": True}),
                     ]
                 ),
             ),
@@ -367,34 +348,12 @@ def build_dashboard() -> dashboard.Dashboard:
                 grid_pos=dashboard.GridPos(h=4, w=24, y=26),
                 field_config=_table_fields(
                     [
-                        field_override(
-                            "heads", {"unit": "short", "decimals": 0, "displayName": "Heads", "custom.width": 85}
-                        ),
-                        field_override(
-                            "policy_snapshot_heads",
-                            {
-                                "unit": "short",
-                                "decimals": 0,
-                                "displayName": "Heads with policy snapshot",
-                                "custom.hidden": True,
-                            },
-                        ),
-                        field_override(
-                            "fully_observed_gate_heads",
-                            {"unit": "short", "decimals": 0, "displayName": "All gates observed", "custom.width": 145},
-                        ),
-                        field_override(
-                            "heads_with_named_missing_gates",
-                            {"unit": "short", "decimals": 0, "displayName": "Missing results", "custom.width": 145},
-                        ),
-                        field_override(
-                            "latest_observed_policy_replay",
-                            {"unit": "dateTimeAsIso", "displayName": "Policy observed at", "custom.width": 245},
-                        ),
-                        field_override(
-                            "heads_without_policy",
-                            {"displayName": "No policy snapshot", "unit": "short", "decimals": 0, "custom.width": 135},
-                        ),
+                        _column("heads", "Heads", width=85),
+                        _column("latest_observed_policy_replay", "Policy observed at", unit="dateTimeAsIso", width=200),
+                        _column("fully_observed_gate_heads", "All gates observed", width=165),
+                        _column("heads_with_named_missing_gates", "Missing results", width=150),
+                        _column("heads_without_policy", "No policy snapshot", width=165),
+                        field_override("policy_snapshot_heads", {"custom.hidden": True}),
                     ]
                 ),
             ),
@@ -428,7 +387,7 @@ def build_dashboard() -> dashboard.Dashboard:
                     )
                 ],
                 title="Recent exact-head feedback",
-                description="One row per head, newest arrival first. Null timing fields indicate that verdict has not been observed; the URL points to the PR or commit when available.",
+                description="One row per head, newest arrival first. First, Red and Green show elapsed time to the first verdict, first failure and first full pass. Blanks mean no observation. Gates shows observed / required. Open the PR or commit for details.",
                 datasource=postgres_datasource(),
                 grid_pos=dashboard.GridPos(h=10, w=24, y=30),
                 field_config=_table_fields(
@@ -440,7 +399,7 @@ def build_dashboard() -> dashboard.Dashboard:
                         field_override(
                             "Head SHA",
                             {
-                                "custom.width": 90,
+                                "custom.width": 110,
                                 "unit": "string",
                                 "decimals": 0,
                                 "links": [
@@ -449,14 +408,17 @@ def build_dashboard() -> dashboard.Dashboard:
                                 "displayName": "Commit",
                             },
                         ),
-                        field_override("Missing gates", {"custom.width": 105, "displayName": "Missing"}),
+                        field_override(
+                            "Missing gates",
+                            {"custom.width": 155, "custom.cellOptions": common.TableAutoCellOptions(wrap_text=True)},
+                        ),
                         field_override("Repository", {"custom.hidden": True}),
                         field_override(
                             "PR",
                             {
                                 "unit": "short",
                                 "decimals": 0,
-                                "custom.width": 45,
+                                "custom.width": 64,
                                 "links": [
                                     {
                                         "title": "Open pull request",
@@ -466,12 +428,11 @@ def build_dashboard() -> dashboard.Dashboard:
                                 ],
                             },
                         ),
-                        field_override("Arrived", {"displayName": "Arrived", "custom.width": 170}),
+                        field_override("Arrived", {"custom.width": 166}),
                         field_override(
                             "State",
                             {
-                                "displayName": "State",
-                                "custom.width": 65,
+                                "custom.width": 105,
                                 "custom.cellOptions": {"type": "color-text"},
                                 "mappings": [
                                     {
@@ -488,21 +449,19 @@ def build_dashboard() -> dashboard.Dashboard:
                                 ],
                             },
                         ),
-                        field_override("First verdict", {"displayName": "First verdict", "custom.width": 90}),
+                        field_override("First verdict", {"displayName": "Verdict", "custom.width": 75}),
+                        _column("Verdict seconds", "First", unit="s", decimals=1, width=76),
+                        _column("Red seconds", "Red", unit="s", decimals=1, width=76),
+                        _column("Green seconds", "Green", unit="s", decimals=1, width=76),
+                        field_override("Gates", {"unit": "string", "custom.width": 60}),
                         field_override(
-                            "Verdict seconds",
-                            {"displayName": "Feedback", "custom.width": 85, "unit": "s", "decimals": 1},
+                            "Arrival clock",
+                            {
+                                "displayName": "Clock",
+                                "custom.width": 105,
+                                "custom.cellOptions": common.TableAutoCellOptions(wrap_text=True),
+                            },
                         ),
-                        field_override(
-                            "Red seconds",
-                            {"displayName": "Red latency", "custom.width": 70, "unit": "s", "decimals": 1},
-                        ),
-                        field_override(
-                            "Green seconds",
-                            {"displayName": "Green latency", "custom.width": 75, "unit": "s", "decimals": 1},
-                        ),
-                        field_override("Arrival clock", {"displayName": "Clock", "custom.width": 80}),
-                        field_override("Gates", {"unit": "string", "custom.width": 55, "displayName": "Seen/req"}),
                     ]
                 ),
             ),

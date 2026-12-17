@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/sourcecodec"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
@@ -75,35 +77,6 @@ func observe(lastSuccessAt *time.Time, failure *model.SourceFailure) (observatio
 	return view, nil
 }
 
-var eventNames = []struct {
-	view  notificationspb.GitHubEventName
-	store githubmodel.EventName
-}{
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST, githubmodel.EventPullRequest},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_ISSUE_COMMENT, githubmodel.EventIssueComment},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW, githubmodel.EventPullRequestReview},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PULL_REQUEST_REVIEW_COMMENT, githubmodel.EventPullRequestReviewComment},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_RUN, githubmodel.EventCheckRun},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CHECK_SUITE, githubmodel.EventCheckSuite},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_STATUS, githubmodel.EventStatus},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_PUSH, githubmodel.EventPush},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_CREATE, githubmodel.EventCreate},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_DELETE, githubmodel.EventDelete},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_WORKFLOW_RUN, githubmodel.EventWorkflowRun},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_WORKFLOW_JOB, githubmodel.EventWorkflowJob},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_ISSUES, githubmodel.EventIssues},
-	{notificationspb.GitHubEventName_GITHUB_EVENT_NAME_MERGEABILITY_CHANGED, githubmodel.EventMergeabilityChanged},
-}
-
-func eventNameView(name githubmodel.EventName) (notificationspb.GitHubEventName, error) {
-	for _, known := range eventNames {
-		if known.store == name {
-			return known.view, nil
-		}
-	}
-	return 0, fmt.Errorf("stored GitHub event %q is unknown", name)
-}
-
 func subjectView(subject githubmodel.Subject) (*notificationspb.GitHubSubject, error) {
 	switch subject := subject.(type) {
 	case githubmodel.PullRequestSubject:
@@ -153,10 +126,9 @@ func subjectKeyView(key githubstate.SubjectKey) (*notificationspb.GitHubSubject,
 func sourceView(source sourceadapter.Source) (*notificationspb.Source, error) {
 	switch source := source.(type) {
 	case sourceadapter.ActionsSource:
-		afterSequence, err := toInt32("after_sequence", source.AfterSequence)
 		return &notificationspb.Source{Provider: &notificationspb.Source_Actions{Actions: &notificationspb.ActionsSource{
-			RequestId: source.RequestID.String(), AfterSequence: afterSequence,
-		}}}, err
+			RequestId: source.RequestID.String(), AfterSequence: source.AfterSequence,
+		}}}, nil
 	case sourceadapter.GitHubSource:
 		subject, err := subjectView(source.Subject)
 		if err != nil {
@@ -164,7 +136,7 @@ func sourceView(source sourceadapter.Source) (*notificationspb.Source, error) {
 		}
 		github := &notificationspb.GitHubSource{Repository: source.Repository, Subject: subject}
 		for _, filter := range source.Events {
-			event, err := eventNameView(filter.Event)
+			event, err := sourcecodec.EventName(filter.Event)
 			if err != nil {
 				return nil, err
 			}
@@ -205,6 +177,12 @@ func githubStatusView(status *githubstate.Status) (*notificationspb.GitHubStatus
 		return nil, err
 	}
 	if view.Reviews, err = refreshStatusView(status.Reviews); err != nil {
+		return nil, err
+	}
+	if view.IssueComments, err = refreshStatusView(status.IssueComments); err != nil {
+		return nil, err
+	}
+	if view.ReviewComments, err = refreshStatusView(status.ReviewComments); err != nil {
 		return nil, err
 	}
 	for _, access := range status.Access {

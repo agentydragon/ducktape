@@ -61,47 +61,76 @@ def k3s_recycling_key(vm):
         _COMMON_BASELINE_DIGESTS + (_VM_BASELINE_DIGESTS if vm else []),
     )
 
+POD_EXEC_PROPERTIES = K3S_EXEC_PROPERTIES | K3S_PERSISTENCE_PROPERTIES | {
+    "test.runner-recycling-key": k3s_recycling_key(vm = False),
+}
+
+VM_DIAGNOSTICS_OFF = {
+    "AGENTPLANE_VM_BOOT_EVIDENCE": "0",
+    "AGENTPLANE_VM_SHUTDOWN_DIAGNOSTIC": "0",
+    "K3S_PROFILE_GUEST_ROOT": "0",
+}
+
 # A test that runs a k3s stack in its action. Such a test is an ordinary target otherwise: PR CI
 # runs it when its inputs change, and a pass caches.
 K3S_TAGS = ["requires-network"]
 
-K3S_BINARY = "@k3s_linux_amd64//file:k3s"
-
-K3S_BINARY_RLOCATION = "$(rlocationpath " + K3S_BINARY + ")"
+K3S_TOOL = {"K3S_BINARY_RLOCATION": "@k3s_linux_amd64//file:k3s"}
 
 _PKI_INSTALL_MANIFESTS = {
     "CERT_MANAGER_INSTALL_RLOCATION": "@cert_manager_v1_21_3_release//file",
     "TRUST_MANAGER_INSTALL_RLOCATION": "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
 }
-PKI_INSTALL_DATA = _PKI_INSTALL_MANIFESTS.values()
-PKI_INSTALL_ENV = {key: "$(rlocationpath {})".format(label) for key, label in _PKI_INSTALL_MANIFESTS.items()}
+KUBEVIRT_INSTALL = {
+    "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_operator_bundle//file",
+    "KYVERNO_INSTALL_RLOCATION": "@kyverno_install//file",
+}
+
+def fixture_runfiles(labels):
+    """Declare each fixture input once by its runfiles environment variable."""
+    return struct(
+        data = labels.values(),
+        env = {key: "$(rlocationpath {})".format(label) for key, label in labels.items()},
+    )
+
+RELEASE_MANIFESTS = fixture_runfiles(_PKI_INSTALL_MANIFESTS | KUBEVIRT_INSTALL)
+
+def k3s_fixture(*, manifests, images, kubevirt = False):
+    """Pair the rendered fixture with its image inventory for py_test.data and py_test.env."""
+    labels = _PKI_INSTALL_MANIFESTS | K3S_TOOL | {
+        "K3S_IMAGE_MANIFEST_RLOCATION": images,
+        "K3S_FIXTURE_RLOCATION": manifests,
+    }
+    if kubevirt:
+        labels |= KUBEVIRT_INSTALL
+    return fixture_runfiles(labels)
 
 # Each entry is an OCI image target mapped to the reference used when importing it into k3s.
 # Keep shared image facts here; each BUILD target selects the image groups it needs.
-# Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORY: a stack removes
+# Fixture and guest references stay under baseline.FIXTURE_IMAGE_REPOSITORIES: a stack removes
 # such images that its manifest does not declare.
 BACKEND_SERVICE_IMAGES = {
     "@nginx_unprivileged_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-docs-base:unset",
-    "//agentplane/action_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-action-service:unset",
-    "//agentplane/egress/cmd:image": "git.allegedly.works/ducktape-ci/agentplane-egress-proxy:unset",
-    "//agentplane/egress:sidecar_image": "git.allegedly.works/ducktape-ci/agentplane-egress-sidecar:unset",
-    "//agentplane/history_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-history-service:unset",
-    "//agentplane/llm_ingress:image": "git.allegedly.works/ducktape-ci/agentplane-llm-ingress:unset",
-    "//agentplane/notification_service:service_image": "git.allegedly.works/ducktape-ci/agentplane-notification-service:unset",
-    "//agentplane/policy_controller:image": "git.allegedly.works/ducktape-ci/agentplane-policy-controller:unset",
-    "//agentplane/session_dispatcher:image": "git.allegedly.works/ducktape-ci/agentplane-sessions:unset",
-    "//agentplane/environments:image": "git.allegedly.works/ducktape-ci/agentplane-environments:unset",
+    "//agentplane/action_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service:unset",
+    "//agentplane/egress/cmd:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy:unset",
+    "//agentplane/egress:sidecar_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar:unset",
+    "//agentplane/history_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service:unset",
+    "//agentplane/llm_ingress:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress:unset",
+    "//agentplane/notification_service:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service:unset",
+    "//agentplane/policy_controller:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller:unset",
+    "//agentplane/session_dispatcher:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions:unset",
+    "//agentplane/environments:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments:unset",
     "@postgres_18_minimal_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-postgres:unset",
 }
 APP_IMAGES = {
-    "//agentplane/app:image": "git.allegedly.works/ducktape-ci/agentplane-app:unset",
+    "//agentplane/app:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app:unset",
 }
-ENVIRONMENT_TOOLS_REFERENCE = "git.allegedly.works/ducktape-ci/environment-tools:unset"
+ENVIRONMENT_TOOLS_REFERENCE = "registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools:unset"
 HARNESSES_IMAGES = {
     "//agentplane/system_tests/deployment:environment_tools_harnesses_image": ENVIRONMENT_TOOLS_REFERENCE,
 }
 CENTRAL_IMAGES = {
-    "//agentplane/sampler/cmd:service_image": "git.allegedly.works/ducktape-ci/agentplane-central-sampler:unset",
+    "//agentplane/sampler/cmd:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler:unset",
 }
 MCP_FIXTURE_IMAGES = {
     "@dex_linux_amd64": "git.allegedly.works/ducktape-ci/agentplane-dex:unset",
@@ -133,31 +162,33 @@ VM_GUEST_ROOT_PROFILE_IMAGE = {
     "//agentplane/system_tests/vm/guest:root_profile_image": "git.allegedly.works/ducktape-ci/agentplane-vm-guest-root-profile:unset",
 }
 RUNNER_DISK_IMAGE = {
-    "//agentplane/env/images:disk_image": "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset",
+    "//agentplane/env/images:disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 DELETION_TEST_DISK_IMAGE = {
-    "//agentplane/system_tests/deployment:deletion_test_disk_image": "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset",
+    "//agentplane/system_tests/deployment:deletion_test_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 VM_RUNNER_DISK_IMAGE = {
-    "//agentplane/system_tests/vm:test_runner_disk_image": "git.allegedly.works/ducktape-ci/agentplane-runner-disk:unset",
+    "//agentplane/system_tests/vm:test_runner_disk_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk:unset",
 }
 
 FIRECRACKER_GUEST_IMAGES = {
-    "//agentplane/firecracker:image": "git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher:unset",
+    "//agentplane/firecracker:image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher:unset",
     "//agentplane/system_tests/firecracker:boot_image": "git.allegedly.works/ducktape-ci/agentplane-environment-firecracker:unset",
 }
 
 MCP_EDGE_IMAGES = {
-    "//agentplane/mcp_edge:service_image": "git.allegedly.works/ducktape-ci/agentplane-mcp-edge:unset",
+    "//agentplane/mcp_edge:service_image": "registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge:unset",
 }
 GENERIC_DEVICE_PLUGIN_IMAGE = {
     "@generic_device_plugin_linux_amd64": GENERIC_DEVICE_PLUGIN_REFERENCE,
 }
 
+_IMAGE_GROUPS = ["fixture", "pki", "vm", "guest"]
+
 def _image_manifest_impl(ctx):
     groups = {}
     runfiles = ctx.runfiles()
-    for name in ["fixture", "pki", "vm", "guest"]:
+    for name in _IMAGE_GROUPS:
         references = {}
         for image, reference in getattr(ctx.attr, name).items():
             files = image[DefaultInfo].files.to_list()
@@ -175,7 +206,7 @@ def _image_manifest_impl(ctx):
 
 image_manifest = rule(
     implementation = _image_manifest_impl,
-    attrs = {name: attr.label_keyed_string_dict(allow_files = True) for name in ["fixture", "pki", "vm", "guest"]},
+    attrs = {name: attr.label_keyed_string_dict(allow_files = True) for name in _IMAGE_GROUPS},
     doc = "Write grouped image references and OCI layout runfiles paths to one JSON manifest.",
 )
 

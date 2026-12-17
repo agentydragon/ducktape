@@ -30,7 +30,7 @@ one deployment go here; reusable service scripts live with the workload
 
 - <PLAN.md> — active program for mapping agent-capable models across context,
   quality, latency, conventional GPU serving, and exotic RAM/SSD/CPU-offload
-  runtimes on `wyrm2`. Owns the measurement conventions and the experiment order.
+  runtimes on `wyrm2`. Owns the measurement plan and the experiment order.
 - <results.md> — hand-maintained comparison table of current configurations,
   with source/trust marks on every number.
 - <rugged_local_llm.md> — what runs offline on `rugged` (Ollama Vulkan, LiteRT-LM,
@@ -64,14 +64,28 @@ one deployment go here; reusable service scripts live with the workload
 
 ## Current state
 
-TabbyAPI serves Qwen3.8 Flash-Next EXL3 on both RTX 5090s on `wyrm2`.
-The stock route selects the 2.68 bpw checkpoint. The 3.18 bpw and
-abliterated 2.50 bpw routes switch the same server to their respective checkpoints.
-The server runs one generation at a time with a 262,144-token window and
-8 GiB RAM and 16 GiB NVMe prefix caches. Ollama is scaled to zero and its
+The [Wyrm2 backend flag](../../cdk8s/ollama/backend.py) selects one GPU server.
+Basalt serves Qwen4-35B-A3B NVFP4 with
+[four slots per 5090](runs/2026-12-15_basalt_pool/README.md). Each GPU has its
+own model copy and a shared KV pool. A single request can use up to
+1,048,576 tokens including generation. The
+[engine comparison](runs/2026-12-15_qwen4_engines/README.md) covers
+throughput, tool calls and the QEngine streaming issue.
+
+When selected, TabbyAPI shares both RTX 5090s on `wyrm2` across four EXL3
+checkpoints. Qwen3.8 Flash-Next uses a 262,144-token window on stock
+2.68 bpw, 3.18 bpw and abliterated 2.50 bpw. Qwen4-35B-A3B 5.13 bpw
+uses 1,048,576 tokens including generation. The server loads one
+checkpoint at a time and runs one generation at a time. Its prefix
+caches use 8 GiB of RAM and 16 GiB of NVMe. Ollama is scaled to zero and its
 volumes are retained for rollback. Checkpoint pins, routes, and rollback
 steps are in the [workload README](../../cdk8s/ollama/README.md).
 
+- The [December sampling replay](runs/2026-12-14_qwen_sampling/README.md)
+  checks Flash-Next sampling on three Agentplane failures and covers
+  Qwen4 million-token retrieval, a [43-draw replay on the deployed
+  checkpoint](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay)
+  and a two-turn LiteLLM tool check.
 - The [December decode comparison](runs/2026-12-04_tabby_318/README.md) measures
   2.68 and 3.18 bpw on matched requests through 261K input tokens.
 - The [matched SSD run](runs/2026-11-18_dual_5090_exl3/README.md) compares
@@ -84,6 +98,19 @@ steps are in the [workload README](../../cdk8s/ollama/README.md).
   cluster baseline. The [September host run](runs/2026-09-24_qwen38_ssd/README.md)
   includes the earlier launch commands.
 
+## Experiment records
+
+Keep one dated `runs/<run-id>/` directory per experiment, with its exact launch configuration,
+measurements, anomalies, and verdict. Pin the runtime commit or image digest and checkpoint revision.
+Add a source-linked row to <results.md>; preserve accepted historical measurements. Use `local` for
+measured results, `local~` for smoke probes, `ext` for comparable external evidence, and `ext?` when
+precision, runtime, or task protocol differs. Avoid a new evaluation framework or generated report pipeline.
+
+Use ad-hoc Kubernetes workloads (applied by hand, not Flux-managed) where the runtime fits that
+environment; use host runs for experiments requiring direct storage/cache control. Promote only a
+selected configuration to Flux and LiteLLM, then verify tool calls and a representative coding task
+through the intended agent client.
+
 ## Tracking
 
 Add new lessons here as we accumulate them. When investigating a specific
@@ -93,12 +120,11 @@ incident or migration, write a focused doc and link it from this README.
 
 The active program prioritizes coding capability, including GPU/RAM offload and
 SSD-streamed models. Keep model-card quality separate from local quantized
-agent results; E1–E5 are completed historical baselines. Each run is a `runs/<run-id>/` directory (manifests/scripts + a
-README with the numbers); current comparisons land in <results.md>. Persistent
-individual tasks remain in <TODO.md>.
+agent results; E1–E5 are completed historical baselines. Record runs per
+[Experiment records](#experiment-records). Persistent individual tasks remain in <TODO.md>.
 
 ## See also
 
-- <../../cdk8s/ollama/> — TabbyAPI deployment and retained Ollama configuration
+- <../../cdk8s/ollama/> — Basalt and TabbyAPI switch and retained Ollama configuration
 - <../../../x/local_llm/> — wyrm2 host scripts (vLLM/Ollama/comfyui)
 - <../gpu.md> — GPU/CDI runtime stack on wyrm2

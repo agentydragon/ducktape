@@ -11,21 +11,18 @@ from agentplane.system_tests.driver.sandbox_ownership import release_owned_sandb
 
 
 def test_remember_sandbox_keeps_the_acknowledged_incarnation() -> None:
-    created = EnvironmentTarget(namespace="test", name="owned-sandbox", uid="owned-uid")
+    created = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
     owned: list[EnvironmentTarget] = []
 
     remember_sandbox(owned, created)
     created.uid = "replacement-uid"
 
     assert len(owned) == 1
-    assert owned[0] == EnvironmentTarget(namespace="test", name="owned-sandbox", uid="owned-uid")
+    assert owned[0] == EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
 
 
 async def test_release_waits_for_every_target_before_propagating_cancellation() -> None:
-    owned = [
-        EnvironmentTarget(namespace="test", name="owned-0", uid="uid-0"),
-        EnvironmentTarget(namespace="test", name="owned-1", uid="uid-1"),
-    ]
+    owned = [EnvironmentTarget(name="owned-0", uid="uid-0"), EnvironmentTarget(name="owned-1", uid="uid-1")]
     started: set[str] = set()
     finished: set[str] = set()
     all_started = asyncio.Event()

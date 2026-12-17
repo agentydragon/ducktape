@@ -1,6 +1,7 @@
 """Creating Sessions on an exact Sandbox, driving a Codex-harness turn with the scripted model and reading Session and History state, shared by the scenarios."""
 
 import asyncio
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
 import grpc
@@ -8,8 +9,7 @@ import grpc
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing.requests import ResponsesRequest
-from agentplane.proto import event_pb2, session_pb2
-from agentplane.sampler.api import sampler_admin_pb2
+from agentplane.proto import event_log_pb2, event_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
 from agentplane.system_tests.driver.central_sampler import MODEL, CentralStack
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
@@ -18,6 +18,36 @@ from agentplane.testing.codex_model import CodexModel
 from agentplane.testing.scripted_model import ModelRequest
 
 # gazelle:include_dep @pypi//protobuf
+
+
+async def follow_history_entries(
+    deployed: CentralStack, session_id: str, *, after_cursor: int = 0
+) -> AsyncGenerator[event_log_pb2.EventEntry]:
+    """Yield committed History entries, resuming at the last covered cursor after renewal."""
+    cursor = after_cursor
+    attached = False
+    while True:
+        reconnect = False
+        try:
+            async with aclosing(deployed.history.follow_session(session_id, after_cursor=cursor)) as frames:
+                async for frame in frames:
+                    if frame.HasField("entries"):
+                        for entry in frame.entries.entries:
+                            yield entry
+                        cursor = frame.through_cursor
+                    elif frame.HasField("caught_up"):
+                        cursor = frame.through_cursor
+                    elif frame.HasField("reconnect_required"):
+                        reconnect = True
+                        break
+                    attached = True
+        except ServiceError as error:
+            if error.code != grpc.StatusCode.NOT_FOUND or attached:
+                raise
+            await asyncio.sleep(0.2)
+            continue
+        if not reconnect:
+            return
 
 
 async def wait_for_setup(deployed: CentralStack, session_id: str) -> None:
@@ -49,7 +79,7 @@ async def wait_for_execution_progress(
     session_id: str,
     kind: event_pb2.ExecutionProgress.Kind,
     phase: event_pb2.ExecutionProgress.Phase,
-) -> None:
+) -> int:
     with tracer.start_as_current_span(
         "system_test.sampler.execution",
         attributes={
@@ -58,56 +88,47 @@ async def wait_for_execution_progress(
             "execution.phase": event_pb2.ExecutionProgress.Phase.Name(phase),
         },
     ):
-        events = deployed.sampler_admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=60
-        )
-        try:
-            async for frame in events:
-                event = frame.entry.event
+        async with asyncio.timeout(60), aclosing(follow_history_entries(deployed, session_id)) as entries:
+            async for entry in entries:
+                event = entry.event
                 if event.HasField("execution_progress"):
                     progress = event.execution_progress
                     if progress.kind == kind and progress.phase == phase:
-                        return
-            raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
-        finally:
-            events.cancel()
+                        return entry.cursor
+        raise TimeoutError(f"History ended before Session {session_id=} {kind=} reached {phase=}")
 
 
 async def wait_for_turn_status(
-    deployed: CentralStack, session_id: str, turn_id: str, status: event_pb2.TurnStatus
-) -> None:
+    deployed: CentralStack, session_id: str, turn_id: str, status: event_pb2.TurnStatus, *, timeout_s: float = 60
+) -> int:
+    """Return the terminal event cursor so History checks can wait for this exact turn."""
     with tracer.start_as_current_span("system_test.sampler.turn"):
-        events = deployed.sampler_admin.FollowEvents(
-            sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=60
-        )
-        try:
-            async for frame in events:
-                event = frame.entry.event
+        async with asyncio.timeout(timeout_s), aclosing(follow_history_entries(deployed, session_id)) as entries:
+            async for entry in entries:
+                event = entry.event
                 if event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
                     assert event.turn_completed.status == status, event.turn_completed
-                    return
-            raise TimeoutError(f"History ended before turn {turn_id} completed")
-        finally:
-            events.cancel()
+                    return entry.cursor
+        raise TimeoutError(f"History stream ended before turn {turn_id} completed")
 
 
-async def wait_for_folded_turn(deployed: CentralStack, session_id: str, command_id: str) -> None:
+async def wait_for_folded_turn(
+    deployed: CentralStack, session_id: str, command_id: str, *, turn_timeout_s: float = 60
+) -> None:
     """Require the user-facing History projection to include a completed sampler turn."""
-    stream = deployed.sampler_admin.FollowEvents(
-        sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True), timeout=10
+    cursor = await wait_for_turn_status(
+        deployed, session_id, command_id, event_pb2.TURN_STATUS_COMPLETED, timeout_s=turn_timeout_s
     )
-    terminal = None
-    try:
-        async for frame in stream:
-            event = frame.entry.event
-            if event.HasField("turn_completed") and event.turn_completed.turn_id == command_id:
-                terminal = frame.entry
-                break
-    finally:
-        stream.cancel()
-    assert terminal is not None, f"sampler has no terminal event for {command_id}"
-    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED, terminal.event.turn_completed
-    async with asyncio.timeout(60), aclosing(deployed.history.watch_session_summaries()) as changes:
+    summary = await wait_for_history_fold(deployed, session_id, cursor)
+    assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
+    assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
+
+
+async def wait_for_history_fold(
+    deployed: CentralStack, session_id: str, cursor: int, *, timeout_s: float = 60
+) -> history_service_pb2.SessionSummary:
+    """Wait for History to project at least the given sampler cursor."""
+    async with asyncio.timeout(timeout_s), aclosing(deployed.history.watch_session_summaries()) as changes:
         async for _ in changes:
             try:
                 summary = await deployed.history.get_session_summary(session_id)
@@ -115,11 +136,10 @@ async def wait_for_folded_turn(deployed: CentralStack, session_id: str, command_
                 if error.code == grpc.StatusCode.NOT_FOUND:
                     continue
                 raise
-            if summary.folded_through >= terminal.cursor:
-                assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
-                assert summary.feed_status == history_service_pb2.FEED_STATUS_ACTIVE, summary
-                return
-    raise TimeoutError(f"History did not fold completed turn {command_id} through cursor {terminal.cursor}")
+            assert summary.feed_status != history_service_pb2.FEED_STATUS_FAILED, summary
+            if summary.folded_through >= cursor:
+                return summary
+    raise TimeoutError(f"History watch ended before folding {session_id=} through {cursor=}")
 
 
 async def assert_single_command_settlement(deployed: CentralStack, session_id: str, *command_ids: str) -> None:
@@ -180,10 +200,7 @@ async def submit_exact_input(
 ) -> session_dispatcher_pb2.SubmitInputResponse:
     """Submit one command only to the expected exact Sandbox placement."""
     submitted: session_dispatcher_pb2.SubmitInputResponse = await deployed.dispatcher.SubmitInput(
-        session_dispatcher_pb2.SubmitInputRequest(
-            session_id=session_id, expected_sandbox_uid=deployed.sandbox_uid, command_id=command_id, text=text
-        ),
-        timeout=15,
+        session_dispatcher_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text), timeout=15
     )
     return submitted
 
@@ -210,13 +227,6 @@ async def start_codex_turn(
         model.request() if request_timeout_s is None else asyncio.wait_for(model.request(), timeout=request_timeout_s)
     )
     return model, request
-
-
-async def get_sampler_session(deployed: CentralStack, session_id: str) -> sampler_admin_pb2.GetSessionResponse:
-    snapshot: sampler_admin_pb2.GetSessionResponse = await deployed.sampler_admin.GetSession(
-        sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10
-    )
-    return snapshot
 
 
 async def read_thread_entities(

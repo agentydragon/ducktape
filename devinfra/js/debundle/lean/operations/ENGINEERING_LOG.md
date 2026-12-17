@@ -1,0 +1,898 @@
+# Debundle engineering log
+
+Keep the [plan](PLAN.md) current and record dated evidence here. For a
+proof, name the production caller and the property the caller consumes.
+For a regression, record the smallest failing case, the control and the
+remaining limitation. Link the library evaluation separately.
+
+## 2026-12-17: from layout to startup
+
+At `8e4c6091e2`, [strict startup](Operations/StartupTransfer.lean)
+can use one proof for every budget. The [ordered case](Operations/MachineBeforeJobs.lean)
+needs machine evidence and agreement on the first action. Even an
+unchanged layout must resolve the entry exports. A conditional proof
+applies only in admitted worlds. A saved script still needs a separate
+check. [Projection tests](Operations/MachineProjectionTest.lean)
+exercise the distinction in [CI](https://app.buildbuddy.io/invocation/172dab7e-ba71-53ce-8d06-59230a6bb941).
+
+The [layout constructor](Operations/Schedule.lean) still requires
+`Strength.Holds` for a behavioral move. Moving the theorem that reads
+that field into an audit cannot remove the dependency. Prove each
+decision on the machine and preserve the old guarantee during migration.
+Trace the remaining uses through [staging](Operations/MachineStartup.lean),
+[suspension](Operations/SuspendExchange.lean) and
+[registration](Operations/RegistrationReadback.lean). In particular,
+[the registration test](Operations/RegistrationFrameTest.lean) skips
+the reset case on the machine. Check the same live write on normal
+return and throw at the requested budget.
+
+Work from `devel`. The [executable change](https://github.com/agentydragon/ducktape/pull/24799)
+and [realm, reply and error changes](https://github.com/agentydragon/ducktape/pull/24809)
+landed separately from the old integration branch. Treat old commits
+as examples to compare against current behavior. Record a specific
+missing case in the [inventory](PROOF_INVENTORY.md) before porting code.
+
+## 2026-12-17: the first machine tick
+
+[OrderedAliasTest.tinyBounds](Operations/OrderedAliasTest.lean) moves
+`var x` across `await x`. The active rows agree. At zero ticks both
+programs exhaust their budget. At one tick, starting with `await x`
+produces a model stop. Starting with `var x` exhausts the budget. From two
+ticks on the machine results agree again. Moving the declaration within
+the tail leaves the pause first on both sides and transfers every bound.
+This is a placement test. A model stop still fails strict startup.
+
+Use [ordered machine evidence](Operations/OrderedExecution.lean) at the
+requested budget. At one tick check `sameStart` on the full schedules.
+If a scope change lacks machine evidence, structural agreement alone
+cannot transfer startup. [Admitted source execution](Operations/MachineStartupEvidence.lean)
+now has its own [dependency check](BUILD.bazel); the
+[staged proof](Operations/MachineStartup.lean) still needs exact layout,
+readback and a transferred checkpoint before the job drain.
+
+At `b02acee4be`, [GraphOpenCall](Operations/GraphOpenCall.lean) covers
+arbitrary dispatch for prefixes and terminal exports. Graph and Main
+pass `operations_graph_no_open_call_test` but
+[`ExportRead` in Graph](Operations/Graph.lean) still uses DirectCallSchedule.
+Even without that observer, [ordered link equality](../EsmSplit/CoreJS/HoistedFunctionLink.lean)
+specializes arbitrary dispatch to `callFn`. Removing one import would
+leave the second path intact. The [scan below](#2026-12-17-counting-evaluator-dependencies)
+at this commit counts 98 CLI dependents of Eval, 90 of Schedule and 25
+of DirectCallSchedule (285, 269 and 168 across all sources).
+
+## 2026-12-17: counting evaluator dependencies
+
+Direct imports of Eval fell from 72 to 7. Many modules still reach it
+through shared proofs. Across all Lean sources here, including tests,
+DirectCallSchedule gained dependents even as its [CLI count](PLAN.md#one-machine-and-one-schedule)
+fell. Track both before deleting an old scheduler.
+
+| CoreJS module      | Direct importers | All dependents | CLI dependents |
+| ------------------ | ---------------: | -------------: | -------------: |
+| Eval               |           72 → 7 |      377 → 288 |      145 → 100 |
+| Schedule           |            6 → 6 |      289 → 272 |       119 → 92 |
+| DirectCallSchedule |            4 → 3 |      148 → 169 |        32 → 26 |
+
+Run from `devinfra/js/debundle/lean` with both commits available.
+The last three columns of output match the table, one revision per line.
+The scan follows single-line source imports using the module roots in
+[lakefile.toml](../lakefile.toml). It counts each importer once per target
+and excludes the target itself. The CLI column intersects that set with
+the imports reachable from `Operations.Main`, including Main. Generated
+modules and implicit dependencies are outside this scan. Use Bazel
+dependency checks and compile the affected callers before retiring a path.
+
+```bash
+python - 2bb1c70425 70049b58d0 HEAD <<'PY'
+from collections import defaultdict
+from subprocess import check_output
+from sys import argv
+
+def walk(edges, root):
+    seen, todo = set(), [root]
+    while todo:
+        node = todo.pop()
+        if node not in seen:
+            seen.add(node)
+            todo.extend(edges[node])
+    return seen
+
+for rev in argv[1:]:
+    imports, users = defaultdict(set), defaultdict(set)
+    pattern = r"^((public|private|meta) )*import "
+    cmd = ["git", "grep", "-E", pattern, rev, "--", "*.lean"]
+    for line in check_output(cmd, text=True).splitlines():
+        _, path, statement = line.split(":", 2)
+        for prefix in ("operations/", "native_js/", "x/es_order/", "x/translation_validation/"):
+            path = path.removeprefix(prefix)
+        name = path.removesuffix(".lean").replace("/", ".")
+        dep = statement.split("import ")[1].split()[0]
+        imports[name].add(dep)
+        users[dep].add(name)
+    cli = walk(imports, "Operations.Main")
+    for name in ("Eval", "Schedule", "DirectCallSchedule"):
+        target = "EsmSplit.CoreJS." + name
+        affected = walk(users, target) - {target}
+        print(rev, name, len(users[target]), len(affected), len(affected & cli))
+PY
+```
+
+## 2026-12-16: machine exchange without Eval
+
+At `ac3d0ce201`, the last dependency from
+[MachineExchange](Operations/MachineExchange.lean) to the evaluator
+was in RegExp construction. [MachineConstruction](Operations/MachineConstruction.lean)
+now shares the [factory entry and allocation](../EsmSplit/CoreJS/RegExpFactoryRuntime.lean)
+and [fresh parameter cell](../EsmSplit/CoreJS/FreshCell.lean) with the
+recursive proof. The construction test, both proof audits and
+[`operations_machine_schedule_no_eval_test`](BUILD.bazel)
+[passed](https://app.buildbuddy.io/invocation/cc3e31e1-e08c-44e8-a6fe-d6f9b8b46f3d).
+That test guards construction, exchange and scheduling. An import walk
+also found no path to Eval from [MachineFamily](Operations/MachineFamily.lean)
+or [SuspendedPrefix](Operations/SuspendedPrefix.lean).
+[StartupTransfer](Operations/StartupTransfer.lean) still reaches Eval
+through GraphTrace → Graph → Schedule.
+
+Removing a transitive import can break a distant test even when the
+CLI builds. [StagedAwaitTest](Operations/StagedAwaitTest.lean) used
+`OrderedMachine.observed` through startup transfer. It now imports
+the defining module directly. Check both the guard and its downstream
+clients when shrinking a proof module's imports.
+
+## 2026-12-16: machine budgets and live reads
+
+At `84b710577f`, [ordered execution](Operations/OrderedExecution.lean)
+and [machine schedules](Operations/MachineSchedule.lean) share
+`runUnits_from_two`. Even when the active lists are empty, zero ticks
+distinguish an empty schedule from an inert declaration. Only a budget
+of one needs `sameStart`. The [retained callback](Operations/RetainedWitness.lean)
+runs at `n + 15`, so that condition is vacuous. The ordered and
+exchange tests passed even though this caller still supplied the old
+argument. When changing a shared premise, check downstream proof targets
+too. The [fix](https://github.com/agentydragon/ducktape/pull/25560)
+passed the retained witness test, axiom audit and dependency check.
+
+The [terminal export test](Operations/GraphTraceTest.lean) runs the
+machine on both the output and a wrong destination. The separate
+[graph proof](Operations/Graph.lean) still uses
+[DirectCallSchedule](../EsmSplit/CoreJS/DirectCallSchedule.lean) for
+`applyAll_terminalExport` and `ExportRead`. It quantifies over dispatchers
+and can observe a write made before a throw. Running a concrete callback
+does not replace that claim. The CLI already uses the
+[machine for startup](Operations/DeploymentStartup.lean); this second
+schedule is a proof dependency.
+
+## 2026-12-16: sharing placement evidence
+
+At `c00ce59319`, [ordered placement](Operations/OrderedPlacement.lean)
+has its own [dependency check](BUILD.bazel). The check covers that
+target only. [Schedule](Operations/Schedule.lean) still uses
+`saved.links.equalRuns` in `MoveProof.holds`. When exchanges are
+enabled, a capture mismatch can also take the path from a failed
+`checkExactMove` to `checkLinkedSchedules`. Follow both paths when
+replacing the evaluator. Matching unit IDs alone cannot justify a
+change of scope.
+
+[Prepared exchanges](Operations/MachineSchedule.lean) share the
+comparison of the linked heaps and the ordered suffix check between
+placement and [startup](Operations/StartupTransfer.lean). An exchange
+after suspension can still need a runtime check. The
+[alias test](Operations/OrderedMachineTest.lean) checks that four
+active rows precede the saved suffix and that the static prefix
+refuses. A bare pair has no saved evidence and must prepare its own
+schedule. Keep the first two fuel bounds separate from startup at
+`n + 8`.
+
+[Prepared schedules](Operations/MachineSchedule.lean) and
+[direct calls](Operations/MachineSites.lean) use the same
+[segment proofs](Operations/MachineSegments.lean) without importing
+the recursive evaluator. `Schedule.activeBefore` and
+`MachineDirectCall.compareCuts` both use the checked suffix for any
+incoming state. The [interleaved call test](Operations/InterleavedProgramsTest.lean)
+rejects a changed suffix even when a throw skips it. At `84b710577f` the
+[exchange checker](Operations/MachineExchange.lean) still imports
+the evaluator through `LinkedPivotCheck`.
+
+[One prefix walk](Operations/MachinePrefix.lean) can also record the
+addresses written so far. Check each read before adding its destination.
+In the [self-read test](Operations/EffectBridgeTest.lean), a live
+`seed` on entry lets the ordinary budget check read `seed`. The
+lexical check rejects `let seed = seed` as evidence of a prior write.
+Neither test replaces the check for a write crossed by the exchange.
+
+[Throw readback](Operations/GraphReadbackTrace.lean) now uses
+[`checkpointRun_retained`](Operations/TraceObservation.lean) to relate
+the actual exit, queue and contents of a retained cell or object across
+budgets. [Two suspended calls](Operations/PendingCalleeTest.lean) can
+share a method and queue but save different receivers. Changing only
+the saved receiver restores the visible frame match. These observations
+constrain placement proofs; the [CLI](Operations/Main.lean) still
+requires all outcomes and normal startup. The retained writer in
+[HostExchangeWriter](Operations/HostExchangeWriter.lean) remains a
+test client.
+
+## 2026-12-16: machine placement
+
+At `351942ab35`, [reference execution](https://github.com/agentydragon/ducktape/pull/25481)
+and plan construction both have build checks excluding the recursive
+evaluator. [Main](Operations/Main.lean) still reaches it through Graph
+and [Schedule](Operations/Schedule.lean). Start with these imports:
+
+- LinkedPivotCheck → EvalFrame → Eval
+- ExactProjectedSwap → CaughtAllocation → EvalFuel
+- HoistedFunctionLink → LinkedBehavior → Scope
+
+The [staged startup test client](Operations/MachineStartup.lean) now
+passes the accepted schedule and host admission to the same
+[`transferUnits`](Operations/StartupTransfer.lean) as production. It no
+longer runs a separate exchange check or counts the exchanges again.
+[After a suspension](Operations/OrderedMachineTest.lean), the static
+prefix check at `n = 248` refuses the async call. Using the saved script
+at the reached state succeeds at the corresponding startup budget
+`n + 8 = 256`. Inspect the saved proof: this case needs `.script`.
+
+[Initializer placement](Operations/MoveTest.lean) now checks for
+`.machine` at all bounds for initialized lexical aliases, empty objects
+and literal arrays. Empty allocations exhaust at five ticks and finish
+at six. A two-element array takes fourteen, not thirteen. The checker
+rejects a missing destination cell. Literal allocation does not invoke
+the iterator; a spread still needs the native iterator check.
+
+Two regressions constrain what can replace evaluator equality:
+
+- [The retained writer](Operations/HostExchangeTest.lean) sees a flag
+  before initialization on one side and after initialization on the
+  other. A common call state correctly fails. From one primitive reply,
+  [`AtRequest.thrown`](Operations/HostExchangeWriter.lean) derives a
+  machine throw at each separately reached call. The retained writer
+  updates both names of one exported cell; an equal-valued twin fails.
+  For a primitive return, `WriterWindow.joined` checks both remaining
+  schedules and proves the same pre-drain state. A suspended observer
+  reads the result after both writes on return and stays queued on throw.
+  [Isolation](Operations/HostIsolation.lean) checks the exports, queued
+  roots, heap and call operands at the machine cut. The separate open
+  exchange still uses the recursive evaluator to realize replies.
+  Neither result establishes equivalence for arbitrary clients.
+- In [`read(await 0)`](Operations/PendingCalleeTest.lean), the saved
+  function can still read a private cell after its binding is replaced.
+  Moving a write leaves the same queued jobs at the module throw. A
+  separate diagnostic drain observes 1 versus 2 with late replacement,
+  and 9 on both sides with early replacement. The throwing run itself
+  does not drain the queue.
+
+## 2026-12-16: placement and callback handoff
+
+[Exact exchanges](https://github.com/agentydragon/ducktape/pull/25460)
+now carry a machine proof when the prefix check succeeds for scalar
+initializers or a closed spread with native iteration. The first two
+budgets matter: filtering out inactive statements can hide the difference
+between an empty schedule and an exhausted one. The ordered case also
+checks captured cells. The [placement controls](Operations/MoveTest.lean)
+reject a different cell with the same value.
+
+[Startup transfer](Operations/StartupTransfer.lean) can use the saved proof
+before jobs. The published baseline still uses the recursive evaluator.
+Follow `exchangePlan` in [Schedule](Operations/Schedule.lean) to distinguish
+a saved proof from a script. A passing startup test alone cannot tell
+which path ran.
+
+[Display writers](https://github.com/agentydragon/ducktape/pull/25461)
+now share machine dispatch. The dependency guard covers the CLI, display,
+selector and shared presentation targets. It excludes the evaluator's
+retained callback adapter; startup presentation still uses `callFn`.
+
+[Nine checks](https://app.buildbuddy.io/invocation/007eca60-6507-4a6c-9f65-53c6d7127223)
+passed together at `775c7356a6`, including initializer effects, registration
+readback, display moves and the installed reader.
+
+[Structural splitting](https://github.com/agentydragon/ducktape/pull/25464)
+now imports just syntax and the plan. A build check excludes Eval and
+EvalFuel from plan placement and output construction. The older import
+path below still matters for the split proofs.
+
+## 2026-12-16: machine checkpoint
+
+At `5a24bd8ef5`, [scheduling](https://github.com/agentydragon/ducktape/pull/25424)
+covers the two smallest bounds explicitly. A saved ordered proof can still
+have a cutoff. The [startup transfer](Operations/StartupTransfer.lean)
+uses it at `n + 8`; this does not justify assigning an all-bounds guarantee
+to every layout. [Schedule reports](https://github.com/agentydragon/ducktape/pull/25434)
+need only the linker and structural facts. Placement still imports Eval.
+
+[Deployment startup](https://github.com/agentydragon/ducktape/pull/25431)
+now retains the machine result before the job drain. `checkStartupAt`
+uses the same admitted world and fuel, and `MachineCheckpoint.transfer`
+extends the result through the queue. The proof still uses exact equality
+at this checkpoint. It does not cover arbitrary later client calls.
+
+To check the remaining work, follow imports from [Main](Operations/Main.lean):
+
+- Graph → Schedule → LinkedPivotCheck → EvalFrame. Keep the strict spread
+  control while replacing the pivot. A proof about startup alone cannot
+  discharge the current placement equality.
+- Reference → PrefixProjection → RecordOrigin → EvalLiteralValue, and
+  PrefixProjection → ClassParents → Scope. A read that leaves the state
+  unchanged can still exhaust the machine budget. Prove the cost in
+  machine steps rather than translating a recursive depth.
+- ConstructedOutput → PlanPlacement → Split → EvalFuel. Split combines
+  structural linking and proofs about running the old evaluator. Follow
+  both consumers before removing either set of lemmas.
+
+[Function entry](https://github.com/agentydragon/ducktape/pull/25430) now
+shares simple parameter allocation between RegExpFactory and MachineWriter.
+[Calls and construction](https://github.com/agentydragon/ducktape/pull/25433)
+save the callee before evaluating arguments. Replacing Array in the argument
+can preserve the length while changing the kind of object; the test checks
+both. [Cycle controls](https://github.com/agentydragon/ducktape/pull/25438)
+also check a positive and a negative order with only the mediator exported.
+
+The [clock port](https://github.com/agentydragon/ducktape/pull/24754) is
+separate from this checkpoint. [Both audits and the controls](https://app.buildbuddy.io/invocation/c9228d6e-c351-45b6-b810-911d7a3efaef)
+pass on the machine, including the second sample, exhaustion and a missing
+binding.
+
+## 2026-12-16: CLI corpus
+
+The old Rust runner had 188 expectations in 168 directories. We grouped
+the behaviors by the obligation they exercise. The counts below describe
+the inputs to the migration, not a count of passing Lean tests.
+
+- Admission and callbacks (12 directories): parse, host assumptions,
+  deferred imports and callback timing. Realizability (25): module cycles,
+  temporal dead zones, catchalls and suspension. Initialization, collections
+  and purity (21): eager effects, iteration, accessors and proxy traps.
+- Emission (110): share sources across syntax, binding, member, scope,
+  loader and emission tests. Reuse existing controls for comment parsing,
+  repeated selectors, module URLs and exchange checks. Drop inferred
+  display spellings, layout-only snapshots and cases that ask for no split.
+  Replacing a worker's string argument with a URL object changes observable
+  behavior; that old expectation is unsafe.
+
+[The runner](cli_fixture.mjs) drives the production CLI from hand-authored
+files. The loader, parser, model and census tests reuse inputs. Removed the
+old corpus and its manifest. [Eight targets passed before interruption](https://app.buildbuddy.io/invocation/218b0920-0b9e-485e-a3d3-03247540697c);
+[the other eleven passed here](https://app.buildbuddy.io/invocation/46ca806a-9016-4ce0-89c6-c3e1b5c3e141).
+
+A rejection can hide the wrong failure. Use the ordered layout first to
+show that the [proxy initializer](corpus_proxy_test.mjs) runs. Grouping
+the first and third owners then changes computed key order. Grouping fresh
+independent targets still needs a proof of disjoint allocation. Likewise,
+[try initialization](corpus_bindings_test.mjs) stops on opaque code even
+with one owner. Keep the refusal and exercise live shared reads and writes
+with a direct declaration. In [emission](corpus_emission_test.mjs), moving
+a reader while leaving its private provider inline would add a public
+export. Moving the provider to a separate module preserves the public alias.
+Consumer calls check these examples independently of the startup guarantee.
+
+## 2026-12-16: integration checkpoint
+
+**Landed on `devel` at `058a974d6e`.** Layout saves ordered machine
+evidence for startup and staged readback. The CLI excludes the legacy
+host dispatcher. Placement still depends on the recursive evaluator.
+[One machine and one schedule](PLAN.md#one-machine-and-one-schedule)
+lists the remaining obligations and deletion checks.
+
+**Historical integration audit pending.** From merge base `f509021260` to
+the [old integration tip](https://github.com/agentydragon-agent/ducktape/commit/759e40eab40165de4ac2f751fb45d57524aff5d0)
+there are 45 commits touching 420 files. `devel` advanced 236 commits
+from that base. Some work landed separately, so commit counts cannot
+measure outstanding functionality. Review the range by capability,
+starting with small budgets, exchanged placement and the weaker pivot
+proofs. For each group record the replacement on `devel` and its production
+caller and control, a reason to discard it, or a missing obligation in the
+[inventory](PROOF_INVENTORY.md). Port only the missing pieces.
+
+**CLI fixtures in progress, based on `0c1ca04673`.** The old expectations
+include 143 acceptances and 45 refusals. Some share a source. Preserve
+those contrasts in the [migration](PLAN.md#cli-corpus-migration).
+[Selector and alias controls](https://app.buildbuddy.io/invocation/211d057b-ee10-4416-947f-2ef419730f3a)
+passed. The same run caught a realizability failure. After making the
+cycle's imports explicit, [realizability and admission](https://app.buildbuddy.io/invocation/d1640b92-59e8-4a45-804b-557dae1ce766)
+passed. The [initialization run](https://app.buildbuddy.io/invocation/33b945f1-4340-424f-9ca7-4ebf144f1750)
+showed why a test must check the intended refusal: the original order
+stopped at `Proxy`, while the changed order failed the exchange check.
+Retest that distinction. Bindings, syntax, remaining emission cases
+and the combined run with existing consumers are still pending.
+
+**Clock proof.** On rebasing [#24754](https://github.com/agentydragon/ducktape/pull/24754),
+the [replay audit passed](https://app.buildbuddy.io/invocation/93e6421b-df88-48bb-81a5-5ecd8bc11550)
+but `WindowClock.Eval` failed to compile: `rfl` no longer reduces the
+old evaluator call to the exhaustion result. Check that result at the
+machine boundary before rerunning both audits and the controls.
+
+## 2026-12-16: retain the ordered machine decision
+
+[Layout](Operations/Schedule.lean) already has the two active schedules.
+Use them to check changed scopes once. [Startup](Operations/StartupTransfer.lean)
+consumes that result at the actual world and display, including the
+deployment path after installation and syntax equality. A saved refusal
+cannot fall through to an exchange. Independent decoding of emitted files
+remains necessary: the first proof concerns the intended program.
+
+The [alias test](Operations/OrderedAliasTest.lean) uses the saved proof
+across different scopes. Redirecting a retained closure to a cell with
+the same initial value still fails. The small-budget case demonstrates
+why this machine proof cannot replace the all-bounds guarantee yet:
+at one tick an inert row can hide a top-level pause. Compare the first
+transition on the original schedules before filtering.
+
+## 2026-12-16: every machine activation can pause
+
+The [shared bridge](https://github.com/agentydragon/ducktape/pull/25355)
+is gone. The [ordered startup test](https://github.com/agentydragon/ducktape/pull/25354)
+checks the frames saved at the first await. The machine now always
+resumes through promise handlers and drains queued work after normal
+module evaluation. An abrupt exit can leave jobs pending.
+
+The scope proof needs to know what can finish an activation. Inspect
+the control and stack directly: only a return or throw on an empty stack
+can finish. Running a second machine to recover that fact had pulled
+an unused semantics into composition and fuel proofs. Removing this
+switch leaves a separate obligation: migrate the layout proof off Eval.
+
+[Seven authored library workflows](https://app.buildbuddy.io/invocation/c2f95eb6-7455-420e-8a5c-6f006a935466)
+passed on the first migration commit `d6aaffe584`. They did not catch a
+[refusal on a nested read](https://app.buildbuddy.io/invocation/684a9eb3-9906-47c2-9369-2bdd347d1ea8):
+moving `catalog.ui.button.size` across an independent literal needed a
+recursive path proof that the checker used only for one property.
+[Route nested reads to that proof](https://github.com/agentydragon/ducktape/pull/25368).
+Keep the controls for a replaced root, an intermediate getter and an
+inherited property in the small linked tests.
+
+## 2026-12-16: startup uses machine schedules exclusively
+
+[Startup transfer](https://github.com/agentydragon/ducktape/pull/25349)
+requires ordered or exchanged evidence before the job drain. Neither
+readback nor deployment can recover a missing rule by running both
+schedules through a shared fragment. `checkMachineTransfer` applies
+`MachineCheckpoint.transfer` to the pre-drain equality. A strict
+publication still needs a normal reference run and an all-outcomes
+layout proof. The latter still depends on the recursive evaluator.
+
+[38 focused checks](https://app.buildbuddy.io/invocation/6ae13a42-31aa-4fb5-90fe-17120fdf9ff1)
+passed. [Six library workflows](https://app.buildbuddy.io/invocation/ca228c7c-8440-4a5a-81ba-533e36664518)
+and [Zod](https://app.buildbuddy.io/invocation/775af047-7f16-48aa-877e-bc7b137a66ce)
+passed on the pushed commit `0525e32781`. These runs check existing
+specs. They do not measure how much of a bundle remains in a catchall.
+
+## 2026-12-16: carry the startup contract into reached reads
+
+The [six minified splits](https://app.buildbuddy.io/invocation/c8d413cf-c2aa-4d79-86e4-af7dbc532786)
+passed with the shared fallback disabled on the reached-state change.
+[Smaller examples](https://app.buildbuddy.io/invocation/1af9636e-c2ca-4106-8e1b-f3d96d6d90ae)
+still needed it. Startup discarded the host evidence before calling
+`MachineExchange.checkSchedule?`. A read of `Object.defineProperty`
+could therefore fail to cross an independent declaration, even under
+the ECMAScript contract.
+
+`beforeTransfer` now passes the admitted world through to the scheduled
+exchange. [The focused test](https://app.buildbuddy.io/invocation/329733fc-08c1-4e91-909e-a00f66c71a1c)
+fails if startup takes the fallback. It also checks that the read cannot
+cross without evidence or with insufficient fuel. Keep the library
+workflows as end-to-end checks: they cannot identify which proof a
+particular initializer needs.
+
+## 2026-12-16 — binary expressions on the suspending machine
+
+For [E2](PROOF_INVENTORY.md#expressions-and-references), `MachineProjection.directBinary?`
+certifies a successful operation independent of the call implementation.
+`Reads.binary` evaluates the operands left to right and adds three transitions
+to their costs. `MachineExchange.Scalar.check?` still requires literal arithmetic.
+`MachineWriter.stable?` excludes reads of the binding being written.
+`MachineProjection.project` requires agreement on both operands' cells and the heap.
+
+[The machine test](Operations/MachineProjectionTest.lean) checks the fuel
+boundary for `2 * spacing` with `spacing = 3`. In the [Node control](initializer_effects_test.mjs),
+`valueOf` returns 3 and increments a counter. Moving the multiplication
+changes the saved counter even though both products are 6. CoreJS still
+stops on object multiplication.
+
+## 2026-12-16: removing exchange replay
+
+The [baseline](https://app.buildbuddy.io/invocation/8df9f0ac-760a-4793-b9ef-502916874b60)
+passed 142 targets: 130 JavaScript test targets, six minified splits
+and six Lean tests and proof audits. [Refusing exchange replay](https://app.buildbuddy.io/invocation/ceebe07b-31e2-480e-ba71-15a995ff8984)
+on the same tree left 14 failing cases in eight targets. All six splits
+still passed. Keep a control that actually changes the order.
+
+The [development build without the bridge to shared execution](https://app.buildbuddy.io/invocation/ad6b5d4d-a4a7-411d-bf98-867658d79332)
+passed 52 of 54 focused targets. Two failures illustrate different risks:
+
+- Moving a literal ahead of a call that appends to a log needs a proof
+  about the call's binding and parameter allocation. [The focused fix](https://app.buildbuddy.io/invocation/477ca754-3494-4d39-b995-7e97a5abac0e)
+  lets a Window preview check its deployment while strict startup still
+  rejects the weaker placement.
+- A direct machine constructor proof imported the evaluator's swap
+  checker through a factory lemma. Only the dependency test caught it.
+  Put shared runtime facts below both callers and audit the import closure.
+
+The [bridge deletion](https://app.buildbuddy.io/invocation/7751218d-a646-4740-9996-fdbbcccc8416)
+passed 28 uncached checks on a separate branch. This removes the old
+simulation proofs. Placement still depends on the recursive evaluator.
+
+## 2026-12-16: six ordered splits
+
+[The integration run](https://app.buildbuddy.io/invocation/01e12012-4f01-4fe7-a234-540307730bba)
+passed all 58 targets, including minified Acorn, SemVer, D3 Shape,
+D3 Array, Marked and YAML with their existing specs. On this development
+branch, an ordered layout without a machine scope proof fails startup.
+An exchange can still use the shared fragment. All six final layouts
+preserved executable order.
+
+The [CLI report](https://app.buildbuddy.io/invocation/4c3a70bf-3f8c-472e-ab71-21a0702d05d6)
+retains two different facts for a certified ordered layout:
+
+- For every world and display, the pre-drain checkpoints agree at each
+  bound of at least two. This includes pending jobs and saved frames.
+- The original and candidate both finish normally after the drain in
+  the admitted startup world. Equal stops alone cannot prove this.
+
+The [loop controls](https://app.buildbuddy.io/invocation/bb9dccb4-0c53-4dd9-91ea-b9032481361b)
+exercise the same continuation argument for expressions and statements.
+The proof follows an iteration at smaller remaining bounds. A capture
+test distinguishes per-iteration lexical cells from a shared var cell.
+
+The [earlier exchange probe](https://app.buildbuddy.io/invocation/3d9f8fbd-efd2-44a6-b160-d415ab94eac6)
+tested adjacent positions at their requested prefixes, including positions
+after an earlier miss. Of 90 missed crossings, 38 involved local allocation
+and 15 independent scalar computations. These count occurrences, not unique
+programs. A successful swap can still leave an unsupported suffix.
+Re-run the CLI with both fallbacks disabled before deleting the bridge.
+
+## 2026-12-16: ordered and exchanged controls
+
+A [development build with replay disabled](https://app.buildbuddy.io/invocation/4de80e67-8e1a-47e9-8525-f4727a19baa3)
+transferred 782 of 797 active units across changed scopes. SemVer, D3
+Shape, D3 Array and Marked passed. The remaining misses were Acorn's
+loop and YAML's catch and 13 object methods. A [separate method proof](https://app.buildbuddy.io/invocation/0a137324-2a0a-45b0-ad3c-876f8392a075)
+left only the catch in YAML. These runs measure coverage of the machine
+rule. The layout still carries a recursive evaluator guarantee.
+
+The six workflows all keep active order. The smaller CLI cases exercise
+more of the checker:
+
+- [Disabling both replays](https://app.buildbuddy.io/invocation/8ac44550-f0b6-475a-adca-a72dd8eeae17)
+  passed 73 of 120 CLI targets.
+- [Disabling only ordered replay](https://app.buildbuddy.io/invocation/619ac634-4bb4-4880-ba13-32415365caf5)
+  passed 87 CLI targets and four splits. Statement conditionals appeared
+  in 22 of the 33 CLI failures. Multiple gaps can occur in one target.
+- [Restoring replay](https://app.buildbuddy.io/invocation/b1c9ded1-6c55-4787-830f-c448ea05b3a0)
+  recovered all 35 failures from the second run.
+
+For a loop, relate continuations at smaller bounds: each return to the
+test consumes a machine transition. Requiring agreement at every bound
+before entering the body would assume the loop theorem we need to prove.
+For exchanges, check the order of reads and writes separately from the
+scope proof. Keep the library selectors unchanged in both experiments.
+
+## 2026-12-16: ordered transfer without replay
+
+[SemVer](https://app.buildbuddy.io/invocation/604f83d8-23f7-4ba8-ac1b-9b39b72c06aa)
+passed with the shared fallback replaced by a refusal in a scratch build
+with the call and assignment rules. This tests the final layout on one
+pin. It does not remove the recursive placement guarantee.
+
+In a [second scratch run](https://app.buildbuddy.io/invocation/238e8a4e-96f0-44b5-a851-cba1ddaf178b)
+with method calls and branching, D3 Shape passed. Disabling replay
+exposed three remaining units in D3 Array (one class and two derived
+classes), 13 in Acorn (including `new RegExp`), 54 in yaml and 78 in
+Marked. These counts identify enclosing statements, not necessarily
+the unsupported subexpressions. Zod, outside the six-package baseline,
+had 90. The scratch run failed where the diagnostic replaced replay.
+
+Two small controls explain what the machine proof needs:
+
+- [Staged await](Operations/StagedAwaitTest.lean): both `40` and `39 + 1`
+  transfer across the scope change. The live cell starts undefined. The
+  queued continuation writes 42 and fulfills the promise with 42. Equality
+  of startup values before the drain would miss a wrong continuation.
+- [One tick](Operations/OrderedAliasTest.lean): putting an inert declaration
+  before an unsupported pause delays the stop. [Ordered evidence](https://github.com/agentydragon/ducktape/pull/25246)
+  preserves the exact non-fuel result in every world and display. The
+  first tick can still differ. Matching stops never supplies the normal
+  completion required by the CLI.
+
+## 2026-12-16: scope transfer across the library splits
+
+All six [instrumented splits](https://app.buildbuddy.io/invocation/ff276bd4-2ce0-4c1a-8a41-341efb782ad5)
+passed strict startup with ordered active units. All six used the shared
+fragment. The counters scanned every active unit in each final accepted
+layout on `fcbac0af34` plus the proposed machine prefix transfer. This
+baseline uses the 44-file YAML spec. All 797 environments differed.
+The last column counts units outside the direct scope proof.
+
+| Input    | Active | Unsupported |
+| -------- | -----: | ----------: |
+| Acorn    |    401 |         338 |
+| SemVer   |     58 |          49 |
+| D3 Array |     14 |          10 |
+| D3 Shape |     63 |          49 |
+| Marked   |    121 |         103 |
+| yaml     |    140 |         100 |
+
+Try SemVer first: 48 direct calls and one nested property read. Across
+these splits 352 of the 649 gaps are property assignments. Count by
+outer syntax only to prioritize work. A proof for the outer expression
+can still require proofs for its children. A getter can have effects in
+both layouts. Agreeing on the receiver, key and continuation can justify
+running it under either scope, but says nothing about moving it across
+another effect.
+
+## 2026-12-16: which checks should share work?
+
+The [ordinary selector path](Operations/SelectorReadback.lean) first tries
+the derived import lists. For a batch with inferred imports it can retry
+in source order. Both proposals go through the same decision. Explicit
+lists remain authoritative. Preserve that separation between proposing
+a layout and proving the one we accept.
+
+On an ordered graph, [checkExactMove](Operations/Schedule.lean) has
+already checked the links and captures. Instrumenting the CLI at
+`96ef7aa950` with the 44-file YAML selectors counted seven links: the
+original, two candidate proposals and four startup links. Startup linked
+the pair once for execution and again to rediscover its schedule. The
+ordered witness lives in Prop and cannot supply executable heap data.
+Keep both actual probe links with the decision, then specialize them to
+the final world and display. Retaining the last candidate costs memory.
+These are call counts, not timings.
+
+After [retaining the links](https://github.com/agentydragon/ducktape/pull/25225),
+the same YAML workload took three links: one original and two proposals.
+The ordered and exchanged two-declaration controls each took two links.
+None ran the layout checker again at startup. The instrumented and
+uninstrumented binaries agreed byte for byte on reports and emitted files.
+For an exchange, keep the proposed adjacent indices through projection,
+diagnostics and machine replay. Each replay still proves its steps and
+checks the final target. An empty script, an invalid index and a swap
+followed by its inverse all fail to prove a required single swap.
+
+The YAML layout also needed the shared-fragment fallback. A structural
+capture proof alone does not justify execution under changed scopes
+across a suspension. The fallback runs both schedules on the restricted
+machine. Its proof uses the old evaluator; the CLI does not run the old
+interpreter a second time. Port the missing machine rules before deleting
+the bridge. See [one machine and one schedule](PLAN.md#one-machine-and-one-schedule).
+
+In contrast, [physical readback](Operations/Main.lean) has a different
+input. The staged imports, binding spellings and bodies may disagree
+with the plan. Keep the check on those files even when the layout proof
+is reused. Check that a captured reference still resolves to the intended
+cell after a rename, including when the wrong cell has the same value.
+
+## 2026-12-16: distinguish iterator receivers from results
+
+With `Object.prototype[Symbol.iterator] = [].values`, spreading `1`
+succeeds and produces an empty array. [Array.prototype.values](https://tc39.es/ecma262/#sec-array.prototype.values)
+applies `ToObject` to its receiver. The evaluator used to require an
+object as it does for the iterator result. This invented a catchable
+TypeError and [certified a normal exit](https://app.buildbuddy.io/invocation/c3bd16eb-cb56-4b50-ab7d-0354d43acb29)
+when the real program threw after a successful spread.
+[Saved calls and implicit iteration](https://github.com/agentydragon/ducktape/pull/25206)
+now share the receiver check. Unmodeled boxing stops certification.
+
+Before skipping a method call, check its live identity. Array iteration,
+string snapshots and `super(...arguments)` share
+[`checkOwnDataMethod`](../EsmSplit/CoreJS/Runtime/Object/Properties.lean).
+The [frame proof](../EsmSplit/CoreJS/Request/Property.lean) applies to
+any reachable prototype, property key and expected method. The
+[forwarding control](https://app.buildbuddy.io/invocation/54652328-6a04-4017-bc87-b7cf10497297)
+passes 42 to the base constructor. When a replacement `next` throws,
+the shortcut must stop before forwarding the arguments.
+
+## 2026-12-16: consuming an iterable without callbacks
+
+The [yaml trial](https://app.buildbuddy.io/invocation/f6c8c8bd-658c-45ea-a250-188ae91c2af4)
+stopped at a string passed to the [Set constructor](https://tc39.es/ecma262/#sec-set-iterable).
+The [reduced case](https://app.buildbuddy.io/invocation/1a431e1b-326c-4e46-aa84-c67c1eeb0f1e)
+was `new Set("aab")`. The array path already accepted a dense array
+of the same elements.
+
+After checking the adder, [readStringIterator](../EsmSplit/CoreJS/Runtime/ECMAScript/String/Iterator.lean)
+checks the live iterator method and the cached `next` method. It can
+then take a snapshot by code point: native Set insertion of strings
+runs no callbacks between steps. [Differential tests](https://app.buildbuddy.io/invocation/edd28452-dcbe-44ee-a61c-f5698bab5851)
+cover lone surrogates, astral characters and method replacement. Recheck
+the exit path before applying this shortcut elsewhere. For example,
+Map rejects a string entry and must perform
+[IteratorClose](https://tc39.es/ecma262/#sec-iteratorclose), which can
+call user code.
+
+## 2026-12-16: private names across modules
+
+The [Zod selectors](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+keep the public `parse.validateAsync` spelling and name the private
+schema helper `validateStandardAsync`. Both files originally used
+`validateAsync`. Separate [Module Environment Records](https://tc39.es/ecma262/#sec-module-environment-records)
+allow this. Importing both into one scope requires distinct local names.
+
+In a [small reproduction](https://app.buildbuddy.io/invocation/93db6c4a-dcb6-4449-a4b1-fbec38f5e3d2),
+two private functions in separate outputs still failed the duplicate
+name check. Distinct aliases or disabling renames preserved the result.
+The printer and reader share one table per input chunk.
+[`Renames.Separated.restore_display`](Operations/Rename.lean) uses
+injectivity to recover the original binding from a printed identifier.
+Dropping the duplicate check would lose that inverse.
+
+For private names, index the inverse by the final owner and check all
+uses there, including nested scopes. Keep the existing capture and
+opaque-code checks. For cross-module references, check both ends of
+each generated import, preserve public keys and account for observable
+function names. Test a nested parameter that would capture a renamed
+reference even though the module's own declarations are distinct.
+
+## 2026-12-15: follow the imports from the entry
+
+- **Read the whole refusal.** Matching `var local;` on the minified
+  Zod entry [found five bindings](https://app.buildbuddy.io/invocation/89c3ce67-221a-4d9d-af5c-b39522895c7d).
+  The test used to print only the first rejection reason. The
+  [shared runner](../integration/library_splits/operations_ladder/replay.mjs)
+  prints the CLI's `selectorFailure` rows. Check the other selectors
+  before retrying. Anchor a temporary on the initializer that uses it.
+- **Which imports matter?** On the 34-function Zod layout, removing
+  only `chunk_imports` [preserved startup and the consumer](https://app.buildbuddy.io/invocation/83ec4030-c5b1-4ea6-bf18-35a2a2cd6727).
+  [Keeping only import_order](https://app.buildbuddy.io/invocation/9af0321b-177a-4754-94b3-deb0bdd17d9d)
+  put the body before the registrations. [Inferring external's imports](https://app.buildbuddy.io/invocation/5cffcbab-0db9-49e8-83ba-258f5ea31cbd)
+  put its registration before the root's. Recheck both orders as
+  initializers move out of the body.
+- **Zod.** A selector based on the last getter matched two namespaces.
+  Use the root's `z: () => external` relationship to bind both receivers.
+  Selecting the calls by receiver then recovers the two registrations.
+  The [emitted graph](https://app.buildbuddy.io/invocation/a3623ce9-f473-4617-9d51-3aaa8f62da46)
+  enters through `body`, then visits `v4/classic/external`, whose side-effect
+  import lets `index` finish first. The getters read their targets later.
+  [Certified startup and the consumer](https://app.buildbuddy.io/invocation/ed851ce0-32bb-4677-ac33-58c7cbe95ac2)
+  passed on the complete minified entry. The catchall gives no evidence
+  of where the remaining implementations belong.
+- **Two order constraints.** Grouping the early registrations in one
+  module put the error setup [before registration](https://app.buildbuddy.io/invocation/2f0c8adb-aa17-41c9-822a-ac3134b8dddf).
+  Changing the imports put it [after later initializers](https://app.buildbuddy.io/invocation/34fe8f96-c0b8-4ec9-9188-97a8a4a1129c).
+  Visit the error module from the body and have it request its
+  prerequisites. Check the order in which modules finish. Keep
+  `defineLazyInternal` with the mutable cells it writes: an imported
+  binding is read-only even when the exporter can assign it.
+- **Lodash.** The [reduced call](https://app.buildbuddy.io/invocation/0718bb2d-8a1f-4513-8a5a-71735ddf826f)
+  is `Function.prototype.toString.call(Object.prototype.hasOwnProperty)`.
+  The receiver is a built-in. [Function.prototype.toString](https://tc39.es/ecma262/#sec-function.prototype.tostring)
+  leaves the native text implementation-defined. Evidence tying a user
+  closure to its source range cannot supply this observation. Keep
+  native text tied to the selected deployment and receiver identity.
+
+## 2026-12-15: which proof does the CLI use?
+
+- [ReportSink.check](Operations/Main.lean) passes the normal reference
+  certificate and the final layout's `all-outcomes` proof into
+  [checkStartup](Operations/StartupTransfer.lean). The transfer compares
+  machine results before the job drain, then carries that equality
+  through the queued work. The schedule alone does not imply completion.
+- For reordered units, `transferUnits` first tries a prefix proof via
+  [SuspendExchange.checkPrefix](Operations/SuspendExchange.lean).
+  Failing that, `reachedFrom` calls
+  [MachineExchange.checkSchedule?](Operations/MachineExchange.lean).
+  It checks each conditional exchange in the state reached by the
+  current prefix and composes the results. The CLI infers the effects;
+  [explicit summary rows](Operations/EffectBridgeTest.lean) exercise a
+  separate test interface. If both schedule routes fail, `beforeTransfer`
+  requires both runs to stay in the shared synchronous fragment.
+- **Test the claim the proof needs.** In the
+  [array test](machine_exchange_test.mjs), a suspended reader resumes to
+  42 after an independent exchange. Changing `[seed]` to `[a]` reads the
+  crossed binding and blocks the exchange. For a
+  [retained reader](https://app.buildbuddy.io/invocation/8f831ff8-673f-40bc-8d02-c821f3f835e0),
+  redirecting the capture can leave the result at 42. Check the linked
+  cell and call the reader after a write.
+- **Check compatible assumptions at composition.** A
+  [negative presence claim](https://github.com/agentydragon/ducktape/pull/25166)
+  could coexist with a callable method in the initial world. The shared
+  check rejects a recorded value other than `undefined` for an absent
+  property. Neither an unanswered read nor `undefined` proves absence.
+
+## 2026-12-15: find the shared operation
+
+- A [Math replacement](https://github.com/agentydragon/ducktape/pull/25153)
+  exercises the point at which a call captures its callee. The same
+  [CLI controls](https://app.buildbuddy.io/invocation/9a9a261c-a363-4657-b8df-459304d430ea)
+  apply to direct calls, methods and constructors. The evaluator's
+  [writable global laws](../EsmSplit/CoreJS/WritableGlobal.lean) need a
+  data descriptor and a saved cell. Only initial realm facts need the
+  built-in catalog. These are evaluator lemmas; the CLI runs the machine.
+- Reentry can separate a decision from its application. In a
+  [Reflect.set comparison](https://app.buildbuddy.io/invocation/0fc0b4b3-98a5-4de5-9516-39380ca9bb2d),
+  a getter for the Proxy's `defineProperty` trap deleted an existing
+  property. [OrdinarySetWithOwnDescriptor](https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor)
+  had already chosen a value-only descriptor. Repeating that decision
+  after the deletion made the recreated property writable. A second
+  write succeeded in CoreJS and failed in Node. Preserve the descriptor
+  across the getter, then validate it against the current target.
+
+## 2026-12-15: check the origin of the claim
+
+- **Placement can be wrong even when the consumer succeeds.** In a
+  [strict CLI probe](https://app.buildbuddy.io/invocation/5c606e0c-2e28-4de4-9d21-b686c17ef09f),
+  `const a=5; const b=9,c=()=>a; export const result=b+c(5);` returned
+  14 on both sides. An anonymous statement selector matched the reference
+  to `a` in the packed declaration. It silently selected `b`, the first
+  unit, even though a different owner claimed `c`. Coverage and readback
+  preserved that wrong selection. Check the final matched source node
+  before projecting its ordinal. Even a wildcard can match a declaration.
+  Use binding selectors for declarators. Preserve a whole control statement
+  with a nested `var` as a possible [anonymous statement](../../docs/selectors.md#anonymous-side-effect-statements).
+- **Carry routing through resolution.** [Catchall routing](https://github.com/agentydragon/ducktape/pull/25142)
+  checks the residual units. A [test caller](https://app.buildbuddy.io/invocation/4726bcb9-167d-479f-b529-e043ef0e44f5)
+  could omit an optional policy argument and thereby skip the check.
+  [Bind the policy to the selector receipt](https://github.com/agentydragon/ducktape/pull/25151)
+  and require the production checker to consume that value.
+- **Audit clients as well as producers.** [Preview reporting](https://github.com/agentydragon/ducktape/pull/25141)
+  exposed an [editor fixture](../integration/excalidraw/editor_init_runner_certificate_test.mjs)
+  requesting placement only while asserting a certificate. The same
+  fixture [passed in strict mode](https://app.buildbuddy.io/invocation/d8869c23-5f02-416a-a7b1-967299c15892)
+  with the event registration and random input observations intact.
+  Omitting the promise about `require` now fails at the reference read.
+  [Removed the unused log route](https://github.com/agentydragon/ducktape/pull/25144).
+
+## 2026-12-15: publication and proof boundaries
+
+Audit baseline: [080e1c3341](https://github.com/agentydragon/ducktape/commit/080e1c33415d3b626b194b216ef97f11385e9787).
+
+- **Production.** In [Main](Operations/Main.lean), both the operation log
+  and the authored route check the final graph. `ReportSink.check` requires
+  a normal [source run](Operations/Reference.lean), the final layout's
+  [all-outcomes proof](../EsmSplit/CoreJS/ThrowEquivalent.lean) and
+  [startup transfer](Operations/StartupTransfer.lean). Matching unknown
+  outcomes alone cannot supply the first premise. File publication checks
+  the staged decode. With `--keep-going`, inspect the retained operations:
+  exit 2 covers a subset. [Gate tests](https://app.buildbuddy.io/invocation/34153410-3274-469c-a15f-356a82485a7c).
+- **Reporting gap.** A [deployment replay](https://app.buildbuddy.io/invocation/6abd403b-64eb-4d15-8077-4e2fccba63d4)
+  with `--placement-only` could report `candidateCertifiedNormal` for an
+  `up-to-stop` layout that strict publication rejected. One concrete
+  replay can finish normally even when the stronger claim fails. Reserve
+  the certificate field for strict publication. Make preview and certified
+  results distinct types so a reporter cannot confuse them.
+- **Reachability.** [MachineStartup](Operations/MachineStartup.lean) and
+  [OrderedPublication](Operations/OrderedPublication.lean) have test clients.
+  Do not count a theorem there as a CLI feature without tracing its use
+  through the publication decision. Remove the unused private `checkLog`
+  and `applyOperations` path in Main after checking its callers.
+- **Composition.** [Array exchange](https://github.com/agentydragon/ducktape/pull/25121)
+  checks one successful order at the reached prefix and derives the other
+  from region isolation. The continuation resumes to 42. Reading the first
+  array while initializing the second blocks the move. Share allocation
+  proofs across dense and sparse arrays. Keep the synchronous fallback for
+  cases the machine cannot yet transfer. Different fuel accounts need a
+  bridge, not an assumption that two counters agree.
+
+## 2026-12-15: authoring and recovery
+
+- The [Zod trial](https://app.buildbuddy.io/invocation/2ea0f2d2-d250-45cf-beb3-0b0a98eaa75d)
+  resolved 13 additional declarations. The [three utility helpers](https://github.com/agentydragon/ducktape/pull/25136)
+  passed separately. The executable order remained a distinct obstacle.
+  In a [small example](https://app.buildbuddy.io/invocation/5f8b8826-ce0a-48b9-ab38-19a169e54c06)
+  a lazy getter can refer to a later binding. Requesting the private body
+  first preserves registration order; requesting the registration module
+  first exposes an early read. Test order by changing only the request list.
+- [Catchall control](https://app.buildbuddy.io/invocation/5d1546b1-62f4-45c0-bbcd-9202cb664f4b):
+  Lean parsed the policy but routed unclaimed code to the entry. Matching
+  the set of owner names is too weak: for `const a=1,b=2,c=3`, pinning
+  only `a` to A should produce A,R,R. An incorrect A,A,R has the same
+  owner set. Prove membership by split ordinal before exclusions and retries.
+
+## 2026-12-15: JavaScript model audit
+
+These are coverage gaps found in small comparisons with native JavaScript,
+not evidence of wrong normal results. [Model checks](https://app.buildbuddy.io/invocation/84d999bb-46bc-47f2-bcb8-f9b1b715baf6).
+Use the ECMA-262 abstract operation as the unit of reuse. Each new rule
+needs a native comparison, a nearby adverse case and a production caller.
+
+- [RegExpExec](https://tc39.es/ecma262/#sec-regexpexec): for `/a+/g`
+  starting at index 1 in `"aaa"`, `exec` advances to 3 while the Boolean
+  matcher for `test` stops. Share dispatch and the intrinsic transition
+  for supported patterns. Preserve replaced methods and observable writes.
+- [PromiseResolve](https://tc39.es/ecma262/#sec-promise-resolve):
+  assigning `p.constructor = Promise` can leave `Promise.resolve(p)`
+  supported but stop `await p`. Share the observable constructor lookup
+  and identity test. Keep internal await reactions distinct from invoking
+  a user-visible `then` property. Test getters, throws and FIFO order.
+- [ArraySetLength](https://tc39.es/ecma262/#sec-arraysetlength):
+  shrinking past a non-configurable index can delete a higher element
+  before failing. Preserve those partial effects across assignment,
+  property definition and reflection. Reject unsupported cases until
+  the common operation accounts for them.

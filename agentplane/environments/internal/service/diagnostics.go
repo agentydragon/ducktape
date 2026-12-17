@@ -13,7 +13,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -33,12 +32,9 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 	if !ok || service.Caller.SPIFFEID != peertls.AppURI {
 		return nil, status.Error(codes.PermissionDenied, "Runtime diagnostics require the App service peer")
 	}
-	target := request.GetTarget()
-	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" {
-		return nil, status.Error(codes.InvalidArgument, "complete target handle is required")
-	}
-	if target.GetNamespace() != s.namespace {
-		return nil, status.Error(codes.NotFound, "environment not found")
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
 	}
 	before, err := s.diagnosticEnvironment(ctx, target)
 	if err != nil {
@@ -60,7 +56,7 @@ func (s *Service) GetRuntimeDiagnostics(ctx context.Context, request *environmen
 		return nil, status.Error(codes.Aborted, "environment incarnation changed")
 	}
 	return &environmentpb.GetRuntimeDiagnosticsResponse{
-		Target: proto.CloneOf(target), IncarnationUid: incarnation,
+		EnvironmentUid: target.GetUid(), IncarnationUid: incarnation,
 		ObservedAt: timestamppb.New(time.Now().UTC()), Status: snapshot,
 	}, nil
 }

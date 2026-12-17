@@ -25,7 +25,7 @@ from python.runfiles import Runfiles
 from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.litellm import endpoint as litellm
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -39,7 +39,7 @@ from cluster.cdk8s.volume_claim import volume_claim
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/cli-proxy-api"
 NAME = "cli-proxy-api"
 NAMESPACE = "cli-proxy-api"
-_IMAGE = "git.allegedly.works/ducktape-ci/cli-proxy-api:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/cli-proxy-api:unset"
 PORT = 8317
 SERVICE = ServiceRef.for_app(namespace=NAMESPACE, name=NAME, port=Port(name="http", number=PORT))
 _CONFIG_SECRET = "cli-proxy-api-config"
@@ -121,7 +121,7 @@ def _deployment(scope: Construct, models: ConfigMap) -> None:
                 spec=k8s.PodSpec(
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     # Allow control planes as overflow capacity for this single-writer service.
                     tolerations=[node_scheduling.CONTROL_PLANE_TOLERATION],
                     init_containers=[

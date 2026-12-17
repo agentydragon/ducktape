@@ -32,10 +32,11 @@ async def critic_dev_optimizer(stack: E2EStack, snapshot_slug: SnapshotSlug) -> 
     async with grader:
         run_id = await stack.registry.run_critic_dev_optimize(
             image=stack.resolved_images["critic_dev_optimize"],
-            budget=1.0,
+            budget_usd=1.0,
             optimizer_model=ORCHESTRATION_OPTIMIZER_MODEL,
             critic_model=ORCHESTRATION_CRITIC_MODEL,
             target_metric=TargetMetric.WHOLE_REPO,
+            wait_for_exit=True,
             timeout_seconds=180,
         )
         yield run_id
@@ -47,7 +48,7 @@ def run_optimizer_critic(e2e_stack, test_snapshot, critic_dev_optimize_image, cr
 
     @asynccontextmanager
     async def run(critic: Model, grader: Model) -> AsyncIterator[UUID]:
-        @CriticDevMock.mock()
+        @CriticDevMock
         def optimizer(m: CriticDevMock) -> PlayGen:
             yield None
             yield from m.evaluate_critic_roundtrip(

@@ -24,8 +24,8 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
-from cluster.cdk8s.ollama import tabby
-from cluster.cdk8s.ollama.tabby_endpoint import NAMESPACE
+from cluster.cdk8s.ollama import basalt, tabby
+from cluster.cdk8s.ollama.backend import NAMESPACE, WYRM2_BACKEND, Backend
 from cluster.cdk8s.reflector import mirror_annotations
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
@@ -367,7 +367,7 @@ def _direct_token(scope: Construct) -> None:
     )
 
 
-def chart(app: App) -> Chart:
+def chart(app: App, *, backend: Backend = WYRM2_BACKEND) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
     _namespace(chart)
     _claims(chart)
@@ -417,7 +417,8 @@ def chart(app: App) -> Chart:
     _rbac(chart)
     _setup_job(chart, scripts)
     _direct_token(chart)
-    tabby.add_tabbyapi(chart)
+    tabby.add_tabbyapi(chart, enabled=backend == Backend.TABBYAPI)
+    basalt.add_basalt(chart, enabled=backend == Backend.BASALT)
     return chart
 
 
@@ -438,7 +439,7 @@ def ollama(
         timeout="10m",
         health_checks=[
             KustomizationSpecHealthChecks(
-                api_version="apps/v1", kind="Deployment", name=tabby.SERVICE.name, namespace=NAMESPACE
+                api_version="apps/v1", kind="Deployment", name=WYRM2_BACKEND.value, namespace=NAMESPACE
             ),
             KustomizationSpecHealthChecks(
                 api_version="external-secrets.io/v1",

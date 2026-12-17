@@ -35,7 +35,7 @@ def _chart(app: App) -> Chart:
         initdb=cluster.same_owner_initdb("litellm"),
         wal_archive=True,
     )
-    backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d")
+    backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="3d")
     return chart
 
 

@@ -1,0 +1,128 @@
+// Settings the app serves to the browser verbatim through AppService. Every field here is visible to any signed-in
+// operator: never add secrets, credentials, internal service targets or internal-only policy.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.app.config;
+
+import "agentplane/proto/session.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/app/publicconfig";
+
+message ThreadPreset {
+  string title = 1 [(buf.validate.field).required = true];
+  // Go checks it against models.harnesses.
+  agentplane.proto.Harness harness = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+  string model = 3 [(buf.validate.field).required = true];
+  string cwd = 4 [default = "/state/workspaces/{session_id}"];
+  // Absent leaves the model's default effort.
+  string reasoning_effort = 5;
+  string instructions = 6;
+  string setup_script = 7 [(buf.validate.field).string.max_len = 65536];
+}
+
+message SandboxPreset {
+  // Stable, displayable key; Settings requires it non-empty and unique.
+  string name = 1;
+  string title = 2 [(buf.validate.field).required = true];
+  string template = 3 [(buf.validate.field).required = true];
+  // PolicySet names every launch is prefilled with.
+  repeated string policy_sets = 4;
+  // Inbox tags every launch is prefilled with.
+  repeated string inbox_tags = 5 [(buf.validate.field).repeated.items.string = {
+    min_len: 1
+    max_len: 63
+  }];
+  string thread_preset = 6 [(buf.validate.field).required = true];
+  string bootstrap = 7 [(buf.validate.field).string.max_len = 65536];
+}
+
+// Initial lifecycle policies the operator may change on the Sandbox creation form.
+message NewSandboxDefaults {
+  option (buf.validate.message).cel = {
+    id: "new_sandbox_defaults.idle_suspend_after.one_form"
+    message: "set idle_suspend_after or idle_suspend_after_seconds, not both"
+    expression: "!(has(this.idle_suspend_after) && has(this.idle_suspend_after_seconds))"
+  };
+  // Whether the form starts with wake on message on.
+  bool wake_on_send = 1;
+  // Deprecated in settings files: use idle_suspend_after. The app still serves the browser the resolved value here.
+  // CLEANUP(added 2026-12-16): remove after producers write idle_suspend_after and the frontend reads it (contract PRs).
+  int32 idle_suspend_after_seconds = 2 [
+    deprecated = true,
+    (buf.validate.field).int32.gte = 60
+  ];
+  // The idle suspension time the form starts with; absent starts it at never. EnvironmentService's minimum is a minute.
+  google.protobuf.Duration idle_suspend_after = 3 [(buf.validate.field).duration.gte = {seconds: 60}];
+}
+
+// Browser-safe settings. URLs must be HTTPS.
+message FrontendConfig {
+  // Grafana Tempo trace links in sandbox and session menus.
+  TraceSearch trace_search = 1;
+  // Langfuse links filtered by the configured Sandbox Identity name and UID or Session metadata.
+  LangfuseSearch langfuse_search = 2;
+  // Headlamp links to a Sandbox's Kubernetes objects.
+  Headlamp headlamp = 3;
+}
+
+// Grafana Tempo Explore target for sandbox and session trace searches.
+message TraceSearch {
+  // Grafana base URL, without query or fragment.
+  string grafana_base_url = 1 [(buf.validate.field).required = true];
+  // UID of the Grafana Tempo datasource.
+  string tempo_datasource_uid = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Value of the spans' deployment environment resource.
+  string deployment_environment = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// Langfuse project and metadata keys used to find a Sandbox Identity's LLM traces.
+message LangfuseSearch {
+  option (buf.validate.message).cel = {
+    id: "langfuse_search.sandbox_identity_keys"
+    message: "frontend_config.langfuse_search requires both Sandbox Identity metadata keys"
+    expression: "has(this.sandbox_identity_metadata_key) == has(this.sandbox_identity_uid_metadata_key)"
+  };
+
+  // Langfuse base URL, without query or fragment.
+  string base_url = 1 [(buf.validate.field).required = true];
+  // Langfuse project ID containing the traces.
+  string project_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Metadata key stamped for explicitly trusted central sampler Sessions.
+  string session_metadata_key = 3 [
+    default = "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Langfuse trace metadata key holding the Sandbox's bound Identity name.
+  string sandbox_identity_metadata_key = 4 [(buf.validate.field).string.min_len = 1];
+  // Langfuse trace metadata key holding the bound Identity UID.
+  string sandbox_identity_uid_metadata_key = 5 [(buf.validate.field).string.min_len = 1];
+}
+
+// Headlamp cluster that Sandbox pages link their Kubernetes objects into.
+message Headlamp {
+  // Headlamp base URL, without query or fragment.
+  string base_url = 1 [(buf.validate.field).required = true];
+  // Headlamp's name for the cluster, the `/c/<name>` path segment.
+  string cluster_name = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}

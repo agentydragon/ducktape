@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 
 const entry = path.join(process.env.TEST_TMPDIR, "entry.mjs");
 const inputs = path.join(process.env.TEST_TMPDIR, "inputs.json");
@@ -55,3 +56,68 @@ assert.match(tagged.reason, /Math.random exhausted/);
 assert.equal(tagged.ordinal, 1);
 assert.deepEqual(tagged.evaluated["entry.mjs"], [0]);
 assert.equal(tagged.units, 2);
+
+// The first continuation reads the live binding after resumption. A second
+// activation is already queued and must run before the first resumes again.
+function startup(update, middle) {
+  return `
+    let listening = false;
+    function listener() {}
+    async function attach() {
+      if ((await true) && listening) window.addEventListener("ready", listener);
+      ${middle}
+      window.removeEventListener("ready", listener);
+    }
+    async function later() {
+      await 0;
+      if (listening) window.addEventListener("late", listener);
+    }
+    attach();
+    later();
+    ${update}
+  `;
+}
+
+function nativeCalls(source) {
+  const calls = [];
+  const target = new EventTarget();
+  const window = {};
+  for (const method of ["addEventListener", "removeEventListener"]) {
+    window[method] = (...args) => {
+      calls.push(method);
+      target[method](...args);
+    };
+  }
+  vm.runInNewContext(source, { window }, { microtaskMode: "afterEvaluate" });
+  return calls;
+}
+
+for (const update of ["listening = true;", ""]) {
+  const program = startup(update, "await 1;");
+  const actual = trace(program, {});
+  assert.equal(actual.end, "normal", JSON.stringify(actual));
+  const expected = nativeCalls(program);
+  assert.deepEqual(
+    expected,
+    update ? ["addEventListener", "addEventListener", "removeEventListener"] : ["removeEventListener"]
+  );
+  assert.deepEqual(actual.calls, expected);
+}
+
+// The first job reaches a nonstandard Promise constructor. The later continuation is
+// still queued. A synchronous-only trace would incorrectly report success.
+const stopped = trace(startup("listening = true;", "const p = (async () => 1)(); p.constructor = {}; await p;"), {});
+assert.equal(stopped.end, "unknown", JSON.stringify(stopped));
+assert.match(stopped.reason, /intrinsic Promise constructor/);
+assert.equal(stopped.phase, "jobs");
+assert.equal(stopped.pendingJobs, 1);
+assert.equal(stopped.ordinal, undefined);
+assert.deepEqual(stopped.calls, ["addEventListener"]);
+
+// A synchronous throw skips the drain and preserves both saved activations.
+const abrupt = trace(startup('listening = true; throw "stop";', "await 1;"), {});
+assert.equal(abrupt.end, "throw", JSON.stringify(abrupt));
+assert.equal(abrupt.pendingJobs, 2);
+assert.equal(abrupt.module, "entry.mjs");
+assert.equal(abrupt.phase, undefined);
+assert.deepEqual(abrupt.calls, []);

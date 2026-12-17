@@ -7,16 +7,18 @@ read-only root filesystem with one writable `/tmp` volume. `/healthz` reports lo
 
 The Kubernetes Gateway shares one hostname between the two Services:
 
-| Match                                                                       | Service    |
-| --------------------------------------------------------------------------- | ---------- |
-| Exact `/`, `/index.html`, `/main.js`, `/main.css`, `/sw.js`, `/favicon.svg` | `frontend` |
-| All remaining paths, including auth and streams                             | `app`      |
+| Match                                                                                          | Service    |
+| ---------------------------------------------------------------------------------------------- | ---------- |
+| Exact `/`, `/index.html`, `/main.js`, `/main.css`, `/sw.js`, `/favicon.svg`; prefix `/chunks/` | `frontend` |
+| All remaining paths, including auth and streams                                                | `app`      |
 
 The UI uses hash routing, so `/#/threads/...` loads the root document. Existing API URLs and OIDC
 callbacks stay intact. nginx serves files only and has no API proxy, runtime credentials, Kubernetes
 token or outbound network access. The API owns authentication, CSRF protection and Electric access.
 
-The shell retains its fixed `/main.js` and `/main.css` names. All static responses use
+The shell retains its fixed `/main.js` and `/main.css` names. Code-split chunks are content-hashed
+under `/chunks/`; a tab left open across a deploy can request a chunk the new pods no longer serve, and
+the lazily loaded feature fails until reload. All static responses use
 `Cache-Control: no-store`; nginx disables ETags and modification-time conditional responses because
 Bazel normalizes asset mtimes. Missing assets return 404 instead of the HTML shell. Content-addressed
 URLs and immutable caching require a separate rollout design that keeps old and new asset versions

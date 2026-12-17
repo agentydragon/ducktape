@@ -48,10 +48,16 @@ const testFiles = reactProjects.map((g) => `${g}/*.test.{ts,tsx}`);
 // Import ordering (the TS equivalent of ruff's isort) is intentionally OFF.
 // import/order crashes under Bazel: ranking an import calls getContextPackagePath,
 // which walks up from the source file for a package.json (pkgUp) — but the
-// bazel-out execution tree has none above it, so path.dirname(null) throws. Not
-// fixable via resolver config or the whole-program test path. A Prettier
-// import-sort plugin needs Nix+Bazel+pnpm wiring, so import
-// ordering is parked. See devinfra/debug/eslint_import_order_bazel.md for the full investigation.
+// bazel-out execution tree has none above it, so path.dirname(null) throws.
+// Resolver settings (import-x/resolver, import/resolver) and the whole-program
+// eslint_typed_test crash the same way; adding //:package.json to that test's data
+// hits a js_test staging conflict. Enabling it would also need a repo-wide
+// `eslint --fix`, which the read-only lint aspect can't apply.
+// Parked alternative: a syntactic Prettier sort plugin (@ianvs/ or
+// @trivago/prettier-plugin-sort-imports; organize-imports uses the TS language
+// service and likely hits the same project-context problem). It needs wiring in
+// nix/packages/prettier, //:prettierrc and .prettierrc.cjs (keep side-effect
+// imports in place), plus a one-time reorder.
 const importRules = {
   "import/first": "error",
   "import/order": "off",

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"sync"
@@ -13,11 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/testscheme"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -25,10 +27,12 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -39,6 +43,7 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -46,6 +51,7 @@ import (
 	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -116,11 +122,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFixture := policyservice.New(t, objects, servingTestNamespace, peertls.SandboxControllerURI)
+	policyFixture := policyservice.New(t, servingTestNamespace, peertls.SandboxControllerURI)
 	identityName := "delegated-owner"
 	created := policyFixture.CreateIdentityAndWait(t, identityName)
 	policyIdentity := created
@@ -135,8 +137,8 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	policyBinding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: servingTestNamespace, Name: "delegated-resume"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
-			PolicySets: []string{policySet.Name},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: identityName}},
+			PolicySetRefs: policyapi.RequestedSets([]string{policySet.Name}),
 		},
 	}
 	policyFixture.SeedPolicies(t, policyBinding)
@@ -175,25 +177,17 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	ca := peertlstesting.NewCA(t)
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
 	runtimeProxyCertificate := ca.Issue(t, peertls.RuntimeProxyURI)
-	c := Config{
-		RPC: listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
-			Auth: []*listener.SPIFFEAuth{
-				{CAFile: ca.RootFile},
-			},
-		},
-		PolicyNamespace:  servingTestNamespace,
+	c := &environmentsconfig.EnvironmentService{
+		Rpc:              rpcListener(serverCertificate, ca.RootFile),
+		PolicyNamespace:  proto.String(servingTestNamespace),
 		ServiceReaders:   []string{peertls.CentralSamplerURI},
 		ServiceOperators: []string{peertls.ActionsURI},
-		ServiceDelegation: &auth.ServiceDelegationConfig{
-			Actors:  []auth.ServiceDelegator{{SPIFFEID: peertls.ActionsURI}},
+		ServiceDelegation: &delegationconfig.ServiceDelegation{
+			Actors:  []*delegationconfig.ServiceDelegator{{SpiffeId: proto.String(peertls.ActionsURI)}},
 			Methods: []string{environmentpb.EnvironmentService_ResumeEnvironment_FullMethodName},
 		},
-		RuntimeProxy: &RuntimeProxyConfig{
-			RunnerSecurity: peertls.Security{
-				Mode: peertls.MutualTLS, TLS: &runtimeProxyCertificate,
-			},
+		RuntimeProxy: &environmentsconfig.RuntimeProxy{
+			RunnerSecurity:    mutualTLS(runtimeProxyCertificate),
 			Readers:           []string{peertls.AppURI},
 			SessionCallers:    []string{peertls.SessionsURI},
 			ControllerCallers: []string{peertls.SandboxControllerURI},
@@ -261,11 +255,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bearerConnection, err := grpc.NewClient(first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = bearerConnection.Close() })
+	bearerConnection := grpcserver.NewClient(t, first.server.Address(), grpc.WithNoProxy(), grpc.WithTransportCredentials(security))
 	bearerClient := environmentpb.NewEnvironmentServiceClient(bearerConnection)
 	bearerCtx := metadata.AppendToOutgoingContext(t.Context(), "authorization", "Bearer "+bearerToken)
 	if _, err := bearerClient.ListEnvironments(bearerCtx, &environmentpb.ListEnvironmentsRequest{Limit: 10}); status.Code(err) != codes.Unauthenticated {
@@ -321,7 +311,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("guarded resume state running=%t generation=%d", sandbox.Spec.Running, sandbox.Spec.WakeGeneration)
 	}
 
-	staleTarget := &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: "stale-sandbox-uid"}
+	staleTarget := &identitypb.EnvironmentTarget{Namespace: target.Namespace, Name: target.Name, Uid: "00000000-0000-4000-8000-000000000099"}
 	callCtx, cancel := callContext(t)
 	_, err = firstClient.ResumeEnvironment(callCtx, resumeRequest(staleTarget, initialGeneration))
 	cancel()
@@ -343,7 +333,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		t.Fatalf("unconfigured service resume = %v, %v; want PermissionDenied", wrongService, err)
 	}
 	callCtx, cancel = callContext(t)
-	wrongMethod, err := firstClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{Target: target})
+	wrongMethod, err := firstClient.GetEnvironment(callCtx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
 	cancel()
 	if status.Code(err) != codes.PermissionDenied || wrongMethod != nil {
 		t.Fatalf("operator read method = %v, %v; want PermissionDenied", wrongMethod, err)
@@ -409,15 +399,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start leader inventory watch: %v", err)
 	}
-	for {
-		frame, err := watch.Recv()
-		if err != nil {
-			t.Fatalf("read leader inventory snapshot: %v", err)
-		}
-		if frame.GetSnapshotComplete() != nil {
-			break
-		}
-	}
+	grpcstream.Snapshot(t, watch)
 	stopReplica(leader)
 	if leader.server.proxy.health.Available() {
 		t.Fatal("stopped leader retained a ready Runtime proxy inventory")
@@ -525,14 +507,10 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	}
 
 	scheme := testscheme.New(t)
-	objects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policyFixture, _ := policyservice.NewWithWorkloadReader(
-		t, objects, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
+	policyFixture := policyservice.NewWithWorkloadReader(
+		t, servingTestNamespace, peertls.SandboxControllerURI, peertls.SandboxControllerURI, []string{servingTestNamespace},
 	)
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
+	workload := workloadauthtesting.NewWorkload(t, kube, policyFixture, servingTestNamespace, "identity-readiness")
 	rows, db := recordstoretesting.Listening(t)
 	recordstoretesting.Record(t, db, &sandboxapi.Sandbox{
 		ObjectMeta: workload.Sandbox,
@@ -575,22 +553,14 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 
 	ca := peertlstesting.NewCA(t)
 	serverCertificate := ca.Issue(t, peertls.SandboxControllerURI)
-	server, err := New(Config{
-		RPC: listener.Config{
-			ListenAddress: "127.0.0.1:0",
-			TLS:           &listener.TLS{CertFile: serverCertificate.CertFile, KeyFile: serverCertificate.KeyFile},
-			Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
-		},
-		PolicyNamespace: servingTestNamespace,
+	server, err := New(&environmentsconfig.EnvironmentService{
+		Rpc: rpcListener(serverCertificate, ca.RootFile), PolicyNamespace: proto.String(servingTestNamespace),
 	}, servingTestNamespace, kube.Config, scheme, delayedPolicy, identities, sandboxclaims.Disabled(), nil, rows)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	probeListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	probeListener := listenertest.Loopback(t)
 	probeAddress := probeListener.Addr().String()
 	if err := probeListener.Close(); err != nil {
 		t.Fatal(err)
@@ -660,8 +630,8 @@ func TestIdentitySnapshotGatesReadinessProbeAndWorkloadRPC(t *testing.T) {
 	call := func() error {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
-		descriptor, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
-		if err == nil && (descriptor.GetTarget().GetUid() != target.GetUid() ||
+		descriptor, err := client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.GetUid()})
+		if err == nil && (descriptor.GetUid() != target.GetUid() ||
 			descriptor.GetKubernetesDiagnostics().GetPod().GetUid() != workload.Principal.PodUID) {
 			t.Fatalf("workload lookup returned a different Sandbox or Pod: %v", descriptor)
 		}
@@ -818,7 +788,7 @@ func runtimeProxyEnvironmentCaller(method string) string {
 	switch method {
 	case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 		return peertls.AppURI
-	case harnesshostpb.HarnessHost_CreateSession_FullMethodName,
+	case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName,
 		harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
 		harnesshostpb.HarnessHost_ChangeModel_FullMethodName,
 		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName,
@@ -842,11 +812,7 @@ func delegatedEnvironmentClient(
 	identity auth.Identity,
 ) (environmentpb.EnvironmentServiceClient, *grpc.ClientConn) {
 	t.Helper()
-	actorCertificate := ca.Issue(t, peertls.ActionsURI)
-	transport := &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: peertls.SandboxControllerURI,
-		CertFile: actorCertificate.CertFile, KeyFile: actorCertificate.KeyFile, ClientURI: peertls.ActionsURI,
-	}
+	transport := ca.IssueClientTLS(t, peertls.ActionsURI, peertls.SandboxControllerURI)
 	envelope := &delegationpb.Delegation{
 		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: identity.Name, Uid: string(identity.UID)}},
 		Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
@@ -854,7 +820,7 @@ func delegatedEnvironmentClient(
 			ExecutionId: "00000000-0000-4000-8000-000000000002",
 		}},
 	}
-	connection, err := workloadgrpc.DialDelegated(server.Address(), "", 10*time.Second, transport, workloadgrpc.ClientInterceptors{
+	connection, err := workloadgrpc.DialDelegated(server.Address(), 10*time.Second, transport, workloadgrpc.ClientInterceptors{
 		Unary: func(ctx context.Context, method string, request, response any, connection *grpc.ClientConn, invoke grpc.UnaryInvoker, options ...grpc.CallOption) error {
 			delegated, err := workloadgrpc.WithDelegation(ctx, envelope)
 			if err != nil {
@@ -871,7 +837,7 @@ func delegatedEnvironmentClient(
 
 func resumeRequest(target *identitypb.EnvironmentTarget, generation int64) *environmentpb.ResumeEnvironmentRequest {
 	return &environmentpb.ResumeEnvironmentRequest{
-		Target: target,
+		EnvironmentUid: target.GetUid(),
 		ResumeToken: lifecycle.NewResumeToken(&lifecycle.Target{
 			Namespace: target.GetNamespace(), Name: target.GetName(), Uid: target.GetUid(),
 		}, generation),
@@ -931,11 +897,25 @@ func TestRuntimeProxyRejectsBindingObserverCredentials(t *testing.T) {
 	for _, uri := range []string{peertls.RuntimeProxyURI, peertls.SandboxControllerURI, peertls.GatewayURI} {
 		t.Run(uri, func(t *testing.T) {
 			leaf := ca.Issue(t, uri)
-			c := RuntimeProxyConfig{RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &leaf}}
-			err := c.ValidateCredentials()
+			err := validateRuntimeProxyCredentials(peertls.SecurityFromConfig(mutualTLS(leaf)))
 			if (err == nil) != (uri == peertls.RuntimeProxyURI) {
 				t.Fatalf("Runtime proxy credentials %s: %v", uri, err)
 			}
 		})
 	}
+}
+
+// rpcListener serves the EnvironmentService RPC port on loopback with certificate's SVID, admitting SVIDs from root.
+func rpcListener(certificate peertls.Config, root string) *listenerconfig.Listener {
+	return &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(root)}},
+	}
+}
+
+func mutualTLS(certificate peertls.Config) *peertlsconfig.Security {
+	return &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+		CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile), CaFile: proto.String(certificate.CAFile),
+	}}
 }

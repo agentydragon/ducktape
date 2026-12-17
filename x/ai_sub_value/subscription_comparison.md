@@ -845,7 +845,7 @@ artifact suggested, and the ordering one would expect from the sticker prices.
 
 ¹ **This row is Z.ai's own published claim, not a measurement.** An earlier revision
 derived 2,940 tasks and a 12x subsidy by extrapolating a 4-day usage sample from
-<../../docs/zai_api.md>. That derivation is withdrawn — the sample cannot carry it, for six
+<../../openai_utils/zai/README.md>. That derivation is withdrawn — the sample cannot carry it, for six
 separate reasons:
 
 - **Wrong model generation.** The sample is GLM-5.1 (released 2026-04-07); it was
@@ -855,7 +855,7 @@ separate reasons:
   per-call average spans a mixture.
 - **Different cache composition.** AA measures GLM-5.1 at 73.6% cache reads against
   GLM-5.3's 96.2% — the two generations do not spend tokens alike.
-- **Possibly pre-caching.** Every prompt-caching observation in <../../docs/zai_api.md> dates from
+- **Possibly pre-caching.** Every prompt-caching observation in <../../openai_utils/zai/README.md> dates from
   2026-06 onward; the sample is 2026-05-07 to 05-10.
 - **Different metering regime.** The 2026-07-30 revision switched Coding Plans from
   prompt counts to credits. The sample predates it.
@@ -1376,7 +1376,7 @@ Subscriptions are sold well below API cost, and that holds even when badly utili
 
 What actually failed was not the subscription. It was the subscription **with nothing to spill into**. "Everything pauses, come back in 3.7 hours" is the behavior of a plan whose quota exhaustion has no fallback — and Anthropic's extra-usage credits exist precisely to be that fallback, just at a price that makes them unusable at scale.
 
-Z.ai supports the pattern natively, on one key, with two independent meters — confirmed in <../../docs/zai_api.md>:
+Z.ai supports the pattern natively, on one key, with two independent meters — confirmed in <../../openai_utils/zai/README.md>:
 
 | Base URL                              | Meter                                       |
 | ------------------------------------- | ------------------------------------------- |

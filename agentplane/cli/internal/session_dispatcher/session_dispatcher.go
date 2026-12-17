@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/environments"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -15,7 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
 )
@@ -26,12 +27,35 @@ For combined Dispatcher and History reads, use agentplane guide /actions/session
 
 func (a *commands) dispatcherCommand() *cobra.Command {
 	return invocation.Group("session-dispatcher", "Call the Session Dispatcher", dispatcherHelp,
-		a.createSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
+		a.createSessionCommand(), a.attachSessionCommand(), a.listSessionsCommand(), a.submitInputCommand(), a.getDispatchCommand(),
 		a.cancelInputCommand(), a.interruptTurnCommand())
 }
 
 func (a *commands) sessionCommand(run func(context.Context, dispatcherpb.SessionDispatcherClient, []string) error) func(*cobra.Command, []string) error {
 	return invocation.GRPCCommand(a.Invocation, "SESSIONS", dispatcherpb.NewSessionDispatcherClient, run)
+}
+
+func (a *commands) attachSessionCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "attach SESSION_ID GENERATION ENVIRONMENT_NAME ENVIRONMENT_UID",
+		Short: "Resume a detached native Session on an exact Environment with its retained storage",
+		Long:  "Use the placement generation from list. After a timeout repeat the same arguments. Queued input resumes on success.",
+		Args:  cobra.ExactArgs(4),
+		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
+			generation, err := strconv.ParseInt(args[1], 10, 64)
+			if err != nil || generation < 1 || !canonicaluuid.Valid(args[0]) || args[2] == "" || !canonicaluuid.Valid(args[3]) {
+				return invocation.UsageFailure("expected a Session UUID, positive generation, Environment name and Environment UUID")
+			}
+			response, err := client.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
+				SessionId: args[0], ExpectedGeneration: generation,
+				Destination: &sessionpb.ExactEnvironment{Name: args[2], Uid: args[3]},
+			})
+			if err != nil {
+				return invocation.GRPCFailure(ctx, err)
+			}
+			return invocation.ShowProto(a.Invocation, []*dispatcherpb.Session{response.GetSession()}, sessionLine, protojson.MarshalOptions{})
+		}),
+	}
 }
 
 func (a *commands) createSessionCommand() *cobra.Command {
@@ -43,7 +67,7 @@ func (a *commands) createSessionCommand() *cobra.Command {
 		Long: `Calls SessionDispatcher.CreateSession. SESSION_ID is a caller-supplied canonical UUID and is the idempotency key.
 --spec is a SessionSpec in ProtoJSON and chooses the placement kind. The CLI fills in missing
 placement and acting Identity values from EnvironmentService. An existing placement UID or
---sandbox-uid pins the Sandbox. Pass --identity NAME --identity-uid UID to pin the acting Identity.
+--sandbox-uid pins the Sandbox. Pass --identity-uid UID to pin the acting Identity.
 The Dispatcher checks both UIDs under the current caller's authority.
 --additional-instructions appends standing context to spec.instructions, separated by a blank line.
 Send model input separately with submit-input. A setup script may execute during materialization.
@@ -53,7 +77,7 @@ The command prints the Session resource and materialization status reported by D
 		Args: cobra.ExactArgs(1),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			setupScriptSet = cmd.Flags().Changed("setup-script")
-			if id, err := uuid.Parse(args[0]); err != nil || id.String() != args[0] {
+			if !canonicaluuid.Valid(args[0]) {
 				return invocation.UsageFailure("SESSION_ID must be a canonical UUID")
 			}
 			for _, name := range []string{"sandbox-uid", "identity", "identity-uid"} {
@@ -65,11 +89,8 @@ The command prints the Session resource and materialization status reported by D
 			return nil
 		},
 		RunE: a.sessionCommand(func(ctx context.Context, client dispatcherpb.SessionDispatcherClient, args []string) error {
-			if sandbox == "" || specSource == "" {
-				return invocation.UsageFailure("--sandbox and --spec are required")
-			}
-			if identityUID != "" && identity == "" {
-				return invocation.UsageFailure("--identity-uid requires --identity")
+			if specSource == "" {
+				return invocation.UsageFailure("--spec is required")
 			}
 			if specSource == "-" && setupScript == "-" {
 				return invocation.UsageFailure("only one of --spec and --setup-script may read stdin")
@@ -86,15 +107,20 @@ The command prints the Session resource and materialization status reported by D
 			if err != nil {
 				return err
 			}
-			if name := target.GetName(); name != "" && name != sandbox {
+			if name := target.GetName(); sandbox != "" && name != "" && name != sandbox {
 				return invocation.UsageFailure("--spec placement name must match --sandbox")
 			}
 			if uid := target.GetUid(); uid != "" && sandboxUID != "" && uid != sandboxUID {
 				return invocation.UsageFailure("--spec placement UID must match --sandbox-uid")
 			}
-			target.Name = sandbox
+			if sandbox != "" {
+				target.Name = sandbox
+			}
 			if sandboxUID != "" {
 				target.Uid = sandboxUID
+			}
+			if target.Name == "" && target.Uid == "" {
+				return invocation.UsageFailure("sandbox UID or name is required")
 			}
 			if setupScriptSet {
 				contents, err := a.readSessionValue("--setup-script", setupScript)
@@ -135,9 +161,7 @@ The command prints the Session resource and materialization status reported by D
 	command.Flags().StringVar(&specSource, "spec", "", "SessionSpec ProtoJSON, @FILE or - for stdin")
 	command.Flags().StringVar(&setupScript, "setup-script", "", "setup script text, @FILE or - for stdin; may execute during materialization")
 	command.Flags().StringVar(&additionalInstructions, "additional-instructions", "", "append standing context to spec.instructions")
-	for _, flag := range []string{"sandbox", "spec"} {
-		_ = command.MarkFlagRequired(flag)
-	}
+	_ = command.MarkFlagRequired("spec")
 	return command
 }
 
@@ -173,7 +197,8 @@ func (a *commands) resolveCreateTarget(ctx context.Context, target *sessionpb.Ex
 	if err != nil {
 		return err
 	}
-	target.Uid = descriptor.GetTarget().GetUid()
+	target.Name = descriptor.GetName()
+	target.Uid = descriptor.GetUid()
 	name, uid := descriptor.GetIdentityName(), descriptor.GetIdentityUid()
 	if name != "" && identity.GetName() != "" && identity.GetName() != name {
 		return invocation.ClientFailure(invocation.ExitRefused, "FAILED_PRECONDITION",
@@ -394,6 +419,12 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 		target.GetName(),
 		"Kubernetes Sandbox UID "+target.GetUid(),
 	)
+	if session.GetStatus().GetDetached() {
+		line += invocation.Fields("detached", "previous Environment")
+	}
+	if generation := session.GetPlacementGeneration(); generation > 0 {
+		line += invocation.Fields("placement generation", fmt.Sprint(generation))
+	}
 	if session.GetStatus().Reason != nil {
 		line += invocation.Fields("reason", fmt.Sprintf("%q", session.GetStatus().GetReason()))
 	}
@@ -421,8 +452,7 @@ func dispatchLine(dispatch *dispatcherpb.Dispatch) (string, error) {
 		invocation.EnumSuffix(dispatchstate.NormalizeDeliveryState(dispatch.GetState()).String(), "DELIVERY_STATE_"),
 		invocation.EnumSuffix(dispatch.GetOperation().String(), "OPERATION_"),
 		dispatch.GetSessionId(),
-		dispatch.GetSandbox(),
-		"Kubernetes Sandbox UID "+dispatch.GetSandboxUid(),
+		"Environment UID "+dispatch.GetEnvironmentUid(),
 	)
 	if dispatch.Reason != nil {
 		line += invocation.Fields("reason", fmt.Sprintf("%q", dispatch.GetReason()))

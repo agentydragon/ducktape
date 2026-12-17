@@ -453,6 +453,483 @@ data:
         url = sys.env("LOKI_PUSH_URL")
       }
     }
+
+    // Discover numeric targets independently so a kube-dns outage cannot prevent the
+    // VIP probe itself. Pick one port per server; the module selects UDP or TCP.
+    discovery.kubernetes "dns_vip" {
+      role = "service"
+      namespaces {
+        names = ["kube-system"]
+      }
+      selectors {
+        role  = "service"
+        field = "metadata.name=kube-dns"
+      }
+    }
+
+    discovery.relabel "dns_vip" {
+      targets = discovery.kubernetes.dns_vip.targets
+      rule {
+        source_labels = ["__meta_kubernetes_service_port_name"]
+        regex         = "dns"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_service_cluster_ip"]
+        target_label  = "__address__"
+      }
+      rule {
+        target_label = "server"
+        replacement  = "kube-dns"
+      }
+      rule {
+        target_label = "server_type"
+        replacement  = "vip"
+      }
+    }
+
+    discovery.kubernetes "dns_backends" {
+      role = "endpointslice"
+      namespaces {
+        names = ["kube-system"]
+      }
+      selectors {
+        role  = "endpointslice"
+        label = "kubernetes.io/service-name=kube-dns"
+      }
+    }
+
+    discovery.relabel "dns_backends" {
+      targets = discovery.kubernetes.dns_backends.targets
+      rule {
+        source_labels = ["__meta_kubernetes_endpointslice_port_name", "__meta_kubernetes_endpointslice_endpoint_conditions_ready"]
+        regex         = "dns;true"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__address__"]
+        regex         = "(.+):53"
+        target_label  = "server"
+      }
+      rule {
+        target_label = "server_type"
+        replacement  = "backend"
+      }
+    }
+
+    discovery.relabel "dns_servers" {
+      targets = array.concat(discovery.relabel.dns_vip.output, discovery.relabel.dns_backends.output)
+      rule {
+        target_label = "node"
+        replacement  = sys.env("NODE_NAME")
+      }
+      rule {
+        source_labels = ["node"]
+        regex         = "ovh-ns[0-9]+"
+        action        = "keep"
+      }
+      rule {
+        action = "labelkeep"
+        regex  = "__address__|node|server|server_type"
+      }
+      // Alloy requires a target name and consumes it when constructing the job label.
+      rule {
+        target_label = "name"
+        replacement  = "dns"
+      }
+    }
+
+    // Keep just the gauges needed for loss, latency and distinguishing a failed
+    // exchange from a received answer that failed validation.
+    prometheus.relabel "dns_probes" {
+      forward_to = [prometheus.remote_write.mimir.receiver]
+      rule {
+        source_labels = ["__name__"]
+        regex         = "probe_success|probe_duration_seconds|probe_dns_query_succeeded|up"
+        action        = "keep"
+      }
+    }
+
+    declare "dns_lookup" {
+      argument "targets" {}
+      argument "module" {}
+      argument "receiver" {}
+
+      discovery.relabel "lookup" {
+        targets = argument.targets.value
+        rule {
+          target_label = "__param_module"
+          replacement  = argument.module.value
+        }
+        rule {
+          source_labels = ["__param_module"]
+          regex         = "(udp|tcp)_(.+)"
+          target_label  = "protocol"
+          replacement   = "$1"
+        }
+        rule {
+          source_labels = ["__param_module"]
+          regex         = "(udp|tcp)_(.+)"
+          target_label  = "name"
+          replacement   = "$2"
+        }
+        rule {
+          target_label = "job"
+          replacement  = "monitoring/ovh-dns-probes"
+        }
+      }
+
+      prometheus.scrape "lookup" {
+        targets         = discovery.relabel.lookup.output
+        scrape_interval = "10s"
+        scrape_timeout  = "4s"
+        forward_to      = [argument.receiver.value]
+      }
+    }
+
+    prometheus.exporter.blackbox "ovh_dns" {
+      config  = `{
+      "modules": {
+        "udp_kubernetes.default.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "kubernetes.default.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_kubernetes.default.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "kubernetes.default.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        }
+      }
+    }`
+      targets = discovery.relabel.dns_servers.output
+    }
+
+    dns_lookup "query_0" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_kubernetes.default.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_1" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_kubernetes.default.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_2" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_3" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_4" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_5" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_6" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_7" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_8" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_9" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_10" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_11" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_12" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_13" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
 immutable: false
 ---
 apiVersion: v1

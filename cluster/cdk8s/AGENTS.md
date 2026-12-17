@@ -151,8 +151,10 @@ node or pass its timing fields and predecessors.
   hand-written `kustomization.yaml` is
   written by its module's `write_manifests` at the top of `generate_manifests()`, and its
   node takes the artifact instead of a directory (as do nodes not yet on
-  `write_directory`). A node sourcing a `GitRepository` directly passes that `sourceRef`
-  and a `path`. `dependsOn` is `flux_kustomization_depends_on_many(predecessor, ...)`,
+  `write_directory`). For a direct Git source, pass the `GitRepository` construct and a `path`.
+  Use an explicit `sourceRef` when the source is external to the generator or the reference
+  intentionally omits the namespace. For upstream CRDs use `flux_sources.crds` to keep pruning disabled.
+  `dependsOn` is `flux_kustomization_depends_on_many(predecessor, ...)`,
   reading name/namespace off the constructs (so the entry carries an explicit
   `namespace`). Predecessors are already-built values — never strings, module-level
   lookups, or late resolution.
@@ -190,21 +192,17 @@ node or pass its timing fields and predecessors.
 Worked edge, `monitoring-crds -> cpap-sync`:
 
 ```python
-# monitoring/flux_kustomizations.py
-def monitoring_crds(chart: Chart) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        "monitoring-crds",
-        KustomizationSpecSourceRef(kind=KustomizationSpecSourceRefKind.GIT_REPOSITORY, ...),
-        path="./example/prometheus-operator-crd-full",
-        interval="1h",
-        prune=False,  # Don't delete CRDs on uninstall (safety)
-        timeout="5m",
-    )
-
-
 # generate_manifests.py
-monitoring_crds_kustomization = monitoring_flux_kustomizations.monitoring_crds(flux_chart)
+upstream = flux_sources.write_manifests(root)
+...
+monitoring_crds_kustomization = flux_sources.crds(
+    flux_chart,
+    "monitoring-crds",
+    upstream.prometheus_operator,
+    path="./example/prometheus-operator-crd-full",
+    interval="1h",
+    timeout="5m",
+)
 ...
 cpap_sync_artifact = artifact("cpap-sync", cpap_sync.OUTPUT_DIR)
 flux.flux_kustomization(
@@ -385,7 +383,7 @@ Setters marker:
 
 ```yaml
 images:
-  - name: git.allegedly.works/ducktape-ci/<image>
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/<image>
     newTag: <tag> # {"$imagepolicy": "flux-system:<name>:tag"}
 ```
 

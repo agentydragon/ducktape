@@ -12,23 +12,19 @@ namespace CoreJS
 
 variable {W : World}
 
-inductive IteratorCursor where
-  | array (source : Addr) (index : Nat)
-  | object (receiver : Addr) (next : Val)
-
 def requireIteratorObject (message : String) : Val → M W Addr
   | .obj a => pure a
   | .host _ | .error .. => unknown "iterator protocol needs a modeled object"
   | _ => throwErr .type message
 
 def readNumericArray (v : Val) : M W (List Float) :=
-  readDenseArray (fun | .num n => some n | _ => none) 1048576
+  readDenseArray (fun | .num n => some n | _ => none) (UInt32.size - 1)
     "expected a dense array of own numeric data properties" v
 
 def getIterator (call : Call W) (value : Val) : M W IteratorCursor := do
-  let method ← getProp call value (.wellKnownSymbol .iterator)
+  let method ← getProp call value (.symbol (.wellKnown .iterator))
   if let .host "Array.prototype.values" := method then
-    let a ← requireIteratorObject "array iterator receiver is not an object" value
+    let a ← arrayValuesSource value
     -- Array.prototype.values is generic. Strict arguments objects inherit from
     -- Object.prototype and have their own data property for this iterator.
     checkArrayIteratorNext

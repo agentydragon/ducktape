@@ -1,0 +1,8 @@
+source_matches:
+  - match: |
+      function extent(values, accessor) {
+        let low, high;
+        STMT_LIST;
+        return [low, high];
+      }
+    bindings: [extent]

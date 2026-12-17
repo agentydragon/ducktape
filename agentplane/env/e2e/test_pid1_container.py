@@ -16,21 +16,13 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import Retrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import (
-    Codex,
-    Configuration,
-    Endpoint,
-    EnvironmentRuntimeControl,
-    EnvironmentVariables,
-    PID1Environment,
-)
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import Gateway
 from agentplane.env.e2e.testing.pid1_diagnostics import WaitEvidence
 from agentplane.env.e2e.testing.process_fixtures import wait_for_exit
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.ingress import session_ingress_pb2, session_ingress_pb2_grpc
-from agentplane.net.peertls.config import MTLS
 from agentplane.proto import session_pb2
 from devinfra.oci.oci import load_oci_image
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -78,18 +70,14 @@ def _clear_generation(directory: Path) -> None:
         path.unlink()
 
 
-def _container_control(gateway: Gateway, mount_root: Path) -> EnvironmentRuntimeControl:
+def _container_control(gateway: Gateway, mount_root: Path) -> config_pb2.EnvironmentRuntimeControl:
     """Map the Gateway's Runtime server TLS files into the container's /proof mount."""
     control = gateway.endpoint
-    assert isinstance(control.security, MTLS)
+    assert control.security.mode == "mtls"
     tls = control.security.tls
-    path_fields = ("cert_file", "key_file", "ca_file", "client_ca_file")
-    mounted_paths = {
-        field: str(Path("/proof") / Path(value).relative_to(mount_root))
-        for field in path_fields
-        if (value := getattr(tls, field)) is not None
-    }
-    return control.model_copy(update={"security": MTLS(tls=tls.model_copy(update=mounted_paths))})
+    for path, value in tls.ListFields():
+        setattr(tls, path.name, str(Path("/proof") / Path(value).relative_to(mount_root)))
+    return control
 
 
 @pytest.fixture
@@ -182,24 +170,21 @@ async def test_production_runner_selects_pid1(
     ).resolve()
     host_control = _container_control(gateway, tmp_path)
     sandbox = gateway.sandbox.identity
-    config = Configuration(
+    config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
         initialization_cwd="/proof/state",
         control=host_control,
-        ingress=Endpoint(target="127.0.0.1:8081", bearer="unused-ingress-token"),
+        ingress=config_pb2.Endpoint(target="127.0.0.1:8081", bearer="unused-ingress-token"),
         platform_instructions="PID1 proof",
-        harness_environment=EnvironmentVariables(values={"PATH": "/bin:/usr/bin"}),
-        environment=PID1Environment(supervision="pid1"),
+        harness_environment=config_pb2.EnvironmentVariables(values={"PATH": "/bin:/usr/bin"}),
+        environment=config_pb2.Environment(supervision="pid1"),
     )
-    (tmp_path / "environment-runtime.json").write_text(config.model_dump_json(exclude_none=True))
-    (tmp_path / "launch.json").write_text(
-        json.dumps(
-            {
-                "sandbox": sandbox.model_dump(),
-                "bootstrap": "exec /pid1-proof --pid1-proof-native crash" if abrupt else "printf ready > /proof/ready",
-            }
-        )
+    launches.write_configuration(tmp_path / "environment-runtime.json", config)
+    launches.write_launch(
+        tmp_path / "launch.json",
+        sandbox,
+        "exec /pid1-proof --pid1-proof-native crash" if abrupt else "printf ready > /proof/ready",
     )
     container = (
         LoggedContainer(debian_image, test_name=f"production-runner-pid1-{abrupt}")
@@ -251,22 +236,22 @@ async def test_production_pid1_embedded_host_reaps_setup(
     state = tmp_path / "state"
     state.mkdir()
     (state / "workspaces").mkdir()
-    config = Configuration(
+    config = config_pb2.Configuration(
         version=3,
         state_dir="/proof/state",
         initialization_cwd="/proof/state",
         workspace_root="/proof/state/workspaces",
         control=control,
-        ingress=Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
+        ingress=config_pb2.Endpoint(target=acknowledging_history, bearer="unused-ingress-token"),
         platform_instructions="PID1 Host proof",
-        harness_environment=EnvironmentVariables(
+        harness_environment=config_pb2.EnvironmentVariables(
             values={"PATH": "/bin:/usr/bin", "HOME": "/proof/state", "OPENAI_API_KEY": "test-key"}
         ),
-        codex=Codex(binary="/bin/false", base_url="http://127.0.0.1:8082/v1", token_env="OPENAI_API_KEY"),
-        environment=PID1Environment(supervision="pid1"),
+        codex=config_pb2.Codex(binary="/bin/false", base_url="http://127.0.0.1:8082/v1", token_env="OPENAI_API_KEY"),
+        environment=config_pb2.Environment(supervision="pid1"),
     )
-    (tmp_path / "environment-runtime.json").write_text(config.model_dump_json(exclude_none=True))
-    (tmp_path / "launch.json").write_text(json.dumps({"sandbox": sandbox.model_dump()}))
+    launches.write_configuration(tmp_path / "environment-runtime.json", config)
+    launches.write_launch(tmp_path / "launch.json", sandbox, None)
     container = (
         LoggedContainer(debian_image, test_name="production-pid1-embedded-host")
         .with_kwargs(network_mode="host", user=f"{os.getuid()}:{os.getgid()}", pids_limit=128, mem_limit="256m")

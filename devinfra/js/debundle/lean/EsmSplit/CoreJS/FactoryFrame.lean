@@ -53,9 +53,9 @@ private theorem local_enterBlock {r R} (env : Env) (body : List Stmt) :
   refine (local_forM _ _ fun f mem => ?_).bind' fun _ => local_pure _
   exact (local_makeFunc entered f).bind' (local_initVar (localName _ (funDecl_name_lex (funDecl_of_mem mem))))
 
-private theorem local_enterFactory {r R} (name : DisplayName) (self : Bool)
+private theorem local_enterFactory {r R} {site : Option (Nat × Nat)} (name : DisplayName) (self : Bool)
     (params : List Name) (body : List Stmt) (closed : Env) (args : List Val) :
-    Local r R (enterFunction (.mk name .normal self params body) closed .undef args : M W Env) := by
+    Local r R (enterFunction (.mk name .normal self params body site) closed .undef args : M W Env) := by
   unfold enterFunction strictArgumentsBindings
   have implicit : Local r R
       ((if !FuncKind.normal.isArrow && (freeStmts body).contains "arguments" then do
@@ -71,7 +71,7 @@ private theorem local_enterFactory {r R} (name : DisplayName) (self : Bool)
       declare { closed with this := .undef }
         (((ps ++ ((varNamesOf body).eraseDups.filter (!params.contains ·)).map
           fun x => (x, ({ value := some .undef, mutable := true } : Binding))) ++ supplied) ++
-          newTargetBindings (.mk name .normal self params body) .undef) >>= fun env =>
+          newTargetBindings (.mk name .normal self params body site) .undef) >>= fun env =>
         enterBlock env body) : M W Env)
   exact (local_pure _).bind' fun _ => (local_declare _ _).bind' fun _ => local_enterBlock _ _
 
@@ -118,12 +118,12 @@ private theorem local_factoryBody (r n : Nat) (env : Env) (body : List Stmt)
 only replaces the caller's allocation region on a successful outcome. -/
 theorem local_factory (r n : Nat) (name : DisplayName) (self : Bool)
     (params : List Name) (body : List Stmt) (closed : Env) (args : List Val)
-    (ok : factoryBody body = true) :
+    (ok : factoryBody body = true) (site : Option (Nat × Nat) := none) :
     Local r (fun _ => True)
-      (runLocalCall (W := W) (execStmts n) (.mk name .normal self params body) closed .undef args) := by
-  change Local r (fun _ => True) (enterFunction (.mk name .normal self params body) closed .undef args >>= fun env =>
+      (runLocalCall (W := W) (callFn n) (execStmts n) (.mk name .normal self params body site) closed .undef args) := by
+  change Local r (fun _ => True) (enterFunction (.mk name .normal self params body site) closed .undef args >>= fun env =>
     execStmts n env body >>= Flow.functionResult : M W Val)
-  refine (local_enterFactory _ _ _ _ _ _).bind' fun env =>
+  refine (local_enterFactory (site := site) _ _ _ _ _ _).bind' fun env =>
     (local_factoryBody r n env body ok).bind' fun flow => ?_
   cases flow <;> first | exact local_pure _ | exact local_unknown _
 
@@ -135,6 +135,7 @@ structure FactoryBinding where
   self : Bool
   params : List Name
   body : List Stmt
+  site : Option (Nat × Nat)
   closed : Env
   fields : List (PropertyKey × Expr)
   mutable : Bool
@@ -143,7 +144,7 @@ structure FactoryBinding where
 def FactoryBinding.Holds (factory : FactoryBinding) (s : State W) : Prop :=
   s.cellAt factory.cell = some ⟨some (.obj factory.addr), factory.mutable⟩ ∧
     ∃ o, s.objAt factory.addr = some o ∧ o.proxy = none ∧ o.code =
-      some (.closure (.mk factory.name .normal factory.self factory.params factory.body)
+      some (.closure (.mk factory.name .normal factory.self factory.params factory.body factory.site)
         factory.closed factory.fields)
 
 /-- Read the live descriptor in the linked heap. The caller still needs to
@@ -155,9 +156,9 @@ def FactoryBinding.atCell? (s : State W) (cell : Addr) :
     match atObj : s.objAt addr with
     | some obj =>
       match code : obj.code with
-      | some (.closure (.mk name .normal self params body) closed fields) =>
+      | some (.closure (.mk name .normal self params body site) closed fields) =>
         if ok : factoryBody body = true ∧ obj.proxy = none then
-          return ⟨⟨cell, addr, name, self, params, body, closed, fields, mutable, ok.1⟩,
+          return ⟨⟨cell, addr, name, self, params, body, site, closed, fields, mutable, ok.1⟩,
             ⟨rfl, bound, obj, atObj, ok.2, code⟩⟩
         else none
       | _ => none
@@ -178,7 +179,7 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
     (known : factory.Holds s) :
     evalExpr (n + 2) env (.call (.var name) args) s =
       (evalArgs (n + 1) env args >>= fun vs =>
-        runLocalCall (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body)
+        runLocalCall (callFn n) (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body factory.site)
           factory.closed .undef vs) s := by
   obtain ⟨bound, o, atObj, ordinary, code⟩ := known
   have read : readVar env name s = .ok (.obj factory.addr) s := by
@@ -189,11 +190,7 @@ private theorem evalFactory (factory : FactoryBinding) (n : Nat) (env : Env) (na
   cases evaluated : evalArgs (n + 1) env args s with
   | ok vs mid =>
     rw [evaluated] at keeps
-    have get : getNonProxyObj factory.addr mid = .ok o mid := by
-      simp [getNonProxyObj, keeps.objs _ _ atObj, ordinary]
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      keeps.objs _ _ atObj, Option.bind_some, ordinary, pure_bind, get, M.bind_apply, code]
-    rfl
+    exact callFn_local (keeps.objs _ _ atObj) ordinary code rfl rfl n .undef vs
   | _ => rfl
 
 /-- Executing the reached factory initializer has the result of a local
@@ -219,7 +216,7 @@ theorem factoryInitializerLocal {factory : FactoryBinding} {n id : Nat}
       | succ n =>
         let action : M W Flow :=
           (evalArgs (n + 1) env args >>= fun vs =>
-            runLocalCall (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body)
+            runLocalCall (callFn n) (execStmts n) (.mk factory.name .normal factory.self factory.params factory.body factory.site)
               factory.closed .undef vs) >>= fun v =>
           (if kind = .var then writeVar env x v else initVar env x v) >>= fun _ => pure .normal
         have same := evalFactory factory n env name args allocates resolves
@@ -228,7 +225,7 @@ theorem factoryInitializerLocal {factory : FactoryBinding} {n id : Nat}
         · unfold action
           refine (((allocOnly_local (W := W) (id + 1) (fun _ => True) (n + 1)).2.1 env args
             allocates (fun _ _ _ _ => Or.inl trivial)).bind' fun vs =>
-              local_factory _ _ _ _ _ _ _ vs factory.allocating).bind' fun v => ?_
+              local_factory _ _ _ _ _ _ _ vs factory.allocating factory.site).bind' fun v => ?_
           have init : Local (id + 1) (fun _ => True)
               (if kind = .var then writeVar env x v else initVar env x v : M W Unit) := by
             split

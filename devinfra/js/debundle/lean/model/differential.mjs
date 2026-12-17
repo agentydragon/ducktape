@@ -1,6 +1,8 @@
 // The CoreJS model against Node: every program the front end accepts must print the same and end the same way in both.
 //
-//   node differential.mjs [--count N] [--seed S] [--show]
+//   node differential.mjs [--count N] [--seed S] [--show] [--suspend]
+//
+// `--suspend` adds cases that observe resumed continuations.
 //
 // Sources of programs:
 //   - `cases.mjs`, written by hand;
@@ -19,10 +21,10 @@
 //   - the members of the host's prototypes: the model's lists must be Node's.
 //
 // The world. The model asks a world about the host functions that work on primitives (`worldFunction` of
-// `Value.lean`; `corejs --host-names` prints them). The world of this test is Node itself, as a recording: every
-// program runs in Node first, with those functions wrapped, and each call that has a primitive receiver and primitive
-// arguments is written down with how it ended (a call from Node's own code, which runs while a program is loaded, is
-// not: the caller has to be a file of the program). The model then runs in the world that answers exactly those calls
+// `Runtime/Host/Interaction.lean`, listed by `corejs --host-names`). Node supplies the recorded world. Each
+// program runs in Node first, with those functions wrapped. We record each call from a program file with a primitive
+// receiver and primitive arguments, except signatures CoreJS evaluates locally. Node still runs those calls and we
+// compare the program's output and completion. The model then runs in the world that answers exactly the recorded calls
 // in that order (`replay` of `Run.lean`). So the model has to make the calls Node made, the same function with the
 // same receiver and arguments in the same order, and it gets Node's answers. A call of the model that is not the next
 // recorded one fails the test, and so does a recorded call the model did not make before it ended. A listed function
@@ -42,9 +44,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { format } from "node:util";
 import { kindOf } from "../translation/testing/gen/core.mjs";
 import { FAMILY_SAMPLES, generateProgram, renderProgram } from "../translation/testing/gen/index.mjs";
-import { coreOf } from "../translation/split_dump.mjs";
-import { cases, inheritanceCases, inheritanceSplitCases, splitCases, bindingSplitCases } from "./cases.mjs";
 import {
+  cases,
+  inheritanceCases,
+  inheritanceSplitCases,
+  splitCases,
+  bindingSplitCases,
+  suspendCases,
+} from "./cases.mjs";
+import {
+  BINARY,
+  LOGICAL,
+  UNARY,
   generatedCases,
   generatedHeritageSplit,
   generatedInheritanceCases,
@@ -54,10 +65,10 @@ import {
   generatedOpaqueClassCase,
   generatedBindingCases,
 } from "./generate.mjs";
+import { checkCompletion, checkSliceStop } from "./differential_oracle.mjs";
 import { moduleCases } from "./module_cases.mjs";
-import { opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
+import { bits, opaqueCases, inheritanceOpaqueCases, scriptsOf } from "./opaque_cases.mjs";
 import { hostRequestCases } from "./host_request_cases.mjs";
-import { BINARY, LOGICAL, UNARY, WELL_KNOWN_SYMBOLS, bits, HOST_GLOBALS, Refused, toCore } from "./to_core.mjs";
 import { acorn, dump, eslintScope } from "../frontend/parser.mjs";
 
 const option = (name, fallback) => {
@@ -68,7 +79,6 @@ const bindingOnly = process.argv.includes("--bindings-only");
 const inheritanceOnly = process.argv.includes("--inheritance-only");
 assert(!(bindingOnly && inheritanceOnly), "select one differential suite");
 const broad = !bindingOnly && !inheritanceOnly;
-const selectedCases = bindingOnly ? [] : inheritanceOnly ? inheritanceCases : cases;
 const requestedCount = option("count", 40);
 const shards = Number(process.env.TEST_TOTAL_SHARDS ?? 1);
 const shard = Number(process.env.TEST_SHARD_INDEX ?? 0);
@@ -79,6 +89,14 @@ const count = Math.floor((requestedCount * (shard + 1)) / shards) - seedOffset;
 const firstSeed = option("seed", 1) + seedOffset;
 if (process.env.TEST_SHARD_STATUS_FILE) writeFileSync(process.env.TEST_SHARD_STATUS_FILE, "");
 const show = process.argv.includes("--show");
+const suspend = process.argv.includes("--suspend");
+const selectedCases = bindingOnly
+  ? []
+  : inheritanceOnly
+    ? inheritanceCases
+    : suspend
+      ? [...cases, ...suspendCases]
+      : cases;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const built = (name) => path.join(here, "../.lake/build/bin", name);
 const corejs = process.env.COREJS ?? built("corejs");
@@ -135,7 +153,6 @@ const linkedRefusals = new Map([
     /repeated local or imported binding/,
   ],
   ["modules: an import of a name the module does not export", /does not export absent/],
-  ["modules: an import cannot be assigned", /does not export late/],
 ]);
 const refusedByLowering = [];
 
@@ -145,7 +162,7 @@ function describe(v) {
   if (v === null || v === undefined) return String(v);
   if (typeof v === "object" || typeof v === "function") return typeof v;
   if (typeof v === "symbol") {
-    const member = WELL_KNOWN_SYMBOLS.find((key) => wellKnownSymbols[key] === v);
+    const member = host.wellKnownSymbols.find((key) => wellKnownSymbols[key] === v);
     return member === undefined ? "symbol" : `symbol:Symbol(Symbol.${member})`;
   }
   return `${typeof v}:${String(v)}`;
@@ -160,7 +177,7 @@ checkpoint("reading host names");
 const hostNames = spawnSync(corejs, ["--host-names"], { encoding: "utf8" });
 assert.equal(hostNames.status, 0, `corejs --host-names failed: ${hostNames.stderr}`);
 const host = JSON.parse(hostNames.stdout);
-const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "string"].includes(typeof v);
+const isPrimitive = (v) => v === null || ["undefined", "boolean", "number", "bigint", "string"].includes(typeof v);
 const isWellFormed = String.prototype.isWellFormed;
 const charCodeAt = String.prototype.charCodeAt;
 const symbolConstructor = Symbol;
@@ -169,7 +186,7 @@ const registryMethods = { for: Symbol.for, keyFor: Symbol.keyFor };
 // Each is recorded as `<member>Symbol`, as `Run.hostRefs` reads it. Only the well-known symbol counts: Node 22
 // defines `Symbol.dispose` and `Symbol.asyncDispose` as its own `nodejs.dispose` and `nodejs.asyncDispose` symbols.
 const wellKnownSymbols = Object.fromEntries(
-  WELL_KNOWN_SYMBOLS.filter((key) => Symbol[key]?.description === `Symbol.${key}`).map((key) => [key, Symbol[key]])
+  host.wellKnownSymbols.filter((key) => Symbol[key]?.description === `Symbol.${key}`).map((key) => [key, Symbol[key]])
 );
 
 function symbolObservations() {
@@ -187,7 +204,9 @@ function symbolObservations() {
   const stableConstructor = binding?.value === symbolConstructor;
   return {
     symbolConstructor: stableConstructor,
-    ...Object.fromEntries(WELL_KNOWN_SYMBOLS.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])),
+    ...Object.fromEntries(
+      host.wellKnownSymbols.map((key) => [`${key}Symbol`, stableSymbol(key, wellKnownSymbols[key])])
+    ),
     ...Object.fromEntries(
       Object.entries(registryMethods).map(([key, method]) => [
         `${key}Registry`,
@@ -202,6 +221,7 @@ const encode = (v) => {
   if (v === null) return ["n"];
   if (typeof v === "boolean") return ["b", v];
   if (typeof v === "number") return ["d", bits(v)];
+  if (typeof v === "bigint") return ["bi", `${v}`];
   if (Reflect.apply(isWellFormed, v, [])) return ["s", v];
   const units = [];
   for (let i = 0; i < v.length; i++) units[i] = Reflect.apply(charCodeAt, v, [i]);
@@ -225,6 +245,11 @@ function calledByProgram(directory) {
   const caller = filename.startsWith("file:") ? fileURLToPath(filename) : filename;
   return caller.startsWith(directory + path.sep);
 }
+
+// A global and a static property can hold the same function (parseInt and Number.parseInt).
+// Share the call proxy, keeping each property's descriptor and observation independent.
+// Decode.recorded resolves both paths to the same intrinsic. Methods also record their receiver.
+const functionProxies = new Map();
 const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.map((name) => [name, false])].map(
   ([name, method]) => {
     const keys = name.split(".");
@@ -232,9 +257,21 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
     const owner = keys.reduce((o, k) => o[k], globalThis);
     const descriptor = Object.getOwnPropertyDescriptor(owner, key);
     assert.equal(typeof descriptor?.value, "function", `${name} is not a function of this Node`);
+    const slot = { owner, key, descriptor, namespace: !method && keys.length === 1 ? keys[0] : undefined };
+    const alias = !method && functionProxies.get(descriptor.value);
+    if (alias) return { ...slot, proxy: alias };
     const proxy = new Proxy(descriptor.value, {
       apply(target, receiver, args) {
         if (recording === null || inHost) return Reflect.apply(target, receiver, args);
+        // StringReplace.args? handles exactly this signature without a world request.
+        if (
+          name === "String.prototype.replace" &&
+          typeof receiver === "string" &&
+          args.length === 2 &&
+          typeof args[0] === "string" &&
+          typeof args[1] === "string"
+        )
+          return Reflect.apply(target, receiver, args);
         inHost = true;
         try {
           const self = method ? receiver : undefined;
@@ -260,7 +297,8 @@ const wrapped = [...host.methods.map((name) => [name, true]), ...host.functions.
         }
       },
     });
-    return { owner, key, descriptor, proxy, namespace: !method && keys.length === 1 ? keys[0] : undefined };
+    if (!method) functionProxies.set(descriptor.value, proxy);
+    return { ...slot, proxy };
   }
 );
 
@@ -334,10 +372,10 @@ async function runNode(jobs) {
 }
 
 let modelSeconds = 0;
-/** What `corejs` (with `args`) answers for each of `lines`, one call. */
+/** Run the whole batch through the same machine used for startup. */
 function runCorejs(args, lines, label) {
   if (lines.length === 0) return [];
-  const input = path.join(work, "programs.jsonl");
+  const input = path.join(work, "asts.jsonl");
   writeFileSync(input, lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
   checkpoint(`CoreJS batch: ${label}`);
   const started = Date.now();
@@ -349,10 +387,7 @@ function runCorejs(args, lines, label) {
   assert.equal(answers.length, lines.length, "corejs did not answer every program");
   return answers.map((answer) => JSON.parse(answer));
 }
-/**
- * Sets `job.result` to what the model does in the world `job.node` recorded, for all `jobs`. A job with `ast` lowers
- * through the linked rules (`corejs --ast`); one with `program` is already CoreJS.
- */
+/** Sets `job.result` to what the model does in the world `job.node` recorded, for all `jobs` (`corejs --ast`). */
 function runModel(jobs) {
   const recorded = (input, { world, symbols, nativeMembers }) => ({
     ...input,
@@ -360,22 +395,13 @@ function runModel(jobs) {
     world,
     ...symbols,
   });
-  const lowered = jobs.filter((job) => job.ast);
-  const decoded = jobs.filter((job) => !job.ast);
-  const label = (batch) => batch.map((j) => j.label).join("; ");
-  const results = new Map();
-  runCorejs(
+  const results = runCorejs(
     ["--ast"],
-    lowered.map((job) => recorded(job.ast, job.node)),
-    label(lowered)
-  ).forEach((r, i) => results.set(lowered[i], r));
-  runCorejs(
-    [],
-    decoded.map((job) => recorded(job.program, job.node)),
-    label(decoded)
-  ).forEach((r, i) => results.set(decoded[i], r));
-  jobs.forEach((job) => {
-    job.result = results.get(job);
+    jobs.map((job) => recorded(job.ast, job.node)),
+    jobs.map((j) => j.label).join("; ")
+  );
+  jobs.forEach((job, i) => {
+    job.result = results[i];
     const { world, left, end } = job.result;
     if (world !== "") failures.push(`${job.label}: ${world}\n${show ? job.source : ""}`);
     else if (left !== 0 && (end === "normal" || end === "throw"))
@@ -392,6 +418,7 @@ function slice(program, banned, acceptance) {
   const declared = new Set();
   const kept = [];
   const owner = [];
+  const markers = [];
   const observers = [];
   let acceptedUnits = 0;
   for (const unit of program.units) {
@@ -399,8 +426,15 @@ function slice(program, banned, acceptance) {
     if (!alone.accepted) continue;
     acceptedUnits++;
     if (banned.has(unit) || alone.readsImport || !unit.uses.every((name) => declared.has(name))) continue;
-    kept.push(unit);
-    for (let i = 0; i < alone.units; i++) owner.push(unit);
+    // A refusal in the first statement can otherwise appear to match an empty prefix.
+    // Do not attribute a failure of the progress probe itself to the generated unit.
+    const marker = `@unit ${kept.length}`;
+    kept.push({ ...unit, src: `console.log("${marker}");\n${unit.src}` });
+    owner.push(undefined);
+    for (let i = 0; i < alone.units; i++) {
+      markers[owner.length] = marker;
+      owner.push(unit);
+    }
     for (const b of unit.bindings) {
       declared.add(b.name);
       if (primitive(b.type)) observers.push(`console.log("=${b.name}", ${b.name});`);
@@ -413,7 +447,7 @@ function slice(program, banned, acceptance) {
     }
   }
   const source = renderProgram({ ...program, units: kept, exports: [], imports: [] }) + observers.join("\n") + "\n";
-  return { source, owner, units: program.units.length, acceptedUnits, keptUnits: kept.length };
+  return { source, owner, markers, units: program.units.length, acceptedUnits, keptUnits: kept.length };
 }
 
 /** A generated unit alone, as `slice` tries it. */
@@ -465,9 +499,21 @@ function acceptUnits(generatedJobs) {
   );
 }
 
-// { label, source, entry, ast or program, node, result, expectEnd, set }: `ast` or `program` is what `corejs` reads
+// { label, source, entry, ast, node, result, expectEnd, set }: `ast` is what `corejs --ast` reads
 const jobs = [];
 if (broad) {
+  // Replacing one alias must leave the global callable and only withdraw the changed member.
+  const descriptor = Object.getOwnPropertyDescriptor(Number, "parseInt");
+  const changed = await runInNode(`
+    Object.defineProperty(Number, "parseInt", { value: () => -1, writable: false });
+    console.log(Number.parseInt("7"), parseInt("7"));
+  `);
+  assert.equal(changed.end, "normal", changed.detail);
+  assert.deepEqual(changed.out, ["-1 7"]);
+  assert.deepEqual(asked(changed), [["parseInt", ["u"], [["s", "7"]]]]);
+  assert(!changed.nativeMembers.some(([owner, key]) => owner === "Number" && key === "parseInt"));
+  assert.deepEqual(Object.getOwnPropertyDescriptor(Number, "parseInt"), descriptor);
+
   // Release the previous program's callback while the next program is being recorded.
   const releaseKey = "corejsDifferentialRelease";
   const release = `globalThis[${JSON.stringify(releaseKey)}]`;
@@ -492,14 +538,6 @@ if (broad) {
     assert.deepEqual(asked(active), [["Math.abs", ["u"], [["d", bits(-11)]]]]);
   } finally {
     delete globalThis[releaseKey];
-  }
-
-  for (const source of [String.raw`"\ud800";`, String.raw`({ "\udfff": 1 });`, "`\udfff`;"]) {
-    assert.throws(
-      () => toCore(source),
-      (e) => e instanceof Refused && e.message.includes("isolated UTF-16 surrogate"),
-      JSON.stringify(source)
-    );
   }
 }
 for (const c of selectedCases) {
@@ -559,34 +597,11 @@ for (const c of !broad ? [] : [...moduleCases, ...linked]) {
     ast: astModules(c.files),
     graph: moduleGraph(c.files),
     expectEnd: c.end ?? null,
+    expectedStop: c.expectedStop,
     set: null,
     linked: linked.includes(c),
     expectedOutput: c.expectedOutput,
   });
-}
-// Body fallback must not hide eager class work or unsupported invocation/home-object semantics.
-if (!bindingOnly) {
-  for (const source of [
-    "class Box extends Base { constructor() { super(); } }",
-    "class Box extends Base { field = 1; }",
-    "class Box extends Base { static field = 1; }",
-    "class Box { constructor() { this.target = new.target; } }",
-    "class Box { [name]() { const [x] = []; } }",
-    "class Box { static { sideEffect(); } method() { const [x] = []; } }",
-    "class Box { method() { return super.value; } }",
-    "class Box { async method() { await value; } }",
-    "class Box { *method() { yield value; } }",
-  ]) {
-    const translated = coreOf(source);
-    assert.equal(translated.opaqueBodies.length, 0, `unsupported class gained body-only fallback: ${source}`);
-    assert.equal(translated.opaque.length, 1, `unsupported class must stay opaque: ${source}`);
-  }
-  for (const source of [
-    'class Box { method() { eval("value"); } }',
-    'class Box { method() { return import("./module.mjs"); } }',
-    "class Box { method() { return import.meta.url; } }",
-  ])
-    assert.throws(() => coreOf(source), Refused, `module-identity restriction disappeared: ${source}`);
 }
 
 const allOpaqueCases = bindingOnly
@@ -670,15 +685,12 @@ for (let round = 0; pending.length > 0; round++) {
   runModel(tried);
   pending = [];
   for (const job of tried) {
+    if (job.result.end === "unknown") checkSliceStop(job);
     // A unit the linked rules refuse together with the kept units is left out like one that reaches unknown code.
     const refused = job.result.end === "malformed" ? /^statement (\d+): (.*)$/.exec(job.result.detail) : null;
     const unit = refused ? job.cut.owner[Number(refused[1])] : job.cut.owner[job.result.region - 1];
     const reason = refused ? `lowering: ${refused[2]}` : job.result.detail;
-    if (
-      ((job.result.end === "unknown" && !job.result.detail.startsWith("model:")) || refused) &&
-      unit !== undefined &&
-      round < ROUNDS
-    ) {
+    if ((job.result.end === "unknown" || refused) && unit !== undefined && round < ROUNDS) {
       reasons[reason] = (reasons[reason] ?? 0) + 1;
       job.banned.add(unit);
       pending.push(job);
@@ -722,49 +734,23 @@ for (const job of jobs) {
     continue;
   }
   if (refusal) failures.push(`${job.label}: the linked rules lower it now; remove it from linkedRefusals`);
-  if (job.expectEnd !== null && got.end !== job.expectEnd) {
-    fail(`the model should end ${job.expectEnd}`, null);
-    continue;
-  }
-  if (job.expectedStop) {
-    const { detail, left, out } = job.expectedStop;
-    if (
-      got.detail !== detail ||
-      got.left !== left ||
-      !same(got.out, out) ||
-      !same(job.node.out.slice(0, out.length), out)
-    )
-      fail("replay stopped at the wrong boundary", job.node);
-  }
-  if (job.expectEnd === "unknown") continue;
-  const node = job.node;
   const s = job.set === null ? null : summary[job.set];
-  if (got.end === "unknown") {
-    if (got.detail.startsWith("model:")) fail("the model reached a state its rules exclude", node);
-    else if (!same(node.out.slice(0, got.out.length), got.out)) fail("differs from Node before the unknown code", node);
-    else if (s) s.unknown++;
+  if (s && got.end === "unknown") {
+    // Already checked against this attempt's Node run before deciding whether to retry.
+    s.unknown++;
     continue;
   }
-  if (s) s.compared++;
-  if (!sameRun(got, node)) fail("differs from Node", node);
-  else if (s) s.agree++;
+  checkCompletion(job);
+  if (got.end === "unknown") continue;
+  if (s) {
+    s.compared++;
+    s.agree++;
+  }
+  const node = job.node;
   if (job.entry) {
     orders++;
     const plan = planOrder(job.graph);
     if (!same(plan, got.order)) fail(`the modules run in another order than Plan.evalOrder gives: ${plan}`, node);
-  }
-}
-
-// Check source-unit and callable identities independently of split publication.
-for (const job of jobs.filter((j) => j.opaqueCase?.move && j.result.end !== "unknown" && sameRun(j.result, j.node))) {
-  const core = coreOf(job.source);
-  const { name, bodyParts } = job.opaqueCase;
-  const bodies = core.opaqueBodies.map(({ id, part }) => `${id}/${part}`);
-  if (bodyParts) {
-    assert.equal(core.opaque.length, 0, `opaque class case ${name}: class creation became an opaque statement`);
-    assert.deepEqual(bodies.sort(), [...bodyParts].sort(), `opaque class case ${name}: callable identities changed`);
-  } else {
-    assert(core.opaque.length > 0, `opaque statement case ${name}: no statement is opaque`);
   }
 }
 
@@ -786,8 +772,6 @@ for (const job of jobs.filter((j) => j.hostRequestCase)) {
 
 // The members the model gives the host's prototypes are the ones this Node has, and the front end lets through the
 // globals the model has a rule for.
-if (!same([...host.globals].sort(), [...HOST_GLOBALS].sort()))
-  failures.push(`the front end lets through ${HOST_GLOBALS}, the model has rules for ${host.globals}`);
 const generator = function* () {};
 const asyncGenerator = async function* () {};
 const intrinsicPrototypes = {
@@ -909,7 +893,10 @@ assert.equal(
 );
 const witnessedGraphs = jobs.filter((j) => j.linked && j.expectedOutput);
 assert.equal(witnessedGraphs.length, broad ? count : 0);
-for (const job of witnessedGraphs) assert.deepEqual(job.node.out, job.expectedOutput, job.label);
+for (const job of jobs.filter((j) => j.expectedOutput)) {
+  assert.deepEqual(job.node.out, job.expectedOutput, job.label);
+  assert.deepEqual(job.result.out, job.expectedOutput, job.label);
+}
 console.log(`generated linked programs: ${linked.length}, compared with Node and Plan.evalOrder`);
 for (const job of jobs.filter((j) => j.opaqueCase?.expectedOutput)) {
   assert.deepEqual(job.node.out, job.opaqueCase.expectedOutput, job.label);

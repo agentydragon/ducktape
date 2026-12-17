@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.ClassParents
+public import EsmSplit.CoreJS.OwnDataRead
 
 @[expose] public section
 
@@ -21,7 +21,7 @@ integer index on an inherited typed array is absent but suppresses creation. The
 names its exact heap update, including the enumeration revision, and preserves
 every other component of the state. No setter or host function runs. -/
 theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : String}
-    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
+    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.extensible = true)
     (unsealed : W.sealedBy receiver = none)
     (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
     (ordinaryMiss : missingIntegerIndexOwner s receiver (.str key) = none)
@@ -54,8 +54,8 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
       cases field : o.props.lookup (.str key) with
       | none => rfl
       | some p =>
-        simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count,
-          findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field] at lookup
+        cases p <;> simp [lookupProp, proxyLookup, hostConstructorLookup, hostConstructorLookupStep, count,
+          findOnPrototype, present, proxyLookupStep, plain, findProp, propertyAt, field, unknown] at lookup
   have get : getNonProxyObj receiver s = .ok o s := by simp [getNonProxyObj, present, plain]
   have noProxyLookup : proxyLookup s receiver (.str key) = none := by
     cases found : proxyLookup s receiver (.str key) with
@@ -81,42 +81,14 @@ theorem setProp_after_absent {s : State W} {receiver : Addr} {o : Obj} {key : St
   simp only [inspectReceiver, M.bind_apply, get, noView]
   rw [dispatch]
   simp only [setFrom, ordinarySetOutcome, setOnReceiverOutcome, M.bind_apply, lookup,
-    inspectMissingIntegerIndex, ordinaryMiss, get, own, defineOwn, extensible, ordinary, noView,
+    inspectMissingIntegerIndex, ordinaryMiss, get, own, ordinarySetWithOwnDescriptorReceiver,
+    defineOwnForSet, defineOwnWith, extensible, Bool.not_true, ordinary, noView,
     Option.isSome_none, Bool.false_and, Bool.false_eq_true, ↓reduceIte, ownIndexWrite,
     Option.isNone_some, Option.getD_some]
-  simp [applyDesc, defineOwnProps, lift, Except.pure, pure, SetOutcome.requireSuccess, writes]
-
-/-- The conditional body of esbuild's normal-property helper. Re-reading the
-three parameters is effect-free in this frame. A live negative lookup selects
-the assignment, independent of the code in the other branch. -/
-theorem eval_guardedPropertyWrite {s : State W} {env : Env} {receiver : Addr} {o : Obj}
-    {key : String} {v : Val} {baseName keyName valueName : Name}
-    (base : readVar env baseName s = .ok (.obj receiver) s)
-    (name : readVar env keyName s = .ok (.str key) s)
-    (value : readVar env valueName s = .ok v s)
-    (present : s.objAt receiver = some o) (ordinary : o.array = false) (noView : o.integerView = none) (extensible : o.frozen = false)
-    (unsealed : W.sealedBy receiver = none)
-    (allows : s.rootAllowsOwnData receiver key v)
-    (absent : hasProp (.str key) (.obj receiver) s = .ok (.bool false) s)
-    (ordinaryMiss : missingIntegerIndexOwner s receiver (.str key) = none)
-    (otherBranch : Expr) (n : Nat) :
-    evalExpr (n + 4) env (.cond (.hasProp (.var keyName) (.var baseName)) otherBranch
-      (.assign (.member (.var baseName) (.var keyName)) (.var valueName))) s =
-      .ok v (s.withOwnData receiver key v) := by
-  have guardResult : evalExpr (n + 3) env (.hasProp (.var keyName) (.var baseName)) s =
-      .ok (.bool false) s := by
-    simp only [evalExpr, M.bind_apply, name, base, absent]
-  rw [evalExpr_cond, guardResult]
-  change evalExpr (n + 3) env (.assign (.member (.var baseName) (.var keyName)) (.var valueName)) s = _
-  have target : evalTarget (n + 2) env (.member (.var baseName) (.var keyName)) s =
-      .ok (.prop (.obj receiver) (.str key)) s := by
-    rw [evalTarget]
-    simp only [M.bind_apply, evalExpr, base, name]
-    rfl
-  have rhs : evalExpr (n + 2) env (.var valueName) s = .ok v s := value
-  rw [evalExpr]
-  simp only [M.bind_apply, target, rhs, putRef,
-    setProp_after_absent present ordinary noView extensible unsealed absent ordinaryMiss _ _ allows]
+  change ((writeObj receiver (fun obj =>
+    { obj with props := setOwn obj.props (.str key) (.data v true true true) }) >>=
+    fun _ => pure SetOutcome.applied) >>= SetOutcome.requireSuccess) s = _
+  rw [M.bind_apply, M.bind_apply, writes]
   rfl
 
 end CoreJS

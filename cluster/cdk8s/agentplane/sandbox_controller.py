@@ -21,26 +21,18 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
-from agentplane.environments.settings import (
-    EnvironmentService,
-    IdentityClaimsEnabled,
-    RecordStore,
-    ResourceMetrics,
-    RuntimeProxy,
-    Settings,
-)
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.environments import config_pb2
+from agentplane.identity.auth import delegation_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
-    MTLS,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    PolicyServicePeer,
     ServiceSPIFFEID,
 )
 from agentplane.subjects import ServiceAccountRef
@@ -62,6 +54,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
@@ -69,6 +62,8 @@ from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = environment_service.NAME
+CONFIG_FILE_ENV = "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE"
+DATABASE_URL_ENV = "AGENTPLANE_ENVIRONMENTS_DATABASE_URL"
 _METRICS_PORT = Port(name="metrics", number=8080)
 _HEALTH_PORT = 8081
 _ENVIRONMENT_SERVICE = "/agentplane.environments.v1.EnvironmentService/"
@@ -94,7 +89,7 @@ class EnvironmentServiceAuthority:
     service_operators: frozenset[ServiceSPIFFEID]
     wake_service_callers: frozenset[ServiceSPIFFEID]
     wake_executors: frozenset[ServiceSPIFFEID]
-    service_delegation: ServiceDelegation | None
+    service_delegation: delegation_pb2.ServiceDelegation | None
 
 
 def environment_service_authority(
@@ -133,8 +128,9 @@ def environment_service_authority(
         # The Session Dispatcher reserves its wake budget, then asks WakeEnvironment to wake.
         wake_executors=frozenset({GATEWAY_SESSIONS_URI}),
         service_delegation=(
-            ServiceDelegation(
-                actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS
+            delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
+                methods=_ENVIRONMENT_SERVICE_DELEGATED_METHODS,
             )
             if delegate_to_actions
             else None
@@ -179,7 +175,7 @@ def _add_controller_workload(
         container=endpoint.name,
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
-        env_variables={Settings.database_url_env: database_url},
+        env_variables={DATABASE_URL_ENV: database_url},
         startup=http_probe(
             "/healthz",
             port=_HEALTH_PORT,
@@ -196,6 +192,7 @@ def _add_controller_workload(
         telemetry_enabled=True,
         registry_secret_name=registry_secret_name,
         service_account=service_account,
+        go_memory_limit=True,
     )
 
     # Preserve the OpenTelemetry service identity across the deployment rename.
@@ -219,7 +216,7 @@ class SandboxController(Construct):
         template_writers: Set[ServiceSPIFFEID],
         crossplane_provider_agentplane: Pods | None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
@@ -278,48 +275,50 @@ class SandboxController(Construct):
             environments_scope, container=environments_workload.container, name="environments-runtime-proxy"
         )
         workload_tls.mount_trust_bundle(environments_scope, environments_workload.container)
-        serving = EnvironmentService(
+        serving = config_pb2.EnvironmentService(
             rpc=client.spiffe_listener(environments.port.number),
             policy_namespace=namespace,
-            service_readers=tuple(sorted(authority.service_readers)),
-            service_managers=tuple(sorted(authority.service_managers)),
-            service_launchers=tuple(sorted(authority.service_launchers)),
-            service_operators=tuple(sorted(authority.service_operators)),
-            wake_service_callers=tuple(sorted(authority.wake_service_callers)),
-            wake_executors=tuple(sorted(authority.wake_executors)),
+            service_readers=sorted(authority.service_readers),
+            service_managers=sorted(authority.service_managers),
+            service_launchers=sorted(authority.service_launchers),
+            service_operators=sorted(authority.service_operators),
+            wake_service_callers=sorted(authority.wake_service_callers),
+            wake_executors=sorted(authority.wake_executors),
             service_delegation=authority.service_delegation,
-            runtime_proxy=RuntimeProxy(
-                runner_security=MTLS(tls=proxy_client),
-                readers=tuple(sorted(runtime_proxy_readers)),
-                session_callers=(GATEWAY_SESSIONS_URI,),
-                controller_callers=(SANDBOX_CONTROLLER_URI,),
-                executor_callers=(CENTRAL_SAMPLER_URI,) if env.central_sampler is not None else (),
+            runtime_proxy=config_pb2.RuntimeProxy(
+                runner_security=proxy_client.mtls(),
+                readers=sorted(runtime_proxy_readers),
+                session_callers=[GATEWAY_SESSIONS_URI],
+                controller_callers=[SANDBOX_CONTROLLER_URI],
+                executor_callers=[CENTRAL_SAMPLER_URI] if env.central_sampler is not None else [],
             ),
             runtime_catalog=env.runtime_catalog,
             resource_metrics=(
-                ResourceMetrics(
+                config_pb2.ResourceMetrics(
                     url=f"{mimir.GATEWAY_URL}/prometheus", request_timeout_seconds=3, max_sample_age_seconds=150
                 )
                 if env.resource_metrics_enabled
                 else None
             ),
-            template_writers=tuple(sorted(template_writers)),
+            # Rendered only when set, like the other opt-in keys.
+            independent_volume_defaults=env.independent_volume_defaults or None,
+            template_writers=sorted(template_writers),
         )
-        environments_settings = Settings(
+        environments_settings = config_pb2.Settings(
             environment_service=serving,
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
             ),
             runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
-            runner_security=MTLS(tls=client),
+            runner_security=client.mtls(),
             # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owners (policy_controller.py).
-            identity_claims=IdentityClaimsEnabled(mode="enabled", request_timeout_s=5, sync_interval_s=60),
+            identity_claims=config_pb2.IdentityClaims(mode="enabled", request_timeout_s=5, sync_interval_s=60),
             namespace=namespace,
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
             runner_gateway_target=environments.authority,
-            record_store=RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
+            record_store=config_pb2.RecordStore(database_max_connections=_DATABASE_CONNECTIONS),
         )
         SettingsFile(
             environments_scope,
@@ -327,7 +326,7 @@ class SandboxController(Construct):
             metadata=ApiObjectMetadata(name="environments-settings", namespace=namespace),
             content=yaml_config(environments_settings),
             path="/etc/agentplane-environments/config.yaml",
-        ).mount_into(environments_workload.container, env=Settings.config_file_env)
+        ).mount_into(environments_workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add the scoped receiver network policy and metrics scrape."""

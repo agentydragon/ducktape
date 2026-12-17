@@ -167,11 +167,11 @@ func runCompactHistory(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	packers, err := c.Ingress.packers()
+	packers, err := eventPackers(c.settings.GetIngress())
 	if err != nil {
 		return fmt.Errorf("configure History repack profile: %w", err)
 	}
-	db, err := openDatabaseWithApplicationName(ctx, c.DatabaseURL, 2, "history-repack")
+	db, err := openDatabaseWithApplicationName(ctx, c.databaseURL, 2, "history-repack")
 	if err != nil {
 		return err
 	}

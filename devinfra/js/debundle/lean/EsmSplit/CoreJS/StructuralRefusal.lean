@@ -1,7 +1,8 @@
 module
 
+public import EsmSplit.CoreJS.HeapNode
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.LinkedScheduleDifference
 
 @[expose] public section
 
@@ -149,32 +150,6 @@ structure RegionWitness where
   subject : ProtectedRegion
   cause : RegionRefusalCause
   deriving DecidableEq, Repr
-
-/-- The first observable difference between two linked schedules after the
-schedule checker has produced an order. Positions are zero based in their
-respective lists. -/
-inductive LinkedScheduleDifference where
-  | unitOrder (position sourceUnit candidateUnit : Nat)
-  | unitCount (sourceCount candidateCount : Nat)
-  | statement (position unit : Nat)
-  | receiver (position unit : Nat)
-  | homeObject (position unit : Nat)
-  | scopeBinding (position unit : Nat) (name : Name)
-  deriving DecidableEq, BEq, Repr, Inhabited
-
-def LinkedScheduleDifference.reason : LinkedScheduleDifference → String
-  | .unitOrder position sourceUnit candidateUnit =>
-    s!"the linked schedules differ in unit order at position {position} (source unit {sourceUnit}, candidate unit {candidateUnit})"
-  | .unitCount sourceCount candidateCount =>
-    s!"the linked schedules differ in unit count (source has {sourceCount}, candidate has {candidateCount})"
-  | .statement position unit =>
-    s!"linked unit {unit} has different statements at position {position}"
-  | .receiver position unit =>
-    s!"linked unit {unit} has a different receiver environment at position {position}"
-  | .homeObject position unit =>
-    s!"linked unit {unit} has a different home object at position {position}"
-  | .scopeBinding position unit name =>
-    s!"linked unit {unit} resolves free binding {name} differently at position {position}"
 
 def RegionWitness.windowUnit? (witness : RegionWitness) : Option RegionWindowUnit :=
   match witness.cause with

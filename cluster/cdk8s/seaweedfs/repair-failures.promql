@@ -1,0 +1,8 @@
+count(
+  (
+    max by (job_name) (kube_job_created{namespace="seaweedfs",job_name=~"replication-repair-[0-9]+"})
+    > scalar(max(kube_cronjob_status_last_successful_time{namespace="seaweedfs",cronjob="replication-repair"}) or vector(0))
+  )
+  and on (job_name) (kube_job_failed{namespace="seaweedfs",condition="true"} == 1)
+) >= 2
+and on () (kube_cronjob_spec_suspend{namespace="seaweedfs",cronjob="replication-repair"} == 0)

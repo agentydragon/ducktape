@@ -140,24 +140,25 @@ configures the app's public origin; the client ID, client secret, and session si
 Secret-backed runtime inputs. Token profiles default to Authentik; the pins below are descriptions, not
 deployable defaults:
 
-- `mode`: `exchange` for the staging Authentik provider boundary; `direct` only when the login token
-  already has the target issuer, audience, and subject format.
+- `exchange: {token_endpoint: …}` for the staging Authentik provider boundary, where `token_endpoint` is
+  Authentik's shared HTTPS token endpoint (loopback HTTP is accepted for tests only); `direct: {}` only
+  when the login token already has the target issuer, audience, and subject format. Deprecated form:
+  `mode: exchange|direct` plus a top-level `token_endpoint`.
 - `service_url`: canonical Action Service base URL; use a trusted internal route or HTTPS.
-- `token_endpoint`: Authentik's shared HTTPS token endpoint. Loopback HTTP is accepted for tests only.
 - `login_jwks_uri`: pinned JWKS URI for the configured `oidc.issuer` login provider.
-- `login_token_profile`: `authentik` (default) or `dex`; selected by reviewed configuration,
+- `login_profile`: `TOKEN_PROFILE_AUTHENTIK` (default) or `TOKEN_PROFILE_DEX`; selected by reviewed configuration,
   never inferred from a presented token.
 - `scope`: the exact reviewed federation scope set; no proxy-outpost `ak_proxy` scope by default.
 - `target.issuer`: exact per-provider issuer of the new Action-only federation target.
 - `target.audience`: that target's OAuth client ID, also required as `azp` for Authentik.
 - `target.jwks_uri`: its pinned HTTPS JWKS URI.
-- `target.token_profile`: the target issuer's access-token profile, `authentik` by default.
+- `target.profile`: the target issuer's access-token profile, `TOKEN_PROFILE_AUTHENTIK` by default.
   Configure the login and Action providers with the same Authentik `sub_mode`, so the exchanged
   token preserves the login token's subject. This is an identity-continuity invariant, not an
   operator authorization list.
 
 Set the Action Service's `operator_oidc` YAML key to
-the same `issuer`, `audience`, `jwks_uri`, and `token_profile` pins as the app's `target`. Authentik's target
+the same `issuer`, `audience`, `jwks_uri`, and `profile` pins as the app's `target`. Authentik's target
 application policy decides who can obtain the target token; the Action Service does not maintain a
 second subject list.
 Partial/invalid configuration fails startup. A configured app federation without OIDC login also
@@ -185,7 +186,7 @@ including for Haku and MCP enrollment callers. The profile logic lives in
 and in [`agentplane/app/internal/federation/verify.go`](../app/internal/federation/verify.go) for the app.
 
 To activate Dex, first deploy app and Action Service images supporting the profile, then set
-`login_token_profile`, `target.token_profile`, and Action Service `token_profile` to `dex` in
+`login_profile`, `target.profile`, and Action Service `profile` to `TOKEN_PROFILE_DEX` in
 the testing federation ConfigMap. Do not change staging's Authentik profile. Direct federation
 also requires the retained token's issuer, audience and subject to match both sides; selecting
 a profile does not grant a different caller access or bypass the Action Service's verification.

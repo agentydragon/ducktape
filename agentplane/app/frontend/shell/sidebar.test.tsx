@@ -5,18 +5,17 @@ import type * as ThreadClientModule from "../sessions/client";
 import { create, toJson } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
 
 import { changedSandbox, readySandbox, type SandboxChanges } from "../testing/sandbox";
-import { MantineProvider } from "@mantine/core";
 import { type JSX, act } from "react";
-import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 
 import { listThreadMetadata } from "../sessions/client";
 import { FeedStatus, SessionSummarySchema } from "../../../history_service/api/history/history_service_pb";
@@ -49,12 +48,10 @@ const fetchMock = vi.hoisted(() => {
   return fetch;
 });
 
-let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(async () => {
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -68,12 +65,12 @@ function sandbox(name: string, overrides: SandboxChanges = {}): EnvironmentDescr
 }
 
 function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): ThreadView {
-  const sandboxName = summary.sandbox?.name ?? "test-sandbox";
-  const uid = summary.sandbox?.uid ?? sandbox(sandboxName).target!.uid;
-  const sandboxRef = Object.hasOwn(summary, "sandbox")
-    ? summary.sandbox === undefined
+  const sandboxName = summary.environment?.name ?? "test-sandbox";
+  const uid = summary.environment?.uid ?? sandbox(sandboxName).uid;
+  const environment = Object.hasOwn(summary, "environment")
+    ? summary.environment === undefined
       ? undefined
-      : { name: sandboxName, uid, ...summary.sandbox }
+      : { uid, ...summary.environment }
     : { name: sandboxName, uid };
   const attachment = Object.hasOwn(summary, "attached") ? summary.attached : {};
   const attached =
@@ -90,7 +87,7 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Threa
     metadata: { archived: false, ...metadata },
     summary: {
       ...summary,
-      sandbox: sandboxRef,
+      environment,
       feedStatus: FeedStatus.ACTIVE,
       attached,
     },
@@ -98,7 +95,7 @@ function thread({ metadata = {}, summary = {}, ...init }: ThreadViewInit): Threa
 }
 
 function sandboxThread(threadId: string, name: string, sandboxName: string): ThreadView {
-  return thread({ metadata: { threadId, name }, summary: { sandbox: { name: sandboxName } } });
+  return thread({ metadata: { threadId, name }, summary: { environment: { name: sandboxName } } });
 }
 
 function LocationProbe(): JSX.Element {
@@ -143,8 +140,7 @@ async function pushSandboxChanges(
   await act(async () => {
     const watch = latestOn(stream.served, stream.pathname);
     for (const row of upserts) watch.send({ upsert: toJson(EnvironmentDescriptorSchema, row) });
-    for (const row of removed)
-      watch.send({ removed: { namespace: row.target!.namespace, name: row.target!.name, uid: row.target!.uid } });
+    for (const row of removed) watch.send({ removed: { uid: row.uid } });
   });
 }
 
@@ -281,34 +277,27 @@ async function render(
     }
     throw new Error(`Unexpected request: ${request.method} ${url.pathname}`);
   });
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
   const onOpenSettings = vi.fn();
   const onClose = vi.fn();
-  await act(async () =>
-    root.render(
-      <ActionRenderingContext.Provider value={appActionRendering}>
-        <MantineProvider env="test">
-          <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
-            <RoutedThreadsLiveProvider>
-              <SandboxesLiveProvider>
-                <ConnectionIndicator />
-                <Sidebar
-                  settingsOpen={options.settingsOpen ?? false}
-                  onOpenSettings={onOpenSettings}
-                  open={options.open ?? false}
-                  onClose={onClose}
-                />
-                <Routes>
-                  <Route path="*" element={<LocationProbe />} />
-                </Routes>
-              </SandboxesLiveProvider>
-            </RoutedThreadsLiveProvider>
-          </MemoryRouter>
-        </MantineProvider>
-      </ActionRenderingContext.Provider>
-    )
+  container = await renderWithMantine(
+    <ActionRenderingContext.Provider value={appActionRendering}>
+      <MemoryRouter initialEntries={[options.initialPath ?? "/"]}>
+        <RoutedThreadsLiveProvider>
+          <SandboxesLiveProvider>
+            <ConnectionIndicator />
+            <Sidebar
+              settingsOpen={options.settingsOpen ?? false}
+              onOpenSettings={onOpenSettings}
+              open={options.open ?? false}
+              onClose={onClose}
+            />
+            <Routes>
+              <Route path="*" element={<LocationProbe />} />
+            </Routes>
+          </SandboxesLiveProvider>
+        </RoutedThreadsLiveProvider>
+      </MemoryRouter>
+    </ActionRenderingContext.Provider>
   );
   return {
     onOpenSettings,
@@ -340,7 +329,7 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
       name: "Before rename",
     },
     summary: {
-      sandbox: {
+      environment: {
         name: "test-sandbox",
       },
       attached: {
@@ -357,8 +346,8 @@ it("applies pushed renames and Sandbox state without marking a suspended harness
   await pushThreadChange(stream);
   await pushSandboxChanges(sandboxStream, [
     sandbox("test-sandbox", {
-      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
-      kubernetesDiagnostics: { pod: undefined, sandboxStatus: {} },
+      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
+      kubernetesDiagnostics: { pod: undefined, recordStatus: {} },
     }),
     sandbox("test-threadless", { kubernetesDiagnostics: { pod: undefined } }),
   ]);
@@ -396,9 +385,7 @@ it("labels the last complete Sandbox inventory through partial and rejected repl
   await act(async () => partial.send(snapshot));
   expect(mark()).toBe(stale);
   expect(container.textContent).not.toContain("replacement");
-  await act(async () =>
-    partial.send({ removed: { namespace: "agentplane-test", name: "original", uid: sandbox("original").target!.uid } })
-  );
+  await act(async () => partial.send({ removed: { uid: sandbox("original").uid } }));
   expect(mark()).toBe(stale);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
@@ -420,7 +407,7 @@ it("shows chevrons in the shared status indicator when a fresh sidebar thread ha
       name: "Active thread",
     },
     summary: {
-      sandbox: {
+      environment: {
         name: "test-sandbox",
       },
       attached: {
@@ -448,7 +435,7 @@ it("keeps Dispatcher activity live while retained History rows reconnect", async
         name: "Retained thread",
       },
       summary: {
-        sandbox: {
+        environment: {
           name: "test-sandbox",
         },
         attached: {
@@ -495,7 +482,7 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
           name: "Investigate flaky CI",
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "prod-x7f2",
           },
         },
@@ -505,7 +492,7 @@ it("groups threads by sandbox, showing each group's state and name", async () =>
     {
       "demo-a1b2": sandbox("demo-a1b2"),
       "prod-x7f2": sandbox("prod-x7f2", {
-        observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+        observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
         kubernetesDiagnostics: { pod: undefined },
       }),
     }
@@ -543,30 +530,30 @@ it.each([
   [
     "a suspended Sandbox",
     {
-      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+      observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
       kubernetesDiagnostics: { pod: undefined },
     },
     "suspended",
   ],
   [
     "a running Sandbox with no Pod yet",
-    { observedState: { phase: SandboxPhase.CREATING }, kubernetesDiagnostics: { pod: undefined } },
+    { observedState: { phase: EnvironmentPhase.CREATING }, kubernetesDiagnostics: { pod: undefined } },
     "pending",
   ],
-  ["a Sandbox being deleted", { observedState: { phase: SandboxPhase.TEARING_DOWN } }, "gone"],
+  ["a Sandbox being deleted", { observedState: { phase: EnvironmentPhase.TEARING_DOWN } }, "gone"],
 ] as const)("marks a group's Sandbox by its status: %s", async (_name, overrides, status) => {
   const box = sandbox("test-marked", overrides);
-  await render([], { [box.target!.name]: box });
+  await render([], { [box.name]: box });
   expect(container.querySelector(`.agentplane-thread-list-state-icon[data-status='${status}']`)).not.toBeNull();
 });
 
 it("renders only a suspended Sandbox's name in its icon's gray, not the link blue", async () => {
   const running = sandbox("test-running");
   const suspended = sandbox("test-suspended", {
-    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
     kubernetesDiagnostics: { pod: undefined },
   });
-  await render([], { [running.target!.name]: running, [suspended.target!.name]: suspended });
+  await render([], { [running.name]: running, [suspended.name]: suspended });
   const link = (name: string): HTMLElement => {
     const node = container.querySelector<HTMLElement>(`a[href="/sandboxes/${name}"]`);
     if (!node) throw new Error(`missing Sandbox link ${name}`);
@@ -586,7 +573,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
       thread({
         metadata: { threadId: "t-1", name: "Idle thread" },
         summary: {
-          sandbox: { name: "test-sandbox" },
+          environment: { name: "test-sandbox" },
           attached: { harnessState: HarnessState.RUNNING },
           feedStatus: FeedStatus.ACTIVE,
         },
@@ -594,7 +581,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
       thread({
         metadata: { threadId: "t-2", name: "Stopped thread" },
         summary: {
-          sandbox: { name: "test-sandbox" },
+          environment: { name: "test-sandbox" },
           attached: { harnessState: HarnessState.RUNNING },
           feedStatus: FeedStatus.ACTIVE,
         },
@@ -609,7 +596,7 @@ it("dims only the rows of threads whose harness is stopped", async () => {
 
 it("opens the details of a provisioning Sandbox with no Threads", async () => {
   const pending = sandbox("test-provisioning", { kubernetesDiagnostics: { pod: undefined } });
-  await render([], { [pending.target!.name]: pending });
+  await render([], { [pending.name]: pending });
   expect(container.querySelector(".agentplane-thread-list-state-icon[data-status='pending']")).not.toBeNull();
   const link = container.querySelector('a[href="/sandboxes/test-provisioning"]');
   if (!(link instanceof HTMLAnchorElement)) throw new Error("missing provisioning Sandbox link");
@@ -680,7 +667,7 @@ it("hides archived threads until the switch is toggled, and archives a thread fr
           archived: true,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo-a1b2",
           },
         },
@@ -751,7 +738,7 @@ it("keeps the open Thread in the list while it is archived and the archived swit
           archived: true,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo-a1b2",
           },
         },
@@ -763,7 +750,7 @@ it("keeps the open Thread in the list while it is archived and the archived swit
           archived: true,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo-a1b2",
           },
         },
@@ -803,7 +790,7 @@ it.each([
           name,
         },
         summary: {
-          sandbox: {
+          environment: {
             name: "demo",
           },
           attached,
@@ -840,7 +827,7 @@ it.each([
       thread({
         metadata: { threadId: "t-1", name: "Live thread" },
         summary: {
-          sandbox: { name: "demo" },
+          environment: { name: "demo" },
           attached: { harnessState: HarnessState.STOPPED },
         },
         session,
@@ -933,8 +920,7 @@ it("persists the resized width across a remount", async () => {
   );
   expect(sidebarWidth()).toBe(256);
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render([], {});
   expect(sidebarWidth()).toBe(256);
 });
@@ -965,8 +951,7 @@ it("applies the open class only while open is true", async () => {
   await render([], {}, { open: false });
   expect(container.querySelector("nav.agentplane-sidebar")?.className).not.toContain("agentplane-sidebar-open");
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   await render([], {}, { open: true });
   expect(container.querySelector("nav.agentplane-sidebar")?.className).toContain("agentplane-sidebar-open");
 });
@@ -979,8 +964,7 @@ it("closes on its own close button regardless of width, but on Escape only at ph
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
   expect(desktopClose).toHaveBeenCalledOnce();
 
-  await act(async () => root.unmount());
-  container.remove();
+  await cleanupMounted();
   stubPhoneWidth(true);
   const { onClose: phoneClose } = await render([], {}, { open: true });
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
@@ -998,14 +982,12 @@ it("closes the phone-width overlay, but leaves the desktop column open, on openi
     await act(async () => row("First thread").click());
     expect(closeOnOpenThread).toHaveBeenCalledTimes(phone ? 1 : 0);
 
-    await act(async () => root.unmount());
-    container.remove();
+    await cleanupMounted();
     const { onClose: closeOnFooter } = await render([], {}, { open: true });
     await act(async () => footerButton("Sandboxes").click());
     expect(closeOnFooter).toHaveBeenCalledTimes(phone ? 1 : 0);
 
-    await act(async () => root.unmount());
-    container.remove();
+    await cleanupMounted();
   }
 });
 

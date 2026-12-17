@@ -1,17 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//devinfra/python:defs.bzl", "py_library")
 
 package(default_visibility = ["//agentplane/action_service:__subpackages__"])
-
-py_library(
-    name = "binding",
-    srcs = ["binding.py"],
-    visibility = [
-        "//agentplane:__subpackages__",
-        "//cluster/cdk8s/agentplane:__pkg__",
-    ],
-    deps = ["@pypi//pydantic"],
-)
 
 go_library(
     name = "session_dispatcher",
@@ -28,6 +17,7 @@ go_library(
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:identity_go_proto",
         "//agentplane/proto:session_go_proto",
+        "//agentplane/proto/sessionplacement",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_go_proto",
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",

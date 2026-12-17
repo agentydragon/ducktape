@@ -12,7 +12,7 @@ is needed just because a sidecar becomes a relay. Keep already accurate `launche
 R0 starts from these source and deployment owners.
 
 - Binary/entrypoint and shared Go/Python settings: `agentplane/egress/BUILD.bazel`,
-  `agentplane/egress/sidecar/{BUILD.bazel,cmd/BUILD.bazel,internal/relay/config.go}`,
+  `agentplane/egress/sidecar/{BUILD.bazel,config.proto,cmd/BUILD.bazel,internal/relay/config.go}`,
   `agentplane/egress/sidecar_config.py`, `agentplane/egress/testing/sidecar_process.py`.
   Existing binary `/usr/local/bin/egress-sidecar`, container `egress-sidecar`, bootstrap
   `AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE`, settings path `/etc/agentplane-egress-sidecar/settings.yaml`.

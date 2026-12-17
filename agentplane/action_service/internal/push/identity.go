@@ -16,31 +16,9 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 )
-
-// Settings are the `web_push` keys the manifests set (push_settings.py). A deployment supplies the private key, a
-// Secret, as AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM.
-type Settings struct {
-	// PrivateKeyPEM is the VAPID key: a P-256 private key, PKCS #8 or SEC 1.
-	PrivateKeyPEM string `mapstructure:"-"`
-	// Subject is the VAPID contact, a `mailto:` or `https:` URI.
-	Subject string `mapstructure:"subject"`
-	// PublicBaseURL is the integration app's address, which a notification links into.
-	PublicBaseURL string `mapstructure:"public_base_url"`
-	// AllowedPushHosts are the reviewed push services' hostnames; no subscription names another.
-	AllowedPushHosts []string `mapstructure:"allowed_push_hosts"`
-}
-
-// Configured is whether any setting is set, which turns Web Push on.
-func (s Settings) Configured() bool {
-	return s.PrivateKeyPEM != "" || s.Subject != "" || s.PublicBaseURL != "" || len(s.AllowedPushHosts) > 0
-}
-
-// Validate refuses settings Web Push cannot run on. Its errors name the key, never the value.
-func (s Settings) Validate() error {
-	_, err := NewIdentity(s)
-	return err
-}
 
 // ErrUnsupportedEndpoint is a push endpoint that is not an HTTPS URL of a configured push service.
 var ErrUnsupportedEndpoint = errors.New("push endpoint is not an HTTPS URL of a configured push service")
@@ -55,20 +33,14 @@ type Identity struct {
 	hosts      map[string]struct{}
 }
 
-func NewIdentity(settings Settings) (*Identity, error) {
-	for _, required := range []struct{ key, value string }{
-		{"private_key_pem", settings.PrivateKeyPEM},
-		{"subject", settings.Subject},
-		{"public_base_url", settings.PublicBaseURL},
-	} {
-		if required.value == "" {
-			return nil, errors.New("web_push." + required.key + " is required")
-		}
+// NewIdentity is the identity the `web_push` settings and the VAPID private key name. The key is a Secret, supplied as
+// AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM: a P-256 private key, PKCS #8 or SEC 1. Errors name the setting, never
+// its value.
+func NewIdentity(settings *actionconfig.WebPush, privateKeyPEM string) (*Identity, error) {
+	if privateKeyPEM == "" {
+		return nil, errors.New("web_push.private_key_pem is required")
 	}
-	if len(settings.AllowedPushHosts) == 0 {
-		return nil, errors.New("web_push.allowed_push_hosts must name at least one host")
-	}
-	key, err := parsePrivateKey(settings.PrivateKeyPEM)
+	key, err := parsePrivateKey(privateKeyPEM)
 	if err != nil {
 		return nil, err
 	}
@@ -76,14 +48,14 @@ func NewIdentity(settings Settings) (*Identity, error) {
 	if err != nil {
 		return nil, errors.New("web_push.private_key_pem is not a P-256 private key")
 	}
-	hosts := make(map[string]struct{}, len(settings.AllowedPushHosts))
-	for _, host := range settings.AllowedPushHosts {
+	hosts := make(map[string]struct{}, len(settings.GetAllowedPushHosts()))
+	for _, host := range settings.GetAllowedPushHosts() {
 		hosts[host] = struct{}{}
 	}
 	return &Identity{
 		privateKey: base64.RawURLEncoding.EncodeToString(exchange.Bytes()),
 		publicKey:  base64.RawURLEncoding.EncodeToString(exchange.PublicKey().Bytes()),
-		subscriber: strings.TrimPrefix(settings.Subject, "mailto:"),
+		subscriber: strings.TrimPrefix(settings.GetSubject(), "mailto:"),
 		hosts:      hosts,
 	}, nil
 }

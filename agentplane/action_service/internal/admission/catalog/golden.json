@@ -114,7 +114,7 @@
         "additionalProperties": false,
         "examples": [
          {
-          "count": 4611686018427387904,
+          "count": "4611686018427388000",
           "flag": true,
           "none": null,
           "owner": "test-owner",
@@ -182,7 +182,7 @@
         "additionalProperties": false,
         "examples": [
          {
-          "count": 4611686018427387904,
+          "count": 4611686018427388000,
           "flag": true,
           "none": null,
           "owner": "test-owner",
@@ -814,23 +814,7 @@
    ]
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": [
-      "test-action"
-     ],
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "description": "test group description",
@@ -845,19 +829,7 @@
      "title": "test group"
     }
    },
-   "name": "a direct tool listed twice",
-   "views": [
-    {
-     "actions": [],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "a direct tool listed twice"
   },
   {
    "accepted_by_go": true,
@@ -905,28 +877,7 @@
    ]
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {
-      "test-action": {
-       "annotations": null,
-       "description": "test action",
-       "input_schema": {},
-       "title": null
-      }
-     },
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "actions": {
@@ -945,43 +896,10 @@
      "title": "test group"
     }
    },
-   "name": "explicit nulls",
-   "views": [
-    {
-     "actions": [
-      {
-       "description": "test action",
-       "group": "test-group",
-       "input_schema": {},
-       "name": "test-action"
-      }
-     ],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "explicit nulls"
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "actions": {},
@@ -996,19 +914,7 @@
      "title": "test group"
     }
    },
-   "name": "explicit defaults",
-   "views": [
-    {
-     "actions": [],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "explicit defaults"
   },
   {
    "accepted_by_go": true,
@@ -1156,7 +1062,7 @@
         "destructive_hint": null,
         "idempotent_hint": null,
         "open_world_hint": null,
-        "read_only_hint": true,
+        "read_only_hint": false,
         "title": null
        },
        "description": "test action",
@@ -1285,34 +1191,7 @@
    ]
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {
-      "test-action": {
-       "annotations": {
-        "destructive_hint": null,
-        "idempotent_hint": null,
-        "open_world_hint": null,
-        "read_only_hint": null,
-        "title": null
-       },
-       "description": "test action",
-       "input_schema": {},
-       "title": null
-      }
-     },
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "actions": {
@@ -1332,43 +1211,10 @@
      "title": "test group"
     }
    },
-   "name": "annotations with null hints",
-   "views": [
-    {
-     "actions": [
-      {
-       "description": "test action",
-       "group": "test-group",
-       "input_schema": {},
-       "name": "test-action"
-      }
-     ],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "annotations with null hints"
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": false,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "available": "off",
@@ -1380,36 +1226,10 @@
      "title": "test group"
     }
    },
-   "name": "available as a word",
-   "views": [
-    {
-     "actions": [],
-     "available": false,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "available as a word"
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "available": "YES",
@@ -1421,19 +1241,7 @@
      "title": "test group"
     }
    },
-   "name": "available as an uppercase word",
-   "views": [
-    {
-     "actions": [],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "available as an uppercase word"
   },
   {
    "accepted_by_go": false,
@@ -1484,34 +1292,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {
-      "test-action": {
-       "annotations": {
-        "destructive_hint": null,
-        "idempotent_hint": null,
-        "open_world_hint": null,
-        "read_only_hint": true,
-        "title": null
-       },
-       "description": "test action",
-       "input_schema": {},
-       "title": null
-      }
-     },
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "actions": {
@@ -1530,26 +1311,7 @@
      "title": "test group"
     }
    },
-   "name": "annotation hint as a word",
-   "views": [
-    {
-     "actions": [
-      {
-       "description": "test action",
-       "group": "test-group",
-       "input_schema": {},
-       "name": "test-action"
-      }
-     ],
-     "available": true,
-     "description": "test group description",
-     "executor_description": "test MCP executor",
-     "executor_kind": "mcp",
-     "health": null,
-     "key": "test-group",
-     "title": "test group"
-    }
-   ]
+   "name": "annotation hint as a word"
   },
   {
    "accepted_by_go": false,
@@ -1573,7 +1335,26 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "description": "test pod executor",
+      "kind": "pod",
+      "max_output_bytes": 200000,
+      "max_timeout_seconds": 60,
+      "namespace": "test-namespace",
+      "templates": {
+       "test-template": "a test box"
+      }
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -1665,7 +1446,21 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "config": {},
+      "description": "test MCP executor",
+      "kind": "mcp"
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -1683,8 +1478,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {},
+   "accepted_by_go": false,
    "input": null,
    "name": "null",
    "views": null
@@ -1877,7 +1671,21 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "config": {},
+      "description": "test MCP executor",
+      "kind": "mcp"
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2330,7 +2138,26 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "description": "test pod executor",
+      "kind": "pod",
+      "max_output_bytes": 200000,
+      "max_timeout_seconds": 1800,
+      "namespace": "test-namespace",
+      "templates": {
+       "test-template": "a test box"
+      }
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2458,26 +2285,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "description": "test pod executor",
-      "kind": "pod",
-      "max_output_bytes": 200000,
-      "max_timeout_seconds": 1800,
-      "namespace": "test-namespace",
-      "templates": {
-       "test-template": ""
-      }
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2596,7 +2404,26 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "description": "test pod executor",
+      "kind": "pod",
+      "max_output_bytes": 200000,
+      "max_timeout_seconds": 60,
+      "namespace": "test-namespace",
+      "templates": {
+       "test-template": "a test box"
+      }
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2636,7 +2463,26 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "description": "test pod executor",
+      "kind": "pod",
+      "max_output_bytes": 200000,
+      "max_timeout_seconds": 60,
+      "namespace": "test-namespace",
+      "templates": {
+       "test-template": "a test box"
+      }
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2656,26 +2502,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "description": "test pod executor",
-      "kind": "pod",
-      "max_output_bytes": 200000,
-      "max_timeout_seconds": 1800,
-      "namespace": "test-namespace",
-      "templates": {
-       "test-template": "a test box"
-      }
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2830,15 +2657,15 @@
       "namespace": "test-namespace",
       "presets": {
        "test-preset": {
-        "launch": {
-         "template": "test-template"
-        },
         "create_session": {
          "spec": {
           "cwd": "/test",
           "harness": "HARNESS_CODEX",
           "model": "test-model"
          }
+        },
+        "launch": {
+         "template": "test-template"
         },
         "title": "Test preset"
        }
@@ -2856,15 +2683,15 @@
       "namespace": "test-namespace",
       "presets": {
        "test-preset": {
-        "launch": {
-         "template": "test-template"
-        },
         "create_session": {
          "spec": {
           "cwd": "/test",
           "harness": "HARNESS_CODEX",
           "model": "test-model"
          }
+        },
+        "launch": {
+         "template": "test-template"
         },
         "title": "Test preset"
        }
@@ -2936,7 +2763,22 @@
    "name": "orchestration_v1 executor with an MCP field"
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "description": "test orchestration executor",
+      "kind": "orchestration_v1",
+      "namespace": "test-namespace",
+      "presets": {}
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -2985,7 +2827,26 @@
    "name": "MCP executor with an orchestration_v1 field"
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "description": "test pod executor",
+      "kind": "pod",
+      "max_output_bytes": 200000,
+      "max_timeout_seconds": 1800,
+      "namespace": "test-namespace",
+      "templates": {
+       "test-template": "a test box"
+      }
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",
@@ -3006,21 +2867,7 @@
    "name": "pod executor with an orchestration_v1 field"
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "available": null,
@@ -3116,21 +2963,7 @@
    "views": null
   },
   {
-   "accepted_by_go": true,
-   "held": {
-    "test-group": {
-     "actions": {},
-     "available": true,
-     "description": "test group description",
-     "direct_tools": null,
-     "executor": {
-      "config": {},
-      "description": "test MCP executor",
-      "kind": "mcp"
-     },
-     "title": "test group"
-    }
-   },
+   "accepted_by_go": false,
    "input": {
     "test-group": {
      "actions": null,
@@ -3238,7 +3071,28 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {
+      "test-action": {
+       "annotations": null,
+       "description": "test action",
+       "input_schema": {},
+       "title": null
+      }
+     },
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "config": {},
+      "description": "test MCP executor",
+      "kind": "mcp"
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "actions": {
@@ -3500,7 +3354,21 @@
    "views": null
   },
   {
-   "accepted_by_go": false,
+   "accepted_by_go": true,
+   "held": {
+    "test-group": {
+     "actions": {},
+     "available": true,
+     "description": "test group description",
+     "direct_tools": null,
+     "executor": {
+      "config": {},
+      "description": "test MCP executor",
+      "kind": "mcp"
+     },
+     "title": "test group"
+    }
+   },
    "input": {
     "test-group": {
      "description": "test group description",

@@ -189,17 +189,18 @@ func validateObject(raw json.RawMessage) error {
 
 // ProjectRecords renders only newly appended records. Earlier outputs establish
 // whether an additional output must become an asynchronous notification.
-func (state *Context) ProjectRecords(start int, config Config, encoding protocol.ExecEncoding) ([]json.RawMessage, error) {
+func (state *Context) ProjectRecords(start int, dialect Dialect, encoding protocol.ExecEncoding) ([]json.RawMessage, error) {
 	if start < 0 || start > len(state.items) {
 		return nil, protocol.ErrInvalid
 	}
 	answered := map[string]bool{}
-	for _, item := range state.items[:start] {
+	for _, item := range state.items[start:] {
 		if item.IsToolOutput() {
-			answered[item.CallID] = true
+			_, first, _ := state.calls.Lookup(item.CallID)
+			answered[item.CallID] = first > 0 && first <= start
 		}
 	}
-	input, err := buildInputFrom(state.items[start:], config, encoding, answered)
+	input, err := buildInputFrom(state.items[start:], dialect, encoding, answered)
 	if err != nil {
 		return nil, err
 	}

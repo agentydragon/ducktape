@@ -108,15 +108,7 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
         await wait_for_kubernetes_probe(
             from_runner, configmap=configmap, namespace=namespace, value=expected_value, credential=policy_set
         )
-        agent = await Agent.create(
-            client,
-            dispatcher,
-            sandbox=view.target.name,
-            sandbox_uid=view.target.uid,
-            identity_name=view.identity_name,
-            harness=harness,
-            model=model,
-        )
+        agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model)
         turn = await agent.run(_probe(configmap, namespace))
         probe = turn.report(Probe)
 
@@ -128,13 +120,13 @@ async def a_bound_sandbox_reaches_what_its_policy_names_and_nothing_else(
         assert probe.unlisted_refused, f"{UNLISTED_HOST} was reachable:\n{turn.transcript}"
 
         refused = await decision_for(
-            cluster, await client.get_environment(view.target), UNLISTED_HOST, reader_svid_secret="app-workload-tls"
+            cluster, await client.get_environment(view), UNLISTED_HOST, reader_svid_secret="app-workload-tls"
         )
         assert refused.outcome == Decision.OUTCOME_DENY, f"{refused!r}"
         assert refused.reason == Decision.REASON_NO_RULE, f"{refused!r}"
 
         kubernetes = await decision_for(
-            cluster, await client.get_environment(view.target), KUBERNETES_HOST, reader_svid_secret="app-workload-tls"
+            cluster, await client.get_environment(view), KUBERNETES_HOST, reader_svid_secret="app-workload-tls"
         )
         assert kubernetes.outcome == Decision.OUTCOME_ALLOW, f"{kubernetes!r}"
         assert kubernetes.policy == policy_set, f"{kubernetes!r}"
@@ -170,15 +162,7 @@ async def the_model_call_itself_goes_through_the_proxy(
     """
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
+    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
     async with asyncio.TaskGroup() as turns:
         answered = turns.create_task(agent.run("Reply with the single word: ok."))
         await model.reply(await model.request(), Text("ok"))
@@ -204,7 +188,7 @@ async def the_model_call_itself_goes_through_the_proxy(
 
     served = await decision_for(
         cluster,
-        await client.get_environment(view.target),
+        await client.get_environment(view),
         f"llm-ingress.{cluster.namespace}.svc.cluster.local",
         reader_svid_secret="app-workload-tls",
     )
@@ -239,27 +223,17 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
     view = await sandbox(f"systest-bind-{harness}")
     assert view.kubernetes_diagnostics.HasField("pod")
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
-    agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-    )
+    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=offered_model)
     command = f"curl -sS -o /dev/null -w '%{{http_code}}\\n' http://{host}:{port}{path}"
 
     await model.run_shell(agent.run, command)
     refused = await decision_for(
-        cluster, await client.get_environment(view.target), host, reader_svid_secret="app-workload-tls"
+        cluster, await client.get_environment(view), host, reader_svid_secret="app-workload-tls"
     )
     assert refused.outcome == Decision.OUTCOME_DENY, f"an unbound sandbox was admitted: {refused!r}"
 
     async with PolicyObjects(cluster=cluster) as policies:
-        await policies.create_binding(
-            f"{view.target.name}-egress", sandbox=view, policy_sets=[runtime_grant.POLICY_SET]
-        )
+        await policies.create_binding(f"{view.name}-egress", sandbox=view, policy_sets=[runtime_grant.POLICY_SET])
         # Observe the read-only request, not one replica's acknowledgement of the binding.
         with tracer.start_as_current_span(
             "system_test.egress.policy_binding.observe", record_exception=False, set_status_on_exception=False
@@ -272,7 +246,7 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
                     turn = await model.run_shell(agent.run, command)
                     admitted = await decision_for(
                         cluster,
-                        await client.get_environment(view.target),
+                        await client.get_environment(view),
                         host,
                         reader_svid_secret="app-workload-tls",
                         after=after,
@@ -280,8 +254,8 @@ async def a_policy_granted_after_the_sandbox_is_running_takes_effect(
                     assert admitted.outcome == Decision.OUTCOME_ALLOW, f"{admitted!r}\n{turn.transcript}"
                     assert admitted.policy == runtime_grant.POLICY_SET, f"{admitted!r}"
 
-    current = await client.get_environment(view.target)
-    assert current.target.uid == view.target.uid
+    current = await client.get_environment(view)
+    assert current.uid == view.uid
     assert current.kubernetes_diagnostics.HasField("pod")
     assert current.kubernetes_diagnostics.pod.uid == view.kubernetes_diagnostics.pod.uid, (
         "the live policy grant must take effect without replacing the running Pod"

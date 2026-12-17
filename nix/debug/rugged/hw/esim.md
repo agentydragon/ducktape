@@ -97,7 +97,7 @@ After step 5, the modem registers on Google Fi (5G NR, 92% signal observed).
 ### Remaining work
 
 Cold boot and the libqmi 1.38 path are tracked in <modem.md>. Suspend/resume
-remains under investigation; see <../../../../debug/rugged/suspend/README.md>.
+remains under investigation; see <suspend_research/README.md>.
 
 ### Google Fi APN
 

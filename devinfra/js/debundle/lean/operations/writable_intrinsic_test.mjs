@@ -24,7 +24,7 @@ for (const name of process.env.FIXTURES.split(",")) {
   const out = path.join(mkdtempSync(path.join(process.env.TEST_TMPDIR, "writable-intrinsic-")), "split");
   const cli = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", "--host-promise", "ecmascript", entry, path.join(fixture, "operations.json"), out],
+    ["--host-promise", "ecmascript", entry, path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   const verdict = JSON.parse(cli.stdout);
@@ -35,6 +35,7 @@ for (const name of process.env.FIXTURES.split(",")) {
   } else {
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(verdict.status, "accepted");
+    assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
     const actual = observe(path.join(out, "entry.mjs"));
     console.log(
       JSON.stringify({

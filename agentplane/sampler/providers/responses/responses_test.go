@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +20,26 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
+	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
+
+// The sampler caches instruments on first use. Install the reader before any
+// test can initialize them and compare per-sample deltas below.
+var terminalMetricsReader = sdkmetric.NewManualReader()
+
+func TestMain(m *testing.M) {
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(terminalMetricsReader))
+	otel.SetMeterProvider(provider)
+	code := m.Run()
+	if err := provider.Shutdown(context.Background()); err != nil {
+		code = 1
+	}
+	os.Exit(code)
+}
 
 func testToolSurface(encoding protocol.ExecEncoding) protocol.ToolSurface {
 	description := "Execute JavaScript source."
@@ -82,79 +103,159 @@ func TestProviderKeepsOpaqueLargeJSONNumbersExact(t *testing.T) {
 	}
 }
 
-func TestProviderFailureDiagnosticsKeepEvents(t *testing.T) {
-	stream := strings.Join([]string{
-		`data: {"type":"response.failed","response":{"status":"failed","provider_error":{"code":"fixture"}}}`,
-		"",
-		"",
-	}, "\n")
-	response, err := readStream(context.Background(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) {
-		t.Fatalf("failed provider response=%+v err=%v; want a known failure", response, err)
-	}
-	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"provider_error":{"code":"fixture"}`) {
-		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
-	}
-	if got := err.Error(); got != "The Responses API reported an error (fixture)." {
-		t.Fatalf("error = %q", got)
-	}
-}
-
 func TestResponsesStreamFailureMessages(t *testing.T) {
 	for _, test := range []struct {
 		name     string
 		terminal string
 		want     string
+		kind     protocol.ProviderFailureKind
 	}{
 		{
 			name:     "context window",
 			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_too_large","message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}}`,
 			want:     "Your input exceeds the context window of this model. Please adjust your input and try again. (context_too_large)",
+			kind:     protocol.ProviderFailureRejected,
+		},
+		{
+			name:     "context length exceeded",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"context_length_exceeded","message":"Input too long."}}}`,
+			want:     "Input too long. (context_length_exceeded)",
+			kind:     protocol.ProviderFailureContextOverflow,
+		},
+		{
+			name:     "provider error code only",
+			terminal: `{"type":"response.failed","response":{"status":"failed","provider_error":{"code":"fixture"}}}`,
+			want:     "The Responses API reported an error (fixture).",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "top-level error",
 			terminal: `{"type":"error","code":"invalid_request","message":"Invalid input."}`,
 			want:     "Invalid input. (invalid_request)",
+			kind:     protocol.ProviderFailureRejected,
+		},
+		{
+			name:     "retry code comes from the shown diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"message":"Input too long."},"provider_error":{"code":"server_error"}}}`,
+			want:     "Input too long.",
+			kind:     protocol.ProviderFailureRejected,
+		},
+		{
+			name:     "other invalid request stays permanent",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Invalid input."}}}`,
+			want:     "Invalid input. (invalid_request_error)",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "incomplete",
 			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}`,
 			want:     "The Responses API returned an incomplete response (max_output_tokens).",
+			kind:     protocol.ProviderFailureOutputLimit,
+		},
+		{
+			name:     "content filter",
+			terminal: `{"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}}`,
+			want:     "The Responses API returned an incomplete response (content_filter).",
+			kind:     protocol.ProviderFailureContentFilter,
+		},
+		{
+			name:     "numeric code keeps the diagnostic",
+			terminal: `{"type":"response.failed","response":{"status":"failed","error":{"code":429,"message":"Too many requests."}}}`,
+			want:     "Too many requests. (429)",
+			kind:     protocol.ProviderFailureRejected,
 		},
 		{
 			name:     "missing diagnostic",
 			terminal: `{"type":"response.failed","response":{"status":"failed"}}`,
 			want:     "The Responses API reported a failed response.",
+			kind:     protocol.ProviderFailureRejected,
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			stream := "data: " + `{"type":"response.created","response":{"instructions":"fixture prompt"}}` + "\n\ndata: " + test.terminal + "\n\n"
 			_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
-			var known *protocol.KnownFailureError
-			if !errors.As(err, &known) || err.Error() != test.want {
-				t.Fatalf("error = %v, want known failure %q", err, test.want)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != test.kind || err.Error() != test.want {
+				t.Fatalf("error = %#v, want %s failure %q", err, test.kind, test.want)
 			}
 		})
 	}
 }
 
-func TestResponsesTransientErrorsAreRetryable(t *testing.T) {
-	for _, terminal := range []string{
-		`{"type":"error","code":"request_timeout","message":"stream disconnected before completion"}`,
-		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`,
-		`{"type":"error","code":"server_error","message":"Internal error."}`,
-		`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`,
-		`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`,
-		`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`,
-		`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`,
+func TestResponsesRetriedFailureKinds(t *testing.T) {
+	for _, test := range []struct {
+		terminal string
+		kind     protocol.ProviderFailureKind
+	}{
+		{`{"type":"error","code":"request_timeout","message":"stream disconnected before completion"}`, protocol.ProviderFailureRequestTimeout},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_error","message":"An error occurred while processing your request. Please include the request ID req-fixture in your message."}}}`, protocol.ProviderFailureServerError},
+		{`{"type":"error","code":"server_error","message":"Internal error."}`, protocol.ProviderFailureServerError},
+		{`{"type":"error","code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"server_is_overloaded","message":"Our servers are currently overloaded. Please try again later."}}}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"error","code":"model_at_capacity","message":"Selected model is at capacity. Please try a different model."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"error","message":"Selected model is at capacity. Please try a different model."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"error","code":"fixture_unlisted","message":"Our servers are currently overloaded. Please try again later."}`, protocol.ProviderFailureOverloaded},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"rate_limit_exceeded","message":"fixture"}}}`, protocol.ProviderFailureRateLimited},
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"slow_down","message":"fixture"}}}`, protocol.ProviderFailureOverloaded},
+		// Observed terminal of staging response resp_pbjPcNco… on 2026-12-16; see requestBlocked.
+		{`{"type":"response.failed","response":{"status":"failed","error":{"code":"invalid_request_error","message":"Request blocked.","provider_specific_fields":{"code":"invalid_request_error"}},"output":[]}}`, protocol.ProviderFailureBlocked},
 	} {
-		stream := "data: " + terminal + "\n\n"
+		stream := "data: " + test.terminal + "\n\n"
 		_, err := readStream(t.Context(), strings.NewReader(stream), nil, protocol.ProviderHooks{})
-		var transient *protocol.ProviderTransientError
-		if !errors.As(err, &transient) {
-			t.Fatalf("terminal %s: error = %v, want transient retry", terminal, err)
+		var failure *protocol.ProviderFailure
+		if !errors.As(err, &failure) || failure.Kind != test.kind {
+			t.Fatalf("terminal %s: error = %#v, want %s", test.terminal, err, test.kind)
 		}
+	}
+}
+
+func TestResponsesMalformedStreams(t *testing.T) {
+	for _, data := range []string{
+		`not json`,
+		`{"type":"response.output_item.done"}`,
+		`{"type":"response.completed"}`,
+	} {
+		_, err := readStream(t.Context(), strings.NewReader("data: "+data+"\n\n"), nil, protocol.ProviderHooks{})
+		var failure *protocol.ProviderFailure
+		if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+			t.Fatalf("event %s: error = %#v, want malformed output", data, err)
+		}
+	}
+}
+
+func TestResponsesRepeatedOutputItemDone(t *testing.T) {
+	const call = `{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"exec","arguments":"{}"}`
+	const completed = `{"type":"response.completed","response":{"status":"completed"}}`
+	events := func(items ...string) string {
+		var stream strings.Builder
+		for _, item := range items {
+			stream.WriteString(`data: {"type":"response.output_item.done","item":` + item + "}\n\n")
+		}
+		stream.WriteString("data: " + completed + "\n\n")
+		return stream.String()
+	}
+
+	// The same item in another key order is the same item.
+	reordered := `{"call_id":"call_fixture","type":"function_call","id":"fc_fixture","arguments":"{}","name":"exec"}`
+	result, err := readStream(t.Context(), strings.NewReader(events(call, reordered)), nil, protocol.ProviderHooks{})
+	if err != nil || len(result.Output) != 1 {
+		t.Fatalf("identical repeat: output=%d err=%v, want one item", len(result.Output), err)
+	}
+
+	changed := `{"type":"function_call","id":"fc_fixture","call_id":"call_fixture","name":"exec","arguments":"{\"code\":\"1\"}"}`
+	_, err = readStream(t.Context(), strings.NewReader(events(call, changed)), nil, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("conflicting repeat: error = %#v, want malformed output", err)
+	}
+}
+
+func TestResponsesStreamPastLimitIsMalformedOutput(t *testing.T) {
+	stream := strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1))
+	_, err := readStream(t.Context(), stream, nil, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("error = %v, want a malformed-output failure", err)
 	}
 }
 
@@ -167,19 +268,93 @@ func TestProviderRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 				_, _ = io.WriteString(w, `{"error":"fixture"}`)
 			}))
 			defer server.Close()
-			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
-			var transient *protocol.ProviderTransientError
-			if !errors.As(err, &transient) || transient.RetryAfter != 7*time.Second {
-				t.Fatalf("HTTP %d error=%v, want transient with Retry-After 7s", status, err)
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, nil, nil, false, protocol.ProviderHooks{})
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.RetryAfter != 7*time.Second {
+				t.Fatalf("HTTP %d error=%v, want provider failure with Retry-After 7s", status, err)
 			}
 		})
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
 	defer server.Close()
-	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) {
-		t.Fatalf("HTTP 400 error=%v, want a permanent provider rejection", err)
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, nil, nil, false, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+	}
+}
+
+func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	for _, omitCapture := range []bool{false, true} {
+		t.Run(fmt.Sprintf("omit_capture_%t", omitCapture), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("x-request-id", "req_responses_fixture")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			recorder := &providertest.EvidenceRecorder{}
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false,
+				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+			}
+			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_responses_fixture") || strings.Contains(reason, body) {
+				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
+			}
+			wantWire := body
+			if omitCapture {
+				wantWire = ""
+			}
+			if string(recorder.Wire) != wantWire || !recorder.HeadRecorded {
+				t.Fatalf("wire=%q head=%t, want wire=%q and durable response head", recorder.Wire, recorder.HeadRecorded, wantWire)
+			}
+		})
+	}
+}
+
+type observedProviderEvidence struct {
+	providertest.EvidenceRecorder
+	observations []*eventpb.Event
+	payloads     []protocol.ProviderEvidence
+}
+
+func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
+	for _, record := range records {
+		r.observations = append(r.observations, record.Observations...)
+		r.payloads = append(r.payloads, record.Payload)
+	}
+	return r.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"item_fixture\",\"delta\":\"parsed\"}\n\n")
+		_, _ = io.WriteString(w, "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n")
+	}))
+	defer server.Close()
+
+	recorder := &observedProviderEvidence{}
+	response, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil || response == nil {
+		t.Fatalf("response=%+v error=%v", response, err)
+	}
+	if !recorder.HeadRecorded || len(recorder.Wire) != 0 || recorder.SemanticProgress == 0 {
+		t.Fatalf("head=%t wire=%q semantic progress=%d", recorder.HeadRecorded, recorder.Wire, recorder.SemanticProgress)
+	}
+	if !slices.ContainsFunc(recorder.observations, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("provider observations were lost with raw capture omitted: %v", recorder.observations)
+	}
+	for _, payload := range recorder.payloads {
+		if _, ok := payload.(protocol.WireBytes); ok {
+			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+		}
 	}
 }
 
@@ -190,18 +365,99 @@ func TestProviderOmitsAuthorizationHeaderForSVIDAuthentication(t *testing.T) {
 		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer server.Close()
-	_, _ = Sample(t.Context(), server.Client(), server.URL, "", []byte(`{}`), Config{Dialect: DialectLite}, nil, nil, false, protocol.ProviderHooks{})
+	_, _ = Sample(t.Context(), server.Client(), server.URL, "", []byte(`{}`), DialectLite, nil, nil, false, protocol.ProviderHooks{})
 	if authorizationPresent {
 		t.Fatal("SVID-authenticated request carried an Authorization header")
 	}
 }
 
-func TestResponsesTruncatedStreamIsProviderTransient(t *testing.T) {
+func TestResponsesTruncatedStream(t *testing.T) {
 	response, err := readStream(t.Context(), strings.NewReader("data: {\"type\":\"response.created\"}\n\n"), nil, protocol.ProviderHooks{})
-	var transient *protocol.ProviderTransientError
-	if response != nil || !errors.As(err, &transient) {
-		t.Fatalf("truncated Responses stream=%+v err=%v, want provider-transient failure", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureTruncated {
+		t.Fatalf("truncated Responses stream=%+v err=%v, want a truncated failure", response, err)
 	}
+}
+
+func TestTerminalCompletionMetrics(t *testing.T) {
+	const created = "data: {\"type\":\"response.created\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	commitErr := errors.New("commit failed")
+	progressErr := errors.New("progress failed")
+	for _, tc := range []struct {
+		name      string
+		chunks    []string
+		wantReads int64
+		wantErr   error
+	}{
+		{"shared read", []string{created + done}, 1, nil},
+		{"partial next frame and split delimiter", []string{
+			": ping\r\n\r\n", created + "data: {\"type\":\r\n",
+			"data: \"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\r\n\r", "\n",
+		}, 3, nil},
+		{"separate reads", []string{created, done}, 1, nil},
+		{"failed parsed commit", []string{done}, 0, commitErr},
+		{"progress failed after commit", []string{done}, 1, progressErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var parts []io.Reader
+			for _, chunk := range tc.chunks {
+				parts = append(parts, strings.NewReader(chunk))
+			}
+			client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(io.MultiReader(parts...))}, nil
+			})}
+			sink := &providertest.EvidenceRecorder{}
+			var hooks protocol.ProviderHooks
+			switch tc.wantErr {
+			case commitErr:
+				sink.Fail = func(e protocol.ProviderEvidence) error {
+					if _, ok := e.(streamEvent); ok {
+						return commitErr
+					}
+					return nil
+				}
+			case progressErr:
+				hooks.Progress = func() error { return progressErr }
+			}
+			before := terminalMetrics(t)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), DialectLite, sink, nil, false, hooks)
+			if !errors.Is(err, tc.wantErr) || string(sink.Wire) != strings.Join(tc.chunks, "") {
+				t.Fatalf("sample error %v, recorded wire %q", err, sink.Wire)
+			}
+			after := terminalMetrics(t)
+			want := uint64(1)
+			if tc.wantReads == 0 {
+				want = 0
+			}
+			if after.readCount-before.readCount != want || after.readSum-before.readSum != tc.wantReads ||
+				after.timeCount-before.timeCount != want || (want == 1 && after.seconds <= before.seconds) {
+				t.Fatalf("before %+v, after %+v, want %d samples and %d reads", before, after, want, tc.wantReads)
+			}
+		})
+	}
+}
+
+type terminalTotals struct {
+	readCount, timeCount uint64
+	readSum              int64
+	seconds              float64
+}
+
+func terminalMetrics(t *testing.T) terminalTotals {
+	t.Helper()
+	var totals terminalTotals
+	for _, m := range metrics.Collect(t, terminalMetricsReader) {
+		switch m.Name {
+		case "sampler_terminal_wire_reads":
+			p := m.Data.(metricdata.Histogram[int64]).DataPoints[0]
+			totals.readCount, totals.readSum = p.Count, p.Sum
+		case "sampler_terminal_first_read_to_commit_seconds":
+			p := m.Data.(metricdata.Histogram[float64]).DataPoints[0]
+			totals.timeCount, totals.seconds = p.Count, p.Sum
+		}
+	}
+	return totals
 }
 
 func TestProviderAcceptsAntigravityLiteLLMTerminalOutputDifferences(t *testing.T) {
@@ -269,7 +525,7 @@ func TestProviderSemanticProgressResetsIdleBudgetForSamplingAndCompaction(t *tes
 			ctx, hooks, progress := providertest.IdleBudget(t, 70*time.Millisecond)
 			client := providerio.WithProviderResponseHeaderTimeout(server.Client(), 250*time.Millisecond)
 			recorder := &providertest.EvidenceRecorder{}
-			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, compaction, hooks)
+			response, err := Sample(ctx, client, server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, compaction, hooks)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -300,7 +556,7 @@ func TestRepeatedOutputItemTransitionsAndMissingIdentityDoNotRenewIdleBudget(t *
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 55*time.Millisecond)
 	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("duplicate item transitions error=%v, want semantic-idle timeout", err)
@@ -334,7 +590,7 @@ func TestKeepalivesAndEmptyProviderDeltasDoNotResetIdleBudget(t *testing.T) {
 
 	ctx, hooks, progress := providertest.IdleBudget(t, 45*time.Millisecond)
 	recorder := &providertest.EvidenceRecorder{}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
 	var timeout *protocol.ProviderPhaseTimeoutError
 	if !errors.As(err, &timeout) || timeout.Phase != protocol.ProviderTimeoutSemanticIdle {
 		t.Fatalf("keepalive-only stream error=%v, want semantic-idle timeout", err)
@@ -360,7 +616,7 @@ func TestEvidenceFailureStopsStreamWithoutReportingProgress(t *testing.T) {
 		}
 		return nil
 	}}
-	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), Config{Dialect: DialectLite}, recorder, nil, false, hooks)
+	_, err := Sample(ctx, providerio.WithProviderResponseHeaderTimeout(server.Client(), time.Second), server.URL, "Bearer fixture", []byte(`{}`), DialectLite, recorder, nil, false, hooks)
 	var persistenceErr *protocol.ProviderEvidencePersistenceError
 	if !errors.As(err, &persistenceErr) || !errors.Is(err, want) || recorder.SemanticProgress != 0 || progress.Load() != 0 {
 		t.Fatalf("evidence failure=%v, semantic progress writes=%d, idle callbacks=%d", err, recorder.SemanticProgress, progress.Load())
@@ -372,7 +628,7 @@ func TestResponsesRequestUsesCodexToolsAndPreservesOpaqueContext(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"type":"reasoning","encrypted_content":"opaque","provider_sequence":9007199254740993}`), &item); err != nil {
 		t.Fatal(err)
 	}
-	body, err := BuildRequest(RequestParams{Model: "fixture-model", Attribution: protocol.SessionAttribution{SessionID: "fixture-session"}, Items: []Item{item}, Tools: testToolSurface(protocol.ExecEncodingFreeform)}, Config{Dialect: DialectLite}, protocol.ExecEncodingFreeform)
+	body, err := BuildRequest(RequestParams{Model: "fixture-model", Attribution: protocol.SessionAttribution{SessionID: "fixture-session"}, Items: []Item{item}, Tools: testToolSurface(protocol.ExecEncodingFreeform)}, DialectLite, protocol.ExecEncodingFreeform)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,8 +679,7 @@ func TestResponsesRequestBuildsReasoningAndAttribution(t *testing.T) {
 			t.Run(string(dialect)+"/"+effort, func(t *testing.T) {
 				attribution := protocol.SessionAttribution{SessionID: "session", ThreadID: "thread", TurnID: "turn"}
 				params := RequestParams{Model: "fixture", Effort: effort, Attribution: attribution, Tools: testToolSurface(protocol.ExecEncodingJSON)}
-				config := Config{Dialect: dialect}
-				body, err := BuildRequest(params, config, protocol.ExecEncodingJSON)
+				body, err := BuildRequest(params, dialect, protocol.ExecEncodingJSON)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -453,7 +708,7 @@ func TestResponsesRequestBuildsReasoningAndAttribution(t *testing.T) {
 				} else if body.Reasoning != nil || len(body.Include) != 0 {
 					t.Fatal("standard request without effort includes reasoning configuration")
 				}
-				compaction, err := BuildCompactionRequest(params, config, protocol.ExecEncodingJSON)
+				compaction, err := BuildCompactionRequest(params, dialect, protocol.ExecEncodingJSON)
 				if dialect == DialectStandard {
 					if err == nil {
 						t.Fatal("standard compaction accepted")
@@ -528,8 +783,7 @@ func TestDialectAndExecEncodingAreIndependent(t *testing.T) {
 	for _, mode := range []Dialect{DialectStandard, DialectLite} {
 		for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingJSON, protocol.ExecEncodingFreeform} {
 			t.Run(string(mode)+"/"+string(encoding), func(t *testing.T) {
-				config := Config{Dialect: mode}
-				body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Tools: testToolSurface(encoding)}, config, encoding)
+				body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Tools: testToolSurface(encoding)}, mode, encoding)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -602,7 +856,7 @@ func TestDialectAndExecEncodingAreIndependent(t *testing.T) {
 					_, _ = w.Write([]byte("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"))
 				}))
 				defer server.Close()
-				if _, err := Sample(context.Background(), server.Client(), server.URL, "Bearer fixture", encoded, config, nil, nil, false, protocol.ProviderHooks{}); err != nil {
+				if _, err := Sample(context.Background(), server.Client(), server.URL, "Bearer fixture", encoded, mode, nil, nil, false, protocol.ProviderHooks{}); err != nil {
 					t.Fatal(err)
 				}
 			})
@@ -626,7 +880,7 @@ func TestStandardResponsesSerializesTextAndAsyncNotifications(t *testing.T) {
 		t.Fatal(err)
 	}
 	items := state.items
-	body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Items: items, Tools: testToolSurface(protocol.ExecEncodingJSON)}, Config{Dialect: DialectStandard}, protocol.ExecEncodingJSON)
+	body, err := BuildRequest(RequestParams{Model: "fixture", Attribution: protocol.SessionAttribution{SessionID: "session"}, Items: items, Tools: testToolSurface(protocol.ExecEncodingJSON)}, DialectStandard, protocol.ExecEncodingJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -968,7 +1222,8 @@ type streamObservations struct {
 	fail    error
 }
 
-func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+func (s *streamObservations) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
 	s.batches = append(s.batches, len(records))
 	if s.fail != nil {
 		return s.fail
@@ -1072,5 +1327,116 @@ func TestConfiguredBatchLimits(t *testing.T) {
 		if err != nil || !slices.Equal(sink.batches, tc.want) {
 			t.Fatalf("batches %v, want %v, err %v", sink.batches, tc.want, err)
 		}
+	}
+}
+
+func TestEnvironmentPrefixReindexesClone(t *testing.T) {
+	source := &Context{}
+	if err := source.AppendRecords([]json.RawMessage{json.RawMessage(`{"type":"function_call","name":"exec","call_id":"prepended","arguments":"{}"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	fork := source.Clone()
+	if err := fork.AddEnvironment([]protocol.ContentPart{{Type: "input_text", Text: "environment"}}, true, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, state := range []protocol.Context{source, fork} {
+		call, err := state.FindCall("prepended")
+		if err != nil || call.SourceRecord != i+1 {
+			t.Fatalf("call=%+v err=%v", call, err)
+		}
+	}
+}
+
+type overlapSink struct {
+	providertest.EvidenceRecorder
+	// Model a read ready at the store fence, a miss, or a rejected batch.
+	take bool
+	fail error
+}
+
+func (s *overlapSink) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	if next != nil {
+		if s.take {
+			// Synchronize the test at the point where the real store checks
+			// readiness, independent of goroutine scheduling.
+			select {
+			case wire := <-next:
+				records = append(records, protocol.EvidenceRecord{Payload: protocol.WireBytes{Bytes: wire}})
+			case <-time.After(5 * time.Second):
+				return errors.New("no overlapping read")
+			}
+		}
+		if s.fail != nil {
+			return s.fail
+		}
+	}
+	return s.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+func TestOverlappingWirePersistence(t *testing.T) {
+	const delta = "data: {\"type\":\"response.output_text.delta\",\"item_id\":\"i\",\"delta\":\"a\"}\n\n"
+	const done = "data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}\n\n"
+	failure := errors.New("store rejected batch")
+	for _, tc := range []struct {
+		name     string
+		take     bool
+		fail     error
+		batches  []int
+		progress int
+	}{
+		{"ready", true, nil, []int{1, 1, 1, 1, 2, 2, 1}, 4},
+		{"late", false, nil, []int{1, 1, 1, 1, 1, 1, 1, 1, 1}, 4},
+		{"failed joint commit", true, failure, []int{1, 1, 1, 1}, 1},
+		{"failed with blocked read", false, failure, []int{1, 1, 1, 1}, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sink := &overlapSink{take: tc.take, fail: tc.fail}
+			progress := 0
+			stopped := make(chan struct{})
+			client := &http.Client{Transport: httptransport.RoundTripperFunc(func(r *http.Request) (*http.Response, error) {
+				second := checkedRefill(func(p []byte) (int, error) {
+					if progress != 1 {
+						t.Error("read ahead before first projection committed")
+					}
+					return copy(p, delta), io.EOF
+				})
+				third := checkedRefill(func(p []byte) (int, error) {
+					defer close(stopped)
+					if !tc.take && tc.fail != nil {
+						<-r.Context().Done()
+						return 0, r.Context().Err()
+					}
+					return copy(p, delta), io.EOF
+				})
+				body := io.MultiReader(strings.NewReader(delta), second, third, strings.NewReader(done), checkedRefill(func([]byte) (int, error) {
+					t.Error("read past terminal")
+					return 0, io.EOF
+				}))
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(body)}, nil
+			})}
+			before := terminalMetrics(t)
+			_, err := Sample(t.Context(), client, "https://fixture.invalid", "", []byte("{}"), DialectLite, sink, nil, false, protocol.ProviderHooks{Progress: func() error {
+				progress++
+				return nil
+			}})
+			select {
+			case <-stopped:
+			default:
+				t.Fatal("returned with a pending read")
+			}
+			wantWire := delta + delta + delta + done
+			var wantTerminal uint64 = 1
+			if tc.fail != nil {
+				wantWire = delta + delta
+				wantTerminal = 0
+				if !errors.As(err, new(*protocol.ProviderEvidencePersistenceError)) {
+					t.Fatalf("expected persistence failure, got %v", err)
+				}
+			}
+			after := terminalMetrics(t)
+			if !errors.Is(err, tc.fail) || !slices.Equal(sink.Batches, tc.batches) || string(sink.Wire) != wantWire || progress != tc.progress || sink.SemanticProgress != tc.progress || after.readCount-before.readCount != wantTerminal || after.readSum-before.readSum != int64(wantTerminal) {
+				t.Fatalf("error %v batches %v progress %d durable %d wire %q terminal before %+v after %+v", err, sink.Batches, progress, sink.SemanticProgress, sink.Wire, before, after)
+			}
+		})
 	}
 }

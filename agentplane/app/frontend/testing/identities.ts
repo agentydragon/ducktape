@@ -8,7 +8,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import { clone, create } from "@bufbuild/protobuf";
 import { PERSONAL_IDENTITY_UID } from "../connections/testing/fixture";
 import { HOUR, ago } from "./clock";
-import { BINDINGS } from "./policies";
+import { BINDINGS, POLICY_SETS } from "./policies";
 import { IDENTITY_UID_LABEL } from "../policy/metadata";
 
 function identityFixture(name: string, description: string, gitOrigin = false): Identity {
@@ -47,7 +47,14 @@ export let identityBindings: PolicyBinding[] = [
   },
   { name: "referenced-identity-operator-grant", identity: "referenced-identity", source: "operator", sets: ["pypi"] },
 ]
-  .map(({ name, identity, source, sets, expires }) =>
+  .map((binding) => ({
+    ...binding,
+    refs: binding.sets.map((name) => ({
+      name,
+      uid: POLICY_SETS.find((policySet) => policySet.identity?.name === name)?.identity?.uid ?? `set-${name}`,
+    })),
+  }))
+  .map(({ name, identity, source, refs, expires }) =>
     create(PolicyBindingSchema, {
       identity: { namespace: "agentplane-visual", name, uid: `binding-${name}` },
       subjectIdentityUid: identity === "personal" ? PERSONAL_IDENTITY_UID : `identity-${identity}`,
@@ -60,7 +67,7 @@ export let identityBindings: PolicyBinding[] = [
             : {},
       spec: {
         subject: { identity: { name: identity } },
-        policySets: sets,
+        policySetRefs: refs,
         ...(expires ? { expiresAt: timestampFromDate(new Date(expires)) } : {}),
       },
       status: {
@@ -87,11 +94,10 @@ const identityCredentials = [
  * The Policy Service's DeleteIdentity: its Flux, unowned-binding and credential refusals, then garbage collection.
  * `validateOnly` runs the same refusals and deletes nothing.
  */
-export function deleteIdentity(name: string, uid: string | null, validateOnly: boolean): unknown {
-  const identity = identities.find((item) => item.identity?.name === name);
-  if (!identity) return undefined;
-  if (identity.identity?.uid !== uid)
-    return Response.json({ code: 10, message: "Identity changed; refresh the identities view" }, { status: 409 });
+export function deleteIdentity(uid: string, validateOnly: boolean): unknown {
+  const identity = identities.find((item) => item.identity?.uid === uid);
+  if (!identity?.identity) return Response.json({ code: 5, message: "Identity not found" }, { status: 404 });
+  const name = identity.identity.name;
   if ("kustomize.toolkit.fluxcd.io/name" in identity.labels)
     return Response.json({ code: 9, message: "Identity is managed by Flux" }, { status: 400 });
   const owned = (binding: PolicyBinding): boolean => !!uid && binding.labels[IDENTITY_UID_LABEL] === uid;

@@ -1,0 +1,975 @@
+// The central Sampler's settings file (JSON). AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL overrides database_url.
+// URL shapes, the direct executor address, the deprecated context_compatibility_groups, extra headers, chat compaction
+// templates, peer TLS details and time.Duration overflow are checked in Go (settings.Load).
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.sampler.config;
+
+import "agentplane/history_service/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/net/peertls/service_id.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.listeners"
+    message: "listen_tls.listen must differ from health_listen"
+    expression: "this.listen_tls.listen != this.health_listen"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.service_callers_client_ca"
+    message: "service_callers and admin_service_callers require listen_tls.client_ca_file"
+    expression: "size(this.service_callers) == 0 && size(this.admin_service_callers) == 0 || has(this.listen_tls.client_ca_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.model_connection"
+    message: "every model names a configured connection"
+    expression: "this.models.all(route, this.models[route].connection in this.connections)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.model_auth"
+    message: "anthropic_messages models need anthropic_api_key connection auth; other APIs need bearer or agentplane_ingress"
+    expression: "this.models.all(route, !(this.models[route].connection in this.connections) || [this.connections[this.models[route].connection].auth].all(auth, this.models[route].api == 'anthropic_messages' ? has(auth.anthropic_api_key) || auth.type == 'anthropic_api_key' : has(auth.bearer) || has(auth.agentplane_ingress) || auth.type in ['bearer', 'agentplane_ingress']))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.context_groups_form"
+    message: "set only one of context_compatibility_route_groups and the deprecated context_compatibility_groups"
+    expression: "size(this.context_compatibility_groups) == 0 || size(this.context_compatibility_route_groups) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.context_group_routes"
+    message: "context_compatibility_route_groups lists only configured model routes"
+    expression: "this.context_compatibility_route_groups.all(group, this.context_compatibility_route_groups[group].routes.all(route, route in this.models))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.context_group_membership"
+    message: "a model route belongs to at most one context compatibility group"
+    expression: "this.context_compatibility_route_groups.all(left, this.context_compatibility_route_groups.all(right, left == right || this.context_compatibility_route_groups[left].routes.all(route, !(route in this.context_compatibility_route_groups[right].routes))))"
+  };
+  // CLEANUP(added 2026-12-17): drop the responses.dialect branch when Responses.dialect is reserved.
+  option (buf.validate.message).cel = {
+    id: "settings.context_group_shape"
+    message: "a context compatibility group's routes share one API and Responses dialect"
+    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (has(model.responses.api_dialect) ? (model.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE ? 'lite' : 'standard') : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.omit_http_body_capture"
+    message: "omit_http_body_capture requires keep_http_bodies_after_export=false"
+    expression: "!this.omit_http_body_capture || !this.keep_http_bodies_after_export"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.http_body_capture"
+    message: "http_body_capture replaces keep_http_bodies_after_export and omit_http_body_capture; set only one form"
+    expression: "!has(this.http_body_capture) || !has(this.keep_http_bodies_after_export) && !has(this.omit_http_body_capture)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_target"
+    message: "history_tls requires history_target"
+    expression: "has(this.history_target) || !has(this.history_tls)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_caller"
+    message: "history_target needs history_tls with the central Sampler SVID"
+    expression: "!has(this.history_target) || this.history_tls.client_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_server"
+    message: "history_tls.server_uri must be spiffe://agentplane/history-ingress"
+    expression: "!has(this.history_tls) || this.history_tls.server_uri == 'spiffe://agentplane/history-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_target"
+    message: "gateway_tls requires gateway_target"
+    expression: "has(this.gateway_target) || !has(this.gateway_tls)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_caller"
+    message: "gateway_target needs gateway_tls with the central Sampler SVID"
+    expression: "!has(this.gateway_target) || this.gateway_tls.client_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.gateway_server"
+    message: "gateway_tls.server_uri must name the Gateway or Environments Runtime proxy listener"
+    expression: "!has(this.gateway_tls) || this.gateway_tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.execution_target"
+    message: "configure exactly one of gateway, insecure_localtest_direct_executor and the deprecated gateway_target and direct_executor_target"
+    expression: "[has(this.gateway), has(this.insecure_localtest_direct_executor), has(this.gateway_target), has(this.direct_executor_target)].filter(set, set).size() == 1"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.direct_executor_insecure_localtest"
+    message: "direct_executor_target and direct_executor_insecure_localtest must be configured together"
+    expression: "has(this.direct_executor_target) == this.direct_executor_insecure_localtest"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.provider_retry_backoff"
+    message: "the provider retry initial backoff must not exceed the maximum backoff"
+    expression: "(has(this.provider_retry_initial_backoff) ? this.provider_retry_initial_backoff : duration(string(this.provider_retry_initial_backoff_seconds) + 's')) <= (has(this.provider_retry_max_backoff) ? this.provider_retry_max_backoff : duration(string(this.provider_retry_max_backoff_seconds) + 's'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.shutdown_cleanup"
+    message: "the shutdown budget must leave at least 15 seconds after the shutdown drain for cleanup"
+    expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration(string(this.shutdown_budget_seconds) + 's')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration(string(this.shutdown_drain_seconds) + 's')) >= duration('15s')"
+  };
+  option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
+  option (buf.validate.message).oneof = {fields: ["history_export_coalesce_window", "history_export_coalesce_window_ms"]};
+  option (buf.validate.message).oneof = {fields: ["provider_response_header_timeout", "provider_response_header_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["provider_idle_timeout", "provider_idle_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["provider_progress_lease_coalescing", "provider_progress_lease_coalescing_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["provider_retry_initial_backoff", "provider_retry_initial_backoff_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["provider_retry_max_backoff", "provider_retry_max_backoff_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["provider_retry_window", "provider_retry_window_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["turn_timeout", "turn_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["setup_timeout", "setup_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["rpc_timeout", "rpc_timeout_seconds"] required: true};
+  option (buf.validate.message).oneof = {fields: ["effect_journal_timeout", "effect_journal_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["database_operation_timeout", "database_operation_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["executor_cleanup_timeout", "executor_cleanup_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["interrupt_cleanup_timeout", "interrupt_cleanup_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["history_export_timeout", "history_export_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["code_mode_observation_timeout", "code_mode_observation_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["executor_initialize_timeout", "executor_initialize_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["executor_reconnect_timeout", "executor_reconnect_timeout_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["shutdown_drain", "shutdown_drain_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["shutdown_budget", "shutdown_budget_seconds"]};
+  option (buf.validate.message).oneof = {fields: ["lease", "lease_seconds"] required: true};
+
+  // Namespace of executor environments.
+  string environment_namespace = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      max_len: 63
+      pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"
+    }
+  ];
+  agentplane.net.peertls.ClientTLS history_tls = 2;
+  // Deprecated: use gateway. See gateway_target.
+  agentplane.net.peertls.ClientTLS gateway_tls = 3 [deprecated = true];
+  Actions actions = 4;
+  // From this file or the environment, which wins.
+  string database_url = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // gRPC health-only plaintext listener.
+  string health_listen = 6 [
+    default = ":8081",
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // The server-authenticated TLS listener for HarnessHost and SamplerAdmin RPCs.
+  agentplane.net.peertls.ServerTLSListener listen_tls = 7 [(buf.validate.field).required = true];
+  map<string, Connection> connections = 8 [(buf.validate.field).map = {
+    min_pairs: 1
+    keys: {
+      string: {min_len: 1}
+    }
+  }];
+  // Keyed by model route.
+  // TODO: Rename models to routes. The same weights can be served through different providers or API shapes.
+  map<string, Model> models = 9 [(buf.validate.field).map = {
+    min_pairs: 1
+    keys: {
+      string: {min_len: 1}
+    }
+  }];
+  // Groups of model routes whose provider contexts are interchangeable, keyed by group name.
+  map<string, RouteGroup> context_compatibility_route_groups = 82 [(buf.validate.field).map.keys.string.pattern = "^\\S(?:.*\\S)?$"];
+  // Deprecated: use context_compatibility_route_groups. Each value is a list of route names, checked in Go.
+  // CLEANUP(added 2026-12-17): reserve once the producers write context_compatibility_route_groups (step 2 of the
+  // roll) and step 2 is deployed; then drop the google/protobuf/struct.proto import.
+  map<string, google.protobuf.ListValue> context_compatibility_groups = 10 [deprecated = true];
+  string platform_instructions = 11 [(buf.validate.field).string.pattern = "\\S"];
+  // Exact service SPIFFE IDs admitted on the mTLS listener.
+  repeated string service_callers = 12 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  // Exact service SPIFFE IDs admitted to SamplerAdmin RPCs.
+  repeated string admin_service_callers = 13 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  string code_mode_host = 14 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string executor_codex = 15 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string logs = 16 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // What happens to raw provider bodies. Unset reads the deprecated keep_http_bodies_after_export and
+  // omit_http_body_capture, whose defaults keep bodies.
+  HttpBodyCapture http_body_capture = 81 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use http_body_capture. True is HTTP_BODY_CAPTURE_KEEP; false is HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT,
+  // or HTTP_BODY_CAPTURE_OMIT with omit_http_body_capture.
+  // CLEANUP(added 2026-12-17): reserve this and omit_http_body_capture once the producers write http_body_capture
+  // (step 2 of the roll) and step 2 is deployed.
+  bool keep_http_bodies_after_export = 17 [
+    default = true,
+    deprecated = true
+  ];
+  // Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.
+  int32 http_body_gc_batch_size = 18 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4096
+  }];
+  // Periodically rescan pending History exports for a missed notification while body release is enabled.
+  google.protobuf.Duration http_body_gc_interval = 59 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 86400}
+  }];
+  // Deprecated: use http_body_gc_interval. CLEANUP(added 2026-12-16): remove after producers write http_body_gc_interval (contract PRs).
+  int32 http_body_gc_interval_s = 19 [
+    deprecated = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 86400
+    }
+  ];
+  // Deprecated: use http_body_capture HTTP_BODY_CAPTURE_OMIT. See keep_http_bodies_after_export.
+  bool omit_http_body_capture = 20 [deprecated = true];
+  string history_target = 21 [(buf.validate.field).string.min_len = 1];
+  reserved 22, 24;
+  reserved history_token_file, gateway_token_file;
+  // Where executor RPCs go.
+  oneof executor {
+    Gateway gateway = 83;
+    DirectExecutor insecure_localtest_direct_executor = 84;
+  }
+  // Deprecated: use gateway. gateway_target and gateway_tls, or direct_executor_target with
+  // direct_executor_insecure_localtest, are the legacy form.
+  // CLEANUP(added 2026-12-17): reserve gateway_target, gateway_tls, direct_executor_target and
+  // direct_executor_insecure_localtest once the producers write the executor oneof (step 2 of the roll) and step 2 is
+  // deployed.
+  string gateway_target = 23 [
+    deprecated = true,
+    (buf.validate.field).string.pattern = "^[^{}]+$"
+  ];
+  // Deprecated: use insecure_localtest_direct_executor. See gateway_target.
+  string direct_executor_target = 25 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Deprecated: use insecure_localtest_direct_executor. See gateway_target.
+  bool direct_executor_insecure_localtest = 26 [deprecated = true];
+  int32 max_live_sessions = 27 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Persist source references on sampler context records after all replicas can read them.
+  bool context_source_writes = 28;
+  // Write APB v1 zstd blocks after all replicas can read them.
+  bool event_block_v2_writes = 29;
+  int32 history_export_page_entries = 30 [
+    default = 16,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  int32 history_export_pages_per_turn = 31 [
+    default = 16,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum collection time before queueing fresh active-turn exports. Zero disables it.
+  google.protobuf.Duration history_export_coalesce_window = 60 [(buf.validate.field).duration = {
+    gte: {}
+    lte: {seconds: 1}
+  }];
+  // Deprecated: use history_export_coalesce_window. CLEANUP(added 2026-12-16): remove after producers write history_export_coalesce_window (contract PRs).
+  int32 history_export_coalesce_window_ms = 32 [
+    deprecated = true,
+    (buf.validate.field).int32 = {
+      gte: 0
+      lte: 1000
+    }
+  ];
+  // Pending entries that end a collection window, capped by the export page size.
+  int32 history_export_coalesce_entries = 33 [
+    default = 64,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  // An unset target_entries takes the Sampler's default, 128, not the History default.
+  agentplane.history_service.EventBlockProfile event_block_profile = 34;
+  // Time allowed for provider request transmission through response headers.
+  // Defaults to 120s.
+  google.protobuf.Duration provider_response_header_timeout = 61 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use provider_response_header_timeout. CLEANUP(added 2026-12-16): remove after producers write provider_response_header_timeout (contract PRs).
+  int32 provider_response_header_timeout_seconds = 35 [
+    deprecated = true,
+    default = 120,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.
+  // Defaults to 600s.
+  google.protobuf.Duration provider_idle_timeout = 62 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use provider_idle_timeout. CLEANUP(added 2026-12-16): remove after producers write provider_idle_timeout (contract PRs).
+  int32 provider_idle_timeout_seconds = 36 [
+    deprecated = true,
+    default = 600,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 provider_batch_events = 37 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 4096
+  }];
+  int32 provider_read_buffer_bytes = 38 [(buf.validate.field).int32 = {
+    gte: 16
+    lte: 1048576
+  }];
+  // Round progress lease expiry up to this interval.
+  // Defaults to 30s.
+  google.protobuf.Duration provider_progress_lease_coalescing = 63 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use provider_progress_lease_coalescing. CLEANUP(added 2026-12-16): remove after producers write provider_progress_lease_coalescing (contract PRs).
+  int32 provider_progress_lease_coalescing_seconds = 39 [
+    deprecated = true,
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Initial delay for a transient provider failure.
+  // Defaults to 1s.
+  google.protobuf.Duration provider_retry_initial_backoff = 64 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use provider_retry_initial_backoff. CLEANUP(added 2026-12-16): remove after producers write provider_retry_initial_backoff (contract PRs).
+  int32 provider_retry_initial_backoff_seconds = 40 [
+    deprecated = true,
+    default = 1,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum provider retry delay, including Retry-After.
+  // Defaults to 30s.
+  google.protobuf.Duration provider_retry_max_backoff = 65 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use provider_retry_max_backoff. CLEANUP(added 2026-12-16): remove after producers write provider_retry_max_backoff (contract PRs).
+  int32 provider_retry_max_backoff_seconds = 41 [
+    deprecated = true,
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Legacy retry window for rolling upgrades; used for all transient errors when neither provider_retry_window nor
+  // provider_retry_window_seconds is set.
+  int32 provider_capacity_retry_window_seconds = 42 [(buf.validate.field).int32.gte = 0];
+  // Retry transient provider failures for this long after the first failure; zero disables retries. Defaults to 600s
+  // when no retry window is set.
+  google.protobuf.Duration provider_retry_window = 66 [(buf.validate.field).duration.gte = {}];
+  // Deprecated: use provider_retry_window. CLEANUP(added 2026-12-16): remove after producers write provider_retry_window (contract PRs).
+  int32 provider_retry_window_seconds = 43 [
+    deprecated = true,
+    (buf.validate.field).int32.gte = 0
+  ];
+  // Attempt budget for host-loss recovery, including the first; transient errors use the retry window.
+  int32 provider_attempt_budget = 44 [
+    default = 3,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 16
+    }
+  ];
+  // Optional elapsed turn limit; unset means no maximum.
+  google.protobuf.Duration turn_timeout = 67 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use turn_timeout. CLEANUP(added 2026-12-16): remove after producers write turn_timeout (contract PRs).
+  int32 turn_timeout_seconds = 45 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum setup script duration.
+  // Defaults to 3600s.
+  google.protobuf.Duration setup_timeout = 68 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use setup_timeout. CLEANUP(added 2026-12-16): remove after producers write setup_timeout (contract PRs).
+  int32 setup_timeout_seconds = 46 [
+    deprecated = true,
+    default = 3600,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration rpc_timeout = 69 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use rpc_timeout. CLEANUP(added 2026-12-16): remove after producers write rpc_timeout (contract PRs).
+  int32 rpc_timeout_seconds = 47 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed to record executor outcomes and native evidence.
+  // Defaults to 5s.
+  google.protobuf.Duration effect_journal_timeout = 70 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use effect_journal_timeout. CLEANUP(added 2026-12-16): remove after producers write effect_journal_timeout (contract PRs).
+  int32 effect_journal_timeout_seconds = 48 [
+    deprecated = true,
+    default = 5,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Database operation deadline; defaults to the RPC timeout.
+  google.protobuf.Duration database_operation_timeout = 71 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use database_operation_timeout. CLEANUP(added 2026-12-16): remove after producers write database_operation_timeout (contract PRs).
+  int32 database_operation_timeout_seconds = 49 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Per-operation process and cell termination and close deadline.
+  // Defaults to 5s.
+  google.protobuf.Duration executor_cleanup_timeout = 72 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use executor_cleanup_timeout. CLEANUP(added 2026-12-16): remove after producers write executor_cleanup_timeout (contract PRs).
+  int32 executor_cleanup_timeout_seconds = 50 [
+    deprecated = true,
+    default = 5,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Overall interrupt cleanup deadline.
+  // Defaults to 15s.
+  google.protobuf.Duration interrupt_cleanup_timeout = 73 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use interrupt_cleanup_timeout. CLEANUP(added 2026-12-16): remove after producers write interrupt_cleanup_timeout (contract PRs).
+  int32 interrupt_cleanup_timeout_seconds = 51 [
+    deprecated = true,
+    default = 15,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deadline for a History export push, including connection establishment.
+  // Defaults to 30s.
+  google.protobuf.Duration history_export_timeout = 74 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use history_export_timeout. CLEANUP(added 2026-12-16): remove after producers write history_export_timeout (contract PRs).
+  int32 history_export_timeout_seconds = 52 [
+    deprecated = true,
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum requested wait for a JavaScript observation; execution can continue after yielding.
+  // Defaults to 300s.
+  google.protobuf.Duration code_mode_observation_timeout = 75 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use code_mode_observation_timeout. CLEANUP(added 2026-12-16): remove after producers write code_mode_observation_timeout (contract PRs).
+  int32 code_mode_observation_timeout_seconds = 53 [
+    deprecated = true,
+    default = 300,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed for the executor OpenSession initialization handshake.
+  // Defaults to 30s.
+  google.protobuf.Duration executor_initialize_timeout = 76 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use executor_initialize_timeout. CLEANUP(added 2026-12-16): remove after producers write executor_initialize_timeout (contract PRs).
+  int32 executor_initialize_timeout_seconds = 54 [
+    deprecated = true,
+    default = 30,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Time allowed to resume a retained executor session during a connection outage.
+  // Defaults to 120s.
+  google.protobuf.Duration executor_reconnect_timeout = 77 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use executor_reconnect_timeout. CLEANUP(added 2026-12-16): remove after producers write executor_reconnect_timeout (contract PRs).
+  int32 executor_reconnect_timeout_seconds = 55 [
+    deprecated = true,
+    default = 120,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Wait for active effects to settle before canceling them during shutdown.
+  // Defaults to 40s.
+  google.protobuf.Duration shutdown_drain = 78 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use shutdown_drain. CLEANUP(added 2026-12-16): remove after producers write shutdown_drain (contract PRs).
+  int32 shutdown_drain_seconds = 56 [
+    deprecated = true,
+    default = 40,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Maximum shutdown cleanup budget; must fit inside the Pod termination grace.
+  // Defaults to 55s.
+  google.protobuf.Duration shutdown_budget = 79 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use shutdown_budget. CLEANUP(added 2026-12-16): remove after producers write shutdown_budget (contract PRs).
+  int32 shutdown_budget_seconds = 57 [
+    deprecated = true,
+    default = 55,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration lease = 80 [(buf.validate.field).duration.gt = {seconds: 30}];
+  // Deprecated: use lease. CLEANUP(added 2026-12-16): remove after producers write lease (contract PRs).
+  int32 lease_seconds = 58 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 30
+  ];
+}
+
+// What the Sampler does with raw provider HTTP bodies.
+enum HttpBodyCapture {
+  HTTP_BODY_CAPTURE_UNSPECIFIED = 0;
+  // Capture bodies and keep the Sampler's copy.
+  HTTP_BODY_CAPTURE_KEEP = 1;
+  // Capture bodies and delete the Sampler's copy once History acknowledges the handoff. Without a History target,
+  // skip capture.
+  HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT = 2;
+  // Skip capture. Set only when History also discards bodies.
+  HTTP_BODY_CAPTURE_OMIT = 3;
+}
+
+// The Gateway or Environments Runtime proxy that relays executor RPCs.
+message Gateway {
+  option (buf.validate.message).cel = {
+    id: "gateway.caller"
+    message: "gateway tls must present the central Sampler SVID"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "gateway.server"
+    message: "gateway tls server_uri must name the Gateway or Environments Runtime proxy listener"
+    expression: "this.tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+  };
+
+  // A fixed address; placeholders are not supported.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[^{}]+$"
+  ];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// An executor dialed directly over plaintext gRPC, for local tests only.
+message DirectExecutor {
+  // A loopback IP address and port, checked in Go.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// Model routes, each named at most once.
+message RouteGroup {
+  repeated string routes = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+}
+
+message Actions {
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  agentplane.net.peertls.TLS tls = 2 [(buf.validate.field).required = true];
+}
+
+message Connection {
+  option (buf.validate.message).cel = {
+    id: "connection.tls_https"
+    message: "connection tls requires an https base_url"
+    expression: "!has(this.tls) || this.base_url.startsWith('https://')"
+  };
+  // CLEANUP(added 2026-12-17): delete with Auth.type; the auth messages' own rules replace it.
+  option (buf.validate.message).cel = {
+    id: "connection.credential"
+    message: "bearer and anthropic_api_key auth need exactly one of credential and credential_file; agentplane_ingress at most one"
+    expression: "!has(this.auth.type) || (this.auth.type == 'agentplane_ingress' ? !(has(this.auth.credential) && has(this.auth.credential_file)) : has(this.auth.credential) != has(this.auth.credential_file))"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.service_svid"
+    message: "service SVID authentication is only supported for agentplane_ingress connections"
+    expression: "has(this.auth.agentplane_ingress) || this.auth.type == 'agentplane_ingress' || !has(this.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.ingress_server"
+    message: "agentplane_ingress connections must verify the LLM ingress service"
+    expression: "!(has(this.auth.agentplane_ingress) || this.auth.type == 'agentplane_ingress') || !has(this.tls) || this.tls.server_uri == 'spiffe://agentplane/llm-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "connection.ingress_caller"
+    message: "agentplane_ingress needs either the central Sampler SVID or a credential, not both"
+    expression: "!(has(this.auth.agentplane_ingress) || this.auth.type == 'agentplane_ingress') || [has(this.auth.credential) || has(this.auth.credential_file) || has(this.auth.agentplane_ingress.credential) || has(this.auth.agentplane_ingress.credential_file)].all(credential, has(this.tls.client_uri) ? this.tls.client_uri == 'spiffe://agentplane/central-sampler' && !credential : credential)"
+  };
+
+  agentplane.net.peertls.ClientTLS tls = 1;
+  string base_url = 2 [(buf.validate.field).required = true];
+  Auth auth = 3 [(buf.validate.field).required = true];
+}
+
+message Auth {
+  option (buf.validate.message).cel = {
+    id: "auth.method"
+    message: "set exactly one of bearer, anthropic_api_key, agentplane_ingress and the deprecated type"
+    expression: "[has(this.bearer), has(this.anthropic_api_key), has(this.agentplane_ingress), has(this.type)].filter(set, set).size() == 1"
+  };
+  option (buf.validate.message).cel = {
+    id: "auth.legacy_credential"
+    message: "with an auth method message, set credential or credential_file inside it"
+    expression: "has(this.type) || !has(this.credential) && !has(this.credential_file)"
+  };
+
+  oneof method {
+    BearerAuth bearer = 4;
+    AnthropicApiKeyAuth anthropic_api_key = 5;
+    // Agentplane's LLM ingress. A Session executing as an Identity is sampled as a delegating actor for it (SPEC.md).
+    AgentplaneIngressAuth agentplane_ingress = 6;
+  }
+  // Deprecated: use the method oneof. type, credential and credential_file are the legacy form.
+  // CLEANUP(added 2026-12-17): reserve type, credential and credential_file once the producers write the method oneof
+  // (step 2 of the roll) and step 2 is deployed.
+  string type = 1 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "bearer",
+        "agentplane_ingress",
+        "anthropic_api_key"
+      ]
+    }
+  ];
+  string credential = 2 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string credential_file = 3 [
+    deprecated = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// The credential is inline or a file, read on each request so a rotated file takes effect.
+message BearerAuth {
+  oneof source {
+    option (buf.validate.oneof).required = true;
+    string credential = 1 [(buf.validate.field).string.min_len = 1];
+    string credential_file = 2 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// The credential is inline or a file, read on each request so a rotated file takes effect.
+message AnthropicApiKeyAuth {
+  oneof source {
+    option (buf.validate.oneof).required = true;
+    string credential = 1 [(buf.validate.field).string.min_len = 1];
+    string credential_file = 2 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// A projected workload token (credential or credential_file), or with neither, the central Sampler's service SVID
+// from the connection's tls.
+message AgentplaneIngressAuth {
+  oneof source {
+    string credential = 1 [(buf.validate.field).string.min_len = 1];
+    string credential_file = 2 [(buf.validate.field).string.min_len = 1];
+  }
+}
+
+// One model route: the provider settings and sampler policy for it.
+message Model {
+  option (buf.validate.message).cel = {
+    id: "model.chat_compaction_api"
+    message: "chat_compaction requires the chat_completions API"
+    expression: "!has(this.chat_compaction) || this.api == 'chat_completions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.chat_sampling_api"
+    message: "chat_sampling requires the chat_completions API"
+    expression: "!has(this.chat_sampling) || this.api == 'chat_completions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.responses_api"
+    message: "responses settings are required for, and only valid with, the responses API"
+    expression: "has(this.responses) == (this.api == 'responses')"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.anthropic_messages_api"
+    message: "anthropic_messages settings are required for, and only valid with, the anthropic_messages API"
+    expression: "has(this.anthropic_messages) == (this.api == 'anthropic_messages')"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.json_exec_encoding"
+    message: "anthropic_messages and chat_completions require exec_encoding json"
+    expression: "this.api == 'responses' || (has(this.exec_tool_encoding) ? this.exec_tool_encoding == agentplane.sampler.config.ExecEncoding.EXEC_ENCODING_JSON : this.exec_encoding == 'json')"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.anthropic_reasoning_efforts"
+    message: "anthropic_messages reasoning efforts must be low, medium, high, xhigh or max"
+    expression: "this.api != 'anthropic_messages' || this.reasoning_efforts.all(effort, effort in ['low', 'medium', 'high', 'xhigh', 'max'])"
+  };
+  option (buf.validate.message).cel = {
+    id: "model.auto_compact_tokens"
+    message: "auto_compact_tokens requires compaction support"
+    expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
+  };
+  option (buf.validate.message).oneof = {fields: ["response_header_timeout", "response_header_timeout_seconds"]};
+  option (buf.validate.message).oneof = {
+    fields: ["exec_tool_encoding", "exec_encoding"]
+    required: true
+  };
+
+  string connection = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string provider_model = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Public HTTP request headers retained in provider evidence. Never put credentials here.
+  map<string, string> extra_headers = 3;
+  // Overrides the service-wide provider response-header timeout for this route.
+  google.protobuf.Duration response_header_timeout = 13 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use response_header_timeout. CLEANUP(added 2026-12-16): remove after producers write response_header_timeout (contract PRs).
+  int32 response_header_timeout_seconds = 4 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 auto_compact_tokens = 5 [(buf.validate.field).int32.gt = 0];
+  string api = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "responses",
+        "anthropic_messages",
+        "chat_completions"
+      ]
+    }
+  ];
+  Responses responses = 7;
+  AnthropicMessages anthropic_messages = 8;
+  ChatCompaction chat_compaction = 9;
+  ChatSampling chat_sampling = 10;
+  ExecEncoding exec_tool_encoding = 14 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use exec_tool_encoding.
+  // CLEANUP(added 2026-12-17): reserve once the producers write exec_tool_encoding (step 2 of the enum roll).
+  string exec_encoding = 11 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "freeform",
+        "json"
+      ]
+    }
+  ];
+  repeated string reasoning_efforts = 12 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+}
+
+// How the model receives the exec tool.
+enum ExecEncoding {
+  EXEC_ENCODING_UNSPECIFIED = 0;
+  EXEC_ENCODING_FREEFORM = 1;
+  EXEC_ENCODING_JSON = 2;
+}
+
+message Responses {
+  option (buf.validate.message).oneof = {
+    fields: ["api_dialect", "dialect"]
+    required: true
+  };
+
+  ResponsesDialect api_dialect = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use api_dialect.
+  // CLEANUP(added 2026-12-17): reserve once the producers write api_dialect (step 2 of the enum roll).
+  string dialect = 1 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "lite",
+        "standard"
+      ]
+    }
+  ];
+}
+
+enum ResponsesDialect {
+  RESPONSES_DIALECT_UNSPECIFIED = 0;
+  RESPONSES_DIALECT_LITE = 1;
+  RESPONSES_DIALECT_STANDARD = 2;
+}
+
+message AnthropicMessages {
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.thinking_budget"
+    message: "thinking.budget_tokens must be less than max_tokens"
+    expression: "(!has(this.thinking.budget_tokens) || this.thinking.budget_tokens < this.max_tokens) && (!has(this.thinking.enabled) || this.thinking.enabled.budget_tokens < this.max_tokens)"
+  };
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.block_binding"
+    message: "thinking.block_binding requires thinking.type adaptive"
+    expression: "!has(this.thinking.block_binding) || this.thinking.type == 'adaptive'"
+  };
+  option (buf.validate.message).cel = {
+    id: "anthropic_messages.per_message_effort"
+    message: "per_message_effort requires adaptive thinking"
+    expression: "!this.per_message_effort || has(this.thinking.adaptive) || this.thinking.type == 'adaptive'"
+  };
+
+  int32 max_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  AnthropicThinking thinking = 2;
+  AnthropicPromptCache prompt_cache = 3;
+  bool cache_diagnostics = 4;
+  bool per_message_effort = 5;
+  bool strict_tool_input = 6;
+  bool eager_input_streaming = 7;
+  AnthropicCompaction compaction = 8;
+}
+
+message AnthropicThinking {
+  option (buf.validate.message).cel = {
+    id: "anthropic_thinking.mode"
+    message: "set exactly one of adaptive, disabled, enabled and the deprecated type"
+    expression: "[has(this.adaptive), has(this.disabled), has(this.enabled), has(this.type)].filter(set, set).size() == 1"
+  };
+  option (buf.validate.message).cel = {
+    id: "anthropic_thinking.budget_tokens"
+    message: "budget_tokens is required with, and only valid with, thinking.type enabled"
+    expression: "has(this.budget_tokens) == (this.type == 'enabled')"
+  };
+
+  // The request's thinking mode.
+  oneof mode {
+    AnthropicAdaptiveThinking adaptive = 4;
+    AnthropicDisabledThinking disabled = 5;
+    AnthropicEnabledThinking enabled = 6;
+  }
+  // Deprecated: use the mode oneof. type, budget_tokens and block_binding are the legacy form.
+  // CLEANUP(added 2026-12-17): reserve type, budget_tokens and block_binding once the producers write the mode oneof
+  // (step 2 of the roll) and step 2 is deployed.
+  string type = 1 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "adaptive",
+        "disabled",
+        "enabled"
+      ]
+    }
+  ];
+  int32 budget_tokens = 2 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  AnthropicBlockBinding block_binding = 3 [deprecated = true];
+}
+
+message AnthropicAdaptiveThinking {
+  AnthropicBlockBinding block_binding = 1;
+}
+
+message AnthropicDisabledThinking {}
+
+message AnthropicEnabledThinking {
+  int32 budget_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+}
+
+message AnthropicBlockBinding {
+  string prefix_mismatch_behavior = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "error",
+        "drop_block"
+      ]
+    }
+  ];
+}
+
+message AnthropicPromptCache {
+  string ttl = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "5m",
+        "1h"
+      ]
+    }
+  ];
+}
+
+message AnthropicCompaction {
+  int32 max_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 keep_recent_turns = 2 [(buf.validate.field).int32.gte = 0];
+}
+
+// Go templates; settings.Load checks that they render.
+message ChatCompaction {
+  int32 max_tokens = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // At least 9: a truncated user message must fit.
+  int32 keep_recent_tokens = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gte = 9
+  ];
+  string summary_prompt_template = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  ChatCompactionReplacement replacement = 4 [(buf.validate.field).required = true];
+}
+
+message ChatCompactionReplacement {
+  option (buf.validate.message).oneof = {
+    fields: ["message_role", "role"]
+    required: true
+  };
+
+  // The replacement message's role.
+  ChatRole message_role = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use message_role.
+  // CLEANUP(added 2026-12-17): reserve once the producers write message_role (step 2 of the enum roll).
+  string role = 1 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "assistant",
+        "user"
+      ]
+    }
+  ];
+  string template = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+enum ChatRole {
+  CHAT_ROLE_UNSPECIFIED = 0;
+  CHAT_ROLE_ASSISTANT = 1;
+  CHAT_ROLE_USER = 2;
+}
+
+// Only explicit tuning parameters belong here; neutral provider defaults are omitted.
+message ChatSampling {
+  option (buf.validate.message).cel = {
+    id: "chat_sampling.parameter"
+    message: "at least one sampling parameter is required"
+    expression: "has(this.top_p) || has(this.top_k) || has(this.max_tokens)"
+  };
+
+  double top_p = 1 [(buf.validate.field).double = {
+    gte: 0
+    lte: 1
+  }];
+  int32 top_k = 2 [(buf.validate.field).int32.gt = 0];
+  // Caps each sampling response, reasoning included. Compaction requests use chat_compaction.max_tokens instead.
+  int32 max_tokens = 3 [(buf.validate.field).int32.gt = 0];
+}

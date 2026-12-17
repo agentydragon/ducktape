@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      function descending(left, right) {
+        return EXPR ? NaN : right < left ? -1 : EXPR;
+      }
+    bindings: [descending]

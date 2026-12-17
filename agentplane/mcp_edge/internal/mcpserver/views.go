@@ -132,7 +132,7 @@ type execution struct {
 }
 
 type event struct {
-	Sequence int32     `json:"sequence"`
+	Sequence int64     `json:"sequence"`
 	State    string    `json:"state"`
 	At       time.Time `json:"at"`
 	// Actor is a callerActor or an operator; absent when no one is named.

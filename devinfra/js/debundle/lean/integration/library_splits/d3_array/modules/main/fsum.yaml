@@ -1,0 +1,17 @@
+source_matches:
+  - match: "class Adder { ANYTHING; add(value) { STMT_LIST; } valueOf() { STMT_LIST; } }"
+    bindings: [Adder]
+  - match: |
+      function fsum(values, accessor) {
+        const total = new Adder();
+        STMT_LIST;
+        return +total;
+      }
+    bindings: [fsum]
+  - match: |
+      function fcumsum(values, accessor) {
+        const total = new Adder();
+        STMT_LIST;
+        return Float64Array.from(ARGS);
+      }
+    bindings: [fcumsum]

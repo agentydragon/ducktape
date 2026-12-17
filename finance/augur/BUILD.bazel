@@ -145,3 +145,9 @@ py_library(
     name = "config_paths",
     srcs = ["config_paths.py"],
 )
+
+py_library(
+    name = "synthetic_months",
+    srcs = ["synthetic_months.py"],
+    deps = ["//finance:calendar_months"],
+)

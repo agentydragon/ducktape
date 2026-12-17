@@ -198,6 +198,39 @@ def compare (source : Original) (planned observed : Program) : Except String Pro
     throw "callable source text differs"
   compareNestedBindings planned observed
 
+/-- The text between the top-level items of a reread module, outside any item: before each
+item (after the hashbang), and after the last. -/
+private def gaps (observed : Program) : Except String (Array String × String) := do
+  let some text := observed.sourceText | throw "missing reread source text"
+  let source := Source.ofText text
+  let mut cursor := 0
+  let mut found := #[]
+  for top in observed.body do
+    let some span := top.span | throw "reread item has no source range"
+    found := found.push (← source.slice cursor span.start)
+    cursor := span.stop
+  let rest := ((← source.bytePosition cursor).extract text text.rawEndPos)
+  let unbanged := match observed.hashbang, found[0]? with
+    | some bang, some first => found.set! 0 (first.dropPrefix bang).toString
+    | _, _ => found
+  return (unbanged, rest)
+
+/-- Check that the gaps of a reread module hold exactly the `leading` text planned before
+each body item and only whitespace elsewhere. Comments never change the parse, so
+`compare` cannot see them; this keeps an injected, dropped or altered comment from
+passing as the planned module. -/
+def checkLeading (planned observed : Program) (leading : Array (Nat × String)) : Except String Unit := do
+  unless leading.all (·.1 < planned.body.size) do throw "leading text targets a missing item"
+  unless planned.body.size == observed.body.size do
+    if leading.isEmpty then return
+    throw "cannot place comments: reread item count differs"
+  let (found, rest) ← gaps observed
+  for (gap, i) in found.zipIdx do
+    let expected := String.join ((leading.toList.filter (·.1 == i)).map (·.2))
+    unless gap.trimAscii.toString == expected.trimAscii.toString do
+      throw s!"text before statement {i} differs from the planned comments"
+  unless rest.trimAscii.isEmpty do throw "unexpected text after the last statement"
+
 end ESTree.OutputCheck
 
 end

@@ -10,45 +10,6 @@ namespace CoreJS.OrdinaryEnum
 
 open LinkedBehavior
 
-/-- A single checked declaration in its actual linked environment. -/
-structure Site where
-  id : Nat
-  env : Env
-  self : Name
-  display : DisplayName
-  param : Name
-  body : Body
-  cell : Addr
-  linked : env.vars.lookup self = some cell
-  owned : cell.region = id + 1
-  nonempty : body.keys ≠ []
-  distinct : body.keys.Nodup
-  returns : body.returnsReceiver = true
-  depth : 2 ≤ body.depth
-
-def Site.unit (p : Site) : LinkedUnit :=
-  (p.id, .decl .var p.self (.call (.func (factory p.display p.param p.body))
-    [.logical .or (.var p.self) (.obj [])]), p.env)
-
-/-- The host-profile premises still missing for the fresh-allocation path of this enum. -/
-def Site.missingPromises (p : Site) (promises : List HostPromise) : List HostPromise :=
-  (p.body.keys.map HostPromise.objectPrototypeOwnAbsent).filter (!promises.contains ·)
-
-/-- Recognize the original arrow, its sole argument, the assignment tree,
-the returned receiver and the linked address of this declaration. -/
-def site? : (u : LinkedUnit) → Option ((p : Site) ×' p.unit = u)
-  | (id, .decl .var self (.call (.func (.mk display .arrow false [param] [.ret e]))
-      [.logical .or (.var x) (.obj [])]), env) => do
-    let ⟨b, body⟩ ← body? param e
-    let some c := env.vars.lookup self | none
-    if h : self = x ∧ env.vars.lookup self = some c ∧ c.region = id + 1 ∧ b.keys.Nodup ∧
-        b.returnsReceiver = true ∧ 2 ≤ b.depth ∧ b.keys ≠ [] then
-      let site : Site := ⟨id, env, self, display, param, b, c, h.2.1, h.2.2.1, h.2.2.2.2.2.2, h.2.2.2.1,
-        h.2.2.2.2.1, h.2.2.2.2.2.1⟩
-      return ⟨site, by rw [body, ← h.1]; rfl⟩
-    else none
-  | _ => none
-
 private def Site.action (p : Site) : M w Flow := do
   let v ← replay p.env p.display p.param p.body true
   writeVar p.env p.self v

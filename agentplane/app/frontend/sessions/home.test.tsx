@@ -41,13 +41,13 @@ const THREADS = [
   threadView({
     metadata: { threadId: "t-1", name: "Alpha thread" },
     summary: {
-      sandbox: { name: SANDBOX.target!.name, uid: SANDBOX.target!.uid },
+      environment: { name: SANDBOX.name, uid: SANDBOX.uid },
       lastEventAt: timestampFromDate(new Date("2026-01-01T11:58:00Z")),
     },
   }),
   threadView({
     metadata: { threadId: "t-2", name: "Beta thread" },
-    summary: { sandbox: { name: SANDBOX.target!.name, uid: SANDBOX.target!.uid } },
+    summary: { environment: { name: SANDBOX.name, uid: SANDBOX.uid } },
   }),
 ];
 

@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var Hooks = class { ANYTHING; static passThroughHooks = EXPR; ANYTHING; };
+    bindings: [Hooks]

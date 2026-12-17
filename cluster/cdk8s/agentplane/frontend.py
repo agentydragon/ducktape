@@ -7,13 +7,14 @@ from constructs import Construct
 from cluster.cdk8s import node_scheduling
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.probes import http_probe
 from cluster.cdk8s.providers.cilium.network_policy import IngressRule, NetworkPolicy, deny_all_egress
 from cluster.cdk8s.service_ref import Port, ServiceRef
 
 NAME = "frontend"
-_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-frontend"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-frontend"
 
 
 def service(namespace: str) -> ServiceRef:
@@ -43,7 +44,7 @@ class Frontend(Construct):
                 memory=MemoryResources(request=Size.mebibytes(32), limit=Size.mebibytes(128)),
             ),
             placement=node_scheduling.HIL_OVH,
-            registry_secret_name="forgejo-images-creds",
+            registry_secret_name=image_automation.GITLAB_PULL_SECRET,
             automount_service_account_token=False,
             read_only_root_filesystem=True,
         )
@@ -51,6 +52,7 @@ class Frontend(Construct):
 
     def add_platform_resources(self) -> None:
         # Exact root matches preserve existing root-level API URLs. The UI uses /#/ routes.
+        # /chunks holds the bundle's split chunks (`chunk_names` in agentplane/app/frontend/BUILD.bazel).
         https_route(
             self,
             "httproute",
@@ -58,6 +60,7 @@ class Frontend(Construct):
             hostnames=[self.props.hostname],
             backend=self.service,
             paths=["/", "/index.html", "/main.js", "/main.css", "/sw.js", "/favicon.svg"],
+            path_prefix="/chunks",
         )
         NetworkPolicy(
             self,

@@ -1,6 +1,6 @@
 // Package sandboxclaims is the Sandbox Controller's side of the Identity delete rule: a Sandbox claims the Identity
 // incarnation its `spec.identity` names for as long as it names it, so PolicyService refuses to delete the Identity
-// meanwhile (plans/identity_ownership.md, "Identity claims").
+// meanwhile (agentplane/policy_controller/SPEC.md, "Identity claims").
 //
 // The claim key is the Sandbox's own `namespace/name/uid`. The UID does not exist before the Sandbox does, so a create
 // registers right after the Sandbox is created and deletes it again if that fails; every other bind registers before
@@ -96,17 +96,6 @@ func (o *Owner) Release(ctx context.Context, identityUID, key string) error {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	return o.claims.Release(ctx, identityUID, key)
-}
-
-// ClaimedUID reads the exact claim a legacy record already holds. A name match alone is no evidence.
-func (o *Owner) ClaimedUID(ctx context.Context, sandbox *sandboxapi.Sandbox) (string, error) {
-	if !o.Enabled() || sandbox.Spec.Identity == nil {
-		return "", nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
-	defer cancel()
-	uid, _, err := o.claims.ClaimedUID(ctx, sandbox.Spec.Identity.Name, Key(sandbox))
-	return uid, err
 }
 
 // Hold makes the claim of an existing Sandbox the one on identity, which the Identity view says is what it names. It

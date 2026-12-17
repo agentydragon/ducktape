@@ -1,0 +1,23 @@
+source_matches:
+  - match: |
+      function quantile(values, probability, accessor) {
+        if (EXPR) {
+          if (EXPR) return min(values);
+          if (EXPR) return max(values);
+          STMT_LIST;
+        }
+      }
+    bindings: [quantile]
+  - match: |
+      function quantileSorted(values, probability, accessor = number) {
+        if (EXPR) {
+          if (EXPR) return +accessor(values[0], 0, values);
+          STMT_LIST;
+        }
+      }
+    bindings: [quantileSorted]
+  - match: |
+      function quantileIndex(values, probability, accessor = number) {
+        AST_CONTAINS_BINDING(greatest);
+      }
+    bindings: [quantileIndex]

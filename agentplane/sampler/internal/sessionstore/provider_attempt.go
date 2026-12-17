@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"time"
 
@@ -25,17 +26,38 @@ func (policy ProviderAttemptPolicy) validate() error {
 	return nil
 }
 
-func (s *Store) validateProviderFailure(failure ProviderAttemptFailure) error {
+// providerRetryPolicy is the transient provider retry policy. Transient retries continue until
+// window has elapsed since the step's first transient failure; zero disables them.
+type providerRetryPolicy struct {
+	initialBackoff, maxBackoff, window time.Duration
+}
+
+// delay doubles the initial backoff for each failed attempt, honoring the provider's hint, up to
+// the cap.
+func (p providerRetryPolicy) delay(attempt int, hint time.Duration) time.Duration {
+	delay := p.initialBackoff
+	for i := 1; i < attempt && delay < p.maxBackoff; i++ {
+		delay += min(delay, p.maxBackoff-delay)
+	}
+	return min(max(delay, hint), p.maxBackoff)
+}
+
+// providerRetryDue holds when a transient attempt's successor may start now. Callers that act on
+// it re-evaluate it under the intent's row lock.
+const providerRetryDue = `COALESCE(provider_failure_class,'')='transient' AND provider_retry_not_before<=clock_timestamp()
+	AND provider_attempt_no<provider_attempt_budget`
+
+func validateProviderFailure(failure ProviderAttemptFailure) error {
 	if failure.Reason == "" || len(failure.Reason) > 4096 {
 		return protocol.ErrInvalid
 	}
 	switch failure.Class {
 	case ProviderAttemptTransient:
-		if failure.RetryAfter <= 0 || failure.RetryAfter > s.providerRetryMaxBackoff || failure.RetryWindow < 0 {
+		if failure.RetryHint < 0 {
 			return protocol.ErrInvalid
 		}
 	case ProviderAttemptPermanent, ProviderAttemptInterrupted, ProviderAttemptDraining:
-		if failure.RetryAfter != 0 {
+		if failure.RetryHint != 0 {
 			return protocol.ErrInvalid
 		}
 	default:
@@ -178,7 +200,7 @@ const providerAttemptColumns = `id::text,provider_step_id::text,COALESCE(previou
 	provider_attempt_lease_until<=clock_timestamp(),COALESCE(provider_failure_class,''),
 	COALESCE(provider_retry_suppression,''),
 	(COALESCE(provider_failure_class,'')='transient' AND provider_retry_not_before IS NOT NULL AND provider_attempt_no<provider_attempt_budget),
-	COALESCE(COALESCE(provider_failure_class,'')='transient' AND provider_retry_not_before<=clock_timestamp() AND provider_attempt_no<provider_attempt_budget,FALSE),
+	COALESCE(` + providerRetryDue + `,FALSE),
 	GREATEST(COALESCE(EXTRACT(EPOCH FROM (provider_retry_not_before-clock_timestamp())),0),0),request_json,result_json`
 
 func scanProviderAttempt(row rowScanner) (*ProviderAttempt, IntentPayload, error) {
@@ -330,6 +352,15 @@ func (state *ProviderAdvanceState) read(ctx context.Context, tx *sql.Tx, owner O
 	if conversationID != owner.ConversationID {
 		return protocol.ErrPrecondition
 	}
+	return state.readLocked(ctx, tx, owner, sessionID, conversation, activeCommand, activeTurn, sessionBlocked)
+}
+
+// readLocked also serves tool settlement, which already holds both row locks
+// and must keep its result and the new dispatch in one pending journal batch.
+func (state *ProviderAdvanceState) readLocked(ctx context.Context, tx *sql.Tx, owner Owner, sessionID string, conversation *Conversation,
+	activeCommand, activeTurn sql.NullString, sessionBlocked bool,
+) error {
+	var err error
 	state.Attribution = providerAttribution(sessionID, activeTurn)
 	state.API, state.Stopped = conversation.API, conversation.Stopped
 	state.Pending = conversation.Pending
@@ -410,6 +441,16 @@ func (s *Store) CurrentProviderAttempt(ctx context.Context, owner Owner, session
 	return attempt, err
 }
 
+// ProviderCall names the provider call an attempt makes: the step it belongs to, shared by every retry
+// of one request, and its number within the step. The attempt is the intent itself.
+func (s *Store) ProviderCall(ctx context.Context, intentID string) (stepID string, attemptNo int, err error) {
+	err = s.transaction(ctx, "sampler.provider_call", func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT provider_step_id::text,provider_attempt_no FROM sampler_intent
+			WHERE id=$1 AND effect_kind IN ('sampling','compaction')`, intentID).Scan(&stepID, &attemptNo)
+	})
+	return stepID, attemptNo, err
+}
+
 // ProviderRecoveryFrontier returns the terminal explicit provider-abandon frontier belonging to
 // the still-accepted original command, including whether another attempt is allowed and its
 // DB-clock readiness. RetrySuppressed describes an interrupted or host-lost frontier; the latter
@@ -443,7 +484,7 @@ func (s *Store) ProviderRecoveryFrontier(ctx context.Context, owner Owner, sessi
 // observations remain untouched; sampling partial items are reconciled as ABSENT. Retry time is
 // written on this predecessor, so a crash before creating its successor loses no retry work.
 func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentID string, failure ProviderAttemptFailure) error {
-	if err := s.validateProviderFailure(failure); err != nil {
+	if err := validateProviderFailure(failure); err != nil {
 		return err
 	}
 	return s.transaction(ctx, "sampler.abandon_provider_attempt", func(ctx context.Context, tx *sql.Tx) error {
@@ -489,7 +530,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		}
 		// Pin one deadline for all transient failures across replica changes. Grant only
 		// the next attempt, so expiry stops retries even when the old attempt budget was larger.
-		window := failure.RetryWindow
+		window := s.providerRetry.window
 		if failure.Class == ProviderAttemptTransient && window == 0 {
 			budget = attemptNo
 		}
@@ -524,11 +565,14 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			}
 		}
 		if failure.Class == ProviderAttemptTransient && attemptNo < budget && frozenRequest && commandID.Valid && session.ActiveCommand != nil && commandID.String == *session.ActiveCommand {
+			delay := s.providerRetry.delay(attemptNo, failure.RetryHint)
 			_, err = tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()+make_interval(secs=>$2), provider_attempt_budget=$3
-				WHERE id=$1`, intentID, failure.RetryAfter.Seconds(), budget)
+				WHERE id=$1`, intentID, delay.Seconds(), budget)
 			if err != nil {
 				return err
 			}
+			slog.InfoContext(ctx, "transient provider failure", "session_id", session.ID, "attempt", attemptNo,
+				"retry_delay", delay, "retry_window", window)
 		}
 		// The sampler's own drain says nothing about the provider: grant the drained attempt's
 		// replacement so a rollout cannot spend the step's budget.
@@ -613,7 +657,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		var predecessor *ProviderAttempt
 		predecessor, request, err = scanProviderAttempt(tx.QueryRowContext(ctx, `SELECT `+providerAttemptColumns+`
 			FROM sampler_intent i WHERE i.id=$1 AND i.conversation_id=$2 AND i.provider_result_status='abandoned'
-				AND i.provider_retry_not_before<=clock_timestamp() AND i.provider_attempt_no<i.provider_attempt_budget
+				AND `+providerRetryDue+`
 				AND i.provider_command_id=$3
 				AND NOT EXISTS(SELECT 1 FROM sampler_intent n WHERE n.previous_provider_intent_id=i.id)
 			FOR UPDATE`, previousIntentID, owner.ConversationID, *session.ActiveCommand))

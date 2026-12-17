@@ -20,6 +20,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
@@ -31,11 +32,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func startTurnForStore(t *testing.T, store *sessionstore.Store, session *sessionstore.Session, owner sessionstore.Owner, commandID string) {
 	t.Helper()
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, commandID)
+	storetest.AdmitInput(t, store, session.ID, commandID, commandID)
 	if command, err := store.NextCommand(t.Context(), owner, session.ID); err != nil || command == nil || command.ID != commandID {
 		t.Fatalf("turn command=%v err=%v", command, err)
 	}
@@ -57,12 +59,12 @@ func outputTexts(items []responses.Item) []string {
 }
 
 func TestNotificationFollowsStepOutputsAndTurnEnd(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	if err := store.QueueNotification(t.Context(), owner, "exec-call", "cell", "idle"); !errors.Is(err, protocol.ErrPrecondition) {
 		t.Fatalf("notification without an active turn: %v", err)
 	}
 	startTurnForStore(t, store, session, owner, "turn")
-	sampling, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	sampling, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +127,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				name = string(api) + "/incarnation-change"
 			}
 			t.Run(name, func(t *testing.T) {
-				store := runtimetesting.NewStore(t, integrationDatabase)
+				store := storetest.New(t, integrationDatabase)
 				request := &sessionconfig.Configuration{
 					SessionId: uuid.NewString(),
 					Executor: &identitypb.SandboxDestination{
@@ -135,7 +137,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 					ExpectedIncarnationUid: "original",
 					Spec:                   &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"},
 				}
-				session, err := runtimetesting.OpenStoreSession(t, store, request, "fixture-account", api)
+				session, err := storetest.CreateSession(t, store, request, "fixture-account", api)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -147,7 +149,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 					t.Fatal(err)
 				}
 				startTurnForStore(t, store, session, owner, "turn")
-				sampling, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+				sampling, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -257,7 +259,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 	for _, ending := range []string{"interrupted", "effects_unknown", "failed"} {
 		t.Run(ending, func(t *testing.T) {
-			store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 			startTurnForStore(t, store, session, owner, "turn")
 			if err := store.QueueNotification(t.Context(), owner, "exec-call", "cell", "discarded"); err != nil {
 				t.Fatal(err)
@@ -265,12 +267,18 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 			var err error
 			if ending == "failed" {
 				commandID := "turn"
-				err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "fixture failure"}})
+				err = store.FailExecution(t.Context(), owner, session.ID, &commandID, &protocol.KnownFailureError{Message: "fixture failure", Evidence: map[string]any{"reason": "fixture failure"}})
 			} else {
 				err = store.FinishCommand(t.Context(), owner, session.ID, "turn", sessionstore.TurnResult(ending))
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if ending == "effects_unknown" {
+				owner, err = store.Claim(t.Context(), session.ConversationID, time.Minute)
+				if err != nil {
+					t.Fatal(err)
+				}
 			}
 			conversation, err := store.Read(t.Context(), owner)
 			if err != nil {
@@ -287,7 +295,7 @@ func TestNotificationIsDiscardedWhenTurnDoesNotComplete(t *testing.T) {
 }
 
 func TestCodeModeAcknowledgesNotificationOnlyAfterDurableQueue(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store = store
 	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, &executor.Executor{})
@@ -335,10 +343,10 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := t.Context()
-			store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 			admitProviderCommand(t, store, owner, session.ID, "turn", false)
 			call := protocol.ToolInvocation{Encoding: protocol.ExecEncodingFreeform, Name: "exec", CallID: "exec-call", Input: "text(1)"}
-			runtimetesting.AppendModelToolCall(t, store, owner, call)
+			storetest.AppendModelToolCall(t, store, owner, call)
 			cell, _, err := store.Begin(ctx, owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentCell, Call: &call}, nil, nil)
 			if err != nil {
 				t.Fatal(err)
@@ -374,9 +382,7 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 			defer server.Close()
 			settings := fixtureSettings()
 			settings.Models[session.Model] = settings.Models["test-model"]
-			connection := settings.Connections["provider"]
-			connection.BaseURL = server.URL
-			settings.Connections["provider"] = connection
+			settings.Connections["provider"].BaseUrl = proto.String(server.URL)
 			runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), slot: testSlot{}}
 			advance := func(want sessionstore.TurnResult) {
 				t.Helper()
@@ -392,7 +398,7 @@ func TestAdvanceDrainsInputArrivingAfterQueueSnapshotOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			runtimetesting.AdmitInput(t, store, session.ID, "steer", "late-steering")
+			storetest.AdmitInput(t, store, session.ID, "steer", "late-steering")
 			if tt.notify {
 				if err := store.QueueNotification(ctx, owner, call.CallID, "cell", "late-notify"); err != nil {
 					t.Fatal(err)

@@ -1,0 +1,3 @@
+source_matches:
+  - match: "export const x = 10;"
+    bindings: [x]

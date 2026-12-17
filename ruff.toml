@@ -128,11 +128,11 @@ known-third-party = ["ansible", "docker", "google"]
 #   `bazel run` validator that scans the tree (or runs `bazel query`) is the shape.
 #   Until then, a missing entry surfaces as a (cryptic) bazel-out I001 from the lint aspect.
 known-first-party = [
+    "debug",
     "ai_session_archive",
     "model_catalog",
     "devinfra",
     "util",
-    "agent_core",
     "attendant",
     "cpap",
     "study_casino",
@@ -164,6 +164,7 @@ known-first-party = [
     "cluster",
     "grafana",
     "haku",
+    "llm_archive",
     "nix",
     "platform_sessions",
     "skills",

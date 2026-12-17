@@ -15,6 +15,7 @@ import (
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
@@ -351,7 +352,7 @@ func (s *Server) forwardWatchState(
 	ticker := time.NewTicker(forwardHeartbeatInterval)
 	defer ticker.Stop()
 	var lastResponse *environmentruntimepb.WatchStateResponse
-	var lastStage environmentruntimestatepb.EnvironmentRuntimeFacts_QuiesceStage
+	var lastStage sessionpb.QuiesceStage
 	stageSeen := false
 	forceHeartbeat := true
 	for {
@@ -395,15 +396,15 @@ func (s *Server) forwardWatchState(
 	}
 }
 
-func quiesceStageName(stage environmentruntimestatepb.EnvironmentRuntimeFacts_QuiesceStage) (string, bool) {
+func quiesceStageName(stage sessionpb.QuiesceStage) (string, bool) {
 	switch stage {
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_UNSPECIFIED:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_UNSPECIFIED:
 		return "none", true
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_DRAINING:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_DRAINING:
 		return "draining", true
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_FLUSHING:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING:
 		return "flushing", true
-	case environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_QUIESCED:
+	case sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED:
 		return "quiesced", true
 	default:
 		return "", false

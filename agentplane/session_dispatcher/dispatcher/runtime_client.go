@@ -18,59 +18,54 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// HarnessHostClient delivers the same Session protocol to hosted and central harnesses.
-// Command IDs reconcile uncertain replies at the selected host.
+// HarnessHostClient reaches Environment-hosted harnesses through the Environments proxy.
 type HarnessHostClient struct {
 	Namespace string
-	TokenFile string
 	Timeout   time.Duration
-	// GatewayTLS pins the Environments server SVID and may present the Sessions role SVID.
+	// GatewayTLS pins the Environments server SVID and presents the Sessions role SVID.
 	GatewayTLS *peertls.ClientTLS
-	// Defaults to the stable Environments Service when empty. Templates can also
+	// A template of `{namespace}`, defaulting to the stable Environments Service when empty. It can also
 	// be a fixed target for host-process integration tests.
 	TargetTemplate string
 }
 
-func (r *HarnessHostClient) target(sandbox string) string {
+func (r *HarnessHostClient) target() string {
 	template := r.TargetTemplate
 	if template == "" {
 		template = environmentruntimeclient.TargetTemplate()
 	}
-	return environmentruntimeclient.ExpandTarget(template, sandbox, r.Namespace)
+	return environmentruntimeclient.ExpandTarget(template, r.Namespace)
 }
 
+// A resolved host owns the transport for both commands and activity watches.
 type harnessHostTarget struct {
-	address   string
-	tokenFile string
-	tls       *peertls.ClientTLS
-	metadata  metadata.MD
+	guard    *harnesshostpb.DeliveryGuard
+	timeout  time.Duration
+	address  string
+	tls      *peertls.ClientTLS
+	metadata metadata.MD
 }
 
 func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTarget, error) {
-	if sandbox.Name == "" || sandbox.UID == "" || sandbox.Namespace == "" || sandbox.Namespace != r.Namespace {
-		return harnessHostTarget{}, errors.New("complete in-namespace Sandbox identity is required for HarnessHost proxy")
+	if sandbox.UID == "" {
+		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	return harnessHostTarget{address: r.target(sandbox.Name), tokenFile: r.TokenFile, tls: r.GatewayTLS, metadata: metadata.Pairs(
-		environmentruntimeclient.SandboxMetadataKey, sandbox.Name,
-		environmentruntimeclient.SandboxNamespaceMetadataKey, sandbox.Namespace,
-		environmentruntimeclient.SandboxUIDMetadataKey, sandbox.UID,
-		environmentruntimeclient.SandboxOwnerNamespaceMetadataKey, sandbox.Namespace,
-		environmentruntimeclient.SandboxOwnerNameMetadataKey, sandbox.Name,
-	)}, nil
+	return harnessHostTarget{
+		address: r.target(), tls: r.GatewayTLS,
+		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
+	}, nil
 }
 
-func (r *HarnessHostClient) withClient(ctx context.Context, target harnessHostTarget, call func(context.Context, harnesshostpb.HarnessHostClient) error) error {
-	if r.Timeout <= 0 {
-		return errors.New("HarnessHost request timeout must be positive")
-	}
-	conn, err := bearer.Dial(target.address, target.tokenFile, r.Timeout, target.tls)
+// A fresh connection per call lets the Service select a ready replica. Command
+// IDs reconcile uncertain replies. bearer.Dial disables retries and bounds
+// unary RPCs. Activity watches apply the timeout only until headers arrive.
+func (target harnessHostTarget) withClient(ctx context.Context, call func(context.Context, harnesshostpb.HarnessHostClient) error) error {
+	conn, err := bearer.Dial(target.address, target.timeout, target.tls)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
-	ctx, cancel := context.WithTimeout(ctx, r.Timeout)
-	defer cancel()
-	// Forward only target routing metadata; the transport supplies the service credential.
+	// Replace caller metadata. The transport supplies the service credential.
 	return call(metadata.NewOutgoingContext(ctx, target.metadata), harnesshostpb.NewHarnessHostClient(conn))
 }
 
@@ -79,13 +74,13 @@ func (r *HarnessHostClient) CreateSession(ctx context.Context, sandbox SandboxSn
 	if err != nil {
 		return err
 	}
-	return r.createSession(ctx, target, sessionID, spec, setupScript, execution)
+	return target.createSession(ctx, sessionID, spec, setupScript, execution)
 }
 
-func (r *HarnessHostClient) createSession(ctx context.Context, target harnessHostTarget, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
-	return r.withClient(ctx, target, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
+func (target harnessHostTarget) createSession(ctx context.Context, sessionID string, spec *sessionpb.SessionSpec, setupScript *string, execution store.SessionExecution) error {
+	return target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 		_, err := client.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
-			SessionId: sessionID, Spec: spec, SetupScript: setupScript,
+			Guard: target.guard, SessionId: sessionID, Spec: spec, SetupScript: setupScript,
 			ExecutionIdentity: execution.Identity,
 		})
 		return err
@@ -97,16 +92,16 @@ func (r *HarnessHostClient) Deliver(ctx context.Context, sandbox SandboxSnapshot
 	if err != nil {
 		return nil, err
 	}
-	return r.deliver(ctx, target, sessionID, command)
+	return target.deliver(ctx, sessionID, command)
 }
 
-func (r *HarnessHostClient) deliver(ctx context.Context, target harnessHostTarget, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (target harnessHostTarget) deliver(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	var admission *eventlogpb.EventEntry
-	err := r.withClient(ctx, target, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
+	err := target.withClient(ctx, func(ctx context.Context, client harnesshostpb.HarnessHostClient) error {
 		switch payload := command.GetOperation().(type) {
 		case *commandpb.Command_SubmitInput:
 			response, err := client.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), Text: payload.SubmitInput.GetText(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), Text: payload.SubmitInput.GetText(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()
@@ -114,7 +109,7 @@ func (r *HarnessHostClient) deliver(ctx context.Context, target harnessHostTarge
 			return err
 		case *commandpb.Command_ChangeModel:
 			response, err := client.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), Model: payload.ChangeModel.GetModel(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), Model: payload.ChangeModel.GetModel(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()
@@ -122,7 +117,7 @@ func (r *HarnessHostClient) deliver(ctx context.Context, target harnessHostTarge
 			return err
 		case *commandpb.Command_ChangeReasoningEffort:
 			response, err := client.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), Effort: payload.ChangeReasoningEffort.GetEffort(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), Effort: payload.ChangeReasoningEffort.GetEffort(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()
@@ -130,7 +125,7 @@ func (r *HarnessHostClient) deliver(ctx context.Context, target harnessHostTarge
 			return err
 		case *commandpb.Command_InterruptTurn:
 			response, err := client.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{
-				SessionId: sessionID, CommandId: command.GetCommandId(), TurnId: payload.InterruptTurn.GetTurnId(),
+				Guard: target.guard, SessionId: sessionID, CommandId: command.GetCommandId(), TurnId: payload.InterruptTurn.GetTurnId(),
 			})
 			if err == nil {
 				admission = response.GetAdmission()

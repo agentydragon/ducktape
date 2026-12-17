@@ -110,7 +110,7 @@ export const THREADS_WITH_SANDBOXES: ThreadView[] = [
   }),
   threadFixture({
     id: DELETED_SANDBOX_THREAD,
-    name: "Read-only thread",
+    name: "Retained thread",
     createdAgo: 72 * HOUR,
     foldedThrough: 18n,
     firstEventAgo: 72 * HOUR,
@@ -132,6 +132,6 @@ export const THREADS_WITH_SANDBOXES: ThreadView[] = [
 ];
 
 for (const thread of THREADS_WITH_SANDBOXES) {
-  const sandbox = SANDBOXES.find((candidate) => candidate.target?.name === thread.summary.sandbox?.name);
-  if (sandbox?.target?.uid && thread.summary.sandbox) thread.summary.sandbox.uid = sandbox.target.uid;
+  const sandbox = SANDBOXES.find((candidate) => candidate.name === thread.summary.environmentName);
+  if (sandbox?.uid && thread.summary.environmentName !== undefined) thread.summary.environmentUid = sandbox.uid;
 }

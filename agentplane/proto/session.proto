@@ -62,7 +62,7 @@ message SessionSpec {
   string instructions = 5;
   reserved 6;
   reserved "central_sampler";
-  // This is the sole live Session placement and backend selection.
+  // Initial placement and backend selection for idempotent creation. Read Session for current placement.
   SessionPlacement placement = 7;
   reserved 8;
   reserved "environment_hosted", "central_sampler_v1";

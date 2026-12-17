@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 )
 
@@ -103,6 +105,35 @@ func (ca *CA) Issue(t *testing.T, uri string) peertls.Config {
 	return ca.IssueWithUsage(t, uri, x509.ExtKeyUsageClientAuth, x509.ExtKeyUsageServerAuth)
 }
 
+// IssueClientTLS issues a fresh service identity and pins its peer to serverURI.
+func (ca *CA) IssueClientTLS(t *testing.T, clientURI, serverURI string) *peertls.ClientTLS {
+	t.Helper()
+	return ClientTLS(ca.Issue(t, clientURI), clientURI, serverURI)
+}
+
+// ClientTLS uses an existing leaf, for example when a service presents the
+// same certificate on its listener and its outgoing connections.
+func ClientTLS(leaf peertls.Config, clientURI, serverURI string) *peertls.ClientTLS {
+	return &peertls.ClientTLS{
+		CAFile: leaf.CAFile, ServerURI: serverURI,
+		CertFile: leaf.CertFile, KeyFile: leaf.KeyFile, ClientURI: clientURI,
+	}
+}
+
+// ClientTLSConfig is c as a settings block. Empty fields stay unset, so a server-only block keeps no client identity.
+func ClientTLSConfig(c *peertls.ClientTLS) *peertlsconfig.ClientTLS {
+	optional := func(value string) *string {
+		if value == "" {
+			return nil
+		}
+		return &value
+	}
+	return &peertlsconfig.ClientTLS{
+		CaFile: optional(c.CAFile), ServerUri: optional(c.ServerURI), CertFile: optional(c.CertFile),
+		KeyFile: optional(c.KeyFile), ClientUri: optional(c.ClientURI),
+	}
+}
+
 // Connect presents a fresh certificate for clientURI, pins the peer to serverURI,
 // and closes the gRPC connection at test cleanup.
 func (ca *CA) Connect(t *testing.T, address, clientURI, serverURI string, options ...grpc.DialOption) *grpc.ClientConn {
@@ -111,12 +142,7 @@ func (ca *CA) Connect(t *testing.T, address, clientURI, serverURI string, option
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(address, append(options, grpc.WithTransportCredentials(creds))...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return grpcserver.NewClient(t, address, append(options, grpc.WithTransportCredentials(creds))...)
 }
 
 // IssueWithUsage creates a certificate with explicit extended key usages. It

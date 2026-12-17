@@ -205,9 +205,7 @@ async def submit_input(
     dispatcher: SessionDispatcherClient, destination: SandboxDestination, session_id: str, command: command_pb2.Command
 ) -> event_log_pb2.EventEntry:
     assert command.WhichOneof("operation") == "submit_input"
-    dispatch = await dispatcher.submit_input(
-        session_id, command.command_id, destination.target.uid, command.submit_input.text
-    )
+    dispatch = await dispatcher.submit_input(session_id, command.command_id, command.submit_input.text)
     return (await admitted(dispatcher, dispatch)).admission
 
 

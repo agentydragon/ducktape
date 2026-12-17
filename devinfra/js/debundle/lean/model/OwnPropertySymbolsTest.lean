@@ -1,7 +1,7 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Eval
 
 public section
 
@@ -40,7 +40,7 @@ private def checkOwnSymbols : IO Unit := do
     expect "result is an array" (.callMethod (.prim (.globalRef "Array") []) (.str "isArray") [result]) (.bool true),
     expect "result is freshly allocated"
       (.binary .strictEq result (.callMethod objectCtor (.str "getOwnPropertySymbols") [source])) (.bool false)]
-  match runProgram world [] 1000 (.single body) with
+  match Machine.runProgram world [] 1000 (.single body) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError reason.message)
@@ -48,7 +48,7 @@ private def checkOwnSymbols : IO Unit := do
 
 private def checkPrimitiveInputs : IO Unit := do
   let eval (args : List Expr) :=
-    evalExpr 100 ⟨[], .undef, none⟩ (.call method args) (initialState world 1 [])
+    (Machine.hooks world 100).expr ⟨[], .undef, none⟩ (.call method args) (initialState world 1 [])
   for args in [[], [Expr.null], [.undef]] do
     match eval args with
     | .throw (.error .type _) _ => pure ()
@@ -60,18 +60,38 @@ private def checkPrimitiveInputs : IO Unit := do
         throw (IO.userError "primitive boxing did not return an empty array")
     | _ => throw (IO.userError "primitive boxing did not complete")
 
-private def checkProxyRefusal : IO Unit := do
-  let proxy := Expr.new (.prim (.globalRef "Proxy") []) [.obj [.init (.str "ordinary") (.num 1)], .obj []]
+private def checkProxyReflection : IO Unit := do
+  let proxy (handler : Expr) := Expr.new (.prim (.globalRef "Proxy") [])
+    [.obj [.init (.str "ordinary") (.num 1)], handler]
   let names := Expr.get objectCtor (.str "getOwnPropertyNames")
   let ownKeys := Expr.get (.prim (.globalRef "Reflect") []) (.str "ownKeys")
-  for query in [method, names, ownKeys] do
-    match evalExpr 100 ⟨[], .undef, none⟩ (.call query [proxy]) (initialState world 1 []) with
-    | .unknown (.model "unsupported Proxy internal method") _ => pure ()
-    | _ => throw (IO.userError "key reflection modeled Proxy internal methods")
+  let token := Expr.get (.prim (.globalRef "Symbol") []) (.str "iterator")
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.ret (.arr [token, .str "virtual"])])
+  for (query, count, activeCount, first) in
+      [(method, 0, 1, token), (names, 1, 1, Expr.str "virtual"), (ownKeys, 1, 2, token)] do
+    let body := [
+      Stmt.decl .const "symbols" (.call query [proxy (.obj [])]),
+      expect "wrong key count" (.get result (.str "length")) (.num count),
+      expect "wrong first key" (.get result (.str "0")) (if count == 0 then .undef else .str "ordinary")]
+    match Machine.runProgram world [] 1000 (.single body) with
+    | .ok .. => pure ()
+    | _ => throw (IO.userError "key reflection did not forward through an empty handler")
+    let custom := proxy (.obj [.init (.str "ownKeys") trap])
+    let active := [
+      Stmt.decl .const "symbols" (.call query [custom]),
+      expect "filtered count" (.get result (.str "length")) (.num activeCount),
+      expect "filtered key" (.get result (.str "0")) first]
+    match Machine.runProgram world [] 1000 (.single active) with
+    | .ok .. => pure ()
+    | _ => throw (IO.userError "key reflection did not call the custom ownKeys trap")
+  let frozen : Obj := { proto := none, props := [("locked", .data .undef false false false)], extensible := false }
+  match checkProxyKeys frozen ["locked"], checkProxyKeys frozen ["locked", "extra"] with
+  | .ok _, .error (.error .type _) => pure ()
+  | _, _ => throw (IO.userError "a frozen target requires an exact key set")
 
 def main : IO Unit := do
   checkOwnSymbols
   checkPrimitiveInputs
-  checkProxyRefusal
+  checkProxyReflection
 
 end

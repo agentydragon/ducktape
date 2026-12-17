@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,19 +17,24 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/providertest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"google.golang.org/protobuf/proto"
 )
 
-func testConfig() Config {
-	return Config{
-		MaxTokens:           4096,
-		Thinking:            &ThinkingConfig{Type: "adaptive", BlockBinding: &BlockBindingConfig{PrefixMismatchBehavior: "error"}},
-		PromptCache:         &PromptCacheConfig{TTL: "1h"},
-		CacheDiagnostics:    true,
-		PerMessageEffort:    true,
-		StrictToolInput:     true,
-		EagerInputStreaming: true,
+func testConfig() *samplerconfig.AnthropicMessages {
+	return &samplerconfig.AnthropicMessages{
+		MaxTokens: proto.Int32(4096),
+		Thinking: &samplerconfig.AnthropicThinking{
+			Type:         proto.String("adaptive"),
+			BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")},
+		},
+		PromptCache:         &samplerconfig.AnthropicPromptCache{Ttl: proto.String("1h")},
+		CacheDiagnostics:    proto.Bool(true),
+		PerMessageEffort:    proto.Bool(true),
+		StrictToolInput:     proto.Bool(true),
+		EagerInputStreaming: proto.Bool(true),
 	}
 }
 
@@ -39,7 +45,7 @@ func testToolSurface() protocol.ToolSurface {
 	}
 }
 
-func testBuildRequest(params RequestParams, config Config, previousMessageID string) (Request, error) {
+func testBuildRequest(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID string) (Request, error) {
 	if params.Model == "" {
 		params.Model = "claude-test"
 	}
@@ -437,6 +443,18 @@ func TestAnthropicContextRejectsUnsupportedAndDuplicateNativeCalls(t *testing.T)
 	if _, err := unknown.PendingCalls(); err == nil {
 		t.Fatal("orphan native tool result was accepted")
 	}
+	// The original two-pass lookup resolved tool uses across all records,
+	// including a result that preceded the matching call.
+	fork := unknown.Clone()
+	if err := fork.AppendRecords([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":[{"type":"tool_use","name":"exec","id":"missing","input":{}}]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fork.CheckSettled(); err != nil {
+		t.Fatalf("deferred result did not resolve: %v", err)
+	}
+	if _, err := unknown.PendingCalls(); err == nil {
+		t.Fatal("resolving fork changed orphan handling on original")
+	}
 	if err := json.Unmarshal([]byte(`{"messages":[],"unknown_context_field":true}`), &Context{}); err == nil {
 		t.Fatal("unknown Anthropic context state was accepted")
 	}
@@ -449,9 +467,9 @@ func TestAnthropicFragmentedEagerToolInputIsNotPublishedBeforeTerminalMessage(t 
 		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"text(1)\""}}`,
 	)
 	response, err := ReadStream(context.Background(), strings.NewReader(partial), nil, false, protocol.ProviderHooks{})
-	var transient *protocol.ProviderTransientError
-	if response != nil || !errors.As(err, &transient) {
-		t.Fatalf("partial eager input became executable or lost its retryable provider outcome: response=%+v err=%v", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureTruncated {
+		t.Fatalf("partial eager input became executable or lost its truncated outcome: response=%+v err=%v", response, err)
 	}
 
 	complete := wiretest.SSEEventStream(
@@ -477,12 +495,88 @@ func TestAnthropicFragmentedEagerToolInputIsNotPublishedBeforeTerminalMessage(t 
 	}
 }
 
-func TestAnthropicTruncatedStreamIsProviderTransient(t *testing.T) {
-	stream := wiretest.SSEEventStream(`{"type":"message_start","message":{"id":"msg_truncated","role":"assistant","content":[],"usage":{"input_tokens":1}}}`)
-	response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, false, protocol.ProviderHooks{})
-	var transient *protocol.ProviderTransientError
-	if response != nil || !errors.As(err, &transient) {
-		t.Fatalf("truncated response outcome=%+v err=%v; want provider-transient failure", response, err)
+const (
+	streamStart  = `{"type":"message_start","message":{"id":"msg_fixture","role":"assistant","content":[],"usage":{"input_tokens":1}}}`
+	toolStart    = `{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_fixture","name":"exec","input":{}}}`
+	toolPartial  = `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"text("}}`
+	toolComplete = `{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":\"text(1)\"}"}}`
+	textStart    = `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`
+	textDelta    = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"partial"}}`
+	blockStop    = `{"type":"content_block_stop","index":0}`
+	streamStop   = `{"type":"message_stop"}`
+)
+
+func TestAnthropicStreamFailureKinds(t *testing.T) {
+	stopDelta := func(reason string) string {
+		return fmt.Sprintf(`{"type":"message_delta","delta":{"stop_reason":%q},"usage":{"output_tokens":1}}`, reason)
+	}
+	errorEvent := func(errorType string) string {
+		return fmt.Sprintf(`{"type":"error","error":{"type":%q,"message":"fixture"}}`, errorType)
+	}
+	for _, test := range []struct {
+		name   string
+		events []string
+		want   protocol.ProviderFailureKind
+	}{
+		{"overloaded error event", []string{streamStart, errorEvent("overloaded_error")}, protocol.ProviderFailureOverloaded},
+		{"api error event", []string{streamStart, errorEvent("api_error")}, protocol.ProviderFailureServerError},
+		{"rate limit error event", []string{streamStart, errorEvent("rate_limit_error")}, protocol.ProviderFailureRateLimited},
+		{"billing error event", []string{streamStart, errorEvent("billing_error")}, protocol.ProviderFailureQuotaExhausted},
+		{"invalid request error event", []string{streamStart, errorEvent("invalid_request_error")}, protocol.ProviderFailureRejected},
+		{"unknown error event", []string{streamStart, errorEvent("fixture_unknown_error")}, protocol.ProviderFailureRejected},
+		{"stream ends before message_stop", []string{streamStart, textStart, textDelta}, protocol.ProviderFailureTruncated},
+		{"max_tokens", []string{streamStart, textStart, textDelta, blockStop, stopDelta("max_tokens"), streamStop}, protocol.ProviderFailureOutputLimit},
+		{"refusal", []string{streamStart, textStart, textDelta, blockStop, stopDelta("refusal"), streamStop}, protocol.ProviderFailureRefusal},
+		{"model_context_window_exceeded", []string{streamStart, textStart, textDelta, blockStop, stopDelta("model_context_window_exceeded"), streamStop}, protocol.ProviderFailureContextOverflow},
+		{"pause_turn", []string{streamStart, textStart, textDelta, blockStop, stopDelta("pause_turn"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"stop_sequence", []string{streamStart, textStart, textDelta, blockStop, stopDelta("stop_sequence"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"unknown stop reason", []string{streamStart, textStart, textDelta, blockStop, stopDelta("fixture_unknown_stop"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"end_turn with tool use", []string{streamStart, toolStart, toolComplete, blockStop, stopDelta("end_turn"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"incomplete tool input then max_tokens", []string{streamStart, toolStart, toolPartial, blockStop, stopDelta("max_tokens"), streamStop}, protocol.ProviderFailureOutputLimit},
+		{"incomplete tool input then tool_use", []string{streamStart, toolStart, toolPartial, blockStop, stopDelta("tool_use"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"incomplete tool input then end_turn", []string{streamStart, toolStart, toolPartial, blockStop, stopDelta("end_turn"), streamStop}, protocol.ProviderFailureMalformedOutput},
+		{"incomplete tool input then stream ends", []string{streamStart, toolStart, toolPartial, blockStop}, protocol.ProviderFailureTruncated},
+		{"delta before message_start", []string{textDelta}, protocol.ProviderFailureMalformedOutput},
+		{"event is not JSON", []string{streamStart, `{"type":`}, protocol.ProviderFailureMalformedOutput},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := ReadStream(t.Context(), strings.NewReader(wiretest.SSEEventStream(test.events...)), nil, false, protocol.ProviderHooks{})
+			var failure *protocol.ProviderFailure
+			if response != nil || !errors.As(err, &failure) || failure.Kind != test.want {
+				t.Fatalf("response=%+v err=%v; want provider failure kind %s", response, err, test.want)
+			}
+		})
+	}
+}
+
+func TestAnthropicContextTokens(t *testing.T) {
+	known := func(tokens int) *int { return &tokens }
+	for _, test := range []struct {
+		name       string
+		startUsage string
+		endUsage   string
+		want       *int
+	}{
+		{"input, output and cache counts", `{"input_tokens":10,"cache_creation_input_tokens":3,"cache_read_input_tokens":null}`, `{"output_tokens":4,"cache_read_input_tokens":5}`, known(22)},
+		{"absent cache counts", `{"input_tokens":10}`, `{"output_tokens":4}`, known(14)},
+		{"missing input tokens", `{}`, `{"output_tokens":4}`, nil},
+		{"missing output tokens", `{"input_tokens":10}`, `{}`, nil},
+		{"non-integer count", `{"input_tokens":10,"cache_read_input_tokens":"5"}`, `{"output_tokens":4}`, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			response, err := ReadStream(t.Context(), strings.NewReader(wiretest.SSEEventStream(
+				`{"type":"message_start","message":{"id":"msg_fixture","role":"assistant","content":[],"usage":`+test.startUsage+`}}`,
+				textStart, textDelta, blockStop,
+				`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":`+test.endUsage+`}`,
+				streamStop,
+			)), nil, false, protocol.ProviderHooks{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (response.ContextTokens == nil) != (test.want == nil) || (test.want != nil && *response.ContextTokens != *test.want) {
+				t.Fatalf("ContextTokens = %v, want %v", response.ContextTokens, test.want)
+			}
+		})
 	}
 }
 
@@ -496,18 +590,162 @@ func TestAnthropicRetryableHTTPStatusesCarryRetryAfter(t *testing.T) {
 			}))
 			defer server.Close()
 			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), nil, false, protocol.ProviderHooks{})
-			var transient *protocol.ProviderTransientError
-			if !errors.As(err, &transient) || transient.RetryAfter != 9*time.Second {
-				t.Fatalf("HTTP %d error=%v, want transient with Retry-After 9s", status, err)
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.RetryAfter != 9*time.Second {
+				t.Fatalf("HTTP %d error=%v, want provider failure with Retry-After 9s", status, err)
 			}
 		})
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) }))
 	defer server.Close()
 	_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if !errors.As(err, &known) {
-		t.Fatalf("HTTP 400 error=%v, want a permanent provider rejection", err)
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+		t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+	}
+}
+
+type observedProviderEvidence struct {
+	providertest.EvidenceRecorder
+	observations []*eventpb.Event
+	payloads     []protocol.ProviderEvidence
+	progress     []bool
+}
+
+func (r *observedProviderEvidence) RecordBatch(ctx context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
+	for _, record := range records {
+		r.observations = append(r.observations, record.Observations...)
+		r.payloads = append(r.payloads, record.Payload)
+		r.progress = append(r.progress, record.SemanticProgress)
+	}
+	return r.EvidenceRecorder.RecordBatch(ctx, records, nil)
+}
+
+// streamEventProgress returns the semantic progress of each recorded stream event whose raw wire
+// event contains marker.
+func (r *observedProviderEvidence) streamEventProgress(marker string) []bool {
+	var progress []bool
+	for index, payload := range r.payloads {
+		if event, ok := payload.(streamEvent); ok && strings.Contains(event.WireEvent, marker) {
+			progress = append(progress, r.progress[index])
+		}
+	}
+	return progress
+}
+
+func TestAnthropicToolInputDeltasAreObservedSemanticProgress(t *testing.T) {
+	stream := wiretest.SSEEventStream(
+		`{"type":"message_start","message":{"id":"msg_args","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"call_args","name":"exec","input":{}}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"code\":"}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"\"text(1)\"}"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":1}}`,
+		`{"type":"message_stop"}`,
+	)
+	recorder := &observedProviderEvidence{}
+	if _, err := ReadStream(t.Context(), strings.NewReader(stream), recorder, false, protocol.ProviderHooks{}); err != nil {
+		t.Fatal(err)
+	}
+	var partials []string
+	for _, observation := range recorder.observations {
+		if delta := observation.GetToolArgumentsDelta(); delta != nil {
+			if delta.GetItemId() != "call_args" {
+				t.Fatalf("tool arguments delta item=%q, want call_args", delta.GetItemId())
+			}
+			partials = append(partials, delta.GetPartialJson())
+		}
+	}
+	if !slices.Equal(partials, []string{`{"code":`, `"text(1)"}`}) {
+		t.Fatalf("tool arguments deltas=%q, want each streamed input fragment", partials)
+	}
+	if progress := recorder.streamEventProgress("input_json_delta"); !slices.Equal(progress, []bool{true, true}) {
+		t.Fatalf("input_json_delta semantic progress=%v, want both deltas to reset the idle budget", progress)
+	}
+}
+
+func TestAnthropicIgnoresUnknownStreamEvents(t *testing.T) {
+	stream := wiretest.SSEEventStream(
+		`{"type":"message_start","message":{"id":"msg_future","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
+		`{"type":"future_stream_event","detail":"fixture"}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
+		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer"}}`,
+		`{"type":"content_block_stop","index":0}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}`,
+		`{"type":"message_stop"}`,
+	)
+	recorder := &observedProviderEvidence{}
+	response, err := ReadStream(t.Context(), strings.NewReader(stream), recorder, false, protocol.ProviderHooks{})
+	if err != nil || response == nil || !strings.Contains(string(response.Message), "answer") {
+		t.Fatalf("stream with an unknown event: response=%+v err=%v", response, err)
+	}
+	if progress := recorder.streamEventProgress("future_stream_event"); !slices.Equal(progress, []bool{false}) {
+		t.Fatalf("unknown event evidence progress=%v, want one recorded event without semantic progress", progress)
+	}
+}
+
+func TestAnthropicCanOmitRawHTTPBodyCapture(t *testing.T) {
+	const stream = "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_capture\",\"role\":\"assistant\",\"content\":[],\"usage\":{\"input_tokens\":1}}}\n\n" +
+		"data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n" +
+		"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"parsed\"}}\n\n" +
+		"data: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+		"data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":1}}\n\n" +
+		"data: {\"type\":\"message_stop\"}\n\n"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		_, _ = io.WriteString(w, stream)
+	}))
+	defer server.Close()
+
+	recorder := &observedProviderEvidence{}
+	response, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil || response == nil {
+		t.Fatalf("response=%+v error=%v", response, err)
+	}
+	if !recorder.HeadRecorded || len(recorder.Wire) != 0 || recorder.SemanticProgress == 0 {
+		t.Fatalf("head=%t wire=%q semantic progress=%d", recorder.HeadRecorded, recorder.Wire, recorder.SemanticProgress)
+	}
+	if !strings.Contains(string(response.Message), "parsed") || !slices.ContainsFunc(recorder.observations, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("native response or observations were lost: response=%s observations=%v", response.Message, recorder.observations)
+	}
+	for _, payload := range recorder.payloads {
+		if _, ok := payload.(protocol.WireBytes); ok {
+			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+		}
+	}
+}
+
+func TestAnthropicHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	for _, omitCapture := range []bool{false, true} {
+		t.Run(map[bool]string{false: "capture", true: "omit_capture"}[omitCapture], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("request-id", "req_anthropic_fixture")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			recorder := &providertest.EvidenceRecorder{}
+			_, err := Sample(t.Context(), server.Client(), server.URL, "fixture-key", testConfig(), []byte(`{}`), recorder, false,
+				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+			}
+			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_anthropic_fixture") || strings.Contains(reason, body) {
+				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
+			}
+			wantWire := body
+			if omitCapture {
+				wantWire = ""
+			}
+			if string(recorder.Wire) != wantWire || !recorder.HeadRecorded {
+				t.Fatalf("wire=%q head=%t, want wire=%q and durable response head", recorder.Wire, recorder.HeadRecorded, wantWire)
+			}
+		})
 	}
 }
 
@@ -599,15 +837,15 @@ func TestAnthropicCompactionUsesProviderPhaseHooks(t *testing.T) {
 func TestAnthropicRejectsUnsupportedOutputBlocks(t *testing.T) {
 	stream := wiretest.SSEEventStream(
 		`{"type":"message_start","message":{"id":"msg_unknown","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
-		`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"tool_unknown"}}`,
+		`{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"tool_unknown","name":"private-sentinel"}}`,
 	)
 	response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) {
-		t.Fatalf("unsupported output block outcome=%+v err=%v; want a known rejection", response, err)
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput || failure.Message == "" {
+		t.Fatalf("unsupported output block outcome=%+v err=%v; want malformed output", response, err)
 	}
-	if got := string(wiretest.MustMarshalJSON(t, known.Evidence)); !strings.Contains(got, `"events"`) || !strings.Contains(got, `"server_tool_use"`) {
-		t.Fatalf("provider failure diagnostics lost streamed events: %s", got)
+	if strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("failure reason %q leaked streamed events", err.Error())
 	}
 }
 
@@ -630,10 +868,11 @@ func TestAnthropicCompactionRequiresContentAndSignature(t *testing.T) {
 				`{"type":"message_stop"}`,
 			)
 			response, err := ReadStream(context.Background(), strings.NewReader(stream), nil, true, protocol.ProviderHooks{})
-			var known *protocol.KnownFailureError
-			if response != nil || !errors.As(err, &known) {
-				t.Fatalf("invalid compaction outcome=%+v err=%v; want known rejection", response, err)
+			var failure *protocol.ProviderFailure
+			if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+				t.Fatalf("invalid compaction outcome=%+v err=%v; want malformed output", response, err)
 			}
+			var known *protocol.KnownFailureError
 			record := json.RawMessage(fmt.Sprintf(`{"role":"assistant","content":[%s],"stop_reason":"compaction"}`, block))
 			if replacement, err := plan.Apply([]json.RawMessage{record}, nil, nil, "compaction"); replacement != nil || !errors.As(err, &known) {
 				t.Fatalf("replayed compaction outcome=%+v err=%v; want known rejection", replacement, err)
@@ -677,7 +916,7 @@ func TestAnthropicRequestWireBytes(t *testing.T) {
 	instructions := "Follow the fixture rules."
 	params := RequestParams{Context: conversation, Model: "claude-test", Effort: "high", Instructions: &instructions, Tools: testToolSurface()}
 	config := testConfig()
-	config.Compaction = &CompactionConfig{MaxTokens: 2048, KeepRecentTurns: 1}
+	config.Compaction = &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(2048), KeepRecentTurns: proto.Int32(1)}
 	system := string(wiretest.MustMarshalJSON(t, protocol.BaseInstructions+"\n\n"+instructions))
 	for _, test := range []struct {
 		name string
@@ -711,7 +950,47 @@ func TestAnthropicBufferedErrorFlushesEvidence(t *testing.T) {
 	sink := &providertest.EvidenceRecorder{}
 	input := wiretest.SSEEventStream(`{"type":"ping"}`, `{"type":"ping"}`, `{"type":"error"}`)
 	_, err := ReadStream(t.Context(), strings.NewReader(input), sink, false, protocol.ProviderHooks{})
-	if !errors.As(err, new(*protocol.KnownFailureError)) || len(sink.Batches) != 1 || sink.Batches[0] != 3 {
+	if !errors.As(err, new(*protocol.ProviderFailure)) || len(sink.Batches) != 1 || sink.Batches[0] != 3 {
 		t.Fatalf("batches %v, err %v", sink.Batches, err)
+	}
+}
+
+func TestAnthropicStreamErrorReasonIsBoundedProviderError(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("x", 2000)
+	input := wiretest.SSEEventStream(`{"type":"ping","private":"private-sentinel"}`,
+		`{"type":"error","error":{"type":"overloaded_error","message":"`+long+`"}}`)
+	_, err := ReadStream(t.Context(), strings.NewReader(input), nil, false, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || !strings.Contains(err.Error(), "overloaded_error: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("stream error event failure=%q, want a provider failure with a bounded provider error and no stream events", err)
+	}
+}
+
+// Cache diagnostics compare against the immediately previous /v1/messages response. Right after a
+// compaction, that is the compaction response, even when no ordinary assistant message survives.
+func TestPreviousMessageIDIsTheLatestResponseIncludingCompaction(t *testing.T) {
+	conversation := &Context{}
+	if err := conversation.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "fixture request"}}, protocol.RecordOrigin{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviousMessageID(conversation); got != "" {
+		t.Fatalf("previous ID without a response = %q", got)
+	}
+	if err := conversation.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"id":"msg_fixture_answer","type":"message","role":"assistant","content":[{"type":"text","text":"fixture answer"}],"stop_reason":"end_turn"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviousMessageID(conversation); got != "msg_fixture_answer" {
+		t.Fatalf("previous ID after a response = %q", got)
+	}
+	compacted := &Context{}
+	if err := compacted.AppendRecords([]json.RawMessage{
+		json.RawMessage(`{"id":"msg_fixture_compaction","type":"message","role":"assistant","content":[{"type":"compaction","content":"fixture summary","signature":"sig_fixture"}],"stop_reason":"compaction"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := PreviousMessageID(compacted); got != "msg_fixture_compaction" {
+		t.Fatalf("previous ID after compaction = %q", got)
 	}
 }

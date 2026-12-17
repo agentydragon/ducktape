@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"slices"
 
+	"google.golang.org/protobuf/proto"
+
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -19,10 +21,11 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
+// WorkloadWriterNamespaces are the namespaces in which each writer service may manage workload registrations.
 type WorkloadWriterNamespaces struct {
-	Sandboxes []string `yaml:"sandbox_controller"`
-	Actions   []string `yaml:"actions"`
-	Standing  []string `yaml:"standing"`
+	Sandboxes []string
+	Actions   []string
+	Standing  []string
 }
 
 func (s *Service) ConfigureWorkloadWriters(namespaces WorkloadWriterNamespaces) error {
@@ -62,11 +65,6 @@ func (s *Service) actionWorkloadWriterRule() (auth.Rule, error) {
 	return auth.Services([]string{peertls.ActionsURI})
 }
 
-func validRegistrationUID(value string) bool {
-	parsed, err := uuid.Parse(value)
-	return err == nil && parsed != uuid.Nil && parsed.String() == value
-}
-
 func (s *Service) workloadWriter(ctx context.Context, owner *policypb.WorkloadRegistrationOwner) (string, error) {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
@@ -95,17 +93,17 @@ func (s *Service) workloadWriter(ctx context.Context, owner *policypb.WorkloadRe
 
 func workloadOwner(caller string, owner *policypb.WorkloadRegistrationOwner, expectedUID string) (requester.Owner, error) {
 	result := requester.Owner{Namespace: owner.GetNamespace(), Name: owner.GetName(), ExpectedUID: types.UID(expectedUID)}
-	if expectedUID != "" && !validRegistrationUID(expectedUID) {
+	if expectedUID != "" && !canonicaluuid.Valid(expectedUID) {
 		return result, status.Error(codes.InvalidArgument, "invalid registration UID")
 	}
 	switch caller {
 	case peertls.SandboxControllerURI:
-		if !validRegistrationUID(owner.GetSandboxUid()) {
-			return result, status.Error(codes.InvalidArgument, "exact Sandbox UID is required")
+		if !canonicaluuid.Valid(owner.GetEnvironmentUid()) {
+			return result, status.Error(codes.InvalidArgument, "exact Environment UID is required")
 		}
-		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetSandboxUid())}
+		result.Holder = requester.Sandbox{Name: owner.GetName(), UID: types.UID(owner.GetEnvironmentUid())}
 	case peertls.ActionsURI:
-		if owner.GetSandboxUid() != "" || !validRegistrationUID(owner.GetSubject().GetUid()) ||
+		if owner.GetEnvironmentUid() != "" || !canonicaluuid.Valid(owner.GetSubject().GetUid()) ||
 			len(validation.IsDNS1123Subdomain(owner.GetSubject().GetName())) != 0 {
 			return result, status.Error(codes.InvalidArgument, "an Action box must name a pinned Identity and no Sandbox owner")
 		}
@@ -155,18 +153,32 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 	if err != nil {
 		return nil, err
 	}
+	if subject := owner.GetSubject(); subject.GetName() == "" && subject.GetUid() != "" {
+		record, err := s.mutationIdentity(ctx, "", subject.GetUid())
+		if status.Code(err) == codes.NotFound {
+			return nil, status.Error(codes.FailedPrecondition, "Identity incarnation is not live")
+		}
+		if err != nil {
+			return nil, err
+		}
+		owner = proto.CloneOf(owner)
+		owner.Subject.Name = record.Name
+	}
 	resolved, err := workloadOwner(caller, owner, request.GetExpectedRecordUid())
 	if err != nil {
 		return nil, err
 	}
 	subject := owner.GetSubject()
-	if !validRegistrationUID(subject.GetUid()) || len(validation.IsDNS1123Subdomain(subject.GetName())) != 0 {
-		return nil, status.Error(codes.InvalidArgument, "exact Identity name and UID are required")
+	if !canonicaluuid.Valid(subject.GetUid()) || len(validation.IsDNS1123Subdomain(subject.GetName())) != 0 {
+		return nil, status.Error(codes.InvalidArgument, "a valid Identity UID and optional valid name are required")
 	}
 	if caller == peertls.SandboxControllerURI {
-		sandbox, err := s.sandbox(ctx, resolved.Namespace, resolved.Name, owner.GetSandboxUid())
+		sandbox, err := s.sandbox(ctx, owner.GetEnvironmentUid())
 		if err != nil {
 			return nil, err
+		}
+		if sandbox.name != resolved.Name {
+			return nil, errSandboxNotFound
 		}
 		// A deleting Sandbox is still served: its Environment Runtime runs once more to seal its
 		// Sessions, with the credential registered here. Its controller revokes after teardown.
@@ -174,7 +186,7 @@ func (s *Service) EnsureWorkloadRegistration(ctx context.Context, request *polic
 			return nil, status.Error(codes.FailedPrecondition, "Sandbox does not name that Identity")
 		}
 	}
-	live, found, err := s.identities.GetIdentityUID(ctx, subject.GetName())
+	live, found, err := s.GetIdentityUID(ctx, subject.GetName())
 	if err != nil {
 		return nil, unavailable(ctx, err)
 	}
@@ -229,7 +241,7 @@ func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistra
 		}
 		return nil, nil
 	case *policypb.EnsureWorkloadRegistrationRequest_PodUid:
-		if !validRegistrationUID(binding.PodUid) || len(validation.IsDNS1123Subdomain(podName)) != 0 || launcherUID != "" {
+		if !canonicaluuid.Valid(binding.PodUid) || len(validation.IsDNS1123Subdomain(podName)) != 0 || launcherUID != "" {
 			return nil, invalid
 		}
 		if caller == peertls.ActionsURI && (request.GetExpectedRecordUid() == "" ||
@@ -238,12 +250,12 @@ func registrationBinding(caller string, request *policypb.EnsureWorkloadRegistra
 		}
 		return requester.Pod{Name: podName, UID: types.UID(binding.PodUid)}, nil
 	case *policypb.EnsureWorkloadRegistrationRequest_VmiUid:
-		if caller != peertls.SandboxControllerURI || !validRegistrationUID(binding.VmiUid) || (podName == "") != (launcherUID == "") {
+		if caller != peertls.SandboxControllerURI || !canonicaluuid.Valid(binding.VmiUid) || (podName == "") != (launcherUID == "") {
 			return nil, invalid
 		}
 		vmi := requester.VMI{UID: types.UID(binding.VmiUid)}
 		if launcherUID != "" {
-			if len(validation.IsDNS1123Subdomain(podName)) != 0 || !validRegistrationUID(launcherUID) {
+			if len(validation.IsDNS1123Subdomain(podName)) != 0 || !canonicaluuid.Valid(launcherUID) {
 				return nil, invalid
 			}
 			vmi.Launcher = &requester.Pod{Name: podName, UID: types.UID(launcherUID)}

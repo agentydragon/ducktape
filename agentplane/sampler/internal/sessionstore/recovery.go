@@ -12,11 +12,23 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
+
+func (s *Store) RecoveryStats(ctx context.Context) (samplermetrics.RecoveryStats, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
+	defer cancel()
+	var stats samplermetrics.RecoveryStats
+	err := s.db.QueryRowContext(ctx, `SELECT recoveries, abandoned_intents, abandoned_cells, abandoned_processes,
+		successful_turns, (SELECT count(*) FROM sampler_session WHERE blocked)
+		FROM sampler_native_recovery_totals`).Scan(&stats.Recoveries, &stats.AbandonedIntents, &stats.AbandonedCells,
+		&stats.AbandonedProcesses, &stats.SuccessfulTurns, &stats.BlockedSessions)
+	return stats, err
+}
 
 const (
 	codeHostLossNotice       = "The JavaScript host that held this Session's store()/load() values has been lost. Prior values and live-cell handles are unavailable. No missing operation was replayed. Recreate required JavaScript state in a new exec cell before relying on it."
@@ -188,55 +200,9 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 			}
 			abandonedIntents = append(abandonedIntents, map[string]any{"id": intent.ID, "kind": intent.Kind, "operation": intent.Operation, "generation": intent.Generation})
 		}
-		cellRows, err := tx.QueryContext(ctx, `UPDATE sampler_cell SET status='abandoned' WHERE conversation_id=$1 AND status='live' RETURNING id`, conversation.ID)
+		abandonedCells, abandonedProcesses, err := s.abandonHandles(ctx, tx, conversation, session)
 		if err != nil {
 			return err
-		}
-		var abandonedCells []string
-		for cellRows.Next() {
-			var id string
-			if err := cellRows.Scan(&id); err != nil {
-				cellRows.Close()
-				return err
-			}
-			abandonedCells = append(abandonedCells, id)
-		}
-		if err := cellRows.Err(); err != nil {
-			cellRows.Close()
-			return err
-		}
-		cellRows.Close()
-		for _, id := range abandonedCells {
-			if err := s.recordEvidence(ctx, tx, conversation, session, id, eventpb.ExecutionProgress_KIND_CELL, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{}); err != nil {
-				return err
-			}
-		}
-		processRows, err := tx.QueryContext(ctx, `UPDATE sampler_process SET status='abandoned'
-			WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned') RETURNING `+processColumns, conversation.ID)
-		if err != nil {
-			return err
-		}
-		var abandonedProcesses []map[string]any
-		for processRows.Next() {
-			process, err := scanProcess(processRows)
-			if err != nil {
-				processRows.Close()
-				return err
-			}
-			abandonedProcesses = append(abandonedProcesses, map[string]any{
-				"process_id": process.ID, "after_seq": process.AfterSequence, "exit_code": process.ExitCode, "remote_outcome": NestedUnknown,
-				"automatic_replay": false, "buffered_bytes": len(process.BufferedOutput), "omitted_bytes": process.OmittedBytes,
-			})
-		}
-		if err := processRows.Err(); err != nil {
-			processRows.Close()
-			return err
-		}
-		processRows.Close()
-		for _, evidence := range abandonedProcesses {
-			if err := s.recordEvidence(ctx, tx, conversation, session, evidence["process_id"].(string), eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, evidence); err != nil {
-				return err
-			}
 		}
 		settled := len(intents) > 0 || len(abandonedCells) > 0 || len(abandonedProcesses) > 0
 		conversation.Pending = nil
@@ -311,6 +277,61 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		return nil
 	})
 	return changed, err
+}
+
+// abandonHandles retires local handles without claiming the underlying processes exited.
+func (s *Store) abandonHandles(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session) ([]string, []map[string]any, error) {
+	cellRows, err := tx.QueryContext(ctx, `UPDATE sampler_cell SET status='abandoned' WHERE conversation_id=$1 AND status='live' RETURNING id`, conversation.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var abandonedCells []string
+	for cellRows.Next() {
+		var id string
+		if err := cellRows.Scan(&id); err != nil {
+			cellRows.Close()
+			return nil, nil, err
+		}
+		abandonedCells = append(abandonedCells, id)
+	}
+	if err := cellRows.Err(); err != nil {
+		cellRows.Close()
+		return nil, nil, err
+	}
+	cellRows.Close()
+	for _, id := range abandonedCells {
+		if err := s.recordEvidence(ctx, tx, conversation, session, id, eventpb.ExecutionProgress_KIND_CELL, eventpb.ExecutionProgress_PHASE_ABANDONED, map[string]any{}); err != nil {
+			return nil, nil, err
+		}
+	}
+	processRows, err := tx.QueryContext(ctx, `UPDATE sampler_process SET status='abandoned'
+			WHERE conversation_id=$1 AND status NOT IN ('exited','exited_unread','abandoned') RETURNING `+processColumns, conversation.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	var abandonedProcesses []map[string]any
+	for processRows.Next() {
+		process, err := scanProcess(processRows)
+		if err != nil {
+			processRows.Close()
+			return nil, nil, err
+		}
+		abandonedProcesses = append(abandonedProcesses, map[string]any{
+			"process_id": process.ID, "after_seq": process.AfterSequence, "exit_code": process.ExitCode, "remote_outcome": NestedUnknown,
+			"automatic_replay": false, "buffered_bytes": len(process.BufferedOutput), "omitted_bytes": process.OmittedBytes,
+		})
+	}
+	if err := processRows.Err(); err != nil {
+		processRows.Close()
+		return nil, nil, err
+	}
+	processRows.Close()
+	for _, evidence := range abandonedProcesses {
+		if err := s.recordEvidence(ctx, tx, conversation, session, evidence["process_id"].(string), eventpb.ExecutionProgress_KIND_PROCESS, eventpb.ExecutionProgress_PHASE_ABANDONED, evidence); err != nil {
+			return nil, nil, err
+		}
+	}
+	return abandonedCells, abandonedProcesses, nil
 }
 
 // hostLossProviderFailureReason explains an attempt that ended with its sampler host rather than
@@ -778,9 +799,135 @@ func (s *Store) checkRecovery(ctx context.Context, tx *sql.Tx, owner Owner) erro
 
 func (s *Store) CheckRecovery(ctx context.Context, owner Owner) error {
 	return s.transaction(ctx, "sampler.check_recovery", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
+		if _, err := lockOwnerHeader(ctx, tx, owner); err != nil {
 			return err
 		}
 		return s.checkRecovery(ctx, tx, owner)
 	})
+}
+
+// recoverExecution runs under the failing owner's row lock. A false result leaves the
+// caller to block the Session. Check eligibility before changing any evidence.
+func (s *Store) recoverExecution(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session, interrupted bool) (bool, error) {
+	if session.SetupState != sessionpb.SetupState_SETUP_STATE_NOT_REQUIRED && session.SetupState != sessionpb.SetupState_SETUP_STATE_SUCCEEDED {
+		return false, nil
+	}
+	intents, err := lostIntents(ctx, tx, conversation.ID)
+	if err != nil {
+		return false, err
+	}
+	for _, intent := range intents {
+		switch intent.Kind {
+		case IntentCell:
+			if !pendingMatches(conversation.Pending, intent.ID, PendingIntentCell) {
+				return false, nil
+			}
+		case IntentTool, IntentExecutor, IntentInterruptProcess:
+		default:
+			// An unfinished provider request needs its own stream reconciliation.
+			return false, nil
+		}
+	}
+	var rejectedCall, rejectionReason string
+	if pending := conversation.Pending; pending != nil {
+		intent, err := intentFor(ctx, tx, pending.ID)
+		if errors.Is(err, protocol.ErrMissing) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if intent.ConversationID != conversation.ID || intent.Kind != IntentKind(pending.Kind) {
+			return false, nil
+		}
+		if len(intent.ResultWire) != 0 {
+			// Interrupt acknowledgement commits before FinishCommand. Keep that
+			// result intact, including on takeover between those transactions.
+			var result struct {
+				RejectedCellResult
+				CleanupComplete *bool `json:"cleanup_complete"`
+			}
+			if err := json.Unmarshal(intent.ResultWire, &result); err != nil {
+				return false, nil
+			}
+			switch {
+			case result.CleanupComplete != nil && !*result.CleanupComplete:
+				interrupted = true
+			case result.Status == IntentResultRejected && intent.Kind != IntentCell:
+				// A known provider rejection can coexist with uncertain native work.
+			case result.Status == IntentResultRejected && result.Dispatched != nil && !*result.Dispatched:
+				rejectedCall, rejectionReason = intent.CallID, result.Reason
+			default:
+				return false, nil
+			}
+		}
+	}
+	if conversation.Transcript == nil {
+		if err := loadConversationItems(ctx, tx, conversation); err != nil {
+			return false, err
+		}
+	}
+	calls, err := conversation.Transcript.PendingCalls()
+	if err != nil {
+		return false, err
+	}
+	var operations []string
+	for _, intent := range intents {
+		if err := s.abandonIntent(ctx, tx, conversation, session, intent.ID, intent.Kind, nil, ""); err != nil {
+			return false, err
+		}
+		operations = append(operations, intent.describe())
+	}
+	cells, processes, err := s.abandonHandles(ctx, tx, conversation, session)
+	if err != nil {
+		return false, err
+	}
+	for _, call := range calls {
+		message := "Execution stopped before a result was confirmed. Effects may have occurred. The call was not replayed."
+		if call.CallID == rejectedCall {
+			message = "Tool call rejected before dispatch: " + rejectionReason + ". No runtime or executor operation was dispatched for this call."
+		}
+		if err := s.failRecoveredCall(ctx, tx, conversation, session, call, message); err != nil {
+			return false, err
+		}
+	}
+	notice := "Automatic recovery after an execution failure."
+	if interrupted {
+		notice = "Automatic recovery after an interrupt. Cleanup could not be confirmed."
+	}
+	notice += " Operations were not replayed. External changes may have occurred. Prior JavaScript store()/load() values and live-cell handles are unavailable. Inspect the current state before retrying anything with side effects."
+	if len(operations) > 0 {
+		notice += " Unconfirmed operations: " + strings.Join(operations, ", ") + ". For Action submissions, look up the request using the tool intent ID as the idempotency key."
+	}
+	if len(cells) > 0 {
+		notice += " Abandoned cells: " + strings.Join(cells, ", ") + "."
+	}
+	for _, process := range processes {
+		notice += fmt.Sprintf(" Process %s may still be running. Its handle is no longer usable.", process["process_id"])
+	}
+	if err := conversation.apply(func(state protocol.Context) error {
+		return state.AppendNotice([]protocol.ContentPart{{Type: "input_text", Text: notice}}, protocol.RecordOrigin{})
+	}); err != nil {
+		return false, err
+	}
+	conversation.Pending = nil
+	conversation.Stopped = false
+	if err := s.recordEvidence(ctx, tx, conversation, session, uuid.NewString(), eventpb.ExecutionProgress_KIND_RECOVERY, eventpb.ExecutionProgress_PHASE_COMMITTED, map[string]any{
+		"status": "automatic_recovery", "javascript_state_reset": true, "automatic_replay": false, "remote_outcome": NestedUnknown,
+		"interrupted": interrupted, "abandoned_intents": operations, "abandoned_cells": cells, "abandoned_processes": processes,
+	}); err != nil {
+		return false, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE sampler_native_recovery_totals SET recoveries=recoveries+1,
+		abandoned_intents=abandoned_intents+$1, abandoned_cells=abandoned_cells+$2, abandoned_processes=abandoned_processes+$3`,
+		len(intents), len(cells), len(processes)); err != nil {
+		return false, err
+	}
+	session.awaitingNativeRecoveryTurn = true
+	// Fence late completions before queued input can run on a fresh logical host.
+	if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET generation=generation+1,code_session_epoch=code_session_epoch+1,
+		code_host_instance=NULL,owner=NULL,lease_until=NULL WHERE id=$1`, conversation.ID); err != nil {
+		return false, err
+	}
+	return true, notifyWork(ctx, tx)
 }

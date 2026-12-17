@@ -43,7 +43,24 @@ private def testMultilineFlow : IO Unit := do
   check (items == .sequence #[.sequence #[.scalar "alpha", .scalar "beta"]])
     "a multiline flow collection in a block sequence item was not parsed"
 
+private def testMatchColon : IO Unit := do
+  let source := "var label = \"key: value\";"
+  let parseMatch := fun value => Yaml.parse ("source_matches:\n  - match: " ++ value ++ "\n")
+  for value in [source, "key:\tvalue", "key:"] do
+    if (parseMatch value).isOk then throw (IO.userError s!"accepted plain match scalar: {value}")
+  if (Yaml.parse "source_matches: [{match: var label = \"key: value\";}]").isOk then
+    throw (IO.userError "accepted a mapping separator inside a plain flow value")
+  let plain ← IO.ofExcept (parseMatch "key:value # comment: ignored")
+  check ((← IO.ofExcept (Yaml.find plain "source_matches")) ==
+    .sequence #[.mapping #[("match", .scalar "key:value")]]) "changed a valid plain match"
+  for value in ["'" ++ source ++ "'", "\"var label = \\\"key: value\\\";\"", "|-\n      " ++ source] do
+    let parsed ← IO.ofExcept (parseMatch value)
+    let matchesYaml ← IO.ofExcept (Yaml.find parsed "source_matches")
+    check (matchesYaml == .sequence #[.mapping #[("match", .scalar source)]])
+      "quoting or a literal block changed the match text"
+
 def main : IO Unit := do
+  testMatchColon
   testMultilineFlow
   match Yaml.parse "value: [alpha,\n  beta\n" with
   | .error _ => pure ()

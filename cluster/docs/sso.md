@@ -13,33 +13,28 @@ Use a browser to check Google sign-in or MFA.
 directly. Terraform owns generated client-secret lifecycles and the corresponding
 applications, access policies, and consumer Secrets.
 
-**Secret flow**: TF creates provider → reads `client_secret` → writes `kubernetes_secret`
-in `authentik` namespace → Reflector mirrors to consumer namespace(s).
+For the SSO root, define interactive OIDC clients in [providers.tf](../../tf/gitops/sso-providers/providers.tf).
+The map owns client IDs, strict callbacks, and scope selections. Keys are OpenTofu
+state addresses. Preserve the old address with a `moved` block when renaming a key
+so Authentik keeps the provider and its generated client secret.
+[Action federation](../../tf/gitops/sso-providers/provider_agentplane_actions.tf)
+has no interactive redirect and trusts a specific source provider.
 
-There are two current provider sources of truth: search Terraform for
-`authentik_provider_{oauth2,proxy}` and read the blueprints in
-`k8s/authentik/app/blueprints/` (every file there is deployed). Do not hand-maintain an application enumeration
-here; ownership is still being consolidated under
-<https://github.com/agentydragon/ducktape/issues/987>.
+Look in `provider_<app>.tf` for the application and access policy. Check how
+the workload reads its credentials before changing Secret keys or namespaces.
 
-Most OIDC providers are map entries in `providers.tf` or `providers_confidential.tf`, which
-hold the client ID and redirect URIs; a `provider_<app>.tf` normally adds the
-`authentik_application` and its access policy. The consumer `kubernetes_secret` in the
-`authentik` namespace, with Reflector annotations scoped to the consumer, is either an
-entry of `reflected_oidc_secrets.tf` or written by the app's own file. Redirect URIs and
-Secret keys remain app-specific. Compare:
+- [Grafana](../../tf/gitops/sso-providers/provider_grafana.tf) and
+  [Props](../../tf/gitops/sso-providers/provider_props.tf) get credentials through
+  [reflected Secrets](../../tf/gitops/sso-providers/reflected_oidc_secrets.tf)
+  scoped to the consumer namespace. Props also needs a separate session secret
+  and restricts login to the admins group.
+- [Headlamp](../../tf/gitops/sso-providers/provider_headlamp.tf) defines its own
+  reflected Secret. [Attendant](../../tf/gitops/sso-providers/provider_attendant.tf)
+  writes directly to its own namespace.
 
-- `grafana` — redirect `https://grafana.allegedly.works/login/generic_oauth`
-  (`providers_confidential.tf`); secret keys `GF_AUTH_GENERIC_OAUTH_CLIENT_{ID,SECRET}`
-  (`reflected_oidc_secrets.tf`).
-- `headlamp` — redirect `https://headlamp.allegedly.works/oidc-callback` (`providers.tf`);
-  secret keys `OIDC_CLIENT_ID`/`OIDC_CLIENT_SECRET`/`OIDC_ISSUER_URL`/`OIDC_SCOPES`
-  (`provider_headlamp.tf`).
-- `props` — redirect `https://props.allegedly.works/auth/callback`
-  (`providers_confidential.tf`); secret keys `client-id`/`client-secret` plus an
-  app-specific `random_password`-generated `session-secret` (`reflected_oidc_secrets.tf`),
-  and an `authentik_policy_binding` in `provider_props.tf` gating login to
-  `data.authentik_group.admins`.
+For the full inventory, search Terraform for `authentik_provider_{oauth2,proxy}`
+and check [deployed blueprints](../k8s/authentik/app/blueprints/).
+[Issue #987](https://github.com/agentydragon/ducktape/issues/987) tracks consolidation.
 
 **Gotcha — give every `allowed_redirect_uris` entry a `redirect_uri_type`.** Authentik
 defaults an omitted type to `authorization`; provider 2026.8.0 stores that on read and

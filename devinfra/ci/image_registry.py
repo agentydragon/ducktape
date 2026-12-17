@@ -11,7 +11,7 @@ from devinfra.oci.crane import Crane, CraneError
 class Registry(StrEnum):
     """Where an image is published.
 
-    Not a free-form URL: the name keys an image's `registry` in
+    Not a free-form URL: the name is listed in an image's `registries` in
     `image_targets.json`, travels through the plan matrix, and gates the
     credential step `push-images.yml` runs before the push. So the set is closed
     by what CI can authenticate to, and a new member needs a login step beside
@@ -20,9 +20,14 @@ class Registry(StrEnum):
 
     GHCR = "ghcr"
     FORGEJO = "forgejo"
+    GITLAB = "gitlab"
 
 
-REGISTRY_PREFIX = {Registry.GHCR: "ghcr.io/agentydragon", Registry.FORGEJO: "git.allegedly.works/ducktape-ci"}
+REGISTRY_PREFIX = {
+    Registry.GHCR: "ghcr.io/agentydragon",
+    Registry.FORGEJO: "git.allegedly.works/ducktape-ci",
+    Registry.GITLAB: "registry-gitlab.allegedly.works/agentydragon/ducktape",
+}
 
 #: `rules_oci` writes an image's content digest to this sidecar of the OCI layout.
 DIGEST_SUFFIX = ".json.sha256"

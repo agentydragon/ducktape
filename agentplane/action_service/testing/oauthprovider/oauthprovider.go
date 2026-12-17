@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 )
 
 const (
@@ -76,10 +76,10 @@ func New(t *testing.T, options Options) *Provider {
 }
 
 // Server is an MCP server at the provider, with its endpoints configured and a registered client.
-func (p *Provider) Server(serverID string) linkage.Server {
-	return linkage.Server{
-		ServerID: serverID, ServerURL: p.URL + "/mcp", AuthorizationEndpoint: new(p.URL + "/authorize"),
-		TokenEndpoint: new(p.URL + "/token"), ClientID: new(ClientID), RedirectURI: RedirectURI,
+func (p *Provider) Server(serverID string) *actionconfig.McpServer {
+	return &actionconfig.McpServer{
+		ServerId: new(serverID), ServerUrl: new(p.URL + "/mcp"), AuthorizationEndpoint: new(p.URL + "/authorize"),
+		TokenEndpoint: new(p.URL + "/token"), ClientId: new(ClientID), RedirectUri: new(RedirectURI),
 	}
 }
 

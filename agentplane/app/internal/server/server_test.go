@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
@@ -14,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
@@ -35,22 +37,17 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 	healthpb.RegisterHealthServer(connectionServer, connectionHealth)
 	connectionTarget := grpcserver.Serve(t, connectionServer)
 
-	appCertificate := ca.Issue(t, peertls.AppURI)
-	config := settings.Config{
-		SystemStatusTimeoutSeconds: 5,
-		EnvironmentService:         &settings.EnvironmentServicePeer{Target: plainTarget},
-		HistoryServiceTarget:       plainTarget,
-		ActionFederation: settings.ActionFederationConfig{
-			ServiceURL: "http://" + plainTarget,
-		},
-		ConnectionServiceURL: "http://" + connectionTarget,
-		ConnectionServiceTLS: &peertls.ClientTLS{
-			CAFile: ca.RootFile, ServerURI: peertls.MCPEdgeURI,
-			CertFile: appCertificate.CertFile, KeyFile: appCertificate.KeyFile, ClientURI: peertls.AppURI,
-		},
-		NotificationsURL: "http://" + plainTarget,
-		EgressAdminURL:   "http://" + plainTarget,
-	}
+	plain := proto.String("http://" + plainTarget)
+	config := settings.Config{Settings: &appconfig.Settings{
+		SystemStatusTimeoutS: proto.Int32(5),
+		EnvironmentService:   &appconfig.EnvironmentServicePeer{Target: proto.String(plainTarget)},
+		HistoryServiceTarget: proto.String(plainTarget),
+		ActionFederation:     &appconfig.ActionFederation{ServiceUrl: plain},
+		ConnectionServiceUrl: proto.String("http://" + connectionTarget),
+		ConnectionServiceTls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, peertls.MCPEdgeURI)),
+		NotificationsUrl:     plain,
+		EgressAdminUrl:       plain,
+	}}
 	checker, connections, err := newSystemStatus(config, &http.Client{}, nil)
 	if err != nil {
 		t.Fatal(err)

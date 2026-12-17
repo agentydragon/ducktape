@@ -1,6 +1,6 @@
 # CLIProxyAPI with management OIDC
 
-Builds the backend from our OIDC branch rebased on CLIProxyAPI v8.0.63 and the
+Builds the backend from our OIDC branch rebased on CLIProxyAPI v8.1.27 and the
 management UI from our OIDC fork. The OIDC changes originated in the now-closed
 [CLIProxyAPI #6761](https://github.com/router-for-me/CLIProxyAPI/pull/6761) and
 [Management Center #505](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/pull/505).
@@ -17,6 +17,13 @@ bbr build @ducktape_cli_proxy_api//:image
 
 The image publication roster publishes `cli-proxy-api` to the Forgejo registry.
 The deployment is described in <../../cluster/k8s/cli-proxy-api/README.md>.
+
+## Codex response headers
+
+The regular Codex HTTP and WebSocket paths forward `X-Codex-Exclude` and
+`X-Codex-Exclude-Stream-Fields` since [v8.1.17](https://github.com/router-for-me/CLIProxyAPI/commit/b2e9927fc1f8be7e4c801f1bec58a8fe6c2a3f00).
+The separate `use_siwc` path skips these headers by default. The image test suite
+includes upstream's HTTP and WebSocket regression tests for both cases.
 
 ## Patch ownership
 
@@ -42,7 +49,7 @@ backend and UI pins to upstream once equivalent support is available. Remove `bu
 read-only/no-download contract or the deployment no longer requires it. Remove
 `bazel.patch` when the pinned upstream sources provide compatible BUILD metadata. Remove
 `upstream-timing.patch` when upstream logs per-request upstream timing to stdout.
-Each removal requires the test suite and image build below to pass.
+Each removal requires the test suite and image build above to pass.
 
 Source revisions and checksums are in `MODULE.bazel`. The binary is installed at
 `/CLIProxyAPI/CLIProxyAPI`; the UI is `/CLIProxyAPI/static/management.html`. The image

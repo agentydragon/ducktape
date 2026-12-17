@@ -18,14 +18,14 @@ class RunnerCredentialKind(StrEnum):
 def runner_credential_kind(view: environment_service_pb2.EnvironmentDescriptor) -> RunnerCredentialKind | None:
     """Read the controller's accepted runner kind, or None before it binds an incarnation."""
     diagnostics = view.kubernetes_diagnostics
-    if not diagnostics.HasField("sandbox_status"):
+    if not diagnostics.HasField("record_status"):
         return None
 
-    sandbox_status = MessageToDict(diagnostics.sandbox_status)
-    if "runnerCredential" not in sandbox_status:
+    record_status = MessageToDict(diagnostics.record_status)
+    if "runnerCredential" not in record_status:
         return None
 
-    credential = sandbox_status["runnerCredential"]
+    credential = record_status["runnerCredential"]
     if not isinstance(credential, dict):
         raise ValueError("sandbox status runnerCredential must be an object")
     kind = credential.get("kind")

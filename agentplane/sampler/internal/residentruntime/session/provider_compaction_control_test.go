@@ -8,29 +8,28 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 	for _, field := range []string{"keep_recent_turns", "per_message_effort", "keep_recent_tokens", "replacement_template", "legacy_chat_policy"} {
 		t.Run(field, func(t *testing.T) {
-			store := runtimetesting.NewStore(t, integrationDatabase)
+			store := storetest.New(t, integrationDatabase)
 			api, effort := protocol.APIStyleAnthropicMessages, "high"
 			if field == "keep_recent_tokens" || field == "replacement_template" || field == "legacy_chat_policy" {
 				api, effort = protocol.APIStyleChatCompletions, ""
 			}
-			session, err := runtimetesting.OpenStoreSession(t, store, &sessionconfig.Configuration{
+			session, err := storetest.CreateSession(t, store, &sessionconfig.Configuration{
 				SessionId: uuid.NewString(),
 				Spec:      &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model", ReasoningEffort: effort},
 			},
@@ -52,20 +51,20 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			}
 			admitProviderCommand(t, store, owner, session.ID, "compaction-control", true)
 			config := testsupport.AnthropicTestConfig()
-			config.AnthropicMessages.Compaction = &anthropic.CompactionConfig{MaxTokens: 1000}
-			connection := samplersettings.ConnectionConfig{
-				BaseURL: "https://provider.example.invalid",
-				Auth:    samplersettings.AuthConfig{Type: samplersettings.AuthTypeAnthropicAPIKey, Credential: "fixture-key"},
+			config.AnthropicMessages.Compaction = &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(1000)}
+			connection := &samplerconfig.Connection{
+				BaseUrl: proto.String("https://provider.example.invalid"),
+				Auth:    &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAnthropicAPIKey), Credential: proto.String("fixture-key")},
 			}
 			if api == protocol.APIStyleChatCompletions {
-				config = samplersettings.ModelConfig{
-					API: api, ProviderModel: "fixture-model", Connection: "chat", ExecEncoding: protocol.ExecEncodingJSON,
-					ChatCompaction: &chatcompletions.CompactionConfig{
-						MaxTokens: 1000, KeepRecentTokens: new(32), SummaryPromptTemplate: "Write a handoff.",
-						Replacement: chatcompletions.CompactionReplacement{Role: "user", Template: "Handoff: {{.Summary}}"},
+				config = &samplerconfig.Model{
+					Api: proto.String(string(api)), ProviderModel: proto.String("fixture-model"), Connection: proto.String("chat"), ExecEncoding: proto.String("json"),
+					ChatCompaction: &samplerconfig.ChatCompaction{
+						MaxTokens: proto.Int32(1000), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
+						Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Handoff: {{.Summary}}")},
 					},
 				}
-				connection.Auth.Type = samplersettings.AuthTypeBearer
+				connection.Auth.Type = proto.String(samplersettings.AuthTypeBearer)
 			}
 			conversation, err := store.Read(t.Context(), owner)
 			if err != nil {
@@ -83,32 +82,34 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			if field == "legacy_chat_policy" {
 				request.CompactionControl.ChatUserMessagesOnly = false
 			}
-			intentID, _, err := store.BeginCompaction(t.Context(), owner, request, conversation.Context(), plan.Preparation, providerAttemptTestPolicy())
+			intentID, _, err := store.BeginCompaction(t.Context(), owner, request, conversation.Context(), plan.Preparation, *storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := store.AbandonProviderAttempt(t.Context(), owner, intentID, sessionstore.ProviderAttemptFailure{
-				Class: sessionstore.ProviderAttemptTransient, Reason: "upstream unavailable", RetryAfter: time.Second, RetryWindow: 10 * time.Minute,
+				Class: sessionstore.ProviderAttemptTransient, Reason: "upstream unavailable",
 			}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()-interval '1 second' WHERE id=$1`, intentID); err != nil {
 				t.Fatal(err)
 			}
+			// The committed request already holds the original policy; the clone is the reconfigured route.
+			config = proto.Clone(config).(*samplerconfig.Model)
 			switch field {
 			case "keep_recent_turns":
-				config.AnthropicMessages.Compaction.KeepRecentTurns = 1
+				config.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(1)
 			case "per_message_effort":
-				config.AnthropicMessages.PerMessageEffort = false
+				config.AnthropicMessages.PerMessageEffort = proto.Bool(false)
 			case "keep_recent_tokens":
-				config.ChatCompaction.KeepRecentTokens = new(64)
+				config.ChatCompaction.KeepRecentTokens = proto.Int32(64)
 			case "replacement_template":
-				config.ChatCompaction.Replacement.Template = "<checkpoint>{{.Summary}}</checkpoint>"
+				config.ChatCompaction.Replacement.Template = proto.String("<checkpoint>{{.Summary}}</checkpoint>")
 			}
-			runtime := &Driver{store: store, settings: samplersettings.Settings{
-				Models:      map[string]samplersettings.ModelConfig{session.Model: config},
-				Connections: map[string]samplersettings.ConnectionConfig{config.Connection: connection},
-			}}
+			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{
+				Models:      map[string]*samplerconfig.Model{session.Model: config},
+				Connections: map[string]*samplerconfig.Connection{config.GetConnection(): connection},
+			}}}
 			state, err := store.ProviderAdvanceState(t.Context(), owner, session.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -117,8 +118,8 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 				t.Fatalf("changed compaction policy was allowed to consume a frozen request: %v", err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "compaction-control")
-			if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED ||
-				!strings.Contains(command.GetFailureReason(), "changed during recovery") {
+			if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED ||
+				!strings.Contains(command.FailureReason, "changed during recovery") {
 				t.Fatalf("command=%v err=%v", command, err)
 			}
 			got, err := store.GetSession(t.Context(), session.ID, "")

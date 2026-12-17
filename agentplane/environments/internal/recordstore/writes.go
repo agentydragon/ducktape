@@ -20,21 +20,31 @@ import (
 // A Sandbox's record goes through Create, any number of WriteSpec and WriteStatus calls, RequestDeletion and, once its
 // teardown ended, Remove. Every write but Create takes the Sandbox as its caller read it, and applies only while the
 // record is still that incarnation at that resource version. A write that changes the row takes the next resource
-// version and notifies Channel in its transaction. The store checks nothing about the content: callers validate what
-// they write.
+// version and notifies Channel in its transaction. Callers validate the content. The store requires an exact acting
+// Identity on create and spec writes.
 
 var (
 	// ErrNameTaken: a Sandbox of that name is recorded, a deleting one included.
 	ErrNameTaken = errors.New("a Sandbox of that name is recorded")
 	// ErrChanged: another incarnation holds the name, or a later write changed the record since the caller read it.
 	ErrChanged = errors.New("the recorded Sandbox changed since it was read")
+	// ErrTemplateReferenceChanged: a write tried to change the template a recorded Sandbox is pinned to.
+	ErrTemplateReferenceChanged = errors.New("the recorded Sandbox template reference is immutable")
 	// ErrNotDeleting: nobody requested the Sandbox's deletion, so its record stays.
 	ErrNotDeleting = errors.New("the Sandbox's deletion was not requested")
 )
 
 // Create records a new Sandbox with sandbox's name, labels, annotations and spec, under a new UID, with generation 1,
-// the creation time and no status, and sets sandbox to the record.
+// the creation time and no status, and sets sandbox to the record. It resolves the template name once in the insert
+// transaction; a name with no current template stays unresolved.
 func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	return s.create(ctx, sandbox, false)
+}
+
+func (s *Store) create(ctx context.Context, sandbox *sandboxapi.Sandbox, defaults bool) error {
+	if err := validateIdentityPin(sandbox); err != nil {
+		return err
+	}
 	return postgres.Transaction(ctx, s.db, sql.TxOptions{}, func(tx *sql.Tx) error {
 		var now time.Time
 		if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&now); err != nil {
@@ -68,6 +78,9 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 			return err
 		}
 		created.Spec.TemplateUID = templateUID.String
+		if err := attachVolumes(ctx, tx, created, defaults); err != nil {
+			return err
+		}
 		*sandbox = *created
 		return postgres.Notify(ctx, tx, Channel, key(created.Namespace, created.Name))
 	})
@@ -75,6 +88,9 @@ func (s *Store) Create(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 
 // WriteSpec writes sandbox's spec over its record; a changed spec takes the next generation.
 func (s *Store) WriteSpec(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
+	if err := validateIdentityPin(sandbox); err != nil {
+		return err
+	}
 	spec := sandbox.Spec.DeepCopy()
 	return s.write(ctx, sandbox, true, func(next *sandboxapi.Sandbox, _ time.Time) { next.Spec = *spec })
 }
@@ -114,7 +130,8 @@ func (s *Store) Remove(ctx context.Context, sandbox *sandboxapi.Sandbox) error {
 }
 
 // write stores what change makes of sandbox's record, unless that is the same record, and sets sandbox to the result.
-// With generational, a changed record takes the next generation, as a spec change or deletion does.
+// It preserves the exact persisted template name and UID pair. With generational, a changed record takes the next
+// generation, as a spec change or deletion does.
 func (s *Store) write(
 	ctx context.Context, sandbox *sandboxapi.Sandbox, generational bool, change func(next *sandboxapi.Sandbox, now time.Time),
 ) error {
@@ -125,7 +142,13 @@ func (s *Store) write(
 		}
 		next := current.DeepCopy()
 		change(next, now)
-		next.Spec.TemplateUID = current.Spec.TemplateUID
+		if next.Spec.ScopeRuntimeState != current.Spec.ScopeRuntimeState || next.Spec.HarnessStoreUID != current.Spec.HarnessStoreUID || next.Spec.WorkspaceVolumeUID != current.Spec.WorkspaceVolumeUID {
+			return ErrVolumeConflict
+		}
+		if next.Spec.Template != current.Spec.Template || next.Spec.TemplateUID != current.Spec.TemplateUID {
+			return fmt.Errorf("write Sandbox %s changes its template reference: %w",
+				client.ObjectKeyFromObject(current), ErrTemplateReferenceChanged)
+		}
 		same, err := sameRecord(next, current)
 		if err != nil {
 			return err
@@ -194,6 +217,18 @@ func sameRecord(a, b *sandboxapi.Sandbox) (bool, error) {
 	}
 	second, err := record(b)
 	return bytes.Equal(first, second), err
+}
+
+func validateIdentityPin(sandbox *sandboxapi.Sandbox) error {
+	ref := sandbox.Spec.Identity
+	if ref == nil {
+		return nil
+	}
+	uid, err := uuid.Parse(ref.UID)
+	if ref.Name == "" || err != nil || uid == uuid.Nil || uid.String() != ref.UID {
+		return errors.New("acting Identity requires a name and canonical nonzero UUID")
+	}
+	return nil
 }
 
 func identityColumns(sandbox *sandboxapi.Sandbox) (name, uid string) {

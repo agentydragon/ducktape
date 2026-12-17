@@ -25,15 +25,10 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from agentplane.action_service.catalog import (
-    EXECUTOR_BINDING_BY_GROUP,
-    SERVICE_PROFILE_PEERS_BY_GROUP,
-    ActionDefinition,
-    ActionGroup,
-)
-from agentplane.action_service.orchestration_v1.binding import OrchestrationExecutorBinding
-from agentplane.action_service.push_settings import WebPushSettings
-from agentplane.action_service.settings import EnvironmentServicePeer, ServicePeer, Settings
+from agentplane.action_service import config_pb2
+from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP, SERVICE_PROFILE_PEERS_BY_GROUP
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -44,7 +39,6 @@ from agentplane.net.peertls.config import (
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    PolicyServicePeer,
 )
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
@@ -53,6 +47,7 @@ from cluster.cdk8s.agentplane.environment import Environment, OrchestrationProps
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -62,7 +57,7 @@ from cluster.cdk8s.settings_file import SettingsFile
 
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "actions"
-_ACTIONS_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-action-service"
+_ACTIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-action-service"
 
 # Where the Action Service reads linked upstream MCP client credentials from the OAuth Secret.
 MCP_OAUTH_DIR = "/etc/agentplane-mcp"
@@ -74,8 +69,20 @@ HISTORY_GROUP = "history"
 SANDBOX_GROUP = "sandbox"
 _PEER_TIMEOUT_SECONDS = 15
 _DELEGATED_PEER_TIMEOUT_SECONDS = 40
+CONFIG_FILE_ENV = "AGENTPLANE_ACTIONS_CONFIG_FILE"
+DATABASE_URL_ENV = "AGENTPLANE_ACTIONS_DATABASE_URL"
+WEB_PUSH_PRIVATE_KEY_ENV = "AGENTPLANE_ACTIONS_WEB_PUSH__PRIVATE_KEY_PEM"
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
 _DEFAULT_MEMORY_LIMIT = Size.mebibytes(512)
+
+
+def _peer(service: ServiceRef, server_uri: str, timeout_seconds: int) -> config_pb2.ServicePeer:
+    """`service`, called with the Action Service SVID."""
+    return config_pb2.ServicePeer(
+        target=service.authority,
+        request_timeout_s=timeout_seconds,
+        tls=workload_tls.service_client_tls(server_uri, client_uri=ACTIONS_URI),
+    )
 
 
 def service(namespace: str) -> ServiceRef:
@@ -107,7 +114,8 @@ def configured_service_action_groups(env: Environment) -> dict[str, ServiceActio
 def orchestration_caller_identity_profiles(env: Environment) -> bool:
     """Whether orchestration exposes a caller_identity profile to Session operations."""
     return env.actions.orchestration_v1 is not None and any(
-        env.actions.execution_profiles[profile].mode == "caller_identity"
+        env.actions.execution_profiles[profile].execution_mode
+        == action_service_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY
         for profiles in env.actions.orchestration_v1.action_profiles.values()
         for profile in profiles
     )
@@ -164,7 +172,11 @@ def service_profile_actions(env: Environment) -> set[tuple[str, str]]:
         (group_key, name)
         for group_key, group_props in groups.items()
         for name, profiles in group_props.action_profiles.items()
-        if any(env.actions.execution_profiles[profile].mode == "action_service" for profile in profiles)
+        if any(
+            env.actions.execution_profiles[profile].execution_mode
+            == action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE
+            for profile in profiles
+        )
     }
 
 
@@ -178,18 +190,18 @@ def service_profile_peers(env: Environment) -> set[str]:
 
 def _profile_definitions(
     allowed_by_action: Mapping[str, frozenset[str]], direct_by_action: Mapping[str, str]
-) -> dict[str, ActionDefinition]:
+) -> dict[str, config_pb2.Action]:
     if missing := direct_by_action.keys() - allowed_by_action.keys():
         raise ValueError(f"direct tool profiles need an Action profile allowlist for {sorted(missing)}")
     return {
-        action: ActionDefinition(allowed_profiles=allowed, direct_tool_profile_id=direct_by_action.get(action))
+        action: config_pb2.Action(allowed_profiles=sorted(allowed), direct_tool_profile_id=direct_by_action.get(action))
         for action, allowed in allowed_by_action.items()
     }
 
 
 def _service_action_groups(
     groups: Mapping[str, ServiceActionGroupProps], *, service_profile: bool
-) -> dict[str, ActionGroup]:
+) -> dict[str, config_pb2.ActionGroup]:
     """Build the independently configured Environments, Sessions, and History groups."""
     description = (
         "Uses the authority selected for the Action. See its allowed execution profiles."
@@ -217,11 +229,12 @@ def _service_action_groups(
     for group_key, group_props in groups.items():
         _validate_action_profiles(group_key, group_props)
         title, group_description = group_definitions[group_key]
-        result[group_key] = ActionGroup(
+        result[group_key] = config_pb2.ActionGroup(
             title=title,
             description=group_description,
-            executor=EXECUTOR_BINDING_BY_GROUP[group_key](description=description),
-            direct_tools=(group_props.direct_tools or None) if group_key == HISTORY_GROUP else group_props.direct_tools,
+            executor=config_pb2.Executor(kind=EXECUTOR_KIND_BY_GROUP[group_key], description=description),
+            available=True,
+            direct_tools=sorted(group_props.direct_tools or ()),
             actions=_profile_definitions(group_props.action_profiles, group_props.direct_tool_profiles),
         )
     return result
@@ -241,9 +254,9 @@ def _validate_action_profiles(group_key: str, props: ServiceActionGroupProps) ->
         )
 
 
-def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionGroup:
+def _orchestration_group(env: Environment, props: OrchestrationProps) -> config_pb2.ActionGroup:
     profiled = bool(props.action_profiles)
-    return ActionGroup(
+    return config_pb2.ActionGroup(
         title="Orchestration",
         description=(
             "Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through "
@@ -254,7 +267,7 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
             else "Launch Session Sandboxes and drive their Sessions. A launch waits for the operator and grants its "
             "caller what it names on the new Sandbox."
         ),
-        executor=OrchestrationExecutorBinding(
+        executor=config_pb2.Executor(
             kind="orchestration_v1",
             description=(
                 "Run with Action Service authority by default, or the selected profile where offered, after each "
@@ -263,10 +276,11 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> ActionG
                 else "Run by this service, on each request's Decision, with its own authority."
             ),
             namespace=env.namespace,
-            presets=dict(props.presets),
+            presets=props.presets,
         ),
-        direct_tools=props.direct_tools,
-        hidden_actions=props.hidden_actions,
+        available=True,
+        direct_tools=sorted(props.direct_tools or ()),
+        hidden_actions=sorted(props.hidden_actions or ()),
         actions=_profile_definitions(props.action_profiles, props.direct_tool_profiles),
     )
 
@@ -294,7 +308,7 @@ class Actions(Construct):
         dispatcher: ServiceRef,
         environment_service_endpoint: ServiceRef | None = None,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         image_pull_policy: ImagePullPolicy = ImagePullPolicy.ALWAYS,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
@@ -320,10 +334,10 @@ class Actions(Construct):
             environment_service_endpoint = None
         self.environment_service_endpoint = environment_service_endpoint
         web_push = (
-            WebPushSettings(
+            config_pb2.WebPush(
                 subject=props.web_push.subject,
                 public_base_url=props.web_push.public_base_url,
-                allowed_push_hosts=frozenset(props.web_push.allowed_push_hosts),
+                allowed_push_hosts=sorted(props.web_push.allowed_push_hosts),
             )
             if props.web_push is not None
             else None
@@ -358,79 +372,65 @@ class Actions(Construct):
             "settings",
             metadata=ApiObjectMetadata(name="actions-settings", namespace=env.namespace),
             content=yaml_config(
-                Settings(
+                config_pb2.Settings(
                     rpc=rpc,
                     service_readers=[NOTIFICATIONS_URI],
                     operator_services=[APP_URI],
                     connection_delegation_service=MCP_EDGE_URI,
+                    session_delegation_service=CENTRAL_SAMPLER_URI
+                    if props.central_sampler_session_delegation
+                    else None,
                     policy_namespace=env.namespace,
-                    policy_service=PolicyServicePeer(
+                    policy_service=peertls_config_pb2.PolicyServicePeer(
                         target=policy_controller.tls_service(env.namespace).authority,
                         tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=ACTIONS_URI),
                     ),
-                    caller_service_account_namespaces=props.caller_service_account_namespaces,
-                    session_delegation_service=CENTRAL_SAMPLER_URI if props.central_sampler_session_delegation else "",
-                    operator_oidc=props.operator_oidc,
+                    caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
+                    # The service defaults are spelled out, so the file states every value the service runs with.
                     direct_wait_seconds=30,
-                    web_push=web_push,
-                    mcp_client_metadata=props.mcp_client_metadata,
-                    mcp_servers=dict(props.mcp_servers),
+                    argument_pattern_budget_seconds=1,
+                    operator_oidc=props.operator_oidc,
                     action_groups=groups,
-                    execution_profiles=dict(props.execution_profiles),
-                    environment_service=(
-                        EnvironmentServicePeer(
-                            target=environment_service_endpoint.authority,
-                            request_timeout_s=(
-                                _DELEGATED_PEER_TIMEOUT_SECONDS
-                                if environment_service_delegation_enabled(env)
-                                else _PEER_TIMEOUT_SECONDS
-                            ),
-                            tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=ACTIONS_URI),
-                        )
-                        if environment_service_endpoint is not None
-                        else None
-                    ),
+                    execution_profiles=props.execution_profiles,
+                    mcp_servers=props.mcp_servers,
+                    mcp_client_metadata=props.mcp_client_metadata,
+                    web_push=web_push,
                     session_dispatcher=dispatcher_peer,
                     history_service=history_peer,
                     session_delegation_dispatcher=delegated_dispatcher_peer,
-                    session_delegation_history=delegated_history_peer,
                     session_service_dispatcher=(
-                        ServicePeer(
-                            target=self.dispatcher.authority,
-                            request_timeout_s=_PEER_TIMEOUT_SECONDS,
-                            tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=ACTIONS_URI),
-                        )
+                        _peer(self.dispatcher, SESSION_DISPATCHER_URI, _PEER_TIMEOUT_SECONDS)
                         if "session_service_dispatcher" in service_profile_peers(env)
                         else None
                     ),
                     session_service_history=(
-                        ServicePeer(
-                            target=self.history.authority,
-                            request_timeout_s=_PEER_TIMEOUT_SECONDS,
-                            tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=ACTIONS_URI),
-                        )
+                        _peer(self.history, HISTORY_SERVICE_URI, _PEER_TIMEOUT_SECONDS)
                         if "session_service_history" in service_profile_peers(env)
                         else None
                     ),
+                    environment_service=(
+                        _peer(
+                            environment_service_endpoint,
+                            SANDBOX_CONTROLLER_URI,
+                            _DELEGATED_PEER_TIMEOUT_SECONDS
+                            if environment_service_delegation_enabled(env)
+                            else _PEER_TIMEOUT_SECONDS,
+                        )
+                        if environment_service_endpoint is not None
+                        else None
+                    ),
+                    session_delegation_history=delegated_history_peer,
                 )
             ),
             path="/etc/agentplane-actions/settings.yaml",
         )
-        settings.mount_into(workload.container, env=Settings.config_file_env)
+        settings.mount_into(workload.container, env=CONFIG_FILE_ENV)
         self._add_rbac(workload.account)
 
-    def _session_peers(self, timeout_seconds: int) -> tuple[ServicePeer, ServicePeer]:
+    def _session_peers(self, timeout_seconds: int) -> tuple[config_pb2.ServicePeer, config_pb2.ServicePeer]:
         return (
-            ServicePeer(
-                target=self.dispatcher.authority,
-                request_timeout_s=timeout_seconds,
-                tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=ACTIONS_URI),
-            ),
-            ServicePeer(
-                target=self.history.authority,
-                request_timeout_s=timeout_seconds,
-                tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=ACTIONS_URI),
-            ),
+            _peer(self.dispatcher, SESSION_DISPATCHER_URI, timeout_seconds),
+            _peer(self.history, HISTORY_SERVICE_URI, timeout_seconds),
         )
 
     def add_platform_resources(self) -> None:
@@ -520,7 +520,7 @@ class Actions(Construct):
             binding.add_subjects(subject)
 
     def _database_env(self) -> dict[str, EnvValue]:
-        return {Settings.database_url_env: self.database_url}
+        return {DATABASE_URL_ENV: self.database_url}
 
     def _container_env(self) -> dict[str, EnvValue]:
         env = self._database_env()
@@ -529,7 +529,7 @@ class Actions(Construct):
         env["OTEL_METRICS_EXPORTER"] = EnvValue.from_value("otlp")
         env["OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE"] = EnvValue.from_value("cumulative")
         if self.env.actions.web_push is not None:
-            env[Settings.web_push_private_key_env] = (
+            env[WEB_PUSH_PRIVATE_KEY_ENV] = (
                 SecretRef(namespace=namespace, name=self.env.actions.web_push.secret_name)
                 .key("private-key-pem")
                 .env_value(self, "web-push-secret")
@@ -563,6 +563,7 @@ class Actions(Construct):
             placement=self.placement,
             telemetry_enabled=True,
             registry_secret_name=self.registry_secret_name,
+            go_memory_limit=True,
         )
         container = workload.container
 

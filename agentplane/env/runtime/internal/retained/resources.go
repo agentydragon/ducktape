@@ -182,7 +182,17 @@ func (s *Store) Read(id string) (*Record, error) {
 	if err := validateRecord(record); err != nil {
 		return nil, err
 	}
+	if err := s.checkStore(record); err != nil {
+		return nil, err
+	}
 	return proto.CloneOf(record), nil
+}
+
+func (s *Store) checkStore(record *Record) error {
+	if uid := record.GetHarnessStoreUid(); uid != "" && uid != s.harnessStoreUID {
+		return errors.New("Session requires its original HarnessStore Volume")
+	}
+	return nil
 }
 
 func (s *Store) Write(id string, record *Record) error {
@@ -192,7 +202,11 @@ func (s *Store) Write(id string, record *Record) error {
 	if err := validateRecord(record); err != nil {
 		return err
 	}
+	if err := s.checkStore(record); err != nil {
+		return err
+	}
 	record = proto.CloneOf(record)
+	record.HarnessStoreUid = s.harnessStoreUID
 	directory, err := s.Directory(id)
 	if err != nil {
 		return err
@@ -219,6 +233,9 @@ func (s *Store) update(id string, change func(*Record)) error {
 		if err := validateRecord(value.TypedSpec().Value); err != nil {
 			return err
 		}
+		if err := s.checkStore(value.TypedSpec().Value); err != nil {
+			return err
+		}
 		record := proto.CloneOf(value.TypedSpec().Value)
 		change(record)
 		if err := validateRecord(record); err != nil {
@@ -231,6 +248,10 @@ func (s *Store) update(id string, change func(*Record)) error {
 		return &StorageError{Err: err}
 	}
 	return nil
+}
+
+func (s *Store) FenceAdmission(id string) error {
+	return s.update(id, func(record *Record) { record.AdmissionFenced = true })
 }
 
 func (s *Store) UpdateNativeSessionID(id, native string) error {

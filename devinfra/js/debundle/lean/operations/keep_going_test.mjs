@@ -49,7 +49,7 @@ test("refused operations are listed and skipped; the accepted ones are published
   assert.match(stale, /source unit 0 belongs to `a.mjs`/);
   // Operations that depend on the refused move of `count` are refused, not reinterpreted.
   assert.match(rename, /rename module `count.mjs` does not name a current module/);
-  assert.match(importOrder, /dependency import order for `counter.mjs` must list exactly \[\]/);
+  assert.match(importOrder, /counter\.mjs: imports: count\.mjs is not moved/);
   assert.deepEqual(verdict.modules.toSorted(), ["a.mjs", "b.mjs", "counter.mjs", "entry.mjs"]);
 
   const original = observeModule(path.join(fixture, "consumer.mjs"));
@@ -141,8 +141,16 @@ test("retrying a refused producer keeps the original diagnostic and publishes on
     [2, 3].map((operation) => ({ operation, level: "all-outcomes", coverage: "covered" }))
   );
 
+  assert.deepEqual(verdict.checks, [
+    { operation: 2, ids: [2], request: seed },
+    { operation: 3, ids: [3], request: producer },
+  ]);
   const strict = path.join(tmp, "retry-strict");
-  const replay = operations([input, writeLog("retry-accepted", [seed, producer]), strict], { certified: true });
+  const accepted = writeLog(
+    "retry-accepted",
+    verdict.checks.map((check) => check.request)
+  );
+  const replay = operations([input, accepted, strict], { certified: true });
   assert.equal(replay.status, 0, JSON.stringify(replay.verdict));
   assert.deepEqual(tree(out), tree(strict));
 

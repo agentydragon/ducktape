@@ -20,6 +20,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -30,6 +31,7 @@ import (
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 func seedProviderCompactionCommand(t *testing.T, store *sessionstore.Store, session *sessionstore.Session, commandID string) {
@@ -61,7 +63,7 @@ func writeProviderCompactionSuccess(w http.ResponseWriter) error {
 }
 
 func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
-	store, session, seed := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
 	// The fake workspace is already ready. Every process start below is one of
 	// the two delegated tool calls, so the first can be held across compaction.
 	if err := store.PreparedWorkspace(t.Context(), seed, session.ID); err != nil {
@@ -71,7 +73,7 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	const commandID = "live-cell-compaction"
-	runtimetesting.AdmitInput(t, store, session.ID, commandID, strings.Repeat("retain this task ", 64))
+	storetest.AdmitInput(t, store, session.ID, commandID, strings.Repeat("retain this task ", 64))
 
 	nestedGate := make(chan struct{})
 	executor := grpc.NewServer()
@@ -125,10 +127,10 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 
 	settings := providerSamplingSettings(server.URL, 1)
 	model := settings.Models["fixture-model"]
-	model.AutoCompactTokens = new(50)
+	model.AutoCompactTokens = proto.Int32(50)
 	settings.Models["fixture-model"] = model
-	settings.DirectExecutorTarget = executorTarget
-	settings.DirectExecutorInsecureLocaltest = true
+	settings.DirectExecutorTarget = proto.String(executorTarget)
+	settings.DirectExecutorInsecureLocaltest = proto.Bool(true)
 	manager, peers := newFakeCodeModeManager(t)
 	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil))
 	cancel, done := startRuntimeForTest(t, runtime)
@@ -262,8 +264,8 @@ func compactionAttempts(t *testing.T, store *sessionstore.Store, commandID strin
 }
 
 func TestRuntimeCompactionRetriesFrozenProviderRequestAndPersistsOnce(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const commandID = "manual-compact-retry"
 	seedProviderCompactionCommand(t, store, session, commandID)
 	requests := make(chan []byte, 2)
@@ -332,8 +334,8 @@ func TestRuntimeCompactionRetriesFrozenProviderRequestAndPersistsOnce(t *testing
 }
 
 func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
-	session := runtimetesting.OpenSessionForStore(t, store, "")
+	store := storetest.New(t, integrationDatabase)
+	session := storetest.OpenSession(t, store)
 	const compactCommandID = "manual-compact-permanent-failure"
 	seedProviderCompactionCommand(t, store, session, compactCommandID)
 	requests := make(chan []byte, 2)
@@ -359,7 +361,7 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 	_ = receiveProviderRequest(t, requests)
 	waitProviderAttemptStatus(t, store, sessionstore.IntentCompaction, compactCommandID, 1, string(sessionstore.IntentResultAbandoned))
 	failed := waitProviderCommandOutcome(t, store, session.ID, compactCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
-	if failed.GetFailureReason() == "" {
+	if failed.FailureReason == "" {
 		t.Fatal("failed compaction did not retain a failure reason")
 	}
 	sessionState, err := store.GetSession(t.Context(), session.ID, "")
@@ -375,7 +377,7 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 	}
 
 	const inputCommandID = "input-after-permanent-compact-failure"
-	runtimetesting.AdmitInput(t, store, session.ID, inputCommandID, "usable after compaction failure")
+	storetest.AdmitInput(t, store, session.ID, inputCommandID, "usable after compaction failure")
 	runtime.Wake(session.ID)
 	inputBody := receiveProviderRequest(t, requests)
 	if !strings.Contains(string(inputBody), "usable after compaction failure") {

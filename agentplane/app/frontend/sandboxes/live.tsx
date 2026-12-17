@@ -1,12 +1,13 @@
+import type { EnvironmentRef } from "./client";
 import { ResourceWarningsProvider } from "./resources";
 import { fromJson } from "@bufbuild/protobuf";
 import { createContext, type JSX, type ReactNode, useContext, useMemo } from "react";
-import { type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   WatchEnvironmentsResponseSchema,
   WatchEnvironmentResponseSchema,
   type EnvironmentChunk,
   type EnvironmentDescriptor,
+  type EnvironmentRemoval,
 } from "../../../environments/v1/environment_service_pb";
 import {
   useWatchCollection,
@@ -25,16 +26,13 @@ export function liveSandboxesUrl(): string {
   return "/upstream/environments/v1/environments:watch";
 }
 
-type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentTarget>;
+type EnvironmentFrame = CollectionFrame<EnvironmentDescriptor, EnvironmentChunk, EnvironmentRemoval>;
 
-function targetKey(target: EnvironmentTarget | undefined): string | undefined {
-  return target?.uid && target.namespace && target.name ? `${target.namespace}\0${target.name}` : undefined;
-}
-
-const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentTarget> = {
+// Keyed by UID: the server removes a replaced incarnation before it sends the same-name successor.
+const ENVIRONMENTS: CollectionConfig<EnvironmentDescriptor, EnvironmentRemoval> = {
   kind: "Environment inventory",
-  key: (sandbox) => targetKey(sandbox.target),
-  removal: { key: targetKey, matches: (held, target) => held.target?.uid === target.uid },
+  key: (sandbox) => (sandbox.uid && sandbox.name ? sandbox.uid : undefined),
+  removal: { key: ({ uid }) => uid },
 };
 
 const environmentItems = (chunk: EnvironmentChunk): readonly EnvironmentDescriptor[] => chunk.environments;
@@ -52,13 +50,7 @@ function followInventory(handlers: CollectionWatchHandlers<EnvironmentFrame>): (
 export function SandboxesLiveProvider({ children }: { children: ReactNode }): JSX.Element {
   const { items, connection, current: ready } = useWatchCollection(ENVIRONMENTS, followInventory, environmentItems);
   const snapshot = useMemo(
-    () =>
-      items === null
-        ? null
-        : [...items].sort(
-            (a, b) =>
-              a.target!.namespace.localeCompare(b.target!.namespace) || a.target!.name.localeCompare(b.target!.name)
-          ),
+    () => (items === null ? null : [...items].sort((a, b) => a.name.localeCompare(b.name))),
     [items]
   );
   const stalled = !ready
@@ -74,9 +66,7 @@ export function SandboxesLiveProvider({ children }: { children: ReactNode }): JS
   };
   return (
     <SandboxesLiveContext.Provider value={live}>
-      <ResourceWarningsProvider targets={snapshot?.flatMap(({ target }) => (target ? [target] : [])) ?? []}>
-        {children}
-      </ResourceWarningsProvider>
+      <ResourceWarningsProvider targets={snapshot ?? []}>{children}</ResourceWarningsProvider>
     </SandboxesLiveContext.Provider>
   );
 }
@@ -95,38 +85,28 @@ export function useRequiredSandboxesLive(): Live<EnvironmentDescriptor[]> {
 const DISABLED_ENVIRONMENT_CONNECTION: StreamConnection = { phase: "live", since: 0 };
 
 /** Exact-target observation; a reconnect begins a fresh generated EnvironmentService snapshot. */
-export function useEnvironmentWatch(target: EnvironmentTarget | undefined): {
+export function useEnvironmentWatch(target: EnvironmentRef | undefined): {
   environment: EnvironmentDescriptor | null;
   stream: ReturnType<typeof useStreamStatus>;
 } {
-  const namespace = target?.namespace;
   const name = target?.name;
   const uid = target?.uid;
-  const identity = namespace && name && uid ? `${namespace}\0${name}\0${uid}` : null;
+  const identity = name && uid ? `${name}\0${uid}` : null;
   const follow = useMemo(() => {
     if (identity === null) return null;
-    const url =
-      `/upstream/environments/v1/environments/${encodeURIComponent(namespace!)}/${encodeURIComponent(name!)}:watch` +
-      `?target.uid=${encodeURIComponent(uid!)}`;
+    const url = `/upstream/environments/v1/environment-uids/${encodeURIComponent(uid!)}:watch`;
     return (handlers: ValueWatchHandlers<EnvironmentDescriptor>) =>
       followWatch(url, {
         onOpen: handlers.onOpen,
         onFrame: (result) => {
           const environment = fromJson(WatchEnvironmentResponseSchema, result).environment;
-          const observedTarget = environment?.target;
-          if (
-            !environment ||
-            !observedTarget ||
-            observedTarget.namespace !== namespace ||
-            observedTarget.name !== name ||
-            observedTarget.uid !== uid
-          )
+          if (!environment || environment.name !== name || environment.uid !== uid)
             throw new Error("EnvironmentService returned a different target");
           handlers.onValue(environment);
         },
         onConnection: handlers.onConnection,
       });
-  }, [identity, name, namespace, uid]);
+  }, [identity, name, uid]);
   const { value: environment, connection } = useWatchValue(follow, false, identity);
   const stream = useStreamStatus(
     "Environment",

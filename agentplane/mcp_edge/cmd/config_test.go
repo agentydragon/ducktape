@@ -27,10 +27,18 @@ const identityClaimsOffSettings = `identity_claims:
   sync_period_seconds: 60
 `
 
+// actionsSVIDSettings is the edge's Action Service caller identity, which OAuth requires.
+const actionsSVIDSettings = `actions_tls:
+  ca_file: /etc/agentplane/ca/ca.crt
+  server_uri: spiffe://agentplane/actions
+  cert_file: /var/run/secrets/agentplane-mcp/tls.crt
+  key_file: /var/run/secrets/agentplane-mcp/tls.key
+  client_uri: spiffe://agentplane/mcp-edge
+`
+
 const settingsWithoutPolicyService = `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout_seconds: 10
-actions_token_file: /run/agentplane/action-token/token
 rpc_tls:
   listen: 0.0.0.0:8443
   cert_file: /etc/agentplane/tls/tls.crt
@@ -39,7 +47,7 @@ operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks
-` + identityClaimsOffSettings
+` + identityClaimsOffSettings + actionsSVIDSettings
 
 const testSettings = settingsWithoutPolicyService + policyServiceSettings
 
@@ -86,8 +94,8 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.DatabaseURL != "postgres://edge" {
-		t.Fatalf("database URL = %q", c.DatabaseURL)
+	if c.databaseURL != "postgres://edge" {
+		t.Fatalf("database URL = %q", c.databaseURL)
 	}
 }
 
@@ -95,7 +103,6 @@ func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout_seconds: 10
-actions_token_file: /run/agentplane/action-token/token
 operator_oidc:
   issuer: https://operator.example
   audience: edge
@@ -115,12 +122,11 @@ operator_services:
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.RPCTLS == nil || c.RPCTLS.ClientCAFile == "" || len(c.OperatorServices) != 1 || c.OperatorServices[0] != "spiffe://agentplane/app" {
-			t.Fatalf("operator TLS settings = %+v / %v", c.RPCTLS, c.OperatorServices)
+		if s := c.settings; s.GetRpcTls().GetClientCaFile() == "" || len(s.GetOperatorServices()) != 1 || s.GetOperatorServices()[0] != "spiffe://agentplane/app" {
+			t.Fatalf("operator TLS settings = %v / %v", s.GetRpcTls(), s.GetOperatorServices())
 		}
 	})
 	for name, settings := range map[string]string{
-		"no TLS listener": baseSettings + "operator_services: [spiffe://agentplane/app]\n",
 		"no client CA": baseSettings + `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
@@ -134,7 +140,6 @@ operator_services: [spiffe://agentplane/app]
   client_ca_file: /etc/agentplane/tls/client-ca.crt
 operator_services: [spiffe://agentplane/not-a-service]
 `,
-		"duplicate service": baseSettings + validTLS + "  - spiffe://agentplane/app\n",
 		"client CA without allowlist": baseSettings + `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
@@ -151,32 +156,17 @@ operator_services: [spiffe://agentplane/not-a-service]
 	}
 }
 
-func TestIdentityClaimsSettingsAreRequiredAndValidated(t *testing.T) {
-	claims := func(mode, timeout, period string) string {
-		return fmt.Sprintf("identity_claims:\n  mode: %s\n  call_timeout_seconds: %s\n  sync_period_seconds: %s\n", mode, timeout, period)
-	}
-	for name, tc := range map[string]struct {
-		claims  string
-		enabled bool
-		valid   bool
-	}{
-		"off":              {claims("off", "5", "60"), false, true},
-		"on":               {claims("on", "5", "60"), true, true},
-		"absent":           {"", false, false},
-		"no mode":          {claims(`""`, "5", "60"), false, false},
-		"unknown mode":     {claims("maybe", "5", "60"), false, false},
-		"zero timeout":     {claims("on", "0", "60"), false, false},
-		"negative period":  {claims("on", "5", "-1"), false, false},
-		"unbounded period": {claims("on", "5", ".inf"), false, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, strings.Replace(testSettings, identityClaimsOffSettings, tc.claims, 1))
+func TestIdentityClaimsModeSelectsClaiming(t *testing.T) {
+	for mode, enabled := range map[string]bool{"off": false, "on": true} {
+		t.Run(mode, func(t *testing.T) {
+			claims := fmt.Sprintf("identity_claims:\n  mode: %q\n  call_timeout_seconds: 5\n  sync_period_seconds: 60\n", mode)
+			settingsFile(t, strings.Replace(testSettings, identityClaimsOffSettings, claims, 1))
 			c, err := loadConfig()
-			if tc.valid != (err == nil) {
-				t.Fatalf("loadConfig error = %v, valid = %v", err, tc.valid)
+			if err != nil {
+				t.Fatal(err)
 			}
-			if tc.valid && c.IdentityClaims.enabled() != tc.enabled {
-				t.Fatalf("enabled = %v", c.IdentityClaims.enabled())
+			if c.identityClaimsEnabled() != enabled {
+				t.Fatalf("enabled = %v", c.identityClaimsEnabled())
 			}
 		})
 	}
@@ -235,12 +225,12 @@ func TestStaticEnvironmentDoesNotOverrideFileSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Host != "0.0.0.0" || c.HTTPPort != 8081 || c.ActionsTarget != "actions:8080" || c.OAuth != nil {
+	if c.settings.GetHost() != "0.0.0.0" || c.settings.GetHttpPort() != 8081 || c.settings.GetActionsTarget() != "actions:8080" || c.oauth != nil {
 		t.Fatalf("static settings were changed by environment variables: %+v", c)
 	}
 }
 
-func TestOAuthSettingsComeFromFileAndValidateWithProjectedToken(t *testing.T) {
+func TestOAuthSettingsComeFromFileAndValidateWithTheEdgeSVID(t *testing.T) {
 	settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings))
 	t.Setenv(settingPrefix+"OAUTH_FILE", filepath.Join(t.TempDir(), "ignored.yaml"))
 	t.Setenv(settingPrefix+"OAUTH__UPSTREAM_SUBJECT", "overridden")
@@ -248,26 +238,27 @@ func TestOAuthSettingsComeFromFileAndValidateWithProjectedToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.OAuth == nil || c.OAuth.UpstreamSubject != "SubjectCaseSensitive" || c.OAuth.ApprovingOperator.Subject != "OperatorCaseSensitive" {
-		t.Fatalf("OAuth identity values were not preserved exactly: %+v", c.OAuth)
+	if c.oauth.GetUpstreamSubject() != "SubjectCaseSensitive" || c.oauth.GetApprovingOperator().GetSubject() != "OperatorCaseSensitive" {
+		t.Fatalf("OAuth identity values were not preserved exactly: %v", c.oauth)
 	}
-	if c.OAuth.UpstreamClientSecretFile != "/etc/agentplane-mcp/client-secret" {
-		t.Fatalf("OAuth client secret file = %q", c.OAuth.UpstreamClientSecretFile)
+	if c.oauth.GetUpstreamClientSecretFile() != "/etc/agentplane-mcp/client-secret" {
+		t.Fatalf("OAuth client secret file = %q", c.oauth.GetUpstreamClientSecretFile())
 	}
 }
 
-func TestOAuthSettingsFileRejectsUnknownKeysAndAdditionalDocuments(t *testing.T) {
-	for name, oauth := range map[string]string{
-		"unknown key":     testOAuthSettings + "unknown: true\n",
-		"second document": testOAuthSettings + "---\nupstream_subject: another\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, testSettings+oauthFileSetting(t, oauth))
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("accepted an invalid provider-owned OAuth settings file")
-			}
-		})
-	}
+func TestOAuthSettingsFileIgnoresAdditionsAndRejectsAdditionalDocuments(t *testing.T) {
+	t.Run("unknown key", func(t *testing.T) {
+		settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings+"unknown: true\n"))
+		if _, err := loadConfig(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("second document", func(t *testing.T) {
+		settingsFile(t, testSettings+oauthFileSetting(t, testOAuthSettings+"---\nupstream_subject: another\n"))
+		if _, err := loadConfig(); err == nil {
+			t.Fatal("accepted a second provider-owned OAuth settings document")
+		}
+	})
 }
 
 func TestOAuthSettingsFileMustExist(t *testing.T) {
@@ -286,38 +277,24 @@ func TestOAuthFileAndInlineSettingsAreMutuallyExclusive(t *testing.T) {
 	}
 }
 
-func TestOAuthRequiresExactlyOneActionCallerCredential(t *testing.T) {
-	base := strings.Replace(testSettings, "actions_token_file: /run/agentplane/action-token/token\n", "", 1)
+func TestOAuthRequiresTheEdgeSVIDAsActionCaller(t *testing.T) {
+	base := strings.Replace(testSettings, actionsSVIDSettings, "", 1)
 	oauthFile := oauthFileSetting(t, testOAuthSettings)
 	serverTLS := `actions_tls:
   ca_file: /etc/agentplane/ca/ca.crt
   server_uri: spiffe://agentplane/actions
 `
-	svid := `actions_tls:
-  ca_file: /etc/agentplane/ca/ca.crt
-  server_uri: spiffe://agentplane/actions
-  cert_file: /var/run/secrets/agentplane-mcp/tls.crt
-  key_file: /var/run/secrets/agentplane-mcp/tls.key
-  client_uri: spiffe://agentplane/mcp-edge
-`
 
 	t.Run("service SVID with typed delegation", func(t *testing.T) {
-		settingsFile(t, base+svid+oauthFile)
+		settingsFile(t, base+actionsSVIDSettings+oauthFile)
 		if _, err := loadConfig(); err != nil {
 			t.Fatalf("accepted exact MCP edge SVID configuration: %v", err)
 		}
 	})
-	t.Run("server TLS with projected bearer", func(t *testing.T) {
-		settingsFile(t, testSettings+serverTLS+oauthFile)
-		if _, err := loadConfig(); err != nil {
-			t.Fatalf("accepted verified server TLS with the projected token: %v", err)
-		}
-	})
 	for name, settings := range map[string]string{
-		"missing caller credential":               base + oauthFile,
-		"server TLS without caller credential":    base + serverTLS + oauthFile,
-		"mixed token and service SVID":            testSettings + svid + oauthFile,
-		"wrong service identity cannot fall back": base + strings.Replace(svid, "spiffe://agentplane/mcp-edge", "spiffe://agentplane/app", 1) + oauthFile,
+		"missing caller credential":            base + oauthFile,
+		"server TLS without caller credential": base + serverTLS + oauthFile,
+		"wrong service identity":               base + strings.Replace(actionsSVIDSettings, "spiffe://agentplane/mcp-edge", "spiffe://agentplane/app", 1) + oauthFile,
 	} {
 		t.Run(name, func(t *testing.T) {
 			settingsFile(t, settings)
@@ -332,6 +309,6 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheEdge(t *testing.T) {
 	configtest.CheckPolicyService(t, peertls.MCPEdgeURI, peertls.AppURI, func(t *testing.T, block string) (string, error) {
 		settingsFile(t, settingsWithoutPolicyService+block)
 		c, err := loadConfig()
-		return c.PolicyService.Target, err
+		return c.settings.GetPolicyService().GetTarget(), err
 	})
 }

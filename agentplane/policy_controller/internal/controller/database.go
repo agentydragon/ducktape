@@ -12,7 +12,6 @@ import (
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
@@ -141,9 +140,6 @@ func expireCatalogBindings(ctx context.Context, store *identitystore.Store, swee
 		}
 		if ctx.Err() != nil {
 			return delay, errors.Join(append(failures, ctx.Err())...)
-		}
-		if conflictingExpiry(&binding, binding.Spec.ExpiresAt) {
-			continue
 		}
 		next, _, err := expireBinding(ctx, store, &binding, now)
 		if next > 0 {
@@ -290,27 +286,6 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 			if err != nil || live {
 				return live, err
 			}
-		case "ManagedServiceAccount":
-			// Legacy record UID references cannot be carried across this cutover.
-			continue
-		case "PostgresManagedServiceAccount":
-			if ref.APIVersion != identitystore.ManagedAccountOwnerKind.GroupVersion().String() {
-				return false, fmt.Errorf("unsupported account owner API %s", ref.APIVersion)
-			}
-			record, err := r.Policies.Policy(ctx, identitystore.Account, ref.Name)
-			if errors.Is(err, identitystore.ErrPolicyNotFound) {
-				continue
-			}
-			if err != nil {
-				return false, err
-			}
-			var account policyapi.ManagedServiceAccount
-			if err := record.Decode(&account); err != nil {
-				return false, err
-			}
-			if account.UID == ref.UID && account.DeletionTimestamp == nil && policyapi.Live(account.Spec.ExpiresAt, time.Now()) {
-				return true, nil
-			}
 		default:
 			return false, fmt.Errorf("unsupported owner %s/%s", ref.Kind, ref.Name)
 		}
@@ -321,7 +296,7 @@ func (r *Reconciler) ownersLive(ctx context.Context, refs []metav1.OwnerReferenc
 // sandboxLive asks EnvironmentService whether the Sandbox incarnation ref names is recorded, a deleting one included.
 func (r *Reconciler) sandboxLive(ctx context.Context, ref metav1.OwnerReference) (bool, error) {
 	_, err := r.Environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: r.PolicyNamespace, Name: ref.Name, Uid: string(ref.UID)},
+		EnvironmentUid: string(ref.UID),
 	})
 	if status.Code(err) == codes.NotFound {
 		return false, nil

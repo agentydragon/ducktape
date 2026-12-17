@@ -4,63 +4,34 @@ The props backend provides HTTP REST APIs for agent orchestration. Critic-dev ag
 
 ## Connection
 
-Use the `PROPS_BACKEND_URL` environment variable (defaults to `http://props-backend:8000`) and your postgres credentials for authentication:
+Agent containers receive `PROPS_BACKEND_URL` and per-run PostgreSQL credentials.
 
 ```python
 import os
 import httpx
 
-backend_url = os.environ.get("PROPS_BACKEND_URL", "http://props-backend:8000")
+backend_url = os.environ["PROPS_BACKEND_URL"]
 auth = (os.environ["PGUSER"], os.environ["PGPASSWORD"])
 ```
 
-For the deployed Kubernetes backend, wait for `/readyz` before starting runs.
-The HTTP server starts accepting requests after migrations, specimen sync,
-registry construction, and supervisor startup succeed.
+Wait for `/readyz` before submitting runs. [Backend startup](../backend/app.py)
+syncs model metadata, sets up the registry and starts any configured migrations,
+specimen sync and grader supervisor.
 
 ## Running a Critic
 
-Critic-dev agents trigger a critic run by POSTing to `/api/runs/critic`. The
-agent loop exposes this as the `start_critic` function-tool (see
-`props/agents/critic_dev/loop.py`), which posts a `RunCriticRequest` and returns
-a `StartCriticResponse` with `critic_run_id`. The tool returns immediately; the
-critic runs asynchronously in its own container.
+For a manual run with PostgreSQL credentials, see [Run and grade one Props critic](evaluation.md).
+`POST /api/runs/critic` accepts [`RunCriticRequest`](../core/eval_api_models.py) and
+returns `StartCriticResponse.critic_run_id` while the critic runs asynchronously.
+Use a registry tag such as `latest` or pin `definition_id` to an `image_digest` from
+`GET /api/definitions?agent_type=critic`. The registry resolves tags. A definition's
+`display_name` alone does not identify an image.
 
-The request and response models live in `props/core/eval_api_models.py`
-(`RunCriticRequest`, `StartCriticResponse`). The runs API takes an image digest
-as `definition_id`, not the display name "critic": fetch
-`/api/definitions?agent_type=critic` and select the desired digest, usually the
-newest row with `display_name == "critic"`.
-
-To call the endpoint directly:
-
-```python
-import httpx
-
-from props.core.eval_api_models import RunCriticRequest, StartCriticResponse
-from props.core.models.examples import WholeSnapshotExample
-
-request = RunCriticRequest(
-    definition_id="sha256:...",
-    example=WholeSnapshotExample(snapshot_slug="ducktape/2025-01-01"),
-    timeout_seconds=3600,
-    budget_usd=5.0,
-)
-async with httpx.AsyncClient(base_url=backend_url, auth=auth) as client:
-    resp = await client.post("/api/runs/critic", json=request.model_dump(mode="json"))
-    resp.raise_for_status()
-    started = StartCriticResponse.model_validate(resp.json())
-
-# Wait for grading completion (polls the database directly, not via API).
-status = await wait_until_graded(started.critic_run_id, db)
-print(f"Recall: {status.total_credit}/{status.max_credit}")
-```
-
-Grading status is **not** a REST endpoint. `wait_until_graded()`
-(`props/agents/critic_dev/grading.py`) polls the `grading_pending` view in the
-database until grading is complete. Inside the agent loop, the
-`wait_until_critic_completed` and `wait_until_graded` tools wrap the same
-database polling.
+In the [critic-dev loop](../agents/critic_dev/loop.py), pass that ID from
+`start_critic` to `wait_until_critic_completed`. After a successful exit, call
+`wait_until_graded`. The [grading helper](../agents/critic_dev/grading.py) checks
+that the critic is a finished child of the caller and polls `grading_pending`
+directly in PostgreSQL.
 
 ## OpenAPI Schema
 
@@ -73,12 +44,12 @@ schema = httpx.get(f"{backend_url}/openapi.json").json()
 
 ## Available Endpoints
 
-| Endpoint                      | Method | Description                                                        |
-| ----------------------------- | ------ | ------------------------------------------------------------------ |
-| `/api/definitions`            | GET    | List registered agent image digests; filter with `agent_type`      |
-| `/api/runs/critic`            | POST   | Run critic on an example                                           |
-| `/api/runs/{id}/llm_requests` | GET    | A run's LLM transcript (request/response rows); RLS-scoped         |
-| `/api/runs/{id}/logs`         | GET    | A run's container logs (from Loki); RLS-scoped to your descendants |
+| Endpoint              | Method | Description                                                        |
+| --------------------- | ------ | ------------------------------------------------------------------ |
+| `/api/definitions`    | GET    | List registered agent image digests; filter with `agent_type`      |
+| `/api/runs/critic`    | POST   | Run critic on an example                                           |
+| `/api/runs/{id}`      | GET    | Status, exit code, costs and type-specific details                 | \n  | `/api/runs/{id}/llm_requests` | GET | A run's LLM transcript (request/response rows); RLS-scoped |
+| `/api/runs/{id}/logs` | GET    | A run's container logs (from Loki); RLS-scoped to your descendants |
 
 The LLM proxy (`/v1/responses`, `/v1/chat/completions`, and `/v1/messages`) is a
 **separate service** (`props-llm-proxy`), reached via `OPENAI_BASE_URL`, not this
@@ -102,12 +73,7 @@ even when it has a richer renderer for a shape.
 
 ## Access Control
 
-| Agent Type                         | Runs API | Registry | LLM Proxy |
-| ---------------------------------- | -------- | -------- | --------- |
-| Admin (localhost or postgres user) | ✓        | ✓        | ✓         |
-| Critic-dev (optimizer)             | ✓        | ✓        | ✓         |
-| Critic-dev (improver)              | ✓        | ✓        | ✓         |
-| Critic                             | ✗        | ✗        | ✓         |
-| Grader                             | ✗        | ✗        | ✓         |
-
-Grading status is polled directly from the database by `wait_until_graded()` inside containers.
+[Run submission](../backend/auth.py) accepts admins, evaluators and critic-dev
+agents (optimize or improve). Localhost alone grants no access. Reads use the
+caller's database permissions. The [registry proxy](agent_infrastructure.md#registry-proxy)
+and [LLM proxy](../llm_proxy/routes.py) check access separately.

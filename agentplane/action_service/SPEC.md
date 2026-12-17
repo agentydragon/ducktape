@@ -43,8 +43,8 @@ is required by the shared Alloy-to-Mimir conversion pipeline.
 
 The service owns the `actions` database. Action identity and lookup fields use SQL columns;
 immutable event actors and decision policy evidence use the canonical `Principal` and
-`PolicyEvidence` protobuf messages as binary snapshots. Arguments, execution results and errors
-remain JSONB. Serving code reads and writes only this representation, with no legacy JSON fallback.
+`PolicyEvidence` protobuf messages as binary snapshots. Arguments, execution profiles, results and
+errors use PostgreSQL `json` to preserve opaque values, including escaped NUL and lone surrogates.
 
 The service applies Goose migrations before opening listeners or starting workers. Replicas use
 the environment's rolling deployment profile, and a startup probe waits for migration and service
@@ -267,10 +267,10 @@ request is observable as pending only while it waits for a human.
 
 An admitted workload can read its own effective policy by omitting the selector in `GetActionPolicy`.
 Workloads and operators can select any ServiceAccount by namespace and name (`subject`), or any
-Identity incarnation in the policy namespace by name and UID (`identity`). The UID is a canonical UUID. An operator
+Identity incarnation in the policy namespace by UID (`identity_uid`). The UID is a canonical UUID. An operator
 must select a subject. Selecting both or supplying a malformed selector returns `INVALID_ARGUMENT`.
 Service readers receive `PERMISSION_DENIED`. The HTTP facade uses `subject.namespace` and `subject.name`,
-or `identity.name` and `identity.uid`.
+or `identityUid`.
 
 The response identifies the selected subject and lists the bindings, resolved sets, and auto-approve
 entries from the same resolution admission uses. Auto-approve entries follow evaluation order and name

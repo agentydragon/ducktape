@@ -10,8 +10,6 @@ import {
   type ThreadEntity,
   type ThreadPayloadReference,
   FeedStatus,
-  type SandboxRef,
-  SandboxRefSchema,
   type SessionSummary,
   SessionSummarySchema,
 } from "../../../../history_service/api/history/history_service_pb";
@@ -49,11 +47,12 @@ type PartialMessage<T extends { $typeName: string }> = Partial<Omit<T, "$typeNam
 export type ThreadViewInit = {
   metadata?: PartialMessage<ThreadMetadata> & { archived?: boolean };
   historical?: boolean;
-  summary?: PartialMessage<Omit<SessionSummary, "attached" | "sandbox">> & {
+  summary?: PartialMessage<Omit<SessionSummary, "attached" | "environmentName" | "environmentUid">> & {
     attached?:
       | (PartialMessage<Omit<Attached, "spec">> & { spec?: MessageInitShape<typeof SessionSpecSchema> | undefined })
       | undefined;
-    sandbox?: PartialMessage<SandboxRef> | undefined;
+    /** The recorded environment; absent leaves it unrecorded, omitted uses the composer fixture. */
+    environment?: { name: string; uid?: string } | undefined;
   };
   session?: MessageInitShape<typeof SessionSchema> | undefined;
 };
@@ -125,7 +124,8 @@ export function environmentDownSession(
 export function threadView({ metadata = {}, summary = {}, historical, ...init }: ThreadViewInit = {}): ThreadView {
   const threadId = metadata.threadId ?? summary.sessionId ?? "10000000-0000-4000-8000-000000000001";
   const sandbox = { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" };
-  const sandboxInit = Object.hasOwn(summary, "sandbox") ? summary.sandbox : sandbox;
+  const { environment, ...summaryFields } = summary;
+  const sandboxInit = Object.hasOwn(summary, "environment") ? environment : sandbox;
   const spec = {
     placement: create(SessionPlacementSchema, {
       kind: {
@@ -218,8 +218,9 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
     sessionId: threadId,
     foldedThrough: 1n,
     feedStatus: FeedStatus.ACTIVE,
-    ...summary,
-    sandbox: sandboxInit === undefined ? undefined : create(SandboxRefSchema, sandboxInit),
+    ...summaryFields,
+    environmentName: sandboxInit?.name,
+    environmentUid: sandboxInit?.uid,
     attached,
   };
   return {
@@ -239,7 +240,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
 
 export const THREAD: ThreadView = threadView({
   metadata: { name: "Test thread" },
-  summary: { sandbox: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
+  summary: { environment: { name: "composer-test", uid: "20000000-0000-4000-8000-000000000001" } },
 });
 
 export function viewState({

@@ -5,7 +5,6 @@ from __future__ import annotations
 import errno
 import json
 import socket
-from pathlib import Path
 from uuid import uuid4
 
 import httpx
@@ -16,32 +15,20 @@ from google.protobuf.json_format import MessageToDict, ParseDict
 from agentplane import sandbox_resource
 from agentplane.app.testing.replication_process import AppProcess, GatewayAccess, spawn_go_app
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.net.peertls.config import POLICY_CONTROLLER_URI
-from agentplane.proto import identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
-from agentplane.testing.tls import make_ca
-from testing.postgres import DatabaseNames, create_temporary_database
 from util.net import listen_tcp
 
 # gazelle:include_dep //agentplane/app/testing:integration_fixtures
 pytest_plugins = ("agentplane.app.testing.integration_fixtures",)
 
 
-async def test_go_app_serves_a_parent_owned_listener(
-    postgres_admin_url: str, database_names: DatabaseNames, sandbox: SandboxCluster, tmp_path: Path
-) -> None:
+async def test_go_app_serves_a_parent_owned_listener(empty_postgres_url: str, sandbox: SandboxCluster) -> None:
     # The normal serving path must migrate a fresh database before it reports readiness.
-    with create_temporary_database(postgres_admin_url, database_names()) as db_url, listen_tcp() as listener:
-        policy_ca = make_ca("unused Policy Service API test trust")
-        policy_ca_file = tmp_path / "policy-service-ca.pem"
-        policy_ca_file.write_bytes(policy_ca.cert_pem)
+    with listen_tcp() as listener:
         config: dict[str, object] = {
-            "database_url": db_url,
+            "database_url": empty_postgres_url,
             "kubeconfig": str(sandbox.server.kubeconfig),
             "sandbox_namespace": sandbox.namespace,
-            "policy_service_target": "127.0.0.1:1",
-            "policy_service_tls": {"ca_file": str(policy_ca_file), "server_uri": POLICY_CONTROLLER_URI},
-            "policy_service_token_file": "/test-unused-token",
         }
         async with spawn_go_app(config, listener=listener) as app:
             assert app.url == f"http://{listener.host}:{listener.port}"
@@ -70,13 +57,11 @@ async def test_go_app_serves_environment_and_thread_views_from_generated_contrac
                 environments.extend(frame.snapshot.environments)
             elif frame.WhichOneof("frame") == "snapshot_complete":
                 break
-    (target,) = [row.target for row in environments if row.target.name == "test-runner"]
-    environment_response = await http.get(
-        f"/upstream/environments/v1/environments/{target.namespace}/{target.name}", params={"target.uid": target.uid}
-    )
+    (listed,) = [row for row in environments if row.name == "test-runner"]
+    environment_response = await http.get(f"/upstream/environments/v1/environment-uids/{listed.uid}")
     assert environment_response.status_code == 200, environment_response.text
     environment = ParseDict(environment_response.json(), environment_service_pb2.EnvironmentDescriptor())
-    assert environment.target == target
+    assert (environment.name, environment.uid) == (listed.name, listed.uid)
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.kubernetes_diagnostics.HasField("pod")
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
@@ -104,21 +89,20 @@ async def test_unknown_history_session_returns_not_found(http: httpx.AsyncClient
 async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     http: httpx.AsyncClient, sandbox: SandboxCluster, gateway_access: GatewayAccess
 ) -> None:
-    await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
+    record = await gateway_access.policy_controller.create_identity("route-identity", "Environment API test identity")
     response = await http.post(
         "/upstream/environments/v1/environments",
-        json={"name": "created", "template": "test-template", "identity": "route-identity"},
+        json={"name": "created", "template": "test-template", "actingIdentityUid": record.identity.uid},
     )
     assert response.status_code == 200, response.text
     assert response.json()["name"] == "created"
     assert response.json()["uid"]
-    target = ParseDict(response.json(), identity_pb2.EnvironmentTarget())
-    route = f"/upstream/environments/v1/environments/{target.namespace}/{target.name}"
-    params = {"target.uid": target.uid}
-    created_response = await http.get(route, params=params)
+    target = ParseDict(response.json(), environment_service_pb2.CreateEnvironmentResponse())
+    route = f"/upstream/environments/v1/environment-uids/{target.uid}"
+    created_response = await http.get(route)
     assert created_response.status_code == 200, created_response.text
     created = ParseDict(created_response.json(), environment_service_pb2.EnvironmentDescriptor())
-    assert created.target == target
+    assert (created.name, created.uid) == (target.name, target.uid)
     assert created.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_UNSPECIFIED
     assert not created.kubernetes_diagnostics.HasField("pod")
     assert created.configuration.wake_on_send is False
@@ -128,48 +112,46 @@ async def test_go_app_creates_a_sandbox_and_rejects_invalid_create_requests(
     assert created_response.json()["identityName"] == "route-identity"
     assert created.HasField("identity_name")
     assert created.identity_name == "route-identity"
+    assert created.identity_uid == record.identity.uid
 
-    missing = await http.get(
-        f"/upstream/environments/v1/environments/{target.namespace}/missing", params={"target.uid": "missing-uid"}
-    )
+    missing = await http.get(f"/upstream/environments/v1/environment-uids/{uuid4()}")
     assert missing.status_code == 404
 
     wake = await http.patch(
         f"{route}:wake-policy",
-        json=MessageToDict(environment_service_pb2.SetEnvironmentWakeOnSendRequest(target=target, wake_on_send=True)),
+        json=MessageToDict(environment_service_pb2.SetEnvironmentWakeOnSendRequest(wake_on_send=True)),
     )
     assert wake.status_code == 200, wake.text
     assert (
         ParseDict(
-            (await http.get(route, params=params)).json(), environment_service_pb2.EnvironmentDescriptor()
+            (await http.get(route)).json(), environment_service_pb2.EnvironmentDescriptor()
         ).configuration.wake_on_send
         is True
     )
-    stale = await http.delete(route, params={"target.uid": "stale-uid"})
+    stale = await http.delete(f"/upstream/environments/v1/environment-uids/{uuid4()}")
     assert stale.status_code == 404, stale.text
-    assert (await http.get(route, params=params)).status_code == 200
-    pending = await http.delete(route, params={"target.uid": target.uid})
+    assert (await http.get(route)).status_code == 200
+    pending = await http.delete(route)
     assert pending.status_code == 400, pending.text
     assert pending.json()["code"] == 9  # FailedPrecondition: controller has not reported a mode yet.
-    assert (await http.get(route, params=params)).status_code == 200
-    suspended = await http.post(
-        f"{route}:suspend", json=MessageToDict(environment_service_pb2.EnvironmentMutationRequest(target=target))
-    )
+    assert (await http.get(route)).status_code == 200
+    suspended = await http.post(f"{route}:suspend", json={})
     assert suspended.status_code == 200, suspended.text
     await sandbox.records.patch_status(
-        target.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
+        sandbox.namespace, target.name, {"operatingMode": sandbox_resource.OperatingMode.SUSPENDED.value}
     )
-    deleted = await http.delete(route, params={"target.uid": target.uid})
+    deleted = await http.delete(route)
     assert deleted.status_code == 200, deleted.text
-    deleting = await sandbox.records.get(target.namespace, target.name)
+    deleting = await sandbox.records.get(sandbox.namespace, target.name)
     assert deleting is not None
     assert deleting["metadata"]["deletionTimestamp"]
     # The Sandbox Controller removes the record once teardown ends.
-    await sandbox.records.remove(target.namespace, target.name, target.uid)
-    assert (await http.get(route, params=params)).status_code == 404
+    await sandbox.records.remove(sandbox.namespace, target.name, target.uid)
+    assert (await http.get(route)).status_code == 404
 
     invalid = await http.post(
-        "/upstream/environments/v1/environments", json={"name": "missing-template", "identity": "route-identity"}
+        "/upstream/environments/v1/environments",
+        json={"name": "missing-template", "actingIdentityUid": record.identity.uid},
     )
     assert invalid.status_code == 400
 
@@ -187,7 +169,6 @@ async def test_policy_mutations_require_the_generated_operator_facade(
             response = await operator_client.request(method, path)
             assert response.status_code == 404, response.text
 
-        target = f"/upstream/policy/v1/sandboxes/{sandbox.namespace}/{sandbox.name}/policy-bindings"
         grant = await operator_client.post(
             "/upstream/policy/v1/identities/example/policy-bindings",
             json={"identityUid": "identity-uid", "policySets": ["example"]},
@@ -195,7 +176,7 @@ async def test_policy_mutations_require_the_generated_operator_facade(
         assert grant.status_code == 403, grant.text
 
         revoke = await operator_client.delete(
-            f"{target}/operator-grant", params={"sandboxUid": sandbox.uid, "bindingUid": "binding-uid"}
+            f"/upstream/policy/v1/sandbox-uids/{sandbox.uid}/policy-bindings/binding-uid"
         )
         assert revoke.status_code == 403, revoke.text
 
@@ -203,8 +184,8 @@ async def test_policy_mutations_require_the_generated_operator_facade(
 async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.AsyncClient) -> None:
     frontend = await http.get("/upstream/app-config/v1/frontend-config")
     assert frontend.status_code == 200, frontend.text
-    # The generated gateway encodes unset message fields as ProtoJSON null; the frontend adapter maps both to null.
-    assert frontend.json() == {"frontendConfig": {"traceSearch": None, "langfuseSearch": None}}
+    # The generated gateway encodes an unset message field as ProtoJSON null.
+    assert frontend.json() == {"frontendConfig": None}
 
     models = await http.get("/upstream/app-config/v1/models")
     assert models.status_code == 200, models.text
@@ -215,6 +196,8 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
                 "model": name,
                 "displayName": "Test " + name.removeprefix("test-").replace("-", " ").title(),
                 "reasoningEfforts": ["low", "medium", "high"],
+                # An unset explicit-presence field is ProtoJSON null under the gateway's EmitUnpopulated.
+                "defaultReasoningEffort": None,
             }
             for name in model_names
         ],
@@ -223,7 +206,7 @@ async def test_go_app_exposes_configured_browser_views_over_http(http: httpx.Asy
 
     presets = await http.get("/upstream/app-config/v1/presets")
     assert presets.status_code == 200, presets.text
-    assert presets.json() == {"presets": []}
+    assert presets.json() == {"presets": [], "threadPresets": {}}
 
 
 async def test_protected_go_routes_reject_requests_without_a_bearer_token(app: AppProcess) -> None:

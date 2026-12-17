@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      var TextRenderer = class { ANYTHING; checkbox({raw: raw}) { return raw; } ANYTHING; };
+    bindings: [TextRenderer]

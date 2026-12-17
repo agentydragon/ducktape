@@ -25,7 +25,7 @@ func (r *Reader) ReadEntityEvidence(ctx context.Context, request *historypb.Read
 		return nil, err
 	}
 	var response *historypb.ReadEntityEvidenceResponse
-	err = snapshot(ctx, r.DB, func(tx *sql.Tx) error {
+	err = postgres.ReadTransaction(ctx, r.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := r.requireSession(ctx, tx, sessionID); err != nil {
 			return err
 		}
@@ -77,7 +77,7 @@ func (r *Reader) ReadNativeFrames(ctx context.Context, request *historypb.ReadNa
 	}
 	var sequences []uint64
 	var sourceID string
-	err = snapshot(ctx, r.DB, func(tx *sql.Tx) error {
+	err = postgres.ReadTransaction(ctx, r.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		if err := r.requireSession(ctx, tx, sessionID); err != nil {
 			return err
 		}

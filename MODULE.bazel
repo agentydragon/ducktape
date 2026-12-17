@@ -26,6 +26,9 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 http_archive(
     name = "lean4_hash",
     build_file = "//third_party/lean4_hash:upstream.BUILD.bazel",
+    # Drop when lean4-hash uses the Lean 4.36 conditional lemma names.
+    patch_args = ["-p1"],
+    patches = ["//third_party/lean4_hash:lean_436.patch"],
     sha256 = "081748c219b2915029ecc41e7f695597a9f0da396343a3edb4857cf54f1a0eb6",
     strip_prefix = "lean4-hash-ab7eda433f0390fde7aa240189761540c9744c79",
     urls = ["https://github.com/pure-algebra/lean4-hash/archive/ab7eda433f0390fde7aa240189761540c9744c79.tar.gz"],
@@ -73,23 +76,17 @@ single_version_override(
     patches = ["//patches:rules_go_nogo_x_tools_0_53.patch"],
 )
 
-bazel_dep(name = "protobuf", version = "36.2")
-
-# crate_universe rejects protobuf 36.2's non-root `crate.from_specs()` call because
-# it has no lockfile. Dropping the call lets bazel-diff prefetch repo mappings
-# (devinfra/ci/debug/bazel_diff_selection_latency.md).
-# CLEANUP(added 2026-12-04): Remove this override and patch after upgrading to a
-#   stable BCR release with the crate lockfiles (protobuf commit e5deac314).
-#   If it still declares `crates`, rename our universe, preserve the `@crates`
-#   alias, and repin Cargo.Bazel.lock. Verify `bazel mod graph` succeeds.
-single_version_override(
-    module_name = "protobuf",
-    patch_strip = 1,
-    patches = ["//third_party/patches:protobuf_no_crate_universe.patch"],
-    version = "36.2",
-)
-
+bazel_dep(name = "protobuf", version = "37.0")
 bazel_dep(name = "rules_proto", version = "7.1.0")
+
+# `buf/validate/validate.proto` for Agentplane settings schemas. Go bindings come from
+# `buf.build/gen/go/bufbuild/protovalidate` (third_party/go.mod), so protovalidate-go and the
+# generated settings code register one copy of the descriptors.
+bazel_dep(name = "protovalidate", version = "1.3.0")
+
+# Match the CEL spec Go module version in third_party/go.mod; other Bazel dependencies request
+# this BCR module at 0.25.1.
+bazel_dep(name = "cel-spec", version = "0.25.3")
 
 # Only for `//bazel:python_rules.bzl`'s py_grpc_library (//devinfra/python:grpc.bzl); the
 # pinned grpcio/grpcio-tools wheels stay the runtime and are the same 1.85.4.
@@ -443,6 +440,14 @@ bazel_dep(name = "rules_rust_prost", version = "0.75.0")
 rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
 rust.toolchain(
     edition = "2024",
+    # https://static.rust-lang.org/dist/channel-rust-1.100.1.toml
+    sha256s = {
+        "cargo-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "f0a81f7ea2e3238e85fadb3b9f5bc03111ed368697a04dd350567f6ed836d638",
+        "clippy-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "b52b5e99cefde12a46f861c39f335a4fc441e5c56bddf1f4884536ebf29a6fd7",
+        "llvm-tools-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "0b5daa0ac9606041741552495a5bd8824623afe723a05d7f5deb657264c696bd",
+        "rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1",
+        "rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz": "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e",
+    },
     versions = ["1.100.1"],
 )
 use_repo(rust, "rust_toolchains")
@@ -457,9 +462,16 @@ register_toolchains("@rust_toolchains//:all")
 # repository cannot satisfy those labels. crate_universe refuses a non-root
 # `from_cargo` without a `lockfile` (it never repins across module boundaries
 # and skips the digest check there), so the lockfile is what dependents render.
+#
+# isolate = True keeps Ducktape's universe tags out of other modules'
+# instances and vice versa: protobuf 37.0 declares its own default
+# crates universe (now with lockfiles), and a shared instance would fail
+# with 'Defined two crate universes with the same name'. Isolation changes
+# no repo names or lockfile inputs, so Cargo.Bazel.lock stays valid.
 crate = use_extension(
     "@rules_rust//crate_universe:extensions.bzl",
     "crate",
+    isolate = True,
 )
 
 # If your workspace has Cargo.toml at the root:

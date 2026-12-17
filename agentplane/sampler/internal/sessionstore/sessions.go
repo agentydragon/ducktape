@@ -11,7 +11,7 @@ import (
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
-	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -19,6 +19,39 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
+
+// ResolveRetryNames recovers routing names from an admission owned by this
+// caller. CreateSession still compares the complete admission, including both
+// requested UIDs. New sessions require Dispatcher to provide the routing data.
+func (s *Store) ResolveRetryNames(ctx context.Context, request *harnesshostpb.CreateSessionRequest, ownerKey string) (*harnesshostpb.CreateSessionRequest, error) {
+	target := request.GetSpec().GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	identity := request.GetExecutionIdentity()
+	if target.GetUid() == "" || identity.GetUid() == "" || (target.Name != "" && identity.Name != "") {
+		return request, nil
+	}
+	if ownerKey == "" {
+		return nil, ErrForbidden
+	}
+	existing, err := s.GetSession(ctx, request.GetSessionId(), ownerKey)
+	if errors.Is(err, protocol.ErrMissing) {
+		return nil, protocol.ErrInvalid
+	}
+	if err != nil {
+		return nil, err
+	}
+	previous, err := existing.configurationWithIdentity()
+	if err != nil {
+		return nil, err
+	}
+	retry := proto.CloneOf(request)
+	if target.Name == "" {
+		retry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = previous.GetExecutor().GetTarget().GetName()
+	}
+	if identity.Name == "" {
+		retry.ExecutionIdentity.Name = previous.GetExecutionIdentity().GetName()
+	}
+	return retry, nil
+}
 
 // NewConfiguration derives the durable executor binding from a HarnessHost request.
 // Only the first successful Executor OpenSession establishes the incarnation fence.
@@ -67,8 +100,7 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, request.SessionId); err != nil {
 			return err
 		}
-		existing, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id, COALESCE(service_spiffe_id,account_uid), configuration, model, effort,
-			source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
+		existing, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 			FROM sampler_session WHERE id=$1`, request.SessionId))
 		if err == nil {
 			if existing.OwnerKey != ownerKey {
@@ -146,8 +178,11 @@ func (s *Store) CreateSession(ctx context.Context, request *sessionconfig.Config
 func (s *Store) GetSession(ctx context.Context, id, ownerKey string) (*Session, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
-	session, err := scanSession(s.db.QueryRowContext(ctx, `SELECT id, conversation_id, COALESCE(service_spiffe_id,account_uid), configuration, model, effort, source_id, cursor,
-		active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason FROM sampler_session WHERE id=$1`, id))
+	return getSession(ctx, s.db, id, ownerKey)
+}
+
+func getSession(ctx context.Context, q protectionQueryer, id, ownerKey string) (*Session, error) {
+	session, err := scanSession(q.QueryRowContext(ctx, `SELECT `+sessionColumns+` FROM sampler_session WHERE id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
 	}
@@ -164,10 +199,7 @@ func (s *Store) GetSession(ctx context.Context, id, ownerKey string) (*Session, 
 func (s *Store) CodeSessionEpoch(ctx context.Context, owner Owner) (int, error) {
 	var epoch int
 	err := s.transaction(ctx, "sampler.code_session_epoch", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
-			return err
-		}
-		return tx.QueryRowContext(ctx, `SELECT code_session_epoch FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&epoch)
+		return lockOwnerField(ctx, tx, owner, "code_session_epoch", &epoch)
 	})
 	return epoch, err
 }
@@ -179,11 +211,8 @@ func (s *Store) StampCodeHostInstance(ctx context.Context, owner Owner, instance
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.stamp_code_host_instance", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := lockOwner(ctx, tx, owner); err != nil {
-			return err
-		}
 		var previous sql.NullString
-		if err := tx.QueryRowContext(ctx, `SELECT code_host_instance::text FROM sampler_conversation WHERE id=$1`, owner.ConversationID).Scan(&previous); err != nil {
+		if err := lockOwnerField(ctx, tx, owner, "code_host_instance", &previous); err != nil {
 			return err
 		}
 		if previous.Valid {
@@ -222,7 +251,7 @@ func (session *Session) ExecutionIdentity() (*identitypb.Identity, error) {
 	return request.GetExecutionIdentity(), nil
 }
 
-func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
+func Describe(session *Session) (*sampleradminpb.SessionDescription, error) {
 	request, err := session.configurationWithIdentity()
 	if err != nil {
 		return nil, err
@@ -259,7 +288,7 @@ func Describe(session *Session) (*samplerpb.GetSessionResponse, error) {
 	if session.BlockedReason != nil {
 		blockedReason = *session.BlockedReason
 	}
-	return &samplerpb.GetSessionResponse{
+	return &sampleradminpb.SessionDescription{
 		Attached: attached, Executor: request.GetExecutor(),
 		ExpectedIncarnationUid: request.GetExpectedIncarnationUid(), Blocked: session.Blocked,
 		BlockedReason: blockedReason,

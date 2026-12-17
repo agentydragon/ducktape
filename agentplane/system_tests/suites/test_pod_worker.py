@@ -27,7 +27,7 @@ async def test_worker_reuse_and_fresh_case_ownership(monkeypatch: pytest.MonkeyP
     created: list[environment_service_pb2.EnvironmentDescriptor] = []
     deleted: list[str] = []
     client = create_autospec(Client, instance=True)
-    client.get_environment.side_effect = lambda target: next(view for view in created if view.target == target)
+    client.get_environment.side_effect = lambda target: next(view for view in created if view == target)
 
     @asynccontextmanager
     async def resources(*args: object, **kwargs: object) -> AsyncIterator[tuple[Client, Sandboxes]]:
@@ -35,11 +35,11 @@ async def test_worker_reuse_and_fresh_case_ownership(monkeypatch: pytest.MonkeyP
 
         async def create(name: str) -> environment_service_pb2.EnvironmentDescriptor:
             view = environment_service_pb2.EnvironmentDescriptor()
-            view.target.name = name
-            view.target.uid = f"uid-{len(created)}"
+            view.name = name
+            view.uid = f"uid-{len(created)}"
             view.kubernetes_diagnostics.pod.uid = f"pod-{len(created)}"
             created.append(view)
-            owned.append(view.target.uid)
+            owned.append(view.uid)
             return view
 
         try:
@@ -66,13 +66,13 @@ async def test_worker_reuse_and_fresh_case_ownership(monkeypatch: pytest.MonkeyP
     async def fresh(worker: Worker) -> None:
         async with worker.fresh_sandboxes() as case:
             assert original is not None
-            assert original.target.uid in deleted
+            assert original.uid in deleted
             await case.sandboxes("fresh")
 
     async def after(worker: Worker) -> None:
         async with worker.reused_sandbox() as case:
             assert original is not None
-            assert case.sandbox.target.uid != original.target.uid
+            assert case.sandbox.uid != original.uid
 
     cases = {
         "first": Case("first", reused),
@@ -97,7 +97,7 @@ async def test_worker_reuse_and_fresh_case_ownership(monkeypatch: pytest.MonkeyP
             for name in cases:
                 assert (await batch.result(name)).error is None
         assert len(created) == 3
-    assert deleted == [view.target.uid for view in created]
+    assert deleted == [view.uid for view in created]
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ py_library(
         "//cluster/cdk8s:volume_claim",
         "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/external_secrets:minted_secret",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",

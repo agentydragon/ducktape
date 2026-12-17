@@ -1,4 +1,4 @@
-"""SeaweedFS replication and S3 gateway PrometheusRules.
+"""SeaweedFS maintenance, replication and S3 gateway PrometheusRules.
 
 The seaweedfs-operator generates and owns ServiceMonitors for the Seaweed CR's components
 (including its internal S3 gateway) from `metricsPort` fields. Change those ports in
@@ -13,8 +13,8 @@ from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import Promet
 from python.runfiles import Runfiles
 
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
-from cluster.cdk8s.seaweedfs import namespace, public_s3
-from cluster.cdk8s.seaweedfs.endpoints import S3
+from cluster.cdk8s.seaweedfs import health_promql, namespace, public_s3
+from cluster.cdk8s.seaweedfs.endpoints import FILER_LOG_PURGE, S3
 
 NAME = "seaweedfs-monitoring"
 _PROMQL_DIR = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/seaweedfs"
@@ -125,12 +125,76 @@ _S3_GATEWAY_METRICS_MISSING = [
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
+    purge_job = f'namespace="{namespace.NAME}",cronjob="{FILER_LOG_PURGE}"'
     PrometheusRule(
         chart,
         "seaweedfs-replication",
         metadata=ApiObjectMetadata(name="replication", namespace=namespace.NAME),
         spec=PrometheusRuleSpec(
             groups=[
+                group(
+                    "seaweedfs-maintenance",
+                    [
+                        Rule.record(
+                            health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H_RECORDING,
+                            health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H,
+                        ),
+                        # The CronJob keeps three failed Jobs even after a success. Count only
+                        # terminal failures created since that success. A single run can take
+                        # six hours, so elapsed time alone cannot identify two failed runs.
+                        Rule.alert(
+                            "SeaweedFSReplicationRepairFailed",
+                            (_PROMQL_DIR / "repair-failures.promql").read_text(),
+                            for_="5m",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS replication repair or balancing failed repeatedly",
+                            description=(
+                                "At least two scheduled replication-repair Jobs failed since the last success. "
+                                "Check Job logs for volume copy or tail DNS timeouts (ducktape#25665), "
+                                "then check replica placement separately. Balancing can fail after repair succeeds."
+                            ),
+                        ),
+                        Rule.alert(
+                            "SeaweedFSFilerLogPurgeOverdue",
+                            # Allow a new CronJob its first scheduled run. A missing CronJob
+                            # must still alert even when neither metric exists.
+                            f"time() - (max(kube_cronjob_status_last_successful_time{{{purge_job}}}) "
+                            f"or max(kube_cronjob_created{{{purge_job}}}) or vector(0)) > 36 * 3600",
+                            for_="1h",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS filer log retention is overdue",
+                            description=(
+                                f"Check the {FILER_LOG_PURGE} AdminScript, CronJob and Job logs in {namespace.NAME}. "
+                                "Verify filer connectivity and inspect /topics/.system/log before retrying. "
+                                "See cluster/docs/runbooks/seaweedfs_filer_logs.md."
+                            ),
+                        ),
+                    ],
+                ),
+                group(
+                    "seaweedfs-volume-density",
+                    [
+                        # At most floor(bytes / MiB) replicas can each hold >= 1 MiB. Bound each
+                        # pod separately so one full disk cannot mask tiny replicas on another.
+                        Rule.record(
+                            "seaweedfs:small_volume_replicas:lower_bound",
+                            (_PROMQL_DIR / "sparse-replicas.promql").read_text(),
+                        ),
+                        # Replication 001 grows by six IDs (12 physical replicas) at a time.
+                        Rule.alert(
+                            "SeaweedFSSparseVolumes",
+                            "seaweedfs:small_volume_replicas:lower_bound >= 36",
+                            for_="1h",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS {{ $labels.collection }} has at least {{ $value }} replicas under 1 MiB",
+                            description=(
+                                "At least 36 tiny replicas persisted for an hour. Check volume.list "
+                                "and volume-server outages before planning consolidation. Small replicas can contain "
+                                "live data. See Storage workload and collector details."
+                            ),
+                        ),
+                    ],
+                ),
                 group(
                     "seaweedfs-replication",
                     [
@@ -162,7 +226,37 @@ def chart(app: App) -> Chart:
                             ),
                         )
                     ],
-                )
+                ),
+                group(
+                    "seaweedfs-volume-health",
+                    [
+                        Rule.alert(
+                            "SeaweedFSMasterHeartbeatStreamErrorsHigh",
+                            f"{health_promql.MASTER_HEARTBEAT_STREAM_ERRORS_5M} > 10",
+                            for_="2m",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS master heartbeat stream errors are elevated",
+                            description=(
+                                "The SeaweedFS master heartbeat error counter increased by more than 10 in the "
+                                "trailing 5 minutes for 2 minutes. This records heartbeat stream errors; it does "
+                                "not prove that a volume server missed the master's 15-second timeout or left the "
+                                "topology. Check the master and volume-server logs, heartbeat traffic, and replica "
+                                "placement."
+                            ),
+                        ),
+                        Rule.alert(
+                            "SeaweedFSVolumeServerOOMKilled",
+                            f"{health_promql.VOLUME_SERVER_OOM_AGE_SECONDS_24H_RECORDING} < 15 * 60",
+                            labels={"severity": "warning"},
+                            summary="SeaweedFS volume server {{ $labels.pod }} was OOMKilled recently",
+                            description=(
+                                "kube-state-metrics reports the latest volume-container termination for this pod "
+                                "as OOMKilled within the past 15 minutes. Check previous pod logs, events, memory "
+                                "usage and replica placement."
+                            ),
+                        ),
+                    ],
+                ),
             ]
         ),
     )

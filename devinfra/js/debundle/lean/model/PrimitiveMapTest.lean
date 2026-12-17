@@ -1,28 +1,30 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
 open CoreJS
 
+private def call : Call World.probe := Machine.call 30
+
 private def newMap (args : List Val) : M World.probe Val :=
-  construct 30 (.host "%Map%") args
+  Machine.construct 30 (.host "%Map%") (.host "%Map%") args
 
 private def newArray (args : List Val) : M World.probe Val :=
-  construct 30 (.host "%Array%") args
+  Machine.construct 30 (.host "%Array%") (.host "%Array%") args
 
 private def lookupMap (map key : Val) : M World.probe Val := do
-  let method ← getProp (callFn 30) map (.str "get")
-  callFn 30 method map [key]
+  let method ← getProp call map (.str "get")
+  call method map [key]
 
 private def hasMap (map : Val) (args : List Val) : M World.probe Val := do
-  let method ← getProp (callFn 30) map (.str "has")
-  callFn 30 method map args
+  let method ← getProp call map (.str "has")
+  call method map args
 
 private def setMap (map key value : Val) : M World.probe Val := do
-  let method ← getProp (callFn 30) map (.str "set")
-  callFn 30 method map [key, value]
+  let method ← getProp call map (.str "set")
+  call method map [key, value]
 
 private def scenario : M World.probe (List Bool) := do
   let nan := Val.num (0.0 / 0.0)
@@ -31,10 +33,10 @@ private def scenario : M World.probe (List Bool) := do
   let pairs ← newArray [← newArray [.str "z", .str "KeyZ"], ← newArray [.str "y", .str "KeyY"],
     last, ← newArray [nan, .null], ← newArray [negativeZero, .str "zero"]]
   let shortcut ← newMap [pairs]
-  setProp (callFn 30) last (.str "1") (.str "changed")
+  setProp call last (.str "1") (.str "changed")
   let empty ← newMap []
-  let prototype ← prim (callFn 30) .getPrototypeOf [empty]
-  let lookalike ← prim (callFn 30) .create [prototype]
+  let prototype ← prim call .getPrototypeOf [empty]
+  let lookalike ← prim call .create [prototype]
   let branded ← attempt (lookupMap lookalike (.str "z"))
   let badGetReceiver := match branded with
     | .error (.error .type _) => true
@@ -57,18 +59,19 @@ private def scenario : M World.probe (List Bool) := do
   discard (setMap undefinedKey .undef .undef)
   let mutationEntries ← readMap mutation
   let mutationOrderAndCanonicalZero := match mutationEntries with
-    | [(.str "a", .num firstValue), (.num nanKey, .str "last NaN"), (.num zeroKey, .str "last zero")] =>
+    | [(.prim (.str "a"), .num firstValue), (.prim (.num nanKey), .str "last NaN"),
+        (.prim (.num zeroKey), .str "last zero")] =>
       firstValue == 1 && nanKey.isNaN && zeroKey.toBits == 0
     | _ => false
   let original ← newArray [.num 1]
   let pair ← newArray [.str "object", original]
   let objectMap ← newMap [← newArray [pair]]
-  setProp (callFn 30) pair (.str "1") .null
+  setProp call pair (.str "1") .null
   let initialIdentity := (← lookupMap objectMap (.str "object")) == original
   let replacement ← newArray [.num 2]
   let updated ← setMap objectMap (.str "object") replacement
   let retrieved ← lookupMap objectMap (.str "object")
-  setProp (callFn 30) replacement (.str "0") (.num 3)
+  setProp call replacement (.str "0") (.num 3)
   let pairTrap ← alloc
     { proto := some functionProto, props := [],
       code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "pair property read")])
@@ -78,15 +81,15 @@ private def scenario : M World.probe (List Bool) := do
       props := [(.str "0", .data (.str "generic") true true true),
         (.str "1", .data (.str "pair") true true true),
         (.str "length", .accessor (.obj pairTrap) .undef true true),
-        (.wellKnownSymbol .iterator, .accessor (.obj pairTrap) .undef true true)] }
+        (.symbol (.wellKnown .iterator), .accessor (.obj pairTrap) .undef true true)] }
   let genericPairMap ← newMap [← newArray [.obj genericPair]]
   let shortPairMap ← newMap [← newArray [← newArray [.str "short"]]]
   let rerouted ← newMap []
   discard (setMap rerouted (.str "entry") (.num 42))
-  setProp (callFn 30) rerouted (.str "get") (← getProp (callFn 30) rerouted (.str "has"))
+  setProp call rerouted (.str "get") (← getProp call rerouted (.str "has"))
   pure [shortcut != empty,
-    (← prim (callFn 30) .getPrototypeOf [shortcut]) == prototype,
-    (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Map%",
+    (← prim call .getPrototypeOf [shortcut]) == prototype,
+    (← getProp call prototype (.str "constructor")) == .host "%Map%",
     (← lookupMap shortcut (.str "z")) == .str "last",
     (← lookupMap shortcut (.str "y")) == .str "KeyY",
     (← lookupMap shortcut (.str "x")) == .undef,
@@ -101,7 +104,7 @@ private def scenario : M World.probe (List Bool) := do
     (← lookupMap mutation (.num 0)) == .str "last zero",
     mutationEntries.length == 3, mutationOrderAndCanonicalZero,
     initialIdentity, updated == objectMap, retrieved == replacement,
-    (← getProp (callFn 30) retrieved (.str "0")) == .num 3,
+    (← getProp call retrieved (.str "0")) == .num 3,
     (← hasMap shortcut [.str "z"]) == .bool true,
     (← hasMap shortcut [.str "x"]) == .bool false,
     (← hasMap shortcut [nan]) == .bool true,
@@ -115,8 +118,7 @@ private def scenario : M World.probe (List Bool) := do
 
 private def unrepresentedMapKey : M World.probe Val := do
   let map ← newMap []
-  let key ← newArray []
-  setMap map key (.str "value")
+  setMap map (.host "opaque key") (.str "value")
 
 def main : IO Unit := do
   let state := { initialState World.probe 1 [] with region := 1 }
@@ -144,18 +146,17 @@ def main : IO Unit := do
     newMap [← newArray [.str "st"]]
   let keyResult := unrepresentedMapKey state
   let constructorObjectKey : M World.probe Val := do
-    let key ← newArray []
-    newMap [← newArray [← newArray [key, .str "value"]]]
+    newMap [← newArray [← newArray [.host "opaque key", .str "value"]]]
   let hasObjectKey : M World.probe Val := do
     let map ← newMap []
-    hasMap map [← newArray []]
+    hasMap map [.host "opaque key"]
   match replacedAdder state, absentValue state with
   | .unknown (.model "Map constructor requires the intrinsic Map.prototype.set") _,
     .ok true _ => pure ()
   | _, _ => throw (IO.userError "out-of-scope Map inputs must stop the constructor")
   match keyResult, constructorObjectKey state with
-  | .unknown (.model "Map.set requires a represented primitive key") _,
-    .unknown (.model "Map entries require primitive keys") _ => pure ()
+  | .unknown (.model "Map.set requires a represented key") _,
+    .unknown (.model "Map entries require represented keys") _ => pure ()
   | _, _ => throw (IO.userError "Map.set and Map construction must refuse unrepresented object keys")
   match accessorPair state with
   | .unknown (.model "Map entry Get requires an effectful accessor call") _ => pure ()
@@ -164,19 +165,19 @@ def main : IO Unit := do
   | .unknown (.model "Map entry rejection may invoke the outer iterator's return method") _ => pure ()
   | _ => throw (IO.userError "Map construction must stop when primitive entry closure effects are unmodeled")
   match hasObjectKey state with
-  | .unknown (.model "Map.has requires a represented primitive key") _ => pure ()
+  | .unknown (.model "Map.has requires a represented key") _ => pure ()
   | _ => throw (IO.userError "Map.has must refuse unrepresented object keys")
   let getObjectKey : M World.probe Val := do
-    lookupMap (← newMap []) (← newArray [])
+    lookupMap (← newMap []) (.host "opaque key")
   match getObjectKey state with
-  | .unknown (.model "Map.get requires a represented primitive key") _ => pure ()
+  | .unknown (.model "Map.get requires a represented key") _ => pure ()
   | _ => throw (IO.userError "Map.get must refuse unrepresented object keys locally")
   let opaqueReceiver : M World.probe Val := do
-    let method ← getProp (callFn 30) (← newMap []) (.str "get")
-    callFn 30 method (.host "opaque") [.str "key"]
+    let method ← getProp call (← newMap []) (.str "get")
+    call method (.host "opaque") [.str "key"]
   let unsupportedMethod : M World.probe Val := do
     let map ← newMap []
-    callFn 30 (← getProp (callFn 30) map (.str "delete")) map [.str "key"]
+    call (← getProp call map (.str "delete")) map [.str "key"]
   match opaqueReceiver state, unsupportedMethod state with
   | .unknown (.world "host function Map.prototype.get is called") _,
     .unknown (.world "host function Map.prototype.delete is called") _ => pure ()

@@ -1,15 +1,13 @@
 # Build and push standalone container images in parallel, then pin digests atomically.
-# FreeCAD targets GHCR; RTL-TCP targets the private Forgejo registry.
+# FreeCAD targets GHCR; RTL-TCP targets the private Forgejo registry and is copied to GitLab.
 #
 # Images:
 #   freecad-test  — FreeCAD test runner (skills/freecad/Dockerfile.test)
 #   rtl-tcp       — RTL-SDR Blog V4 rtl_tcp server (x/rtl_tcp/Dockerfile); Flux ImagePolicy,
 #                   no digest pin needed. Uses rtl-sdr-blog fork for V4 R828D support.
 #
-# (cpap-sync is built via Bazel — see //cpap:image and the
-# push-images.yml matrix. The RBE container image is rbe-container-image.yml, kept
-# separate so its trigger can stay narrow — that image's digest is in every
-# Bazel action's cache key.)
+# The RBE container image is rbe-container-image.yml, kept separate so its trigger
+# can stay narrow — that image's digest is in every Bazel action's cache key.
 #
 # Independent of CI — bazel-ci uses the pinned images from image_pins.json.
 name: Container Images
@@ -35,7 +33,7 @@ permissions:
 
 env:
   FREECAD_IMAGE: ghcr.io/${{ github.repository_owner }}/freecad-test
-  RTL_TCP_IMAGE: git.allegedly.works/ducktape-ci/rtl-tcp
+  RTL_TCP_IMAGE: registry-gitlab.allegedly.works/agentydragon/ducktape/rtl-tcp
 
 jobs:
   freecad-image:
@@ -74,9 +72,9 @@ jobs:
       - uses: ./.github/actions/oci-build-push
         with:
           image: ${{ env.RTL_TCP_IMAGE }}
-          registry: git.allegedly.works
-          login_username: ${{ secrets.FORGEJO_IMAGES_USERNAME }}
-          login_password: ${{ secrets.FORGEJO_IMAGES_PASSWORD }}
+          registry: registry-gitlab.allegedly.works
+          login_username: ${{ secrets.GITLAB_IMAGES_USERNAME }}
+          login_password: ${{ secrets.GITLAB_IMAGES_PASSWORD }}
           context: x/rtl_tcp
 
   pin-digests:

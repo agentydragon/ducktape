@@ -1,0 +1,1 @@
+basalt-v080-check Qwen4-35B-A3B-NVFP4.basalt --kv int8 (overrides run.sh's nvfp4) --drafter mtp --gpu 0,1 --gpu-mode split --max-running 4 --ple-io ram

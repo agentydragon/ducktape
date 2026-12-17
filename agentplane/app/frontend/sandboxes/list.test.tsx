@@ -6,12 +6,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sandboxClient from "./client";
 import * as appConfigClient from "../app_config/client";
-import {
-  GetSandboxFormResponseSchema,
-  NewSandboxDefaultsSchema,
-  SandboxPresetSchema,
-  type NewSandboxDefaults,
-} from "../../app_service_pb";
+import { GetSandboxFormResponseSchema, ListSandboxPresetsResponseSchema } from "../../app_service_pb";
+import { NewSandboxDefaultsSchema, SandboxPresetSchema, type NewSandboxDefaults } from "../../public_config_pb";
 import { Harness } from "../../../proto/session_pb";
 import { nextWarnings } from "./resources";
 import { SandboxList } from "./list";
@@ -22,9 +18,10 @@ import { clone, create, toJson } from "@bufbuild/protobuf";
 import { DurationSchema } from "@bufbuild/protobuf/wkt";
 import { readySandbox, testSandbox } from "../testing/sandbox";
 import {
+  VolumeSchema,
   EnvironmentResourceSummarySchema,
   ResourceStatus,
-  SandboxPhase,
+  EnvironmentPhase,
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
@@ -50,7 +47,7 @@ const CREATED = {
 };
 const CREATED_INVENTORY = testSandbox(CREATED.name, CREATED.uid);
 CREATED_INVENTORY.observedState!.operatingMode = OperatingMode.RUNNING;
-CREATED_INVENTORY.observedState!.phase = SandboxPhase.CREATING;
+CREATED_INVENTORY.observedState!.phase = EnvironmentPhase.CREATING;
 
 // What the app serves when its configuration leaves the new-Sandbox defaults unset.
 const UNSET_DEFAULTS: NewSandboxDefaults = create(NewSandboxDefaultsSchema);
@@ -82,10 +79,17 @@ async function render(newSandboxDefaults: NewSandboxDefaults = UNSET_DEFAULTS, i
     template: "test-template",
     policySets: ["test-basic"],
     inboxTags: ["test-group"],
-    sessionDefaults: { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
+    threadPreset: "test-thread-preset",
     bootstrap: "mkdir -p /state/workspaces",
   });
-  vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue([preset]);
+  vi.spyOn(appConfigClient, "listSandboxPresets").mockResolvedValue(
+    create(ListSandboxPresetsResponseSchema, {
+      presets: [preset],
+      threadPresets: {
+        "test-thread-preset": { harness: Harness.CODEX, model: "test-codex-b", cwd: "/state/workspaces/test" },
+      },
+    })
+  );
   vi.spyOn(sandboxClient, "listEnvironmentTemplates").mockResolvedValue(["test-template", "other-template"]);
   vi.spyOn(appConfigClient, "getSandboxForm").mockResolvedValue({
     ...create(GetSandboxFormResponseSchema, { policySets: ["test-basic", "test-packages"] }),
@@ -162,6 +166,7 @@ it("pre-fills the preset's policy sets and inbox tags, hides picked sets, and se
       bootstrap: "mkdir -p /state/workspaces",
       wakeOnSend: false,
     }),
+    "picked",
     ["test-basic", "test-packages"]
   );
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(CREATED.name);
@@ -182,7 +187,7 @@ it("allows an operator to remove the preset's policy set and sends an explicit e
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.anything(), []);
+  expect(post).toHaveBeenCalledWith(expect.anything(), expect.any(String), []);
 });
 
 it("lets an operator replace the preset template before creating the sandbox", async () => {
@@ -194,7 +199,11 @@ it("lets an operator replace the preset template before creating the sandbox", a
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ template: "other-template" }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ template: "other-template" }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("keeps the creation form and reports rejection without navigating", async () => {
@@ -211,7 +220,7 @@ it("keeps the creation form and reports rejection without navigating", async () 
 
 it("lets a suspended sandbox be deleted", () => {
   const suspended = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
-    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: SandboxPhase.SUSPENDED },
+    observedState: { operatingMode: OperatingMode.SUSPENDED, phase: EnvironmentPhase.SUSPENDED },
   });
   expect(sandboxSummary(suspended)).toEqual({ label: "Suspended", kind: "suspended" });
   expect(deletable(suspended)).toBe(true);
@@ -219,7 +228,7 @@ it("lets a suspended sandbox be deleted", () => {
 
 it("keeps lifecycle actions unavailable until the controller reports a mode", async () => {
   const unknown = Object.assign(clone(EnvironmentDescriptorSchema, CREATED_INVENTORY), {
-    observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: SandboxPhase.UNSPECIFIED },
+    observedState: { operatingMode: OperatingMode.UNSPECIFIED, phase: EnvironmentPhase.UNSPECIFIED },
   });
   const onAct = vi.fn();
   const container = await renderWithMantine(<SuspendResume sandbox={unknown} onAct={onAct} />);
@@ -235,7 +244,11 @@ it("creates under the preset-derived placeholder when the name is left empty", a
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-1" }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "test-preset-1" }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("skips retained identities and occupied Sandbox names when launching with preset grants", async () => {
@@ -247,7 +260,7 @@ it("skips retained identities and occupied Sandbox names when launching with pre
   const launch = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
-  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3", identity: "test-preset-3" }), [
+  expect(launch).toHaveBeenCalledWith(expect.objectContaining({ name: "test-preset-3" }), "test-preset-3", [
     "test-basic",
   ]);
 });
@@ -263,7 +276,10 @@ it("allows explicitly choosing a retained identity with its current grants", asy
   const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox")!;
   await act(async () => button.click());
   expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ name: "test-preset-1", identity: "test-preset-1", identityUid: "test-preset-1" })
+    expect.objectContaining({
+      name: "test-preset-1",
+      actingIdentityUid: "test-preset-1",
+    })
   );
 });
 
@@ -282,9 +298,7 @@ it("requires choosing an existing Identity again after its name is reused", asyn
   await choose(container, "Identity name", "retained");
   expect(button.disabled).toBe(false);
   await act(async () => button.click());
-  expect(create).toHaveBeenCalledWith(
-    expect.objectContaining({ identity: "retained", identityUid: "replacement-uid" })
-  );
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ actingIdentityUid: "replacement-uid" }));
 });
 
 it("waits for the Sandbox inventory before launching with a suggested name", async () => {
@@ -308,12 +322,16 @@ it("lets an operator opt a new Sandbox into wake on message", async () => {
   if (!button) throw new Error("Missing New sandbox button");
   await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(expect.objectContaining({ wakeOnSend: true }), expect.anything());
+  expect(post).toHaveBeenCalledWith(
+    expect.objectContaining({ wakeOnSend: true }),
+    expect.any(String),
+    expect.anything()
+  );
 });
 
 it("starts a new Sandbox with the app's wake and idle suspension defaults whatever the preset", async () => {
   const { container } = await render(
-    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfterSeconds: 900n })
+    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfterSeconds: 900 })
   );
   const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
   if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");
@@ -328,6 +346,7 @@ it("starts a new Sandbox with the app's wake and idle suspension defaults whatev
 
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ wakeOnSend: true, idleSuspendAfter: expect.objectContaining({ seconds: 900n }) }),
+    expect.any(String),
     expect.anything()
   );
 });
@@ -346,7 +365,10 @@ it("shows existing wake policy and updates the displayed Sandbox incarnation", a
   const patch = vi.spyOn(sandboxClient, "setEnvironmentWakeOnSend").mockResolvedValue(undefined);
   await act(async () => checkbox.click());
 
-  expect(patch).toHaveBeenCalledWith(CREATED_INVENTORY.target, false);
+  expect(patch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: CREATED_INVENTORY.name, uid: CREATED_INVENTORY.uid }),
+    false
+  );
   expect(checkbox.checked).toBe(false);
 });
 
@@ -387,6 +409,7 @@ it("sends the idle suspension time typed in minutes as seconds", async () => {
 
   expect(post).toHaveBeenCalledWith(
     expect.objectContaining({ idleSuspendAfter: expect.objectContaining({ seconds: 5400n }) }),
+    expect.any(String),
     expect.anything()
   );
 });
@@ -416,7 +439,10 @@ it("shows a Sandbox's idle suspension time and saves an edit to the incarnation 
   await type(idleInput(container), "45");
   await press(idleInput(container), "Enter");
 
-  expect(patch).toHaveBeenCalledWith(CREATED_INVENTORY.target, 2700);
+  expect(patch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: CREATED_INVENTORY.name, uid: CREATED_INVENTORY.uid }),
+    2700
+  );
 });
 
 it("turns idle suspension off when the time is cleared", async () => {
@@ -429,7 +455,10 @@ it("turns idle suspension off when the time is cleared", async () => {
   await type(idleInput(container), "");
   await press(idleInput(container), "Enter");
 
-  expect(patch).toHaveBeenCalledWith(CREATED_INVENTORY.target, null);
+  expect(patch).toHaveBeenCalledWith(
+    expect.objectContaining({ name: CREATED_INVENTORY.name, uid: CREATED_INVENTORY.uid }),
+    null
+  );
 });
 
 it("puts back the stored idle suspension time and reports a refused edit", async () => {
@@ -506,4 +535,40 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("passes only available retained slots to the launch request", async () => {
+  const { container } = await render();
+  vi.spyOn(sandboxClient, "listVolumes").mockResolvedValue([
+    create(VolumeSchema, {
+      request: { uid: "tree", purpose: "Workspace", layout: "DirectoryTree", storageClass: "hdd" },
+      claimUid: "a",
+      backingState: "Bound",
+    }),
+    create(VolumeSchema, {
+      request: { uid: "store", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+      claimUid: "b",
+      backingState: "Pending",
+    }),
+    create(VolumeSchema, {
+      request: { uid: "busy", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+      claimUid: "c",
+      backingState: "Bound",
+      environmentUid: "other",
+    }),
+  ]);
+  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+  const click = async (label: string) => {
+    const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
+    if (!button) throw new Error(label);
+    await act(async () => button.click());
+  };
+  await click("Load volumes");
+  await choose(container, "Workspace volume", "hdd · DirectoryTree · tree");
+  await act(async () => input(container, "Harness store").click());
+  expect(options(container, "Harness store").map((node) => node.textContent)).toEqual(["ssd · DirectoryTree · store"]);
+  await act(async () => options(container, "Harness store")[0]!.click());
+  await type(input(container, "Name"), "picked");
+  await click("New sandbox");
+  expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
 });

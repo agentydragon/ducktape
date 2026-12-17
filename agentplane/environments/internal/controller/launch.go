@@ -1,13 +1,17 @@
 package sandboxcontroller
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	corev1 "k8s.io/api/core/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
 	kubevirtv1 "kubevirt.io/api/core/v1"
@@ -31,33 +35,38 @@ const (
 // LaunchConfigMapName is the Sandbox's launch ConfigMap.
 func LaunchConfigMapName(sandbox string) string { return sandbox + "-launch" }
 
-// launch gives the Environment Runtime its Sandbox identity, the destination its Sessions give the
-// agent, and the bootstrap to run once before its first Session.
-type launch struct {
-	Sandbox   launchSandbox `json:"sandbox"`
-	Bootstrap string        `json:"bootstrap,omitempty"`
-}
-
-type launchSandbox struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	UID       string `json:"uid"`
-}
-
 // ensureLaunch keeps the Sandbox's launch ConfigMap. It returns why no Pod may start yet; a running
 // Pod is never stopped for it. A changed bootstrap reaches the Sandbox's next incarnation only.
-func (r *Reconciler) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
-	content, err := json.Marshal(launch{
-		Sandbox:   launchSandbox{Namespace: sandbox.Namespace, Name: sandbox.Name, UID: string(sandbox.UID)},
-		Bootstrap: sandbox.Spec.Bootstrap,
-	})
+func (r *KubernetesBackend) ensureLaunch(ctx context.Context, sandbox *sandboxapi.Sandbox) (*unready, error) {
+	// The launch file gives the Environment Runtime its Sandbox identity, the destination its Sessions give the
+	// agent, and the bootstrap to run once before its first Session.
+	file := &envconfig.Launch{
+		Sandbox: &envconfig.Sandbox{Namespace: proto.String(sandbox.Namespace), Name: proto.String(sandbox.Name), Uid: proto.String(string(sandbox.UID))},
+	}
+	if sandbox.Spec.ScopeRuntimeState {
+		file.ScopeRuntimeState = proto.Bool(true)
+	}
+	if sandbox.Spec.Bootstrap != "" {
+		file.Bootstrap = proto.String(sandbox.Spec.Bootstrap)
+	}
+	marshaled, err := protojson.Marshal(file)
 	if err != nil {
 		return nil, err
+	}
+	// protojson varies its whitespace between builds; compact output keeps the ConfigMap stable across releases.
+	var content bytes.Buffer
+	if err := json.Compact(&content, marshaled); err != nil {
+		return nil, err
+	}
+	// Keep this outside launch.json: older Runtime images reject unknown JSON fields.
+	data := map[string]string{LaunchFile: content.String()}
+	if uid := sandbox.Spec.HarnessStoreUID; uid != "" {
+		data[LaunchFile+".harness-store-uid"] = uid
 	}
 	return r.applyOwned(ctx, sandbox,
 		corev1ac.ConfigMap(LaunchConfigMapName(sandbox.Name), sandbox.Namespace).
 			WithLabels(sandboxLabels(sandbox)).
-			WithData(map[string]string{LaunchFile: string(content)}), "ConfigMapConflict")
+			WithData(data), "ConfigMapConflict")
 }
 
 // withLaunch mounts the Sandbox's launch ConfigMap into the template's Environment Runtime container.

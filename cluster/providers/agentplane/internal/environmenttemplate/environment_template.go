@@ -6,6 +6,7 @@ import (
 	"context"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"google.golang.org/grpc"
@@ -27,7 +28,7 @@ func operations(service EnvironmentService) records.Operations[*v1alpha1.Environ
 	return records.Operations[*v1alpha1.EnvironmentTemplate, *structpb.Struct]{
 		Kind: v1alpha1.EnvironmentTemplateGroupVersionKind,
 		Desired: func(_ context.Context, cr *v1alpha1.EnvironmentTemplate, _ *structpb.Struct) (*structpb.Struct, error) {
-			return records.ToProto(cr.Spec.ForProvider, &structpb.Struct{})
+			return resourceproto.Encode(cr.Spec.ForProvider, &structpb.Struct{})
 		},
 		Get: func(ctx context.Context, name, createKey string) (records.Record[*structpb.Struct], error) {
 			response, err := service.GetEnvironmentTemplate(ctx, &environmentpb.GetEnvironmentTemplateRequest{Name: name, CreateIdempotencyKey: createKey})

@@ -2,8 +2,8 @@
 // google/go-github and bradleyfalzon/ghinstallation, and the REST reads the service needs, each failing with a
 // typed error the worker classifies.
 //
-// The client holds no webhook, database or rate-limit state. A rate limit goes straight to the caller so the
-// service can persist the backoff instead of sleeping here.
+// The client holds no webhook, database or rate-limit state. The caller can attach a shared request budget to
+// an operation, and the client reports provider backoff without sleeping.
 package client
 
 import (
@@ -18,7 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/bradleyfalzon/ghinstallation/v2"
@@ -67,23 +68,21 @@ type installationAuth struct {
 	client    *github.Client
 }
 
-// New validates settings and the App private key. It makes no request.
-func New(settings settings.Settings) (*Client, error) {
-	if err := settings.Validate(); err != nil {
-		return nil, err
-	}
+// New parses the App private key; settings were validated when loaded. It makes no request.
+func New(settings *notificationconfig.GitHubApp, privateKey string) (*Client, error) {
 	c := &Client{
-		timeout:    settings.RequestTimeout(),
-		baseURL:    strings.TrimRight(settings.APIURL, "/"),
-		appID:      settings.AppID,
-		privateKey: []byte(settings.PrivateKey),
-		transport: observability.HTTPTransport(apiHeaders{
-			next:    http.DefaultTransport.(*http.Transport).Clone(),
-			version: settings.APIVersion,
-		}),
+		timeout:    durations.AppRequestTimeout(settings),
+		baseURL:    strings.TrimRight(settings.GetApiUrl(), "/"),
+		appID:      int64(settings.GetAppId()),
+		privateKey: []byte(privateKey),
+
 		now:           time.Now,
 		installations: map[installationKey]*installationAuth{},
 	}
+	c.transport = observability.HTTPTransport(apiHeaders{
+		next:    budgetTransport{next: http.DefaultTransport.(*http.Transport).Clone(), now: func() time.Time { return c.now() }},
+		version: settings.GetApiVersion(),
+	})
 	appTransport, err := ghinstallation.NewAppsTransport(c.transport, c.appID, c.privateKey)
 	if err != nil {
 		return nil, fmt.Errorf("github.private_key: %w", err)
@@ -201,7 +200,7 @@ func callAsInstallationWithProfile[T any](ctx context.Context, c *Client, instal
 		}
 		return auth.client, auth.mint(ctx)
 	}
-	return call(ctx, c, missingOK, authorize, req)
+	return call(context.WithValue(ctx, installationScopeKey{}, installationID), c, missingOK, authorize, req)
 }
 
 // call runs req under the request timeout, which also covers the installation-token request. missingOK turns a 404
@@ -224,6 +223,10 @@ func call[T any](ctx context.Context, c *Client, missingOK bool, authorize func(
 // failure turns a failed GitHub call into the typed error callers classify. ctx is the caller's, so a caller that
 // went away gets its own error back, not a timeout it did not ask for.
 func (c *Client) failure(ctx context.Context, err error, response *github.Response, missingOK bool) error {
+	var budget *budgetError
+	if errors.As(err, &budget) {
+		return budget.error
+	}
 	var raw *http.Response
 	var minted *ghinstallation.HTTPError
 	switch {

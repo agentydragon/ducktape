@@ -32,6 +32,7 @@ def test_aiquota_history_reader_is_minted_and_scoped_to_typed_quota_history(
         "GRANT SELECT ON aiquota.aiquota_windows",
         "GRANT SELECT ON aiquota.token_activity_daily",
         "GRANT SELECT ON aiquota.reset_credits",
+        "GRANT SELECT ON aiquota.usage_breakdown_daily",
     ]
     secret = find_resource(installation_docs, "ExternalSecret", client.AIQUOTA_HISTORY_CREDENTIALS)
     assert secret["spec"]["refreshPolicy"] == "CreatedOnce"
@@ -45,6 +46,16 @@ def test_aiquota_history_reader_is_minted_and_scoped_to_typed_quota_history(
     generator = source["sourceRef"]["generatorRef"]
     assert generator["kind"] == "Password"
     find_resource(installation_docs, generator["kind"], generator["name"])
+
+
+def test_aiquota_ingest_has_usage_breakdown_access(chi: dict[str, Any]) -> None:
+    grants = chi["spec"]["configuration"]["users"]["aiquota_ingest/grants/query"]
+    assert (
+        "GRANT SELECT(event_id, observed_at, source, account_id, quota_windows, "
+        "token_activity, reset_credits, usage_breakdown)"
+        " ON aiquota.raw_http_observations"
+    ) in grants
+    assert "GRANT SELECT, INSERT ON aiquota.usage_breakdown_daily" in grants
 
 
 def test_shared_services_use_ready_installation_replicas(scratch_app: App, chi: dict[str, Any]) -> None:

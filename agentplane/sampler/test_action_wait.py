@@ -13,33 +13,34 @@ from uuid import uuid4
 import grpc
 import pytest
 import pytest_bazel
-import yaml
 from fastmcp import FastMCP
+from google.protobuf import json_format
 from python.runfiles import Runfiles
 
-from agentplane.action_service import settings as actions_settings
+from agentplane.action_service import config_pb2
 from agentplane.action_service.api.contracts import (
     action_service_pb2 as actions_pb,
     action_service_pb2_grpc as actions_rpc,
     operator_action_service_pb2 as operator_pb,
     operator_action_service_pb2_grpc as operator_rpc,
 )
-from agentplane.action_service.catalog import ActionGroup, McpExecutorBinding
-from agentplane.identity.auth import listener
-from agentplane.identity.auth.listener import Listener, SPIFFEAuth
-from agentplane.identity.operator.settings import OperatorOidcSettings
+from agentplane.identity.auth import listener_pb2
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.native.codex.testing.responses_sse import CustomToolCall, FunctionCall, Message, response_stream
-from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, TLS
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, policy_controller
 from agentplane.proto import event_pb2
-from agentplane.sampler.settings import ActionsConfig, Settings
-from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed
+
+# Aliased: the Action Service's schema module is also `config_pb2`.
+from agentplane.sampler import config_pb2 as sampler_config
+from agentplane.sampler.testing import Endpoint, create_request, service, submit_input, turn_completed, with_fields
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import bind_http_server
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 from testing.postgres import DatabaseNames, create_temporary_database
 from util.net import listen_tcp
 
@@ -56,7 +57,7 @@ _AUDIENCE = "test-actions-operator"
 
 @dataclass(frozen=True)
 class ActionFixture:
-    config: ActionsConfig
+    config: sampler_config.Actions
     reader: actions_rpc.ActionServiceStub
     operator: operator_rpc.OperatorActionServiceStub
     bearer: str
@@ -107,14 +108,13 @@ async def action_fixture(
         async with policy.client() as writer:
             await writer.grant_identity_policy_binding(identity, [baseline.identity.name])
 
-        private, public = generate_rsa_keypair()
+        signing_key = SigningKey()
         issuer = stack.enter_context(bind_http_server())
         await stack.enter_async_context(
-            issuer.serve_in_loop(build_mock_oidc_app(issuer_url=issuer.origin, private_key=private, public_key=public))
+            issuer.serve_in_loop(build_mock_oidc_app(issuer_url=issuer.origin, signing_key=signing_key))
         )
         now = datetime.now(UTC)
-        token = sign_jwt(
-            private,
+        token = signing_key.sign(
             {
                 "iss": issuer.origin,
                 "aud": _AUDIENCE,
@@ -122,7 +122,7 @@ async def action_fixture(
                 "sub": "test-operator",
                 "iat": now,
                 "exp": now + timedelta(minutes=5),
-            },
+            }
         )
         echo_listener = stack.enter_context(bind_http_server())
         echo_origin = await stack.enter_async_context(echo_listener.serve_in_loop(echo.http_app(stateless_http=True)))
@@ -145,37 +145,38 @@ async def action_fixture(
         bound = stack.enter_context(listen_tcp())
         fd = bound.socket.fileno()
         target = f"localhost:{bound.port}"
-        settings = actions_settings.Settings(
-            rpc=Listener(
+        settings = config_pb2.Settings(
+            rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
-                tls=listener.TLS(cert_file=server_cert, key_file=server_key),
-                auth=[SPIFFEAuth(ca_file=ca_file)],
+                tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
+                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
             ),
             service_readers=[APP_URI],
             operator_services=[APP_URI],
             session_delegation_service=CENTRAL_SAMPLER_URI,
             policy_namespace=policy.namespace,
             policy_service=policy.peer(ACTIONS_URI),
-            operator_oidc=OperatorOidcSettings(
+            operator_oidc=operator_config_pb2.OperatorOidc(
                 issuer=issuer.origin, audience=_AUDIENCE, jwks_uri=f"{issuer.origin}/jwks"
             ),
             action_groups={
-                _GROUP: ActionGroup(
+                _GROUP: config_pb2.ActionGroup(
                     title="Echo",
                     description="Wait for approval before echoing",
-                    executor=McpExecutorBinding(
+                    executor=config_pb2.Executor(
+                        kind="mcp",
                         description="Echo the supplied text",
                         config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
                     ),
                 )
             },
         )
-        config = tmp_path / "actions.yaml"
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True)))
+        config = tmp_path / "actions.json"
+        config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
         await stack.enter_async_context(
             go_process(
                 Runfiles.CreateOrRaise().root() / "ducktape/agentplane/action_service/cmd/actions_/actions",
-                env={settings.config_file_env: str(config), settings.database_url_env: database()},
+                env={"AGENTPLANE_ACTIONS_CONFIG_FILE": str(config), "AGENTPLANE_ACTIONS_DATABASE_URL": database()},
                 stderr=undeclared_outputs_dir() / "actions.log",
                 readiness=GrpcHealth(bound.port, operator_creds),
                 grace_s=10,
@@ -193,8 +194,11 @@ async def action_fixture(
                 await asyncio.sleep(0.05)
 
         yield ActionFixture(
-            ActionsConfig(
-                target=target, tls=TLS(ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key))
+            sampler_config.Actions(
+                target=target,
+                tls=peertls_config_pb2.TLS(
+                    ca_file=str(ca_file), cert_file=str(sampler_cert), key_file=str(sampler_key)
+                ),
             ),
             reader,
             operator_rpc.OperatorActionServiceStub(channel),
@@ -214,15 +218,15 @@ def output_for(body: dict, call_id: str) -> list[str]:
 
 
 async def test_pending_action_does_not_block_another_cell(
-    endpoint: Endpoint, config: Settings, action_fixture: ActionFixture, tmp_path: Path
+    endpoint: Endpoint, config: sampler_config.Settings, action_fixture: ActionFixture, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     request.execution_identity.uid = action_fixture.identity_uid
     marker = f"echo-{uuid4()}"
     command_id = str(uuid4())
-    async with service(config.model_copy(update={"actions": action_fixture.config})) as sampler:
-        await sampler.CreateSession(request, timeout=10)
-        await submit_input(sampler, request.session_id, command_id, "Run the echo Action.", timeout_s=10)
+    async with service(with_fields(config, actions=action_fixture.config)) as sampler:
+        await sampler.harness_host.CreateSession(request, timeout=10)
+        await submit_input(sampler, request.session_id, command_id, "Run the echo Action.")
         async with await endpoint.next() as exchange:
             await exchange.send(
                 *response_stream(

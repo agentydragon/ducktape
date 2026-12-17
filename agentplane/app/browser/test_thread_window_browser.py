@@ -8,7 +8,6 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
-from unittest.mock import Mock, PropertyMock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -18,6 +17,7 @@ from playwright.async_api import CDPSession, Page, Request, Route, TimeoutError 
 
 from agentplane.app.frontend.testing.history_interactions import frames
 from agentplane.app.testing import thread_view_marks
+from agentplane.app.testing.history_requests import older_page_bound
 from agentplane.app.testing.thread_browser import (
     ThreadBrowser,
     append_items,
@@ -83,31 +83,6 @@ async def _scopes(requests: list[Request]) -> list[history_service_pb2.ReadThrea
     return scopes
 
 
-def _older_page(request: Request) -> bool:
-    """Whether a request is for the page before the oldest row the reader holds."""
-    return (
-        request.method == "POST"
-        and urlsplit(request.url).path.endswith("/sync/entities")
-        and "entity_index < $1" in (request.post_data or "")
-    )
-
-
-def test_older_page_filter_ignores_binary_telemetry_posts() -> None:
-    telemetry = Mock(spec=Request, method="POST", url="https://app.test/telemetry/v1/traces")
-    # Playwright decodes post_data as UTF-8; real OTLP protobuf bytes raised here on RBE.
-    type(telemetry).post_data = PropertyMock(
-        side_effect=UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
-    )
-    assert not _older_page(telemetry)
-    page = Mock(
-        spec=Request,
-        method="POST",
-        url="https://app.test/threads/session/sync/entities?offset=0_inf",
-        post_data='{"where":"entity_index < $1","params":{"1":"44"}}',
-    )
-    assert _older_page(page)
-
-
 def _recording_requests(page: Page) -> list[Request]:
     """Every request the page makes from now on."""
     requests: list[Request] = []
@@ -133,7 +108,7 @@ async def _holding_older_pages(page: Page) -> AsyncIterator[_HeldPages]:
     held = _HeldPages()
 
     async def hold(route: Route) -> None:
-        if not _older_page(route.request):
+        if older_page_bound(route.request) is None:
             await route.fallback()
             return
         held.asked.set()
@@ -259,7 +234,7 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
     # Opening eagerly loads a couple of screens' worth up front -- itself some of these
     # same-shaped requests -- but settles there; nothing more loads before the reader scrolls up.
     await frames(page)
-    eager = len([request for request in requests if _older_page(request)])
+    eager = len([request for request in requests if older_page_bound(request) is not None])
     assert eager > 0
 
     history = page.get_by_role("region", name="Thread history", exact=True)
@@ -350,7 +325,7 @@ async def test_a_growing_thread_stays_one_shape_and_scrolling_back_keeps_the_rea
     assert len({scope.projection_epoch for scope in scopes}) == 1
     assert scopes[0].projection_epoch
     assert len(_handles(urls)) == 1
-    assert len([request for request in requests if _older_page(request)]) >= eager + 1
+    assert len([request for request in requests if older_page_bound(request) is not None]) >= eager + 1
     await page.screenshot(path=undeclared_outputs_dir() / "thread-window-retained-reader.png")
 
 
@@ -499,7 +474,7 @@ async def test_a_thread_shorter_than_the_eager_load_shows_in_full_without_a_scro
     await frames(page)
     await frames(page)
     # The whole thread already loaded eagerly; scrolling up asks for nothing more.
-    assert not [request for request in requests if _older_page(request)]
+    assert not [request for request in requests if older_page_bound(request) is not None]
 
 
 async def test_a_long_offline_gap_resumes_the_same_shape_without_losing_the_draft(

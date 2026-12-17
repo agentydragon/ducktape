@@ -1,18 +1,19 @@
 import { SandboxStatusTrigger } from "./status_tooltip";
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
-import { clone, create } from "@bufbuild/protobuf";
 
 import { NotificationStatus } from "../notifications/notification_status";
 import { ActionIcon, Alert, Anchor, Button, Group, Menu, Stack, Switch, Tabs, Text, Title } from "@mantine/core";
 import { IconDotsVertical, IconPlus, IconTrash } from "../ui/icons";
+import { GrafanaIcon, HeadlampIcon, LangfuseIcon } from "../ui/brand_icons";
 import { type JSX, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { displayableError } from "../transport/client";
 import { archiveThread, findThread, getThread, type ThreadView } from "../sessions/client";
 import { createSession, getSession, sessionCreateRejected, sessionNotVisible } from "../sessions/session_client";
-import { resumeSandbox, suspendEnvironment } from "./client";
+import { type EnvironmentRef, resumeSandbox, suspendEnvironment } from "./client";
+import { headlampLinks } from "./headlamp_links";
 import { ActionPolicyWatch } from "../actions/policy";
 import { EgressLog } from "../egress/egress";
 import { EnvironmentIdentity } from "./identity";
@@ -34,7 +35,6 @@ import { traceSearchUrl } from "../observability/trace_search";
 import { useFrontendConfig } from "../app_config/frontend_config";
 import { TopbarActions, TopbarTitle } from "../shell/topbar";
 import type { SessionSpec } from "../../../proto/session_pb";
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 
 // Persist only the Session ID, never instructions or setup scripts (which can contain secrets).
 function pendingCreateKey(sandbox: string): string {
@@ -97,6 +97,7 @@ export function SandboxPage({
   const frontendConfig = useFrontendConfig();
   const traceSearch = frontendConfig?.traceSearch ?? null;
   const langfuseSearch = frontendConfig?.langfuseSearch ?? null;
+  const headlamp = frontendConfig?.headlamp ?? null;
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab") === "policy" ? "identity" : searchParams.get("tab");
@@ -118,7 +119,7 @@ export function SandboxPage({
   }
   const [launching, setLaunching] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState<{
-    target: EnvironmentTarget;
+    target: EnvironmentRef;
     identityName: string;
     identityUid?: string;
   } | null>(null);
@@ -126,16 +127,14 @@ export function SandboxPage({
   const [threadLimit, setThreadLimit] = useState(200);
 
   const inventory = useRequiredSandboxesLive();
-  const candidate = inventory.snapshot?.find((item) => item.target?.name === name);
-  const selected = sandboxInventoryFresh(inventory) ? candidate?.target : undefined;
-  const target = selected?.namespace && selected.name && selected.uid ? selected : undefined;
-  const sandboxNamespace = target?.namespace;
+  const candidate = inventory.snapshot?.find((item) => item.name === name);
+  const selected = sandboxInventoryFresh(inventory) ? candidate : undefined;
+  const target = selected?.name && selected.uid ? selected : undefined;
   const sandboxUID = target?.uid;
-  const [lastTarget, setLastTarget] = useState<EnvironmentTarget | null>(null);
+  const [lastTarget, setLastTarget] = useState<EnvironmentRef | null>(null);
   useEffect(() => {
-    if (sandboxNamespace && sandboxUID)
-      setLastTarget(create(EnvironmentTargetSchema, { namespace: sandboxNamespace, name, uid: sandboxUID }));
-  }, [name, sandboxNamespace, sandboxUID]);
+    if (sandboxUID) setLastTarget({ name, uid: sandboxUID });
+  }, [name, sandboxUID]);
   // History remains available after the resource disappears; do not use a prior route's UID.
   const threadUID = sandboxUID ?? (lastTarget?.name === name ? lastTarget.uid : undefined);
   const threadRequest = useMemo(
@@ -150,7 +149,6 @@ export function SandboxPage({
       ? observation.environment
       : null;
   const displayedSandbox = sandbox ?? observation.environment ?? candidate;
-  const account = sandbox?.executionAccount?.account;
   const identityName = sandbox?.identityName ?? "";
   const identityUid = sandbox?.identityUid;
   const identities = useIdentities();
@@ -164,21 +162,10 @@ export function SandboxPage({
     langfuseSearch && identityName && identityUid
       ? langfuseSandboxTraceUrl(langfuseSearch, { name: identityName, uid: identityUid })
       : null;
-  // Identity-backed Sandboxes have no execution ServiceAccount. Resolve the selected Identity first,
-  // as the delete preflight does, and fence the watch by both resource incarnations. Older
-  // ServiceAccount-backed Sandboxes keep their existing selector.
-  const policySelector = identityName
-    ? identity?.identity?.uid
-      ? { case: "identityUid" as const, value: identity.identity.uid }
-      : undefined
-    : account
-      ? { case: "subject" as const, value: account }
-      : undefined;
-  const policyFence = target?.uid
-    ? identity?.identity?.uid
-      ? `${target.uid}\0${identity.identity.uid}`
-      : target.uid
-    : undefined;
+  // Fence policy watches by both the Sandbox and its verified Identity incarnation.
+  const verifiedUid = identity?.identity?.uid;
+  const policySelector = verifiedUid ? { case: "identityUid" as const, value: verifiedUid } : undefined;
+  const policyFence = target?.uid && verifiedUid ? `${target.uid}\0${verifiedUid}` : undefined;
   const policy = usePolicyResources(policySelector, policyFence);
   const deleted = sandboxInventoryFresh(inventory) && !candidate;
   const vmConsoleAvailable = hasVmConsole(sandbox);
@@ -229,10 +216,8 @@ export function SandboxPage({
   // No re-read after an action: the change reaches the API server, and the watch behind the
   // stream brings the sandbox's new state back on its own.
   async function act(action: "suspend" | "resume"): Promise<void> {
-    if (!sandbox?.target) return;
-    const failure = await (
-      action === "resume" ? resumeSandbox(sandbox.target) : suspendEnvironment(sandbox.target)
-    ).then(
+    if (!sandbox) return;
+    const failure = await (action === "resume" ? resumeSandbox(sandbox) : suspendEnvironment(sandbox)).then(
       () => null,
       (reason: unknown) => reason
     );
@@ -251,11 +236,10 @@ export function SandboxPage({
 
   async function createThread(spec: SessionSpec, setupScript: string): Promise<void> {
     if (!sandbox || creatingThread || pendingCreate) return;
-    if (!sandbox.identityName) {
+    if (!identityUid) {
       setError("This Sandbox has no Identity. Assign one before creating a thread.");
       return;
     }
-    const identityName = sandbox.identityName;
     const threadId = crypto.randomUUID();
     // Only the Session ID survives reload. In particular, never persist instructions or bootstrap.
     rememberCreateAttempt({ threadId });
@@ -266,7 +250,7 @@ export function SandboxPage({
     let createAccepted = false;
     try {
       const session = await withinSessionCreate(threadId, () =>
-        createSession(sandbox.target!, identityName, threadId, spec, setupScript)
+        createSession(sandbox, identityUid, threadId, spec, setupScript)
       );
       if (!session.sessionId) throw new Error("Create returned without a Session ID");
       createAccepted = true;
@@ -406,22 +390,42 @@ export function SandboxPage({
                   href={traceSearchUrl(traceSearch, { kind: "sandbox", id: name })}
                   target="_blank"
                   rel="noreferrer"
+                  leftSection={<GrafanaIcon size={15} />}
                 >
-                  Find Sandbox traces in Grafana
+                  Sandbox traces Grafana
                 </Menu.Item>
               )}
               {langfuseSandboxUrl && (
-                <Menu.Item component="a" href={langfuseSandboxUrl} target="_blank" rel="noreferrer">
-                  Find Identity LLM traces in Langfuse
+                <Menu.Item
+                  component="a"
+                  href={langfuseSandboxUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  leftSection={<LangfuseIcon size={15} />}
+                >
+                  Identity LLM traces Langfuse
                 </Menu.Item>
               )}
+              {headlamp &&
+                headlampLinks(headlamp, sandbox).map((link) => (
+                  <Menu.Item
+                    key={link.url}
+                    component="a"
+                    href={link.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    leftSection={<HeadlampIcon size={15} />}
+                  >
+                    {link.label} Headlamp
+                  </Menu.Item>
+                ))}
               <Menu.Item
                 color="red"
                 leftSection={<IconTrash size={15} />}
                 disabled={!deletable(sandbox)}
                 onClick={() =>
                   setConfirmingDelete({
-                    target: clone(EnvironmentTargetSchema, sandbox.target!),
+                    target: { name: sandbox.name, uid: sandbox.uid },
                     identityName: sandbox.identityName ?? "",
                     identityUid: sandbox.identityUid,
                   })
@@ -537,12 +541,7 @@ export function SandboxPage({
               </Text>
             )}
             {target && policySelector && policy.resources && (
-              <BindingsTable
-                bindings={policy.resources.bindings}
-                policySets={policy.resources.sets}
-                onRevoke={null}
-                subjectKind={identityName ? "identity" : "ServiceAccount"}
-              />
+              <BindingsTable bindings={policy.resources.bindings} policySets={policy.resources.sets} onRevoke={null} />
             )}
             {target && identityName && !identity && identities.error && (
               <Alert color="red" role="alert">
@@ -555,8 +554,8 @@ export function SandboxPage({
             {target && identityName && !identity && !identities.error && identities.identities !== null && (
               <Text role="status">Identity {identityName} is unavailable; policy bindings are not shown.</Text>
             )}
-            {target && sandbox && !identityName && !account && (
-              <Text role="status">This Sandbox has no Identity or execution ServiceAccount for policy bindings.</Text>
+            {target && sandbox && !identityName && (
+              <Text role="status">This Sandbox has no Identity for policy bindings.</Text>
             )}
             {policy.error && (
               <Alert color="red" role="alert">
@@ -566,13 +565,8 @@ export function SandboxPage({
             {target && policySelector && !policy.resources && !policy.error && (
               <Text role="status">Waiting for policy resources…</Text>
             )}
-            {tab === "identity" && target && (
-              <ActionPolicyWatch
-                subject={
-                  identityName ? (identity && identityUid ? { name: identityName, uid: identityUid } : null) : account
-                }
-                fence={target.uid}
-              />
+            {tab === "identity" && target && verifiedUid && (
+              <ActionPolicyWatch subject={{ name: identityName, uid: verifiedUid }} fence={target.uid} />
             )}
           </Stack>
         </Tabs.Panel>
@@ -580,7 +574,7 @@ export function SandboxPage({
           {sandbox && tab === "status" && (
             <Stack>
               <EnvironmentIdentity sandbox={sandbox} />
-              <StatusView sandbox={sandbox} active={tab === "status"} onError={setError} />
+              <StatusView sandbox={sandbox} headlamp={headlamp} active={tab === "status"} onError={setError} />
             </Stack>
           )}
         </Tabs.Panel>
@@ -615,7 +609,7 @@ export function SandboxPage({
             {/* Hidden, not unmounted: what was entered, and the model catalog, outlive closing the form. */}
             <div hidden={!launching}>
               <NewThreadForm
-                target={sandbox?.target ?? null}
+                target={sandbox}
                 identityName={sandbox ? (sandbox.identityName ?? null) : undefined}
                 identityUid={sandbox ? (sandbox.identityUid ?? null) : undefined}
                 showIdentity={launching}

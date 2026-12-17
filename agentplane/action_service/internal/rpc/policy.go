@@ -8,11 +8,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/grpcgate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/policyview"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -25,21 +24,24 @@ func (s *Service) GetActionPolicy(ctx context.Context, request *action_servicepb
 	case store.OperatorPrincipal:
 		viewer = policyview.Operator
 	}
-	account, identity := request.GetSubject(), request.GetIdentity()
+	account := request.GetSubject()
+	// A retired selector must never fall back to the caller's own policy.
+	if len(request.ProtoReflect().GetUnknown()) != 0 {
+		return nil, invalidRequest("unknown policy selector")
+	}
 	switch {
-	case account != nil && identity != nil:
-		return nil, invalidRequest("set only one of subject (ServiceAccount) and identity")
+	case account != nil && request.IdentityUid != nil:
+		return nil, invalidRequest("set only one policy selector")
 	case account != nil:
 		if len(validation.IsDNS1123Label(account.GetNamespace())) != 0 || len(validation.IsDNS1123Subdomain(account.GetName())) != 0 {
 			return nil, invalidRequest("subject must set a valid ServiceAccount namespace and name")
 		}
 		subject = reader.ServiceAccount{Namespace: account.GetNamespace(), Name: account.GetName()}
-	case identity != nil:
-		uid, err := uuid.Parse(identity.GetUid())
-		if len(validation.IsDNS1123Subdomain(identity.GetName())) != 0 || err != nil || uid == uuid.Nil || uid.String() != identity.GetUid() {
-			return nil, invalidRequest("identity must set a valid name and UID (canonical UUID)")
+	case request.IdentityUid != nil:
+		if !canonicaluuid.Valid(request.GetIdentityUid()) {
+			return nil, invalidRequest("identity_uid must be a canonical UUID")
 		}
-		subject = reader.Identity{Name: identity.GetName(), UID: types.UID(identity.GetUid())}
+		subject = s.policy.Rules.IdentityByUID(request.GetIdentityUid())
 	case subject == nil:
 		return nil, invalidRequest("an operator must name a ServiceAccount or Identity")
 	}

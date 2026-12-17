@@ -18,6 +18,8 @@ def main : IO Unit := do
   check (source.declarations.getD "a" #[] == #[1]) "first declarator not indexed"
   check (source.declarations.getD "b" #[] == #[2]) "second declarator not indexed"
   check (source.declarations.getD "c" #[] == #[3]) "module var inside block not indexed"
+  check (program.body.map isAnonymousStatement == #[false, false, true, false, false])
+    "only the whole if statement can be claimed anonymously, including its hoisted var"
   check (source.declarations.getD "d" #[] == #[4]) "function declaration not indexed"
   check (source.shadowed.contains "fetch") "import did not shadow global"
   check (source.imports.get? "dep" == some 5) "import ordinal did not account for the split"

@@ -23,15 +23,6 @@ func testContext(t *testing.T) context.Context {
 	return ctx
 }
 
-// startInformers runs service's Watch informers for the rest of the test.
-func startInformers(t *testing.T, service *Service) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() { _ = service.Start(ctx); close(stopped) }()
-	t.Cleanup(func() { cancel(); <-stopped })
-}
-
 func refusalViolations(err error) []string {
 	var named []string
 	for _, detail := range status.Convert(err).Details() {
@@ -83,15 +74,21 @@ func (e *testEnvironments) requestDeletion(sandbox *sandboxRecord) {
 }
 
 func (e *testEnvironments) GetEnvironment(_ context.Context, request *environmentpb.GetEnvironmentRequest, _ ...grpc.CallOption) (*environmentpb.EnvironmentDescriptor, error) {
-	target := request.GetTarget()
-	key := types.NamespacedName{Namespace: target.GetNamespace(), Name: target.GetName()}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	sandbox, ok := e.sandboxes[key]
-	if !ok || sandbox.uid != target.GetUid() {
+	uid := request.GetEnvironmentUid()
+	var key types.NamespacedName
+	var sandbox sandboxRecord
+	for k, candidate := range e.sandboxes {
+		if candidate.uid == uid {
+			key, sandbox = k, candidate
+			break
+		}
+	}
+	if uid == "" || sandbox.uid != uid {
 		return nil, status.Error(codes.NotFound, "environment not found")
 	}
-	descriptor := &environmentpb.EnvironmentDescriptor{Target: target, ObservedState: &environmentpb.EnvironmentObservedState{}}
+	descriptor := &environmentpb.EnvironmentDescriptor{Name: key.Name, Uid: uid, ObservedState: &environmentpb.EnvironmentObservedState{}}
 	if sandbox.identity != "" {
 		descriptor.IdentityName = proto.String(sandbox.identity)
 	}

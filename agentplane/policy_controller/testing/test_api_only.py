@@ -19,7 +19,6 @@ from agentplane.policy_controller.testing.policy_controller_process import (
     policy_controller,
 )
 from agentplane.testing.postgres_url import go_postgres_url
-from testing.postgres import DatabaseNames, create_temporary_database
 
 # gazelle:include_dep //testing:postgres_fixtures
 # gazelle:include_dep @pypi//protobuf
@@ -30,19 +29,16 @@ _TIMEOUT = 10.0
 
 
 @pytest.fixture
-async def catalog(
-    tmp_path: Path, postgres_admin_url: str, database_names: DatabaseNames
-) -> AsyncIterator[PolicyController]:
-    with create_temporary_database(postgres_admin_url, database_names()) as url:
-        async with policy_controller(
-            None,
-            policy_namespace="catalog",
-            directory=tmp_path / "policy-service",
-            client_uris={WRITER_URI, EGRESS_PROXY_URI},
-            writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
-            database_url=go_postgres_url(url),
-        ) as controller:
-            yield controller
+async def catalog(tmp_path: Path, empty_postgres_url: str) -> AsyncIterator[PolicyController]:
+    async with policy_controller(
+        None,
+        policy_namespace="catalog",
+        directory=tmp_path / "policy-service",
+        client_uris={WRITER_URI, EGRESS_PROXY_URI},
+        writer_uris=frozenset({WRITER_URI, ACTIONS_URI}),
+        database_url=go_postgres_url(empty_postgres_url),
+    ) as controller:
+        yield controller
 
 
 async def test_policy_cleanup_distinguishes_absent_and_replaced_records(catalog: PolicyController) -> None:
@@ -108,7 +104,7 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
             upsert = await anext(frames)
             assert upsert.HasField("upsert")
             assert upsert.upsert.identity == binding.identity
-            assert upsert.upsert.spec.policy_sets == [policy.identity.name]
+            assert [ref.name for ref in upsert.upsert.spec.policy_set_refs] == [policy.identity.name]
             assert upsert.upsert.spec.subject.identity.name == identity.identity.name
             assert upsert.upsert.subject_identity_uid == identity.identity.uid
 
@@ -146,10 +142,8 @@ async def test_identity_policy_watch(catalog: PolicyController) -> None:
 async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyController) -> None:
     async with catalog.channel(ACTIONS_URI) as channel:
         actions = rpc.PolicyServiceStub(channel)
-        sandbox_name, sandbox_uid = "test-sandbox", str(uuid4())
-        launcher = pb.PutSandboxLauncherGrantRequest(
-            sandbox_name=sandbox_name, sandbox_uid=sandbox_uid, grants=["get_session"]
-        )
+        sandbox_uid = str(uuid4())
+        launcher = pb.PutSandboxLauncherGrantRequest(environment_uid=sandbox_uid, grants=["get_session"])
         launcher.subject.namespace = catalog.namespace
         launcher.subject.name = "test-account"
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
@@ -159,11 +153,7 @@ async def test_sandbox_grants_require_live_cluster_evidence(catalog: PolicyContr
         with pytest.raises(grpc.aio.AioRpcError) as unavailable:
             await actions.RevokeSandboxPolicyBinding(
                 pb.RevokeSandboxPolicyBindingRequest(
-                    sandbox_namespace=catalog.namespace,
-                    sandbox_name=sandbox_name,
-                    sandbox_uid=sandbox_uid,
-                    binding_name="test-binding",
-                    binding_uid=str(uuid4()),
+                    environment_uid=sandbox_uid, binding_name="test-binding", binding_uid=str(uuid4())
                 ),
                 timeout=_TIMEOUT,
             )

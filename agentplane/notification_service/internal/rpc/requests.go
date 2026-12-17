@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
-	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/sourcecodec"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -60,48 +60,16 @@ func sourceBody(source *notificationspb.Source) (sourceadapter.Source, error) {
 		if err != nil {
 			return nil, err
 		}
-		return sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID, AfterSequence: int64(provider.Actions.GetAfterSequence())}), nil
+		return sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: requestID, AfterSequence: provider.Actions.GetAfterSequence()}), nil
 	case *notificationspb.Source_Github:
-		subject, err := subjectBody(provider.Github.GetSubject())
+		github, err := sourcecodec.GitHub(provider.Github)
 		if err != nil {
 			return nil, err
-		}
-		github := githubmodel.Source{Repository: provider.Github.GetRepository(), Subject: subject}
-		for _, filter := range provider.Github.GetEvents() {
-			name, err := eventNameBody(filter.GetEvent())
-			if err != nil {
-				return nil, err
-			}
-			github.Events = append(github.Events, githubmodel.EventFilter{Event: name, Actions: filter.GetActions()})
 		}
 		return sourceadapter.WrapGitHubSource(github), nil
 	default:
 		return nil, invalidRequest("source must be an Action request or a GitHub subject")
 	}
-}
-
-func subjectBody(subject *notificationspb.GitHubSubject) (githubmodel.Subject, error) {
-	switch kind := subject.GetSubject().(type) {
-	case *notificationspb.GitHubSubject_PullRequest:
-		return githubmodel.PullRequestSubject{Number: int64(kind.PullRequest.GetNumber())}, nil
-	case *notificationspb.GitHubSubject_Issue:
-		return githubmodel.IssueSubject{Number: int64(kind.Issue.GetNumber())}, nil
-	case *notificationspb.GitHubSubject_Branch:
-		return githubmodel.BranchSubject{Name: kind.Branch.GetName()}, nil
-	case *notificationspb.GitHubSubject_Commit:
-		return githubmodel.CommitSubject{SHA: kind.Commit.GetSha()}, nil
-	default:
-		return nil, invalidRequest("subject must be a pull request, issue, branch or commit")
-	}
-}
-
-func eventNameBody(name notificationspb.GitHubEventName) (githubmodel.EventName, error) {
-	for _, known := range eventNames {
-		if known.view == name {
-			return known.store, nil
-		}
-	}
-	return "", invalidRequest("event %s is not a GitHub event this service accepts", name)
 }
 
 // lifetimeDays is the lifetime a renewal asks for.

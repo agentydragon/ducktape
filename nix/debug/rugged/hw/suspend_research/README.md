@@ -6,9 +6,17 @@
 a state where only reboot recovers? Windows on the same hardware doesn't
 seem to suffer this.
 
-**Open (2026-11-08)**: A rapid re-suspend failed during modem reprobe with
+**Open (2026-12-16)**: Rapid re-suspends failed during modem reprobe with
 MHI `-EBUSY` and queued packets. The sleep-inhibitor/low-power ordering is a
-hypothesis, not a proven cause. See the [capture](../../../../../debug/rugged/suspend/20261108T191127_0700/findings.md).
+hypothesis, not a proven cause. See the [latest capture](captures/20261216T021407_0800/findings.md).
+
+Suspend/resume captures since 2026-10:
+
+- [October 23](captures/20261023T192817_0700/findings.md): suspend sequence and initial instrumentation.
+- [October 25](captures/20261025T182859_0700/findings.md): focused MHI suspend trace.
+- [October 27](captures/20261027T084500_0700/findings.md): more suspend evidence and MBIM timeouts after resume.
+- [November 8](captures/20261108T191127_0700/findings.md): MHI `-EBUSY` suspend failure and upstream comparison.
+- [December 16](captures/20261216T021407_0800/findings.md): recurrence during post-resume reprobe.
 
 ---
 

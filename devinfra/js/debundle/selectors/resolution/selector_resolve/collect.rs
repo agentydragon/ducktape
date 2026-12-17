@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use js_ast::StatementKind;
 use selector_outcome::{
-    Entity, EntityRef, InvalidSelectorError, MAX_CANDIDATES_PER_SELECTOR, Outcome, ProjectionError,
+    EntityRef, InvalidSelectorError, MAX_CANDIDATES_PER_SELECTOR, Outcome, ProjectionError,
 };
 use source_match::{ParsedSourceMatchSelector, template_free_identifiers};
 use spec::annotations::AnonymousStatementSelector;
@@ -56,20 +56,6 @@ impl Collected {
             CollectedShape::Member(member_index) => vec![*member_index],
             CollectedShape::Group(group) => group.members_by_target.values().copied().collect(),
             CollectedShape::Anonymous(_) => Vec::new(),
-        }
-    }
-
-    /// The entities it places, as outcomes name them.
-    pub(crate) fn entities(&self, modules: &[SpecModule]) -> Vec<Entity> {
-        match &self.shape {
-            CollectedShape::Anonymous(position) => vec![Entity::AnonymousStatement(
-                modules[self.module_index].anonymous_statements[*position].index,
-            )],
-            _ => self
-                .export_names(modules)
-                .into_iter()
-                .map(Entity::Export)
-                .collect(),
         }
     }
 }

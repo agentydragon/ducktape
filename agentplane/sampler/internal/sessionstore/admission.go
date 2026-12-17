@@ -53,16 +53,16 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 		}
 		var payload []byte
 		var sequence uint64
-		var originSourceID sql.NullString
-		var admittedAtSeconds, admittedAtNanos sql.NullInt64
+		var originSourceID string
+		var admittedAt timestamppb.Timestamp
 		err = tx.QueryRowContext(ctx, `SELECT payload,admission,admission_origin_source_id,admission_event_at_seconds,admission_event_at_nanos
 			FROM sampler_command WHERE session_id=$1 AND id=$2`, id, command.CommandId).
-			Scan(&payload, &sequence, &originSourceID, &admittedAtSeconds, &admittedAtNanos)
+			Scan(&payload, &sequence, &originSourceID, &admittedAt.Seconds, &admittedAt.Nanos)
 		if err == nil {
 			if !bytes.Equal(payload, wire) {
 				return ErrConflict
 			}
-			admission, err = commandAdmissionEntry(ctx, tx, id, payload, sequence, originSourceID, admittedAtSeconds, admittedAtNanos)
+			admission, err = commandAdmissionEntry(payload, sequence, originSourceID, &admittedAt)
 			if err != nil {
 				return err
 			}
@@ -146,11 +146,11 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 		if err != nil {
 			return err
 		}
-		admittedAt := admission.GetEvent().GetAt()
+		eventTime := admission.GetEvent().GetAt()
 		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_command(session_id,id,payload,admission,admission_origin_source_id,
 			admission_event_at_seconds,admission_event_at_nanos,outcome,failure_reason)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)`, id, command.CommandId, wire, admission.Cursor,
-			admission.GetOrigin().GetSourceId(), admittedAt.GetSeconds(), admittedAt.GetNanos(),
+			admission.GetOrigin().GetSourceId(), eventTime.GetSeconds(), eventTime.GetNanos(),
 			int32(samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED))
 		if err != nil {
 			return err
@@ -160,28 +160,35 @@ func (s *Store) Admit(ctx context.Context, id string, command *commandpb.Command
 	return admission, err
 }
 
-func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*samplerpb.GetCommandResponse, error) {
+// CommandStatus is the durable command admission and outcome read by Go callers.
+type CommandStatus struct {
+	Admission     *eventlogpb.EventEntry
+	Outcome       samplerpb.CommandOutcome
+	FailureReason string
+}
+
+func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*CommandStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	var outcome int32
 	var failure sql.NullString
 	var payload []byte
 	var sequence uint64
-	var originSourceID sql.NullString
-	var admittedAtSeconds, admittedAtNanos sql.NullInt64
+	var originSourceID string
+	var admittedAt timestamppb.Timestamp
 	if err := s.db.QueryRowContext(ctx, `SELECT payload,admission,admission_origin_source_id,admission_event_at_seconds,
 		admission_event_at_nanos,outcome,failure_reason FROM sampler_command WHERE session_id=$1 AND id=$2`, id, commandID).
-		Scan(&payload, &sequence, &originSourceID, &admittedAtSeconds, &admittedAtNanos, &outcome, &failure); err != nil {
+		Scan(&payload, &sequence, &originSourceID, &admittedAt.Seconds, &admittedAt.Nanos, &outcome, &failure); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, protocol.ErrMissing
 		}
 		return nil, err
 	}
-	entry, err := commandAdmissionEntry(ctx, s.db, id, payload, sequence, originSourceID, admittedAtSeconds, admittedAtNanos)
+	entry, err := commandAdmissionEntry(payload, sequence, originSourceID, &admittedAt)
 	if err != nil {
 		return nil, err
 	}
-	response := &samplerpb.GetCommandResponse{Admission: entry, Outcome: samplerpb.CommandOutcome(outcome)}
+	response := &CommandStatus{Admission: entry, Outcome: samplerpb.CommandOutcome(outcome)}
 	if failure.Valid {
 		response.FailureReason = failure.String
 	}
@@ -189,29 +196,17 @@ func (s *Store) GetCommand(ctx context.Context, id, commandID string) (*samplerp
 }
 
 // commandAdmissionEntry reconstructs the stable admission response from the indexed command row.
-// Rows written before the metadata columns existed, and rows written by an older binary during a
-// mixed-version rollout, retain NULL metadata and use the journal as the compatibility fallback.
-func commandAdmissionEntry(ctx context.Context, q journalQueryer, sessionID string, payload []byte, sequence uint64,
-	originSourceID sql.NullString, admittedAtSeconds, admittedAtNanos sql.NullInt64,
-) (*eventlogpb.EventEntry, error) {
-	if !originSourceID.Valid && !admittedAtSeconds.Valid && !admittedAtNanos.Valid {
-		return journalEntry(ctx, q, sessionID, sequence)
-	}
-	if !originSourceID.Valid || !admittedAtSeconds.Valid || !admittedAtNanos.Valid ||
-		admittedAtNanos.Int64 < 0 || admittedAtNanos.Int64 >= 1_000_000_000 {
-		return nil, errors.New("invalid sampler command admission metadata")
-	}
+func commandAdmissionEntry(payload []byte, sequence uint64, originSourceID string, at *timestamppb.Timestamp) (*eventlogpb.EventEntry, error) {
 	command := &commandpb.Command{}
 	if err := proto.Unmarshal(payload, command); err != nil {
 		return nil, fmt.Errorf("decode sampler command admission payload: %w", err)
 	}
-	at := &timestamppb.Timestamp{Seconds: admittedAtSeconds.Int64, Nanos: int32(admittedAtNanos.Int64)}
 	if err := at.CheckValid(); err != nil {
 		return nil, fmt.Errorf("invalid sampler command admission timestamp: %w", err)
 	}
 	return &eventlogpb.EventEntry{
 		Cursor: sequence,
-		Origin: &eventlogpb.EventOrigin{SourceId: originSourceID.String, Sequence: sequence},
+		Origin: &eventlogpb.EventOrigin{SourceId: originSourceID, Sequence: sequence},
 		Event: &eventpb.Event{
 			At:          at,
 			Observation: &eventpb.Event_CommandAdmitted{CommandAdmitted: &eventpb.CommandAdmitted{Command: command}},

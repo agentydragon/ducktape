@@ -50,7 +50,7 @@ single `nixos-rebuild` applies both system and user config.
 sudo nixos-rebuild switch --flake ~/code/ducktape#<hostname>
 ```
 
-### Standalone Home-Manager Configs (atlas, nixos-vm)
+### Standalone Home-Manager Configs (atlas, nixos-vm, claude-web)
 
 These are the current standalone `homeConfigurations` exposed by the flake:
 
@@ -73,14 +73,14 @@ Different runtime (Android via nix-on-droid, not NixOS/home-manager) — see
 
 ### NixOS System Configs (`nixosConfigurations`)
 
-| Host        | Type     | Description                                                 |
-| ----------- | -------- | ----------------------------------------------------------- |
-| `iguana`    | Physical | ThinkPad X1 Extreme                                         |
-| `rugged`    | Physical | Dell Rugged 12 tablet                                       |
-| `wyrm2`     | VM       | Dev workstation VM (Proxmox)                                |
-| `gecko`     | VM       | Headless CLI-only VM (Proxmox) for Claude Code / Codex      |
-| `agent-box` | VM       | Headless multi-user VM for unattended Codex and z.ai agents |
-| `bootstrap` | VM/Image | Minimal bootstrap image                                     |
+| Host        | Type     | Description                                               |
+| ----------- | -------- | --------------------------------------------------------- |
+| `iguana`    | Physical | ThinkPad X1 Extreme                                       |
+| `rugged`    | Physical | Dell Rugged 12 tablet                                     |
+| `wyrm2`     | VM       | Dev workstation VM (Proxmox)                              |
+| `gecko`     | VM       | Parked headless CLI-only VM for Claude Code / Codex       |
+| `agent-box` | VM       | Parked headless multi-user VM for unattended Codex agents |
+| `bootstrap` | VM/Image | Minimal bootstrap image                                   |
 
 ### Home-Manager Configs (`homeConfigurations`)
 

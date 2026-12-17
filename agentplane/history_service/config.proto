@@ -1,0 +1,245 @@
+// The History Service settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.history_service;
+
+import "agentplane/identity/auth/delegation.proto";
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/net/peertls/service_id.proto";
+import "agentplane/proto/retention.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/history_service/historyconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the History Service's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/history-ingress'"
+  };
+  option (buf.validate.message).oneof = {fields: ["request_timeout", "request_timeout_s"]};
+  option (buf.validate.message).oneof = {fields: ["migration_timeout", "migration_timeout_s"]};
+  option (buf.validate.message).oneof = {fields: ["fold_interval", "fold_interval_s"]};
+  option (buf.validate.message).oneof = {fields: ["watch_lease", "watch_lease_s"]};
+
+  // Exact component SVIDs granted backend-wide History read access.
+  repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {[agentplane.net.peertls.service_spiffe_id]: true}
+    }
+  }];
+  // Independent exact service actors allowed to read History as a live effective Identity.
+  agentplane.identity.auth.delegation.ServiceDelegation service_delegation = 2;
+  // Bounds a call's backend work and each write to a watch stream. Defaults to 15s.
+  google.protobuf.Duration request_timeout = 17 [(buf.validate.field).duration = {
+    gt: {}
+    lte: {seconds: 60}
+  }];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
+  double request_timeout_s = 3 [
+    deprecated = true,
+    default = 15,
+    (buf.validate.field).double = {
+      gt: 0
+      lte: 60
+    }
+  ];
+  // Defaults to 600s.
+  google.protobuf.Duration migration_timeout = 18 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 86400}
+  }];
+  // Deprecated: use migration_timeout. CLEANUP(added 2026-12-16): remove after producers write migration_timeout (contract PRs).
+  double migration_timeout_s = 4 [
+    deprecated = true,
+    default = 600,
+    (buf.validate.field).double = {
+      gte: 0.001
+      lte: 86400
+    }
+  ];
+  // Serves the read API and the journal ingress.
+  agentplane.identity.auth.listener.Listener rpc = 5 [(buf.validate.field).required = true];
+  // Namespace of Session grants. Empty restricts Identity reads to own Sessions.
+  string policy_namespace = 6;
+  // PolicyService serving every Identity this service resolves.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  Ingress ingress = 8 [(buf.validate.field).required = true];
+  int32 fold_concurrency = 9 [
+    default = 4,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 64
+    }
+  ];
+  // How many entries a cycle folds per Session; the history store serves at most 1000.
+  int32 fold_page_size = 10 [
+    default = 1000,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 1000
+    }
+  ];
+  // At most the longest time.Duration, in whole seconds. Defaults to 2s.
+  google.protobuf.Duration fold_interval = 19 [(buf.validate.field).duration = {
+    gte: {nanos: 1}
+    lte: {seconds: 9223372036}
+  }];
+  // Deprecated: use fold_interval. CLEANUP(added 2026-12-16): remove after producers write fold_interval (contract PRs).
+  double fold_interval_s = 11 [
+    deprecated = true,
+    default = 2,
+    (buf.validate.field).double = {
+      gte: 1e-9
+      lte: 9223372036
+    }
+  ];
+  // Maximum linked sequences per raw-history query, independent of API pagination.
+  int32 native_frame_read_batch_size = 12 [
+    default = 200,
+    (buf.validate.field).int32.gte = 1
+  ];
+  // How long a watch or follow stream lasts before planned renewal. Defaults to 300s.
+  google.protobuf.Duration watch_lease = 20 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use watch_lease. CLEANUP(added 2026-12-16): remove after producers write watch_lease (contract PRs).
+  double watch_lease_s = 13 [
+    deprecated = true,
+    default = 300,
+    (buf.validate.field).double.gt = 0
+  ];
+
+  // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
+  reserved 14 to 16;
+  reserved kubeconfig, resolve_workloads_via_policy_service, database_url;
+}
+
+// The Session journal ingress's authorization and storage policy. Its RPC shares the service listener.
+message Ingress {
+  option (buf.validate.message).cel = {
+    id: "ingress.protection_requires_sampler"
+    message: "allow_sampler_protection requires sampler_service_actor"
+    expression: "!this.allow_sampler_protection || has(this.sampler_service_actor)"
+  };
+  option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
+  option (buf.validate.message).oneof = {fields: ["http_body_retention", "retain_http_bodies"]};
+
+  int32 commit_entry_limit = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  int32 commit_byte_limit = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4194304
+    }
+  ];
+  int32 frame_queue_limit = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4096
+    }
+  ];
+  bool event_block_writes = 4;
+  EventBlockProfile event_block_profile = 5;
+  // Per event kind (EventKind name without `EVENT_KIND_`) packing target, overriding event_block_profile's. Absent
+  // BOUNDARY_RECORD packs to 2 MiB.
+  map<string, int32> event_block_target_bytes_by_kind = 6 [(buf.validate.field).map.values.int32 = {
+    gte: 1
+    lte: 8388608
+  }];
+  // Namespaces in which live workload Identity credential records are resolved for journal writers.
+  repeated string writer_namespaces = 7 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+  // Exact Central Sampler service SVID admitted to push, and to delegate Session Identity provenance.
+  string sampler_service_actor = 8 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true];
+  // Allow the configured Sampler to protect verified original journal prefixes. Existing protection always applies.
+  bool allow_sampler_protection = 9;
+  // Remove an item's streamed delta entries from stored history once its retained completion provably holds their
+  // concatenation. Turn off to keep every entry for debugging.
+  bool settle_deltas = 10 [default = true];
+  // Deprecated: use retain_http_bodies; `none` is a zero duration. CLEANUP(added 2026-12-17): reserve once producers
+  // write retain_http_bodies.
+  string http_body_retention = 11 [
+    deprecated = true,
+    (buf.validate.field).string.pattern = "^(none|indefinite|[1-9][0-9]*[smhd])$"
+  ];
+  // Retention for separate central Sampler HTTP bodies; a zero duration keeps none. The current policy covers all
+  // surviving detached bodies from capture time. Omission keeps legacy non-digest records inline and retains new
+  // digest-bearing bodies indefinitely.
+  agentplane.proto.Retention retain_http_bodies = 15;
+  // Maximum expired HTTP bodies deleted per transaction. Defaults to fold_page_size.
+  int32 http_body_gc_batch_size = 12 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 1000
+  }];
+  // Time between expired-body scans when caught up. Defaults to the fold interval.
+  google.protobuf.Duration http_body_gc_interval = 14 [(buf.validate.field).duration = {
+    gte: {nanos: 1000000}
+    lte: {seconds: 86400}
+  }];
+  // Deprecated: use http_body_gc_interval. CLEANUP(added 2026-12-16): remove after producers write http_body_gc_interval (contract PRs).
+  double http_body_gc_interval_s = 13 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gte: 0.001
+      lte: 86400
+    }
+  ];
+}
+
+// APB packing policy; an unset field takes the History default.
+enum EventBlockCompression {
+  EVENT_BLOCK_COMPRESSION_UNSPECIFIED = 0;
+  EVENT_BLOCK_COMPRESSION_ZSTD = 1;
+}
+
+message EventBlockProfile {
+  option (buf.validate.message).oneof = {fields: ["compression", "codec"]};
+
+  int32 target_bytes = 1 [
+    default = 65536,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 8388608
+    }
+  ];
+  int32 target_entries = 2 [
+    default = 32,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 256
+    }
+  ];
+  // Absent means EVENT_BLOCK_COMPRESSION_ZSTD.
+  EventBlockCompression compression = 5 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use compression.
+  // CLEANUP(added 2026-12-17): reserve once the producers write compression (step 2 of the enum roll).
+  string codec = 3 [
+    deprecated = true,
+    default = "zstd",
+    (buf.validate.field).string = {
+      in: ["zstd"]
+    }
+  ];
+  int32 level = 4 [
+    default = 3,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 4
+    }
+  ];
+}

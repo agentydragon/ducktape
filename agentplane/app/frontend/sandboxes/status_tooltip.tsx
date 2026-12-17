@@ -22,7 +22,7 @@ export function SandboxStatusTrigger({
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const summary = sandboxSummary(sandbox);
   const detail = sandboxPreviewDetail(sandbox);
-  const warnings = useResourceWarnings().get(sandbox.target?.uid ?? "") ?? [];
+  const warnings = useResourceWarnings().get(sandbox.uid) ?? [];
   const presentations = warnings.map(({ warning, stale }) => {
     const { Icon, text } = warningPresentation(warning.reason);
     return { Icon, text: stale ? "Last seen: " + text : text, stale };
@@ -119,15 +119,11 @@ export function SandboxStatusTrigger({
               {detail}
             </Text>
           )}
-          {mode !== null && sandbox.target && (warnings.length > 0 || summary.kind === "ready") && (
-            <ResourcePreview target={sandbox.target} warnings={warnings} />
+          {mode !== null && sandbox.uid && (warnings.length > 0 || summary.kind === "ready") && (
+            <ResourcePreview target={sandbox} warnings={warnings} />
           )}
-          {mode === "activated" && sandbox.target && (
-            <Anchor
-              size="xs"
-              href={`#/sandboxes/${encodeURIComponent(sandbox.target.name)}?tab=status`}
-              onClick={dismiss}
-            >
+          {mode === "activated" && sandbox.name && (
+            <Anchor size="xs" href={`#/sandboxes/${encodeURIComponent(sandbox.name)}?tab=status`} onClick={dismiss}>
               Open Status →
             </Anchor>
           )}

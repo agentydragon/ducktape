@@ -1,5 +1,29 @@
-import { BINARY, LOGICAL, UNARY } from "./to_core.mjs";
 import { lcg32, seededRandom } from "../seeded_random.mjs";
+
+/** Operators by the names of `UnOp`, `BinOp` and `LogOp` of `Syntax.lean`. */
+export const UNARY = { "-": "neg", "+": "pos", "!": "not", "~": "bitNot", typeof: "typeof", void: "void" };
+export const BINARY = {
+  "+": "add",
+  "-": "sub",
+  "*": "mul",
+  "/": "div",
+  "%": "mod",
+  "&": "bitAnd",
+  "|": "bitOr",
+  "^": "bitXor",
+  "<<": "shl",
+  ">>": "shr",
+  ">>>": "ushr",
+  "==": "eq",
+  "!=": "ne",
+  "===": "strictEq",
+  "!==": "strictNe",
+  "<": "lt",
+  "<=": "le",
+  ">": "gt",
+  ">=": "ge",
+};
+export const LOGICAL = { "&&": "and", "||": "or", "??": "nullish" };
 
 // Bounded CoreJS programs. Every selected family executes; no unit filtering or unknown-code retry.
 // Prefix units 0 and 1 are independent allocations. Swapping them is a required real-emitter move control.

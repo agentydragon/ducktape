@@ -63,7 +63,7 @@ func (c *claimed) bindClaimed(t *testing.T, identity auth.Identity) uuid.UUID {
 func (c *claimed) rebindTo(t *testing.T, id uuid.UUID, identity auth.Identity) error {
 	t.Helper()
 	_, err := c.client.RebindConnection(as(t, testOperator), &pb.RebindConnectionRequest{
-		ConnectionId: id.String(), ExpectedVersion: 1, Identity: identityMessage(identity),
+		ConnectionId: id.String(), ExpectedVersion: 1, IdentityUid: &identity.UID,
 	})
 	return err
 }
@@ -83,19 +83,18 @@ func (c *claimed) wantClaims(t *testing.T, want ...identityclaims.Claim) {
 
 func (c *claimed) boundIdentity(t *testing.T, id uuid.UUID) *auth.Identity {
 	t.Helper()
-	var document []byte
-	if err := c.db.QueryRowContext(context.Background(), `SELECT bound_identity FROM external_connection WHERE id = $1`, id).Scan(&document); err != nil {
+	var name *string
+	var uid *uuid.UUID
+	if err := c.db.QueryRowContext(context.Background(), `
+		SELECT bound_identity_name, bound_identity_uid FROM external_connection WHERE id = $1`, id).Scan(&name, &uid); err != nil {
 		t.Error(err)
 		return nil
 	}
-	if document == nil {
-		return nil
-	}
-	identity, err := decodeIdentity(document)
+	identity, err := identityFromColumns(name, uid)
 	if err != nil {
 		t.Error(err)
 	}
-	return &identity
+	return identity
 }
 
 func TestARebindClaimsTheNewIncarnationBeforeCommittingAndReleasesTheOldOneAfter(t *testing.T) {
@@ -224,7 +223,7 @@ func TestReconnectingToAnotherIdentityMovesTheClaim(t *testing.T) {
 	c := serveClaimed(t, nil)
 	id := c.bindClaimed(t, c.a)
 	request := reconnect(c.previewed(t), id.String(), 1)
-	request.GetAllow().Identity = identityMessage(c.b)
+	request.GetAllow().IdentityUid = &c.b.UID
 	c.decide(t, request)
 	var enrollment uuid.UUID
 	if err := c.db.QueryRowContext(t.Context(), `SELECT id FROM connection_enrollment WHERE verdict IS NOT NULL`).Scan(&enrollment); err != nil {

@@ -374,7 +374,7 @@ func TestSuspendVMWithUnscheduledLauncher(t *testing.T) {
 			quiescer := r.Quiescer.(*fakeQuiescer)
 			quiescer.err = errors.New("Environment Runtime unreachable")
 			if tc.scheduleOnDelete {
-				r.Client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
+				r.Kube.client = interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
 					Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
 						options := (&client.DeleteOptions{}).ApplyOptions(opts)
 						if options.Preconditions == nil || options.Preconditions.UID == nil || *options.Preconditions.UID != launcher.UID {

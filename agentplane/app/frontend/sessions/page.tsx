@@ -1,9 +1,9 @@
-import { Box, Group, Stack, Text } from "@mantine/core";
+import { Box, Button, Select, Group, Stack, Text } from "@mantine/core";
 import { type JSX, useEffect, useState } from "react";
 
 import type { EnvironmentDescriptor } from "../../../environments/v1/environment_service_pb";
 import { displayableError } from "../transport/client";
-import { type ThreadView, getThread, sessionEnvironment } from "./client";
+import { type ThreadView, attachSession, getThread, sessionEnvironment, summaryEnvironment } from "./client";
 import { Harness } from "../../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { attachedHarness, harnessBehavior } from "./harness_behavior";
@@ -88,15 +88,14 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const notices = useThreadNotices(thread === null || thread.historical ? [] : [threadId]);
   const environment = useRequiredSandboxesLive();
   const inventoryFresh = sandboxInventoryFresh(environment);
-  const target = thread?.historical ? undefined : (sessionEnvironment(thread?.session) ?? thread?.summary.sandbox);
+  const target =
+    thread === null || thread.historical
+      ? undefined
+      : (sessionEnvironment(thread.session) ?? summaryEnvironment(thread.summary));
   // The top bar and the composer read the one Sandbox row, so they cannot disagree about it.
   const sandbox = environment.snapshot?.find(
     (candidate) =>
-      thread !== null &&
-      Boolean(target?.uid) &&
-      candidate.target !== undefined &&
-      candidate.target.name === target?.name &&
-      candidate.target.uid === target?.uid
+      thread !== null && Boolean(target?.uid) && candidate.name === target?.name && candidate.uid === target?.uid
   );
   const topbarStatus = threadDisplayStatus(snapshotThread, sessionActivityFresh(threadsLive));
   const [error, setError] = useState<string | null>(null);
@@ -117,26 +116,53 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
     materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED ||
     materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
-  const notice = thread?.historical
-    ? null
-    : !materializationUnconfirmed && !commandsRequireReadySandbox && sandbox && inventoryFresh && !sandboxReady(sandbox)
-      ? "Execution Sandbox is unavailable. Central sampling controls remain available."
-      : thread &&
-        environment.snapshot &&
-        (target?.uid
-          ? sandboxNotice(sandbox, inventoryFresh)
-          : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
+  const detached =
+    thread?.metadata.threadId === threadId &&
+    !thread.historical &&
+    thread.session?.status?.acceptsDetachedInput === true;
+  const [destination, setDestination] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const session = thread?.session;
+  const candidates =
+    detached && session?.status?.hasNativeContinuation && inventoryFresh && session.identity?.uid
+      ? (environment.snapshot?.filter(
+          (candidate) =>
+            sandboxReady(candidate) &&
+            candidate.uid !== target?.uid &&
+            candidate.identityUid === session.identity?.uid &&
+            candidate.identityName === session.identity?.name
+        ) ?? [])
+      : [];
+  const selected = candidates.find((candidate) => candidate.uid === destination);
+  const notice = detached
+    ? "Session detached. Messages queue until you attach an Environment with the retained storage."
+    : thread?.historical
+      ? null
+      : session?.status?.detached
+        ? "Session detached. The previous Environment was deleted. You can still read the conversation."
+        : !materializationUnconfirmed &&
+            !commandsRequireReadySandbox &&
+            sandbox &&
+            inventoryFresh &&
+            !sandboxReady(sandbox)
+          ? "Execution Sandbox is unavailable. Central sampling controls remain available."
+          : thread &&
+            environment.snapshot &&
+            (target?.uid
+              ? sandboxNotice(sandbox, inventoryFresh)
+              : "Sandbox identity unavailable. Current availability unknown; sending and runtime controls are unavailable.");
   const suspended = sandboxSuspended(sandbox);
   const composerPlaceholder = !commandsRequireReadySandbox
     ? DEFAULT_COMPOSER_PLACEHOLDER
     : sandboxComposerPlaceholder(sandbox, inventoryFresh);
   const canQueueCommands =
-    !thread?.historical &&
-    !materializationUnconfirmed &&
-    commandsRequireReadySandbox &&
-    inventoryFresh &&
-    sandbox !== undefined &&
-    ((suspended && sandbox.configuration?.wakeOnSend) || sandboxStarting(sandbox));
+    detached ||
+    (!thread?.historical &&
+      !materializationUnconfirmed &&
+      commandsRequireReadySandbox &&
+      inventoryFresh &&
+      sandbox !== undefined &&
+      ((suspended && sandbox.configuration?.wakeOnSend) || sandboxStarting(sandbox)));
   const canResumeSandbox =
     !thread?.historical &&
     !materializationUnconfirmed &&
@@ -247,6 +273,32 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
             </Text>
           )
         )}
+        {detached && session && candidates.length > 0 && (
+          <Group gap="xs">
+            <Select
+              aria-label="Destination Environment"
+              placeholder="Choose Environment"
+              value={selected?.uid ?? null}
+              onChange={setDestination}
+              disabled={attaching}
+              data={candidates.map((candidate) => ({ value: candidate.uid, label: candidate.name }))}
+            />
+            <Button
+              loading={attaching}
+              disabled={!selected}
+              onClick={() => {
+                if (!selected) return;
+                setAttaching(true);
+                setError(null);
+                void attachSession(threadId, session.placementGeneration, selected.name, selected.uid)
+                  .catch((reason: unknown) => setError(displayableError(reason)))
+                  .finally(() => setAttaching(false));
+              }}
+            >
+              Attach and resume
+            </Button>
+          </Group>
+        )}
         {notice && (
           <Text role="status" c="dimmed">
             {notice}
@@ -270,8 +322,8 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
               composerPlaceholder={composerPlaceholder}
               onOpenDeliveryHistory={openDeliveryHistory}
               onResumeSandbox={() => {
-                if (canResumeSandbox && thread && sandbox?.target) {
-                  void resumeSandbox(sandbox.target).catch((reason: unknown) => setError(displayableError(reason)));
+                if (canResumeSandbox && thread && sandbox) {
+                  void resumeSandbox(sandbox).catch((reason: unknown) => setError(displayableError(reason)));
                 }
               }}
               traceSearch={traceSearch}

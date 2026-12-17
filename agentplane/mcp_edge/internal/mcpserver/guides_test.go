@@ -5,11 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/guides"
+	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 )
 
 func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
@@ -43,9 +43,7 @@ func TestGuideToolReadsServiceWithoutActionBackend(t *testing.T) {
 	if got.Path != "/egress/credentials.md" || got.Markdown != "# Credentials" {
 		t.Fatalf("guide = %#v", got)
 	}
-	if !reflect.DeepEqual(decoded(t, result.StructuredContent), decoded(t, got)) {
-		t.Error("structured result differs from text")
-	}
+	jsonassert.SameMarshaledValue(t, "structured guide", result.StructuredContent, got)
 	rpcs, callers := recorder.recorded()
 	if operations, _ := withoutCatalogRPC(rpcs, callers); len(operations) != 0 {
 		t.Errorf("guide called Action APIs: %v", operations)

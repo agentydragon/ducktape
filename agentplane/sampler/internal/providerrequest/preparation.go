@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -19,7 +20,28 @@ type Snapshot struct {
 	Instructions      *string
 	PreviousProfileID content.ContentID
 	PreviousFirstID   content.ContentID
-	PreviousMessageID string
+	Continuation      Continuation
+}
+
+// Continuation is the immutable value a native API reads from the locked native context for its
+// builder (Native.Continuation), or nil when the API needs none.
+type Continuation interface{ continuation() }
+
+type anthropicContinuation struct{ previousID string }
+
+func (anthropicContinuation) continuation() {}
+
+// PreparedCompaction is a compaction request body that a native API builds before the Store takes
+// its locks, or nil when the API builds compaction requests under the lock.
+type PreparedCompaction interface{ preparedCompaction() }
+
+type anthropicCompaction struct{ body anthropic.Request }
+
+func (anthropicCompaction) preparedCompaction() {}
+
+// AnthropicCompaction carries a prepared Anthropic compaction body to the Store.
+func AnthropicCompaction(body anthropic.Request) PreparedCompaction {
+	return anthropicCompaction{body: body}
 }
 
 type ProjectionKey string
@@ -50,68 +72,65 @@ type Recipe struct {
 
 // Preparation is the immutable input needed to prepare a native request after the
 // Store has acquired its transaction locks and checked the current owner, interrupt, and pending
-// intent state. Snapshot carries the locked values used by native assembly.
+// intent state. Snapshot carries the locked values used by native assembly. The Session fields are
+// filled for every API; each native builder reads the ones its request uses.
 type Preparation struct {
-	ModelConfig                samplersettings.ModelConfig
-	SessionEffort              string
-	SessionConfiguration       []byte
-	Attribution                protocol.SessionAttribution
-	Compaction                 bool
-	AnthropicCompactionRequest *anthropic.Request
+	Model                *samplerconfig.Model
+	SessionEffort        string
+	SessionConfiguration []byte
+	Attribution          protocol.SessionAttribution
+	Compaction           bool
+	PreparedCompaction   PreparedCompaction
 }
 
 // AnthropicParams selects the same effort and tool surface for sampling and compaction.
 // Per-message effort starts from the launch configuration and tracks later changes in messages.
-func (p Preparation) AnthropicParams(instructions *string) (anthropic.RequestParams, error) {
-	config := p.ModelConfig.AnthropicMessages
+func AnthropicParams(p Preparation, instructions *string) (anthropic.RequestParams, error) {
+	config := p.Model.GetAnthropicMessages()
 	if config == nil {
 		return anthropic.RequestParams{}, protocol.ErrInvalid
 	}
 	effort := p.SessionEffort
-	if config.PerMessageEffort {
+	if config.GetPerMessageEffort() {
 		launch := &sessionconfig.Configuration{}
 		if err := proto.Unmarshal(p.SessionConfiguration, launch); err != nil {
 			return anthropic.RequestParams{}, err
 		}
 		effort = launch.GetSpec().GetReasoningEffort()
 	}
-	tools, err := toolcontract.ModelSurface(p.ModelConfig.ExecEncoding)
+	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
 	if err != nil {
 		return anthropic.RequestParams{}, err
 	}
-	return anthropic.RequestParams{Model: p.ModelConfig.ProviderModel, Effort: effort, Instructions: instructions, Tools: tools}, nil
+	return anthropic.RequestParams{Model: p.Model.GetProviderModel(), Effort: effort, Instructions: instructions, Tools: tools}, nil
 }
 
 func Prepare(store content.ReadWriter, snapshot Snapshot, preparation Preparation) (Recipe, error) {
-	if snapshot.API != preparation.ModelConfig.API {
+	if snapshot.API != samplersettings.API(preparation.Model) {
 		return Recipe{}, protocol.ErrInvalid
 	}
-	switch snapshot.API {
-	case protocol.APIStyleChatCompletions:
-		return prepareChat(store, snapshot, preparation)
-	case protocol.APIStyleResponses:
-		return prepareResponses(store, snapshot, preparation)
-	case protocol.APIStyleAnthropicMessages:
-		return prepareAnthropic(store, snapshot, preparation)
-	default:
-		return Recipe{}, protocol.ErrInvalid
+	native, err := For(snapshot.API)
+	if err != nil {
+		return Recipe{}, err
 	}
+	return native.prepare(store, snapshot, preparation)
 }
 
-func prepareChat(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
+func (chatNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	profile, system := snapshot.PreviousProfileID, snapshot.PreviousFirstID
+	sampling := chatcompletions.SamplingFromConfig(p.Model.GetChatSampling())
 	if profile == "" {
-		tools, err := toolcontract.ModelSurface(p.ModelConfig.ExecEncoding)
+		tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
 		if err != nil {
 			return Recipe{}, err
 		}
-		profile, system, err = chatcompletions.PrepareRequest(store, p.ModelConfig.ProviderModel, p.SessionEffort, snapshot.Instructions, tools)
+		profile, system, err = chatcompletions.PrepareRequest(store, p.Model.GetProviderModel(), p.SessionEffort, sampling, snapshot.Instructions, tools)
 		if err != nil {
 			return Recipe{}, err
 		}
 	} else {
 		var err error
-		profile, err = chatcompletions.PrepareNextProfile(store, profile, p.ModelConfig.ProviderModel, p.SessionEffort)
+		profile, err = chatcompletions.PrepareNextProfile(store, profile, p.Model.GetProviderModel(), p.SessionEffort, sampling)
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -119,12 +138,12 @@ func prepareChat(store content.ReadWriter, snapshot Snapshot, p Preparation) (Re
 	if system == "" {
 		return Recipe{}, protocol.ErrInvalid
 	}
-	recipe := Recipe{ProfileID: profile, PrefixIDs: []content.ContentID{system}, History: Projection{Key: ProjectionFor(p.ModelConfig)}}
+	recipe := Recipe{ProfileID: profile, PrefixIDs: []content.ContentID{system}, History: Projection{Key: ProjectionFor(p.Model)}}
 	if p.Compaction {
-		if p.ModelConfig.ChatCompaction == nil {
+		if p.Model.GetChatCompaction() == nil {
 			return Recipe{}, protocol.ErrPrecondition
 		}
-		profile, instruction, err := chatcompletions.PrepareCompactionRequest(store, profile, *p.ModelConfig.ChatCompaction)
+		profile, instruction, err := chatcompletions.PrepareCompactionRequest(store, profile, p.Model.GetChatCompaction())
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -134,20 +153,20 @@ func prepareChat(store content.ReadWriter, snapshot Snapshot, p Preparation) (Re
 	return recipe, nil
 }
 
-func prepareResponses(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
-	tools, err := toolcontract.ModelSurface(p.ModelConfig.ExecEncoding)
+func (responsesNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
+	tools, err := toolcontract.ModelSurface(samplersettings.ExecEncoding(p.Model))
 	if err != nil {
 		return Recipe{}, err
 	}
 	params := responses.RequestParams{
-		Model: p.ModelConfig.ProviderModel, Effort: p.SessionEffort,
+		Model: p.Model.GetProviderModel(), Effort: p.SessionEffort,
 		Attribution: p.Attribution, Instructions: snapshot.Instructions, Tools: tools,
 	}
 	var body responses.Request
 	if p.Compaction {
-		body, err = responses.BuildCompactionRequest(params, p.ModelConfig.Responses, p.ModelConfig.ExecEncoding)
+		body, err = responses.BuildCompactionRequest(params, samplersettings.Dialect(p.Model), samplersettings.ExecEncoding(p.Model))
 	} else {
-		body, err = responses.BuildRequest(params, p.ModelConfig.Responses, p.ModelConfig.ExecEncoding)
+		body, err = responses.BuildRequest(params, samplersettings.Dialect(p.Model), samplersettings.ExecEncoding(p.Model))
 	}
 	if err != nil {
 		return Recipe{}, err
@@ -169,7 +188,7 @@ func prepareResponses(store content.ReadWriter, snapshot Snapshot, p Preparation
 	if err != nil {
 		return Recipe{}, err
 	}
-	recipe := Recipe{ProfileID: profile, PrefixIDs: ids, History: Projection{Key: ProjectionFor(p.ModelConfig)}}
+	recipe := Recipe{ProfileID: profile, PrefixIDs: ids, History: Projection{Key: ProjectionFor(p.Model)}}
 	if p.Compaction {
 		// BuildCompactionRequest appends a trigger that follows the projected history.
 		if len(ids) == 0 {
@@ -181,20 +200,30 @@ func prepareResponses(store content.ReadWriter, snapshot Snapshot, p Preparation
 	return recipe, nil
 }
 
-func prepareAnthropic(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
+func (anthropicNative) prepare(store content.ReadWriter, snapshot Snapshot, p Preparation) (Recipe, error) {
 	var body anthropic.Request
 	var err error
+	continuation, ok := snapshot.Continuation.(anthropicContinuation)
+	if !ok && snapshot.Continuation != nil {
+		return Recipe{}, protocol.ErrInvalid
+	}
 	if p.Compaction {
-		if p.AnthropicCompactionRequest == nil {
+		prepared, ok := p.PreparedCompaction.(anthropicCompaction)
+		if !ok {
 			return Recipe{}, protocol.ErrInvalid
 		}
-		body = *p.AnthropicCompactionRequest
+		body = prepared.body
+		// The runtime builds the body before the lock; the previous message ID is read under it.
+		if body.Diagnostics != nil && continuation.previousID != "" {
+			previous := continuation.previousID
+			body.Diagnostics = &anthropic.Diagnostics{PreviousMessageID: &previous}
+		}
 	} else {
-		params, err := p.AnthropicParams(snapshot.Instructions)
+		params, err := AnthropicParams(p, snapshot.Instructions)
 		if err != nil {
 			return Recipe{}, err
 		}
-		body, err = anthropic.BuildRequest(params, *p.ModelConfig.AnthropicMessages, snapshot.PreviousMessageID)
+		body, err = anthropic.BuildRequest(params, p.Model.GetAnthropicMessages(), continuation.previousID)
 		if err != nil {
 			return Recipe{}, err
 		}
@@ -213,19 +242,19 @@ func prepareAnthropic(store content.ReadWriter, snapshot Snapshot, p Preparation
 	if err != nil {
 		return Recipe{}, err
 	}
-	recipe := Recipe{ProfileID: profile, History: Projection{Key: ProjectionFor(p.ModelConfig)}}
+	recipe := Recipe{ProfileID: profile, History: Projection{Key: ProjectionFor(p.Model)}}
 	if p.Compaction {
 		recipe.History = Complete{IDs: ids}
 	}
 	return recipe, nil
 }
 
-func ProjectionFor(config samplersettings.ModelConfig) ProjectionKey {
-	if config.API == protocol.APIStyleResponses {
-		return responsesProjectionVersion + ProjectionKey(config.Responses.Dialect) + "/" + ProjectionKey(config.ExecEncoding)
+// ProjectionFor is the history projection key of the model's route, or "" for a model whose API
+// settings validation would reject.
+func ProjectionFor(config *samplerconfig.Model) ProjectionKey {
+	native, err := For(samplersettings.API(config))
+	if err != nil {
+		return ""
 	}
-	if config.API == protocol.APIStyleChatCompletions {
-		return chatProjectionKey
-	}
-	return anthropicProjectionKey
+	return native.ProjectionKey(config)
 }

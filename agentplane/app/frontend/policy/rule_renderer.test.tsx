@@ -117,7 +117,11 @@ it("renders every supported rule family with its configured scope and restrictio
     fromJson(RuleSchema, {
       type: "environment",
       operations: ["resume", "bind_session"],
-      environments: [{ sandbox: { name: "test-sandbox" } }, { boundIdentity: { self: true } }],
+      environments: [
+        { sandbox: { name: "test-sandbox" } },
+        { boundIdentity: { self: true } },
+        { boundIdentity: { name: "worker", uid: "10000000-0000-4000-8000-000000000001" } },
+      ],
     }),
     fromJson(RuleSchema, {
       type: "kubernetes_role_binding",
@@ -159,6 +163,7 @@ it("renders every supported rule family with its configured scope and restrictio
       "light.test_room: turn_on, turn_off",
       "inbox tag test-group",
       "bound Identity of the binding subject",
+      "bound Identity worker (UID 10000000-0000-4000-8000-000000000001)",
       "test-reader",
       "test-cluster-reader",
       "refs/heads/test-*",

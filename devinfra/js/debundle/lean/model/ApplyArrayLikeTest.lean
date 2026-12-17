@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Apply
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Assign
 public import EsmSplit.ESTree.Decode
@@ -58,13 +58,13 @@ private def run (input : Json) : Except String Json := do
   let source ← ESTree.Decode.program input
   let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) "fixture.mjs"
     (profile := .nodeRecording)
-  match runProgram world [] 400 decoded.program with
+  match Machine.runProgram world [] 400 decoded.program with
   | .ok _ state =>
     unless state.world.state.isEmpty do throw "unfinished apply request"
     return Json.mkObj [("out", toJson state.out)]
   | .unknown reason state => return Json.mkObj [("out", toJson state.out), ("unknown", toJson reason.message)]
   | .throw _ _ => throw "unexpected throw in apply fixture"
-  | .fuel => throw "apply fixture exhausted fuel"
+  | .fuel => return Json.mkObj [("fuelExhausted", .bool true)]
   | .violated promise => throw s!"apply fixture violated {promise}"
 
 def main : IO Unit := do

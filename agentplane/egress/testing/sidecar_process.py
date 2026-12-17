@@ -10,11 +10,21 @@ from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from uuid import uuid4
 
+import protovalidate
 import yaml
+from google.protobuf.json_format import MessageToDict
 from python.runfiles import Runfiles
 
-from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS, PlatformRoutes
-from agentplane.egress.sidecar_config import READINESS_PATH, Proxy, Settings, WorkloadRoute
+from agentplane.egress.sidecar.config_pb2 import (
+    PlatformRoute,
+    PlatformRoutes,
+    Proxy,
+    ProxyAuth,
+    ProxyTransport,
+    Settings,
+    WorkloadRoute,
+)
+from agentplane.egress.sidecar_config import CONFIG_FILE_ENV, READINESS_PATH
 from agentplane.testing.go_process import HttpReadiness, go_process
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from util.net import Listener, listen_tcp
@@ -33,6 +43,21 @@ class SidecarProcess:
     platform_route_listener: Listener
 
 
+def sidecar_proxy(address: str, *, ca_file: Path, certificate: tuple[Path, Path]) -> Proxy:
+    """Configure the sidecar's mTLS hop to a test proxy with the caller's workload SVID."""
+    cert_file, key_file = certificate
+    return Proxy(
+        address=address,
+        transport=ProxyTransport(
+            mode="tls",
+            ca_file=str(ca_file),
+            auth=ProxyAuth(mode="spiffe", cert_file=str(cert_file), key_file=str(key_file)),
+        ),
+        connect_handshake_timeout_seconds=10,
+        max_connect_refusal_body_bytes=64 * 1024,
+    )
+
+
 def _fd_address(listener: Listener) -> str:
     return f"fd:{listener.socket.fileno()}"
 
@@ -42,11 +67,10 @@ async def sidecar_process(
     *,
     proxy: Proxy,
     workload_routes: Mapping[str, WorkloadRoute] = MappingProxyType({}),
-    platform_routes: PlatformRoutes | None = None,
+    platform_routes: Mapping[str, PlatformRoute] = MappingProxyType({}),
     postgres_listener_host: str = "127.0.0.1",
     extra_settings: Mapping[str, object] = MappingProxyType({}),
 ) -> AsyncIterator[SidecarProcess]:
-    routes = platform_routes or PlatformRoutes(listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS)
     with ExitStack() as listeners, TemporaryDirectory(prefix="egress-sidecar-") as directory:
         sidecar = SidecarProcess(
             proxy_listener=listeners.enter_context(listen_tcp()),
@@ -58,22 +82,23 @@ async def sidecar_process(
             idle_timeout_seconds=120,
             read_header_timeout_seconds=30,
             proxy=proxy,
-            workload_routes=dict(workload_routes),
+            workload_routes=workload_routes,
             platform_routes=PlatformRoutes(
-                listen_address=_fd_address(sidecar.platform_route_listener), routes=routes.routes
+                listen_address=_fd_address(sidecar.platform_route_listener), routes=platform_routes
             ),
             listen_address=_fd_address(sidecar.proxy_listener),
             postgres_listen_address=_fd_address(sidecar.postgres_listener),
             readiness_listen_address=_fd_address(sidecar.readiness_listener),
         )
         settings_path = Path(directory) / "settings.yaml"
-        settings_values = settings.model_dump(mode="json", exclude_none=True)
+        protovalidate.validate(settings)
+        settings_values = MessageToDict(settings, preserving_proto_field_name=True)
         settings_values.update(extra_settings)
         settings_path.write_text(yaml.safe_dump(settings_values))
         readiness = sidecar.readiness_listener
         async with go_process(
             _BINARY,
-            env={Settings.config_file_env: str(settings_path)},
+            env={CONFIG_FILE_ENV: str(settings_path)},
             stderr=undeclared_outputs_dir() / f"egress-sidecar-{uuid4().hex}.log",
             readiness=HttpReadiness(url=f"http://{readiness.host}:{readiness.port}{READINESS_PATH}"),
             grace_s=_GRACE_SECONDS,

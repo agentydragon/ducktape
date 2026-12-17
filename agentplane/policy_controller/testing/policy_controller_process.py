@@ -16,7 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-import yaml
+from google.protobuf import json_format, struct_pb2
 from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
@@ -26,6 +26,7 @@ from agentplane.environments.testing.environment_service_endpoint import (
     environment_service_endpoint,
 )
 from agentplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
     CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -35,18 +36,11 @@ from agentplane.net.peertls.config import (
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
-    ClientTLS,
-    PolicyServicePeer,
-    ServerTLSListener,
     ServiceSPIFFEID,
 )
 from agentplane.policy.v1 import policy_service_pb2
-from agentplane.policy_controller.settings import (
-    ClaimOwnerKind,
-    EnvironmentServicePeer,
-    Settings,
-    WorkloadWriterNamespaces,
-)
+from agentplane.policy_controller import config_pb2
+from agentplane.policy_controller.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV, ClaimOwnerKind
 from agentplane.policy_controller.testing.policy_client import PolicyClient
 from agentplane.testing.certificate_crd import install_certificate_crd
 from agentplane.testing.go_process import HttpReadiness, go_process
@@ -83,9 +77,9 @@ class PolicyController:
     # Where its namespace's Sandboxes are recorded, which its Sandbox checks read through the namespace's
     # EnvironmentService; None for a controller with no Kubernetes, which checks no Sandbox.
     sandbox_records: SandboxRecords | None
-    _peers: Mapping[ServiceSPIFFEID, PolicyServicePeer]
+    _peers: Mapping[ServiceSPIFFEID, peertls_config_pb2.PolicyServicePeer]
 
-    def peer(self, client_uri: ServiceSPIFFEID) -> PolicyServicePeer:
+    def peer(self, client_uri: ServiceSPIFFEID) -> peertls_config_pb2.PolicyServicePeer:
         """PolicyService as `client_uri` reaches it."""
         return self._peers[client_uri]
 
@@ -94,12 +88,11 @@ class PolicyController:
         """Open a mutual-TLS PolicyService channel as the given service."""
         peer = self.peer(uri)
         tls = peer.tls
-        assert tls.key_file is not None
-        assert tls.cert_file is not None
+        root_certificates, private_key, certificate_chain = await asyncio.gather(
+            *(asyncio.to_thread(Path(path).read_bytes) for path in (tls.ca_file, tls.key_file, tls.cert_file))
+        )
         credentials = grpc.ssl_channel_credentials(
-            root_certificates=tls.ca_file.read_bytes(),
-            private_key=tls.key_file.read_bytes(),
-            certificate_chain=tls.cert_file.read_bytes(),
+            root_certificates=root_certificates, private_key=private_key, certificate_chain=certificate_chain
         )
         async with grpc.aio.secure_channel(peer.target, credentials) as channel:
             yield channel
@@ -241,7 +234,7 @@ async def policy_controller(
     workload_issuer: str | None = None,
     workload_namespaces: Set[str] = frozenset(),
     workload_reader_namespaces: Mapping[ServiceSPIFFEID, Set[str]] | None = None,
-    environments: tuple[EnvironmentServicePeer, SandboxRecords] | None = None,
+    environments: tuple[config_pb2.EnvironmentServicePeer, SandboxRecords] | None = None,
 ) -> AsyncIterator[PolicyController]:
     """The Policy Controller's mutual-TLS PolicyService, for the context's life.
 
@@ -272,40 +265,43 @@ async def policy_controller(
     ca_file, _ = write_ca(ca, directory, "ca")
     # Both listeners are inherited: a port released before the child binds can be taken by a parallel test.
     with listen_tcp() as probe, listen_tcp() as grpc_listener:
-        settings = Settings(
+        settings = config_pb2.Settings(
             policy_namespace=policy_namespace,
             kubernetes_enabled=kubeconfig is not None,
-            subject_namespaces=frozenset({policy_namespace}) if kubeconfig is not None else frozenset(),
+            subject_namespaces=[policy_namespace] if kubeconfig is not None else [],
             accounts_namespace=f"{policy_namespace}-accounts" if kubeconfig is not None else None,
             metrics_bind_address="0",
             health_probe_bind_address=f"fd:{probe.socket.fileno()}",
-            grpc_tls=ServerTLSListener(
+            grpc_tls=peertls_config_pb2.ServerTLSListener(
                 listen=f"fd:{grpc_listener.socket.fileno()}",
-                cert_file=server_cert,
-                key_file=server_key,
-                client_ca_file=ca_file,
+                cert_file=str(server_cert),
+                key_file=str(server_key),
+                client_ca_file=str(ca_file),
             ),
-            reader_services=frozenset(client_uris | {POLICY_MANAGER_URI}),
+            reader_services=client_uris | {POLICY_MANAGER_URI},
             writer_services=writer_uris,
             claim_owners=claims,
             workload_issuer=workload_issuer,
             workload_namespaces=workload_namespaces,
-            workload_reader_namespaces=scoped_readers,
-            workload_writer_namespaces=WorkloadWriterNamespaces(
+            workload_reader_namespaces={
+                caller: struct_pb2.ListValue(values=[struct_pb2.Value(string_value=name) for name in namespaces])
+                for caller, namespaces in scoped_readers.items()
+            },
+            workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(
                 sandbox_controller=workload_namespaces, standing=workload_namespaces
             )
             if workload_issuer is not None
             else None,
-            policy_manager_services=frozenset({POLICY_MANAGER_URI}),
+            policy_manager_services=[POLICY_MANAGER_URI],
             environment_service=environments[0] if environments is not None else None,
             database_max_connections=4,
             binding_sweep_interval_seconds=60,
         )
         config = directory / "policy-controller.yaml"
-        config.write_text(yaml.safe_dump(settings.model_dump(mode="json", exclude_none=True), sort_keys=False))
+        config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
         async with go_process(
             _BINARY,
-            env={Settings.config_file_env: str(config), Settings.database_url_env: database_url}
+            env={CONFIG_FILE_ENV: str(config), DATABASE_URL_ENV: database_url}
             | ({"KUBECONFIG": str(kubeconfig)} if kubeconfig is not None else {}),
             stderr=undeclared_outputs_dir() / f"policy-controller-{uuid4().hex}.log",
             readiness=HttpReadiness(url=f"http://127.0.0.1:{probe.port}/readyz"),
@@ -316,13 +312,13 @@ async def policy_controller(
                 namespace=policy_namespace,
                 sandbox_records=environments[1] if environments is not None else None,
                 _peers={
-                    uri: PolicyServicePeer(
+                    uri: peertls_config_pb2.PolicyServicePeer(
                         target=f"localhost:{grpc_listener.port}",
-                        tls=ClientTLS(
-                            ca_file=ca_file,
+                        tls=peertls_config_pb2.ClientTLS(
+                            ca_file=str(ca_file),
                             server_uri=POLICY_CONTROLLER_URI,
-                            cert_file=cert_file,
-                            key_file=key_file,
+                            cert_file=str(cert_file),
+                            key_file=str(key_file),
                             client_uri=uri,
                         ),
                     )

@@ -38,6 +38,53 @@ const source = `"use strict";
   let targetIsTypeError = false;
   try { Reflect.set(1, key, 2); }
   catch (error) { targetIsTypeError = typeof error === "object"; }
+  const record = { writable: 0, set accessor(value) { throw "receiver setter"; } };
+  const receiverProxy = new Proxy(record, {
+    get getOwnPropertyDescriptor() {
+      Object.defineProperty(record, "fixed", { value: 1, writable: false });
+      return undefined;
+    },
+    get defineProperty() { throw sentinel; }
+  });
+  console.log(Reflect.set({}, "fixed", 2, receiverProxy), Reflect.set({}, "accessor", 2, receiverProxy));
+  try { Reflect.set({}, "writable", 2, receiverProxy); }
+  catch (error) { console.log(error === sentinel); }
+
+  // The receiver's own lookup chooses the descriptor before the defineProperty
+  // getter runs. The forwarded definition sees the getter's changes.
+  function forward(label, inner, mutate) {
+    const base = Object.create({ x: 0 });
+    let calls = 0;
+    const proxy = new Proxy(inner, {
+      get defineProperty() {
+        calls++;
+        return mutate(inner);
+      }
+    });
+    let result;
+    try { result = Reflect.set(base, "x", 2, proxy); }
+    catch (error) { if (error !== sentinel) throw error; result = "threw"; }
+    const desc = Object.getOwnPropertyDescriptor(inner, "x");
+    if (desc === undefined) console.log(label, result, calls, base.x, "absent");
+    else console.log(label, result, calls, base.x, inner.x,
+      desc.writable, desc.enumerable, desc.configurable);
+  }
+  forward("delete", { x: 1 }, obj => { delete obj.x; });
+  forward("create", {}, obj => {
+    Object.defineProperty(obj, "x", { value: 1, configurable: true });
+    return null;
+  });
+  // Still writable, but a full creation descriptor cannot make it configurable.
+  function lock(obj) { Object.defineProperty(obj, "x", { value: 1, writable: true }); }
+  forward("locked", {}, lock);
+  forward("nonextensible", {}, obj => { Reflect.preventExtensions(obj); });
+  forward("throw", { x: 1 }, obj => { delete obj.x; throw sentinel; });
+
+  const locked = {};
+  const strictReceiver = new Proxy(locked, { get defineProperty() { lock(locked); } });
+  try { strictReceiver.x = 2; }
+  catch (error) { console.log("strict", typeof error, locked.x); }
+
   console.log(
     defaultResult && target.answer === 2,
     explicitResult && target.answer === 2 && receiver.answer === 3,
@@ -61,25 +108,47 @@ assert.equal(
   catch (error) { error instanceof TypeError; }`),
   true
 );
-const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_set_"));
-const astFile = path.join(work, "source.jsonl");
-writeFileSync(
-  astFile,
-  JSON.stringify({
-    ...dump(source, { includeOpaqueCaptures: true }),
-    hostBindings: ["Reflect"],
-    hostMembers: [["Reflect", "set"]],
-  }) + "\n"
-);
-try {
-  const model = JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
-  assert.equal(model.end, "normal", JSON.stringify(model));
-  assert.equal(model.detail, "");
-  assert.equal(model.world, "");
-  assert.equal(model.left, 0);
-  assert.equal(model.hostLeft, 0);
-  assert.deepEqual(model.out, node, JSON.stringify(model));
-  assert.deepEqual(node, ["true true true true true true true true true true true"]);
-} finally {
-  rmSync(work, { recursive: true, force: true });
+
+function evaluateModel(program) {
+  const work = mkdtempSync(path.join(process.env.TEST_TMPDIR ?? os.tmpdir(), "reflect_set_"));
+  try {
+    const astFile = path.join(work, "source.jsonl");
+    writeFileSync(astFile, JSON.stringify(dump(program, { includeOpaqueCaptures: true })) + "\n");
+    return JSON.parse(execFileSync(process.env.COREJS, ["--ast", astFile], { encoding: "utf8" }));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+assert.deepEqual(node, [
+  "false false",
+  "true",
+  "delete true 1 0 2 false false false",
+  "create true 1 0 2 true true true",
+  "locked false 1 0 1 true false false",
+  "nonextensible false 1 0 absent",
+  "throw threw 1 0 absent",
+  "strict object 1",
+  "true true true true true true true true true true true",
+]);
+const model = evaluateModel(source);
+assert.equal(model.end, "normal", JSON.stringify(model));
+assert.equal(model.detail, "");
+assert.equal(model.world, "");
+assert.equal(model.left, 0);
+assert.equal(model.hostLeft, 0);
+assert.deepEqual(model.out, node, JSON.stringify(model));
+
+// Custom traps must never be mistaken for default forwarding.
+for (const trap of ["getOwnPropertyDescriptor", "defineProperty"]) {
+  const custom = `"use strict";
+    const receiver = new Proxy({}, { ${trap}() { throw "called"; } });
+    Reflect.set({}, "x", 2, receiver);`;
+  assert.throws(
+    () => vm.runInNewContext(custom),
+    (error) => error === "called"
+  );
+  const stopped = evaluateModel(custom);
+  assert.equal(stopped.end, "unknown");
+  assert.equal(stopped.detail, `unsupported Proxy ${trap} trap`);
 }

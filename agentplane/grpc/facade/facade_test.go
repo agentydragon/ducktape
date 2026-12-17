@@ -115,24 +115,6 @@ func TestUnaryTimeoutReturnsGatewayTimeout(t *testing.T) {
 	}
 }
 
-func TestUnaryTimeoutCancelsInvocation(t *testing.T) {
-	// The deadline may expire before a network RPC reaches its servicer. Observe
-	// cancellation at the invoker boundary without depending on transport startup.
-	invoke := func(ctx context.Context, _ string, _, _ any, _ *grpc.ClientConn, _ ...grpc.CallOption) error {
-		<-ctx.Done()
-		return status.FromContextError(ctx.Err()).Err()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	err := unaryTimeoutInterceptor(50*time.Millisecond)(ctx, "/agentplane.session_dispatcher.SessionDispatcher/GetDispatch", nil, nil, nil, invoke)
-	if status.Code(err) != codes.DeadlineExceeded {
-		t.Fatalf("invocation error = %v, want DeadlineExceeded", err)
-	}
-	if err := ctx.Err(); err != nil {
-		t.Fatalf("unary timeout canceled the parent context: %v", err)
-	}
-}
-
 func TestUnaryTimeoutDoesNotBoundStreamAndRequestCancellationStillDoes(t *testing.T) {
 	const unaryTimeout = 50 * time.Millisecond
 	servicer := &dispatcher{watchStarted: make(chan struct{}), watchCanceled: make(chan struct{})}

@@ -21,6 +21,7 @@ type JournalOwnerInventory struct {
 	InvalidRows       int64
 	UnsupportedBlocks int64
 	InvalidBlocks     int64
+	ReclaimedEntries  int64
 	CoverageGaps      int64
 	MissingSequences  int64
 	InvalidRanges     int64
@@ -58,15 +59,15 @@ type journalCoverage struct {
 // Session and journal row. It does not skip based on repack state or skip busy Sessions.
 func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryResult, error) {
 	var result JournalInventoryResult
-	err := postgres.Transaction(ctx, s.db, sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead}, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `
-			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'session',0,s.cursor,NULL::BYTEA
-			FROM sampler_session s
+			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'session',0,s.cursor,NULL::BYTEA,COALESCE(p.reclaimed_through,0)
+			FROM sampler_session s LEFT JOIN sampler_journal_protection p ON p.session_id=s.id
 			UNION ALL
-			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'row',e.sequence,e.sequence,e.entry
+			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'row',e.sequence,e.sequence,e.entry,0
 			FROM sampler_session s JOIN sampler_event e ON e.session_id=s.id
 			UNION ALL
-			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'block',b.first_sequence,b.last_sequence,b.payload
+			SELECT COALESCE(s.service_spiffe_id,s.account_uid),s.id,'block',b.first_sequence,b.last_sequence,b.payload,0
 			FROM sampler_session s JOIN sampler_event_block b ON b.session_id=s.id
 			ORDER BY 1,2,4`)
 		if err != nil {
@@ -77,9 +78,9 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 		var coverage *journalCoverage
 		for rows.Next() {
 			var owner, sessionID, kind string
-			var first, last uint64
+			var first, last, floor uint64
 			var payload []byte
-			if err := rows.Scan(&owner, &sessionID, &kind, &first, &last, &payload); err != nil {
+			if err := rows.Scan(&owner, &sessionID, &kind, &first, &last, &payload, &floor); err != nil {
 				return err
 			}
 			if kind == "session" {
@@ -89,8 +90,12 @@ func (s *Store) VerifyJournalInventory(ctx context.Context) (JournalInventoryRes
 					stat = &JournalOwnerInventory{Owner: owner}
 					owners[owner] = stat
 				}
+				if floor > last {
+					return fmt.Errorf("journal floor %d exceeds tail %d for %s", floor, last, sessionID)
+				}
 				stat.Sessions++
-				coverage = &journalCoverage{stat: stat, sessionID: sessionID, cursor: last, next: 1}
+				stat.ReclaimedEntries += int64(floor)
+				coverage = &journalCoverage{stat: stat, sessionID: sessionID, cursor: last, next: floor + 1}
 				continue
 			}
 			if coverage == nil || coverage.stat.Owner != owner || coverage.sessionID != sessionID {
@@ -219,9 +224,9 @@ func classifyJournalBlock(payload []byte, first, last uint64) (JournalClassifica
 }
 
 type JournalInventoryTotals struct {
-	Sessions, OrdinaryRows, CurrentBlocks         int64
-	UnsupportedRecords, InvalidRecords            int64
-	CoverageGaps, MissingSequences, InvalidRanges int64
+	Sessions, OrdinaryRows, CurrentBlocks                           int64
+	UnsupportedRecords, InvalidRecords                              int64
+	ReclaimedEntries, CoverageGaps, MissingSequences, InvalidRanges int64
 }
 
 // Totals supplies both the operator summary and the verification result.
@@ -229,6 +234,7 @@ func (r JournalInventoryResult) Totals() JournalInventoryTotals {
 	var t JournalInventoryTotals
 	for _, owner := range r.Owners {
 		t.Sessions += owner.Sessions
+		t.ReclaimedEntries += owner.ReclaimedEntries
 		t.OrdinaryRows += owner.OrdinaryRows
 		t.CurrentBlocks += owner.CurrentBlocks
 		t.UnsupportedRecords += owner.UnsupportedBlocks + owner.UnsupportedRows
@@ -240,11 +246,11 @@ func (r JournalInventoryResult) Totals() JournalInventoryTotals {
 	return t
 }
 
-// VerificationError reports invalid storage. Coverage gaps alone are informational.
+// VerificationError reports invalid storage. Only the reclaimed prefix may be absent.
 func (t JournalInventoryTotals) VerificationError() error {
-	if t.UnsupportedRecords == 0 && t.InvalidRecords == 0 && t.InvalidRanges == 0 {
+	if t.UnsupportedRecords == 0 && t.InvalidRecords == 0 && t.InvalidRanges == 0 && t.CoverageGaps == 0 {
 		return nil
 	}
-	return fmt.Errorf("journal verification failed: unsupported_records=%d invalid_records=%d invalid_ranges=%d",
-		t.UnsupportedRecords, t.InvalidRecords, t.InvalidRanges)
+	return fmt.Errorf("journal verification failed: unsupported_records=%d invalid_records=%d invalid_ranges=%d coverage_gaps=%d",
+		t.UnsupportedRecords, t.InvalidRecords, t.InvalidRanges, t.CoverageGaps)
 }

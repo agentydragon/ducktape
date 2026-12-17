@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -14,6 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/proto"
 )
 
 func firstString(values []string) string {
@@ -111,7 +112,7 @@ func TestIngressSupervisorPublishesSealedAcknowledgementToQuiesce(t *testing.T) 
 	})
 	loopDone := make(chan error, 1)
 	go func() {
-		supervisor, err := runtime.ingressSupervisor(configuration.Endpoint{Target: endpoint, Bearer: "ingress-token"}, runtime.fail)
+		supervisor, err := runtime.ingressSupervisor(&envconfig.Endpoint{Target: proto.String(endpoint), Credential: &envconfig.Endpoint_Bearer{Bearer: "ingress-token"}}, runtime.fail)
 		if err != nil {
 			loopDone <- err
 			return
@@ -151,11 +152,11 @@ func TestIngressSupervisorPublishesSealedAcknowledgementToQuiesce(t *testing.T) 
 	if ack, found, err := retained.ReadAcknowledgement(ctx, runtime.lifecycleState, session.ID()); err != nil || !found || ack.Cursor != seal.Cursor || !ack.Sealed {
 		t.Fatalf("COSI sealed acknowledgement = %+v, found %t, err %v", ack, found, err)
 	}
-	if err := <-service.result; err != nil {
+	if err := waitResult(t, service.result, "ingress server result"); err != nil {
 		t.Fatalf("ingress server: %v", err)
 	}
 	cancel()
-	if err := <-loopDone; err != nil {
+	if err := waitResult(t, loopDone, "ingress loop shutdown"); err != nil {
 		t.Fatalf("ingress loop shutdown: %v", err)
 	}
 }

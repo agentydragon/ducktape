@@ -40,6 +40,7 @@ from websockets.exceptions import WebSocketException
 from websockets.typing import Subprotocol
 
 from platform_sessions.provider.cdp_browser import CdpBrowser, validate_options
+from util.async_cleanup import finish_before_cancellation, wait_until_done
 
 logger = logging.getLogger(__name__)
 _T = TypeVar("_T")
@@ -157,9 +158,8 @@ class InteractiveBrowserRuntime:
             except BaseException:
                 # A cancelled to_thread call keeps running in its worker. Wait for it to
                 # finish before cleanup, so startup cannot recreate a process afterward.
-                while not startup.done():
-                    with suppress(asyncio.CancelledError, Exception):
-                        await asyncio.shield(startup)
+                with suppress(asyncio.CancelledError, Exception):
+                    await finish_before_cancellation(startup)
                 await asyncio.to_thread(self._stop_blocking)
                 with self._state_lock:
                     self._state = "stopped"
@@ -254,11 +254,7 @@ class InteractiveBrowserRuntime:
                     completion = self._on_viewer_disconnect()
                     if inspect.isawaitable(completion):
                         transition = asyncio.ensure_future(completion)
-                        while not transition.done():
-                            try:
-                                await asyncio.shield(transition)
-                            except asyncio.CancelledError:
-                                cancelled = True
+                        cancelled = await wait_until_done(transition) is not None
                         transition.result()
             except BaseException as error:
                 quiesce_failed = True
@@ -279,18 +275,13 @@ class InteractiveBrowserRuntime:
             if quiesce_failed:
                 # An unquiesced page may still issue requests. Stop it, but keep the
                 # runtime unavailable even if teardown cannot finish safely.
-                teardown = asyncio.create_task(self.close())
-                while not teardown.done():
-                    try:
-                        await asyncio.shield(teardown)
-                    except asyncio.CancelledError:
-                        cancelled = True
                 try:
-                    teardown.result()
+                    await finish_before_cancellation(self.close())
                 except Exception as error:
                     logger.error(  # noqa: TRY400 - exception text may contain credentials
                         "interactive browser teardown failed error_type=%s", type(error).__name__
                     )
+                    raise
             if cancelled:
                 raise asyncio.CancelledError
 

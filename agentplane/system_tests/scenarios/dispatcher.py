@@ -34,8 +34,9 @@ from agentplane.system_tests.driver.environment_transport import (
     EnvironmentServiceClient,
     is_ready,
     is_stopped,
-    sandbox_status,
+    record_status,
 )
+from agentplane.system_tests.driver.fixture_database import psql_command
 from agentplane.system_tests.driver.identity import LAUNCH_DEFAULT_POLICY_SETS, identity_ref, scenario_identity
 from agentplane.system_tests.driver.native_auth import NATIVE_CLIENT_NAME, NATIVE_CLIENT_SVID_SECRET
 from agentplane.system_tests.driver.native_platform import native_environment_client
@@ -52,6 +53,7 @@ from agentplane.system_tests.driver.tracing import tracer
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
 WORKLOAD = "sessions"
+DATABASE = "session_dispatcher"
 BOUND_SECONDS = 300
 WAKE_SECONDS = 120
 type Dispatcher = session_dispatcher_pb2_grpc.SessionDispatcherAsyncStub
@@ -112,41 +114,12 @@ def _normalize_delivery_state(dispatch: pb.Dispatch) -> None:
         dispatch.state = pb.DELIVERY_STATE_UNKNOWN
 
 
-async def _dispatcher_sql(cluster: Cluster, statement: str) -> str:
-    return await cluster.exec(
-        "deployment/postgres",
-        "psql",
-        "--host=/tmp",
-        "--username=fixture_admin",
-        "--dbname=session_dispatcher",
-        "--no-psqlrc",
-        "--tuples-only",
-        "--no-align",
-        "--set=ON_ERROR_STOP=1",
-        "--command",
-        statement,
-    )
-
-
 @asynccontextmanager
 async def _held_delivery_settlement(cluster: Cluster, command: str) -> AsyncIterator[None]:
     # The test gates the real post-admission settlement; no serving-image fault switch is needed.
     command = str(UUID(command))
     process = await asyncio.create_subprocess_exec(
-        *cluster.command(
-            "exec",
-            "--stdin",
-            "deployment/postgres",
-            "--",
-            "psql",
-            "--host=/tmp",
-            "--username=fixture_admin",
-            "--dbname=session_dispatcher",
-            "--no-psqlrc",
-            "--tuples-only",
-            "--no-align",
-            "--set=ON_ERROR_STOP=1",
-        ),
+        *cluster.command(*psql_command(DATABASE)),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
@@ -201,17 +174,15 @@ async def _wait_for_blocked_settlement(cluster: Cluster, command: str) -> dict[s
         reraise=True,
     ):
         with attempt:
-            result = await _dispatcher_sql(
-                cluster,
-                f"""
+            query = f"""
 SELECT json_build_object('state', d.state_value, 'attempted', d.delivery_attempted,
     'session_holder', l.holder,
     'settlement_blocked', EXISTS (SELECT 1 FROM pg_locks
         WHERE locktype='advisory' AND classid=16422 AND objid=1 AND NOT granted))
 FROM dispatch d JOIN session_delivery_lease l USING (session_id)
 WHERE d.command_id='{command}'
-""",
-            )
+"""
+            result = await cluster.kubectl(*psql_command(DATABASE, query))
             assert result.strip(), "Session step has not acquired its lease yet"
             row: dict[str, object] = json.loads(result)
             assert row["state"] == pb.DELIVERY_STATE_DELIVERING_TO_RUNNER
@@ -323,7 +294,10 @@ async def _replace_original_with_peer(
 
 
 async def _assert_running_identity_change_rejected(
-    environment: EnvironmentServiceClient, change: environments_pb.SetEnvironmentIdentityRequest, original_identity: str
+    environment: EnvironmentServiceClient,
+    target: identity_pb2.EnvironmentTarget,
+    change: environments_pb.SetEnvironmentIdentityRequest,
+    original_identity: str,
 ) -> None:
     last_unavailable: grpc.aio.AioRpcError | None = None
     try:
@@ -339,7 +313,7 @@ async def _assert_running_identity_change_rejected(
                 # A PolicyService outage can preempt the running-Sandbox admission check.
                 # Require the same running Sandbox and Identity before retrying the negative probe.
                 last_unavailable = error
-                sandbox = await environment.get_environment(change.target)
+                sandbox = await environment.get_environment(target)
                 assert sandbox.configuration.running
                 assert sandbox.identity_name == original_identity
                 await asyncio.sleep(0.25)
@@ -378,7 +352,9 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         identities = await stack.enter_async_context(AsyncExitStack())
         identity = await identities.enter_async_context(scenario_identity(cluster, sandbox, policies))
         target_handle = await environment.create_environment(
-            environments_pb.CreateEnvironmentRequest(name=sandbox, template=POD_TEMPLATE, identity=identity["name"])
+            environments_pb.CreateEnvironmentRequest(
+                name=sandbox, template=POD_TEMPLATE, acting_identity_uid=identity["uid"]
+            )
         )
         uid = target_handle.uid
         evidence["sandbox_uid"] = uid
@@ -429,16 +405,13 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         ) as anonymous_channel:
             with pytest.raises(grpc.aio.AioRpcError) as unauthenticated:
                 await session_dispatcher_pb2_grpc.SessionDispatcherStub(anonymous_channel).ListDispatches(
-                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(sandbox=sandbox)), timeout=15
+                    pb.ListDispatchesRequest(filter=pb.DispatchFilter(environment_uid=uid)), timeout=15
                 )
             assert unauthenticated.value.code() == grpc.StatusCode.UNAUTHENTICATED
 
         with pytest.raises(grpc.aio.AioRpcError) as unregistered:
             await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(
-                    expected_sandbox_uid=uid, session_id=session, command_id=command, effort="low"
-                ),
-                timeout=15,
+                pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
             )
         assert unregistered.value.code() == grpc.StatusCode.NOT_FOUND
         spec = environment_session_spec(
@@ -458,6 +431,8 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
         waiting = await session_until(stub, session, lambda row: row.status.reason == "sandbox_operator_requested_stop")
         assert waiting.placement.environment_hosted.environment.uid == uid
+        assert created.session.placement_generation == waiting.placement_generation == 1
+        assert not waiting.status.HasField("harness_ready")
         assert waiting.status.delivery_blocker.kind == lifecycle_pb.DELIVERY_BLOCKER_KIND_OPERATOR_REQUESTED_STOP
         assert waiting.status.wake_assessment.state == lifecycle_pb.WAKE_STATE_DENIED
         assert waiting.status.wake_assessment.reason == lifecycle_pb.WAKE_REASON_OPERATOR_REQUESTED_STOP
@@ -525,26 +500,26 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
             path.write_text(json.dumps(evidence, indent=2) + "\n")
             raise
         assert admitted.command_id == command
-        assert admitted.sandbox_uid == uid
+        assert admitted.environment_uid == uid
         assert admitted.admission.event.command_admitted.command.command_id == command
         assert admitted.admission.event.command_admitted.command.change_reasoning_effort.effort == "low"
         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
         assert session_status.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+        assert session_status.session.placement_generation == waiting.placement_generation
+        assert session_status.session.placement == waiting.placement
         observed = await session_until(stub, session, lambda row: row.status.activity.WhichOneof("kind") == "observed")
         assert observed.status.activity.observed.session_id == session
         assert observed.status.activity.observed.WhichOneof("host") == "environment_hosted"
+        assert observed.status.HasField("harness_ready")
+        assert not observed.status.activity.observed.environment_hosted.HasField("continuation")
         evidence["observed_activity"] = str(observed.status.activity)
         if crash_mid_delivery:
             # Runtime dedupe returns the original admission after the pre-crash reply was lost.
-            receipt = json.loads(
-                await _dispatcher_sql(
-                    cluster,
-                    f"""
+            query = f"""
 SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
     'reason',reason) FROM dispatch WHERE command_id='{UUID(command)!s}'
-""",
-                )
-            )
+"""
+            receipt = json.loads(await cluster.kubectl(*psql_command(DATABASE, query)))
             assert receipt["attempted"] is True
             next_command = str(uuid4())
             await stub.ChangeReasoningEffort(
@@ -589,6 +564,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                     and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.SUSPENDED
                 ),
             )
+            assert not suspended.status.HasField("harness_ready")
             evidence["suspended_activity"] = str(suspended.status.activity)
             deletion_session = str(uuid4())
             deletion_command = str(uuid4())
@@ -599,9 +575,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 timeout=15,
             )
             await stub.ChangeReasoningEffort(
-                pb.ChangeReasoningEffortRequest(
-                    expected_sandbox_uid=uid, session_id=deletion_session, command_id=deletion_command, effort="low"
-                ),
+                pb.ChangeReasoningEffortRequest(session_id=deletion_session, command_id=deletion_command, effort="low"),
                 timeout=15,
             )
             live = await _wait_for_dispatcher_replicas(cluster, 2)
@@ -643,9 +617,19 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 lambda row: (
                     row.status.activity.WhichOneof("kind") == "environment_down"
                     and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.DELETED
+                    and row.status.detached
                 ),
             )
+            assert not deleted.status.HasField("harness_ready")
+            assert deleted.placement_generation == suspended.placement_generation
+            assert deleted.identity == suspended.identity
             evidence["deleted_activity"] = str(deleted.status.activity)
+            held = pb.SubmitInputRequest(session_id=session, command_id=str(uuid4()), text="Wait for attachment.")
+            pending = await stub.SubmitInput(held, timeout=15)
+            assert pending.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
+            assert pending.dispatch.environment_uid == uid
+            retry = await stub.SubmitInput(held, timeout=15)
+            assert retry.dispatch == pending.dispatch
             for stream in streams:
                 while True:
                     response = await stream.read()
@@ -660,7 +644,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                         break
             retained = await stub.GetDispatch(pb.GetDispatchRequest(command_id=deletion_command), timeout=15)
             assert retained.dispatch.state == pb.DELIVERY_STATE_FAILED
-            assert retained.dispatch.sandbox_uid == uid
+            assert retained.dispatch.environment_uid == uid
             listed = await stub.ListDispatches(
                 pb.ListDispatchesRequest(filter=pb.DispatchFilter(session_id=deletion_session)), timeout=15
             )
@@ -672,14 +656,15 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 scenario_identity(cluster, f"{sandbox}-next", policies)
             )
             change = environments_pb.SetEnvironmentIdentityRequest(
-                target=target_handle, identity_name=next_identity["name"]
+                environment_uid=target_handle.uid, acting_identity_uid=next_identity["uid"]
             )
-            await _assert_running_identity_change_rejected(environment, change, identity["name"])
+            await _assert_running_identity_change_rejected(environment, target_handle, change, identity["name"])
             await environment.suspend_environment(target_handle)
             await environment.wait_for_environment(target_handle, is_stopped, timeout_s=BOUND_SECONDS)
             await environment.stub.SetEnvironmentIdentity(change, timeout=15)
             rebound = await environment.get_environment(target_handle)
             assert rebound.identity_name == next_identity["name"]
+            assert rebound.identity_uid == next_identity["uid"]
             retained_session = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
             assert retained_session.session.identity == session_status.session.identity
             assert retained_session.session.identity.name == identity["name"]
@@ -715,6 +700,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 "old_identity": identity["name"],
                 "new_identity": next_identity["name"],
             }
+        await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
         evidence.update(
             {
                 "runner_admitted": True,
@@ -783,7 +769,7 @@ async def _wakes_only_opted_in_sandbox(
         environments_pb.CreateEnvironmentRequest(
             name=sandbox,
             template=POD_TEMPLATE,
-            identity=identity["name"],
+            acting_identity_uid=identity["uid"],
             wake_on_send=True,
             idle_suspend_after=Duration(seconds=60),
         )
@@ -815,7 +801,7 @@ async def _wakes_only_opted_in_sandbox(
             timeout_s=BOUND_SECONDS,
         )
         assert stopped.configuration.running
-        assert sandbox_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
+        assert record_status(stopped)["suspendedAtWakeGeneration"] == stopped.actions.wake_generation == 0
         evidence["initial_incarnation"] = initial_incarnation
         app_authentication, app_pod, app_pod_uid = await service_caller(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
@@ -861,7 +847,6 @@ async def _wakes_only_opted_in_sandbox(
                 )
                 queued = await notification_stub.SubmitInput(
                     pb.SubmitInputRequest(
-                        expected_sandbox_uid=uid,
                         session_id=session,
                         command_id=command,
                         text=f"LATE_DIAGNOSTIC_PAYLOAD_{sandbox} Reply with exactly OK and do not use tools.",
@@ -908,6 +893,7 @@ async def _wakes_only_opted_in_sandbox(
                             f"Session did not reach owner acceptance: {materialization}"
                         )
 
+                await stub.CloseSession(pb.CloseSessionRequest(session_id=session), timeout=15)
                 capture_id = uuid4().hex
                 archive_dir = undeclared_outputs_dir() / f"dispatcher-data-proof-{sandbox}-{capture_id}"
                 archive_dir.mkdir(parents=True)

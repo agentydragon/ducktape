@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function mean(values, accessor) { STMT_LIST; if (size) return total / size; }"
+    bindings: [mean]

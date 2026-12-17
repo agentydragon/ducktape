@@ -29,7 +29,7 @@ def _environment(created: EnvironmentTarget | BaseException) -> EnvironmentServi
     return cast(EnvironmentServiceClient, environment)
 
 
-OWNED = EnvironmentTarget(namespace="test", name="owned-sandbox", uid="owned-uid")
+OWNED = EnvironmentTarget(name="owned-sandbox", uid="owned-uid")
 
 
 async def test_unknown_create_outcome_is_not_replayed_or_assumed_gone(monkeypatch: pytest.MonkeyPatch) -> None:

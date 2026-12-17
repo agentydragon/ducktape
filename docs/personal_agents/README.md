@@ -12,18 +12,19 @@ built.
 met the four hard requirements: stand up, open a PR end to end unaided, remember
 instructions across sessions, and be confinable to domain-level egress. It is now
 paused; its parked README owns the current status and revival steps. Open work and the personal-data-agent design are tracked in
-the programme's plan directory under `plans/`.
+<../../plans/personal_agents/README.md>.
 
 ## Where things are
 
-| Document                                   | What it holds                                                                                         |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| [verdicts.md](verdicts.md)                 | **Start here.** Everything evaluated and closed, with the reason it closed — read before re-proposing |
-| [findings/](findings/README.md)            | The numbered findings F1–F20, grouped by subject, with the measurements behind them                   |
-| [requirements.md](requirements.md)         | The stated wants (C/W/P/H/K), cross-cutting and per-agent-function                                    |
-| [success_criteria.md](success_criteria.md) | S1–S5: the observable pass conditions, and the S4 waiver for the public coder                         |
-| [credential_proxy.md](credential_proxy.md) | The credential-substitution design: what shipped and what was rejected                                |
-| [knowledge_garden.md](knowledge_garden.md) | The K1–K5 knowledge-garden tool evaluation, kept for haku to maybe adopt as a user interface          |
+| Document                                     | What it holds                                                                                         |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| [verdicts.md](verdicts.md)                   | **Start here.** Everything evaluated and closed, with the reason it closed — read before re-proposing |
+| [findings/](findings/README.md)              | The numbered findings F1–F20, grouped by subject, with the measurements behind them                   |
+| [requirements.md](requirements.md)           | The stated wants (C/W/P/H/K), cross-cutting and per-agent-function                                    |
+| [success_criteria.md](success_criteria.md)   | S1–S5: the observable pass conditions, and the S4 waiver for the public coder                         |
+| [credential_proxy.md](credential_proxy.md)   | The credential-substitution design: what shipped and what was rejected                                |
+| [knowledge_garden.md](knowledge_garden.md)   | The K1–K5 knowledge-garden tool evaluation, kept for haku to maybe adopt as a user interface          |
+| [openshell_revival.md](openshell_revival.md) | How to bring OpenShell back for a scoped experiment, and what to do differently                       |
 
 Findings are numbered in discovery order and referenced by number from cluster
 manifests, so `F7` means the same thing here as in a comment on a Deployment.

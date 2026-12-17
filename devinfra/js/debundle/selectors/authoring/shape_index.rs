@@ -859,8 +859,7 @@ impl ShapeIndex {
 
 /// Whether a feature maps to a concrete kept token the renderer can pin (a
 /// *value* anchor), as opposed to a purely structural feature (kind, arity,
-/// shape skeleton) honored only by the holed scaffold. Mirrors the value-bearing
-/// arms of `readoff_render::ValueAnchor::from_selector_feature`.
+/// shape skeleton) honored only by the holed scaffold.
 fn anchor_renders_a_value(feature: &ShapeFeature) -> bool {
     let ShapeFeature::Selector(feature) = feature else {
         return false;

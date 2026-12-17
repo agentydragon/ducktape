@@ -14,11 +14,9 @@ type SandboxRelease = Callable[[EnvironmentTarget], Awaitable[None]]
 
 def remember_sandbox(owned: list[EnvironmentTarget], target: EnvironmentTarget) -> None:
     """Snapshot the acknowledged Sandbox incarnation before any follow-on operation can fail."""
-    if not target.namespace or not target.name or not target.uid:
-        raise ValueError("complete EnvironmentService target handle is required")
-    exact_target = EnvironmentTarget()
-    exact_target.CopyFrom(target)
-    owned.append(exact_target)
+    if not target.name or not target.uid:
+        raise ValueError("an Environment name and UID are required")
+    owned.append(EnvironmentTarget(name=target.name, uid=target.uid))
 
 
 async def release_owned_sandboxes(owned: Sequence[EnvironmentTarget], release: SandboxRelease) -> None:

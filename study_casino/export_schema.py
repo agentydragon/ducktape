@@ -37,7 +37,7 @@ class _StubStore:
 
 def main() -> None:
     settings = Settings(database_url="stub://schema-only")
-    app = create_app(settings, store=cast(SqlStore, _StubStore()))
+    app = create_app(settings, store=cast(SqlStore, _StubStore()), mount_frontend=False)
     schema = app.openapi()
     # FastAPI doesn't emit WebSocket frame schemas — there are no
     # `response_model` annotations on websocket routes. Inject the

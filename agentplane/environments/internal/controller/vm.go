@@ -7,7 +7,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecredentials"
-	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -20,49 +19,6 @@ import (
 
 // KubeVirt maps Filesystem.Name to QEMU's virtiofs tag, which is limited to 36 UTF-8 bytes.
 const maxVirtiofsTagBytes = 36
-
-// vm is the Sandbox's VirtualMachine, or nil; a same-name VM without its UID label is not its.
-func (r *Reconciler) vm(ctx context.Context, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachine, error) {
-	var vm kubevirtv1.VirtualMachine
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vm); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	if !ownedBy(&vm, sandbox) {
-		return nil, nil
-	}
-	return &vm, nil
-}
-
-// vmi is the VMI of the Sandbox's VM, or of a VM of its name being deleted, or nil.
-func (r *Reconciler) vmi(ctx context.Context, sandbox *sandboxapi.Sandbox) (*kubevirtv1.VirtualMachineInstance, error) {
-	var vmi kubevirtv1.VirtualMachineInstance
-	if err := r.Get(ctx, client.ObjectKeyFromObject(sandbox), &vmi); err != nil {
-		return nil, client.IgnoreNotFound(err)
-	}
-	owner := metav1.GetControllerOf(&vmi)
-	if owner == nil || owner.Kind != "VirtualMachine" || owner.Name != sandbox.Name {
-		return nil, nil
-	}
-	return &vmi, nil
-}
-
-// launcher is the VMI's live virt-launcher Pod, the Environment Runtime's incarnation, or nil.
-func (r *Reconciler) launcher(ctx context.Context, sandbox *sandboxapi.Sandbox, vmi *kubevirtv1.VirtualMachineInstance) (*corev1.Pod, error) {
-	if vmi == nil {
-		return nil, nil
-	}
-	var pods corev1.PodList
-	if err := r.List(ctx, &pods, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxLabel: sandbox.Name}); err != nil {
-		return nil, err
-	}
-	live := slices.DeleteFunc(pods.Items, func(p corev1.Pod) bool {
-		return !metav1.IsControlledBy(&p, vmi) || !p.DeletionTimestamp.IsZero()
-	})
-	if len(live) != 1 {
-		return nil, nil
-	}
-	return &live[0], nil
-}
 
 func invalidVirtiofsTag(template string, filesystems []kubevirtv1.Filesystem) *unready {
 	for _, filesystem := range filesystems {
@@ -84,16 +40,16 @@ func invalidVirtiofsTag(template string, filesystems []kubevirtv1.Filesystem) *u
 }
 
 // haltVM stops the VM and keeps it, with its disks.
-func (r *Reconciler) haltVM(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
+func (r *KubernetesBackend) haltVM(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
 	if vm == nil || !vm.DeletionTimestamp.IsZero() || !runtimecredentials.VMRunning(vm) {
 		return nil
 	}
 	halted := kubevirtv1.RunStrategyHalted
 	vm.Spec.Running, vm.Spec.RunStrategy = nil, &halted
-	return client.IgnoreNotFound(r.Update(ctx, vm))
+	return client.IgnoreNotFound(r.client.Update(ctx, vm))
 }
 
-func (r *Reconciler) recordVMStartCredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, issued requester.Issued) error {
+func (r *KubernetesBackend) recordVMStartCredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, issued requester.Issued) error {
 	accepted := vm.Annotations[runtimecredentials.VMIUIDAnnotation]
 	if vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] == issued.ID && accepted == "" {
 		return nil
@@ -104,20 +60,20 @@ func (r *Reconciler) recordVMStartCredential(ctx context.Context, vm *kubevirtv1
 	}
 	vm.Annotations[sandboxapi.EnvironmentRuntimeCredentialMetadataKey] = issued.ID
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = ""
-	return r.Update(ctx, vm)
+	return r.client.Update(ctx, vm)
 }
 
-func (r *Reconciler) acceptVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, vmi *kubevirtv1.VirtualMachineInstance) error {
+func (r *KubernetesBackend) acceptVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine, vmi *kubevirtv1.VirtualMachineInstance) error {
 	if vm.Annotations[runtimecredentials.VMIUIDAnnotation] != "" {
 		return nil
 	}
 	ensureAnnotations(&vm.ObjectMeta)
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = string(vmi.UID)
 	vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = string(vmi.UID)
-	return r.Update(ctx, vm)
+	return r.client.Update(ctx, vm)
 }
 
-func (r *Reconciler) rotateVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
+func (r *KubernetesBackend) rotateVMICredential(ctx context.Context, vm *kubevirtv1.VirtualMachine) error {
 	ensureAnnotations(&vm.ObjectMeta)
 	vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = vm.Annotations[runtimecredentials.VMIUIDAnnotation]
 	vm.Annotations[runtimecredentials.VMIUIDAnnotation] = ""
@@ -125,12 +81,12 @@ func (r *Reconciler) rotateVMICredential(ctx context.Context, vm *kubevirtv1.Vir
 		halted := kubevirtv1.RunStrategyHalted
 		vm.Spec.Running, vm.Spec.RunStrategy = nil, &halted
 	}
-	return r.Update(ctx, vm)
+	return r.client.Update(ctx, vm)
 }
 
 // startVM creates the Sandbox's VM, or starts its halted one with the template as it is now, so a
 // changed image or template applies at this start; a halted VM's disks are kept.
-func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
+func (r *KubernetesBackend) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload, template *recordstore.Template) (workload, *unready, error) {
 	if !runtimecredentials.ValidID(w.credential.ID) {
 		return w, &unready{reason: "RunnerCredentialMissing", message: "no Environment Runtime credential is issued for the next VMI"}, nil
 	}
@@ -144,9 +100,9 @@ func (r *Reconciler) startVM(ctx context.Context, sandbox *sandboxapi.Sandbox, w
 		if lastVMIUID != "" {
 			w.vm.Annotations[runtimecredentials.LastVMIUIDAnnotation] = lastVMIUID
 		}
-		return w, nil, r.Update(ctx, w.vm)
+		return w, nil, r.client.Update(ctx, w.vm)
 	}
-	if err := r.Create(ctx, vm); err != nil {
+	if err := r.client.Create(ctx, vm); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return w, &unready{reason: "VMConflict", message: fmt.Sprintf("VM %s exists and is not this Sandbox's", vm.Name)}, nil
 		}
@@ -201,9 +157,9 @@ func renderVM(sandbox *sandboxapi.Sandbox, template *recordstore.Template, crede
 			}
 		}
 	}
-	instance.Volumes = append(instance.Volumes, pvcVolume(volume, StateVolumeName(sandbox.Name)))
+	instance.Volumes = append(instance.Volumes, pvcVolume(volume, stateClaimName(sandbox)))
 	if workspace != nil {
-		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, WorkspaceVolumeName(sandbox.Name)))
+		instance.Volumes = append(instance.Volumes, pvcVolume(workspace.Name, workspaceClaimName(sandbox)))
 		if workspace.Layout.Type == templatespec.DirectoryTree {
 			instance.Domain.Devices.Filesystems = append(instance.Domain.Devices.Filesystems, kubevirtv1.Filesystem{
 				Name: workspace.Name, Virtiofs: &kubevirtv1.FilesystemVirtiofs{},

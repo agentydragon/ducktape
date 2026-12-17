@@ -118,6 +118,9 @@ importers:
       marked:
         specifier: ^18.4.0
         version: 18.4.0
+      mermaid:
+        specifier: 11.17.2
+        version: 11.17.2
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0

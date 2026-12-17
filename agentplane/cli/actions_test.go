@@ -314,7 +314,7 @@ func TestEventsFollowPagesFromASequence(t *testing.T) {
 		return &action_servicepb.ListActionRequestEventsResponse{}, nil
 	}
 	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "events", waitedID, "--after", "4", "--json")
-	if got := jsonLines(t, stdout); code != 0 || len(got) != 1 || got[0]["sequence"] != float64(5) {
+	if got := jsonLines(t, stdout); code != 0 || len(got) != 1 || got[0]["sequence"] != "5" {
 		t.Errorf("exit %d, stdout %q; want sequence 5", code, stdout)
 	}
 }
@@ -353,9 +353,9 @@ func TestActionLookupByKeyUsesTheGeneratedRequestFilter(t *testing.T) {
 	}
 }
 
-func TestEventCursorRejectsValuesOutsideTheProtoRange(t *testing.T) {
+func TestEventCursorRejectsNegativeValues(t *testing.T) {
 	fake, endpoint := newActionFake(t)
-	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "events", waitedID, "--after", "2147483648")
+	code, stdout, _ := invoke(actionsEnv(endpoint), "actions", "events", waitedID, "--after=-1")
 	if code != invocation.ExitUsage || stdout != "" || fake.count("ListActionRequestEvents") != 0 {
 		t.Errorf("exit %d, stdout %q, calls %+v", code, stdout, fake.callLog())
 	}

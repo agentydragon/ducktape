@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
 const (
@@ -16,61 +17,44 @@ const (
 	userTruncationMarker     = " [truncated] "
 )
 
-type CompactionReplacement struct {
-	Role     string `json:"role"`
-	Template string `json:"template"`
-}
-
-type CompactionConfig struct {
-	MaxTokens             int                   `json:"max_tokens"`
-	KeepRecentTokens      *int                  `json:"keep_recent_tokens,omitempty"`
-	SummaryPromptTemplate string                `json:"summary_prompt_template"`
-	Replacement           CompactionReplacement `json:"replacement"`
-}
-
-func (c CompactionConfig) Validate() error {
-	if c.MaxTokens <= 0 {
-		return errors.New("compaction max_tokens must be positive")
-	}
-	if c.KeepRecentTokens == nil {
-		return errors.New("compaction keep_recent_tokens is required")
-	}
-	if c.RecentTokenBudget() < userMessageTokens(userTruncationMarker) {
-		return errors.New("compaction keep_recent_tokens must be at least 9 to fit a truncated user message")
-	}
-	if _, err := c.summaryPrompt(); err != nil {
+// ValidateCompaction checks what config.proto can't: that both templates render, and the replacement keeps the
+// summary verbatim.
+func ValidateCompaction(config *samplerconfig.ChatCompaction) error {
+	if _, err := summaryPrompt(config); err != nil {
 		return err
 	}
-	if c.Replacement.Role != "assistant" && c.Replacement.Role != "user" {
-		return errors.New("compaction replacement role must be assistant or user")
-	}
-	_, err := c.replacementMessage("compaction template validation marker")
+	_, err := replacementMessage(config, "compaction template validation marker")
 	return err
 }
 
-func (c CompactionConfig) RecentTokenBudget() int {
-	if c.KeepRecentTokens == nil {
-		return 0
-	}
-	return *c.KeepRecentTokens
+func summaryPrompt(config *samplerconfig.ChatCompaction) (string, error) {
+	return renderTemplate("summary_prompt_template", config.GetSummaryPromptTemplate(), struct{ KeepRecentTokens int }{int(config.GetKeepRecentTokens())})
 }
 
-func (c CompactionConfig) summaryPrompt() (string, error) {
-	return renderTemplate("summary_prompt_template", c.SummaryPromptTemplate, struct{ KeepRecentTokens int }{c.RecentTokenBudget()})
-}
-
-func (c CompactionConfig) replacementMessage(summary string) (message, error) {
-	text, err := renderTemplate("replacement.template", c.Replacement.Template, struct {
+func replacementMessage(config *samplerconfig.ChatCompaction, summary string) (message, error) {
+	text, err := renderTemplate("replacement.template", config.GetReplacement().GetTemplate(), struct {
 		Summary          string
 		KeepRecentTokens int
-	}{summary, c.RecentTokenBudget()})
+	}{summary, int(config.GetKeepRecentTokens())})
 	if err != nil {
 		return message{}, err
 	}
 	if !strings.Contains(text, summary) {
 		return message{}, errors.New("compaction replacement template must include the summary verbatim")
 	}
-	return message{Role: c.Replacement.Role, Content: text, CompactionGenerated: true}, nil
+	return message{Role: ReplacementRole(config.GetReplacement()), Content: text, CompactionGenerated: true}, nil
+}
+
+// ReplacementRole is the compaction replacement message's role: message_role, else the deprecated role.
+func ReplacementRole(replacement *samplerconfig.ChatCompactionReplacement) Role {
+	switch replacement.GetMessageRole() {
+	case samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT:
+		return RoleAssistant
+	case samplerconfig.ChatRole_CHAT_ROLE_USER:
+		return RoleUser
+	default:
+		return Role(replacement.GetRole())
+	}
 }
 
 func renderTemplate(name, source string, data any) (string, error) {
@@ -88,23 +72,10 @@ func renderTemplate(name, source string, data any) (string, error) {
 	return text.String(), nil
 }
 
-func (c *CompactionConfig) Compatible(other *CompactionConfig) bool {
-	if c == nil || other == nil {
-		return c == other
-	}
-	if c.MaxTokens != other.MaxTokens || c.RecentTokenBudget() != other.RecentTokenBudget() || c.SummaryPromptTemplate != other.SummaryPromptTemplate {
-		return false
-	}
-	if c.Replacement != other.Replacement {
-		return false
-	}
-	return true
-}
-
 type CompactionPlan struct {
 	originalSize int
 	users        []message
-	config       CompactionConfig
+	config       *samplerconfig.ChatCompaction
 }
 
 func (m message) isCompactionHandoff() bool {
@@ -112,7 +83,7 @@ func (m message) isCompactionHandoff() bool {
 }
 
 func (m message) isAuthoredUser() bool {
-	if m.Role != "user" || m.isCompactionHandoff() {
+	if m.Role != RoleUser || m.isCompactionHandoff() {
 		return false
 	}
 	return m.Origin.Kind == protocol.RecordOriginUserInput || m.Origin.Kind == protocol.RecordOriginUnknown
@@ -124,7 +95,7 @@ func userMessageTokens(text string) int {
 
 func (c *Context) CanCompact(keepRecentTokens int) bool {
 	for _, m := range c.messages {
-		if m.isCompactionHandoff() || m.Role == "system" {
+		if m.isCompactionHandoff() || m.Role == RoleSystem {
 			continue
 		}
 		if !m.isAuthoredUser() {
@@ -175,11 +146,11 @@ func (c *Context) serializedSize() (int, error) {
 	return size, nil
 }
 
-func (c *Context) PrepareCompaction(config CompactionConfig) (*CompactionPlan, error) {
+func (c *Context) PrepareCompaction(config *samplerconfig.ChatCompaction) (*CompactionPlan, error) {
 	if err := c.CheckSettled(); err != nil {
 		return nil, err
 	}
-	tokens := config.RecentTokenBudget()
+	tokens := int(config.GetKeepRecentTokens())
 	if !c.CanCompact(tokens) {
 		return nil, rejectCompaction("no newly compactable messages")
 	}
@@ -192,11 +163,11 @@ func (c *Context) PrepareCompaction(config CompactionConfig) (*CompactionPlan, e
 
 func (p *CompactionPlan) Apply(records []json.RawMessage, audit Audit, intentID string) (*Context, error) {
 	var summary message
-	if audit.FinishReason != "stop" || len(records) != 1 || json.Unmarshal(records[0], &summary) != nil ||
-		summary.Role != "assistant" || len(summary.ToolCalls) != 0 || strings.TrimSpace(summary.Content) == "" {
+	if audit.FinishReason != FinishStop || len(records) != 1 || json.Unmarshal(records[0], &summary) != nil ||
+		summary.Role != RoleAssistant || len(summary.ToolCalls) != 0 || strings.TrimSpace(summary.Content) == "" {
 		return nil, rejectCompaction("expected one complete text summary")
 	}
-	handoff, err := p.config.replacementMessage(strings.TrimSpace(summary.Content))
+	handoff, err := replacementMessage(p.config, strings.TrimSpace(summary.Content))
 	if err != nil {
 		return nil, rejectCompaction(err.Error())
 	}
@@ -221,5 +192,5 @@ func (p *CompactionPlan) CheckReduction(result *Context) error {
 }
 
 func rejectCompaction(reason string) error {
-	return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason}}
+	return &protocol.KnownFailureError{Message: "Chat Completions compaction rejected: " + reason, Evidence: map[string]any{"reason": reason}}
 }

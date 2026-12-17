@@ -131,8 +131,10 @@ message RebindConnectionRequest {
   int64 expected_version = 2;
   reserved 3;
   reserved "service_account";
-  // The live Identity future uses act as. Its UID must match at consent and every use.
-  agentplane.proto.Identity identity = 4;
+  reserved 4, 5;
+  reserved "identity", "identity_selector";
+  // Required. The live Identity UID reviewed at consent and checked at every use.
+  optional string identity_uid = 6;
 }
 
 message RebindConnectionResponse {
@@ -258,8 +260,10 @@ message EnrollmentAllow {
     NewConnection new_connection = 2;
     ReconnectConnection reconnect = 3;
   }
-  // The live Identity incarnation the operator reviewed and authorized.
-  agentplane.proto.Identity identity = 4;
+  reserved 4, 5;
+  reserved "identity", "identity_selector";
+  // Required. The live Identity UID reviewed at consent and checked at every use.
+  optional string identity_uid = 6;
 }
 
 message NewConnection {

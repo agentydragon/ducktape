@@ -1,0 +1,18 @@
+// Settings-file rule for Agentplane service SPIFFE IDs.
+edition = "2023";
+
+package agentplane.net.peertls;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/net/peertls/serviceid";
+
+extend buf.validate.StringRules {
+  // The string is a service SPIFFE ID; service IDs never use the agent Identity workload grammar.
+  // Keep the list in sync with the service URIs in credentials.go and ServiceSPIFFEID in config.py.
+  bool service_spiffe_id = 1000 [(buf.validate.predefined).cel = {
+    id: "string.service_spiffe_id"
+    message: "value must be an Agentplane service SPIFFE ID"
+    expression: "!rule || this.matches('^spiffe://agentplane/(app|docs|mcp-edge|sessions|runtime-proxy|environments|runner-gateway|sandbox-controller|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|crossplane-provider-agentplane|system-test-runtime-proxy-reader)$')"
+  }];
+}

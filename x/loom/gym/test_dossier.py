@@ -6,15 +6,16 @@ from datetime import date
 
 import pytest_bazel
 
+from finance.calendar_months import offset_calendar_month
 from x.loom.gym.dossier import series_dossier
-from x.loom.gym.monthly_series import MonthlySeries, add_months
+from x.loom.gym.monthly_series import MonthlySeries
 
 RAMP = MonthlySeries(
     series_id="ramp",
     description="test ramp",
     unit="units",
     provenance="synthetic",
-    values={add_months(date(2024, 1, 1), n): 100.0 + n for n in range(8)},
+    values={offset_calendar_month(date(2024, 1, 1), n): 100.0 + n for n in range(8)},
 )
 
 

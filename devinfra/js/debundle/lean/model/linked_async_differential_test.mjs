@@ -38,25 +38,39 @@ assert.deepEqual(model(source, "normal"), {
   sharedPrototype: promises.every((p) => Object.getPrototypeOf(p) === Promise.prototype),
 });
 
+// An `await` statement at the top of the body suspends there: the awaited promise is already fulfilled, so the
+// continuation is one pending job when the program ends.
+for (const source of ["async function run() { await 0; } run();", "const run = async () => { await 0; }; run();"]) {
+  assert.deepEqual(model(source, "suspended"), { jobs: 1 });
+}
 for (const source of [
-  "async function run() { await 0; } run();",
   "async function run() { for await (const item of []) {} } run();",
   "async function run(x = 1) { return x; } run();",
-  "const run = async () => { await 0; }; run();",
 ]) {
   assert.match(model(source, "unknown").unknown, /deferred function run: async invocation requires Promise semantics/);
 }
-assert.match(
-  model("async function run() { return { then() {} }; } run();", "unknown").unknown,
-  /async object resolution requires thenable semantics/
-);
+// A nested await resumes after the caller, during the job drain.
+const nested = `
+  let trace = "";
+  async function run() { if (true) { await 0; return trace + "resumed"; } }
+  export const pending = run();
+  trace = "caller ";`;
+const { pending } = await import(`data:text/javascript,${encodeURIComponent(nested)}`);
+assert.equal(await pending, "caller resumed");
+assert.deepEqual(model(nested, "suspended"), { jobs: 1 });
+assert.deepEqual(model(nested, "drained"), { result: await pending });
+
+for (const source of [
+  "async function run() { return { then() {} }; } run();",
+  "async function run() { await { then() {} }; } run();",
+  "async function run() { await { get then() { throw 3; } }; } run();",
+]) {
+  assert.deepEqual(model(source, "suspended"), { jobs: 1 });
+}
 
 // Use the exact arrow bytes from the saved memo case, with a host-free
 // caller that supplies its lexical label independently of the real cache.
-const memo = readFileSync(
-  new URL("../../cases/emission/syntactic_holes/memoized_sequence_tail/static/app.js", import.meta.url),
-  "utf8"
-);
+const memo = readFileSync(process.env.MEMO_SOURCE, "utf8");
 const parsed = acorn.parse(memo, { ecmaVersion: "latest", sourceType: "module" });
 const assignment = parsed.body[1].body.body[1].argument.expressions[0].consequent.expressions[0];
 assert.equal(assignment.left.name, "memo");

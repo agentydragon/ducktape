@@ -60,12 +60,9 @@ class HomeAssistantClient:
                 raise RuntimeError("Home Assistant client has no access token; log in first")
             headers["Authorization"] = f"Bearer {self._access_token}"
         url = f"{self.endpoint.url}{path}"
-        if data is None:
-            response = await self.http_client.request(method, url, headers=headers, timeout=30)
-        elif form:
-            response = await self.http_client.request(method, url, headers=headers, timeout=30, data=data)
-        else:
-            response = await self.http_client.request(method, url, headers=headers, timeout=30, json=data)
+        response = await self.http_client.request(
+            method, url, headers=headers, timeout=30, data=data if form else None, json=None if form else data
+        )
         response.raise_for_status()
         return response.json()
 
@@ -83,9 +80,9 @@ class HomeAssistantClient:
         except httpx2.HTTPStatusError as exc:
             if exc.response.status_code == HTTPStatus.UNAUTHORIZED:
                 return await self.pending_onboarding_steps()
-            raise TimeoutError("Home Assistant did not become available within 5 minutes") from exc
+            raise TimeoutError(f"Home Assistant not available after {self.readiness_timeout_secs=}") from exc
         except (httpx2.TransportError, TimeoutError) as exc:
-            raise TimeoutError("Home Assistant did not become available within 5 minutes") from exc
+            raise TimeoutError(f"Home Assistant not available after {self.readiness_timeout_secs=}") from exc
         raise RuntimeError("Home Assistant API unexpectedly allowed an unauthenticated request")
 
     async def _verify_api_ready(self) -> None:

@@ -1,8 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.LinkedPivotReads
-public import EsmSplit.CoreJS.OrdinaryEnumMove
-public import EsmSplit.CoreJS.PrefixProjection
+public import EsmSplit.CoreJS.LinkedPivotCheck
+public import EsmSplit.CoreJS.OrdinaryEnumAdmission
+public import EsmSplit.CoreJS.PrefixReadShape
 
 @[expose] public section
 
@@ -34,10 +34,10 @@ namespace LinkedBehavior
 
 /-- `checkMove`'s pivot arms, by the same predicates: an inert statement, a
 local declaration (`checkedLocal?`), an allocation-only declaration reading
-other regions (`readingLocal?`), or a declaration `PrefixProjection` may turn
+other regions (`ownedAllocDecl`), or a declaration `PrefixProjection` may turn
 into a pure one. A new arm in `checkMove` belongs here too. -/
 def runsAhead (promises : List HostPromise) (u : LinkedUnit) : Bool :=
-  u.stmt.inert || (checkedLocal? promises u).isSome || (readingLocal? u).isSome ||
+  u.stmt.inert || ownedAllocDecl u || (checkedLocal? promises u).isSome ||
     match u.stmt with
     | .decl .var self (.call (.func f) [.logical .or (.var name) fallback]) =>
       let projected : LinkedUnit := (u.id, .decl .var self (.call (.func f) [.seq .undef fallback]), u.env)

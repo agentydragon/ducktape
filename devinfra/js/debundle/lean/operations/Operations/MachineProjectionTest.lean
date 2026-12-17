@@ -1,0 +1,231 @@
+module
+
+import Operations.StartupTransfer
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+
+private def promised : IO Unit := do
+  let w := HostPremises.ecmascript.specialize World.probe
+  have admitted : HostPromise.Worlds [.ecmascript] w := by
+    intro p hp
+    obtain rfl := List.mem_singleton.mp hp
+    exact HostPremises.ecmascript.satisfied_specialize World.probe
+  let p := Program.single [.decl .const "marker" (.num 1),
+    .decl .var "saved" (.get (.prim (.globalRef "Object") []) (.str "defineProperty"))]
+  let q := { p with modules := p.modules.map fun m => { m with body := m.body.reverse } }
+  let left := (← IO.ofExcept (checkLink p)).forWorld w []
+  let right := (← IO.ofExcept (checkLink q)).forWorld w []
+  let _ ← IO.ofExcept (checkBeforeJobs admitted left right 40)
+  for (source, candidate) in [(p, q), (q, p)] do
+    let links ← IO.ofExcept (checkProbePair source candidate)
+    let checked ← IO.ofExcept (checkLinkedMove [.ecmascript] links true)
+    let .behavioral .allOutcomes holds (.conditional _ work steps) := checked.proof
+      | throw (IO.userError "missing admitted-world schedule")
+    let layout : CheckedSchedule [.ecmascript] source candidate := ⟨links, checked.proof⟩
+    let some ⟨proof⟩ := layout.checkedFor? | throw (IO.userError "lost the admitted schedule")
+    let bounded : CheckedSchedule [.ecmascript] source candidate :=
+      ⟨links, .behavioral .allOutcomes holds (.script work steps)⟩
+    if bounded.checkedFor?.isSome then throw (IO.userError "treated a script as an all-fuel proof")
+    let .script .. := layout.machineRoute | throw (IO.userError "unconditional route used a promise")
+    let l := links.before.forWorld w []
+    let r := links.after.forWorld w []
+    for fuel in [0, 1, 9, 10] do
+      have _same := proof.before w admitted [] fuel
+      match beforeJobs w [] fuel source with
+      | .fuel => unless fuel < 10 do throw (IO.userError "capture exhausted at threshold")
+      | .ok () final =>
+        unless fuel == 10 do throw (IO.userError "capture completed early")
+        let some (_, env) := l.linked.head? | throw (IO.userError "missing entry")
+        let some dest := env.vars.lookup "saved" | throw (IO.userError "missing saved cell")
+        let some ⟨some (.host Object.definePropertyHandle), true⟩ := final.cellAt dest
+          | throw (IO.userError "wrong captured method")
+      | _ => throw (IO.userError "unexpected capture outcome")
+    let _ ← IO.ofExcept (checkBeforeJobs admitted l r 1 (some layout))
+    if let .ok weaker := checkLinkedMove [] links true then
+      if weaker.proof.strength == .allOutcomes then
+        throw (IO.userError "capture certified at full strength without a promise")
+  let linked := left.linked
+  let s := left.ready
+  let us := unitsOf linked
+  let accepts := fun contract n =>
+    (MachineExchange.checkSchedule? us us.reverse n s (contract := contract)).isSome
+  unless accepts (.admitted admitted) 40 do throw (IO.userError "promised capture")
+  if accepts .empty 40 || accepts (.admitted admitted) 0 then
+    throw (IO.userError "capture without evidence or without fuel")
+
+private def binary (reached : State World.probe) (env : Env) (scaled : Expr) : IO Unit := do
+  let some peer := env.vars.lookup "label" | throw (IO.userError "missing peer")
+  let some source := env.vars.lookup "spacing" | throw (IO.userError "missing spacing")
+  let some projected := MachineProjection.project .empty reached env scaled | throw (IO.userError "projection")
+  let some stable := MachineWriter.stable? peer reached env scaled | throw (IO.userError "writer")
+  let some scalar := MachineExchange.Scalar.check? reached (.binary .mul (.num 2) (.num 3))
+    | throw (IO.userError "scalar")
+  for (cost, value) in [(projected.cost, projected.value), (stable.cost, stable.value), (scalar.cost, scalar.value)] do
+    unless cost == 5 && value == .num 6 do throw (IO.userError "wrong binary cost or value")
+  if (MachineWriter.stable? source reached env scaled).isSome ||
+      (MachineExchange.Scalar.check? reached scaled).isSome then
+    throw (IO.userError "lost the binding dependency")
+  -- One remaining step observes the result after both operands and their frames.
+  let run := fun n => Machine.run n (.expr env scaled, []) reached
+  let .ok (.val v) _ := run (projected.cost + 1) | throw (IO.userError "binary budget")
+  unless v == projected.value do throw (IO.userError "wrong binary result")
+  let .fuel := run projected.cost | throw (IO.userError "binary completed one step early")
+  -- The same object admits an identity comparison but not a direct conversion.
+  let compare := fun op => MachineProjection.project .empty reached env (.binary op (.var "alias") (.var "options"))
+  let some same := compare .strictEq | throw (IO.userError "lost object identity")
+  unless same.value == .bool true && (compare .add).isNone && (compare .mul).isNone do
+    throw (IO.userError "confused identity with object conversion")
+
+private def fields : IO Unit := do
+  let get := Expr.get (.var "alias") (.str "label")
+  let scaled := Expr.binary .mul (.num 2) (.var "spacing")
+  let p := Program.single [
+    .decl .const "options" (.obj [.init (.str "label") (.num 1)]),
+    .decl .const "alias" (.var "options"),
+    .decl .const "spacing" (.num 3),
+    .decl .const "label" get,
+    .decl .const "threshold" scaled]
+  let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link fields")
+  let [record, alias, spacing, label, threshold] := unitsOf linked | throw (IO.userError "field schedule")
+  let pre := [record, alias, spacing]
+  let .ok () reached := Machine.runUnits 72 pre s | throw (IO.userError "field prefix")
+  binary reached threshold.env scaled
+  let accepts := fun prior peer =>
+    (MachineExchange.checkSchedule? (prior ++ [label, peer]) (prior ++ [peer, label]) 64 s).isSome
+  unless accepts pre threshold do throw (IO.userError "missing reached alias")
+  if accepts [record, spacing] threshold then throw (IO.userError "accepted TDZ read")
+  let write : LinkedUnit := (threshold.id,
+    .expr (.assign (.member (.var "options") (.str "label")) (.num 4)), threshold.env)
+  if accepts pre write then throw (IO.userError "crossed an aliased property write")
+  let getter := Func.mk (.fixed "") .normal false [] [.throw (.num 5)]
+  let abrupt : LinkedUnit := (record.id, .decl .const "options" (.obj [.getter (.str "label") getter]), record.env)
+  if accepts [abrupt, alias, spacing] threshold then throw (IO.userError "projected throwing getter")
+
+private def proxyAlias : IO Unit := do
+  let field := fun name => Expr.get (.var name) (.str "label")
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.ret (.num 2)])
+  let p := Program.single [
+    .decl .const "target" (.obj [.init (.str "label") (.num 1)]),
+    .decl .const "wrapper" (.new (.prim (.globalRef "Proxy") [])
+      [.var "target", .obj [.init (.str "get") trap]]),
+    .decl .const "alias" (.var "wrapper")]
+  let w := HostPremises.ecmascript.specialize World.probe
+  let .ok linked ready := link p (initialState w p.regions []) | throw (IO.userError "link proxy alias")
+  let units := unitsOf linked
+  let [_, _, alias] := units | throw (IO.userError "proxy alias schedule")
+  let .ok () reached := Machine.runUnits 100 units ready | throw (IO.userError "proxy alias prefix")
+  let project := MachineProjection.project .empty reached alias.env
+  let some targetField := project (field "target") | throw (IO.userError "missing target field")
+  unless targetField.value == .num 1 do throw (IO.userError "wrong target field")
+  let some same := project (.binary .strictEq (.var "alias") (.var "wrapper"))
+    | throw (IO.userError "could not project proxy identity comparison")
+  unless same.value == .bool true do throw (IO.userError "lost proxy identity")
+  if (project (field "alias")).isSome then throw (IO.userError "projected through a proxy")
+  let .ok (.val value) _ := Machine.run 100 (.expr alias.env (field "alias"), []) reached
+    | throw (IO.userError "proxy get did not return")
+  unless value == .num 2 do throw (IO.userError "proxy get missed the trap")
+
+private def nested : IO Unit := do
+  let read := Expr.get (.get (.var "ui") (.str "button")) (.str "size")
+  let accepts (root : Expr) (peer : Name) : IO Bool := do
+    let p := Program.single [
+      .decl .var "ui" root, .decl .var peer (.num 1), .decl .const "size" read]
+    let .ok linked s := link p (initialState World.probe p.regions []) | throw (IO.userError "link nested")
+    let [record, write, field] := unitsOf linked | throw (IO.userError "nested schedule")
+    return (MachineExchange.checkSchedule? [record, write, field] [record, field, write] 64 s).isSome
+  let button := Expr.obj [.init (.str "size") (.num 8)]
+  let ui := Expr.obj [.init (.str "button") button]
+  unless ← accepts ui "first" do throw (IO.userError "missed nested own data")
+  if ← accepts ui "ui" then throw (IO.userError "crossed a write to the root binding")
+  let getter := Func.mk (.fixed "") .normal false [] [.ret button]
+  if ← accepts (.obj [.getter (.str "button") getter]) "first" then
+    throw (IO.userError "projected an intermediate getter")
+  if ← accepts (.obj [.proto ui]) "first" then
+    throw (IO.userError "projected an inherited property")
+
+private def strings : IO Unit := do
+  let label := Expr.binary .add (.str "p:") (.unary .toString (.var "x"))
+  let p := Program.single [.decl .let_ "x" (.str "q"), .decl .const "spare" (.num 1),
+    .decl .const "label" label]
+  let .ok linked ready := link p (initialState World.probe p.regions []) | throw (IO.userError "link strings")
+  let [seed, spare, use] := unitsOf linked | throw (IO.userError "string schedule")
+  let .ok () reached := Machine.runUnits 64 [seed] ready | throw (IO.userError "string prefix")
+  let project := fun s e => MachineProjection.project .empty s use.env e
+  let some projected := project reached label | throw (IO.userError "string projection")
+  unless projected.cost == 7 && projected.value == .str "p:q" do throw (IO.userError "wrong string read")
+  let run := fun n => Machine.run n (.expr use.env label, []) reached
+  let .fuel := run 7 | throw (IO.userError "string returned before observation step")
+  let .ok (.val (.str text)) _ := run 8 | throw (IO.userError "string observation")
+  unless text == "p:q" do throw (IO.userError "wrong machine string")
+  let nested := Expr.binary .add label (.str "!")
+  let some longer := project reached nested | throw (IO.userError "nested string projection")
+  unless longer.cost == 11 && longer.value == .str "p:q!" do throw (IO.userError "nested string read")
+  let swap := fun prior peer =>
+    (MachineExchange.checkSchedule? (prior ++ [peer, use]) (prior ++ [use, peer]) 64 ready).isSome
+  unless swap [seed] spare do throw (IO.userError "string exchange")
+  if (project ready label).isSome || swap [] spare then throw (IO.userError "string read through TDZ")
+  let write : LinkedUnit := (spare.id, .expr (.assign (.var "x") (.str "changed")), spare.env)
+  if swap [seed] write then throw (IO.userError "string exchange crossed a write to its operand")
+  let obj : LinkedUnit := (seed.id, .decl .let_ "x" (.obj []), seed.env)
+  let .ok () objectState := Machine.runUnits 64 [obj] ready | throw (IO.userError "object prefix")
+  if (project objectState label).isSome || swap [obj] spare then
+    throw (IO.userError "treated object conversion as an unchanged string")
+
+/-- Even identical layouts must resolve the entry's exported cells. -/
+private def unchanged : IO Unit := do
+  for localName in ["marker", "missing"] do
+    let p : Program := ⟨"entry", [⟨"entry", [], [(0, .decl .const "marker" (.num 1))],
+      [("result", localName)]⟩]⟩
+    let link ← IO.ofExcept (checkLink p)
+    let layout : CheckedSchedule [] p p :=
+      ⟨⟨link, link⟩, .behavioral .allOutcomes (Strength.Holds.refl .allOutcomes _ p) (.initial rfl)⟩
+    unless layout.checkedFor?.isSome == (localName == "marker") do
+      throw (IO.userError "unchanged schedule skipped export resolution")
+    unless (scheduleBefore? [] link link 0 (some layout)).isSome == (localName == "marker") do
+      throw (IO.userError "wrong export check for an unchanged layout")
+
+-- The reader closes over a cell, even when the store has not run yet.
+private def closure : IO Unit := do
+  let read := Expr.func (.mk (.fixed "") .arrow false [] [.ret (.var "value")])
+  let p := Program.single [.decl .var "value" .null, .decl .var "reader" read]
+  let q := { p with modules := p.modules.map fun m => { m with body := m.body.reverse } }
+  for (source, candidate) in [(p, q), (q, p)] do
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+    let .behavioral .allOutcomes _ (.machine _) := checked.proof
+      | throw (IO.userError "missing unconditional closure exchange")
+    let layout : CheckedSchedule [] source candidate := ⟨pair, checked.proof⟩
+    unless layout.checkedFor?.isSome do throw (IO.userError "missing closure family")
+  let link ← IO.ofExcept (checkLink p)
+  let [store, reader] := unitsOf link.linked | throw (IO.userError "unexpected closure rows")
+  let some dest := reader.env.vars.lookup "reader" | throw (IO.userError "missing reader cell")
+  let wrong : LinkedUnit :=
+    (reader.id, reader.stmt, { reader.env with vars := ("value", dest) :: reader.env.vars })
+  if (MachinePrefix.compare? link.ready [store, reader] [wrong, store]).isSome then
+    throw (IO.userError "accepted closure capturing the wrong live cell")
+
+  let uninitialized := Program.single [.decl .let_ "reader" .undef]
+  let tdz ← IO.ofExcept (checkLink uninitialized)
+  let [row] := unitsOf tdz.linked | throw (IO.userError "unexpected lexical declaration")
+  if (MachineDeclaration.varFunction? tdz.ready (row.id, reader.stmt, row.env)).isSome then
+    throw (IO.userError "wrote a closure into an uninitialized cell")
+
+private def ordered : IO Unit := do
+  let p := Program.single [.decl .const "x" (.num 1)]
+  let pair ← IO.ofExcept (checkProbePair p p)
+  let checked ← IO.ofExcept (checkLinkedMove [] pair)
+  let .ordered saved := checked.proof | throw (IO.userError "expected an ordered layout")
+  let layout : CheckedSchedule [] p p := ⟨pair, checked.proof⟩
+  unless layout.checkedFor?.isSome do throw (IO.userError "lost ordered evidence")
+  let structural : CheckedSchedule [] p p := ⟨pair, .ordered {saved with machine := none}⟩
+  if structural.checkedFor?.isSome then throw (IO.userError "structural order supplied machine evidence")
+
+public def main : IO Unit := do
+  closure
+  ordered
+  unchanged
+  promised
+  fields
+  proxyAlias
+  nested
+  strings

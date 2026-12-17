@@ -83,6 +83,14 @@ http_file(
     urls = ["https://github.com/restic/restic/releases/download/v0.19.1/restic_0.19.1_linux_amd64.bz2"],
 )
 
+# Borg's standalone CLI for the LLM raw-event archiver (//llm_archive) and its tests.
+http_file(
+    name = "borg_linux_x86_64",
+    executable = True,
+    sha256 = "c8457f70660064d0f45b38283ab4cc65b342970012013201d3aec713a75898fb",
+    urls = ["https://github.com/borgbackup/borg/releases/download/1.4.5/borg-linux-glibc231-x86_64"],
+)
+
 # Test-only local Kubernetes control-plane binaries used by Agentplane's envtest fixture.
 # Pin the archive so tests do not download assets at runtime.
 http_archive(
@@ -727,20 +735,6 @@ http_file(
     urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledobjects.yaml"],
 )
 
-http_file(
-    name = "keda_scaledjob_crd",
-    downloaded_file_path = "keda.sh_scaledjobs.yaml",
-    sha256 = "917ad920607b67f1eb18a7101e74d0a1643883d9f4d4a0b4fb4f78bbb1bc517f",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_scaledjobs.yaml"],
-)
-
-http_file(
-    name = "keda_triggerauthentication_crd",
-    downloaded_file_path = "keda.sh_triggerauthentications.yaml",
-    sha256 = "ed59ab37b2fa9a18119484a3dbd849b0b18ed25e1aea91d9f1305d4da2215bd8",
-    urls = ["https://raw.githubusercontent.com/kedacore/keda/v2.21.1/config/crd/bases/keda.sh_triggerauthentications.yaml"],
-)
-
 # Match the altinity-clickhouse-operator chart 0.27.4 in cluster/cdk8s/clickhouse/operator.py.
 http_file(
     name = "clickhouse_installation_crd",
@@ -784,6 +778,39 @@ http_file(
     downloaded_file_path = "calendar.svg",
     sha256 = "26e9daec33d3a5859160c465c5e43d3bddef0c994efb1a4643135686eaf1c0cc",
     urls = ["https://fonts.gstatic.com/s/i/productlogos/calendar_2020q4/v11/192px.svg"],
+)
+
+# Headlamp's own icon mark, pinned to the release tag of the Helm chart cluster/cdk8s/headlamp.py
+# installs. Agentplane's Sandbox page embeds it (as a build-time-generated data URI; see
+# agentplane/app/frontend/ui/BUILD.bazel) on links that open Headlamp. Bump the tag, with the chart.
+# Grafana's and Langfuse's own logos. Both are multicolor and read on light and dark backgrounds.
+http_file(
+    name = "grafana_icon_svg",
+    downloaded_file_path = "grafana.svg",
+    sha256 = "50806d5a65779e79f746398570e0fc322d5de55e19f0be87a275963f0947bb5e",
+    urls = ["https://raw.githubusercontent.com/grafana/grafana/v13.4.0/public/img/grafana_icon.svg"],
+)
+
+http_file(
+    name = "langfuse_icon_svg",
+    downloaded_file_path = "langfuse.svg",
+    sha256 = "daeef880d58644fab4fd9ba5d292086c6d69756a39cff94d510f8ddc35312bf3",
+    urls = ["https://raw.githubusercontent.com/langfuse/langfuse/v4.99.0/web/public/icon.svg"],
+)
+
+# Headlamp's own UI draws `icon-light.svg` on dark themes and `icon-dark.svg` on light ones (AppLogo.tsx).
+http_file(
+    name = "headlamp_icon_on_dark_svg",
+    downloaded_file_path = "headlamp_on_dark.svg",
+    sha256 = "b38c906874ff58da665aa04abb62bb36a1ef14f8a28edd3e3bc4cdd125e6e681",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/headlamp/v0.46.0/frontend/src/resources/icon-light.svg"],
+)
+
+http_file(
+    name = "headlamp_icon_on_light_svg",
+    downloaded_file_path = "headlamp_on_light.svg",
+    sha256 = "5632fbcfaa1c198ec7d65bf483d59810e9b86904728334a6e3ac6b1a744f9b97",
+    urls = ["https://raw.githubusercontent.com/kubernetes-sigs/headlamp/v0.46.0/frontend/src/resources/icon-dark.svg"],
 )
 
 # FreeCAD 1.2.dev from conda.
@@ -1020,6 +1047,15 @@ filegroup(
 )
 '''
 
+# Published D3 Array 3.2.5 ESM includes its internmap implementation.
+http_archive(
+    name = "d3_array_bundle",
+    build_file_content = 'exports_files(["dist/d3-array.min.mjs"])',
+    sha256 = "90139c20a9a7678badb0ddeb9aafd504c935dc24f5a53c3e61ccf866e4479572",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/d3-array/-/d3-array-3.2.5.tgz"],
+)
+
 # Complete source modules from d3-shape 1.3.7, pinned in the root pnpm lock.
 http_archive(
     name = "d3_shape_source",
@@ -1046,6 +1082,14 @@ http_archive(
     strip_prefix = "test262-a0d14da652463c0e3f2c8503d0f164a39ba6787d",
     type = "tar.gz",
     urls = ["https://codeload.github.com/tc39/test262/tar.gz/a0d14da652463c0e3f2c8503d0f164a39ba6787d"],
+)
+
+# ECMAScript 2025 (tag es2025): the Lean CoreJS realm is generated from its built-in object clauses.
+http_file(
+    name = "ecma262_spec",
+    downloaded_file_path = "spec.html",
+    sha256 = "525626fffc5737ad2eab8898f36e2a29189ada2d31316cc5beffeea1b4122321",
+    urls = ["https://raw.githubusercontent.com/tc39/ecma262/84b38ad852ff426795fa29cebc06949027336c64/spec.html"],
 )
 
 # Supplement Liberation's missing symbols without changing the RBE image or primary families.

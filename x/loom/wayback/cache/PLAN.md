@@ -11,6 +11,12 @@ The service is parked; see <README.md> for the implemented contract and
   `wayback_cache_acquisition_failures_total{endpoint,reason,status}` separates
   queue timeout from upstream retry/backoff, and input-side fill waits appear in
   `wayback_cache_input_fill_wait_duration_seconds`.
+- Decide whether a successful replay write should complete the job even for
+  archived `502`, `503` and `504` responses. Today the cache serves the saved
+  page, but the filler reschedules the same capture at the default replay
+  interval. Repeated historical errors can keep the job alive. See
+  `archived_503_keeps_the_capture_but_does_not_forward_its_retry_header` in
+  <lib.rs>. Keep retrying real upstream failures and failed writes.
 - Tune filler concurrency if cache-side `503` remains dominant.
 - Repeat an eval after filling the cache and verify previously stored captures
   are reused without Internet Archive requests for those captures.

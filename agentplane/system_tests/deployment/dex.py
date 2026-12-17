@@ -28,8 +28,9 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from pydantic import AnyHttpUrl
 
-from agentplane.app.action_federation_settings import DirectFederationSettings
-from agentplane.identity.operator.settings import OperatorOidcSettings, OperatorTokenProfile
+# gazelle:include_dep @pypi//protobuf
+from agentplane.app import config_pb2
+from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.system_tests.k3s.namespaces import NAMESPACE
 from cluster.cdk8s import pod_policy
 from cluster.cdk8s.agentplane import actions, app as app_component
@@ -72,20 +73,20 @@ def issuer(origin: str) -> str:
     return f"{origin}/dex"
 
 
-def operator_oidc(*, issuer: str, app_client_id: str) -> OperatorOidcSettings:
+def operator_oidc(*, issuer: str, app_client_id: str) -> operator_config_pb2.OperatorOidc:
     """The Action Service's view of operators logged in to the app's Dex client `app_client_id`."""
-    return OperatorOidcSettings(
-        issuer=issuer, audience=app_client_id, jwks_uri=f"{issuer}/keys", token_profile=OperatorTokenProfile.DEX
+    return operator_config_pb2.OperatorOidc(
+        issuer=issuer, audience=app_client_id, jwks_uri=f"{issuer}/keys", profile=operator_config_pb2.TOKEN_PROFILE_DEX
     )
 
 
-def action_federation(target: OperatorOidcSettings) -> DirectFederationSettings:
+def action_federation(target: operator_config_pb2.OperatorOidc) -> config_pb2.ActionFederation:
     """The app hands the Action Service the operator's own Dex token, which `target` verifies."""
-    return DirectFederationSettings(
+    return config_pb2.ActionFederation(
         mode="direct",
-        service_url=AnyHttpUrl(actions.service(NAMESPACE).url),
+        service_url=str(AnyHttpUrl(actions.service(NAMESPACE).url)),
         login_jwks_uri=target.jwks_uri,
-        login_token_profile=OperatorTokenProfile.DEX,
+        login_profile=operator_config_pb2.TOKEN_PROFILE_DEX,
         target=target,
         scope="openid",
     )

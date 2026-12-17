@@ -6,14 +6,15 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	resourcepb "github.com/agentydragon/ducktape/agentplane/policy/api/resourcev1"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess/sessionrule"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -170,17 +171,21 @@ func createPolicy[O policyObject](ctx context.Context, s *Service, kind identity
 }
 
 func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdatePolicySetRequest) (*policypb.UpdatePolicySetResponse, error) {
-	desired, err := s.policySetSpec(request.GetName(), request.GetSpec())
+	name, err := s.recordName(ctx, identitystore.Set, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := s.policySetSpec(name, request.GetSpec())
 	if err != nil {
 		return nil, err
 	}
 	record, err := updatePolicy(ctx, s, identitystore.Set, request.GetRecordUid(), desired, func(current *policyapi.PolicySet) (bool, error) {
-		actual := &resourcepb.PolicySetSpec{}
-		if err := convert(current.Spec, actual); err != nil {
+		actual, err := resourceproto.Encode(current.Spec, &resourcepb.PolicySetSpec{})
+		if err != nil {
 			return false, err
 		}
-		effective := &resourcepb.PolicySetSpec{}
-		if err := convert(desired.Spec, effective); err != nil {
+		effective, err := resourceproto.Encode(desired.Spec, &resourcepb.PolicySetSpec{})
+		if err != nil {
 			return false, err
 		}
 		current.Spec = desired.Spec
@@ -194,17 +199,21 @@ func (s *Service) UpdatePolicySet(ctx context.Context, request *policypb.UpdateP
 }
 
 func (s *Service) UpdatePolicyBinding(ctx context.Context, request *policypb.UpdatePolicyBindingRequest) (*policypb.UpdatePolicyBindingResponse, error) {
-	desired, err := s.policyBindingSpec(request.GetName(), request.GetSpec())
+	name, err := s.recordName(ctx, identitystore.Binding, request.GetName(), request.GetRecordUid())
+	if err != nil {
+		return nil, err
+	}
+	desired, err := s.policyBindingSpec(name, request.GetSpec())
 	if err != nil {
 		return nil, err
 	}
 	record, err := updatePolicy(ctx, s, identitystore.Binding, request.GetRecordUid(), desired, func(current *policyapi.PolicyBinding) (bool, error) {
-		actual := &resourcepb.PolicyBindingSpec{}
-		requested := &resourcepb.PolicyBindingSpec{}
-		if err := convert(current.Spec, actual); err != nil {
+		actual, err := resourceproto.Encode(current.Spec, &resourcepb.PolicyBindingSpec{})
+		if err != nil {
 			return false, err
 		}
-		if err := convert(desired.Spec, requested); err != nil {
+		requested, err := resourceproto.Encode(desired.Spec, &resourcepb.PolicyBindingSpec{})
+		if err != nil {
 			return false, err
 		}
 		if (len(current.OwnerReferences) != 0 || current.Labels[policyapi.IdentityUIDLabel] != "") && !proto.Equal(actual.GetSubject(), requested.GetSubject()) {
@@ -243,12 +252,6 @@ func updatePolicy[T any, O interface {
 		if err := record.Decode(current); err != nil {
 			return err
 		}
-		// Older bindings already carry a typed subject pin outside the spec.
-		if binding, ok := any(current).(*policyapi.PolicyBinding); ok && record.IdentityUID.Valid {
-			if subject := binding.Spec.Subject.Identity; subject != nil && subject.UID == "" {
-				subject.UID = record.IdentityUID.UUID.String()
-			}
-		}
 		if err := pinReferences(tx, desired, current); err != nil {
 			return err
 		}
@@ -277,6 +280,9 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 		if old, ok := previous.(*policyapi.PolicySet); ok {
 			before = &old.Spec
 		}
+		if err := pinEnvironmentIdentities(tx, &obj.Spec, before); err != nil {
+			return err
+		}
 		err := tx.PinPolicySetCredentials(&obj.Spec, before)
 		if errors.Is(err, identitystore.ErrCredentialReference) {
 			return status.Error(codes.FailedPrecondition, err.Error())
@@ -291,11 +297,58 @@ func pinReferences(tx *identitystore.PolicyTx, desired, previous any) error {
 	case *policyapi.ServiceAccountGrant:
 		var prior map[string]string
 		if old, ok := previous.(*policyapi.ServiceAccountGrant); ok {
-			prior = old.Spec.RoleSetUIDs
+			prior = priorPins(old.Spec.RoleSetRefs)
 		}
-		pins, err := pinSets(tx, identitystore.RoleSet, obj.Spec.RoleSets, obj.Spec.RoleSetUIDs, prior)
-		obj.Spec.RoleSetUIDs = pins
-		return err
+		return pinSets(tx, identitystore.RoleSet, obj.Spec.RoleSetRefs, prior)
+	}
+	return nil
+}
+
+// pinEnvironmentIdentities resolves new targets under the policy writer lock.
+// A name-only edit must never grant a same-name replacement. Require an
+// explicit UID if the previous selector was unpinned or ambiguous.
+func pinEnvironmentIdentities(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicySetSpec) error {
+	prior := map[string]string{}
+	if previous != nil {
+		for _, rule := range previous.Rules {
+			for _, selector := range rule.Environments {
+				if b := selector.BoundIdentity; b != nil && !b.Self {
+					if uid, seen := prior[b.Name]; seen && uid != b.UID {
+						prior[b.Name] = ""
+					} else {
+						prior[b.Name] = b.UID
+					}
+				}
+			}
+		}
+	}
+	for _, rule := range spec.Rules {
+		for _, selector := range rule.Environments {
+			b := selector.BoundIdentity
+			if b == nil || b.Self {
+				continue
+			}
+			if uid, seen := prior[b.Name]; seen && b.UID == "" {
+				if uid == "" {
+					return status.Errorf(codes.FailedPrecondition, "specify the bound Identity UID for %q", b.Name)
+				}
+				b.UID = uid
+				continue
+			}
+			expected := uuid.Nil
+			if b.UID != "" {
+				var err error
+				expected, err = uuid.Parse(b.UID)
+				if err != nil || expected == uuid.Nil {
+					return status.Error(codes.InvalidArgument, "invalid bound Identity UID")
+				}
+			}
+			uid, err := tx.Identity(b.Name, expected)
+			if err != nil {
+				return err
+			}
+			b.UID = uid.String()
+		}
 	}
 	return nil
 }
@@ -308,6 +361,9 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 		expected := uuid.Nil
 		if subject.UID == "" && previous != nil && previous.Subject.Identity != nil && previous.Subject.Identity.Name == subject.Name {
 			subject.UID = previous.Subject.Identity.UID
+			if subject.UID == "" {
+				return status.Error(codes.FailedPrecondition, "stored Identity reference lacks a UID, supply one explicitly")
+			}
 		}
 		if subject.UID != "" {
 			var err error
@@ -324,45 +380,57 @@ func pinBinding(tx *identitystore.PolicyTx, spec, previous *policyapi.PolicyBind
 	}
 	var prior map[string]string
 	if previous != nil {
-		prior = previous.PolicySetUIDs
+		prior = priorPins(previous.PolicySetRefs)
 	}
-	pins, err := pinSets(tx, identitystore.Set, spec.PolicySets, spec.PolicySetUIDs, prior)
-	spec.PolicySetUIDs = pins
-	return err
+	return pinSets(tx, identitystore.Set, spec.PolicySetRefs, prior)
 }
 
-// A zero UUID records a known missing target. Only pre-migration records lack pins.
-func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, names []string, requested, prior map[string]string) (map[string]string, error) {
-	for name := range requested {
-		if !slices.Contains(names, name) {
-			return nil, status.Errorf(codes.InvalidArgument, "UID supplied for an unreferenced %s", kind)
-		}
+// Keep omitted pins distinct from new references. An unrelated edit must
+// never repair a malformed stored reference by following the name.
+func priorPins(refs []policyapi.SetReference) map[string]string {
+	prior := make(map[string]string, len(refs))
+	for _, ref := range refs {
+		prior[ref.Name] = ref.UID
 	}
-	pins := make(map[string]string, len(names))
-	for _, name := range names {
-		want := requested[name]
+	return prior
+}
+
+// A zero UUID records a known missing target.
+func pinSets(tx *identitystore.PolicyTx, kind identitystore.PolicyKind, refs []policyapi.SetReference, prior map[string]string) error {
+	requested := make(map[string]string, len(refs))
+	for i, ref := range refs {
+		name, want := ref.Name, ref.UID
+		if other, seen := requested[name]; seen && other != want {
+			return status.Errorf(codes.InvalidArgument, "conflicting UIDs for set %q", name)
+		}
+		requested[name] = want
+		if prior != nil && len(prior) == 0 && want == "" {
+			return status.Errorf(codes.FailedPrecondition, "stored record lacks %s references, supply UIDs explicitly", kind)
+		}
 		if old, ok := prior[name]; ok && (want == "" || want == old) {
-			pins[name] = old
+			if old == "" {
+				return status.Errorf(codes.FailedPrecondition, "stored %s reference %q lacks a UID, supply one explicitly", kind, name)
+			}
+			refs[i].UID = old
 			continue
 		}
 		if want == uuid.Nil.String() {
-			pins[name] = want
 			continue
 		}
 		set, err := tx.Policy(kind, name)
 		if errors.Is(err, identitystore.ErrPolicyNotFound) && want == "" {
-			pins[name] = uuid.Nil.String()
+			refs[i].UID = uuid.Nil.String()
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if want != "" && want != set.UID.String() {
-			return nil, identitystore.ErrPolicyChanged
+			return identitystore.ErrPolicyChanged
 		}
-		pins[name] = set.UID.String()
+		refs[i].UID = set.UID.String()
 	}
-	return pins, nil
+	return nil
 }
 
 func recordPinnedSubject(record *identitystore.PolicyRecord, object any) error {
@@ -401,9 +469,29 @@ func parseRecordUID(raw string) (uuid.UUID, error) {
 	return uid, nil
 }
 
+// recordName resolves omitted names by kind and UID. The transaction then
+// rechecks the UID before changing the record, just as for a named request.
+func (s *Service) recordName(ctx context.Context, kind identitystore.PolicyKind, name, raw string) (string, error) {
+	if name != "" {
+		return name, nil
+	}
+	if s.policies == nil {
+		return "", errPolicyDatabaseRequired
+	}
+	if _, err := parseRecordUID(raw); err != nil {
+		return "", err
+	}
+	record, err := s.policies.ReferencedSet(ctx, kind, raw)
+	return record.Name, policyError(ctx, err)
+}
+
 func (s *Service) deletePolicy(ctx context.Context, kind identitystore.PolicyKind, name, recordUID string) error {
 	if s.policies == nil {
 		return errPolicyDatabaseRequired
+	}
+	name, err := s.recordName(ctx, kind, name, recordUID)
+	if err != nil {
+		return err
 	}
 	if err := checkedPolicyName(name); err != nil {
 		return err
@@ -457,20 +545,17 @@ func validateBindingSpec(spec policyapi.PolicyBindingSpec) error {
 	if err := validateSubject(spec.Subject); err != nil {
 		return err
 	}
-	if len(spec.PolicySets) == 0 || slices.Contains(spec.PolicySets, "") {
+	if len(spec.PolicySetRefs) == 0 || slices.ContainsFunc(spec.PolicySetRefs, func(ref policyapi.SetReference) bool { return ref.Name == "" }) {
 		return status.Error(codes.InvalidArgument, "at least one nonempty PolicySet name is required")
 	}
 	return nil
 }
 
 func validateSubject(subject policyapi.Subject) error {
-	if subject.Identity == nil && subject.Namespace != "" && subject.Name != "" {
-		return nil
-	}
 	if subject.Identity != nil && subject.Identity.Name != "" && subject.Namespace == "" && subject.Name == "" {
 		return nil
 	}
-	return status.Error(codes.InvalidArgument, "subject must name one Identity or one ServiceAccount")
+	return status.Error(codes.InvalidArgument, "PolicyBinding subject must name only an Identity")
 }
 
 func validateRules(rules []policyapi.Rule) error {
@@ -501,12 +586,12 @@ func validateRules(rules []policyapi.Rule) error {
 		case "environment":
 			valid = len(rule.Operations) > 0 && len(rule.Environments) > 0 && len(rule.Environments) <= 256
 			for _, operation := range rule.Operations {
-				valid = valid && (operation == "resume" || operation == "bind_session")
+				valid = valid && (operation == "read" || operation == "resume" || operation == "bind_session")
 			}
 			for _, target := range rule.Environments {
 				valid = valid && (target.Sandbox != nil || target.BoundIdentity != nil)
 				if bound := target.BoundIdentity; bound != nil {
-					valid = valid && ((bound.Name != "") != bound.Self)
+					valid = valid && ((bound.Name != "") != bound.Self) && (!bound.Self || bound.UID == "")
 				}
 				if target.Sandbox != nil {
 					valid = valid && target.Sandbox.Name != "" && (!slices.Contains(rule.Operations, "bind_session") || target.BoundIdentity != nil)
@@ -517,9 +602,8 @@ func validateRules(rules []policyapi.Rule) error {
 			if len(validation.IsDNS1123Subdomain(ref.Name)) != 0 {
 				valid = false
 			}
-			if ref.UID != "" {
-				uid, err := uuid.Parse(ref.UID)
-				valid = valid && err == nil && uid.String() == ref.UID
+			if ref.UID != "" && ref.UID != policyapi.UnresolvedCredentialUID {
+				valid = valid && canonicaluuid.Valid(ref.UID)
 			}
 		}
 		if rule.TargetIdentity != nil && rule.Type != sessionrule.RuleType ||

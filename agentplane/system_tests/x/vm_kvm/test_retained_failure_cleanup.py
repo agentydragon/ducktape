@@ -221,12 +221,10 @@ def _run_snapshot(
     backing_file: str,
     device_fd: int,
 ) -> dict[str, Any]:
-    sandbox_uid = sandbox.target.uid
+    sandbox_uid = sandbox.uid
     vms = _resource(k3s, "get", "vm", "-n", namespace, "-l", f"{SANDBOX_UID_LABEL}={sandbox_uid}")["items"]
     if len(vms) != 1:
-        raise AssertionError(
-            f"expected one VM labelled for Sandbox {sandbox.target.name} ({sandbox_uid}), got {len(vms)}"
-        )
+        raise AssertionError(f"expected one VM labelled for Sandbox {sandbox.name} ({sandbox_uid}), got {len(vms)}")
     # KubeVirt names a VM's VMI after the VM.
     vmi = _resource(k3s, "get", "vmi", vms[0]["metadata"]["name"], "-n", namespace)
     launcher = _launcher_for_vmi(k3s, namespace, vmi)
@@ -261,7 +259,7 @@ def _run_snapshot(
     k3s_pid = int(identity["pid"])
     return {
         "sandbox": {
-            "name": sandbox.target.name,
+            "name": sandbox.name,
             "uid": sandbox_uid,
             "readiness": environment_service_pb2.ReadinessState.Name(sandbox.observed_state.readiness.state),
         },
@@ -306,7 +304,7 @@ async def _start_sandbox(
     async with native_sandbox_clients(cluster) as platform:
         target = await platform.environment.create_environment(
             environment_service_pb2.CreateEnvironmentRequest(
-                name=name, template=SUPERVISION_TEMPLATE, identity=identity["name"]
+                name=name, template=SUPERVISION_TEMPLATE, acting_identity_uid=identity["uid"]
             )
         )
         evidence["sandbox"] = {"name": target.name, "uid": target.uid}

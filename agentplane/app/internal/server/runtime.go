@@ -13,10 +13,12 @@ import (
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/journalcache"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 
@@ -25,8 +27,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/electricproxy"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/historyclient"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/historydata"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
@@ -37,7 +37,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/status"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/threads"
 	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
+	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/kubeclient"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -45,7 +45,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	dbmigrate "github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
-	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
@@ -60,6 +59,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer shutdownTracing()
 
+	s := config.Settings
 	if err := dbmigrate.Run(ctx, config.DatabaseURL, migrations.Up); err != nil {
 		return fmt.Errorf("migrate app database: %w", err)
 	}
@@ -76,45 +76,38 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer wakeupHub.Close()
 
-	kubeConfig, err := kubeclient.Config(config.Kubeconfig)
+	kubeConfig, err := kubeclient.Config(s.GetKubeconfig())
 	if err != nil {
 		return fmt.Errorf("load Kubernetes config: %w", err)
 	}
 	baseClient := &http.Client{Timeout: 10 * time.Second, Transport: observability.HTTPTransport(http.DefaultTransport)}
-	historyReaderClient, err := historyclient.New(historyclient.Config{
-		TLS: config.HistoryServiceTLS, Target: config.HistoryServiceTarget, TokenFile: config.HistoryServiceTokenFile,
-		Timeout: time.Duration(config.HistoryServiceRequestTimeoutSeconds * float64(time.Second)),
-	})
+	historyConn, err := bearer.Dial(
+		s.GetHistoryServiceTarget(), config.HistoryServiceRequestTimeout(),
+		peertls.ClientTLSFromConfig(s.GetHistoryServiceTls()),
+	)
 	if err != nil {
 		return fmt.Errorf("configure History Service reader: %w", err)
 	}
-	defer historyReaderClient.Close()
-	history, err := historydata.New(historyReaderClient)
-	if err != nil {
-		return err
-	}
+	defer historyConn.Close()
+	historyStats := statspb.NewJournalStatsServiceClient(historyConn)
 	threadStore := threads.NewStore(db)
 	dispatcher, err := sessionclient.NewSessionDispatcherClient(sessionclient.SessionDispatcherConfig{
-		TLS: config.SessionDispatcherTLS, Target: config.SessionDispatcherTarget, TokenFile: config.SessionDispatcherTokenFile,
-		Timeout: time.Duration(config.SessionDispatcherRequestTimeoutSecs * float64(time.Second)),
+		TLS: peertls.ClientTLSFromConfig(s.GetSessionDispatcherTls()), Target: s.GetSessionDispatcherTarget(),
+		Timeout: config.SessionDispatcherRequestTimeout(),
 	})
 	if err != nil {
 		return fmt.Errorf("configure Session Dispatcher: %w", err)
 	}
-	environmentPeer := config.EnvironmentService
-	environmentTimeout := time.Duration(environmentPeer.RequestTimeoutSeconds * float64(time.Second))
-	environmentConn, err := bearer.Dial(environmentPeer.Target, "", environmentTimeout, environmentPeer.TLS)
+	environmentPeer := s.GetEnvironmentService()
+	environmentTimeout := config.EnvironmentServiceRequestTimeout()
+	environmentConn, err := bearer.Dial(environmentPeer.GetTarget(), environmentTimeout, peertls.ClientTLSFromConfig(environmentPeer.GetTls()))
 	if err != nil {
 		return fmt.Errorf("configure Environment Service client: %w", err)
 	}
 	defer environmentConn.Close()
 	environments := environmentpb.NewEnvironmentServiceClient(environmentConn)
-	sessionClient, err := sessionclient.New(dispatcher)
-	if err != nil {
-		return fmt.Errorf("configure Session client: %w", err)
-	}
 	policyConnection, err := bearer.Dial(
-		config.PolicyServiceTarget, config.PolicyServiceTokenFile, 10*time.Second, config.PolicyServiceTLS,
+		s.GetPolicyServiceTarget(), 10*time.Second, peertls.ClientTLSFromConfig(s.GetPolicyServiceTls()),
 	)
 	if err != nil {
 		return fmt.Errorf("configure Policy Service client: %w", err)
@@ -125,20 +118,7 @@ func Run(ctx context.Context, config settings.Config) error {
 	oidc := config.OIDC
 	var federator *federation.Client
 	if oidc != nil {
-		tokenEndpoint := ""
-		if config.ActionFederation.TokenEndpoint != nil {
-			tokenEndpoint = *config.ActionFederation.TokenEndpoint
-		}
-		federator, err = federation.New(federation.Config{
-			Mode: config.ActionFederation.Mode, ServiceURL: config.ActionFederation.ServiceURL,
-			LoginJWKSURI:      config.ActionFederation.LoginJWKsURI,
-			LoginTokenProfile: config.ActionFederation.LoginTokenProfile,
-			Target: federation.ProviderConfig{
-				Issuer: config.ActionFederation.Target.Issuer, Audience: config.ActionFederation.Target.Audience,
-				JWKSURI: config.ActionFederation.Target.JWKsURI, TokenProfile: config.ActionFederation.Target.TokenProfile,
-			},
-			Scope: config.ActionFederation.Scope, TokenEndpoint: tokenEndpoint, HTTPClient: baseClient,
-		}, *oidc)
+		federator, err = federation.New(s.GetActionFederation(), baseClient, *oidc)
 		if err != nil {
 			return fmt.Errorf("configure Action Service federation: %w", err)
 		}
@@ -152,16 +132,15 @@ func Run(ctx context.Context, config settings.Config) error {
 		return fmt.Errorf("configure app authentication: %w", err)
 	}
 
-	actionTarget, err := grpcTargetFromHTTPURL(config.ActionFederation.ServiceURL)
+	actionTarget, err := grpcTargetFromHTTPURL(s.GetActionFederation().GetServiceUrl())
 	if err != nil {
 		return fmt.Errorf("configure Action Service gRPC client: %w", err)
 	}
-	actionCredentials, err := config.ActionsTLS.Credentials()
+	actionCredentials, err := peertls.ClientTLSFromConfig(s.GetActionsTls()).Credentials()
 	if err != nil {
 		return err
 	}
-	actionConnection, err := grpc.NewClient(actionTarget,
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(actionCredentials), grpc.WithDisableRetry())
+	actionConnection, err := grpc.NewClient(actionTarget, observability.GRPCClientOptions(actionCredentials, grpc.WithDisableRetry())...)
 	if err != nil {
 		return fmt.Errorf("configure Action Service linkage gRPC client: %w", err)
 	}
@@ -169,8 +148,8 @@ func Run(ctx context.Context, config settings.Config) error {
 	linkageClient := linkage_servicepb.NewLinkageServiceClient(actionConnection)
 	var samplerHealth healthpb.HealthClient
 	var samplerStats statspb.JournalStatsServiceClient
-	if peer := config.SamplerStats; peer != nil {
-		conn, err := bearer.Dial(peer.Target, "", 30*time.Second, peer.TLS)
+	if peer := s.GetSamplerStats(); peer != nil {
+		conn, err := bearer.Dial(peer.GetTarget(), 30*time.Second, peertls.ClientTLSFromConfig(peer.GetTls()))
 		if err != nil {
 			return fmt.Errorf("configure sampler journal stats: %w", err)
 		}
@@ -190,24 +169,28 @@ func Run(ctx context.Context, config settings.Config) error {
 	}
 	defer closeConnections(healthConnections)
 
+	sandboxPresetsByName := map[string]*publicconfig.SandboxPreset{}
+	for _, preset := range s.GetSandboxPresetList() {
+		sandboxPresetsByName[preset.GetName()] = preset
+	}
 	server := newHTTPServer(appAuth)
 	sessionHandlers := sessionhttp.NewHandler(sessionhttp.Dependencies{
-		SandboxNamespace: config.SandboxNamespace, SandboxPresets: config.SandboxPresets,
-		ThreadPresets: config.ThreadPresets, Environments: environments, Identities: policySetNames, SessionOpener: sessionClient,
+		SandboxPresets: sandboxPresetsByName,
+		ThreadPresets:  s.GetThreadPresets(), Environments: environments, Identities: policySetNames, Dispatcher: dispatcher,
 		ThreadOpener: threadStore,
 	})
 	threadMetadata := threadhttp.NewHandler(threadhttp.Dependencies{
 		Store: threadStore, Dispatcher: dispatcher,
-		Updates: wakeupHub, UpdatesConnected: wakeupHub.Connected, DrainDone: server.DrainDone(),
+		Updates: wakeupHub, DrainDone: server.DrainDone(),
 	})
 	appConfigHandler := apphttp.NewAppConfigHandler(config, policySetNames)
-	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyReaderClient.JournalStats()))
+	statusHandler := apphttp.NewSystemStatusHandler(serviceStatus, journalcache.Start(facadeContext, samplerStats, historyStats))
 	streams := streamhttp.Dependencies{
-		Auth: appAuth, SandboxNamespace: config.SandboxNamespace, Sandboxes: environments,
+		Auth: appAuth, SandboxNamespace: s.GetSandboxNamespace(), Sandboxes: environments,
 		Federator: federator, Console: consoleConnector, Logger: logger,
 	}
-	if config.ElectricURL != "" {
-		electric, electricErr := electricproxy.NewElectricProxy(baseClient, config.ElectricURL, threadEpochStore{history: history})
+	if s.ElectricUrl != nil {
+		electric, electricErr := electricproxy.NewElectricProxy(baseClient, s.GetElectricUrl(), historypb.NewHistoryServiceClient(historyConn))
 		if electricErr != nil {
 			return fmt.Errorf("configure Electric thread sync: %w", electricErr)
 		}
@@ -226,19 +209,8 @@ func Run(ctx context.Context, config settings.Config) error {
 	return serve(ctx, config, server, appAuth)
 }
 
-type threadEpochStore struct {
-	history *historydata.Store
-}
-
-func (s threadEpochStore) CurrentEpoch(ctx context.Context, rawID string) (string, bool, error) {
-	id, err := uuid.Parse(rawID)
-	if err != nil {
-		return "", false, err
-	}
-	return s.history.CurrentEpoch(ctx, id)
-}
-
 func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHealth healthpb.HealthClient) (*status.Checker, []*grpc.ClientConn, error) {
+	s := config.Settings
 	probes := make([]status.Probe, 0, 7)
 	connections := make([]*grpc.ClientConn, 0, 5)
 	if samplerHealth != nil {
@@ -246,13 +218,12 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 		probe.JournalStore = apppb.JournalStore_JOURNAL_STORE_SAMPLER
 		probes = append(probes, probe)
 	}
-	dialHealth := func(name, target string, tls *peertls.ClientTLS, store apppb.JournalStore) error {
-		credentials, err := tls.Credentials()
+	dialHealth := func(name, target string, tls *peertlsconfig.ClientTLS, store apppb.JournalStore) error {
+		credentials, err := peertls.ClientTLSFromConfig(tls).Credentials()
 		if err != nil {
 			return err
 		}
-		connection, err := grpc.NewClient(target,
-			observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(credentials))
+		connection, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials)...)
 		if err != nil {
 			return fmt.Errorf("configure %s health client: %w", name, err)
 		}
@@ -265,9 +236,10 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 	for _, endpoint := range []struct {
 		name, target string
 		store        apppb.JournalStore
-		tls          *peertls.ClientTLS
+		tls          *peertlsconfig.ClientTLS
 	}{
-		{"Environments", config.EnvironmentService.Target, apppb.JournalStore_JOURNAL_STORE_UNSPECIFIED, config.EnvironmentService.TLS}, {"History Service", config.HistoryServiceTarget, apppb.JournalStore_JOURNAL_STORE_HISTORY, config.HistoryServiceTLS},
+		{"Environments", s.GetEnvironmentService().GetTarget(), apppb.JournalStore_JOURNAL_STORE_UNSPECIFIED, s.GetEnvironmentService().GetTls()},
+		{"History Service", s.GetHistoryServiceTarget(), apppb.JournalStore_JOURNAL_STORE_HISTORY, s.GetHistoryServiceTls()},
 	} {
 		if err := dialHealth(endpoint.name, endpoint.target, endpoint.tls, endpoint.store); err != nil {
 			closeConnections(connections)
@@ -276,12 +248,12 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 	}
 	for _, endpoint := range []struct {
 		name, raw string
-		tls       *peertls.ClientTLS
+		tls       *peertlsconfig.ClientTLS
 	}{
-		{"Action Service", config.ActionFederation.ServiceURL, config.ActionsTLS},
-		{"Connection Service", config.ConnectionServiceURL, config.ConnectionServiceTLS},
-		{"Notification Service", config.NotificationsURL, config.NotificationsTLS},
-		{"Egress proxy", config.EgressAdminURL, config.EgressAdminTLS},
+		{"Action Service", s.GetActionFederation().GetServiceUrl(), s.GetActionsTls()},
+		{"Connection Service", s.GetConnectionServiceUrl(), s.GetConnectionServiceTls()},
+		{"Notification Service", s.GetNotificationsUrl(), s.GetNotificationsTls()},
+		{"Egress proxy", s.GetEgressAdminUrl(), s.GetEgressAdminTls()},
 	} {
 		target, err := grpcTargetFromHTTPURL(endpoint.raw)
 		if err != nil {
@@ -293,10 +265,10 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 			return nil, nil, err
 		}
 	}
-	if config.ElectricURL != "" {
-		probes = append(probes, status.HTTPHealthProbe("Electric", httpClient, healthURL(config.ElectricURL, "/v1/health")))
+	if s.ElectricUrl != nil {
+		probes = append(probes, status.HTTPHealthProbe("Electric", httpClient, healthURL(s.GetElectricUrl(), "/v1/health")))
 	}
-	checker, err := status.New(probes, time.Duration(config.SystemStatusTimeoutSeconds)*time.Second)
+	checker, err := status.New(probes, config.SystemStatusTimeout())
 	if err != nil {
 		closeConnections(connections)
 		return nil, nil, err
@@ -330,7 +302,7 @@ func healthURL(raw, path string) string {
 }
 
 func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth *auth.Auth) error {
-	listener, err := netlistener.Open(config.ListenAddress)
+	listener, err := netlistener.Open(config.Settings.GetListenAddress())
 	if err != nil {
 		return fmt.Errorf("listen for app HTTP: %w", err)
 	}
@@ -339,7 +311,7 @@ func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth
 	appCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	httpServer := &http.Server{
-		Handler: appHTTPHandler(app.Handler(appAuth)), ReadHeaderTimeout: time.Duration(config.HTTPReadHeaderTimeoutSeconds) * time.Second,
+		Handler: appHTTPHandler(app.Handler(appAuth)), ReadHeaderTimeout: config.HTTPReadHeaderTimeout(),
 		BaseContext: func(net.Listener) context.Context { return appCtx },
 	}
 	serveErrors := make(chan error, 1)
@@ -356,7 +328,7 @@ func serve(ctx context.Context, config settings.Config, app *httpServer, appAuth
 	case cause = <-serveErrors:
 	}
 	app.BeginDrain()
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), time.Duration(config.ShutdownTimeoutSeconds)*time.Second)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), config.ShutdownDrainTimeout())
 	shutdownErr := httpServer.Shutdown(shutdownCtx)
 	shutdownCancel()
 	cancel()

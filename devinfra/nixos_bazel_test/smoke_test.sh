@@ -97,7 +97,7 @@ bazelisk "${bazelisk_startup[@]}" test \
   --noremote_accept_cached \
   --execution_log_json_file="$remote_test_execution_log" \
   --test_output=all \
-  //:remote_test_smoke
+  //:remote_test_smoke //:remote_launcher_smoke
 assert_remote_mnemonic "$remote_test_execution_log" "SmokeTestExecutable"
 assert_remote_mnemonic "$remote_test_execution_log" "TestRunner"
 assert_all_remote "$remote_test_execution_log"

@@ -1,4 +1,5 @@
-// Package environmentruntimeclient shares the per-RPC transport used to reach a Sandbox's connected Environment Runtime.
+// Package environmentruntimeclient shares the per-RPC transport used to reach an environment's connected Environment
+// Runtime.
 package environmentruntimeclient
 
 import (
@@ -18,43 +19,34 @@ import (
 type Config struct {
 	TLS                    *peertls.ClientTLS
 	Target                 string
-	TokenFile              string
 	Timeout                time.Duration
-	SandboxName            string
-	SandboxUID             string
-	SandboxNamespace       string
+	EnvironmentUID         string
 	ExpectedIncarnationUID string
 }
 
-// ExpandTarget fills the Sandbox name and namespace placeholders in an Environment Runtime proxy target.
-func ExpandTarget(template, sandbox, namespace string) string {
-	return strings.NewReplacer("{sandbox}", sandbox, "{namespace}", namespace).Replace(template)
+// ExpandTarget fills the namespace placeholder in an Environment Runtime proxy target.
+func ExpandTarget(template, namespace string) string {
+	return strings.ReplaceAll(template, "{namespace}", namespace)
 }
 
-// WithClient supplies call with a per-call bearer.Dial connection, which never retries and reads the
-// projected token again for each RPC, under a deadline of config.Timeout. The Sandbox routing metadata
+// WithClient supplies call with a per-call bearer.Dial connection, which never retries, under a deadline of
+// config.Timeout. The environment routing metadata
 // is appended to the outgoing metadata already on ctx.
 func WithClient(ctx context.Context, config Config, call func(context.Context, environmentruntimepb.EnvironmentRuntimeClient) error) error {
-	if config.SandboxName == "" || config.SandboxUID == "" || config.SandboxNamespace == "" {
-		return errors.New("Environment Runtime proxy Sandbox identity is required")
+	if config.EnvironmentUID == "" {
+		return errors.New("Environment Runtime proxy environment UID is required")
 	}
 	if call == nil {
 		return errors.New("Environment Runtime proxy call is required")
 	}
-	conn, err := bearer.Dial(config.Target, config.TokenFile, config.Timeout, config.TLS)
+	conn, err := bearer.Dial(config.Target, config.Timeout, config.TLS)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(ctx, config.Timeout)
 	defer cancel()
-	metadataPairs := []string{
-		SandboxMetadataKey, config.SandboxName,
-		SandboxNamespaceMetadataKey, config.SandboxNamespace,
-		SandboxUIDMetadataKey, config.SandboxUID,
-		SandboxOwnerNamespaceMetadataKey, config.SandboxNamespace,
-		SandboxOwnerNameMetadataKey, config.SandboxName,
-	}
+	metadataPairs := []string{EnvironmentUIDMetadataKey, config.EnvironmentUID}
 	if config.ExpectedIncarnationUID != "" {
 		metadataPairs = append(metadataPairs, IncarnationUIDMetadataKey, config.ExpectedIncarnationUID)
 	}

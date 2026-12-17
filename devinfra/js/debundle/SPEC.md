@@ -1,16 +1,10 @@
 # Debundle: specification
 
 What `debundle` guarantees to spec authors: spec scope, selector resolution and
-assignment. The Rust pipeline's CLI invocations, reports and the author
-assertions its analysis trusts: <rust_pipeline/SPEC.md>.
-How to write selectors: <docs/selectors.md>. Selector-resolution implementation:
-[selector_resolution.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/docs/selector_resolution.md). Design and correctness
-proof: [design.md](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/rust_pipeline/docs/design.md).
-
-The experimental Lean-certified splitter has a separate
-[import guarantees specification](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/docs/import_guarantees.md).
-Its graph proof, client boundary and deployment premises do not change
-the `debundle` CLI guarantees in this document.
+assignment, shared by the resolver (`resolver/`) and the Lean Operations
+checker. Operations' acceptance contract: <lean/SPEC.md>. How to write
+selectors: <docs/selectors.md>. Selector-resolution implementation:
+<docs/selector_resolution.md>.
 
 ## Input and spec scope
 
@@ -25,32 +19,6 @@ diagnostics or propose structural candidates. Those reports do not establish
 semantic intent and do not change the spec unless an author explicitly applies
 an edit. A new upstream snapshot needs its own reviewed spec and exact validation
 against that snapshot.
-
-The `modules apply` and `modules merge` authoring edits may combine source-match
-records with byte-identical templates and matching metadata into one ordered
-capture list. Conflicting notes or overlapping local captures remain separate.
-The combined document passes the same production selector resolution and edit
-gate before writing; regrouping does not bypass source-unit identity checks.
-
-`modules apply --dry-run --analysis` may additionally report statement-order
-commutation for its exact complete post-edit module map, after drained modules
-are removed. This opt-in assessment requires a verified staged artifact and
-the full-tree transform context for one graph chunk; its source and output
-roots must be supplied explicitly rather than inherited from environment
-defaults. It is report-only: the
-existing complete identity, realizability, and atomic-group gates remain
-authoritative, and the assessment does not establish replacement, privacy, or
-singleton guarantees.
-
-`modules merge --batch` composes all requested whole-module merges before one
-edit-gate check. Rejected plans and gate failures leave every source and target
-unchanged. Successful batches retain exact physical filenames and all claim and
-metadata fields, write every target before deleting sources, and use atomic
-per-file replacement rather than a crash-atomic multi-file transaction.
-
-Verified ownership-changing edits require module trees without symlink entries.
-Writing one module must not silently change claims read through an untouched
-alias. Rejected edits leave the authored files unchanged.
 
 ## Import priorities
 
@@ -67,11 +35,6 @@ that module bodies finish in that list order. Missing, duplicate, unknown or
 entry owners are errors. A rejected priority is never repaired by trying another
 ordering and does not prove that every ordering would fail.
 
-Assignment reports and plans retain the exact supplied priority. A plan binds
-its complete ownership changes and final priority to the same source/spec graph
-identity. Preview and apply use the same full-assignment verifier and selector
-writer preflight; combining plans or changing inputs requires rechecking.
-
 ### Declared module imports
 
 A module YAML may declare its static imports with `imports:`, an ordered list
@@ -86,8 +49,7 @@ chunk leaves its imports to the consumer to derive. An explicit `[]`
 declares that the entry has no static imports. Canonical placement JSON
 includes `chunk_imports` in the chunk's placement row only when declared.
 
-The transform pipeline rejects these declarations. Module YAML `imports:`
-requires a nonempty list. Both declaration sites reject repeated entries
+Module YAML `imports:` requires a nonempty list. Both declaration sites reject repeated entries
 and unknown keys. The Lean operations checker verifies dependency coverage and
 evaluation order. [Operations import order](https://github.com/agentydragon/ducktape/blob/devel/devinfra/js/debundle/lean/operations/README.md#import-order)
 
@@ -102,76 +64,10 @@ Every configured chunk selects one `unassigned_mode` destination policy:
 | `per_atomic_group`     | Emit one module at `__auto/atomic_groups/NNNN` per wholly unclaimed atomic group.                                                                                                                                                                                                                                                                                            |
 | `coarse_atomic_groups` | Optionally complete atoms for listed sole authored owners, then group remaining wholly unclaimed atoms by strict fixed-owner reachability and fine evaluation interval when their public export names have compatible origins; then co-locate complete actual mutual SCCs made only of generated residual modules when their combined public export names remain compatible. |
 
-Generated numeric path suffixes are layout labels, not stable owner identities.
-In particular, extracting atoms under `per_atomic_group` can change which groups
-remain unclaimed and renumber their emitted filenames. Saved plans preserve
-logical authored destinations; they do not promise that generated output paths
-remain unchanged.
-
-The optional owner list is an array of chunk-local authored module paths:
-
-```yaml
-unassigned_mode:
-  static/app:
-    kind: coarse_atomic_groups
-    complete_partial_atomic_groups_for:
-      - features/runtime
-```
-
-Each listed path must identify a module in the complete authored roster for
-that chunk. The planner adopts only currently unclaimed source units of atoms
-with exactly one authored owner, and only when that owner is listed. Atoms with
-multiple authored owners remain split for the ordinary gate to reject.
-
-An atomic group contains source units that must stay together. Explicit claims
-are retained; selecting a destination policy does not relax the complete
-assignment's realizability checks. A partial claim is never silently completed:
-when a spec claims a mutable binding but not a function that assigns it (or the
-reverse), the unclaimed endpoint follows the residual policy and the ordinary
-gate rejects the cross-destination rebind. Claim both endpoints in one module
-to co-locate them. A wholly unclaimed atomic group follows the residual policy
-as a unit. The generated-module policies preserve
-every binding and anonymous statement in its source unit. Coarse grouping is a
-deterministic placement heuristic. Its cycle refinement uses the normal
-complete-assignment gate's typed actual mutual-SCC diagnosis and merges only
-whole SCCs whose members all have generated-residual provenance. It preserves
-authored plans and their existing claims; the explicit completion option adds
-only otherwise-unclaimed members to one named sole owner. Authored owner
-completion is recorded in `modules.json`. The ordinary gate remains
-authoritative after placement and rejects mixed-owner atomic groups, authored or
-mixed SCCs, and any remaining actual eager TDZ cycle.
-
-## Entities
-
-An **entity** is one thing a spec places in a chunk: a module member, a
-`source_matches[].bindings[]` entry, or a `claim_statement` entry (an
-anonymous statement). Each
-entity's selector names the places it may occupy: a top-level declaration or
-import binding, or one top-level statement.
-
-An entity is scoped to its module's chunk, and only that chunk's places are its
-candidates. In a tree spec, each module tree names the chunk its modules are
-scoped to; several trees may name the same chunk, and their modules then share
-it as if authored in one tree.
-
-Tree specs also accept per-chunk `chunk_renames` with the flat-spec semantics;
-see the [tree authoring example](docs/spec_editing.md#tree-spec-configuration).
-These names apply to bindings left in the chunk entry after module claims,
-without claiming or moving them. They do not change module-tree selector scope
-or graph-reported ownership. `chunk_renames` is the sole source for these names
-in every chunk, including the main chunk.
-
-Explicit binding renames must preserve reference resolution after JavaScript
-emission erases parser identity. A rename is rejected when its introduced
-target spelling would capture an unchanged reference that the parser resolved
-as unbound; resolved references already being renamed remain governed by their
-exact binding identity. This applies to `chunk_renames` and logical-module
-member renames.
-
-`selector.binding.kind: import_specifier` names an imported local. Source checks
-recognize named, default, and namespace imports. Logical-module member
-re-exports currently materialize named imported locals only; member claims for
-default and namespace imported locals remain unsupported during reconstruction.
+Operations refuses `per_atomic_group` and `coarse_atomic_groups` while any
+executable unit of the chunk stays unclaimed; claim all units or use
+`inline_in_entry` or `catchall_file`. `coarse_atomic_groups` may list
+`complete_partial_atomic_groups_for`: chunk-local authored module paths.
 
 ## Repeated `var` declarations
 
@@ -182,7 +78,7 @@ any of those sites. Its declarations must share one output module; initializers,
 reads, and mutations retain their observable order. A bare redeclaration does
 not reset the binding. Other duplicate declaration combinations remain unsupported.
 Binding selectors canonicalize to the first declaration site. A `source_match` used as a source-unit endpoint
-(<rust_pipeline/SPEC.md> § Native integrity inputs, § Commuting statements) selects the declaration
+selects the declaration
 site its template matched, so every site is addressable there; a template
 matching several sites of one binding is an ambiguity error. Control-flow
 statements containing `var` move intact; all bindings they declare must be
@@ -205,8 +101,9 @@ alpha-renamed. In order, it is:
 2. a **reference** to the spec entity exported under that name: by the
    template's own module if it exports one, else by the one other module that
    does. A name several other modules export makes the template `invalid`;
-3. an unshadowed **global** (`Object`, `window`, `console`, …) if the chunk
-   neither declares nor imports that name at top level: it matches only itself;
+3. a name from the [selector globals](selectors/resolution/selector_resolve/globals.json)
+   (`Object`, `window`, `console`, …) if the chunk neither declares nor imports it at top
+   level. It matches only itself. The resolver and Lean share this list independently of the host model.
 4. otherwise alpha-renamed.
 
 A place matches a reference only where the free name binds, throughout the
@@ -250,8 +147,8 @@ same place, whichever modules or trees they come from; two that do are
 
 ## Outcomes
 
-Every entity gets exactly one outcome, in one record format shared by `run`,
-`spec validate` and `spec match-selector`:
+Every entity gets exactly one outcome, in the record format of the resolver's
+`--outcomes-out`:
 
 | Outcome                                   | Meaning                                                                                                                                                                                    | Severity |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
@@ -294,58 +191,41 @@ their bindings there. Witness members participate in that conflict; the other
 bindings of their `source_matches[]` groups are blocked. Other entities
 resolve normally.
 
-`run` and `spec validate` in both modes give each entity the same outcome. The
-edit gate and `describe` resolve only `source_matches[]` entries and anonymous
-statements, without the spec's other members, and give those entities the same
-outcome, except that a template reference to any other member alpha-renames
-there. Only the pipeline
-(`run`, `spec validate --spec`) reports `duplicate_claim`. `spec match-selector`
-resolves its selector as a spec of one entity, so a selector resolved by its
-references in a spec is `ambiguous` there.
-
-`spec validate` also reports selector-validation evidence independently of its
-issue rows. `checked` counts one member, one expanded
-`source_matches[].bindings[]` entry, or one anonymous statement that was
-evaluated; parse or resolution failures count as checked but not matched.
-`matched` counts checked entities whose final outcome is `resolved`, including
-those resolved by references. A module-level diagnostic such as
-a stale annotation can fail validation without adding a selector to these
-counts. `success` means there are no error-severity selector outcomes and every
-checked selector matched. It describes selector validation only; it does not
-claim that the assignment gate, emission, or runtime checks passed. An empty
-selection reports success with `checked: 0` and `matched: 0`, making clear that
-no selectors were evaluated. Outcome rows remain diagnostics, not the source of
-these totals. If the full pipeline stops before all configured chunks report,
-`spec validate` preserves that error instead of returning partial evidence.
-
-## Modes
-
-- **Keep-going** (the default): every outcome is reported, entities with an
-  error outcome stay unclaimed, and a chunk with any error outcome fails once
-  all of its outcomes are reported. Every chunk is reported; the run fails
-  with the first failing chunk in chunk-id order.
-- **Fail-fast** (`--fail-fast`): the first error outcome stops the run. Outcomes
-  come in a fixed order: every chunk's duplicate claims, then every chunk's
-  resolved outcomes, chunks in chunk-id order.
-
-Warnings never stop a run.
-
 ## Readable names and the chunk public surface
 
 `name:` on a member and the name assigned to `source_matches[].bindings[]`
-name the spec-owned binding in its logical module. If the source chunk already
-exports that binding, emitted output keeps the original chunk export name and
-adds the spec name as a second export of the same binding. The two ESM export
-names are live aliases; existing consumers therefore remain compatible.
+respell the spec-owned binding in its logical module
+([Operations § Renaming bindings](lean/operations/README.md#renaming-bindings)).
+An original chunk's public export names do not change: the printer writes
+`export { count as b }`.
 
 `annotations:` is keyed by the final readable binding name. Each key must be
 unique within its module YAML; duplicate keys are rejected while loading the
-spec instead of one annotation silently replacing another. Distinct keys retain
-their separate annotation data.
+spec. An annotation takes only `comment:` and `note:`.
 
-Named imports in other processed chunks may import the readable alias and bind
-it locally under that readable name. This import-local change is conservative:
-a collision with an existing or nested binding, an ambiguous alias, or an
-unprocessed importer leaves the old import form unchanged. Dynamic imports and
-namespace imports continue to use the original minified export names. Bindings
-without a spec-assigned name are not changed by this cross-chunk pass.
+## Comments
+
+Operations prints authored `comment:` text into rewritten modules as `//` lines:
+
+- module `comment:` at the top of the module's file, then a blank line;
+- `annotations.<name>.comment` directly above the declaration of the member published as `<name>`;
+- `source_matches[].comment` (`claim_statement: true`) directly above the claimed statement.
+
+Each line terminator (`\n`, `\r`, U+2028, U+2029) starts a new `//` line, so comment text
+never becomes code; `*/` needs no escape. Trailing whitespace and trailing blank lines are
+dropped; an interior blank line prints as `//`. `note:` is never emitted. A module published
+byte for byte (no move, rename or import change) carries no comments.
+
+Comments do not change the parse, so the syntax comparison cannot see them. Rereading each
+printed module therefore also checks the text between its top-level items: exactly the planned
+comment lines before each item, and whitespace elsewhere. An injected, altered or dropped
+comment refuses publication like any other mismatch. The text sits outside every callable's
+source range, so `Function.prototype.toString` and the callable-text check are unaffected.
+
+## Retired keys
+
+The config blocks `host_behavior`, `program_premises`, `chunk_analysis_options`,
+`chunk_export_purity`, `browser_harness` and `write_js_tree`, the analysis keys
+of `annotations:` entries, and `claim_statement`'s `no_reentry_call` configured
+the retired Rust analysis and are rejected. Former semantics:
+[Rust pipeline SPEC at `c9c6b1c577`](https://github.com/agentydragon/ducktape/blob/c9c6b1c577f658b63314dbe25b40a87259d18fe2/devinfra/js/debundle/rust_pipeline/SPEC.md).

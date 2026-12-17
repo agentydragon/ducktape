@@ -1,17 +1,5 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-py_test(
-    name = "test_fastmcp_native_tools",
-    srcs = ["test_fastmcp_native_tools.py"],
-    deps = [
-        ":conftest",
-        "//:conftest",
-        "@pypi//fastmcp_slim",
-        "@pypi//pydantic",
-        "@pypi//pytest_bazel",
-    ],
-)
-
 py_library(
     name = "persistence",
     srcs = ["persistence.py"],
@@ -36,6 +24,19 @@ py_test(
         "@pypi//py_key_value_aio",
         "@pypi//pytest_bazel",
         ":conftest",
+    ],
+)
+
+py_test(
+    name = "test_streamable_http_cancellation",
+    srcs = ["test_streamable_http_cancellation.py"],
+    deps = [
+        ":conftest",
+        "//:conftest",
+        "//mcp_infra/testing:remote_server",
+        "@pypi//anyio",
+        "@pypi//fastmcp_slim",
+        "@pypi//pytest_bazel",
     ],
 )
 

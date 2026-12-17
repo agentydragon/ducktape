@@ -1,19 +1,14 @@
 {
   lib,
-  python3Packages,
-  fetchurl,
+  buildPy3Wheel,
+  python,
 }:
-python3Packages.buildPythonPackage rec {
+buildPy3Wheel {
   pname = "openapi-pydantic";
   version = "0.6.0";
-  format = "wheel";
+  hash = "sha256-i9bVSKJQ2jfblvRhvNUrNGjog0rX1tsUsAprLrvRY6M=";
 
-  src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/31/57/9d3eb823a03c33e9d4c810e6a3276e3a6dc820a7fdc0961db2c04e613817/openapi_pydantic-0.6.0-py3-none-any.whl";
-    hash = "sha256-i9bVSKJQ2jfblvRhvNUrNGjog0rX1tsUsAprLrvRY6M=";
-  };
-
-  dependencies = [ python3Packages.pydantic ];
+  dependencies = [ python.pkgs.pydantic ];
 
   # The published wheel contains no test suite.
   doCheck = false;

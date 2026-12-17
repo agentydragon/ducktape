@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/storagecodec"
@@ -23,13 +22,12 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
-	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
@@ -41,10 +39,7 @@ const (
 	testAudience  = "test-notification-service"
 	testNamespace = "test-namespace"
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
-	callDeadline        = 30 * time.Second
-	identityCaller      = "test-identity-svid"
-	otherIdentityCaller = "test-other-identity-svid"
-	operatorCaller      = "test-app-service-svid"
+	callDeadline = 30 * time.Second
 
 	sandboxName      = "test-sandbox"
 	otherSandboxName = "other-sandbox"
@@ -60,36 +55,6 @@ var (
 	// and successorUID that of the test Sandbox recreateSandbox puts in its place. Tests run one at a time.
 	sandboxUID, otherSandboxUID, successorUID string
 )
-
-// Test caller selectors choose authenticated connections without sending synthetic metadata.
-type (
-	callerContextKey struct{}
-	routedClientConn struct {
-		address                                    string
-		unauthenticated, identity, other, operator *grpc.ClientConn
-	}
-)
-
-func (r *routedClientConn) connection(ctx context.Context) *grpc.ClientConn {
-	switch ctx.Value(callerContextKey{}) {
-	case identityCaller:
-		return r.identity
-	case otherIdentityCaller:
-		return r.other
-	case operatorCaller:
-		return r.operator
-	default:
-		return r.unauthenticated
-	}
-}
-
-func (r *routedClientConn) Invoke(ctx context.Context, method string, args, reply any, options ...grpc.CallOption) error {
-	return r.connection(ctx).Invoke(ctx, method, args, reply, options...)
-}
-
-func (r *routedClientConn) NewStream(ctx context.Context, description *grpc.StreamDesc, method string, options ...grpc.CallOption) (grpc.ClientStream, error) {
-	return r.connection(ctx).NewStream(ctx, description, method, options...)
-}
 
 func useAPIServer(server *kubeapiserver.Server) (err error) {
 	kube = server
@@ -217,66 +182,38 @@ type serverConfig struct {
 }
 
 type testServer struct {
-	notifications *Notifications
-	client        notificationspb.NotificationsClient
-	routes        *routedClientConn
-	store         *subscriptionstore.Store
-	hub           *wakeups.Hub
-	db            *sql.DB
-	actions       *fakeActions
-	github        *fakeGitHub
-	openings      *fakeSessions
-	identity      *identitypb.Identity
-	methods       auth.Methods
-	workload      *workloadauthtesting.IdentityWorkload
-	otherWorkload *workloadauthtesting.IdentityWorkload
-	ca            *transporttesting.CA
+	notifications          *Notifications
+	owner, other, operator notificationspb.NotificationsClient
+	routes                 *grpcmethods.TLSServer
+	store                  *subscriptionstore.Store
+	hub                    *wakeups.Hub
+	db                     *sql.DB
+	actions                *fakeActions
+	github                 *fakeGitHub
+	openings               *fakeSessions
+	identity               *identitypb.Identity
+	methods                auth.Methods
+	workload               *workloadauthtesting.Workload
+	otherWorkload          *workloadauthtesting.Workload
 }
 
 // newIdentityWorkload creates a Sandbox workload running as a new Identity of policy, the test's own PolicyService
 // on its own database.
-func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.IdentityWorkload {
+func newIdentityWorkload(t *testing.T, policy *policyservice.Fixture, name string) workloadauthtesting.Workload {
 	t.Helper()
-	return workloadauthtesting.NewIdentityWorkload(t, kube, policy, testNamespace, name)
+	return workloadauthtesting.NewWorkload(t, kube, policy, testNamespace, name)
 }
 
-func (s testServer) connect(t *testing.T, address, uri string) *grpc.ClientConn {
+func (s testServer) serve(t *testing.T, methods auth.Methods, timeout time.Duration, handler notificationspb.NotificationsServer) *grpcmethods.TLSServer {
 	t.Helper()
-	var security credentials.TransportCredentials
-	var err error
-	if uri == "" {
-		security, err = (&peertls.ClientTLS{CAFile: s.ca.RootFile, ServerURI: peertls.NotificationsURI}).Credentials()
-	} else {
-		security, err = s.ca.Issue(t, uri).ClientCredentials(peertls.NotificationsURI)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := grpc.NewClient(address, grpc.WithTransportCredentials(security), grpc.WithNoProxy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return grpcmethods.ServeTLSWithTimeout(t, timeout, peertls.NotificationsURI, methods, func(server *grpc.Server) {
+		notificationspb.RegisterNotificationsServer(server, handler)
+	}, s.workload.URI, s.otherWorkload.URI, peertls.AppURI)
 }
 
-func (s testServer) serve(t *testing.T, methods auth.Methods, timeout time.Duration, handler notificationspb.NotificationsServer) *routedClientConn {
+func (s testServer) newClient(t *testing.T, uri string) notificationspb.NotificationsClient {
 	t.Helper()
-	serving := s.ca.Issue(t, peertls.NotificationsURI)
-	serverTLS, err := serving.WorkloadServerTLSConfigWithServices(peertls.NotificationsURI, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(append(methods.ServerOptions(timeout), grpc.Creds(credentials.NewTLS(serverTLS)))...)
-	notificationspb.RegisterNotificationsServer(server, handler)
-	address := grpcserver.Serve(t, server)
-	return &routedClientConn{
-		address:         address,
-		identity:        s.connect(t, address, s.workload.URI),
-		other:           s.connect(t, address, s.otherWorkload.URI),
-		operator:        s.connect(t, address, peertls.AppURI),
-		unauthenticated: s.connect(t, address, ""),
-	}
+	return notificationspb.NewNotificationsClient(s.routes.CA.Connect(t, s.routes.Address, uri, peertls.NotificationsURI, grpc.WithNoProxy()))
 }
 
 // newServer serves the API over the shared database, emptied of earlier tests' subscriptions, with a hub listening to
@@ -291,13 +228,9 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, integrationDatabase.URL, wakeup.WorkChannel, wakeup.SubscriptionChannel)
 	// Identities live in this test's PolicyService only, so its workloads and the service's Identity reads share it.
-	policy := policyservice.NewFromConfig(t, kube.Config, testNamespace, peertls.NotificationsURI)
+	policy := policyservice.New(t, testNamespace, peertls.NotificationsURI)
 	identityWorkload := newIdentityWorkload(t, policy, sandboxName)
 	testIdentity := &identitypb.Identity{Name: identityWorkload.Identity.Name, Uid: string(identityWorkload.Identity.UID)}
 	otherWorkload := newIdentityWorkload(t, policy, otherSandboxName)
@@ -312,7 +245,6 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
 		identity: testIdentity,
 		workload: &identityWorkload, otherWorkload: &otherWorkload,
-		ca: transporttesting.NewCA(t),
 		openings: &fakeSessions{sessions: map[string]*dispatcherpb.Session{
 			testSession: sessionWithIdentity(testSession, sandboxName, sandboxUID, testIdentity),
 		}},
@@ -328,27 +260,23 @@ func newServer(t *testing.T, configure ...func(*serverConfig)) testServer {
 	}
 	server.notifications = NewNotifications(options)
 	svidResolver := identityWorkload.SVIDResolver(t, []string{testNamespace}, identities)
+	var err error
 	server.methods, err = Methods(options, svidResolver)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server.routes = server.serve(t, server.methods, config.requestTimeout, server.notifications)
-	server.client = notificationspb.NewNotificationsClient(server.routes)
+	server.owner = notificationspb.NewNotificationsClient(grpcmethods.AsCaller(server.routes, identityWorkload.URI))
+	server.other = notificationspb.NewNotificationsClient(grpcmethods.AsCaller(server.routes, otherWorkload.URI))
+	server.operator = notificationspb.NewNotificationsClient(grpcmethods.AsCaller(server.routes, peertls.AppURI))
 	return server
 }
 
-// bearing selects a test SVID caller, or sends an actual bearer for rejection tests.
-func bearing(t *testing.T, token string) context.Context {
+func callContext(t *testing.T) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	t.Cleanup(cancel)
-	switch token {
-	case "":
-		return ctx
-	case identityCaller, otherIdentityCaller, operatorCaller:
-		return context.WithValue(ctx, callerContextKey{}, token)
-	}
-	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+	return ctx
 }
 
 func requireCode(t *testing.T, err error, want codes.Code) {
@@ -358,7 +286,7 @@ func requireCode(t *testing.T, err error, want codes.Code) {
 	}
 }
 
-func actionsSource(requestID uuid.UUID, afterSequence int32) *notificationspb.Source {
+func actionsSource(requestID uuid.UUID, afterSequence int64) *notificationspb.Source {
 	return &notificationspb.Source{Provider: &notificationspb.Source_Actions{
 		Actions: &notificationspb.ActionsSource{RequestId: requestID.String(), AfterSequence: afterSequence},
 	}}
@@ -379,7 +307,7 @@ func (s testServer) subscribe(t *testing.T, key string, sessionID ...string) *no
 		request.SessionId = sessionID[0]
 		s.openings.sessions[sessionID[0]] = sessionWithIdentity(sessionID[0], sandboxName, sandboxUID, s.identity)
 	}
-	response, err := s.client.CreateSubscription(bearing(t, identityCaller), request)
+	response, err := s.owner.CreateSubscription(callContext(t), request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,12 +317,12 @@ func (s testServer) subscribe(t *testing.T, key string, sessionID ...string) *no
 // recreateSandbox deletes the test Sandbox and creates another under its name, whose UID becomes successorUID.
 func (s testServer) recreateSandbox(t *testing.T) notificationspb.NotificationsClient {
 	t.Helper()
-	s.workload.Workload.Revoke(t)
+	s.workload.Revoke(t)
 	successor := workloadauthtesting.NewWorkloadForIdentity(t, kube, s.workload.Policy, testNamespace, sandboxName, s.workload.Identity)
 	successorUID = string(successor.Sandbox.UID)
 	sandboxUID = successorUID
 	s.openings.sessions["another-session"] = sessionWithIdentity("another-session", sandboxName, successorUID, s.identity)
-	return notificationspb.NewNotificationsClient(s.connect(t, s.routes.address, successor.URI))
+	return s.newClient(t, successor.URI)
 }
 
 // record sets the subscription's Action source as read through the given sequence.

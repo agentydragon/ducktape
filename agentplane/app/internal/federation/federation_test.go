@@ -9,19 +9,27 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth/session"
+	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
+	// The mode config.proto pins besides modeExchange.
+	modeDirect   = "direct"
 	testClientID = "login-client"
 	testSubject  = "operator-123"
 )
@@ -131,23 +139,24 @@ func (p *testProvider) sign(key *rsa.PrivateKey, kid string, payload any) string
 	return signed
 }
 
-func (p *testProvider) config(mode, loginProfile, targetProfile string) Config {
-	config := Config{
-		Mode: mode, ServiceURL: "http://actions.test", LoginJWKSURI: p.issuer + "/jwks/login",
-		LoginTokenProfile: loginProfile,
-		Target: ProviderConfig{
-			Issuer: p.issuer, Audience: "action-audience", JWKSURI: p.issuer + "/jwks/target", TokenProfile: targetProfile,
+func (p *testProvider) config(mode, loginProfile, targetProfile string) *appconfig.ActionFederation {
+	settings := &appconfig.ActionFederation{
+		Mode: proto.String(mode), ServiceUrl: proto.String("http://actions.test"),
+		LoginJwksUri: proto.String(p.issuer + "/jwks/login"), LoginTokenProfile: proto.String(loginProfile),
+		Target: &operatorconfig.OperatorOidc{
+			Issuer: proto.String(p.issuer), Audience: proto.String("action-audience"),
+			JwksUri: proto.String(p.issuer + "/jwks/target"), TokenProfile: proto.String(targetProfile),
 		},
-		Scope: "openid action", HTTPClient: p.server.Client(),
+		Scope: proto.String("openid action"),
 	}
 	if mode == modeDirect {
-		config.Target.Audience = testClientID
-		config.Target.JWKSURI = p.issuer + "/jwks/login"
+		settings.Target.Audience = proto.String(testClientID)
+		settings.Target.JwksUri = proto.String(p.issuer + "/jwks/login")
 	}
 	if mode == modeExchange {
-		config.TokenEndpoint = p.issuer + "/token"
+		settings.TokenEndpoint = proto.String(p.issuer + "/token")
 	}
-	return config
+	return settings
 }
 
 func (p *testProvider) loginOIDC(renewBefore int) auth.OIDCConfig {
@@ -218,12 +227,12 @@ func loginRow(issuer, token string, expiry time.Time, refresh string) *memoryRow
 	}}
 }
 
-func newClient(t *testing.T, provider *testProvider, cfg Config, login auth.OIDCConfig) *Client {
+func newClient(t *testing.T, provider *testProvider, settings *appconfig.ActionFederation, login auth.OIDCConfig) *Client {
 	t.Helper()
 	// The discovered issuer is the server URL; callers fill that after the server starts.
 	login.Issuer = provider.issuer
-	cfg.Target.Issuer = provider.issuer
-	client, err := New(cfg, login)
+	settings.Target.Issuer = proto.String(provider.issuer)
+	client, err := New(settings, provider.server.Client(), login)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -248,6 +257,109 @@ func TestDirectDexNeedsBothExplicitProfiles(t *testing.T) {
 	assertFederationError(t, err, "operator_federation_token_invalid", http.StatusForbidden)
 }
 
+// CLEANUP(added 2026-12-17): fold into TestDirectDexNeedsBothExplicitProfiles once the token_profile strings are reserved.
+func TestDirectDexReadsTheProfileEnums(t *testing.T) {
+	provider := newTestProvider(t)
+	loginToken := provider.sign(provider.login, "login-kid", claims(provider.issuer, testClientID, testSubject, false, time.Now().Add(time.Minute)))
+	row := loginRow(provider.issuer, loginToken, time.Now().Add(time.Minute), "")
+	login := provider.loginOIDC(30)
+	login.Issuer = provider.issuer
+	enumConfig := func(loginProfile operatorconfig.TokenProfile) *appconfig.ActionFederation {
+		settings := provider.config(modeDirect, profileDex, profileDex)
+		settings.LoginTokenProfile, settings.Target.TokenProfile = nil, nil
+		settings.LoginProfile = loginProfile.Enum()
+		settings.Target.Profile = operatorconfig.TokenProfile_TOKEN_PROFILE_DEX.Enum()
+		if err := protovalidate.Validate(settings); err != nil {
+			t.Fatal(err)
+		}
+		return settings
+	}
+
+	accepted := newClient(t, provider, enumConfig(operatorconfig.TokenProfile_TOKEN_PROFILE_DEX), login)
+	got, err := accepted.Exchange(context.Background(), row)
+	if err != nil || got != loginToken {
+		t.Fatalf("Dex direct exchange = (%q, %v), want login token", got, err)
+	}
+
+	rejected := newClient(t, provider, enumConfig(operatorconfig.TokenProfile_TOKEN_PROFILE_AUTHENTIK), login)
+	_, err = rejected.Exchange(context.Background(), row)
+	assertFederationError(t, err, "operator_federation_token_invalid", http.StatusForbidden)
+}
+
+func TestLoginProfileRefusesBothFormsAndUndefinedValues(t *testing.T) {
+	provider := newTestProvider(t)
+	for _, tc := range []struct {
+		profile operatorconfig.TokenProfile
+		legacy  *string
+		rule    string
+	}{
+		{operatorconfig.TokenProfile_TOKEN_PROFILE_DEX, proto.String(profileDex), "message.oneof"},
+		{99, nil, "enum.defined_only"},
+		{operatorconfig.TokenProfile_TOKEN_PROFILE_UNSPECIFIED, nil, "enum.not_in"},
+	} {
+		settings := provider.config(modeDirect, profileDex, profileDex)
+		settings.LoginProfile, settings.LoginTokenProfile = tc.profile.Enum(), tc.legacy
+		if got := settingstest.RuleIDs(t, protovalidate.Validate(settings)); !slices.Equal(got, []string{tc.rule}) {
+			t.Errorf("login_profile %v with login_token_profile %v: violated rules %v, want [%s]", tc.profile, tc.legacy, got, tc.rule)
+		}
+	}
+}
+
+// flowConfig moves provider.config's deprecated mode and token_endpoint into the exchange/direct oneof.
+// CLEANUP(added 2026-12-17): fold into provider.config once mode and token_endpoint are reserved.
+func flowConfig(t *testing.T, provider *testProvider, mode string) *appconfig.ActionFederation {
+	t.Helper()
+	settings := provider.config(mode, profileAuthentik, profileAuthentik)
+	if mode == modeExchange {
+		settings.Flow = &appconfig.ActionFederation_Exchange_{Exchange: &appconfig.ActionFederation_Exchange{TokenEndpoint: settings.TokenEndpoint}}
+	} else {
+		settings.Flow = &appconfig.ActionFederation_Direct_{Direct: &appconfig.ActionFederation_Direct{}}
+	}
+	settings.Mode, settings.TokenEndpoint = nil, nil
+	if err := protovalidate.Validate(settings); err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
+func TestFlowOneofReadsLikeTheModeString(t *testing.T) {
+	provider := newTestProvider(t)
+	loginToken := provider.sign(provider.login, "login-kid", claims(provider.issuer, testClientID, testSubject, true, time.Now().Add(time.Minute)))
+	row := loginRow(provider.issuer, loginToken, time.Now().Add(time.Minute), "")
+
+	exchanged, err := newClient(t, provider, flowConfig(t, provider, modeExchange), provider.loginOIDC(30)).Exchange(context.Background(), row)
+	if err != nil || exchanged == loginToken || provider.lastForm.Get("client_assertion") != loginToken {
+		t.Fatalf("exchange = (%q, %v), form %#v; want a target token minted for the login token", exchanged, err, provider.lastForm)
+	}
+	direct, err := newClient(t, provider, flowConfig(t, provider, modeDirect), provider.loginOIDC(30)).Exchange(context.Background(), row)
+	if err != nil || direct != loginToken {
+		t.Fatalf("direct = (%q, %v), want the login token", direct, err)
+	}
+}
+
+func TestFlowRefusesBothFormsNeitherAndAnEmptyExchange(t *testing.T) {
+	provider := newTestProvider(t)
+	for name, tc := range map[string]struct {
+		change func(*appconfig.ActionFederation)
+		rule   string
+	}{
+		"mode and exchange": {func(s *appconfig.ActionFederation) { s.Mode = proto.String(modeDirect) }, "message.oneof"},
+		"neither":           {func(s *appconfig.ActionFederation) { s.Flow = nil }, "message.oneof"},
+		"exchange without endpoint": {func(s *appconfig.ActionFederation) {
+			s.Flow = &appconfig.ActionFederation_Exchange_{Exchange: &appconfig.ActionFederation_Exchange{}}
+		}, "required"},
+		"exchange with the deprecated endpoint": {func(s *appconfig.ActionFederation) {
+			s.TokenEndpoint = proto.String(provider.issuer + "/token")
+		}, "action_federation.token_endpoint"},
+	} {
+		settings := flowConfig(t, provider, modeExchange)
+		tc.change(settings)
+		if got := settingstest.RuleIDs(t, protovalidate.Validate(settings)); !slices.Equal(got, []string{tc.rule}) {
+			t.Errorf("%s: violated rules %v, want [%s]", name, got, tc.rule)
+		}
+	}
+}
+
 func TestNewDefersLoginProviderDiscoveryUntilRefresh(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -260,15 +372,16 @@ func TestNewDefersLoginProviderDiscoveryUntilRefresh(t *testing.T) {
 		Issuer: server.URL, ClientID: testClientID, ClientSecret: "secret",
 		SessionSecret: "session-secret", PublicBaseURL: "http://agentplane.test",
 	}
-	cfg := Config{
-		Mode: modeDirect, ServiceURL: "http://actions.test", LoginJWKSURI: server.URL + "/jwks/login",
-		LoginTokenProfile: profileAuthentik,
-		Target: ProviderConfig{
-			Issuer: server.URL, Audience: testClientID, JWKSURI: server.URL + "/jwks/target", TokenProfile: profileAuthentik,
+	settings := &appconfig.ActionFederation{
+		Mode: proto.String(modeDirect), ServiceUrl: proto.String("http://actions.test"),
+		LoginJwksUri: proto.String(server.URL + "/jwks/login"), LoginTokenProfile: proto.String(profileAuthentik),
+		Target: &operatorconfig.OperatorOidc{
+			Issuer: proto.String(server.URL), Audience: proto.String(testClientID),
+			JwksUri: proto.String(server.URL + "/jwks/target"), TokenProfile: proto.String(profileAuthentik),
 		},
-		Scope: "openid action", HTTPClient: server.Client(),
+		Scope: proto.String("openid action"),
 	}
-	client, err := New(cfg, login)
+	client, err := New(settings, server.Client(), login)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}

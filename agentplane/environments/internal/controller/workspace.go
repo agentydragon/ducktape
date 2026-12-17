@@ -28,13 +28,19 @@ func layoutMismatch(message string) *unready {
 
 func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandboxapi.Sandbox, template *recordstore.Template) (*unready, error) {
 	workspace := template.Spec.WorkspaceVolume
-	pvc, err := r.claim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name))
+	pvc, err := r.Kube.claim(ctx, sandbox, workspaceClaimName(sandbox))
 	if err != nil {
 		return nil, err
 	}
 	var binding *sandboxapi.WorkspaceBinding
 	if sandbox.Status.Volumes != nil {
 		binding = sandbox.Status.Volumes.Workspace
+	}
+	if sandbox.Spec.WorkspaceVolumeUID != "" {
+		if binding == nil || workspace == nil || binding.Layout != workspace.Layout {
+			return layoutMismatch("attached workspace layout differs from the template"), nil
+		}
+		return checkAttachedClaim(pvc, binding.UID, binding.Layout), nil
 	}
 	if workspace == nil {
 		// A VM template's DataVolume claim is not a managed workspace claim.
@@ -53,7 +59,7 @@ func (r *Reconciler) ensureWorkspaceVolume(ctx context.Context, sandbox *sandbox
 		if binding != nil {
 			return layoutMismatch("the recorded workspace claim is missing"), nil
 		}
-		pvc, err = r.createClaim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name), workspace.Claim, WorkspaceRecordAnnotation, want)
+		pvc, err = r.Kube.createClaim(ctx, sandbox, WorkspaceVolumeName(sandbox.Name), workspace.Claim, WorkspaceRecordAnnotation, want)
 		if err != nil {
 			return nil, err
 		}

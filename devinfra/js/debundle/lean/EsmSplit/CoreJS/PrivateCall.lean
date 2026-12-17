@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.CallIsolation
 public import EsmSplit.CoreJS.EvaluatorFrame
 public import EsmSplit.CoreJS.OpenCall
 public import EsmSplit.CoreJS.CellFootprint
@@ -11,15 +12,10 @@ namespace CoreJS.HoistedFunctionLink.PrivateCall
 
 variable {w : World} {s : State w} {a : Addr} {c : OpenCall w}
 
-def outside (r : Nat) (node : HeapNode) : Bool :=
-  node.addr.region != r
+open CallIsolation (outside)
 
-/-- Exclude the entire row containing the changed cell. All other rows,
-including intrinsic objects, must be closed under stored references. The
-world's handed objects and the supplied public bindings are explicit roots. -/
 def isolated (s : State w) (a : Addr) (roots : List (Option Addr)) (c : OpenCall w) : Bool :=
-  a.region != 0 && s.region != a.region && accessOk s roots (outside a.region) &&
-    c.callee.nodes.all (outside a.region) && c.args.all fun v => v.nodes.all (outside a.region)
+  CallIsolation.isolated s a roots c.callee c.args
 
 abbrev Visible (r : Nat) := Unprotected r (fun _ => False)
 
@@ -31,7 +27,7 @@ private theorem framed {roots} (ok : isolated s a roots c) (n : Nat) :
     Access roots (Visible a.region) s ∧ s.region ≠ a.region ∧
     ReachFrame (fun _ => True) a.region (fun _ => False) roots (Visible a.region)
       (SafeVal (Visible a.region)) (callFn n c.callee .undef c.args : M w Val) := by
-  simp only [isolated, Bool.and_eq_true, bne_iff_ne, List.all_eq_true, outside_iff] at ok
+  simp only [isolated, CallIsolation.isolated, Bool.and_eq_true, bne_iff_ne, List.all_eq_true, outside_iff] at ok
   obtain ⟨⟨⟨⟨root, region⟩, access⟩, callee⟩, args⟩ := ok
   have closed := accessOk_sound access
   simp only [outside_iff] at closed
@@ -142,7 +138,7 @@ theorem nonterminal {p q : Program} {display : Display} {n : Nat} {site : Termin
       source.Accessible (some site.result :: roots) (Visible a.region) (fun _ => True) ∧
       source.StateOutcome (fun t => t.cellAt a = s.cellAt a) := by
   have nz : a.region ≠ 0 := by
-    simp only [isolated, Bool.and_eq_true, bne_iff_ne] at ok
+    simp only [isolated, CallIsolation.isolated, Bool.and_eq_true, bne_iff_ne] at ok
     exact ok.1.1.1.1
   obtain ⟨access, _, _⟩ := framed ok (n + 2)
   have diff : a ≠ site.result := fun h =>

@@ -410,7 +410,7 @@ def test_rollback_selects_existing_a_instead_of_newer_b_without_release_job(
     assert source.stat().st_mtime_ns == before
 
 
-@pytest.mark.parametrize("change", ["removed", "renamed", "build-config"])
+@pytest.mark.parametrize("change", ["removed", "renamed", "retargeted"])
 def test_pending_head_repins_compatible_release_from_completed_ancestor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, change: str
 ) -> None:
@@ -435,7 +435,9 @@ def test_pending_head_repins_compatible_release_from_completed_ancestor(
     checkout_config = dataclasses.replace(
         ancestor_config,
         releases=[
-            dataclasses.replace(row, bazel_flags="-c opt") if row.pkg == "other" and change == "build-config" else row
+            dataclasses.replace(row, assets=(("//pkg:other_v2", names["other"]),))
+            if row.pkg == "other" and change == "retargeted"
+            else row
             for row in ancestor_config.releases
             if row.pkg != "other" or change != "removed"
         ],

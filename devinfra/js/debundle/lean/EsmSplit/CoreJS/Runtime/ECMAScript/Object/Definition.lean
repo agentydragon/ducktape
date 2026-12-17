@@ -10,9 +10,18 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- `ToPropertyDescriptor`: the fields are read in the specified order, and reading one may run a getter. -/
+def descriptorInput (v : Val) : M W Addr :=
+  match v with
+  | .obj .. | .error .. | .host .. => requireObj "property description" v
+  | _ => Error.raiseTypeUnobserved "property description is not an object"
+
+/-- [ToPropertyDescriptor](https://tc39.es/ecma262/#sec-topropertydescriptor).
+For modeled descriptors, read each present field in order, including inherited
+getters. Reject a bad getter before looking for a setter. Check for a mixture
+of data and accessor fields only after both reads. Opaque host values and
+unsupported lookups stop before a rejection can be inferred. -/
 def toDesc (call : Call W) (v : Val) : M W Desc := do
-  let a ← requireObj "property description" v
+  let a ← descriptorInput v
   let field (k : String) : M W (Option Val) := do
     if (← lookupProp a k).isSome then
       some <$> getProp call v (.str k)
@@ -28,13 +37,15 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
     match ← field k with
     | some (.host name) =>
       unknown s!"host value {name} is inspected"
+    | some (.error ..) =>
+      unknown "an engine error is inspected"
     | some .undef =>
       pure (some .undef)
     | some f =>
       if isCallable (← getState) f then
         pure (some f)
       else
-        throwErr .type s!"{k}ter must be a function"
+        Error.raiseTypeUnobserved s!"{k}ter must be a function"
     | none =>
       pure none
   let enumerable ← flag "enumerable"
@@ -44,7 +55,7 @@ def toDesc (call : Call W) (v : Val) : M W Desc := do
   let get ← callable "get"
   let set ← callable "set"
   if (get.isSome || set.isSome) && (value.isSome || writable.isSome) then
-    throwErr .type "a property descriptor has both accessors and a value"
+    Error.raiseTypeUnobserved "a property descriptor has both accessors and a value"
   else
     pure { value, writable, get, set, enumerable, configurable }
 
@@ -52,8 +63,8 @@ def definePropertiesKeys (source : Val) : M W (List PropertyKey) :=
   match source with
   | .obj _ => ownKeys source
   | .str text => pure ((List.range text.length).map (fun i => .str (toString i)) ++ [.str "length"])
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure []
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .bigint _ | .num _ | .bool _ | .symbol _ => pure []
+  | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
   | .host name => unknown s!"host value {name} is inspected"
 
@@ -66,16 +77,14 @@ def definePropertiesOwnProperty (source : Val) (key : PropertyKey) : M W (Option
       let value ← lift value
       pure (some (.data value false (key != .str "length") false))
     | none => pure none
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ => pure none
-  | .undef | .null => throwErr .type "cannot convert undefined or null to object"
+  | .bigint _ | .num _ | .bool _ | .symbol _ => pure none
+  | .undef | .null => Error.nullishToObject
   | .error .. => unknown "engine error properties are inspected"
   | .host name => unknown s!"host value {name} is inspected"
 
 def propertyKeyValue : PropertyKey → Val
   | .str name => .str name
-  | .wellKnownSymbol sym => .wellKnownSymbol sym
-  | .symbol identity => .symbol identity
-  | .registeredSymbol key => .registeredSymbol key
+  | .symbol id => .symbol id
 
 /-- Collect every enumerable own property descriptor before changing the target.
 The own-key list is a snapshot; each property's enumerability and value are read
@@ -93,16 +102,36 @@ def collectDefineProperties (call : Call W) (source : Val) : List PropertyKey �
         collectDefineProperties call source rest
     | none => collectDefineProperties call source rest
 
+/-- Both APIs validate the target before converting the key or reading the
+descriptor. Opaque objects require internal methods we cannot observe. -/
+def definitionTarget (name : String) (v : Val) : M W Addr :=
+  match v with
+  | .obj .. | .error .. | .host .. => requireObj name v
+  | _ => Error.raiseTypeUnobserved s!"{name} is not an object"
+
+/-- Only [[DefineOwnProperty]] refusal becomes false. Abrupt conversions
+and unsupported writes never enter this continuation. -/
+def defineProperty (call : Call W) (reflect : Bool) (args : List Val) : M W Val := do
+  let name := if reflect then "Reflect.defineProperty target" else "Object.defineProperty target"
+  let a ← definitionTarget name (args.getD 0 .undef)
+  let k ← toKey (args.getD 1 .undef)
+  let desc ← toDesc call (args.getD 2 .undef)
+  defineOwnWith a k desc
+    (fun why => if reflect then pure (.bool false) else Error.raiseTypeUnobserved why)
+    fun update => do
+      writeObj a update
+      pure (if reflect then .bool true else .obj a)
+
 def defineCollectedProperties (target : Addr) : List (PropertyKey × Desc) → M W Unit
   | [] => pure ()
   | (key, descriptor) :: rest => do
-    defineOwn target key descriptor
+    defineOwnWith target key descriptor Error.raiseTypeUnobserved (writeObj target)
     defineCollectedProperties target rest
 
 /-- Object.defineProperties converts the full descriptor map before defining
 any property. A later definition may throw after earlier definitions have stuck. -/
 def objectDefineProperties (call : Call W) (args : List Val) : M W Val := do
-  let target ← requireObj "Object.defineProperties target" (args.getD 0 .undef)
+  let target ← definitionTarget "Object.defineProperties target" (args.getD 0 .undef)
   let source := args.getD 1 .undef
   let keys ← definePropertiesKeys source
   let descriptors ← collectDefineProperties call source keys

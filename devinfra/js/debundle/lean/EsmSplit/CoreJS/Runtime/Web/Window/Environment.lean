@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.HostPremises
+public import EsmSplit.CoreJS.Runtime.Operators
 
 @[expose] public section
 
@@ -57,6 +58,43 @@ structure WindowEnvironment where
 pair only for a deployment that establishes both. -/
 def WindowEnvironment.globalRead (key : String) (value : HostValue) : List (HostRef × HostValue) :=
   [(.binding key, value), (.property "window" key, value)]
+
+/-- Consistency of [HasProperty](https://tc39.es/ecma262/#sec-hasproperty)
+and [Get](https://tc39.es/ecma262/#sec-get-o-p) for stable deployment data.
+Absence excludes inherited values too. Inspect only initial host observations,
+without calling getters or proxy traps. An unanswered read supplies no value;
+an observed undefined does not determine membership. -/
+def World.allowsPropertyPresence (w : World) (owner key : String) (present : Bool) : Bool :=
+  present || match w.observeRef (.property owner key) w.init with
+    | none | some (.inl .undef, _) | some (.inr (.prim .undef), _) => true
+    | some _ => false
+
+theorem World.absentPropertyRead {w : World} {owner key : String} {value : HostValue ⊕ WVal} {next : w.σ}
+    (checked : w.allowsPropertyPresence owner key false = true)
+    (read : w.observeRef (.property owner key) w.init = some (value, next)) :
+    value = .inl .undef ∨ value = .inr (.prim .undef) := by
+  unfold allowsPropertyPresence at checked
+  rw [read] at checked
+  split at checked <;> simp_all
+
+/-- An accepted membership claim for a paired numeric global must be true.
+Both reads and the evaluator's binding-type observation preserve host state. -/
+theorem HostPremises.numericWindowGlobal {p : HostPremises} {w : World} {key : String}
+    {bits : UInt64} {present : Bool} (h : p.Satisfied w)
+    (property : p.refs.lookup (.property "window" key) = some (.number bits))
+    (binding : p.refs.lookup (.binding key) = some (.number bits))
+    (checked : w.allowsPropertyPresence "window" key present = true) :
+    present = true ∧ w.StableRead (.property "window" key) (.number bits) ∧
+    w.StableRead (.binding key) (.number bits) ∧
+    ∀ s, w.observeBindingType key (·.typeof? w.hostTypeof) s = some (.ret (.str "number"), s) := by
+  have prop := h.2.1 _ _ property
+  have read := h.2.1 _ _ binding
+  refine ⟨?_, prop, read, ?_⟩
+  · simpa [World.allowsPropertyPresence, World.observeRef, prop] using checked
+  · intro s
+    unfold World.observeBindingType
+    rw [read s]
+    rfl
 
 def WindowEnvironment.premises (env : WindowEnvironment) : HostPremises where
   typeofBindings := env.workerType.toList.map fun tag => ("Worker", tag)

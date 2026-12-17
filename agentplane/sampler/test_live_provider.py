@@ -12,11 +12,10 @@ from uuid import uuid4
 
 import pytest
 import pytest_bazel
-from pydantic import SecretStr
 
 from agentplane.proto import event_pb2
-from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig
-from agentplane.sampler.testing import create_request, service, settings, submit
+from agentplane.sampler import config_pb2
+from agentplane.sampler.testing import create_request, service, settings, submit, with_fields
 from agentplane.sampler.testing_store import Store
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 
@@ -38,32 +37,31 @@ async def test_agent_runs_a_nested_command_and_continues(
     base = settings(
         database_url, "https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
     )
-    config = base.model_copy(
-        update={
-            "models": {
-                model: ModelConfig(
-                    connection="provider",
-                    provider_model=model,
-                    reasoning_efforts={EFFORT},
-                    api="responses",
-                    responses=ResponsesConfig(dialect="lite"),
-                    exec_encoding="freeform",
-                )
-            },
-            "connections": {
-                "provider": ConnectionConfig(
-                    base_url=os.environ["OPENAI_BASE_URL"].rstrip("/").removesuffix("/v1"),
-                    auth=AuthConfig(type="bearer", credential=SecretStr(os.environ["OPENAI_API_KEY"])),
-                )
-            },
-        }
+    config = with_fields(
+        base,
+        models={
+            model: config_pb2.Model(
+                connection="provider",
+                provider_model=model,
+                reasoning_efforts=[EFFORT],
+                api="responses",
+                responses=config_pb2.Responses(dialect="lite"),
+                exec_encoding="freeform",
+            )
+        },
+        connections={
+            "provider": config_pb2.Connection(
+                base_url=os.environ["OPENAI_BASE_URL"].rstrip("/").removesuffix("/v1"),
+                auth=config_pb2.Auth(type="bearer", credential=os.environ["OPENAI_API_KEY"]),
+            )
+        },
     )
     token = f"sampler-live-{uuid4().hex}"
     request = create_request(tmp_path)
     request.spec.model = model
     request.spec.reasoning_effort = EFFORT
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,

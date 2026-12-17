@@ -28,7 +28,7 @@ async def test_one_guest_receives_acpi_and_powers_down(
     write_progress(output_dir, "started")
     async with sandbox_scope(cluster, client, phase_tracer) as create:
         sandbox = await create("vm-shutdown-diagnostic", template=VM_TEMPLATE)
-        write_progress(output_dir, "guest_ready", sandbox_uid=sandbox.target.uid)
+        write_progress(output_dir, "guest_ready", sandbox_uid=sandbox.uid)
         if host_qemu.virtiofsd_timeline_enabled():
             if not sandbox.kubernetes_diagnostics.HasField("pod"):
                 raise AssertionError("Ready VM Sandbox did not project its launcher Pod identity")
@@ -55,7 +55,7 @@ async def test_one_guest_receives_acpi_and_powers_down(
                 host_qemu.virtiofs_container_names_by_id(pod_status),
             )
 
-    write_progress(output_dir, "sandbox_deleted", sandbox_uid=sandbox.target.uid)
+    write_progress(output_dir, "sandbox_deleted", sandbox_uid=sandbox.uid)
 
 
 if __name__ == "__main__":

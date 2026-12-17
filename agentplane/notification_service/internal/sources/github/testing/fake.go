@@ -13,13 +13,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -79,6 +81,13 @@ type FakeGitHub struct {
 func NewFake(t *testing.T) *FakeGitHub {
 	t.Helper()
 	return &FakeGitHub{t: t, APIVersion: "2022-11-28", responses: map[string]fakeResponse{}}
+}
+
+// Serve starts the fake API for the lifetime of the test, including any client restarts.
+func (f *FakeGitHub) Serve() *notificationconfig.GitHubApp {
+	server := httptest.NewServer(f)
+	f.t.Cleanup(server.Close)
+	return Settings(server.URL + f.Prefix)
 }
 
 // Respond overrides what path answers, for every method.
@@ -194,7 +203,7 @@ func (f *FakeGitHub) serve(w http.ResponseWriter, r *http.Request, path string, 
 			InstallationToken, time.Now().Add(time.Hour).UTC().Format(time.RFC3339)))
 	case path == "/repos/owner/repo" || path == "/repositories/100":
 		reply(http.StatusOK, `{"id": 100, "full_name": "owner/repo"}`)
-	case strings.HasSuffix(path, "/reviews"):
+	case strings.HasSuffix(path, "/reviews"), strings.HasSuffix(path, "/comments"):
 		reply(http.StatusOK, `[]`)
 	case path == "/repos/owner/repo/pulls/7":
 		reply(http.StatusOK, fmt.Sprintf(`{"number": 7, "state": "open", "merged": false, "base": {"ref": "main", "sha": %q}, "mergeable": true, "merge_commit_sha": %q, "head": {"sha": %q, "repo": {"id": 200, "full_name": "fork/repo"}}}`, BaseSHA, MergeCommitSHA, SHA))
@@ -271,13 +280,9 @@ func (f *FakeGitHub) requireAppJWT(path string, r *http.Request) {
 	}
 }
 
-func Settings(apiURL string) settings.Settings {
-	settings := settings.DefaultSettings()
-	settings.APIURL = apiURL
-	settings.AppID = AppID
-	settings.PrivateKey = KeyPEM()
-	settings.WebhookSecret = "test-webhook-secret!"
-	return settings
+// Settings configures the App against apiURL; its private key is KeyPEM.
+func Settings(apiURL string) *notificationconfig.GitHubApp {
+	return &notificationconfig.GitHubApp{ApiUrl: proto.String(apiURL), AppId: proto.Int32(AppID)}
 }
 
 func MergeablePullRequestBody(baseRef, baseSHA, headSHA, mergeable, mergeCommitSHA string) string {

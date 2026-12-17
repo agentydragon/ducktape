@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
+	"google.golang.org/protobuf/proto"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	modelconfigpb "github.com/agentydragon/ducktape/agentplane/llm_ingress/v1"
@@ -16,8 +19,8 @@ import (
 )
 
 func TestModelConfigServicePeerOverMTLS(t *testing.T) {
-	workload := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-service-model-reader")
-	svid := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, api.Config, testPolicyNamespace, peertls.SessionsURI).View())
+	workload := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI), testNamespace, "llm-service-model-reader")
+	svid := workload.SVIDResolver(t, []string{testNamespace}, policyservice.ForTest(t, testPolicyNamespace, peertls.SessionsURI).View())
 	rule, err := auth.AnySubject(svid).AllowServiceCallers([]string{peertls.AppURI})
 	if err != nil {
 		t.Fatal(err)
@@ -25,7 +28,7 @@ func TestModelConfigServicePeerOverMTLS(t *testing.T) {
 	ca := transporttesting.NewCA(t)
 	serverCredentials := ca.Issue(t, peertls.LLMIngressURI)
 	server := newModelConfigServer(rule, &modelConfigService{
-		models: map[string]modelConfig{"configured": {Model: "configured", TotalContextBudgetTokens: 8192}},
+		models: map[string]*llmingressconfig.Model{"configured": {Model: proto.String("configured"), TotalContextBudgetTokens: proto.Int32(8192)}},
 	})
 	address := serveWorkloadModelConfigHTTP2(t, server, serverCredentials)
 	clientLeaf := ca.Issue(t, peertls.AppURI)

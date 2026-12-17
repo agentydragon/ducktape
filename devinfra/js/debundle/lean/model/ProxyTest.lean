@@ -1,7 +1,8 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 
 public section
 
@@ -44,7 +45,7 @@ private def checkResults : IO Unit := do
     expect "call keeps receiver and argument" (.callMethod receiver (.str "run") [.num 2]) (.num 12),
     .decl .const "withoutTrap" (.new constructor [targetWithGetter, .obj []]),
     expect "forwarded getter keeps the proxy receiver" (.get withoutTrap (.str "self")) withoutTrap]
-  match runProgram world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{reason}")
   | .unknown reason _ => throw (IO.userError s!"Proxy behavior stopped: {reason}")
@@ -52,7 +53,7 @@ private def checkResults : IO Unit := do
 
 private def checkUnsupported : IO Unit := do
   let program := withProxy [.expr (.hasProp (.str "answer") wrapper)]
-  match runProgram world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .unknown (.model "unsupported Proxy property operation") _ => pure ()
   | _ => throw (IO.userError "Proxy presence test did not stop")
 
@@ -66,29 +67,30 @@ private def checkGetInvariant : IO Unit := do
     .decl .const "handler" (.obj [.init (.str "get") trap]),
     .decl .const "wrapper" (.new constructor [target, handler]),
     .expr (.get wrapper (.str "key"))]
-  match runProgram world [] 1000 (.single program) with
+  match Machine.runProgram world [] 1000 (.single program) with
   | .throw (.error .type "Proxy get violates target property invariants") _ => pure ()
   | _ => throw (IO.userError "Proxy get did not check the descriptor after the trap")
 
 private def checkTargetDescriptors : IO Unit := do
   let displayKey : DisplayKey := ⟨0, "original"⟩
-  let state := { initialState world 1 [(displayKey, "renamed")] with region := 1 }
+  let initial := { initialState ECMAScriptStartup.world 1 [(displayKey, "renamed")] with region := 1 }
+  let ctor := Val.obj (integerViewConstructor .uint8)
+  let .ok (.obj addr) state := Machine.construct 100 ctor ctor [.num 1] initial
+    | throw (IO.userError "could not allocate the proxy target")
+  let .ok () state := writeObj addr (fun o =>
+      { o with props := setOwn o.props (.str "fixed") (.data (.num 1) false false false) }) state
+    | throw (IO.userError "could not install fixed property")
   let targetName : Obj := {
     proto := some functionProto
     props := [(.str "name", .named displayKey false false false)] }
-  let view : Obj := {
-    proto := none
-    integerView := some ⟨"bytes", 1, .uint8⟩
-    props := [(.str "fixed", .data (.num 1) false false false)] }
-  let check (target : Obj) (key : String) (result : Val) : M world Val := do
-    proxyCheckGet (← alloc target) (.str key) result
-  for (target, key, result) in [(targetName, "name", Val.str "renamed"),
-      (view, "0", .num 9), (view, "1", .num 9)] do
-    match check target key result state with
+  let .ok named state := alloc targetName state | throw (IO.userError "could not allocate named target")
+  for (target, key, result) in [(named, "name", Val.str "renamed"),
+      (addr, "0", .num 9), (addr, "1", .num 9)] do
+    match proxyCheckGet target (.str key) result state with
     | .ok v _ => unless v == result do throw (IO.userError s!"wrong trap result for {key}")
     | _ => throw (IO.userError s!"legal trap result rejected for {key}")
-  for (target, key, result) in [(targetName, "name", Val.str "original"), (view, "fixed", .num 9)] do
-    match check target key result state with
+  for (target, key, result) in [(named, "name", Val.str "original"), (addr, "fixed", .num 9)] do
+    match proxyCheckGet target (.str key) result state with
     | .throw (.error .type _) _ => pure ()
     | _ => throw (IO.userError s!"expected TypeError for {key}")
 
@@ -97,10 +99,14 @@ private def nestedProxy : Nat → Expr
   | n + 1 => .new constructor [.obj [.proto (nestedProxy n)], .obj []]
 
 private def checkGetDispatchLimit : IO Unit := do
-  let read := fun depth => Expr.get (nestedProxy depth) (.str "answer")
-  let run := fun depth => evalExpr 1000 ⟨[], .undef, none⟩ (read depth) (initialState world 0 [])
+  -- Proxy [[Get]] with an absent trap forwards to the target (ECMA-262
+  -- #sec-proxy-object-internal-methods-and-internal-slots-get-p-receiver).
+  -- Give the machine enough fuel to isolate the model's Proxy dispatch limit.
+  let run := fun depth =>
+    let read := Expr.get (nestedProxy depth) (.str "answer")
+    Machine.run 4096 (.expr ⟨[], .undef, none⟩ read, []) (initialState world 0 [])
   match run proxyGetDispatchLimit with
-  | .ok (.num n) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
+  | .ok (.val (.num n)) _ => unless n == 42 do throw (IO.userError "lost the inherited data property")
   | _ => throw (IO.userError "Proxy get exhausted its budget before the final ordinary read")
   match run (proxyGetDispatchLimit + 1) with
   | .unknown (.model "Proxy get dispatch limit exceeded") _ => pure ()

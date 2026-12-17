@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
@@ -239,11 +240,13 @@ type Dispatch struct {
 }
 
 type Session struct {
+	Continuation                       *harnesshostpb.NativeContinuation
 	ActivityLive                       bool
 	Activity                           []byte
 	Version                            int64
 	SessionID, SandboxName, SandboxUID string
 	Placement                          placement.SessionPlacement
+	PlacementGeneration                int64
 	// ExecutionIdentity is the exact Identity incarnation the Session's Sandbox named at creation.
 	// It is immutable.
 	ExecutionIdentity    *identitypb.Identity
@@ -259,6 +262,8 @@ type Session struct {
 	Traceparent          string
 	CreatedAt, UpdatedAt time.Time
 	EnvironmentDeletedAt *time.Time
+	RetainDetachedInput  bool
+	creationSpec         []byte
 	// ClosedAt is when the Session was closed; nil while its admission is open.
 	ClosedAt   *time.Time
 	ArchivedAt *time.Time
@@ -355,23 +360,26 @@ func initialWakeAssessment() *environmentpb.WakeAssessment {
 }
 
 // dispatchColumns and scanDispatch use the same field order. The Dispatch row has SQL alias d.
-const dispatchColumns = `d.position, d.command_id, d.session_id, d.sandbox_name, d.sandbox_uid::text,
+const dispatchColumns = `d.position, d.command_id, d.session_id, COALESCE(d.receipt_name,d.sandbox_name), COALESCE(d.receipt_uid,d.sandbox_uid)::text,
 	d.wake_from_incarnation, d.wake_requested_at, COALESCE(d.operation_value,0), d.command, COALESCE(d.state_value,0),
 	d.reason, d.admission, d.traceparent, d.created_at, d.updated_at,
 	d.delivery_blocker, d.wake_assessment, d.delivery_attempted,
-	d.actor_identity_name, d.actor_identity_uid, d.actor_identity_pod_name, d.actor_identity_pod_uid, d.service_attribution`
+	d.actor_identity_name, d.actor_identity_uid, d.actor_identity_pod_name, d.actor_identity_pod_uid,
+	d.service_spiffe_id, d.delegated_identity_name, d.delegated_identity_uid, d.action_request_id, d.action_execution_id`
 
 func scanDispatch(row interface{ Scan(...any) error }) (*Dispatch, error) {
 	d := &Dispatch{}
 	var incarnation, reason sql.NullString
 	var identityName, identityUID, identityPodName, identityPodUID sql.NullString
 	var wakeAt sql.NullTime
-	var commandBytes, admissionBytes, blockerBytes, wakeBytes, serviceBytes []byte
+	var commandBytes, admissionBytes, blockerBytes, wakeBytes []byte
+	var service serviceProof
 	err := row.Scan(&d.Position, &d.CommandID, &d.SessionID, &d.SandboxName, &d.SandboxUID,
 		&incarnation, &wakeAt, &d.Operation, &commandBytes, &d.State,
 		&reason, &admissionBytes, &d.Traceparent, &d.CreatedAt, &d.UpdatedAt,
 		&blockerBytes, &wakeBytes, &d.DeliveryAttempted,
-		&identityName, &identityUID, &identityPodName, &identityPodUID, &serviceBytes)
+		&identityName, &identityUID, &identityPodName, &identityPodUID,
+		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +415,7 @@ func scanDispatch(row interface{ Scan(...any) error }) (*Dispatch, error) {
 		return nil, err
 	}
 	// A legacy row attributed only through retired columns reads as unattributed.
-	d.Attribution, err = scanServiceAttribution(d.Attribution, serviceBytes)
+	d.Attribution, err = service.attribution(d.Attribution)
 	if err != nil {
 		return nil, err
 	}
@@ -437,11 +445,21 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	}
 	var result *Dispatch
 	err = transaction(ctx, s.DB, func(tx *sql.Tx) error {
-		if err := lockLiveSandbox(ctx, tx, sandboxUID); err != nil {
-			return err
+		fence := lockLiveSandbox(ctx, tx, sandboxUID)
+		if fence != nil && (!errors.Is(fence, ErrSandboxDeleted) || op != commandpb.Operation_OPERATION_SUBMIT_INPUT) {
+			return fence
 		}
 		if err := sessionLock(ctx, tx, sessionID); err != nil {
 			return err
+		}
+		if fence != nil {
+			var retained bool
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT FROM session WHERE session_id=$1 AND sandbox_uid=$2 AND retain_detached_input)", sessionID, sandboxUID).Scan(&retained); err != nil {
+				return err
+			}
+			if !retained {
+				return fence
+			}
 		}
 		var err error
 		result, err = s.enqueueLocked(ctx, tx, sessionID, sandboxName, sandboxUID, command, op, data, wakeAssessment, caller)
@@ -450,7 +468,7 @@ func (s *Store) Enqueue(ctx context.Context, sessionID, sandboxName, sandboxUID 
 	return result, err
 }
 
-// enqueueLocked stores the command in tx, which already holds the live-Sandbox and Session locks.
+// enqueueLocked stores the command in tx, which already holds the Sandbox deletion fence and Session lock.
 func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandboxName, sandboxUID string, command *commandpb.Command, op commandpb.Operation, data, wakeAssessment []byte, caller Caller) (*Dispatch, error) {
 	query, arguments := sessionForCaller(sessionID, caller)
 	session, err := scanSession(tx.QueryRowContext(ctx, query+" FOR SHARE", arguments...))
@@ -474,7 +492,7 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 		if err != nil {
 			return nil, err
 		}
-		if existing.SessionID != sessionID || existing.SandboxName != sandboxName || !bytes.Equal(oldBytes, data) {
+		if existing.SessionID != sessionID || !bytes.Equal(oldBytes, data) {
 			return nil, ErrCommandConflict
 		}
 		return existing, nil
@@ -496,21 +514,16 @@ func (s *Store) enqueueLocked(ctx context.Context, tx *sql.Tx, sessionID, sandbo
 	if err != nil {
 		return nil, err
 	}
-	attribution := callerAttribution(caller)
-	serviceBytes, err := serviceAttributionBytes(attribution)
-	if err != nil {
-		return nil, err
-	}
 	arguments = append([]any{
 		command.GetCommandId(), sessionID, sandboxName, sandboxUID, op, data, QueueState,
 		observability.Traceparent(ctx), wakeAssessment,
-	}, identityAttributionValues(attribution)...)
-	arguments = append(arguments, serviceBytes)
+	}, attributionValues(callerAttribution(caller))...)
 	result, err := scanDispatch(tx.QueryRowContext(ctx, `INSERT INTO dispatch AS d
 		(command_id,session_id,sandbox_name,sandbox_uid,operation_value,command,state_value,traceparent,
 		 created_at,updated_at,wake_assessment,
-		 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,service_attribution)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14) RETURNING `+dispatchColumns,
+		 actor_identity_name,actor_identity_uid,actor_identity_pod_name,actor_identity_pod_uid,
+		 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now(),now(),$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING `+dispatchColumns,
 		arguments...))
 	if err != nil {
 		return nil, err
@@ -540,14 +553,14 @@ func (s *Store) GetDispatchForCaller(ctx context.Context, id string, caller Call
 
 // ListDispatchesForCaller returns authorized current receipts in queue order.
 func (s *Store) ListDispatchesForCaller(ctx context.Context, filter *dispatcherpb.DispatchFilter, caller Caller) ([]*dispatcherpb.Dispatch, error) {
-	column, value := "session_id", filter.GetSessionId()
-	if filter.GetSandbox() != "" {
-		column, value = "sandbox_name", filter.GetSandbox()
+	column, value := "d.session_id", filter.GetSessionId()
+	if filter.GetEnvironmentUid() != "" {
+		column, value = "COALESCE(d.receipt_uid,d.sandbox_uid)", filter.GetEnvironmentUid()
 	}
-	query := `SELECT d.version,d.command_id,d.session_id,d.sandbox_name,d.sandbox_uid::text,COALESCE(d.operation_value,0),COALESCE(d.state_value,0),d.reason,
+	query := `SELECT d.version,d.command_id,d.session_id,COALESCE(d.receipt_name,d.sandbox_name),COALESCE(d.receipt_uid,d.sandbox_uid)::text,COALESCE(d.operation_value,0),COALESCE(d.state_value,0),d.reason,
 			d.admission,d.delivery_blocker,d.wake_assessment,d.created_at,d.updated_at,NULL::bytea,false
 		FROM dispatch d LEFT JOIN session o ON o.session_id=d.session_id AND o.sandbox_uid=d.sandbox_uid AND o.sandbox_name=d.sandbox_name
-		WHERE d.` + column + "=$1"
+		WHERE ` + column + "=$1"
 	arguments := []any{value}
 	if len(filter.GetCommandIds()) > 0 {
 		query += " AND d.command_id = ANY($2)"
@@ -605,8 +618,11 @@ const sessionColumns = `session_id, sandbox_name, sandbox_uid::text, wake_from_i
 	spec, setup_script, COALESCE(state_value,0), reason, traceparent, created_at, updated_at,
 	delivery_blocker, wake_assessment, environment_deleted_at, execution_identity_name, execution_identity_uid::text,
 	creator_identity_name, creator_identity_uid, creator_identity_pod_name, creator_identity_pod_uid,
-	service_attribution, version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
-	closed_at, archived_at`
+	service_spiffe_id, delegated_identity_name, delegated_identity_uid, action_request_id, action_execution_id,
+	version, activity, COALESCE((sandbox_uid,activity_epoch) IN (SELECT sandbox_uid,stream_epoch FROM sandbox_activity_watch WHERE holder IS NOT NULL AND expires_at > clock_timestamp()) OR activity_epoch IN (SELECT stream_epoch FROM sandbox_activity_watch WHERE central_sampler AND holder IS NOT NULL AND expires_at > clock_timestamp()), false),
+	closed_at, archived_at, native_continuation, retain_detached_input, creation_spec,
+	(SELECT p.generation FROM session_placement p WHERE p.session_id=session.session_id
+	 AND p.environment_name=session.sandbox_name AND p.environment_uid=session.sandbox_uid)`
 
 func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	o := &Session{}
@@ -614,13 +630,21 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 	var wakeAt, environmentDeletedAt, closedAt, archivedAt sql.NullTime
 	var identityName, identityUID sql.NullString
 	var creatorIdentityName, creatorIdentityUID, creatorIdentityPodName, creatorIdentityPodUID sql.NullString
-	var spec, blockerBytes, wakeBytes, serviceBytes []byte
+	var spec, blockerBytes, wakeBytes, pin []byte
+	var service serviceProof
 	err := row.Scan(&o.SessionID, &o.SandboxName, &o.SandboxUID, &incarnation, &wakeAt, &spec, &script, &o.State,
 		&reason, &o.Traceparent, &o.CreatedAt, &o.UpdatedAt, &blockerBytes, &wakeBytes, &environmentDeletedAt,
 		&identityName, &identityUID, &creatorIdentityName, &creatorIdentityUID, &creatorIdentityPodName, &creatorIdentityPodUID,
-		&serviceBytes, &o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt)
+		&service.actor, &service.name, &service.uid, &service.requestID, &service.executionID,
+		&o.Version, &o.Activity, &o.ActivityLive, &closedAt, &archivedAt, &pin, &o.RetainDetachedInput, &o.creationSpec, &o.PlacementGeneration)
 	if err != nil {
 		return nil, err
+	}
+	if pin != nil {
+		o.Continuation = &harnesshostpb.NativeContinuation{}
+		if err := proto.Unmarshal(pin, o.Continuation); err != nil {
+			return nil, err
+		}
 	}
 	if identityName.Valid != identityUID.Valid {
 		return nil, errors.New("Session execution identity is incomplete")
@@ -634,7 +658,7 @@ func scanSession(row interface{ Scan(...any) error }) (*Session, error) {
 		return nil, err
 	}
 	// A legacy Session attributed only through retired columns reads as unattributed.
-	o.Attribution, err = scanServiceAttribution(o.Attribution, serviceBytes)
+	o.Attribution, err = service.attribution(o.Attribution)
 	if err != nil {
 		return nil, err
 	}
@@ -732,6 +756,17 @@ func (o *Session) AuthorizeCreateRetry(caller Caller) error {
 	return ErrNotFound
 }
 
+func (o *Session) CreationEnvironmentName() (string, error) {
+	if o.creationSpec == nil {
+		return o.SandboxName, nil
+	}
+	var spec sessionpb.SessionSpec
+	if err := proto.Unmarshal(o.creationSpec, &spec); err != nil {
+		return "", err
+	}
+	return sessionplacement.Target(spec.GetPlacement()).GetName(), nil
+}
+
 func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placement.SessionPlacement, identity *identitypb.Identity, spec *sessionpb.SessionSpec, setupScript *string) error {
 	if spec == nil || !SameIdentity(o.ExecutionIdentity, identity) {
 		return ErrSessionConflict
@@ -744,7 +779,11 @@ func (o *Session) MatchRequest(sandboxName, sandboxUID string, placement placeme
 	if err != nil {
 		return err
 	}
-	if o.SandboxName != sandboxName || o.SandboxUID != sandboxUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
+	if o.creationSpec != nil {
+		oldBytes = o.creationSpec
+	}
+	target := sessionplacement.Target(spec.GetPlacement())
+	if target.GetName() != sandboxName || target.GetUid() != sandboxUID || o.Placement != placement || !bytes.Equal(oldBytes, data) || !ptr.Equal(o.SetupScript, setupScript) {
 		return ErrSessionConflict
 	}
 	return nil
@@ -802,23 +841,25 @@ func (s *Store) openSession(ctx context.Context, sessionID, sandboxName, sandbox
 				return err
 			}
 		}
-		attribution := callerAttribution(caller)
-		identityArgs := identityAttributionValues(attribution)
-		serviceBytes, err := serviceAttributionBytes(attribution)
-		if err != nil {
-			return err
-		}
-		result, err = scanSession(tx.QueryRowContext(ctx, `INSERT INTO session
-			(session_id,sandbox_name,sandbox_uid,spec,setup_script,state_value,traceparent,created_at,updated_at,wake_assessment,
-			 execution_identity_name,execution_identity_uid,
-			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,service_attribution)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15) RETURNING `+sessionColumns,
+		arguments := append([]any{
 			sessionID, sandboxName, sandboxUID, data, setupScript, SessionWaitingState,
 			observability.Traceparent(ctx), wakeAssessment, execution.Identity.GetName(), execution.Identity.GetUid(),
-			identityArgs[0], identityArgs[1], identityArgs[2], identityArgs[3], serviceBytes))
+		}, attributionValues(callerAttribution(caller))...)
+		_, err = tx.ExecContext(ctx, `INSERT INTO session
+			(session_id,sandbox_name,sandbox_uid,spec,setup_script,state_value,traceparent,created_at,updated_at,wake_assessment,
+			 execution_identity_name,execution_identity_uid,
+			 creator_identity_name,creator_identity_uid,creator_identity_pod_name,creator_identity_pod_uid,
+			 service_spiffe_id,delegated_identity_name,delegated_identity_uid,action_request_id,action_execution_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,now(),now(),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`, arguments...)
 		if threadIDConflict(err) {
 			return ErrThreadIDInUse
 		}
+		if err != nil {
+			return err
+		}
+		// Read after the insert trigger has attached the initial placement. A missing or
+		// mismatched host makes the generation NULL and aborts this transaction.
+		result, err = scanSession(tx.QueryRowContext(ctx, "SELECT "+sessionColumns+" FROM session WHERE session_id=$1", sessionID))
 		if err != nil {
 			return err
 		}
@@ -880,7 +921,7 @@ func (s *Store) querySessions(ctx context.Context, query string, args ...any) ([
 // in-process queue never decides ordering or whether a Session is complete.
 func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *Dispatch, error) {
 	session, err := scanSession(s.DB.QueryRowContext(ctx,
-		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL", sessionID, SessionWaitingState))
+		"SELECT "+sessionColumns+" FROM session WHERE session_id=$1 AND state_value=$2 AND closed_at IS NULL AND environment_deleted_at IS NULL", sessionID, SessionWaitingState))
 	if err == nil {
 		return session, nil, nil
 	}
@@ -891,7 +932,7 @@ func (s *Store) SessionHead(ctx context.Context, sessionID string) (*Session, *D
 		AND NOT EXISTS (SELECT 1 FROM dispatch earlier WHERE earlier.session_id=d.session_id
 			AND earlier.position<d.position AND earlier.state_value IN ($2,$3))
 		AND NOT EXISTS (SELECT 1 FROM session o WHERE o.session_id=d.session_id
-			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
+			AND (o.state_value IN ($4,$5) OR o.closed_at IS NOT NULL OR o.environment_deleted_at IS NOT NULL)) ORDER BY d.position LIMIT 1`, sessionID, QueueState, DeliveringState, SessionWaitingState, SessionInProgressState))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
@@ -920,9 +961,9 @@ func (s *Store) WakeCommands(ctx context.Context, sessionID, sandboxName, sandbo
 
 // SessionsWithPendingWork includes stranded in-flight work even when no lease row exists.
 func (s *Store) SessionsWithPendingWork(ctx context.Context) ([]*Session, error) {
-	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session o
-		WHERE o.state_value = ANY($1) OR EXISTS (
-			SELECT 1 FROM dispatch d WHERE d.session_id=o.session_id AND d.state_value = ANY($2))`,
+	return s.querySessions(ctx, `SELECT `+sessionColumns+` FROM session
+		WHERE session.environment_deleted_at IS NULL AND (session.state_value = ANY($1) OR EXISTS (
+			SELECT 1 FROM dispatch d WHERE d.session_id=session.session_id AND d.state_value = ANY($2)))`,
 		pq.Array([]dispatcherpb.SessionStatus_Materialization{SessionWaitingState, SessionInProgressState}), pq.Array([]dispatcherpb.DeliveryState{QueueState, DeliveringState}))
 }
 

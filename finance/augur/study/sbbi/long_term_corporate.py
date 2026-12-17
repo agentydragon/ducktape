@@ -44,8 +44,8 @@ import numpy as np
 import polars as pl
 
 from finance.augur.model.bond_fund import constant_maturity_fund_paths
-from finance.augur.study.trinity.evidence_snapshot import snapshot_evidence
 from finance.evidence import loading, sources
+from finance.scraper.http_fetch import write_sources
 
 logger = logging.getLogger(__name__)
 
@@ -191,7 +191,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
-        asyncio.run(snapshot_evidence(directory, EVIDENCE))
+        asyncio.run(write_sources(directory, EVIDENCE))
         print(f"{'maturity':>9}{'RMSE (pts)':>12}{'compounded':>12}{'published':>11}")
         for maturity in (5.0, 10.0, 15.0, 20.0, 25.0, 30.0):
             reproduced = reproduce(directory, maturity_years=maturity)

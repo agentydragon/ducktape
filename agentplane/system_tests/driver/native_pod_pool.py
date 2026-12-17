@@ -18,11 +18,9 @@ type Borrow = Callable[[], AbstractAsyncContextManager[environment_service_pb2.E
 
 
 def _complete_target(view: environment_service_pb2.EnvironmentDescriptor) -> identity_pb2.EnvironmentTarget:
-    if not view.HasField("target") or not view.target.namespace or not view.target.name or not view.target.uid:
-        raise RuntimeError("native Sandbox has no complete Environment target")
-    target = identity_pb2.EnvironmentTarget()
-    target.CopyFrom(view.target)
-    return target
+    if not view.name or not view.uid:
+        raise RuntimeError("native Sandbox has no Environment name and UID")
+    return identity_pb2.EnvironmentTarget(name=view.name, uid=view.uid)
 
 
 def _require_healthy_pod(
@@ -30,7 +28,7 @@ def _require_healthy_pod(
     target: identity_pb2.EnvironmentTarget,
     expected_pod_uid: str | None = None,
 ) -> str:
-    if not view.HasField("target") or view.target != target:
+    if view.name != target.name or view.uid != target.uid:
         raise RuntimeError("native Sandbox target changed")
     if (
         not view.HasField("observed_state")

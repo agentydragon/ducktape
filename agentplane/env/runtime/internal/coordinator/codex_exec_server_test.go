@@ -9,8 +9,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestExecutionSessionAdmissionClosesWhenRuntimeQuiesces(t *testing.T) {
@@ -94,8 +96,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 	r.mu.Lock()
 	priorGeneration := r.desired.Generation
 	r.mu.Unlock()
-	done := make(chan error, 1)
-	go func() { done <- r.adoptIncarnation(context.Background(), "successor") }()
+	done := adoptAsync(context.Background(), r, "successor")
 	waitSignal(t, entered, "prior Execution fence was not requested")
 	mu.Lock()
 	before := append([]string(nil), events...)
@@ -107,7 +108,7 @@ func TestIncarnationReplacementFencesExecutionBeforeStartingSuccessor(t *testing
 		t.Errorf("incarnation changed before fence: %q (%v)", uid, ok)
 	}
 	releaseFence()
-	if err := waitClose(t, done); err != nil {
+	if err := waitResult(t, done, "incarnation adoption"); err != nil {
 		t.Fatal(err)
 	}
 	mu.Lock()
@@ -155,15 +156,14 @@ func TestCanceledAdoptionReconcilesExactDrainBeforeSuccessor(t *testing.T) {
 	}
 	r := newLifecycleRuntime(t, config)
 	epoch, cancelEpoch := context.WithCancel(context.Background())
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- r.adoptIncarnation(epoch, "successor") }()
+	firstDone := adoptAsync(epoch, r, "successor")
 	waitSignal(t, entered, "old generation did not start its fence")
 	r.mu.Lock()
 	previousGeneration := r.desired.Generation
 	r.mu.Unlock()
 	cancelEpoch()
 	releaseFence()
-	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, firstDone, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
 	if err := r.adoptIncarnation(context.Background(), "successor"); err != nil {
@@ -220,7 +220,7 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	// Start the real lifecycle without the fixture's automatic first adoption.
 	// The reported guest failure happens before any incarnation has been bound.
-	config.Config.HistoryIngress.Target = startAcknowledgingHistory(t)
+	config.Config.HistoryIngress = &envconfig.Endpoint{Target: proto.String(startAcknowledgingHistory(t))}
 	r, err := newTestRuntime(t, config.Config, nil, config.deps)
 	if err != nil {
 		t.Fatal(err)
@@ -245,13 +245,11 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	firstDone := make(chan error, 1)
-	go func() { firstDone <- r.adoptIncarnation(ctx, "initial") }()
+	firstDone := adoptAsync(ctx, r, "initial")
 	waitSignal(t, entered, "initial startup did not begin")
 	cancel()
 	<-canceled
-	retryDone := make(chan error, 1)
-	go func() { retryDone <- r.adoptIncarnation(t.Context(), "initial") }()
+	retryDone := adoptAsync(t.Context(), r, "initial")
 	select {
 	case err := <-firstDone:
 		t.Fatalf("adoption settled before fence: %v", err)
@@ -268,10 +266,10 @@ func TestCanceledInitialStartupCanResumeSameIncarnationAfterFence(t *testing.T) 
 	}
 	mu.Unlock()
 	finishFence()
-	if err := waitClose(t, firstDone); !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, firstDone, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption = %v", err)
 	}
-	if err := waitClose(t, retryDone); err != nil {
+	if err := waitResult(t, retryDone, "incarnation adoption"); err != nil {
 		t.Fatalf("same-incarnation retry = %v", err)
 	}
 	mu.Lock()

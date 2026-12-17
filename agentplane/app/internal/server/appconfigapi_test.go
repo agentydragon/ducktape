@@ -9,12 +9,17 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/server/testauth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
+	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.T) {
@@ -24,29 +29,42 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	// Nil slices (HARNESS_CLAUDE models, the preset's PolicySets) must reach the browser as [], not null.
 	config := settings.Config{
 		Models: runtimeconfig.ModelCatalog{
-			Models: []runtimeconfig.ModelOption{{Model: "model-a", DisplayName: "Model A", ReasoningEfforts: []string{"low", "high"}}},
 			Harnesses: map[string][]string{
 				"HARNESS_CODEX":  {"model-a"},
 				"HARNESS_CLAUDE": nil,
 			},
 		},
-		FrontendConfig: settings.FrontendConfig{
-			TraceSearch: &settings.TraceSearchSettings{
-				GrafanaBaseURL: "https://grafana.example.test/", TempoDatasourceUID: "fixture-tempo", DeploymentEnvironment: "fixture",
+		Settings: &appconfig.Settings{
+			Models: &catalogconfig.ModelCatalog{Models: []*catalogconfig.ModelOption{{
+				Model: proto.String("model-a"), DisplayName: proto.String("Model A"), ReasoningEfforts: []string{"low", "high"},
+				DefaultReasoningEffort: proto.String("high"),
+			}}},
+			FrontendConfig: &publicconfig.FrontendConfig{
+				TraceSearch: &publicconfig.TraceSearch{
+					GrafanaBaseUrl: proto.String("https://grafana.example.test/"), TempoDatasourceUid: proto.String("fixture-tempo"),
+					DeploymentEnvironment: proto.String("fixture"),
+				},
+				LangfuseSearch: &publicconfig.LangfuseSearch{
+					BaseUrl: proto.String("https://langfuse.example.test/"), ProjectId: proto.String("fixture-project"),
+					SessionMetadataKey: proto.String("session"), SandboxIdentityMetadataKey: proto.String("identity"),
+					SandboxIdentityUidMetadataKey: proto.String("identity_uid"),
+				},
+				Headlamp: &publicconfig.Headlamp{BaseUrl: proto.String("https://headlamp.example.test/"), ClusterName: proto.String("fixture")},
 			},
-			LangfuseSearch: &settings.LangfuseSearchSettings{
-				BaseURL: "https://langfuse.example.test/", ProjectID: "fixture-project",
-				SessionMetadataKey: "session", SandboxIdentityMetadataKey: "identity",
-				SandboxIdentityUIDMetadataKey: "identity_uid",
+			ThreadPresets: map[string]*publicconfig.ThreadPreset{
+				"default": {
+					Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("model-a"), Cwd: proto.String("/workspace"),
+					Instructions: proto.String(""), SetupScript: proto.String(""),
+				},
 			},
+			SandboxPresetList: []*publicconfig.SandboxPreset{
+				{
+					Name: proto.String("work"), Title: proto.String("Work"), Template: proto.String("linux"), InboxTags: []string{"team"},
+					ThreadPreset: proto.String("default"),
+				},
+			},
+			NewSandboxDefaults: &publicconfig.NewSandboxDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfterSeconds: proto.Int32(900)},
 		},
-		ThreadPresets: map[string]settings.ThreadPreset{
-			"default": {Harness: "HARNESS_CODEX", Model: "model-a", CWD: "/workspace", Instructions: "", SetupScript: ""},
-		},
-		SandboxPresets: map[string]settings.SandboxPreset{
-			"work": {Title: "Work", Template: "linux", PolicySets: nil, InboxTags: []string{"team"}, ThreadPreset: "default"},
-		},
-		NewSandboxDefaults: settings.NewSandboxDefaults{WakeOnSend: true, IdleSuspendAfterSeconds: new(int64(900))},
 	}
 	server := newHTTPServer(authentication)
 	policySets := &appConfigPolicySetNames{names: []string{"alpha", "zeta"}}
@@ -74,19 +92,19 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 	}{
 		{
 			path: "/upstream/app-config/v1/models",
-			want: `{"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"]}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
+			want: `{"models":[{"model":"model-a","displayName":"Model A","reasoningEfforts":["low","high"],"defaultReasoningEffort":"high"}],"harnesses":[{"harness":"HARNESS_CLAUDE","models":[]},{"harness":"HARNESS_CODEX","models":["model-a"]}]}`,
 		},
 		{
 			path: "/upstream/app-config/v1/presets",
-			want: `{"presets":[{"name":"work","title":"Work","template":"linux","policySets":[],"inboxTags":["team"],"sessionDefaults":{"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","instructions":"","setupScript":""},"bootstrap":""}]}`,
+			want: `{"presets":[{"name":"work","title":"Work","template":"linux","policySets":[],"inboxTags":["team"],"threadPreset":"default","bootstrap":null}],"threadPresets":{"default":{"title":null,"harness":"HARNESS_CODEX","model":"model-a","cwd":"/workspace","reasoningEffort":null,"instructions":"","setupScript":""}}}`,
 		},
 		{
 			path: "/upstream/app-config/v1/frontend-config",
-			want: `{"frontendConfig":{"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxIdentityMetadataKey":"identity","sandboxIdentityUidMetadataKey":"identity_uid"}}}`,
+			want: `{"frontendConfig":{"traceSearch":{"grafanaBaseUrl":"https://grafana.example.test/","tempoDatasourceUid":"fixture-tempo","deploymentEnvironment":"fixture"},"langfuseSearch":{"baseUrl":"https://langfuse.example.test/","projectId":"fixture-project","sessionMetadataKey":"session","sandboxIdentityMetadataKey":"identity","sandboxIdentityUidMetadataKey":"identity_uid"},"headlamp":{"baseUrl":"https://headlamp.example.test/","clusterName":"fixture"}}}`,
 		},
 		{
 			path: "/upstream/app-config/v1/sandbox-form",
-			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfterSeconds":"900"}}`,
+			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfterSeconds":900,"idleSuspendAfter":null}}`,
 		},
 	} {
 		request := httptest.NewRequest(http.MethodGet, test.path, nil)

@@ -33,23 +33,13 @@ from constructs import Construct
 
 from agentplane.egress import sidecar_config
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_LISTEN_ADDRESS
-from agentplane.env import config as configuration
-from agentplane.env.config import (
-    CONFIG_FILE,
-    LAUNCH_FILE,
-    CodexConfigValue,
-    CodexReadiness,
-    CompanionExecutorOwner,
-    Configuration,
-    Endpoint,
-    EnvironmentRuntimeControl,
-    Executor,
-    ExecutorShell,
-    Harness,
-    PID1Environment,
-    SVIDEndpoint,
-)
-from agentplane.net.peertls.config import HISTORY_SERVICE_URI, MTLS, TLS
+from agentplane.egress.sidecar.config_pb2 import ProxyAuth, ProxyTransport
+from agentplane.env import config_pb2
+from agentplane.env.config import CONFIG_FILE, LAUNCH_FILE
+
+# Aliased: the Environment Runtime's schema module is also `config_pb2`.
+from agentplane.net.peertls import config_pb2 as peertls_config
+from agentplane.net.peertls.config import HISTORY_SERVICE_URI
 from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT
 from agentplane.session_instructions.platform_instructions import SessionRuntime
 from cluster.cdk8s import cilium, piraeus_storage
@@ -65,9 +55,10 @@ from cluster.cdk8s.agentplane import (
     template_storage,
     workload_routes,
 )
-from cluster.cdk8s.agentplane.codex_config import codex_config
+from cluster.cdk8s.agentplane.codex_config import CodexConfigValue, codex_config
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.platform_instructions import agent_cli_environment, platform_instructions, service_urls
+from cluster.cdk8s.config_format import compact_json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
 from cluster.cdk8s.service_ref import Pods
@@ -106,6 +97,11 @@ _CONFIG_VOLUME = "environment-runtime-config"
 # Harness clients require an API-key environment value, but the exact-origin SVID route strips
 # Authorization before the destination sees it.
 _SVID_ROUTE_AUTH_VALUE = "unused"
+
+
+def _empty_dir(size_limit: str) -> k8s.EmptyDirVolumeSource:
+    """Exceeding `size_limit` evicts the Pod, so the bound must sit well above observed use."""
+    return k8s.EmptyDirVolumeSource(size_limit=k8s.Quantity.from_string(size_limit))
 
 
 @dataclass(frozen=True)
@@ -164,10 +160,10 @@ class EnvironmentSandboxTemplate(Construct):
         environment_runtime_resources: k8s.ResourceRequirements | None = None,
         executor_resources: k8s.ResourceRequirements | None = None,
         sidecar_resources: k8s.ResourceRequirements | None = None,
-        image_pull_secret_name: str | None = sandbox_pod.SECRET_NAME,
+        image_pull_secret_names: Sequence[str] = sandbox_pod.PULL_SECRETS,
         trust_mounts: Sequence[k8s.VolumeMount] | None = None,
         session_reconcile_concurrency: int | None = None,
-        codex_readiness: CodexReadiness | None = None,
+        codex_readiness: config_pb2.CodexReadiness | None = None,
         codex_config_values: Mapping[str, CodexConfigValue],
     ) -> None:
         super().__init__(scope, id)
@@ -180,7 +176,7 @@ class EnvironmentSandboxTemplate(Construct):
         self.environment_runtime_resources = environment_runtime_resources
         self.executor_resources = executor_resources
         self.sidecar_resources = sidecar_resources
-        self.image_pull_secret_name = image_pull_secret_name
+        self.image_pull_secret_names = image_pull_secret_names
         self.trust_mounts = trust_mounts if trust_mounts is not None else sandbox_pod.proxy_trust_mounts()
         self.session_reconcile_concurrency = session_reconcile_concurrency
         self.codex_readiness = codex_readiness
@@ -236,7 +232,9 @@ class EnvironmentSandboxTemplate(Construct):
                 self.env, [*sandbox_pod.proxy_environment(), *(key.env() for key in self.key_files)]
             ),
             resources=self.executor_resources
-            or container_resources(cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"),
+            or container_resources(
+                cpu="250m", memory="1Gi", cpu_limit="2", memory_limit="8Gi", ephemeral_storage="2Gi"
+            ),
             liveness_probe=liveness_probe,
             readiness_probe=readiness_probe,
             volume_mounts=[
@@ -261,44 +259,45 @@ class EnvironmentSandboxTemplate(Construct):
             )
         )
         llm_url = llm_ingress.proxied_url(self.env.namespace)
-        config = Configuration(
+        config = config_pb2.Configuration(
             version=3,
             session_reconcile_concurrency=self.session_reconcile_concurrency,
             codex_readiness=self.codex_readiness,
             state_dir=_STATE_DIR,
             initialization_cwd=_STATE_DIR,
-            control=EnvironmentRuntimeControl(
+            control=config_pb2.EnvironmentRuntimeControl(
                 listen_address=f"0.0.0.0:{ENVIRONMENT_RUNTIME_SERVICE_PORT}",
-                security=MTLS(
-                    tls=TLS(
+                security=peertls_config.Security(
+                    mode="mtls",
+                    tls=peertls_config.TLS(
                         cert_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.crt",
                         key_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.key",
                         ca_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/ca.crt",
                         # The workload CA alone; it verifies the Gateway's client SVID.
                         client_ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
-                    )
+                    ),
                 ),
             ),
-            ingress=Endpoint(
+            ingress=config_pb2.Endpoint(
                 target=history_service.service(self.env.namespace).authority,
-                svid=SVIDEndpoint(
+                svid=config_pb2.SVIDEndpoint(
                     server_uri=HISTORY_SERVICE_URI, proxy_address=f"127.0.0.1:{sandbox_pod.SIDECAR_LISTEN_PORT}"
                 ),
             ),
             model_config_target=PLATFORM_ROUTES_LISTEN_ADDRESS,
             platform_instructions=platform_instructions(self.env, session_runtime=SessionRuntime.NATIVE_HARNESS),
-            harness_environment=configuration.EnvironmentVariables(
+            harness_environment=config_pb2.EnvironmentVariables(
                 inherit=tuple(dict.fromkeys((*self.env.harness_inherited_env, *harness_env))),
                 values={"HOME": _HOME_DIR},
             ),
-            claude=Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
+            claude=config_pb2.Harness(binary="/bin/claude", base_url=llm_url, token_env="ANTHROPIC_AUTH_TOKEN"),
             codex=codex_config(binary="/bin/codex", llm_url=llm_url, config=self.codex_config_values),
-            environment=PID1Environment(
+            environment=config_pb2.Environment(
                 supervision="pid1",
-                executor=Executor(
-                    shell=ExecutorShell(name="bash", path="/bin/bash"),
+                executor=config_pb2.Executor(
+                    shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
-                    owner=CompanionExecutorOwner(socket=_EXECUTOR_SOCKET),
+                    owner=config_pb2.ExecutorOwner(kind="companion", socket=_EXECUTOR_SOCKET),
                     implementation="native",
                     placement="direct",
                 )
@@ -310,7 +309,7 @@ class EnvironmentSandboxTemplate(Construct):
             self,
             "environment-runtime-config",
             metadata=ApiObjectMetadata(name=self.config_map_name, namespace=self.env.namespace),
-            data={"environment-runtime.json": config.model_dump_json(exclude_none=True)},
+            data={"environment-runtime.json": compact_json_config(config)},
         )
         return k8s.Container(
             name="environment-runtime",
@@ -343,7 +342,7 @@ class EnvironmentSandboxTemplate(Construct):
                 ],
             ),
             resources=self.environment_runtime_resources
-            or container_resources(cpu="500m", memory="1Gi", cpu_limit="2", memory_limit="4Gi"),
+            or container_resources(cpu="50m", memory="256Mi", cpu_limit="1", memory_limit="2Gi"),
             ports=[k8s.ContainerPort(name="env-runtime", container_port=ENVIRONMENT_RUNTIME_SERVICE_PORT)],
             volume_mounts=[
                 *self._execution_mounts(),
@@ -367,7 +366,7 @@ class EnvironmentSandboxTemplate(Construct):
                     self.env,
                     sidecar_settings=self.sidecar_settings,
                     sidecar_resources=self.sidecar_resources,
-                    image_pull_secret_name=self.image_pull_secret_name,
+                    image_pull_secret_names=self.image_pull_secret_names,
                     # As the runner's own sidecar (_add_environment_template).
                     enable_telemetry=True,
                 )
@@ -390,11 +389,13 @@ class EnvironmentSandboxTemplate(Construct):
             ),
             workload_routes=workload_routes.sidecar_routes(self.env.namespace),
             listen_address=(f"{bind_host}:{sandbox_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
-            proxy_transport=sidecar_config.TLSProxyTransport(
-                ca_file=sidecar_config.RUNNER_WORKLOAD_TRUST_FILE,
-                auth=sidecar_config.SpiffeProxyAuth(
-                    cert_file=Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt",
-                    key_file=Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key",
+            proxy_transport=ProxyTransport(
+                mode="tls",
+                ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
+                auth=ProxyAuth(
+                    mode="spiffe",
+                    cert_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt"),
+                    key_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key"),
                 ),
             ),
         )
@@ -418,9 +419,9 @@ class EnvironmentSandboxTemplate(Construct):
                     k8s.Volume(name=_CONFIG_VOLUME, config_map=k8s.ConfigMapVolumeSource(name=self.config_map_name)),
                     *(
                         [
-                            k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
-                            k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=k8s.EmptyDirVolumeSource()),
+                            k8s.Volume(name=_HOME_VOLUME_NAME, empty_dir=_empty_dir("5Gi")),
+                            k8s.Volume(name=_TMP_VOLUME_NAME, empty_dir=_empty_dir("20Gi")),
+                            k8s.Volume(name=_EXECUTOR_VOLUME_NAME, empty_dir=_empty_dir("1Gi")),
                         ]
                         if self.env.isolated_codex_executor
                         else []
@@ -428,7 +429,7 @@ class EnvironmentSandboxTemplate(Construct):
                     *(key.volume() for key in self.key_files),
                 ],
                 sidecar_resources=self.sidecar_resources,
-                image_pull_secret_name=self.image_pull_secret_name,
+                image_pull_secret_names=self.image_pull_secret_names,
                 enable_telemetry=True,
                 keep_sidecar_until_workload_exit=True,
                 fs_group_change_policy="OnRootMismatch",
@@ -438,7 +439,9 @@ class EnvironmentSandboxTemplate(Construct):
             pod=pod,
             state_volume=template_storage.state_volume(self.storage_class),
             workspace_volume=template_storage.workspace_volume(
-                self.storage_class, EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE
+                self.storage_class,
+                EnvironmentTemplateSpecForProviderWorkspaceVolumeLayoutType.DIRECTORY_TREE,
+                size=self.env.workspace_claim_size,
             ),
         )
         EnvironmentTemplate(

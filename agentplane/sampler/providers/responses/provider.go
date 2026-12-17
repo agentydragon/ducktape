@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,8 +17,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 )
 
-const maxProviderErrorBytes = 1024 * 1024
-
 const codexReasoningSummary = "auto"
 
 type RequestParams struct {
@@ -31,9 +28,9 @@ type RequestParams struct {
 	Tools        protocol.ToolSurface
 }
 
-func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEncoding) (Request, error) {
-	if err := config.Validate(); err != nil {
-		return Request{}, err
+func BuildRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
+	if dialect != DialectLite && dialect != DialectStandard {
+		return Request{}, fmt.Errorf("unsupported Responses dialect %q: %w", dialect, protocol.ErrInvalid)
 	}
 	if encoding != protocol.ExecEncodingFreeform && encoding != protocol.ExecEncodingJSON {
 		return Request{}, fmt.Errorf("unsupported exec encoding %q: %w", encoding, protocol.ErrInvalid)
@@ -43,17 +40,17 @@ func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEnc
 		return Request{}, err
 	}
 	input := make([]RequestInput, 0, len(params.Items)+3)
-	if config.Dialect == DialectLite {
-		input = append(input, Item{Type: ItemAdditionalTools, Role: "developer", Tools: tools})
+	if dialect == DialectLite {
+		input = append(input, Item{Type: ItemAdditionalTools, Role: RoleDeveloper, Tools: tools})
 	}
 	if params.Instructions != nil && *params.Instructions != "" {
-		item, err := Message("developer", *params.Instructions)
+		item, err := Message(RoleDeveloper, *params.Instructions)
 		if err != nil {
 			return Request{}, err
 		}
 		input = append(input, item)
 	}
-	adapted, err := buildInput(params.Items, config, encoding)
+	adapted, err := buildInput(params.Items, dialect, encoding)
 	if err != nil {
 		return Request{}, err
 	}
@@ -62,12 +59,14 @@ func BuildRequest(params RequestParams, config Config, encoding protocol.ExecEnc
 		Model: params.Model, Instructions: protocol.BaseInstructions, Input: input, Stream: true, Store: false,
 		PromptCacheKey: params.Attribution.SessionID, ParallelToolCalls: false,
 	}
-	if config.Dialect == DialectLite {
+	if dialect == DialectLite {
 		body.Reasoning = &ReasoningConfig{Effort: params.Effort, Summary: codexReasoningSummary, Context: "all_turns"}
 		body.Include = []string{"reasoning.encrypted_content"}
 		body.ClientMetadata = &ClientMetadata{SessionID: params.Attribution.SessionID, ThreadID: params.Attribution.ThreadID, TurnID: params.Attribution.TurnID}
 	} else {
 		body.Tools = tools
+		// TODO: Lite sends reasoning.context "all_turns"; consider whether Standard should set
+		//   reasoning.context too (auto, current_turn or all_turns), and which value.
 		if params.Effort != "" {
 			body.Reasoning = &ReasoningConfig{Effort: params.Effort}
 			body.Include = []string{"reasoning.encrypted_content"}
@@ -97,11 +96,12 @@ func toolDefinitions(surface protocol.ToolSurface, encoding protocol.ExecEncodin
 	}, nil
 }
 
-func BuildCompactionRequest(params RequestParams, config Config, encoding protocol.ExecEncoding) (Request, error) {
-	if config.Dialect != DialectLite {
-		return Request{}, &protocol.KnownFailureError{Evidence: map[string]any{"reason": "compaction requires a Responses Lite route; standard Responses compaction is not supported"}}
+func BuildCompactionRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
+	if dialect != DialectLite {
+		reason := "compaction requires a Responses Lite route; standard Responses compaction is not supported"
+		return Request{}, &protocol.KnownFailureError{Message: "Responses " + reason + ".", Evidence: map[string]any{"reason": reason}}
 	}
-	body, err := BuildRequest(params, config, encoding)
+	body, err := BuildRequest(params, dialect, encoding)
 	if err != nil {
 		return Request{}, err
 	}
@@ -109,13 +109,13 @@ func BuildCompactionRequest(params RequestParams, config Config, encoding protoc
 	return body, nil
 }
 
-func buildInput(items []Item, config Config, encoding protocol.ExecEncoding) ([]RequestInput, error) {
-	return buildInputFrom(items, config, encoding, map[string]bool{})
+func buildInput(items []Item, dialect Dialect, encoding protocol.ExecEncoding) ([]RequestInput, error) {
+	return buildInputFrom(items, dialect, encoding, map[string]bool{})
 }
 
-func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding, answered map[string]bool) ([]RequestInput, error) {
+func buildInputFrom(items []Item, dialect Dialect, encoding protocol.ExecEncoding, answered map[string]bool) ([]RequestInput, error) {
 	input := make([]RequestInput, 0, len(items))
-	adaptNotifications := config.Dialect == DialectStandard || encoding == protocol.ExecEncodingJSON
+	adaptNotifications := dialect == DialectStandard || encoding == protocol.ExecEncodingJSON
 	for _, item := range items {
 		if adaptNotifications && item.IsToolOutput() {
 			if answered[item.CallID] {
@@ -123,7 +123,7 @@ func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding,
 				for _, part := range item.Output {
 					texts = append(texts, part.Text)
 				}
-				message, err := Message("developer", "Asynchronous output from exec call "+item.CallID+":\n"+strings.Join(texts, "\n"))
+				message, err := Message(RoleDeveloper, "Asynchronous output from exec call "+item.CallID+":\n"+strings.Join(texts, "\n"))
 				if err != nil {
 					return nil, err
 				}
@@ -132,7 +132,7 @@ func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding,
 			}
 			answered[item.CallID] = true
 		}
-		if config.Dialect == DialectStandard && item.Type == ItemFunctionOutput {
+		if dialect == DialectStandard && item.Type == ItemFunctionOutput {
 			texts := make([]string, 0, len(item.Output))
 			for _, part := range item.Output {
 				if part.Type != "input_text" {
@@ -151,9 +151,9 @@ func buildInputFrom(items []Item, config Config, encoding protocol.ExecEncoding,
 }
 
 // Headers returns the exact non-authentication headers sent for this wire request.
-func Headers(config Config, compaction bool) map[string]string {
+func Headers(dialect Dialect, compaction bool) map[string]string {
 	headers := map[string]string{"content-type": "application/json"}
-	if config.Dialect == DialectLite {
+	if dialect == DialectLite {
 		headers["x-openai-internal-codex-responses-lite"] = "true"
 	}
 	if compaction {
@@ -163,7 +163,7 @@ func Headers(config Config, compaction bool) map[string]string {
 }
 
 // Sample posts body with the given Authorization value and attribution headers.
-func Sample(ctx context.Context, client *http.Client, baseURL, authorization string, encoded []byte, config Config,
+func Sample(ctx context.Context, client *http.Client, baseURL, authorization string, encoded []byte, dialect Dialect,
 	evidence protocol.EvidenceSink, attribution map[string]string, compaction bool, hooks protocol.ProviderHooks,
 ) (*Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/responses", bytes.NewReader(encoded))
@@ -174,7 +174,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	if authorization != "" {
 		request.Header.Set("Authorization", authorization)
 	}
-	for name, value := range Headers(config, compaction) {
+	for name, value := range Headers(dialect, compaction) {
 		if name != "content-type" {
 			request.Header.Set(name, value)
 		}
@@ -188,14 +188,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	}
 	defer response.Body.Close()
 	if response.StatusCode >= http.StatusBadRequest {
-		body, readErr := io.ReadAll(io.LimitReader(response.Body, protocol.MaxProviderStreamBytes))
-		if readErr != nil {
-			return nil, providerio.ProviderTransportError(ctx, readErr)
-		}
-		if len(body) > maxProviderErrorBytes {
-			body = append(body[:maxProviderErrorBytes], []byte("[truncated]")...)
-		}
-		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
+		return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleResponses, "x-request-id", protocol.MaxProviderStreamBytes)
 	}
 	result, err := readStream(ctx, response.Body, evidence, hooks)
 	if err != nil {
@@ -207,29 +200,31 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 func readStream(ctx context.Context, reader io.Reader, evidence protocol.EvidenceSink, hooks protocol.ProviderHooks) (*Response, error) {
 	result := &Response{}
 	seenItemTransitions := map[string]struct{}{}
+	// Canonical JSON of each completed item, by identity. Some upstreams repeat output_item.done.
+	doneItems := map[string][]byte{}
 	var projector observationProjector
 	dispatch := func(data string, batch *providerio.Batch) error {
 		event, err := decodeProviderEvent(data)
 		if err != nil {
-			return err
+			return malformedStream("event is not a valid Responses event", err)
 		}
 		var observations []*eventpb.Event
 		var payload streamEvent
 		if evidence != nil {
 			observations, err = projector.observations(event)
 			if err != nil {
-				return err
+				return malformedStream("event has an invalid shape", err)
 			}
 			payload, err = eventPayload(event)
 			if err != nil {
-				return err
+				return malformedStream("event is not a JSON object", err)
 			}
 		}
 		result.Events = append(result.Events, event)
 		semanticProgress := false
 		var eventErr error
 		switch event.Type {
-		case "response.output_text.delta", "response.reasoning_summary_text.delta", "response.reasoning_text.delta",
+		case EventOutputTextDelta, EventReasoningSummaryTextDelta, EventReasoningTextDelta,
 			EventFunctionCallArgumentsDelta, EventCustomToolCallInputDelta:
 			semanticProgress = event.ItemID != "" && event.Delta != nil && *event.Delta != ""
 		case EventOutputItemAdded, EventOutputItemDone:
@@ -244,21 +239,35 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			}
 			if event.Type == EventOutputItemDone {
 				if event.Item == nil {
-					eventErr = errors.New("provider output item event has no item object")
+					eventErr = malformedStream("output item event has no item object", nil)
 					break
+				}
+				if identity := providerItemIdentity(*event.Item); identity != "" {
+					encoded, err := json.Marshal(*event.Item)
+					if err == nil {
+						encoded, err = jsonwire.Canonical(encoded)
+					}
+					if err != nil {
+						eventErr = malformedStream("output item is not valid JSON", err)
+						break
+					}
+					if previous, seen := doneItems[identity]; seen {
+						if !bytes.Equal(previous, encoded) {
+							eventErr = malformedStream("output item completed twice with different content", nil)
+						}
+						break
+					}
+					doneItems[identity] = encoded
 				}
 				result.Output = append(result.Output, *event.Item)
 			}
 		case EventCompleted:
 			if event.Response == nil {
-				eventErr = &protocol.KnownFailureError{
-					Message:  "The Responses API completion event had no response object.",
-					Evidence: map[string]any{"reason": "completion event has no response object", "events": result.Events},
-				}
+				eventErr = malformedStream("completion event has no response object", nil)
 				break
 			}
 			if status, present := event.Response.StatusValue(); present && status != "completed" {
-				eventErr = responseFailureError(event, map[string]any{"reason": "unexpected terminal status", "response": event.Response, "events": result.Events})
+				eventErr = responseFailureError(event)
 				break
 			}
 			// Like Codex, consume output_item.done items. Antigravity through LiteLLM can
@@ -267,7 +276,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			semanticProgress = true
 			eventErr = providerio.ErrComplete
 		case EventFailed, EventIncomplete, EventError:
-			eventErr = responseFailureError(event, map[string]any{"terminal": event, "events": result.Events})
+			eventErr = responseFailureError(event)
 		}
 		if evidence != nil {
 			var terminal json.RawMessage
@@ -280,7 +289,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	}
 	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleResponses, dispatch)
 	if err == io.EOF {
-		return nil, &protocol.ProviderTransientError{Cause: errors.New("provider stream ended without response.completed")}
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Responses stream ended without response.completed"}
 	}
 	if err != nil {
 		return nil, err
@@ -288,78 +297,129 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	return result, nil
 }
 
-func responseFailureError(event Event, evidence map[string]any) error {
-	code := responseFailureCode(event)
-	message := responseFailureMessage(event)
-	if code == "request_timeout" || code == "server_error" || code == "server_is_overloaded" || code == "model_at_capacity" ||
-		message == "Our servers are currently overloaded. Please try again later." ||
-		message == "Selected model is at capacity. Please try a different model." {
-		return &protocol.ProviderTransientError{Cause: errors.New(message)}
+// failureCode is an error code from a Responses failure event. The set is open: OpenAI adds
+// codes; providerio.CodeKind maps the ones that name a failure kind.
+type failureCode string
+
+const failureInvalidRequest failureCode = "invalid_request_error"
+
+// UnmarshalJSON accepts a string or a number: some upstreams report numeric codes, and one odd
+// field must not discard the rest of the diagnostic.
+func (code *failureCode) UnmarshalJSON(data []byte) error {
+	var text string
+	if err := json.Unmarshal(data, &text); err == nil {
+		*code = failureCode(text)
+		return nil
 	}
-	return &protocol.KnownFailureError{Message: message, Evidence: evidence}
+	var number json.Number
+	if err := json.Unmarshal(data, &number); err != nil {
+		return fmt.Errorf("Responses error code is neither a string nor a number: %w", err)
+	}
+	*code = failureCode(number)
+	return nil
 }
 
-// Only read diagnostic fields from the terminal event. Other fields can contain the request,
-// including its instructions. The journal retains the full event for inspection.
-func responseFailureMessage(event Event) string {
-	type diagnostic struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
-	}
+// Some capacity failures arrive with a message and no code.
+const (
+	messageServersOverloaded = "Our servers are currently overloaded. Please try again later."
+	messageModelAtCapacity   = "Selected model is at capacity. Please try a different model."
+)
+
+type failureDiagnostic struct {
+	Code    failureCode `json:"code"`
+	Message string      `json:"message"`
+}
+
+// failure holds only the diagnostic fields of a terminal event. Other fields can contain the
+// request, including its instructions. The journal retains the full event for inspection.
+type failure struct {
+	eventType EventType
+	// detail is the first diagnostic with a code or message. Its code decides the failure kind and
+	// it is shown to the user, so both always describe the same error object.
+	detail           failureDiagnostic
+	incompleteReason string
+}
+
+func parseFailure(event Event) failure {
+	parsed := failure{eventType: event.Type}
 	var wire struct {
-		diagnostic
-		Error    diagnostic `json:"error"`
+		failureDiagnostic
+		Error    failureDiagnostic `json:"error"`
 		Response struct {
-			Error             diagnostic `json:"error"`
-			ProviderError     diagnostic `json:"provider_error"`
+			Error             failureDiagnostic `json:"error"`
+			ProviderError     failureDiagnostic `json:"provider_error"`
 			IncompleteDetails struct {
 				Reason string `json:"reason"`
 			} `json:"incomplete_details"`
 		} `json:"response"`
 	}
-	if err := json.Unmarshal(event.Raw, &wire); err == nil {
-		for _, detail := range []diagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.diagnostic} {
-			code, message := strings.TrimSpace(detail.Code), strings.TrimSpace(detail.Message)
-			switch {
-			case message != "" && code != "":
-				return fmt.Sprintf("%s (%s)", message, code)
-			case message != "":
-				return message
-			case code != "":
-				return fmt.Sprintf("The Responses API reported an error (%s).", code)
-			}
-		}
-		if reason := strings.TrimSpace(wire.Response.IncompleteDetails.Reason); reason != "" {
-			return fmt.Sprintf("The Responses API returned an incomplete response (%s).", reason)
+	if json.Unmarshal(event.Raw, &wire) != nil {
+		return parsed
+	}
+	for _, detail := range []failureDiagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.failureDiagnostic} {
+		detail = failureDiagnostic{Code: failureCode(strings.TrimSpace(string(detail.Code))), Message: strings.TrimSpace(detail.Message)}
+		if parsed.detail == (failureDiagnostic{}) {
+			parsed.detail = detail
 		}
 	}
-	if event.Type == EventIncomplete {
+	parsed.incompleteReason = strings.TrimSpace(wire.Response.IncompleteDetails.Reason)
+	return parsed
+}
+
+func (f failure) kind() protocol.ProviderFailureKind {
+	switch {
+	case f.requestBlocked():
+		return protocol.ProviderFailureBlocked
+	case f.detail.Message == messageServersOverloaded || f.detail.Message == messageModelAtCapacity:
+		return protocol.ProviderFailureOverloaded
+	}
+	if kind := providerio.CodeKind(string(f.detail.Code)); kind != "" {
+		return kind
+	}
+	switch f.incompleteReason {
+	case "max_output_tokens":
+		return protocol.ProviderFailureOutputLimit
+	case "content_filter":
+		return protocol.ProviderFailureContentFilter
+	}
+	return protocol.ProviderFailureRejected
+}
+
+// The ChatGPT subscription route can fail a stream with a bare "Request blocked." before any
+// output. The block is not tied to the request content. On 2026-12-16 it ended three staging
+// Sessions within about 45 minutes on gpt-6.3-astra: 9fd3b9e0-c338-4b76-8f0f-64e440a45106,
+// 1f62672c-88a6-4af5-8dc0-3f78a4f416e2 (intent b575f7a6-5bcc-4e8c-a56b-8143cc6b435a, response
+// resp_pbjPcNco…) and ff2ea48a-5ae4-4c94-85e6-e4f544d15366. The rebuilt b575f7a6 request,
+// resent through LiteLLM with the same key and headers, completed 3 of 3 times, so it is the
+// retried blocked kind. Other invalid_request_error failures are rejected.
+func (f failure) requestBlocked() bool {
+	return f.detail.Code == failureInvalidRequest && f.detail.Message == "Request blocked."
+}
+
+func (f failure) message() string {
+	code, message := f.detail.Code, f.detail.Message
+	switch {
+	case message != "" && code != "":
+		return fmt.Sprintf("%s (%s)", message, code)
+	case message != "":
+		return message
+	case code != "":
+		return fmt.Sprintf("The Responses API reported an error (%s).", code)
+	case f.incompleteReason != "":
+		return fmt.Sprintf("The Responses API returned an incomplete response (%s).", f.incompleteReason)
+	case f.eventType == EventIncomplete:
 		return "The Responses API returned an incomplete response."
 	}
 	return "The Responses API reported a failed response."
 }
 
-func responseFailureCode(event Event) string {
-	type diagnostic struct {
-		Code string `json:"code"`
-	}
-	var wire struct {
-		diagnostic
-		Error    diagnostic `json:"error"`
-		Response struct {
-			Error         diagnostic `json:"error"`
-			ProviderError diagnostic `json:"provider_error"`
-		} `json:"response"`
-	}
-	if err := json.Unmarshal(event.Raw, &wire); err != nil {
-		return ""
-	}
-	for _, detail := range []diagnostic{wire.Response.Error, wire.Response.ProviderError, wire.Error, wire.diagnostic} {
-		if code := strings.TrimSpace(detail.Code); code != "" {
-			return code
-		}
-	}
-	return ""
+func responseFailureError(event Event) error {
+	parsed := parseFailure(event)
+	return &protocol.ProviderFailure{Kind: parsed.kind(), Message: parsed.message()}
+}
+
+func malformedStream(reason string, cause error) error {
+	return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Responses stream: " + reason, Cause: cause}
 }
 
 func providerItemIdentity(item Item) string {

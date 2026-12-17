@@ -1,0 +1,1 @@
+basalt-v080-check --drafter mtp --gpu 0,1 --gpu-mode split --max-running 4 --ple-io direct

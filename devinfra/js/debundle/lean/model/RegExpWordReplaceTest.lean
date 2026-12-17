@@ -1,18 +1,20 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
 open CoreJS
 
+private def call {W : World} : Call W := Machine.call 80
+
 private def regexpLiteral {W : World} (pattern flags : String) : M W Val :=
-  evalExpr 80 { vars := [], this := .undef } (.regexp ⟨pattern, flags⟩)
+  ModelTest.runValue 80 { vars := [], this := .undef } (.regexp ⟨pattern, flags⟩)
 
 private def replaceWith {W : World} (pattern flags input replacement : String) :
     M W (Val × Val) := do
   let regexp ← regexpLiteral pattern flags
-  let call := callFn 80
   let method ← getProp call (.str input) (.str "replace")
   let result ← call method (.str input) [regexp, .str replacement]
   let lastIndex ← getProp call regexp (.str "lastIndex")
@@ -22,25 +24,25 @@ private def scenario : M World.probe (List Val) := do
   let label ← replaceWith "\\bCtrlOrCmd\\b" "gi"
     "ctrlorcmd+CtrlOrCmd+CtrlOrCmd_+xCtrlOrCmd" "Ctrl"
   let names ← replaceWith "\\b(Enter|Return)\\b" "i" "return ENTER" "Enter"
-  let regexp ← construct 80 (.host "%RegExp%") [.str "\\bcat\\b", .str "g"]
+  let regexp ← Machine.construct 80 (.host "%RegExp%") (.host "%RegExp%") [.str "\\bcat\\b", .str "g"]
   let input := Val.str "cat catapult cat"
-  let method ← getProp (callFn 80) input (.str "replace")
-  let constructed ← callFn 80 method input [regexp, .str "x"]
-  pure [label.1, label.2, names.1, constructed]
+  let method ← getProp call input (.str "replace")
+  let constructed ← call method input [regexp, .str "x"]
+  let deleted ← replaceWith "\\b(cat|dog)\\b" "gi" "cat,dog!CAT" ""
+  let first ← replaceWith "\\bcat\\b" "" "cat.cat" "🐾"
+  pure [label.1, label.2, names.1, constructed, deleted.1, first.1]
 
 private def literalClass : M World.probe (Val × Val) :=
   replaceWith "[a|_\\[\\]]" "g" "🙂a|b_[Q]" "-"
 
 private def dirtyLastIndex : M World.probe Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
-  let call := callFn 80
   let _ ← setProp call regexp (.str "lastIndex") (.num 1)
   let method ← getProp call (.str "cat cat") (.str "replace")
   call method (.str "cat cat") [regexp, .str "x"]
 
 private def unsupportedPattern : M World.probe Val := do
   let regexp ← regexpLiteral "\\bca.\\b" "g"
-  let call := callFn 80
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [regexp, .str "x"]
 
@@ -61,14 +63,12 @@ private def replacementFallbackWorld : World :=
 
 private def shadowedSymbolReplace : M replacementFallbackWorld Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
-  let call := callFn 80
-  let _ ← setProp call regexp (.wellKnownSymbol .replace) (.host "custom replace")
+  let _ ← setProp call regexp (.symbol (.wellKnown .replace)) (.host "custom replace")
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [regexp, .str "x"]
 
 private def shadowedExec : M replacementFallbackWorld Val := do
   let regexp ← regexpLiteral "\\bcat\\b" "g"
-  let call := callFn 80
   let _ ← setProp call (.obj regexpProto) (.str "exec") (.host "custom exec")
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [regexp, .str "x"]
@@ -77,10 +77,9 @@ private def inheritedReplaceAccessor : M replacementFallbackWorld Val := do
   let prototype ← alloc
     { proto := some objectProto,
       props :=
-        [(.wellKnownSymbol .replace,
+        [(.symbol (.wellKnown .replace),
           .accessor (.host "inherited Symbol.replace getter") .undef false true)] }
   let search ← alloc { proto := some prototype, props := [] }
-  let call := callFn 80
   let method ← getProp call (.str "cat") (.str "replace")
   call method (.str "cat") [.obj search, .str "x"]
 

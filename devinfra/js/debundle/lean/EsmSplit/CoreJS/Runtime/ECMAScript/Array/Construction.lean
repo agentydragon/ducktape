@@ -15,7 +15,7 @@ variable {W : World}
 without creating an indexed property; all other arguments create dense data
 properties. Keeping length separate avoids allocating billions of holes. -/
 def constructedArrayObject (length : Nat) (values : List Val) : Obj :=
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       (values.zipIdx.map fun (v, i) =>
         (PropertyKey.str (toString i), Property.data v true true true)) ++
@@ -31,21 +31,26 @@ def constructArray (args : List Val) : M W Val :=
     if n == Float.ofNat length && length ≤ 4294967295 then
       .obj <$> alloc (constructedArrayObject length [])
     else
-      throwErr .range "invalid array length"
+      Error.raiseNative .range "invalid array length"
   | _ =>
     if args.length ≤ 4294967295 then
       .obj <$> alloc (constructedArrayObject args.length args)
     else
-      throwErr .range "invalid array length"
+      Error.raiseNative .range "invalid array length"
 
-/-- [IsArray](https://tc39.es/ecma262/#sec-isarray) follows a Proxy's target without
-looking up any handler traps. CoreJS constructs live proxies with non-Proxy targets,
-so one target lookup reaches the array brand. The host owns opaque proxies and
-their revocation state. -/
+/-- Follow live Proxy slots without consulting any handler. At the bound
+require an ordinary target, so a deeper chain never reports a false brand. -/
+def arrayBrand : Nat → Addr → M W Val
+  | 0, a => do return .bool (← getNonProxyObj a).array
+  | depth + 1, a => do
+    match ← inspectProxy (.obj a) with
+    | some proxy => arrayBrand depth proxy.target
+    | none => return .bool (← getNonProxyObj a).array
+
+/-- [IsArray](https://tc39.es/ecma262/#sec-isarray) covers the two Proxy
+layers constructible in CoreJS. Opaque proxies belong to the host. -/
 def arrayIsArray : Val → M W Val
-  | .obj a => do
-    let proxy ← inspectProxy (.obj a)
-    return .bool (← getNonProxyObj (proxy.map (·.target) |>.getD a)).array
+  | .obj a => arrayBrand 2 a
   | .host name => unknown s!"cannot determine the array brand of host value {name}"
   | _ => pure (.bool false)
 
@@ -57,14 +62,14 @@ def templateArrayObject (values : List Val) (raw : Option Val) : Obj :=
   let length :=
     (PropertyKey.str "length", Property.data (.num (Float.ofNat values.length)) false false false)
   let extra := raw.toList.map fun v => (PropertyKey.str "raw", Property.data v false false false)
-  { proto := some arrayProto, array := true, frozen := true, props := items ++ [length] ++ extra }
+  { proto := some arrayProto, kind := .array, extensible := false, props := items ++ [length] ++ extra }
 
 /-- Array elisions increase length without defining the corresponding index. -/
 def sparseArrayObject (holes : List Nat) (values : List Val) : Obj :=
   let items :=
     (values.zipIdx.filter fun (_, i) => !(holes.contains i)).map fun (v, i) =>
       (PropertyKey.str (toString i), Property.data v true true true)
-  { proto := some arrayProto, array := true,
+  { proto := some arrayProto, kind := .array,
     props :=
       items ++
         [(PropertyKey.str "length",

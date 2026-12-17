@@ -44,7 +44,7 @@ Start with `environments__list` (or `agentplane environments list`). Its MCP inp
 ```
 
 Under caller Identity authority, Environment discovery lists only current, non-deleting Sandboxes
-bound to your exact Identity. Follow each returned continuation with the same caller and profile.
+bound to your exact Identity or covered by an Environment `read` grant. Follow each returned continuation with the same caller and profile.
 An empty final page means you have exhausted that view. A known Sandbox may belong to another
 Identity. Identity descriptors return `identity_name` and omit `execution_account`.
 
@@ -65,8 +65,8 @@ Identity you queried before concluding that a Session, Environment or turn is mi
 If the task requires a target outside that view, inspect the live catalog for an Action offering
 service authority. Submit a separate request for the narrowest read that answers the question;
 include the target and the reason for wider access in its title or description. Use the identifiers
-its schema requires. For example, `orchestration_v1/read_turns`, where offered, needs the
-Session UUID and the correct Sandbox name and UID. Approval allows the Action to use its service
+its schema requires. For example, `history/read_turns` takes a Session UUID without a Sandbox
+lookup. Approval allows the Action to use its service
 principal; the backend still enforces that principal's grants and the request's target and filters.
 
 For a retained thread whose Session UUID you already have, first inspect
@@ -83,7 +83,7 @@ Use the actual Session UUID and describe the purpose of the read for the operato
 returned Action request ID; a pending receipt contains no turns.
 
 Choose a returned `target` and refresh it with `environments__get` (CLI: `agentplane environments get`).
-Keep the complete namespace/name/UID tuple; a replacement with the same name is a different target.
+Keep the UID; a replacement with the same name has a different UID and is a different target.
 Check the returned Identity, readiness, workspace, and
 `configurations`. Proceed only with a configured workspace root and an offered native harness/model
 or an operator-supplied central model; choose a
@@ -108,8 +108,8 @@ the target remains unready, stop and ask the operator.
 
 ## MCP call recipe
 
-Replace every `<...>` placeholder with a returned value: copy `target` from an
-`environments__list` item, and use `configurations` and `workspace.root` from `environments__get`.
+Replace every `<...>` placeholder with a returned value: copy `name` and `uid` from an
+`environments__list` item into `target`, and use `configurations` and `workspace.root` from `environments__get`.
 Placeholders are not literal inputs. The UUIDs below are explicit caller-minted examples; mint unique
 IDs for each real Session and input. Omit `reasoning_effort` if the selected configuration offers none.
 
@@ -118,9 +118,8 @@ Refresh the exact target from discovery with `environments__get`:
 ```json
 {
   "target": {
-    "namespace": "<target.namespace from discovery>",
-    "name": "<target.name from discovery>",
-    "uid": "<target.uid from discovery>"
+    "name": "<name from discovery>",
+    "uid": "<uid from discovery>"
   }
 }
 ```
@@ -132,7 +131,7 @@ using the same service profile to obtain its current eligibility and token:
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
+  "target": { "name": "<name>", "uid": "<uid>" },
   "resume_token": "<resume_token from the fresh environments__get>"
 }
 ```
@@ -143,7 +142,7 @@ snapshot again before creating a Session or submitting input:
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" }
+  "target": { "name": "<name>", "uid": "<uid>" }
 }
 ```
 
@@ -152,7 +151,10 @@ the operator before creating or submitting new work. An uncertain resume reply i
 refresh the same target and use only a fresh descriptor's token for another explicit request. Never
 replay an earlier input or execution request.
 
-`sessions__create` works only on an environment that runs as your own Identity; any other is refused.
+For `sessions__create` under caller authority, supply `execution_identity` (name and UID) when
+creating as another Identity. It defaults to your own. Require an explicit Session `create` grant
+even for self, and `bind_session` for placement. Discovery grants neither. To submit work to another
+Identity's Session you also need `control`.
 For a native Session, call `sessions__create` with `harness` and `model` from one returned `configurations` entry.
 For a central Session, use `HARNESS_CENTRAL_SAMPLER` and a configured central model name supplied by the
 operator. In either case, put a
@@ -160,7 +162,7 @@ unique directory below the returned `workspace.root` in `cwd`:
 
 ```json
 {
-  "target": { "namespace": "<target.namespace>", "name": "<target.name>", "uid": "<target.uid>" },
+  "target": { "name": "<name>", "uid": "<uid>" },
   "session_id": "11111111-1111-4111-8111-111111111111",
   "spec": {
     "harness": "<configurations[0].harness>",

@@ -11,12 +11,15 @@ test("allocation-only tables move to workers and keep their shared identities", 
   const out = path.join(process.env.TEST_TMPDIR, "tables-split");
   const run = spawnSync(
     process.env.OPERATIONS,
-    ["--placement-only", path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
+    [path.join(fixture, "entry.mjs"), path.join(fixture, "operations.json"), out],
     { encoding: "utf8" }
   );
   assert.ifError(run.error);
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout).modules.toSorted(), ["entry.mjs", "index.mjs", "tables.mjs"]);
+  const verdict = JSON.parse(run.stdout);
+  assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "index.mjs", "tables.mjs"]);
+  assert.equal(verdict.guarantee, "all-outcomes");
+  assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
   const original = observeModule(path.join(fixture, "consumer.mjs"));
   assert.deepEqual(original, {
     output:

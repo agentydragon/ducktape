@@ -64,9 +64,13 @@ intrinsic construction/stack access have new behavior. -/
         | _ => answer (.unknown "reentrant stack operation") s
     match msg with
     | .host Error.identity target [] true =>
-      if (handle? target).isNone || handle? target != handle? s.ctor || s.captured.isSome then
+      -- hostNew sends the intrinsic identity for the realm's Error. Read
+      -- the live descriptor through the heap handle saved by prepare.
+      let .host Error.identity := target |
         return (.unknown "unsupported Error new target or second capture", s)
-      return ask (.prim .getOwnPropertyDescriptor [target, key "stackTraceLimit"]) .limitDescriptor s
+      if (handle? s.ctor).isNone || s.captured.isSome then
+        return (.unknown "unsupported Error new target or second capture", s)
+      return ask (.prim .getOwnPropertyDescriptor [s.ctor, key "stackTraceLimit"]) .limitDescriptor s
     | .host fn this [] false =>
       if fn == getStack then
         if (handle? this).isNone || (s.receiver.bind handle?) != handle? this then return (.unknown "borrowed stack getter", s)
@@ -92,11 +96,8 @@ intrinsic construction/stack access have new behavior. -/
     hostIn := fun o k => liftOpt (base.hostIn o k)
     hostGetValue := fun o k s =>
       if o == "window" && k == slot then some (s.slot, s) else liftOpt (base.hostGetValue o k) s
-    hostSetHandle := fun o k h fn s =>
-      if o == "window" && k == slot then some (.ret .undef, {s with slot := .handle h})
-      else liftOpt (base.hostSetHandle o k h fn) s
     hostSet := fun o k v s =>
-      if o == "window" && k == slot then some (.ret .undef, {s with slot := .prim v})
+      if o == "window" && k == slot then some (.ret .undef, {s with slot := v.value})
       else liftOpt (base.hostSet o k v) s
     talk := fun msg s => talk msg s fun _ => liftPage (base.talk msg) s }
 

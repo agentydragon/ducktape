@@ -1,14 +1,15 @@
 module
 
 public import EsmSplit.CoreJS.LinkedPivot
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.EvalFrame
+public import EsmSplit.CoreJS.RegionLocal
 public import EsmSplit.CoreJS.Request.Allocation
 public import EsmSplit.CoreJS.Reachability
 public import EsmSplit.CoreJS.HostPromise
 public import EsmSplit.CoreJS.IntrinsicInitializer
 public import EsmSplit.CoreJS.StringInitializer
 public import EsmSplit.CoreJS.StructuralRefusal
-public import EsmSplit.CoreJS.SyntaxMatch
+public import EsmSplit.CoreJS.UnitMatch
 public import Std.Data.HashSet
 
 public section
@@ -19,12 +20,10 @@ framing theorem separately. -/
 
 namespace CoreJS.LinkedBehavior
 
-@[expose] def inRegion (region : Nat) (env : Env) (name : Name) : Bool :=
-  (env.vars.lookup name).all fun a => a.region == region
-
-theorem inRegion_owns {region env name} (h : inRegion region env name = true) {c : Addr}
-    (found : env.vars.lookup name = some c) : c.region = region := by
-  simpa [inRegion, found] using h
+/-- The declaration allocates only and writes its own region. Its initializer may read foreign cells. -/
+@[expose] def ownedAllocDecl : LinkedUnit → Bool
+  | (id, .decl _ name e, env) => e.allocOnly && inRegion (id + 1) env name
+  | _ => false
 
 /-- A declaration can be the pivot if its initializer only allocates and its
 writes and currently read cells lie in its own region. A retained opaque
@@ -32,7 +31,7 @@ closure declaration has the same property when its written cells are local. -/
 @[expose] def localPivotOk (pivot : LinkedUnit) : Bool :=
   let owns := inRegion (pivot.id + 1) pivot.env
   match pivot.stmt with
-  | .decl _ name e => e.allocOnly && owns name && e.readsNow.all owns
+  | .decl _ _ e => ownedAllocDecl pivot && e.readsNow.all owns
   | .opaque _ decls _ _ (.closures _) => decls.all (owns ·.1)
   | _ => false
 
@@ -40,7 +39,7 @@ theorem localPivotOk_sound {W : World} {pivot : LinkedUnit} (ok : localPivotOk p
     (fuel : Nat) :
     Local (pivot.id + 1) (fun _ => False) (execStmt fuel pivot.env pivot.stmt : M W Flow) := by
   obtain ⟨id, stmt, env⟩ := pivot
-  cases stmt <;> simp only [localPivotOk] at ok
+  cases stmt <;> simp only [localPivotOk, ownedAllocDecl] at ok
   case decl kind name
     initial =>
     simp only [Bool.and_eq_true, List.all_eq_true] at ok
@@ -190,16 +189,6 @@ theorem accessOk_outsideRegion {r : Nat} {W : World} {s : State W}
     funext fun n => propext (outsideRegion_iff r n)
   exact allowed ▸ accessOk_iff.mp ok
 
-private def isModuleReceiver : Val → Bool
-  | .undef => true
-  | _ => false
-
-private theorem isModuleReceiver_eq {v : Val} (h : isModuleReceiver v = true) : v = .undef := by
-  cases v <;>
-    first
-    | rfl
-    | contradiction
-
 private theorem capture_mem {env : Env} {i : ScopeIndex} (hi : i.vars = env.vars)
     (free : List Name) (n : HeapNode) :
     n ∈ (free.filterMap fun x => i.map[x]?.map HeapNode.cell) ++
@@ -229,100 +218,39 @@ where
           (u.env.home.toList.map HeapNode.obj ++ u.env.this.nodes),
         capture_mem hi u.stmt.free⟩ :: go (some i) us
 
+/-- The next requested unit in the unplaced rows. Only a displaced unit
+or a change of successor can require gathering captured initializers. -/
+structure PreparedUnit.Pivot (remaining : List PreparedUnit) (id : Nat) where
+  crossed : List PreparedUnit
+  pivot : PreparedUnit
+  suffix : List PreparedUnit
+  regions : List Nat
+  split : remaining = crossed ++ pivot :: suffix
+  requested : pivot.unit.id = id
+
+/-- Search for the first occurrence once. Keep captures lazy when the pivot
+and its successor already agree with the requested order. -/
+def PreparedUnit.selectPivot? (remaining : List PreparedUnit) (id : Nat) (next : Option Nat) :
+    Option (PreparedUnit.Pivot remaining id) :=
+  go [] remaining rfl
+where
+  go (rev : List PreparedUnit) : (us : List PreparedUnit) → remaining = rev.reverse ++ us →
+      Option (PreparedUnit.Pivot remaining id)
+    | [], _ => none
+    | u :: us, split =>
+      if h : u.unit.id = id then
+        let regions := if rev.isEmpty && us.head?.map (·.unit.id) == next then []
+          else (u.nodes.get.map (·.addr.region)).filter (· != u.unit.id + 1)
+        some ⟨rev.reverse, u, us, regions, split, h⟩
+      else
+        go (u :: rev) us (by simpa using split)
+
 theorem PreparedUnit.ofUnits_units (us : List LinkedUnit) :
     (PreparedUnit.ofUnits us).map PreparedUnit.unit = us := by
   suffices ∀ prev, (PreparedUnit.ofUnits.go prev us).map PreparedUnit.unit = us from this none
   induction us with
   | nil => intro; rfl
   | cons u us ih => intro prev; simp [PreparedUnit.ofUnits.go, ih]
-
-private def sameUnit? (u v : LinkedUnit) (iu iv : ScopeIndex) (hu : iu.vars = u.env.vars)
-    (hv : iv.vars = v.env.vars) : Option (PLift (SameUnit u v)) := do
-  let tag ←
-    if h : u.id = v.id then
-      some (PLift.up h)
-    else
-      none
-  let st ← SyntaxMatch.stmtEq u.stmt v.stmt
-  let receiver ←
-    if h : isModuleReceiver u.env.this && isModuleReceiver v.env.this then
-      have both : isModuleReceiver u.env.this = true ∧ isModuleReceiver v.env.this = true := by
-        simpa only [Bool.and_eq_true] using h
-      some (PLift.up ((isModuleReceiver_eq both.1).trans (isModuleReceiver_eq both.2).symm))
-    else
-      none
-  let home ←
-    if h : u.env.home == v.env.home then
-      some (PLift.up (beq_iff_eq.1 h))
-    else
-      none
-  if names : u.stmt.free.all (fun x => iu.map[x]? == iv.map[x]?) then
-    return ⟨tag.down, st.down, ⟨receiver.down, home.down, fun x hx => by
-      rw [← hu, ← hv, ← iu.exact, ← iv.exact]
-      exact beq_iff_eq.1 (List.all_eq_true.mp names x hx)⟩⟩
-  else
-    none
-
-/-- Identify the first reason two linked unit lists fail `sameUnits?`. The
-check is diagnostic only; `sameUnits?` remains the proof-producing authority. -/
-private def firstLinkedScheduleDifferenceFrom (position : Nat)
-    (cu cv : Option ScopeIndex) : List LinkedUnit → List LinkedUnit → Option LinkedScheduleDifference
-  | [], [] => none
-  | source :: sources, candidate :: candidates => Id.run do
-    let ⟨is, _⟩ := ScopeIndex.of source.env.vars cu
-    let ⟨ic, _⟩ := ScopeIndex.of candidate.env.vars cv
-    if source.id != candidate.id then
-      return some (.unitOrder position source.id candidate.id)
-    if (SyntaxMatch.stmtEq source.stmt candidate.stmt).isNone then
-      return some (.statement position source.id)
-    if !(isModuleReceiver source.env.this && isModuleReceiver candidate.env.this) then
-      return some (.receiver position source.id)
-    if source.env.home != candidate.env.home then
-      return some (.homeObject position source.id)
-    if let some name := source.stmt.free.find? (fun name => is.map[name]? != ic.map[name]?) then
-      return some (.scopeBinding position source.id name)
-    firstLinkedScheduleDifferenceFrom (position + 1) (some is) (some ic) sources candidates
-  | sources, candidates =>
-    some (.unitCount (position + sources.length) (position + candidates.length))
-
-def firstLinkedScheduleDifference (source candidate : List LinkedUnit) :
-    Option LinkedScheduleDifference :=
-  firstLinkedScheduleDifferenceFrom 0 none none source candidate
-
-private def sameUnitsFrom (cu cv : Option ScopeIndex) :
-    (u v : List LinkedUnit) → Option (PLift (SameUnits u v))
-  | [], [] => some ⟨.nil⟩
-  | x :: xs, y :: ys => do
-    let ⟨iu, hu⟩ := ScopeIndex.of x.env.vars cu
-    let ⟨iv, hv⟩ := ScopeIndex.of y.env.vars cv
-    let head ← sameUnit? x y iu iv hu hv
-    let tail ← sameUnitsFrom (some iu) (some iv) xs ys
-    return ⟨.cons head.down tail.down⟩
-  | _, _ => none
-
-def sameUnits? (u v : List LinkedUnit) : Option (PLift (SameUnits u v)) :=
-  sameUnitsFrom none none u v
-
-/-- Compare proposals by their original graph-unit identities. Cache the
-scope indices in each schedule's own order, where module units share them. -/
-def unmatchedUnitIds (source candidate : List LinkedUnit) : Std.HashSet Nat := Id.run do
-  let mut byId : Std.HashMap Nat (Σ u : LinkedUnit, { i : ScopeIndex // i.vars = u.env.vars }) := {}
-  let mut prev : Option ScopeIndex := none
-  for u in source do
-    let ⟨i, exactScope⟩ := ScopeIndex.of u.env.vars prev
-    byId := byId.insert u.id ⟨u, i, exactScope⟩
-    prev := some i
-  let mut unmatched : Std.HashSet Nat := {}
-  prev := none
-  for v in candidate do
-    let ⟨iv, hv⟩ := ScopeIndex.of v.env.vars prev
-    prev := some iv
-    let matched := match byId[v.id]? with
-      | none => false
-      | some ⟨u, iu, hu⟩ => (sameUnit? u v iu iv hu hv).isSome
-    unless matched do
-      unmatched := unmatched.insert v.id
-  return unmatched
 
 /-- The frame checks for moving a unit ahead of a block in the current
 schedule. The prefix must also preserve the frame from the initial linked state. -/
@@ -408,8 +336,9 @@ def regionAccessPath {w : World} (ready : State w) (root : RegionPathRoot)
         let .obj addr := src | none
         let code ← (ready.objAt addr).bind (·.code)
         match code with
-        | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ =>
+        | .closure _ env _ | .derivedFields env _ | .derivedBody _ _ _ env _ | .awaitResume _ env _ _ _ =>
           (envCaptureOf? env node).map .closureCapture
+        | .awaitContinuation .. => none
         | .opaque _ _ cells _ => do
           let .cell addr := node | none
           let slot ← cells.findIdx? (· == some addr)
@@ -490,13 +419,6 @@ def checkPivot {w : World} (ready : State w) (incoming : Thunk (Option (Incoming
         ⟨movedRegionSubject pivot, .windowScope unit access⟩
         (movedRegionAccessReason ordinal (some unit))
     | none => StructuralRefusal.coded .movedRegionAccess (movedRegionAccessReason ordinal none)
-  if (incoming.get).isNone then
-    if ok : pivotFrameOk ready pre crossed pivot = true then
-      return ⟨pivotFrameOk_sound ok⟩
-    else if accessOk ready [] (outsideRegion r) then
-      throw (offender ())
-    else
-      throw (exposed ())
   let some ⟨access⟩ := outsideAccess? ready incoming r | throw (exposed ())
   if scopes : (pre ++ crossed).all (unitEnvOk r) = true then
     return ⟨access, by simpa only [List.map_append] using isolatedUnits_of_check scopes⟩

@@ -2,8 +2,10 @@ syntax = "proto3";
 
 package agentplane.app;
 
+import "agentplane/app/public_config.proto";
 import "agentplane/proto/journal_stats.proto";
 import "agentplane/proto/session.proto";
+import "agentplane/sandboxes/runtimeconfig/catalog.proto";
 import "agentplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
@@ -102,7 +104,7 @@ service AppService {
   // Dispatcher, which owns durable admission, delivery, and opening status.
   rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse) {
     option (google.api.http) = {
-      post: "/sandboxes/{name}/sessions"
+      post: "/environment-uids/{sandbox_uid}/sessions"
       body: "*"
       response_body: "session"
     };
@@ -111,23 +113,21 @@ service AppService {
 }
 
 message ListModelsResponse {
-  repeated ModelOption models = 1;
+  repeated agentplane.sandboxes.runtimeconfig.ModelOption models = 1;
   repeated HarnessModelOffers harnesses = 2;
 }
 
-message ModelOption {
-  string model = 1;
-  string display_name = 2;
-  repeated string reasoning_efforts = 3;
-}
-
+// The settings hold these as map<string, google.protobuf.ListValue>, which would reach the browser untyped.
 message HarnessModelOffers {
   agentplane.proto.Harness harness = 1;
   repeated string models = 2;
 }
 
 message ListSandboxPresetsResponse {
-  repeated SandboxPreset presets = 1;
+  // In the launch form's order.
+  repeated agentplane.app.config.SandboxPreset presets = 1;
+  // The ThreadPresets the presets name, by name.
+  map<string, agentplane.app.config.ThreadPreset> thread_presets = 2;
 }
 
 message GetJournalStatsResponse {
@@ -166,60 +166,14 @@ enum SystemComponentState {
 message GetFrontendConfigRequest {}
 
 message GetFrontendConfigResponse {
-  FrontendConfig frontend_config = 1;
+  agentplane.app.config.FrontendConfig frontend_config = 1;
 }
 
-message FrontendConfig {
-  TraceSearchSettings trace_search = 1;
-  LangfuseSearchSettings langfuse_search = 2;
-}
-
-message TraceSearchSettings {
-  string grafana_base_url = 1;
-  string tempo_datasource_uid = 2;
-  string deployment_environment = 3;
-}
-
-message LangfuseSearchSettings {
-  string base_url = 1;
-  string project_id = 2;
-  string session_metadata_key = 3;
-  reserved 4, 5;
-  reserved "sandbox_namespace_metadata_key", "sandbox_service_account_metadata_key";
-  // Langfuse metadata keys populated from the Sandbox's authenticated bound Identity. Both may be
-  // empty while an older App image's settings are being read; Sandbox links stay hidden then.
-  string sandbox_identity_metadata_key = 6;
-  string sandbox_identity_uid_metadata_key = 7;
-}
 message GetSandboxFormRequest {}
 
 message GetSandboxFormResponse {
   repeated string policy_sets = 1;
-  NewSandboxDefaults new_sandbox_defaults = 2;
-}
-
-message NewSandboxDefaults {
-  bool wake_on_send = 1;
-  optional int64 idle_suspend_after_seconds = 2;
-}
-
-message SandboxPreset {
-  string name = 1;
-  string title = 2;
-  string template = 3;
-  repeated string policy_sets = 4;
-  repeated string inbox_tags = 5;
-  SessionDefaults session_defaults = 6;
-  string bootstrap = 7;
-}
-
-message SessionDefaults {
-  agentplane.proto.Harness harness = 1;
-  string model = 2;
-  string cwd = 3;
-  optional string reasoning_effort = 4;
-  string instructions = 5;
-  string setup_script = 6;
+  agentplane.app.config.NewSandboxDefaults new_sandbox_defaults = 2;
 }
 
 message ThreadMetadataTarget {
@@ -304,7 +258,8 @@ message WatchThreadMetadataResponse {
 }
 
 message CreateSessionRequest {
-  string name = 1;
+  reserved 1, 6;
+  reserved "name", "identity_name";
   // Caller-minted UUID; reconcile an uncertain outcome with this identity, never a fresh opening.
   string session_id = 2;
   string sandbox_uid = 3;
@@ -314,9 +269,8 @@ message CreateSessionRequest {
   google.protobuf.Struct spec = 4;
   // Omitted selects the preset; null clears it; a string (including empty) replaces it.
   google.protobuf.Value setup_script = 5;
-  // The Identity the browser showed for the Sandbox (Sandbox.spec.identity). The app rejects a different current
-  // name, resolves its live UID from PolicyService, and forwards the exact (name, uid) to the Dispatcher.
-  string identity_name = 6;
+  // Expected Sandbox binding, confirmed against PolicyService before opening a Thread.
+  string identity_uid = 7;
 }
 
 message CreateSessionResponse {

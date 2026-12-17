@@ -93,6 +93,21 @@ describe("Markdown", () => {
     ).toBe(text);
   });
 
+  it("keeps incomplete Mermaid fences and compact previews as readable code", async () => {
+    mounted = await mountWithMantine(<Markdown source={"```mermaid\nflowchart LR\nA -->"} streaming diagrams />);
+    expect(mounted.container.querySelector(".ui-code-block")).not.toBeNull();
+    expect(mounted.container.querySelector(".ui-mermaid")).toBeNull();
+    await mounted.rerender(<Markdown source={"```mermaid\nflowchart LR\nA --> B\n```"} singleLine diagrams />);
+    expect(mounted.container.querySelector(".ui-code-inline")?.textContent).toContain("flowchart LR A --> B");
+    expect(mounted.container.querySelector(".ui-mermaid")).toBeNull();
+  });
+
+  it("does not render Mermaid unless the caller opts in", async () => {
+    const rendered = await render("```mermaid\nflowchart LR\nA --> B\n```");
+    expect(rendered.querySelector(".ui-code-block")).not.toBeNull();
+    expect(rendered.querySelector(".ui-mermaid")).toBeNull();
+  });
+
   it("coerces a registered fenced block into one highlighted inline run for a single-line preview", async () => {
     const rendered = await render(
       'Before the example:\n\n```python\ndef greet(name: str) -> str:\n    return "hello"\n```\nAfter the example.',

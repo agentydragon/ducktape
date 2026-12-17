@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	"github.com/sethvargo/go-retry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -36,6 +36,7 @@ type Cache struct {
 	mu sync.Mutex
 	// identities is replaced, never edited, once published, so a Snapshot can share it.
 	identities map[string]auth.Identity
+	byUID      map[string]auth.Identity
 	synced     bool
 	// brokenAt is when the last stream that had completed a snapshot ended; zero while that stream is live.
 	brokenAt time.Time
@@ -54,6 +55,7 @@ type Cache struct {
 type Snapshot struct {
 	Version    uint64
 	identities map[string]auth.Identity
+	byUID      map[string]auth.Identity
 	current    bool
 }
 
@@ -65,6 +67,33 @@ func (s Snapshot) Lookup(name string) (auth.Identity, bool, error) {
 	}
 	identity, ok := s.identities[name]
 	return identity, ok, nil
+}
+
+// LookupUID uses the same immutable view and freshness check as Lookup.
+func (s Snapshot) LookupUID(uid string) (auth.Identity, bool, error) {
+	if !s.current {
+		return auth.Identity{}, false, ErrStale
+	}
+	identity, ok := s.byUID[uid]
+	return identity, ok, nil
+}
+
+func (c *Cache) LookupUID(uid string) (auth.Identity, bool, error) {
+	return c.Snapshot().LookupUID(uid)
+}
+
+// WaitForUID waits for an Identity created through a different service to reach this view.
+// A stale view fails immediately, as in LookupUID.
+func (c *Cache) WaitForUID(ctx context.Context, uid string) (auth.Identity, error) {
+	for snapshot := c.Snapshot(); ; {
+		identity, found, err := snapshot.LookupUID(uid)
+		if err != nil || found {
+			return identity, err
+		}
+		if snapshot, err = c.WaitAfter(ctx, snapshot.Version); err != nil {
+			return auth.Identity{}, err
+		}
+	}
 }
 
 // List returns every live, not-deleting Identity, sorted by name, or ErrStale as Lookup does.
@@ -169,7 +198,7 @@ func (c *Cache) WaitFor(ctx context.Context, o Observation) error {
 // snapshotLocked is called with mu held.
 func (c *Cache) snapshotLocked() Snapshot {
 	c.refreshLocked()
-	return Snapshot{Version: c.version, identities: c.identities, current: c.publishedCurrent}
+	return Snapshot{Version: c.version, identities: c.identities, byUID: c.byUID, current: c.publishedCurrent}
 }
 
 // refreshLocked publishes a grace expiry the timer has not delivered yet, so no read answers from a view that has
@@ -188,6 +217,11 @@ func (c *Cache) publishLocked(identities map[string]auth.Identity) {
 	if current == c.publishedCurrent && maps.Equal(identities, c.identities) {
 		return
 	}
+	byUID := make(map[string]auth.Identity, len(identities))
+	for _, id := range identities {
+		byUID[id.UID] = id
+	}
+	c.byUID = byUID
 	c.identities, c.publishedCurrent = identities, current
 	c.version++
 	close(c.changed)
@@ -251,31 +285,13 @@ func (c *Cache) currentLocked() bool {
 
 // Run follows WatchIdentities, reconnecting with backoff, until ctx ends.
 func (c *Cache) Run(ctx context.Context) error {
-	backoff := retry.WithFullJitter(retry.WithCappedDuration(5*time.Second, retry.NewExponential(100*time.Millisecond)))
-	var failures uint64
-	for {
-		synced, err := c.follow(ctx)
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
+	return streaming.FollowSnapshots(ctx, c.follow, func(err error) {
 		slog.WarnContext(ctx, "Identity watch ended; reconnecting", "error", err)
-		if synced {
-			failures = 0
-		}
-		wait, _ := backoff(failures)
-		failures++
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
+	})
 }
 
 // follow runs one stream and reports whether it completed a snapshot before ending.
 func (c *Cache) follow(ctx context.Context) (bool, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	stream, err := c.policy.WatchIdentities(ctx, &policypb.WatchIdentitiesRequest{})
 	if err != nil {
 		return false, err

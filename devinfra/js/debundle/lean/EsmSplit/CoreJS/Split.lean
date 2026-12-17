@@ -1,9 +1,11 @@
 module
 
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
+public import EsmSplit.CoreJS.KeyLookup
+public import EsmSplit.CoreJS.LinkAllocation
 public import EsmSplit.CoreJS.Scope
 public import EsmSplit.CoreJS.Schedule
-public import EsmSplit.Plan
+public import EsmSplit.CoreJS.SplitProgram
 
 @[expose] public section
 
@@ -77,10 +79,6 @@ theorem initFunctions_same {us us' : List LinkedUnit} (h : SameUnits us us') :
                   simp only [Stmt.free, opaqueNames];
                   exact List.mem_append_right _ (List.mem_append_left _ hx)))
     | _ => rfl
-
-/-- What `declareTops` gives: for each statement, in order, its identity and a frame with the names it declares. -/
-def FramesOf (tops : List (Nat × Stmt)) (frames : List (Nat × List (Name × Addr))) : Prop :=
-  frames.map (fun f => (f.1, f.2.map (·.1))) = tops.map fun t => (t.1, t.2.bindings.map (·.1))
 
 theorem inRegion_ok {α : Type} {id : Nat} {m : M W α} {s s' : State W} {a : α}
     (h : inRegion id m s = .ok a s') : ∃ t t', m t = .ok a t' := by
@@ -174,8 +172,8 @@ own.
 Two facts connect `order_kept_preserves` to a plan that `Valid` accepts.
 
 - `split_holds_statements` is about lists only: a plan that runs the statements in the bundle's order gives a program
-  with the bundle's statements under their identities. `Program.evalOrder` of the split is `Plan.evalOrder`: the two
-  are the same function on the same graph (`split_visit`).
+  with the bundle's statements under their identities. `Program.evalOrder` of the split is `ModulePlan.evalOrder`: the
+  two are the same function on the same graph (`split_visit`).
 - `split_scopes_agree` is the substance: the checks of `Valid` (`Hygienic`, `Linkable`, `ExportsUnique`, `UniqueDefs`)
   make every statement's scope in its module agree with the bundle's one scope on the names the statement mentions.
   It needs the footprints to say what the text says (`FootprintsOfSyntax`), which Lean cannot know of footprints that
@@ -190,65 +188,16 @@ prove correspondence with JavaScript source or output bytes.
 account for assignments to imported bindings (`Target.frozen`).
 -/
 
-/-- A module of a plan as a module of the model. -/
-def moduleOf (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) (m : EsmSplit.Module) :
-    Module
-    where
-  name := m.name
-  imports :=
-    m.imports.map fun (source, names) =>
-      let exports := P.namedExports B source
-      { source, names := names.map fun u => (EsmSplit.exportNameFor exports u, u) }
-  body := m.stmts.filterMap fun i => (ss[i]?).map (i, ·)
-  exports := m.namedExports B
-
-/-- Look up an executable statement by its original source identity. A missing
-row is metadata (or an unsupported source unit) and contributes no CoreJS
-statement. Unlike `moduleOf`, this does not treat a compact row index as an
-original source identity. -/
-def indexedNumbered (source : List (Nat × Stmt)) (id : Nat) : Option (Nat × Stmt) :=
-  (source.lookup id).map fun stmt => (id, stmt)
-
-/-- Construct a plan module from statements carrying their original IDs. The
-plan still retains selectors for non-executable metadata, so its exports and
-authored ownership are derived from the full bundle. -/
-def moduleOfIndexed (source : List (Nat × Stmt)) (B : EsmSplit.Bundle) (P : EsmSplit.Plan)
-    (m : EsmSplit.Module) : Module
-    where
-  name := m.name
-  imports :=
-    m.imports.map fun (sourceName, names) =>
-      let exports := P.namedExports B sourceName
-      { source := sourceName, names := names.map fun u => (EsmSplit.exportNameFor exports u, u) }
-  body := m.stmts.filterMap (indexedNumbered source)
-  exports := m.namedExports B
-
-/-- The split of the bundle `ss` by the plan `P`. `B` has the footprints; of them only what the `export` statements
-publish is used. -/
-def splitProgram (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) : Program where
-  entry := P.entry
-  modules := P.mods.map (moduleOf ss B P)
-
-/-- The source-ID-aware version of `splitProgram`, for frontends whose
-executable units keep source ordinals with holes for non-executable metadata.
-The original dense constructor remains the compatibility path for lists whose
-IDs start at zero and are consecutive. -/
-def splitProgramIndexed (source : List (Nat × Stmt)) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) :
-    Program
-    where
-  entry := P.entry
-  modules := P.mods.map (moduleOfIndexed source B P)
-
 /-- The plan runs the statements in the bundle's order. -/
-def OrderKept (ss : List Stmt) (P : EsmSplit.Plan) : Prop :=
+def OrderKept (ss : List Stmt) (P : EsmSplit.ModulePlan) : Prop :=
   P.execOrder = List.range ss.length
 
-instance (ss : List Stmt) (P : EsmSplit.Plan) : Decidable (OrderKept ss P) := by
+instance (ss : List Stmt) (P : EsmSplit.ModulePlan) : Decidable (OrderKept ss P) := by
   unfold OrderKept; infer_instance
 
 /-- The footprints say what the text says: a statement's `defs` are the names it declares, and every name it
 mentions is one of those or among its `eager` and `lazy` names. -/
-def FootprintsOfSyntax (ss : List Stmt) (B : EsmSplit.Bundle) : Prop :=
+def FootprintsOfSyntax (ss : List Stmt) (B : EsmSplit.UnitSummaries) : Prop :=
   B.length = ss.length ∧
     ∀ i s,
       ss[i]? = some s →
@@ -256,7 +205,7 @@ def FootprintsOfSyntax (ss : List Stmt) (B : EsmSplit.Bundle) : Prop :=
           ∀ x ∈ s.free, x ∈ (B.stmt i).defs ∨ x ∈ (B.stmt i).eager ++ (B.stmt i).lazy
 
 /-- A decidable, statement-by-statement characterization of `FootprintsOfSyntax`. -/
-theorem footprintsOfSyntax_iff (ss : List Stmt) (B : EsmSplit.Bundle) :
+theorem footprintsOfSyntax_iff (ss : List Stmt) (B : EsmSplit.UnitSummaries) :
     FootprintsOfSyntax ss B ↔
       B.length = ss.length ∧
         ∀ i (h : i < ss.length),
@@ -271,32 +220,32 @@ theorem footprintsOfSyntax_iff (ss : List Stmt) (B : EsmSplit.Bundle) :
     obtain ⟨h1, h2, h3⟩ := h i hi
     exact ⟨fun x => ⟨h1 x, h2 x⟩, h3⟩
 
-instance (ss : List Stmt) (B : EsmSplit.Bundle) : Decidable (FootprintsOfSyntax ss B) :=
+instance (ss : List Stmt) (B : EsmSplit.UnitSummaries) : Decidable (FootprintsOfSyntax ss B) :=
   decidable_of_iff _ (footprintsOfSyntax_iff ss B).symm
 
 /-! ## The statements of the split -/
 
 section statements
 
-variable (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan)
+variable (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
 
 theorem split_find (m : String) :
     (splitProgram ss B P).find m = (P.find m).map (moduleOf ss B P) := by
-  simp only [Program.find, splitProgram, EsmSplit.Plan.find, List.find?_map]
+  simp only [Program.find, splitProgram, EsmSplit.ModulePlan.find, List.find?_map]
   rfl
 
 theorem split_visit :
     ∀ (fuel : Nat) (m : String) (st : List String × List String),
       (splitProgram ss B P).visit fuel m st = P.visit fuel m st := by
   intro fuel m st
-  unfold Program.visit EsmSplit.Plan.visit
+  unfold Program.visit EsmSplit.ModulePlan.visit
   congr 1
   funext name
   rw [split_find]
   cases P.find name <;> simp [moduleOf, Function.comp_def]
 
 theorem split_evalOrder : (splitProgram ss B P).evalOrder = P.evalOrder := by
-  simp only [Program.evalOrder, EsmSplit.Plan.evalOrder, split_visit]
+  simp only [Program.evalOrder, EsmSplit.ModulePlan.evalOrder, split_visit]
   simp [splitProgram]
 
 /-- Statement `i` of the bundle, with its identity, if there is one. -/
@@ -454,7 +403,7 @@ theorem split_regions (hperm : P.execOrder.Perm (List.range ss.length)) :
     · exact Or.inl h.symm
     · right
       have hmem : ss.length - 1 ∈ P.execOrder := hperm.mem_iff.2 (List.mem_range.2 (by omega))
-      simp only [EsmSplit.Plan.execOrder, List.mem_flatMap] at hmem
+      simp only [EsmSplit.ModulePlan.execOrder, List.mem_flatMap] at hmem
       obtain ⟨m, _, hm⟩ := hmem
       cases hf : P.find m with
       | none => simp [hf] at hm
@@ -469,7 +418,7 @@ theorem split_regions (hperm : P.execOrder.Perm (List.range ss.length)) :
 end statements
 
 /-- **A plan that runs every statement once gives a program with the bundle's statements.** -/
-theorem split_holds_statements {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
+theorem split_holds_statements {ss : List Stmt} {B : EsmSplit.UnitSummaries} {P : EsmSplit.ModulePlan}
     (hperm : P.execOrder.Perm (List.range ss.length)) :
     (Program.single ss).regions = (splitProgram ss B P).regions ∧
       (Program.single ss).tops = (splitProgram ss B P).tops := by
@@ -477,8 +426,8 @@ theorem split_holds_statements {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSp
   exact ⟨rfl, rfl⟩
 
 /-- A plan that `Valid` accepts runs every statement once. -/
-theorem valid_perm {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
-    (hvalid : EsmSplit.Valid B S P) (hlen : B.length = ss.length) :
+theorem valid_perm {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hlen : B.length = ss.length) :
     P.execOrder.Perm (List.range ss.length) := by
   obtain ⟨-, -, -, -, -, -, -, ⟨hnd, hlt, hall⟩, -⟩ := hvalid
   refine
@@ -486,7 +435,7 @@ theorem valid_perm {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P
       ⟨fun hx => ?_, fun hx => hall x (hlen ▸ hx)⟩
   exact List.mem_range.2 (hlen ▸ hlt x hx)
 
-theorem orderKept_perm {ss : List Stmt} {P : EsmSplit.Plan} (horder : OrderKept ss P) :
+theorem orderKept_perm {ss : List Stmt} {P : EsmSplit.ModulePlan} (horder : OrderKept ss P) :
     P.execOrder.Perm (List.range ss.length) := by rw [horder]
 
 /-! ## The scopes of the split -/
@@ -522,39 +471,6 @@ theorem lookup_flatMap {x : α} {v : Option γ} (g : δ → List (α × γ)) :
         rw [Option.none_or]; exact ih (Or.inl rfl)
       | some w => rfl
 
-theorem lookup_none_iff_not_mem_keys [LawfulBEq α] {k : α} {l : List (α × γ)} :
-    l.lookup k = none ↔ k ∉ l.map Prod.fst := by
-  simp only [List.lookup_eq_none_iff, bne_iff_ne, List.mem_map, not_exists, not_and]
-  exact forall_congr' fun p => forall_congr' fun _ => ne_comm
-
-theorem lookup_mem [LawfulBEq α] {k : α} {v : γ} {l : List (α × γ)} (h : l.lookup k = some v) :
-    (k, v) ∈ l := by
-  obtain ⟨pre, post, rfl, _⟩ := List.lookup_eq_some_iff.mp h
-  simp
-
-theorem lookup_of_mem [LawfulBEq α] {k : α} {v : γ} {l : List (α × γ)} (h : (k, v) ∈ l)
-    (unique : ∀ v', (k, v') ∈ l → v' = v) : l.lookup k = some v := by
-  have present : l.lookup k ≠ none := fun hnone =>
-    (lookup_none_iff_not_mem_keys.mp hnone) (List.mem_map_of_mem h)
-  obtain ⟨v', result⟩ := Option.ne_none_iff_exists'.mp present
-  rw [result, unique v' (lookup_mem result)]
-
-omit [BEq α] in
-theorem nodup_keys {k : α} {v v' : γ} :
-    ∀ {l : List (α × γ)}, (l.map (·.1)).Nodup → (k, v) ∈ l → (k, v') ∈ l → v = v'
-  | [], _, h, _ => by simp at h
-  | p :: l, hnd, h, h' => by
-    rw [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.1 h with e | h <;> rcases List.mem_cons.1 h' with e' | h'
-    · rw [← e] at e'; exact (Prod.mk.inj e').2.symm
-    · have : p.1 ∈ l.map (·.1) := by
-        rw [← e]; exact List.mem_map_of_mem (f := (·.1)) h'
-      exact absurd this hnd.1
-    · have : p.1 ∈ l.map (·.1) := by
-        rw [← e']; exact List.mem_map_of_mem (f := (·.1)) h
-      exact absurd this hnd.1
-    · exact nodup_keys hnd.2 h h'
-
 end lookups
 
 theorem lookup_zip_range :
@@ -589,7 +505,7 @@ theorem lookup_map_snd {α γ δ : Type} [BEq α] (h : γ → δ) (k : α) (l : 
 
 section scopes
 
-variable {ss : List Stmt} {B : EsmSplit.Bundle} {P : EsmSplit.Plan}
+variable {ss : List Stmt} {B : EsmSplit.UnitSummaries} {P : EsmSplit.ModulePlan}
   {frames : List (Nat × List (Name × Addr))}
 
 /-- The frame of the statement with identity `j`. -/
@@ -630,8 +546,8 @@ theorem frame_keys (hfp : FootprintsOfSyntax ss B)
 theorem unique_defs {i j : Nat} {x : Name} (hud : EsmSplit.UniqueDefs B) (hi : i < B.length)
     (hj : j < B.length) (hxi : x ∈ (B.stmt i).defs) (hxj : x ∈ (B.stmt j).defs) : i = j := by
   have hp := List.pairwise_iff_getElem.1 hud
-  have ei : B.stmt i = B[i] := by simp [EsmSplit.Bundle.stmt, List.getElem?_eq_getElem hi]
-  have ej : B.stmt j = B[j] := by simp [EsmSplit.Bundle.stmt, List.getElem?_eq_getElem hj]
+  have ei : B.stmt i = B[i] := by simp [EsmSplit.UnitSummaries.stmt, List.getElem?_eq_getElem hi]
+  have ej : B.stmt j = B[j] := by simp [EsmSplit.UnitSummaries.stmt, List.getElem?_eq_getElem hj]
   rw [ei] at hxi
   rw [ej] at hxj
   rcases Nat.lt_trichotomy i j with h | h | h
@@ -665,11 +581,11 @@ theorem scope_lookup_decl (hfp : FootprintsOfSyntax ss B)
     exact ⟨p, hp, rfl⟩
 
 /-- A generated import names the export of its intended local binding. -/
-theorem moduleOf_exports (md : EsmSplit.Module) {x : Name} (hexp : md.exportsLocal B x = true)
+theorem moduleOf_exports (md : EsmSplit.PlannedModule) {x : Name} (hexp : md.exportsLocal B x = true)
     (hnd : (md.publicNames B).Nodup) :
     (moduleOf ss B P md).exports.lookup (EsmSplit.exportNameFor (md.namedExports B) x) =
       some x := by
-  unfold EsmSplit.Module.publicNames at hnd
+  unfold EsmSplit.PlannedModule.publicNames at hnd
   obtain ⟨hpub, hglue, hdis⟩ := List.nodup_append.1 hnd
   have hsub :
     ((EsmSplit.localExports (md.published B)).map Prod.fst).Sublist
@@ -683,7 +599,7 @@ theorem moduleOf_exports (md : EsmSplit.Module) {x : Name} (hexp : md.exportsLoc
       | none => exact .cons key ih
       | some name => exact .cons_cons key ih
   have hkeys : ((md.namedExports B).map Prod.fst).Nodup := by
-    simp only [EsmSplit.Module.namedExports, EsmSplit.Module.namedExportsFrom, List.map_append]
+    simp only [EsmSplit.PlannedModule.namedExports, EsmSplit.PlannedModule.namedExportsFrom, List.map_append]
     refine List.nodup_append.2 ⟨hglue, hsub.nodup hpub, ?_⟩
     rintro k hk _ hw rfl
     exact hdis k (hsub.subset hw) k hk rfl
@@ -808,28 +724,21 @@ theorem sameUnits_of :
 
 end scopes
 
-/-- The module of the bundle, and its scope. -/
-def bundleModule (ss : List Stmt) : Module :=
-  { name := "main", imports := [], body := (List.range ss.length).zip ss, exports := [] }
-
-def bundleEnv (ss : List Stmt) (frames : List (Nat × List (Name × Addr))) : Env :=
-  { vars := (bundleModule ss).scope frames ++ [], this := .undef }
-
 /-- A generated named import resolves to the original declaration's live cell.
 
 The source module and declaration ordinal are obtained from the valid plan, not
 from a comparison of linked executions. `Linkable` currently requires the
 import's source to declare the name directly. The dense `FootprintsOfSyntax`
 representation does not itself represent non-executable export units. -/
-theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
-    {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
+theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
-    (hF : FramesOf ((List.range ss.length).zip ss) frames) {md : EsmSplit.Module}
+    (hF : FramesOf ((List.range ss.length).zip ss) frames) {md : EsmSplit.PlannedModule}
     (hmd : md ∈ P.mods) {e : String × List Name} (he : e ∈ md.imports) {u : Name} (hu : u ∈ e.2) :
     ∃ owner j a,
       P.find e.1 = some owner ∧
         j ∈ owner.stmts ∧
-        S.claimants B j = [owner.name] ∧
+        S.claimants j = [owner.name] ∧
         u ∈ (B.stmt j).defs ∧
         (splitProgram ss B P).importCell frames e.1
             (EsmSplit.exportNameFor (P.namedExports B e.1) u) =
@@ -839,8 +748,8 @@ theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
   have hlt : ∀ md ∈ P.mods, ∀ i ∈ md.stmts, i < ss.length := fun md hmd i hi =>
     hfp.1 ▸ hfaith.2.2.2.2.2.1 md hmd i hi
   obtain ⟨hdecl, hexp⟩ := ((hlink md hmd).1 e he).2.2 u hu
-  unfold EsmSplit.Plan.declaresIn at hdecl
-  unfold EsmSplit.Plan.exportsName at hexp
+  unfold EsmSplit.ModulePlan.declaresIn at hdecl
+  unfold EsmSplit.ModulePlan.exportsName at hexp
   cases hf : P.find e.1 with
   | none =>
     rw [hf] at hdecl; cases hdecl
@@ -863,7 +772,7 @@ theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
       exact ⟨List.mem_range.2 hjn, by simp [hjn]⟩
     refine ⟨owner, j, a, rfl, hj, (hfaith.2.2.2.2.1 owner howner j ?_).1 hj, hdef, ?_, ?_⟩
     · exact List.mem_range.2 (hfp.1 ▸ hjn)
-    · rw [EsmSplit.Plan.namedExports, hf]
+    · rw [EsmSplit.ModulePlan.namedExports, hf]
       simp only [Option.map_some, Option.getD_some]
       exact
         Program.importCell_local (by rw [split_find, hf, Option.map_some])
@@ -874,10 +783,10 @@ theorem split_import_original_cell {ss : List Stmt} {B : EsmSplit.Bundle} {S : E
 
 /-- Any two generated imports of one source binding alias the same original
 cell, even when they occur in different modules. -/
-theorem split_import_alias {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
-    {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
+theorem split_import_alias {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
-    (hF : FramesOf ((List.range ss.length).zip ss) frames) {m₁ m₂ : EsmSplit.Module}
+    (hF : FramesOf ((List.range ss.length).zip ss) frames) {m₁ m₂ : EsmSplit.PlannedModule}
     (hm₁ : m₁ ∈ P.mods) (hm₂ : m₂ ∈ P.mods) {e₁ e₂ : String × List Name} (he₁ : e₁ ∈ m₁.imports)
     (he₂ : e₂ ∈ m₂.imports) {u : Name} (hu₁ : u ∈ e₁.2) (hu₂ : u ∈ e₂.2) :
     ∃ a,
@@ -896,8 +805,8 @@ theorem split_import_alias {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.
 
 /-- **For a plan that `Valid` accepts, the scopes of the split agree with the scope of the bundle**, statement by
 statement, in whatever order the plan runs them. -/
-theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
-    {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
+theorem split_units_agree {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     {frames : List (Nat × List (Name × Addr))}
     (hF : FramesOf ((List.range ss.length).zip ss) frames) :
     ∃ L',
@@ -915,7 +824,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
     show p ∈ (List.range ss.length).zip ss ↔ _
     rw [← filterMap_numbered_range, mem_numbered, List.mem_range]
   have hbody :
-    ∀ (md : EsmSplit.Module) p,
+    ∀ (md : EsmSplit.PlannedModule) p,
       p ∈ (moduleOf ss B P md).body ↔ p.1 ∈ md.stmts ∧ ss[p.1]? = some p.2 :=
     fun _ _ => mem_numbered ss
   have henv_decl :
@@ -936,7 +845,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
     Option.ne_none_iff_exists'.1 fun hnone =>
       (lookup_none_iff_not_mem_keys.mp hnone) ((frame_keys hfp hF).2 ⟨hj, hx⟩)
   have hin :
-    ∀ (md : EsmSplit.Module) {j},
+    ∀ (md : EsmSplit.PlannedModule) {j},
       j ∈ md.stmts → j < ss.length → ∃ p ∈ (moduleOf ss B P md).body, p.1 = j :=
     fun md j hj hjn => ⟨(j, ss[j]), (hbody md _).2 ⟨hj, by simp [hjn]⟩, rfl⟩
   -- an import of the split finds the binding of the statement that declares the name
@@ -1002,7 +911,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
         have hfn : md.imports.find? (·.2.contains x) = none :=
           List.find?_eq_none.2 fun e he hc =>
             himp (List.mem_flatMap.2 ⟨e, he, List.contains_iff_mem.1 hc⟩)
-        simp only [EsmSplit.Plan.resolve, hdf, hfn, Bool.false_eq_true, ↓reduceIte] at hres
+        simp only [EsmSplit.ModulePlan.resolve, hdf, hfn, Bool.false_eq_true, ↓reduceIte] at hres
         -- but statement `j` declares it, and some module holds `j`
         have hje : j ∈ P.execOrder := hperm j (List.mem_range.2 (hfp.1 ▸ hj))
         obtain ⟨m, _, hm⟩ := List.mem_flatMap.1 hje
@@ -1014,7 +923,7 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
             List.any_eq_true.2 ⟨j, hm, List.contains_iff_mem.2 hxj⟩
           have hsome : (P.mods.find? (·.declares B x)).isSome = true :=
             List.find?_isSome.2 ⟨md2, List.mem_of_find?_eq_some hf, hd2⟩
-          unfold EsmSplit.Plan.declaredIn at hres
+          unfold EsmSplit.ModulePlan.declaredIn at hres
           cases h : P.mods.find? (·.declares B x) with
           | none =>
             rw [h] at hsome; cases hsome
@@ -1048,8 +957,8 @@ theorem split_units_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.S
 
 /-- **For a plan that `Valid` accepts and that keeps the order, the scopes of the split agree with the scope of the
 bundle.** -/
-theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.Spec}
-    {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
+theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment}
+    {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P) (hfp : FootprintsOfSyntax ss B)
     (horder : OrderKept ss P) : ScopesAgree (Program.single ss) (splitProgram ss B P) := by
   intro frames hF
   rw [single_tops] at hF
@@ -1074,8 +983,8 @@ theorem split_scopes_agree {ss : List Stmt} {B : EsmSplit.Bundle} {S : EsmSplit.
 
 /-- **A split that `Valid` accepts and that keeps the order ends as its bundle does**, in every world, when the
 footprints say what the text says. -/
-theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.Bundle}
-    {S : EsmSplit.Spec} {P : EsmSplit.Plan} (hvalid : EsmSplit.Valid B S P)
+theorem valid_order_kept_preserves {W : World} {ss : List Stmt} {B : EsmSplit.UnitSummaries}
+    {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan} (hvalid : EsmSplit.Valid B S P)
     (hfootprints : FootprintsOfSyntax ss B) (horder : OrderKept ss P) :
     (∀ r, Ends W display (Program.single ss) r → Ends W display (splitProgram ss B P) r) ∧
       (∀ r, Ends W display (splitProgram ss B P) r → Ends W display (Program.single ss) r) :=

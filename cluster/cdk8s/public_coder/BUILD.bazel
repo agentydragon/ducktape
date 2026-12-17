@@ -23,6 +23,7 @@ py_library(
         "//cluster/cdk8s/agentplane:platform_routes",
         "//cluster/cdk8s/clickhouse:client",
         "//cluster/cdk8s/external_secrets:minted_secret",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/forgejo_registry:pull_credentials",
         "//cluster/cdk8s/litellm:endpoint",
         "//cluster/cdk8s/providers/external_secrets:externalsecret",
@@ -54,8 +55,10 @@ py_library(
     deps = [
         "//agentplane:subjects",
         "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/sidecar:config_pb2",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:container_resources",
+        "//cluster/cdk8s:external_creds",
         "//cluster/cdk8s:settings_file",
         "//cluster/cdk8s/agentplane:actions",
         "//cluster/cdk8s/agentplane:egress",
@@ -64,6 +67,7 @@ py_library(
         "//cluster/cdk8s/agentplane:standing_caller",
         "//cluster/cdk8s/clickhouse:client",
         "//cluster/cdk8s/external_secrets:single_secret_store",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/agentplane:egress_credential",
         "//cluster/cdk8s/providers/agentplane:policy_binding",
         "//cluster/cdk8s/providers/agentplane:policy_set",
@@ -74,6 +78,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

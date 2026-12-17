@@ -25,18 +25,18 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if s.policies == nil {
 		return nil, errPolicyDatabaseRequired
 	}
-	if err := validSandboxName(request.GetSandboxName()); err != nil {
-		return nil, err
-	}
-	ownerUID, err := uuid.Parse(request.GetSandboxUid())
+	ownerUID, err := uuid.Parse(request.GetEnvironmentUid())
 	if err != nil || ownerUID == uuid.Nil {
-		return nil, status.Error(codes.InvalidArgument, "sandbox_uid is required")
+		return nil, status.Error(codes.InvalidArgument, "environment_uid is required")
 	}
-	sandbox, err := s.sandbox(ctx, s.namespace, request.GetSandboxName(), ownerUID.String())
+	sandbox, err := s.sandbox(ctx, ownerUID.String())
 	if err != nil {
 		return nil, err
 	} else if sandbox.deleting {
 		return nil, errSandboxNotFound
+	}
+	if err := validSandboxName(sandbox.name); err != nil {
+		return nil, err
 	}
 	var target *policyapi.SessionIdentity
 	for _, grant := range request.GetGrants() {
@@ -50,13 +50,13 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 		if err != nil {
 			return nil, err
 		}
-		if child.DeletionRequested != nil || child.UID != request.GetExecutionIdentityUid() {
+		if child.UID.String() != request.GetExecutionIdentityUid() {
 			return nil, errIdentityNotFound
 		}
-		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID)}
+		target = &policyapi.SessionIdentity{Name: sandbox.identity, UID: types.UID(child.UID.String())}
 		break
 	}
-	spec, err := launcherPolicySpec(request.GetSandboxName(), ownerUID, target, request.GetGrants())
+	spec, err := launcherPolicySpec(sandbox.name, ownerUID, target, request.GetGrants())
 	if err != nil {
 		return nil, err
 	}
@@ -67,35 +67,28 @@ func (s *Service) PutSandboxLauncherGrant(ctx context.Context, request *policypb
 	if err := validateSubject(subject); err != nil {
 		return nil, err
 	}
-	var identityUID uuid.UUID
-	if subject.Identity != nil {
-		identityUID, err = uuid.Parse(request.GetIdentityUid())
-		if err != nil || identityUID == uuid.Nil {
-			return nil, status.Error(codes.InvalidArgument, "identity_uid is required for an Identity subject")
-		}
-		identity, err := s.getIdentity(ctx, subject.Identity.Name, errIdentityNotFound)
-		if err != nil {
-			return nil, err
-		}
-		if identity.UID != identityUID.String() || identity.DeletionRequested != nil {
-			return nil, errIdentityNotFound
-		}
-	} else if request.GetIdentityUid() != "" {
-		return nil, status.Error(codes.InvalidArgument, "identity_uid requires an Identity subject")
+	identityUID, err := uuid.Parse(request.GetIdentityUid())
+	if err != nil || identityUID == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "identity_uid is required for an Identity subject")
+	}
+	identity, err := s.getIdentity(ctx, subject.Identity.Name, errIdentityNotFound)
+	if err != nil {
+		return nil, err
+	}
+	if identity.UID != identityUID {
+		return nil, errIdentityNotFound
 	}
 
-	meta := newPolicyMeta(s.namespace, request.GetSandboxName()+".launcher")
+	meta := newPolicyMeta(s.namespace, sandbox.name+".launcher")
 	meta.OwnerReferences = []metav1.OwnerReference{{
 		APIVersion: reference.SandboxAPIVersion, Kind: reference.SandboxKind,
-		Name: request.GetSandboxName(), UID: types.UID(ownerUID.String()),
+		Name: sandbox.name, UID: types.UID(ownerUID.String()),
 	}}
 	set := &policyapi.PolicySet{ObjectMeta: meta, Spec: spec}
 	binding := &policyapi.PolicyBinding{ObjectMeta: *meta.DeepCopy(), Spec: policyapi.PolicyBindingSpec{
-		Subject: subject, PolicySets: []string{meta.Name},
+		Subject: subject, PolicySetRefs: []policyapi.SetReference{{Name: meta.Name}},
 	}}
-	if subject.Identity != nil {
-		binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
-	}
+	binding.Labels = map[string]string{policyapi.IdentityUIDLabel: identityUID.String()}
 	if err := s.storeLauncherGrant(ctx, set, binding, ownerUID, identityUID); err != nil {
 		return nil, err
 	}
@@ -130,7 +123,7 @@ func launcherPolicySpec(name string, uid uuid.UUID, target *policyapi.SessionIde
 		slices.Sort(operations)
 		spec.Rules = append(spec.Rules, policyapi.Rule{Type: "session_access", Operations: slices.Compact(operations), TargetIdentity: target})
 		if slices.Contains(operations, "create") {
-			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name}}}})
+			spec.Rules = append(spec.Rules, policyapi.Rule{Type: "environment", Operations: []string{"bind_session", "read"}, Environments: []policyapi.EnvironmentSelector{{Sandbox: &policyapi.SandboxTarget{Name: name, UID: types.UID(uid.String())}, BoundIdentity: &policyapi.BoundIdentitySelector{Name: target.Name, UID: string(target.UID)}}}})
 		}
 	}
 	if len(actions) != 0 {
@@ -213,19 +206,17 @@ func (s *Service) storeLauncherGrant(ctx context.Context, set *policyapi.PolicyS
 			if err := pinBinding(tx, &binding.Spec, nil); err != nil {
 				return err
 			}
-			// Normalize legacy grants for comparison only. Never replace a stored pin.
-			if stored.Spec.PolicySetUIDs == nil {
-				stored.Spec.PolicySetUIDs = binding.Spec.PolicySetUIDs
-			}
-			if subject := stored.Spec.Subject.Identity; subject != nil && subject.UID == "" && record.IdentityUID.Valid {
-				subject.UID = record.IdentityUID.UUID.String()
-			}
-			pin := uuid.NullUUID{UUID: identityUID, Valid: identityUID != uuid.Nil}
-			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !reflect.DeepEqual(stored.Spec, binding.Spec) {
+			pin := uuid.NullUUID{UUID: identityUID, Valid: true}
+			if !launcherOwned(&stored, ownerUID) || record.IdentityUID != pin || !sameLauncherBinding(stored.Spec, binding.Spec) {
 				return identitystore.ErrPolicyExists
 			}
 			return nil
 		}
 	})
 	return policyError(ctx, err)
+}
+
+// Only the ordered UID-pinned references identify the granted sets, including replacements.
+func sameLauncherBinding(a, b policyapi.PolicyBindingSpec) bool {
+	return reflect.DeepEqual(a, b)
 }

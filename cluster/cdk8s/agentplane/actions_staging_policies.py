@@ -48,7 +48,8 @@ from cluster.cdk8s.agentplane.egress_staging_credentials import (
     HAKU_GITLAB_POLICY,
     HAKU_MAILBOX_POLICY,
     HOME_ASSISTANT_READONLY_CREDENTIAL,
-    PLAID_PGWEB_CREDENTIAL,
+    PLAID_POSTGRES_READ_POLICY,
+    POSTSCANMAIL_READ_POLICY,
     QUEST_SCHEDULER_READ_POLICY,
     THRIVE_READ_POLICY,
     grocy_sf_read_egress_rules,
@@ -107,13 +108,8 @@ ASSIGNABLE_EGRESS_RULES = {
             paths=["/1.0/auth/time", "/1.0/me/bill", "/1.0/me/bill/**", "/1.0/service", "/1.0/service/**"],
         )
     ],
-    access.PLAID_DIAGNOSTICS_POLICY: access.plaid_pgweb_egress_rules(credential=PLAID_PGWEB_CREDENTIAL),
+    access.CLUSTER_DIAGNOSTICS_POLICY: access.seaweedfs_status_egress_rules(),
 }
-
-
-def identity_egress_set_name(name: str, *, identity_catalog: bool) -> str:
-    """Mixed catalogs keep the unsuffixed name for the set that also grants Kubernetes access."""
-    return name if identity_catalog else f"{name}-identity"
 
 
 # The Action PolicySets created below that the launch presets bind, named because a
@@ -149,6 +145,7 @@ HAKU_SHARED_CORE_POLICIES = (
     QUEST_SCHEDULER_READ_POLICY,
     THRIVE_READ_POLICY,
     HAKU_MAILBOX_POLICY,
+    PLAID_POSTGRES_READ_POLICY,
 )
 
 HAKU_SHARED_GITHUB_POLICIES = (GITHUB_CLONE_POLICY, GITHUB_AGENTYDRAGON_AGENT_POLICY, GITHUB_ACTIONS_LOGS_POLICY)
@@ -165,19 +162,13 @@ _HAKU_CLAUDE_BASE_POLICIES = (
 
 
 def caller_role_sets() -> list[str]:
-    """The exact role sets granted to `claude-ai`'s and `haku-agent`'s Kubernetes accounts."""
+    """The role sets granted to `claude-ai`'s Kubernetes account; the egress halves are shared with `haku-agent`."""
     return [name for name in _HAKU_CLAUDE_BASE_POLICIES if name in access.POLICY_SETS]
 
 
-def _identity_caller_policies(policies: Sequence[str], *, identity_catalog: bool) -> list[str]:
-    """Identity-compatible policies, replacing mixed Kubernetes sets with their pure-egress sibling."""
-    selected: list[str] = []
-    for name in policies:
-        if name not in access.POLICY_SETS:
-            selected.append(name)
-        elif name in ASSIGNABLE_EGRESS_RULES:
-            selected.append(identity_egress_set_name(name, identity_catalog=identity_catalog))
-    return selected
+def _identity_caller_policies(policies: Sequence[str]) -> list[str]:
+    """Select the egress policies corresponding to the caller's role sets."""
+    return [name for name in policies if name not in access.POLICY_SETS or name in ASSIGNABLE_EGRESS_RULES]
 
 
 def _policy_set(
@@ -223,10 +214,12 @@ def _exact_actions_policy_set(
     )
 
 
-def _account_binding(scope: Construct, caller: StandingCaller, *, policies: Sequence[str]) -> None:
-    """Bind the caller's Identity to its policies and its own Kubernetes account."""
+def _account_binding(
+    scope: Construct, caller: StandingCaller, *, policies: Sequence[str], kubernetes_account: str
+) -> None:
+    """Bind the caller's Identity to its policies and the named Kubernetes account."""
     account = caller.service_account
-    account_use = kubernetes_account_ref.account(_NAMESPACE, caller.identity).credential_name
+    account_use = kubernetes_account_ref.account(_NAMESPACE, kubernetes_account).credential_name
     PolicyBinding(
         scope,
         f"policybinding-{account.name}",
@@ -426,10 +419,8 @@ _GROCY_SF_READS_ACTIONS = [
 _KUBERNETES_INSPECTION_READS_ACTIONS = ["nodes_stats_summary", "nodes_top", "pods_top"]
 
 
-def add_staging_action_policies(
-    scope: Construct, *, identity_catalog: bool, haku_ui: Identity, haku_gitlab_ci: Identity
-) -> None:
-    """Render Haku's standing workload Identities and caller grants independently of the optional catalog."""
+def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_gitlab_ci: Identity) -> None:
+    """Render Haku's standing workload Identities and caller grants."""
     # The principal a Connection enrolled from the Claude.ai MCP connector acts as, picked by
     # the operator at OAuth consent, and the Identity its boxes run as. The reviewed Identity
     # binding grants auto-approval; this ServiceAccount has no Action-caller label.
@@ -771,7 +762,7 @@ def add_staging_action_policies(
     # identity the same *logical* Haku agent runs as from Claude.ai/Claude Code's own
     # out-of-cluster infrastructure, so it still needs Haku's credentials (haku/TODO.md). Revisit
     # whether claude-ai should keep carrying them once haku-agent has been in use for a while.
-    shared_policies = _identity_caller_policies(_HAKU_CLAUDE_BASE_POLICIES, identity_catalog=identity_catalog)
+    shared_policies = _identity_caller_policies(_HAKU_CLAUDE_BASE_POLICIES)
     _account_binding(
         scope,
         CLAUDE_AI,
@@ -782,7 +773,10 @@ def add_staging_action_policies(
             # claude-ai is the account that launches orchestration_v1 workers.
             ORCHESTRATION_PRESETS_SET,
             *HAKU_SHARED_ACTION_SETS,
+            # Read-only PostScan Mail: Haku's Claude threads read the operator's scanned mail too.
+            POSTSCANMAIL_READ_POLICY,
         ],
+        kubernetes_account="claude-ai",
     )
 
     # haku-ui, Haku's operator UI, shares the Home Assistant and Grocy SF read sets with haku-anki.
@@ -895,7 +889,19 @@ def add_staging_action_policies(
     )
 
     # Haku-like sandboxes get Coinbase only through this explicit combined PolicySet selection.
-    _account_binding(scope, HAKU_AGENT, policies=[*shared_policies, *HAKU_SHARED_ACTION_SETS])
+    # haku-agent acts as the `haku` preset's Kubernetes account: one kubectl identity for Haku. It
+    # takes the egress halves of that account's cluster-diagnostics and OVH billing role sets too.
+    _account_binding(
+        scope,
+        HAKU_AGENT,
+        policies=[
+            *shared_policies,
+            *HAKU_SHARED_ACTION_SETS,
+            POSTSCANMAIL_READ_POLICY,
+            *_identity_caller_policies([access.CLUSTER_DIAGNOSTICS_POLICY, access.OVH_BILLING_POLICY]),
+        ],
+        kubernetes_account="haku",
+    )
 
     # Every sandbox Action, auto-approved. Approving each one individually would not be a
     # boundary: a sandbox runs as the account that asked for it, so the whole group can do

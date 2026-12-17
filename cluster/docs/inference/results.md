@@ -17,6 +17,77 @@ Rules: don't edit an accepted run's numbers in place — add a new run directory
 and repoint the row. Keep configurations that failed or underperformed in the
 table; a known dead end is a result.
 
+## Basalt GPU modes on Wyrm2
+
+[Two agents growing toward 1M tokens](runs/2026-12-15_basalt_long_agents/README.md)
+(`local~`) overturn the pool choice below. After two 880K conversations, pool decoded short
+requests at 98–139 tok/s: its busy engine's evicted experts stayed on the CPU. One engine split
+across both cards kept all 10,240 experts in VRAM, recovered to 561–584 tok/s, reached ~1,090
+tok/s on eight short streams and left 7.3/5.5 GiB free. The 2 GiB host cache, adequate for short
+prompts below, is what kept pool from refilling.
+
+[Peer versus pool on Qwen4 NVFP4](runs/2026-12-15_basalt_peer/README.md)
+(`local~`). Across two starts, pool delivered 1,853–1,892 tok/s vs
+1,328–1,491 with peer across eight short streams. Solo rankings reversed
+between starts. On three fresh prompts near 1M, peer reached the first
+delta in a median 27.17 s vs 44.14 s with pool. The
+[host cache sweep](runs/2026-12-15_basalt_peer/README.md#does-a-larger-host-cache-help-pool)
+found little latency benefit above 2 GiB per engine. On the
+[longer sequence](runs/2026-12-15_basalt_peer/README.md#repeated-prompts-and-concurrency),
+even the 2 GiB pool reached its 52 GiB cgroup limit without an OOM.
+
+## Qwen4 serving on two RTX 5090s
+
+[Basalt concurrency and tool turns](runs/2026-12-15_basalt_slots/README.md)
+(`local~`). Across 84 unrelated requests, 2×6 split each burst evenly
+without a single cached input token. Eight requests reached 1,817–1,881
+tok/s in aggregate and sixteen reached 1,963–2,006. Only 2×6 ran this
+control. With eight 60K tool histories, all two-engine layouts reused
+over 59K tokens on every follow-up. One engine with four slots did so once.
+
+[Engine trials and tool cutoffs](runs/2026-12-15_qwen4_engines/README.md)
+(`local~`). On a short coding prompt, the TabbyAPI fork with MTP reached
+211 tok/s, upstream 208 and the fork with DFlash2 163. Basalt on **one**
+card reached 463 tok/s with the answer reserve disabled and reused 151,031
+of 151,053 tokens on a tool-result turn. With its default reserve it
+retrieved three values from 1,004,870 tokens in 44.85 s. QEngine reached
+478 tok/s on two cards but presented a cutoff midway through a JavaScript
+string as a complete tool call. Each rate is the median of three draws.
+
+[Basalt with four slots per GPU](runs/2026-12-15_basalt_pool/README.md)
+(`local~`) delivered 6,144 reasoning tokens in 5.64 s across eight streams.
+All 16 synthetic tool calls had exact arguments and 14 follow-ups echoed
+the exact value. A 1,004,870-token retrieval succeeded, but four short
+calls waited over 18 s for their first token during prefill.
+
+## December Agentplane sampling and Qwen4
+
+On a 155,727-token prefix selected for prior reasoning failure, stock
+2.68 bpw Flash-Next produced sustained word salad on 3/4 unrestricted
+draws and 0/4 draws with top-k 20 and top-p 0.95 (`local~`). I also
+saw the failure with MTP disabled and no cached input. Two shorter
+prefixes did not trigger the same multilingual text detector.
+[Replay, controls and sample counts](runs/2026-12-14_qwen_sampling/README.md).
+
+On the same conversation, deployed Qwen4-35B-A3B EXL3 5.13 bpw produced
+43 distinct continuations in 120 s with top-k 20 and top-p 0.95.
+The detector flagged **0/42 nonempty reasoning blocks**. It missed three
+manually identified failures in the Flash-Next controls. Across all 43
+draws, 42 returned parseable tool calls and one hit the output limit
+(`local~`). [Live replay and limitations](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay).
+
+In a separate [TabbyAPI retrieval check](runs/2026-12-14_qwen_sampling/README.md#switching-between-qwen4-and-flash-next-in-tabbyapi),
+the same EXL3 checkpoint retrieved all three values in order from
+**1,004,870 uncached input tokens**. Prefill took 97.44 s and generation
+ran at 85.9 tok/s (`local~`).
+
+On the same cards, Qwen4-35B-A3B UD-Q5_K_XL with llama.cpp retrieved
+three marked values in order at both **422,103 and 1,004,870 uncached
+input tokens**. Prefill took 62.8 and 204.5 s respectively (`local~`).
+Its chat template rejected medium reasoning effort. Two high-effort
+continuations of the Agentplane prefix decoded at 170 tok/s.
+[Qwen4 setup, tool and retrieval checks](runs/2026-12-14_qwen_sampling/README.md#separate-qwen4-35b-a3b-trial).
+
 ## December cluster TabbyAPI quant comparison
 
 At 261K input tokens with zero cached tokens, 3.18 bpw generated 512 tokens

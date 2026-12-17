@@ -1,59 +1,65 @@
 module
 
-import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.PrimitiveRhs
 meta import EsmSplit.CoreJS.PrimitiveRhs
 
-namespace CoreJS.PrimitiveRhs
+public section
+
+namespace CoreJS.PrimitiveRhs.Examples
 
 variable {W : World}
 
-private def exampleEnv : Env :=
+def exampleEnv : Env :=
   ⟨[("x", ⟨1, 0⟩)], .undef, none⟩
 
-private def exampleState : State World.probe :=
+def exampleState : State World.probe :=
   { initialState World.probe 1 [] with cells := #[#[], #[⟨none, true⟩]] }
 
-private def objectState : State World.probe :=
+def objectState : State World.probe :=
   { initialState World.probe 1 [] with cells := #[#[], #[⟨some (.obj ⟨0, 0⟩), true⟩]] }
 
 /-- The special unresolvable `typeof` rule does not evaluate its operand. -/
-example (s : State W) :
-    evalExpr 1 ⟨[], .undef, none⟩ (.unary .typeof (.var "missing")) s =
-      .ok (.str "undefined") s := by
+theorem typeof_missing (s : State W) (n : Nat) :
+    Machine.run (n + 2) (.expr ⟨[], .undef, none⟩ (.unary .typeof (.var "missing")), []) s =
+      .ok (.val (.str "undefined")) s := by
   rfl
 
 /-- A resolved, uninitialized binding still throws, without a write. -/
-example :
-    evalExpr 1 exampleEnv (.unary .typeof (.var "x")) exampleState =
+theorem typeof_uninitialized (n : Nat) :
+    Machine.run (n + 2) (.expr exampleEnv (.unary .typeof (.var "x")), []) exampleState =
       .throw (.error .reference "cannot access 'x' before initialization") exampleState := by
   rfl
 
 /-- Object-to-number coercion is unknown in CoreJS and preserves the state. -/
-example :
-    evalExpr 2 exampleEnv (.unary .pos (.var "x")) objectState =
+theorem object_coercion (n : Nat) :
+    Machine.run (n + 3) (.expr exampleEnv (.unary .pos (.var "x")), []) objectState =
       .unknown (.model "an object is converted to a primitive") objectState := by
   rfl
 
-example (s : State W) : evalExpr 0 exampleEnv (.var "x") s = .fuel := by rfl
+theorem read_no_fuel (s : State W) :
+    Machine.run 0 (.expr exampleEnv (.var "x"), []) s = .fuel := by
+  rfl
 
 /-- The skipped branch would throw if it were reached. -/
-example (s : State W) :
-    evalExpr 2 ⟨[], .undef, none⟩ (.logical .and (.bool false) (.var "missing")) s =
-      .ok (.bool false) s := by
+theorem and_short_circuit (s : State W) (n : Nat) :
+    Machine.run (n + 4) (.expr ⟨[], .undef, none⟩ (.logical .and (.bool false) (.var "missing")), []) s =
+      .ok (.val (.bool false)) s := by
   rfl
 
 /-- Conditional evaluation skips the unselected read, which would throw. -/
-example (s : State W) :
-    evalExpr 2 ⟨[], .undef, none⟩ (.cond (.bool true) (.num 2) (.var "missing")) s =
-      .ok (.num 2) s := by
+theorem cond_skip (s : State W) (n : Nat) :
+    Machine.run (n + 5) (.expr ⟨[], .undef, none⟩ (.cond (.bool true) (.num 2) (.var "missing")), []) s =
+      .ok (.val (.num 2)) s := by
   rfl
 
-example (s : State W) :
-    evalExpr 2 ⟨[], .undef, none⟩ (.cond (.bool false) (.num 2) (.var "missing")) s =
+theorem cond_throw (s : State W) (n : Nat) :
+    Machine.run (n + 5) (.expr ⟨[], .undef, none⟩ (.cond (.bool false) (.num 2) (.var "missing")), []) s =
       .throw (.error .reference "missing is not defined") s := by
   rfl
 
 #guard (check (fun _ => true) (.assign (.var "x") (.bool true))).isNone
 
-end CoreJS.PrimitiveRhs
+end CoreJS.PrimitiveRhs.Examples
+
+end

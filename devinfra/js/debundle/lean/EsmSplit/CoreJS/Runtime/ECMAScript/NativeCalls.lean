@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.Object.Prototype
 public import EsmSplit.CoreJS.World
 
 public section
@@ -7,11 +8,12 @@ public section
 namespace CoreJS.NativeCalls
 
 inductive Operation where
-  | create | defineProperty | getOwnPropertyDescriptor | getPrototypeOf | setPrototypeOf
+  | create | defineProperties | defineProperty | getOwnPropertyDescriptor | getPrototypeOf | setPrototypeOf
   | hasOwnProperty | stringSplit | call
 
 def operation? : String → Option Operation
   | IntrinsicName.objectCreate => some .create
+  | Object.definePropertiesHandle => some .defineProperties
   | IntrinsicName.objectDefineProperty => some .defineProperty
   | IntrinsicName.objectGetOwnPropertyDescriptor => some .getOwnPropertyDescriptor
   | IntrinsicName.objectGetPrototypeOf => some .getPrototypeOf
@@ -25,6 +27,9 @@ def operation? : String → Option Operation
 def request? (fn : String) (receiver : WVal) (args : List WVal) : Option Request := do
   match ← operation? fn with
   | .create => some (.prim .create args)
+  -- A saved heap method must collect descriptors with the evaluator's
+  -- reentrant call operation, just like the direct intrinsic.
+  | .defineProperties => some (.prim .defineProperties args)
   | .defineProperty => some (.prim .defineProperty args)
   | .getOwnPropertyDescriptor => some (.prim .getOwnPropertyDescriptor args)
   | .getPrototypeOf => some (.prim .getPrototypeOf args)

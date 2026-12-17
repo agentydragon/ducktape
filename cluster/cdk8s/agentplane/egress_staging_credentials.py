@@ -44,17 +44,17 @@ from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount
 from constructs import Construct
 
-from cluster.cdk8s import cilium
+from cluster.cdk8s import cilium, external_creds
 from cluster.cdk8s.activitywatch import app as activitywatch
-from cluster.cdk8s.agentplane import gaffer_archive
+from cluster.cdk8s.agentplane import database, gaffer_archive
 from cluster.cdk8s.agentplane.egress import HOME_ASSISTANT_HOST
 from cluster.cdk8s.agentplane.egress_credentials import (
-    EXTERNAL_CREDS_READER,
-    EXTERNAL_CREDS_STORE,
     GITHUB_PAT_SECRET,
     credential_external_secret,
     inference_credentials,
 )
+from cluster.cdk8s.agentplane.environment import Environment
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.aiquota import AGENTPLANE_STAGING_BEARER, SERVICE as AIQUOTA_SERVICE
 from cluster.cdk8s.authentik import app as authentik
 from cluster.cdk8s.clickhouse import client as clickhouse
@@ -62,12 +62,14 @@ from cluster.cdk8s.external_secrets.single_secret_store import single_secret_sto
 from cluster.cdk8s.haku import mailbox, mailbox_endpoint
 from cluster.cdk8s.home_assistant.app import AGENTPLANE_READER_TOKEN
 from cluster.cdk8s.monitoring import mimir
-from cluster.cdk8s.plaid_mcp import db as plaid_db, pgweb as plaid_pgweb
+from cluster.cdk8s.plaid_mcp import db as plaid_db
 from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
-from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.public_coder.egress import add_gateway_resources
+from cluster.cdk8s.seaweedfs import endpoints as seaweedfs
+from cluster.cdk8s.service_ref import ServiceRef
 
 # Written by tf/gitops/agent-machine-access/grocy-sf.tf into agents-infra, named after the Authentik
 # service account whose app password it holds.
@@ -82,6 +84,7 @@ _HAKU_MAIL_TOKEN = "haku-mail-token"
 # egress.py, a name lives with the policy that answers to it.
 GAFFER_CONTRIBUTE_POLICY = gaffer_archive.CONTRIBUTOR_TOKEN
 FINANCE_AGENT_POLICY = "finance-agent-agentplane"
+HEALTH_INSURANCE_READ_POLICY = "health-insurance-finance-agent"
 HAKU_FINANCE_POLICY = "finance-agent-haku"
 HAKU_GITLAB_POLICY = "haku-gitlab"
 HAKU_MAILBOX_POLICY = "haku-mailbox"
@@ -90,19 +93,25 @@ ACTIVITYWATCH_READ_POLICY = "activitywatch-read"
 AIQUOTA_READ_POLICY = "aiquota-read"
 QUEST_SCHEDULER_READ_POLICY = "quest-scheduler-read"
 THRIVE_READ_POLICY = "thrive-read"
-PLAID_PGWEB_CREDENTIAL = "plaid-pgweb"
+POSTSCANMAIL_READ_POLICY = "postscanmail-read"
 PLAID_POSTGRES_READ_POLICY = "plaid-postgres-read"
-PLAID_POSTGRES_CA_COPY = "agentplane-plaid-postgres-ca"
+AGENTPLANE_POSTGRES_READ_POLICY = "agentplane-postgres-read"
+_PLAID_CA = "agentplane-plaid-postgres-ca"
+_AGENTPLANE_CA = "agentplane-staging-postgres-ca"
+POSTGRES_CA_COPIES = (_PLAID_CA, _AGENTPLANE_CA)
 # Credentials whose egress rules ride in the Action PolicySets that approve the same system's
 # reads (actions_staging_policies.py), so a binding to one set grants both.
 GROCY_SF_READONLY_CREDENTIAL = "grocy-sf-readonly"
 HOME_ASSISTANT_READONLY_CREDENTIAL = "home-assistant-readonly"
 
 
-def add_staging_egress_credentials(scope: Construct, *, namespace: str, credentials_namespace: str) -> None:
+def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> None:
+    namespace, credentials_namespace = env.namespace, env.egress.credentials_namespace
     construct = Construct(scope, "staging-egress-credentials")
     reader = ServiceAccount(
-        construct, "reader", metadata=ApiObjectMetadata(name=EXTERNAL_CREDS_READER, namespace=credentials_namespace)
+        construct,
+        "reader",
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=credentials_namespace),
     )
     credential_external_secret(
         construct,
@@ -110,7 +119,7 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         target=GITHUB_PAT_SECRET,
         source="github-agentydragon-agent",
         key="token",
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
     archive = "gaffer-private-archive"
     _present(
@@ -146,7 +155,17 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
         project="agentydragon/finance-agent",
         credentials=(FINANCE_AGENT_POLICY, HAKU_FINANCE_POLICY),
     )
+    _gitlab_git(
+        construct,
+        reader=reader,
+        namespace=namespace,
+        credentials_namespace=credentials_namespace,
+        project="agentydragon/health-insurance",
+        credentials=(HEALTH_INSURANCE_READ_POLICY,),
+        read_only=True,
+    )
     _google_readonly(construct, namespace=namespace)
+    _postscanmail_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _grocy_sf_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _home_assistant_readonly(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _activitywatch_read(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
@@ -155,8 +174,39 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
     _thrive_read(construct, namespace=namespace)
     _haku_mailbox(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     _buildbuddy(construct, credentials_namespace=credentials_namespace)
-    _plaid_pgweb(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
-    _plaid_postgres(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
+    _postgres_read(
+        construct,
+        env=env,
+        reader=reader,
+        name=PLAID_POSTGRES_READ_POLICY,
+        endpoint=plaid_db.POSTGRES.rw,
+        databases=[plaid_db.DATABASE],
+        username=plaid_db.READONLY_ROLE,
+        secret=plaid_db.READONLY.name,
+        server_ca=plaid_db.SERVER_CA_SECRET,
+        ca_copy=_PLAID_CA,
+        description="Read Plaid with psql as plaid_ro. Use the placeholder as the PostgreSQL password.",
+    )
+    # Central egress already reaches these CNPG Pods for its own database. The
+    # agent route must only address the replica Service, even during failover.
+    postgres = database.postgres(env)
+    _postgres_read(
+        construct,
+        env=env,
+        reader=reader,
+        name=AGENTPLANE_POSTGRES_READ_POLICY,
+        endpoint=postgres.ro,
+        databases=list(Database),
+        username=READER_ROLE,
+        secret=role_secret_name(READER_ROLE),
+        server_ca=f"{postgres.name}-ca",
+        ca_copy=_AGENTPLANE_CA,
+        description=(
+            "Read reviewed tables across all Agentplane databases on a staging replica. Includes private Session "
+            "history and tool data across Identities. Excludes OAuth token tables. "
+            "Use the placeholder as the PostgreSQL password."
+        ),
+    )
     inference_credentials(construct, reader=reader, credentials_namespace=credentials_namespace)
     add_gateway_resources(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     # Keep these grants in sync with the egress PolicySets in the named functions below.
@@ -172,9 +222,15 @@ def add_staging_egress_credentials(scope: Construct, *, namespace: str, credenti
             platform_sessions.SERVICE.egress(),  # _quest_scheduler_read: public Gateway's read-only API backend.
             clickhouse.HTTP.egress(),  # _aiquota_read: typed history.
             mailbox.HTTP.egress(),  # _haku_mailbox: application policy excludes management APIs.
-            plaid_pgweb.SERVICE.egress(),  # _plaid_pgweb.
-            plaid_db.POSTGRES.rw.egress(),  # _plaid_postgres.
+            plaid_db.POSTGRES.rw.egress(),  # _postgres_read.
             mimir.GATEWAY.egress(),  # `mimir-reads` (actions_staging_policies.py): credentialless metric reads.
+            # `cluster-diagnostics` (agent_access_profiles.seaweedfs_status_egress_rules): GET status reads.
+            EgressRule.to_endpoints(
+                seaweedfs.MASTER_PODS.cilium, seaweedfs.MASTER.pod_port, seaweedfs.MASTER_METRICS_PORT
+            ),
+            EgressRule.to_endpoints(
+                seaweedfs.VOLUME_PODS.cilium, seaweedfs.VOLUME_HTTP_PORT, seaweedfs.VOLUME_METRICS_PORT
+            ),
         ],
     )
 
@@ -185,6 +241,47 @@ _BASIC_PASSWORD = EgressCredentialSpecForProviderTargets(
 _BEARER = EgressCredentialSpecForProviderTargets(
     header="Authorization", method=EgressCredentialSpecForProviderTargetsMethod.SCHEME_TOKEN, scheme="Bearer"
 )
+
+
+def _postscanmail_read(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
+    source = _copy_secret(
+        scope,
+        POSTSCANMAIL_READ_POLICY,
+        reader=reader,
+        credentials_namespace=credentials_namespace,
+        source_namespace="postscanmail-mcp",
+        source="postscanmail-mcp-api-key",
+        key="POSTSCANMAIL_API_KEY",
+        target=POSTSCANMAIL_READ_POLICY,
+    )
+    _present(
+        scope,
+        POSTSCANMAIL_READ_POLICY,
+        namespace=namespace,
+        credential=POSTSCANMAIL_READ_POLICY,
+        description="Read PostScan Mail items and automation rules using the account API key.",
+        source=source,
+        targets=[
+            EgressCredentialSpecForProviderTargets(
+                header="x-api-key", method=EgressCredentialSpecForProviderTargetsMethod.WHOLE_VALUE
+            )
+        ],
+        rules=[
+            _rule(
+                POSTSCANMAIL_READ_POLICY,
+                "api.postscanmail.com",
+                method=PolicySetSpecForProviderRulesMethods.GET,
+                paths=["/api/account-docs/**"],
+            ),
+            # Item listings return signed URLs for the scanned content and cover image.
+            # These requests authenticate with the URL signature, not the API key.
+            Rule.egress(
+                hosts=["api.postscanmail.com"],
+                methods=[PolicySetSpecForProviderRulesMethods.GET],
+                paths=["/account-docs/v2/items/*/pdf-content", "/account-docs/v2/items/*/cover-image"],
+            ),
+        ],
+    )
 
 
 def _copy_secret(
@@ -403,6 +500,7 @@ def _gitlab_git(
     credentials_namespace: str,
     project: str,
     credentials: Sequence[str],
+    read_only: bool = False,
 ) -> None:
     """One GitLab project token per credential, copied from its same-named Secret in `gitlab`
     and presented only on that project's Git discovery, fetch and push endpoints."""
@@ -423,8 +521,8 @@ def _gitlab_git(
             namespace=namespace,
             credential=credential,
             description=(
-                f"GitLab project token {credential} for fetching and pushing {project}, "
-                "including direct pushes to main. Use HTTP Basic with username oauth2."
+                f"GitLab project token {credential} for {'reading' if read_only else 'fetching and pushing'} "
+                f"{project}. Use HTTP Basic with username oauth2."
             ),
             source=source,
             targets=[_BASIC_PASSWORD],
@@ -433,13 +531,16 @@ def _gitlab_git(
                     credential,
                     "gitlab.allegedly.works",
                     method=PolicySetSpecForProviderRulesMethods.GET,
-                    paths=[f"{repo}/info/refs"],
+                    paths=[f"{repo}/info/refs", *([f"{repo}/gitlab-lfs/objects/**"] if read_only else [])],
                 ),
                 _rule(
                     credential,
                     "gitlab.allegedly.works",
                     method=PolicySetSpecForProviderRulesMethods.POST,
-                    paths=[f"{repo}/git-upload-pack", f"{repo}/git-receive-pack"],
+                    paths=[
+                        f"{repo}/git-upload-pack",
+                        *([f"{repo}/info/lfs/objects/batch"] if read_only else [f"{repo}/git-receive-pack"]),
+                    ],
                 ),
             ],
         )
@@ -889,73 +990,57 @@ def _buildbuddy(scope: Construct, *, credentials_namespace: str) -> None:
         target="buildbuddy-api-key",
         source="buildbuddy-api-key",
         key="api-key",
-        store=EXTERNAL_CREDS_STORE,
+        store=external_creds.STORE_NAME,
     )
 
 
-def _plaid_pgweb(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    source = _copy_secret(
-        scope,
-        "plaid-pgweb",
-        reader=reader,
-        credentials_namespace=credentials_namespace,
-        source_namespace=plaid_pgweb.AUTH.secret.namespace,
-        source=plaid_pgweb.AUTH.secret.name,
-        key=plaid_pgweb.AUTH.key,
-    )
-    _credential(
-        scope,
-        PLAID_PGWEB_CREDENTIAL,
-        namespace=namespace,
-        credential=PLAID_PGWEB_CREDENTIAL,
-        description=(
-            f"The HTTP Basic password of pgweb's `{plaid_pgweb.AUTH_USER}` user "
-            "(cluster/cdk8s/plaid_mcp/pgweb.py), minted in plaid-mcp and copied into this namespace by "
-            "ESO. Send it as HTTP Basic under that username. pgweb runs SQL as `plaid_ro`, a Postgres "
-            "role that can only SELECT from the Plaid mirror -- every linked account's balances, "
-            "transactions and holdings -- and Agentplane's egress rules present the password only on "
-            "pgweb's query API."
-        ),
-        source=source,
-        targets=[_BASIC_PASSWORD],
-    )
-
-
-def _plaid_postgres(scope: Construct, *, reader: ServiceAccount, namespace: str, credentials_namespace: str) -> None:
-    name = PLAID_POSTGRES_READ_POLICY
+def _postgres_read(
+    scope: Construct,
+    *,
+    env: Environment,
+    reader: ServiceAccount,
+    name: str,
+    endpoint: ServiceRef,
+    databases: Sequence[str],
+    username: str,
+    secret: str,
+    server_ca: str,
+    ca_copy: str,
+    description: str,
+) -> None:
     password = _copy_secret(
         scope,
         name,
         reader=reader,
-        credentials_namespace=credentials_namespace,
-        source_namespace=plaid_db.NAMESPACE,
-        source=plaid_db.READONLY.name,
+        credentials_namespace=env.egress.credentials_namespace,
+        source_namespace=endpoint.pods.namespace,
+        source=secret,
         key="password",
         target=name,
     )
     # Trust-manager reads its bundle sources in cert-manager. Copy only the public CA certificate.
     ca_reader = ServiceAccount(
         scope,
-        "plaid-postgres-ca-reader",
-        metadata=ApiObjectMetadata(name="agentplane-plaid-postgres-ca-reader", namespace="cert-manager"),
+        f"{ca_copy}-reader",
+        metadata=ApiObjectMetadata(name=f"{ca_copy}-reader", namespace="cert-manager"),
         automount_token=False,
     )
     _copy_secret(
         scope,
-        "plaid-postgres-ca",
+        ca_copy.removeprefix("agentplane-"),
         reader=ca_reader,
         credentials_namespace="cert-manager",
-        source_namespace=plaid_db.NAMESPACE,
-        source=plaid_db.SERVER_CA_SECRET,
+        source_namespace=endpoint.pods.namespace,
+        source=server_ca,
         key="ca.crt",
-        target=PLAID_POSTGRES_CA_COPY,
+        target=ca_copy,
     )
     _present(
         scope,
         name,
-        namespace=namespace,
+        namespace=env.namespace,
         credential=name,
-        description="Read Plaid with psql as plaid_ro. Use the placeholder as the PostgreSQL password.",
+        description=description,
         source=password,
         targets=[
             EgressCredentialSpecForProviderTargets(
@@ -967,10 +1052,10 @@ def _plaid_postgres(scope: Construct, *, reader: ServiceAccount, namespace: str,
                 type=PolicySetSpecForProviderRulesType.POSTGRES,
                 credential_ref=PolicySetSpecForProviderRulesCredentialRef(name=name),
                 postgres=PolicySetSpecForProviderRulesPostgres(
-                    host=plaid_db.POSTGRES.rw.fqdn,
-                    port=plaid_db.POSTGRES.rw.port.number,
-                    databases=[plaid_db.DATABASE],
-                    username=plaid_db.READONLY_ROLE,
+                    host=endpoint.fqdn,
+                    port=endpoint.port.number,
+                    databases=databases,
+                    username=username,
                     cluster_internal=True,
                 ),
             )

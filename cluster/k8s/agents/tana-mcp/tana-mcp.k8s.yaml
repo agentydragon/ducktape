@@ -62,25 +62,6 @@ spec:
     deletionPolicy: Retain
     name: tana-agentydragon-gmail-com-account-pat
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: tana-mcp
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -161,7 +142,7 @@ spec:
         - env:
             - name: RESOLUTION
               value: 1280x800x24
-          image: git.allegedly.works/ducktape-ci/tana-desktop:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-desktop:unset
           livenessProbe:
             exec:
               command:
@@ -240,7 +221,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: tana-firebase-resigner-config
-          image: git.allegedly.works/ducktape-ci/tana-firebase-resigner:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-firebase-resigner:unset
           name: firebase-resigner
           resources:
             limits:
@@ -249,7 +230,7 @@ spec:
               cpu: 10m
               memory: 64Mi
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
       securityContext:
@@ -352,7 +333,7 @@ spec:
           envFrom:
             - configMapRef:
                 name: facade-config
-          image: git.allegedly.works/ducktape-ci/mcp-oauth-facade:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-oauth-facade:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -391,7 +372,7 @@ spec:
               name: public-web-pki
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         seccompProfile:
           type: RuntimeDefault

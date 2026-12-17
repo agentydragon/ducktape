@@ -15,9 +15,8 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
@@ -26,15 +25,17 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +47,7 @@ func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *test
 		`{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}`,
 		`{"type":"message_stop"}`,
 	)
-	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: providerAttemptTestPolicy().Lease}, false, protocol.ProviderHooks{})
+	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,10 +121,10 @@ func TestAnthropicStreamPersistsNativeHistoryObservationsWithSourceLinks(t *test
 }
 
 func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
-	store := runtimetesting.NewStore(t, integrationDatabase)
+	store := storetest.New(t, integrationDatabase)
 	setup := ""
 	request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Cwd: "/fixture", Model: "fixture-model"}, SetupScript: &setup}
-	session, err := runtimetesting.OpenStoreSession(t, store, request, "fixture-account", protocol.APIStyleAnthropicMessages)
+	session, err := storetest.CreateSession(t, store, request, "fixture-account", protocol.APIStyleAnthropicMessages)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,8 +143,8 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	defer server.Close()
 	config := testsupport.AnthropicTestConfig()
 	settings := fixtureSettings()
-	settings.Models = map[string]samplersettings.ModelConfig{session.Model: config}
-	settings.Connections = map[string]samplersettings.ConnectionConfig{"anthropic": {BaseURL: server.URL, Auth: samplersettings.AuthConfig{Type: samplersettings.AuthTypeAnthropicAPIKey, Credential: "fixture-key"}}}
+	settings.Models = map[string]*samplerconfig.Model{session.Model: config}
+	settings.Connections = map[string]*samplerconfig.Connection{"anthropic": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAnthropicAPIKey), Credential: proto.String("fixture-key")}}}
 	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT reject_test_intent CHECK (false)`); err != nil {
 		t.Fatal(err)
 	}
@@ -167,8 +168,8 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 }
 
 func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	intent, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	intent, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,7 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 	defer release.Do(func() { close(resume) })
 	finished := make(chan error, 1)
 	go func() {
-		response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key", *testsupport.AnthropicTestConfig().AnthropicMessages, []byte(`{}`), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intent, ProgressLease: providerAttemptTestPolicy().Lease}, false, protocol.ProviderHooks{})
+		response, err := anthropic.Sample(t.Context(), server.Client(), server.URL, "fixture-key", testsupport.AnthropicTestConfig().GetAnthropicMessages(), []byte(`{}`), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intent, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
 		if response != nil {
 			finished <- errors.New("response completed after evidence failure")
 			return
@@ -243,8 +244,8 @@ func TestAnthropicEvidenceFailureAfterPrefixLeavesIntentUnresolved(t *testing.T)
 }
 
 func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
+	intentID, _, err := store.Begin(t.Context(), owner, sessionstore.IntentPayload{Kind: sessionstore.PendingIntentSampling}, nil, storetest.AttemptPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,10 +254,10 @@ func TestAnthropicInvalidBlockStartIsPersistedWithoutHistoryObservation(t *testi
 		`{"type":"message_start","message":{"id":"msg_invalid","role":"assistant","content":[],"usage":{"input_tokens":1}}}`,
 		invalidStart,
 	)
-	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: providerAttemptTestPolicy().Lease}, false, protocol.ProviderHooks{})
-	var known *protocol.KnownFailureError
-	if response != nil || !errors.As(err, &known) {
-		t.Fatalf("invalid block start outcome=%+v err=%v; want known rejection", response, err)
+	response, err := anthropic.ReadStream(t.Context(), strings.NewReader(stream), &sessionstore.ResponseEvidence{Store: store, Owner: owner, IntentID: intentID, ProgressLease: storetest.AttemptPolicy().Lease}, false, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if response != nil || !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("invalid block start outcome=%+v err=%v; want malformed output", response, err)
 	}
 
 	journal, err := store.Events(t.Context(), session.ID, 0, 4096)

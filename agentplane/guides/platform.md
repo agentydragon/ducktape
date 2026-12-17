@@ -9,8 +9,9 @@ Choose a narrow route and scope. Technical access does not authorize unrelated o
 Before protected network access, read your current egress rules with `agentplane egress rules`.
 Follow the returned host, method, path, credential identity and presentation. First-party SVID routes
 need no Authorization value. For other destinations, send each placeholder literally in its declared location and shape; do not replace it with `$TOKEN`,
-`<redacted>`, or another invented value. Never obtain, print, or persist substituted credentials,
-bypass the proxy, disable certificate verification, or impersonate the operator.
+`<redacted>`, or another invented value. Substituted credentials never reach you, the proxy cannot be bypassed, certificate-verification
+settings do not change what egress allows, and the operator's identity is bound to your Sandbox —
+these hold by construction, not by your discipline, so do not spend effort working around them.
 For proxy credential details, see `/egress/credentials.md`.
 
 Environment, Dispatcher and History reads are scoped to the effective principal. A completed list

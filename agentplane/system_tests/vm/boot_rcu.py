@@ -82,8 +82,9 @@ def _thread_state(path: Path) -> dict[str, object]:
 
 def capture_readiness_failure(view: environment_service_pb2.EnvironmentDescriptor, artifact_root: Path) -> Path:
     """Write one passive, exact-Pod-UID QEMU snapshot for a VM that missed readiness."""
-    target = view.target
-    if not target.namespace or not target.name or not re.fullmatch(r"[A-Za-z0-9-]+", target.uid):
+    target = view
+    namespace = view.execution_account.account.namespace
+    if not namespace or not target.name or not re.fullmatch(r"[A-Za-z0-9-]+", target.uid):
         raise ValueError("VM readiness snapshot requires a complete Sandbox identity")
 
     pod_identity: dict[str, str] | None = None
@@ -92,7 +93,7 @@ def capture_readiness_failure(view: environment_service_pb2.EnvironmentDescripto
     if view.kubernetes_diagnostics.HasField("pod"):
         pod = view.kubernetes_diagnostics.pod
         pod_identity = {"namespace": pod.namespace, "name": pod.name, "uid": pod.uid}
-        if pod.namespace == target.namespace and pod.name and re.fullmatch(r"[A-Za-z0-9-]+", pod.uid):
+        if pod.namespace == namespace and pod.name and re.fullmatch(r"[A-Za-z0-9-]+", pod.uid):
             try:
                 host_state = _sample_qemu(Path("/proc"), pod.uid)
                 capture_status = "sampled"
@@ -106,7 +107,7 @@ def capture_readiness_failure(view: environment_service_pb2.EnvironmentDescripto
     record = {
         "captured_at_utc": datetime.now(UTC).isoformat(),
         "capture_status": capture_status,
-        "sandbox": {"namespace": target.namespace, "name": target.name, "uid": target.uid},
+        "sandbox": {"namespace": namespace, "name": target.name, "uid": target.uid},
         "launcher_pod": pod_identity,
         "host_qemu": host_state,
     }

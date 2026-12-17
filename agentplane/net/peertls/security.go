@@ -21,8 +21,8 @@ const (
 // Security configures transport authentication. TLS is present only when
 // Mode is MutualTLS.
 type Security struct {
-	Mode SecurityMode `json:"mode" yaml:"mode" mapstructure:"mode"`
-	TLS  *Config      `json:"tls,omitempty" yaml:"tls,omitempty" mapstructure:"tls,omitempty"`
+	Mode SecurityMode `json:"mode" yaml:"mode"`
+	TLS  *Config      `json:"tls,omitempty" yaml:"tls,omitempty"`
 }
 
 // Validate rejects absent, unknown, incomplete, or contradictory security

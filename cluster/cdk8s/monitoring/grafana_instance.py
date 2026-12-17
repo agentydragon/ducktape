@@ -90,7 +90,7 @@ def _database(chart: Chart) -> None:
         initdb=cluster.same_owner_initdb(_NAME, secret=DATABASE.app_secret),
         wal_archive=True,
     )
-    backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="30d")
+    backup.CnpgBackup(chart, "db-backup", ref=DATABASE, retention="7d")
 
 
 def _secret_env(name: str, key: SecretKey) -> GrafanaSpecDeploymentSpecTemplateSpecContainersEnv:
@@ -336,14 +336,22 @@ type Dashboard = LocalDashboard | GrafanaComDashboard
 
 
 _DASHBOARD_DEFINITIONS: tuple[Dashboard, ...] = (
-    LocalDashboard("agentplane", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-environments", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-go-runtime", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-history", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-notifications", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-postgres", "Agentplane", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("agentplane-services", "Agentplane", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("authentik", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("basalt", "Cluster & Platform", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("buildbuddy-executor-pool", "CI", (("DS_MIMIR", "mimir"),)),
     LocalDashboard(
         "zot-cache-image-pulls", "Cluster & Platform", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))
     ),
     LocalDashboard("interface-flap-frequency", "Network", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
     LocalDashboard("node-memory", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
+    LocalDashboard("ovh-network-health", "Nodes & Hardware", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("cluster-storage-io", "Storage", (("DS_LOKI", LOKI_DATASOURCE_UID), ("DS_MIMIR", "mimir"))),
     LocalDashboard("s3-operations", "Storage", (("DS_MIMIR", "mimir"),)),
     LocalDashboard("cluster-disk-usage", "Storage", (("DS_MIMIR", "mimir"),)),

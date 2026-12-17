@@ -1,7 +1,7 @@
 module
 
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Runtime.ECMAScript.Function.Bind
-public import EsmSplit.CoreJS.Eval
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.ESTree.Decode
 public import EsmSplit.ESTreeUnits
@@ -49,7 +49,7 @@ private def run (input : Json) : Except String Json := do
   let source ← ESTree.Decode.program input
   let decoded ← LinkedInput.decodeSingletonSourceNodes (← ESTreeUnits.nodes source) "fixture.mjs"
     (profile := .nodeRecording)
-  match runProgram world [] 400 decoded.program with
+  match Machine.runProgram world [] 400 decoded.program with
   | .ok _ state =>
     unless state.world.state.pending.isEmpty do throw "unfinished bound function request"
     return Json.mkObj [("out", toJson state.out)]

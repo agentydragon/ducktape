@@ -13,7 +13,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
@@ -35,7 +34,7 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 	if err != nil {
 		t.Fatal(err)
 	}
-	methods, err := environmentservice.WithServiceCallers(environmentservice.Methods(nil), nil, nil, nil, nil, []string{peertls.SessionsURI})
+	methods, err := environmentservice.Callers{WakeExecutors: []string{peertls.SessionsURI}}.Methods(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,14 +51,14 @@ func wakeExecutorClient(t *testing.T, policy *policyservicetesting.Fixture, obje
 
 // wakeRequest asks to advance the test Sandbox past expected for requester.
 func wakeRequest(expected int64, requester *environmentpb.WakeEnvironmentRequest) *environmentpb.WakeEnvironmentRequest {
-	requester.Target = &identitypb.EnvironmentTarget{Namespace: testNamespace, Name: testSandbox, Uid: testSandboxUID}
+	requester.EnvironmentUid = testSandboxUID
 	requester.ExpectedWakeGeneration = expected
 	return requester
 }
 
-func identityRequester(name, uid string) *environmentpb.WakeEnvironmentRequest {
-	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_Identity{
-		Identity: &identitypb.Identity{Name: name, Uid: uid},
+func identityRequester(uid string) *environmentpb.WakeEnvironmentRequest {
+	return &environmentpb.WakeEnvironmentRequest{Requester: &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{
+		RequesterIdentityUid: uid,
 	}}
 }
 
@@ -73,10 +72,15 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 		state           environmentlifecyclepb.WakeState
 		reason          environmentlifecyclepb.WakeReason
 		generationAfter int64
+		code            codes.Code
 	}{
 		"execution Identity": {
 			request: func(execution auth.Identity) *environmentpb.WakeEnvironmentRequest {
-				return wakeRequest(4, identityRequester(execution.Name, execution.UID))
+				return &environmentpb.WakeEnvironmentRequest{
+					EnvironmentUid:         testSandboxUID,
+					ExpectedWakeGeneration: 4,
+					Requester:              &environmentpb.WakeEnvironmentRequest_RequesterIdentityUid{RequesterIdentityUid: execution.UID},
+				}
 			},
 			state: environmentlifecyclepb.WakeState_WAKE_STATE_REQUESTED, generationAfter: 5,
 		},
@@ -88,15 +92,15 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 		},
 		"stale expected generation": {
 			request: func(execution auth.Identity) *environmentpb.WakeEnvironmentRequest {
-				return wakeRequest(3, identityRequester(execution.Name, execution.UID))
+				return wakeRequest(3, identityRequester(execution.UID))
 			},
 			state: environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED, reason: environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED, generationAfter: 4,
 		},
 		"replaced Identity": {
 			request: func(execution auth.Identity) *environmentpb.WakeEnvironmentRequest {
-				return wakeRequest(4, identityRequester(execution.Name, "replaced-identity-uid"))
+				return wakeRequest(4, identityRequester("replaced-identity-uid"))
 			},
-			state: environmentlifecyclepb.WakeState_WAKE_STATE_DENIED, reason: environmentlifecyclepb.WakeReason_WAKE_REASON_EXECUTION_ACCOUNT_CHANGED, generationAfter: 4,
+			code: codes.InvalidArgument, generationAfter: 4,
 		},
 		// The executor's own grant never stands in for an unlisted requester.
 		"unlisted service": {
@@ -110,13 +114,15 @@ func TestWakeEnvironmentAppliesRequesterPolicyAtExpectedGeneration(t *testing.T)
 			objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 			policy, identity := newExecutionIdentity(t, objects)
 			response, err := wakeExecutorClient(t, policy, objects).WakeEnvironment(directContext(t, peertls.SessionsURI), tc.request(identity))
-			if err != nil {
-				t.Fatal(err)
+			if status.Code(err) != tc.code {
+				t.Fatalf("wake returned %v, want %v", err, tc.code)
 			}
-			wake := response.GetWake()
-			if wake.GetState() != tc.state || wake.GetReason() != tc.reason || wake.GetTargetGeneration() != tc.generationAfter {
-				t.Fatalf("WakeEnvironment = %v %v at %d; want %v %v at %d",
-					wake.GetState(), wake.GetReason(), wake.GetTargetGeneration(), tc.state, tc.reason, tc.generationAfter)
+			if err == nil {
+				wake := response.GetWake()
+				if wake.GetState() != tc.state || wake.GetReason() != tc.reason || wake.GetTargetGeneration() != tc.generationAfter {
+					t.Fatalf("WakeEnvironment = %v %v at %d; want %v %v at %d",
+						wake.GetState(), wake.GetReason(), wake.GetTargetGeneration(), tc.state, tc.reason, tc.generationAfter)
+				}
 			}
 			if current := objects.sandbox(t); current.Spec.WakeGeneration != tc.generationAfter {
 				t.Fatalf("stored wake generation = %d; want %d", current.Spec.WakeGeneration, tc.generationAfter)
@@ -129,7 +135,7 @@ func TestWakeEnvironmentAdmitsOnlyWakeExecutorsWithARequester(t *testing.T) {
 	objects := testIdentityObjects(t, suspendedSandbox(&sandboxapi.ResumePolicy{AllowOwnServiceAccount: true}, true, observedstate.SuspendedByIdle, 4), executionUID)
 	policy, identity := newExecutionIdentity(t, objects)
 	service := wakeExecutorClient(t, policy, objects)
-	request := wakeRequest(4, identityRequester(identity.Name, identity.UID))
+	request := wakeRequest(4, identityRequester(identity.UID))
 
 	if _, err := service.WakeEnvironment(directContext(t, peertls.AppURI), request); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("WakeEnvironment from a non-executor = %v; want PermissionDenied", err)

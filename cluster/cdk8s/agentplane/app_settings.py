@@ -2,21 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 
+from google.protobuf import struct_pb2
+from more_itertools import one
 from pydantic import AnyHttpUrl
 
-from agentplane.action_service.orchestration_v1.binding import (
-    LaunchPreset,
-    PresetLaunch,
-    PresetSession,
-    PresetSessionSpec,
-)
-from agentplane.app.action_federation_settings import ActionFederationSettings
-from agentplane.app.oidc import OIDCSettings
-from agentplane.app.presets import SandboxPreset, ThreadPreset
-from agentplane.app.settings import EnvironmentServicePeer, FrontendConfig, Settings
+from agentplane.app import config_pb2, public_config_pb2
 from agentplane.env.runtime.harness import Harness
 from agentplane.net.peertls.config import (
     APP_URI,
@@ -27,14 +20,9 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
-from agentplane.sandboxes.runtimeconfig.model_catalog import (
-    WORKSPACE_ROOT,
-    Catalog,
-    ModelCatalog,
-    ModelOption,
-    Provenance,
-    TemplateRuntimeConfig,
-)
+from agentplane.proto import session_pb2
+from agentplane.sandboxes.runtimeconfig import catalog_pb2
+from agentplane.sandboxes.runtimeconfig.model_catalog import WORKSPACE_ROOT, ModelCatalog, ModelOption
 
 # The names of the objects other modules create. `settings()` below grants the public-coder
 # preset its selected baseline and execution policies, so it refers to them; each comes from the
@@ -62,6 +50,7 @@ from model_catalog.catalog import Provider, Route
 from util.urls import HttpEndpointUrl
 
 _THREAD_PRESET_PUBLIC_CODER_CODEX = "public-coder-codex"
+
 # Agentplane stores one effort list per model across both harnesses, so a route both serve keeps
 # only the efforts common to both.
 _COMMON_HARNESS_REASONING_EFFORTS = frozenset(("low", "medium", "high"))
@@ -81,6 +70,7 @@ _PICKER_PROVIDER_NAMES = {
     Provider.ANTIGRAVITY: "Google Antigravity",
     Provider.OLLAMA: "cluster Ollama",
     Provider.TABBYAPI: "TabbyAPI",
+    Provider.BASALT: "Basalt",
 }
 
 
@@ -100,7 +90,10 @@ def _reasoning_efforts(route: Route, models: HarnessRoutes) -> list[str]:
 def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = False) -> ModelCatalog:
     options = {
         route.id: ModelOption(
-            model=route.id, display_name=_picker_model_name(route), reasoning_efforts=_reasoning_efforts(route, models)
+            model=route.id,
+            display_name=_picker_model_name(route),
+            reasoning_efforts=_reasoning_efforts(route, models),
+            default_reasoning_effort=route.default_reasoning_effort,
         )
         for route in models.all
     }
@@ -117,6 +110,7 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
                     model=model_id,
                     display_name=f"{_picker_model_name(route)} Chat Completions",
                     reasoning_efforts=list(route.reasoning_efforts),
+                    default_reasoning_effort=route.default_reasoning_effort,
                 )
             sampler_ids.append(model_id)
         harnesses[Harness.CENTRAL_SAMPLER] = sampler_ids
@@ -129,14 +123,14 @@ def runtime_catalog(
     templates: tuple[str, ...],
     workspace_root_enforced_templates: tuple[str, ...] = (),
     central_sampler_enabled: bool = False,
-) -> Catalog:
+) -> catalog_pb2.Catalog:
     """Publish runtime choices and workspace guidance only for rendered templates."""
-    return Catalog(
-        models=model_catalog(models, central_sampler_enabled=central_sampler_enabled),
+    return catalog_pb2.Catalog(
+        models=model_catalog(models, central_sampler_enabled=central_sampler_enabled).config(),
         templates={
-            template: TemplateRuntimeConfig(
+            template: catalog_pb2.TemplateRuntimeConfig(
                 workspace_root=WORKSPACE_ROOT,
-                workspace_provenance=Provenance.DEPLOYMENT_CONFIG,
+                workspace_provenance="DEPLOYMENT_CONFIG",
                 workspace_root_enforced=template in workspace_root_enforced_templates,
                 creates_missing_cwd=True,
             )
@@ -145,38 +139,114 @@ def runtime_catalog(
     )
 
 
+def write_service_timeouts(settings: config_pb2.Settings) -> None:
+    """Write out the timeouts the app would otherwise default, so the file states each one it runs with."""
+    settings.notifications_request_timeout_s = 5
+    settings.session_dispatcher_request_timeout_s = 20
+    settings.history_service_request_timeout_s = 20
+    settings.egress_admin_timeout = 5
+    settings.shutdown_timeout = 5
+
+
+def thread_preset(
+    *,
+    title: str,
+    harness: Harness,
+    model: str,
+    cwd: str = f"{WORKSPACE_ROOT}/{{session_id}}",
+    reasoning_effort: str | None = None,
+    instructions: str = "",
+    setup_script: str = "",
+) -> public_config_pb2.ThreadPreset:
+    return public_config_pb2.ThreadPreset(
+        title=title,
+        harness=harness,
+        model=model,
+        cwd=cwd,
+        reasoning_effort=reasoning_effort,
+        instructions=instructions,
+        setup_script=setup_script,
+    )
+
+
+def sandbox_preset(
+    *,
+    name: str,
+    title: str,
+    template: str,
+    thread_preset: str,
+    policy_sets: list[str] | None = None,
+    bootstrap: str = "",
+) -> public_config_pb2.SandboxPreset:
+    return public_config_pb2.SandboxPreset(
+        name=name,
+        title=title,
+        template=template,
+        policy_sets=policy_sets,
+        thread_preset=thread_preset,
+        bootstrap=bootstrap,
+    )
+
+
+def sandbox_preset_named(settings: config_pb2.Settings, name: str) -> public_config_pb2.SandboxPreset:
+    return one(preset for preset in settings.sandbox_preset_list if preset.name == name)
+
+
+def oidc(*, issuer: str, public_base_url: str, static_ed25519_keys: list[str] | None = None) -> config_pb2.Oidc:
+    return config_pb2.Oidc(
+        issuer=issuer,
+        public_base_url=public_base_url,
+        session_max_seconds=604800,
+        session_idle_seconds=86400,
+        session_activity_step_seconds=300,
+        token_renew_before_seconds=30,
+        static_ed25519_keys=static_ed25519_keys,
+    )
+
+
+def langfuse_search(
+    *, base_url: HttpEndpointUrl, project_id: str, identity_key: str, identity_uid_key: str
+) -> public_config_pb2.LangfuseSearch:
+    return public_config_pb2.LangfuseSearch(
+        base_url=str(base_url),
+        project_id=project_id,
+        session_metadata_key="attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id",
+        sandbox_identity_metadata_key=identity_key,
+        sandbox_identity_uid_metadata_key=identity_uid_key,
+    )
+
+
 def settings(
     *,
     namespace: str,
     sandbox_template: str,
-    runtime_catalog: Catalog,
+    runtime_catalog: catalog_pb2.Catalog,
     thread_preset_codex_model: Route,
     connection_service_url: HttpEndpointUrl,
-    action_federation: ActionFederationSettings,
+    action_federation: config_pb2.ActionFederation,
     public_coder_policy_sets: list[str],
     app_origin: str,
     oidc_issuer: str,
     electric_url: HttpEndpointUrl,
-    frontend_config: FrontendConfig,
-) -> Settings:
-    configured = Settings(
+    frontend_config: public_config_pb2.FrontendConfig,
+) -> config_pb2.Settings:
+    configured = config_pb2.Settings(
         models=runtime_catalog.models,
-        connection_service_url=connection_service_url,
         # App-owned launch-form presets. The browser expands one into editable concrete
         # template, policy, bootstrap, and SessionSpec fields; neither a Sandbox CR nor a
         # runner receives a preset name.
         thread_presets={
-            _THREAD_PRESET_PUBLIC_CODER_CODEX: ThreadPreset(
+            _THREAD_PRESET_PUBLIC_CODER_CODEX: thread_preset(
                 title="Public coder / Codex",
                 harness=Harness.CODEX,
                 model=thread_preset_codex_model.id,
-                cwd=f"{WORKSPACE_ROOT}/{{session_id}}",
                 reasoning_effort="medium",
                 instructions=_PUBLIC_CODER_INSTRUCTIONS,
             )
         },
-        sandbox_presets={
-            "public-coder": SandboxPreset(
+        sandbox_preset_list=[
+            sandbox_preset(
+                name="public-coder",
                 title="Public coder",
                 template=sandbox_template,
                 policy_sets=[
@@ -197,56 +267,64 @@ def settings(
                     "fi\n"
                 ),
             )
-        },
+        ],
+        new_sandbox_defaults=public_config_pb2.NewSandboxDefaults(wake_on_send=False),
         # Asked for each sandbox's recent decisions; the page shows the rules alone when it does not answer.
-        egress_admin_url=AnyHttpUrl(egress.admin(namespace).url),
+        egress_admin_url=str(AnyHttpUrl(egress.admin(namespace).url)),
+        connection_service_url=str(connection_service_url),
         action_federation=action_federation,
+        frontend_config=frontend_config,
         sandbox_namespace=namespace,
         session_dispatcher_target=runner_gateway.sessions_service(namespace).authority,
         policy_service_target=policy_controller.tls_service(namespace).authority,
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         # Every in-cluster caller uses the app's mounted service SVID, so no peer names a bearer
-        # token file. Stated here because the settings model has no implicit projected-token path.
+        # token file.
         egress_admin_tls=workload_tls.service_client_tls(EGRESS_PROXY_URI, client_uri=APP_URI),
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
-        environment_service=EnvironmentServicePeer(
+        environment_service=config_pb2.EnvironmentServicePeer(
             target=environment_service.environments_service(namespace).authority,
             request_timeout_s=20,
             tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
         ),
-        history_service_target=(history_service.service(namespace).authority),
+        history_service_target=history_service.service(namespace).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
-        notifications_url=AnyHttpUrl(notifications.service(namespace).url),
+        notifications_url=str(AnyHttpUrl(notifications.service(namespace).url)),
         notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
-        electric_url=electric_url,
-        oidc=OIDCSettings(issuer=oidc_issuer, public_base_url=app_origin),
+        electric_url=str(electric_url),
+        oidc=oidc(issuer=oidc_issuer, public_base_url=app_origin),
     )
-    configured.frontend_config = frontend_config
+    write_service_timeouts(configured)
     return configured
 
 
 def orchestration_presets(
-    *, sandbox_presets: Mapping[str, SandboxPreset], thread_presets: Mapping[str, ThreadPreset]
-) -> dict[str, LaunchPreset]:
-    presets = {}
-    for name, sandbox in sandbox_presets.items():
+    *,
+    sandbox_presets: Iterable[public_config_pb2.SandboxPreset],
+    thread_presets: Mapping[str, public_config_pb2.ThreadPreset],
+) -> struct_pb2.Struct:
+    """The app's presets as the orchestration_v1 executor's launch presets (orchestration_v1/presets.go)."""
+    presets = struct_pb2.Struct()
+    for sandbox in sandbox_presets:
         thread = thread_presets[sandbox.thread_preset]
-        spec = PresetSessionSpec(
-            harness=thread.harness,
-            model=thread.model,
-            cwd=thread.cwd,
-            reasoning_effort=thread.reasoning_effort or "",
-            instructions=thread.instructions,
-        )
-        presets[name] = LaunchPreset(
-            title=sandbox.title,
-            launch=PresetLaunch(
-                template=sandbox.template,
-                policy_sets=sandbox.policy_sets,
-                inbox_tags=sandbox.inbox_tags,
-                bootstrap=sandbox.bootstrap,
-            ),
-            create_session=PresetSession(spec=spec, setup_script=thread.setup_script),
-        )
+        presets[sandbox.name] = {
+            "title": sandbox.title,
+            "launch": {
+                "template": sandbox.template,
+                "policy_sets": list(sandbox.policy_sets),
+                "inbox_tags": list(sandbox.inbox_tags),
+                "bootstrap": sandbox.bootstrap,
+            },
+            "create_session": {
+                "spec": {
+                    "harness": session_pb2.Harness.Name(thread.harness),
+                    "model": thread.model,
+                    "cwd": thread.cwd,
+                    "reasoning_effort": thread.reasoning_effort,
+                    "instructions": thread.instructions,
+                },
+                "setup_script": thread.setup_script,
+            },
+        }
     return presets

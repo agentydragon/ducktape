@@ -27,6 +27,7 @@ import (
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -38,6 +39,43 @@ func closeRuntimeForTest(t *testing.T, r *Runtime) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return r.Close(ctx)
+}
+
+func TestNativeSuccessorRequiresSealedOriginalConversation(t *testing.T) {
+	owner := &identitypb.Identity{Name: "owner", Uid: "identity"}
+	old := &sessionpb.ExactEnvironment{Name: "host", Uid: "old"}
+	next := &sessionpb.ExactEnvironment{Name: old.Name, Uid: "new"}
+	guard := &harnesshostpb.DeliveryGuard{
+		EnvironmentUid: old.Uid, PlacementGeneration: 1,
+		Continuation: &harnesshostpb.NativeContinuation{Harness: sessionpb.Harness_HARNESS_CODEX, HarnessStoreUid: "store", NativeSessionId: "conversation"},
+	}
+	record := &retained.Record{
+		ExecutionIdentity: owner, EventSourceId: "source", NativeSessionId: proto.String("conversation"),
+		HarnessStoreUid: "store", Placement: &sessionpb.EnvironmentHostedPlacement{Environment: old, Harness: sessionpb.Harness_HARNESS_CODEX},
+	}
+	seal := cosistate.EnvironmentSeal{IncarnationUID: "sealer"}
+	ack := &retained.Acknowledgement{Cursor: 77, Sealed: true}
+	for _, mutate := range []func(*retained.Record){
+		func(r *retained.Record) { r.NativeSessionId = nil },
+		func(r *retained.Record) { r.HarnessStoreUid = "replacement" },
+		func(r *retained.Record) { r.ExecutionIdentity.Uid = "replacement" },
+		func(r *retained.Record) { r.PlacementGeneration = 2 },
+	} {
+		source := proto.CloneOf(record)
+		mutate(source)
+		if _, _, err := prepareSuccessor(source, seal, ack, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("accepted incompatible source: %v", err)
+		}
+	}
+	if _, _, err := prepareSuccessor(record, seal, nil, owner, guard, next); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing journal acknowledgement: %v", err)
+	}
+	successor, proof, err := prepareSuccessor(record, seal, ack, owner, guard, next)
+	if err != nil || proof.GetCursor() != 77 || proof.GetIncarnationUid() != "sealer" ||
+		successor.EventSourceId != "source" || successor.GetNativeSessionId() != "conversation" ||
+		successor.PlacementGeneration != 2 || successor.Placement.Environment.Uid != "new" || record.Placement.Environment.Uid != "old" {
+		t.Fatalf("handoff: %v, %v, %v", successor, proof, err)
+	}
 }
 
 func TestOpenSessionReservesLazilyAndIsIdempotent(t *testing.T) {
@@ -253,9 +291,9 @@ func TestRuntimeRestartDoesNotReplayRetainedSetup(t *testing.T) {
 	setupScript := fmt.Sprintf("touch %s", shellQuote(marker))
 	spec := &sessionpb.SessionSpec{
 		Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{
-			Environment: &sessionpb.ExactEnvironment{Name: config.Launch.Sandbox.Name, Uid: config.Launch.Sandbox.UID}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
+			Environment: &sessionpb.ExactEnvironment{Name: config.Launch.GetSandbox().GetName(), Uid: config.Launch.GetSandbox().GetUid()}, Harness: sessionpb.Harness_HARNESS_CLAUDE,
 		}}}, Cwd: filepath.Join(workspace, "project"), Model: "test-model",
-		Instructions: config.Launch.Instructions(sessionID, ""),
+		Instructions: sessioninstructions.Compose(config.PlatformInstructions, sessionID, ""),
 	}
 	if err := retained.EnsureDirectory(config.StateDir); err != nil {
 		t.Fatal(err)
@@ -576,8 +614,7 @@ func failedInitialOperationHost(t *testing.T, failTeardown bool) (*Runtime, *ini
 func closeAfterPublicationFailure(t *testing.T, r *Runtime) error {
 	t.Helper()
 	// Bound the test independently of Close: the Runtime must settle without caller cancellation.
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	select {
 	case err := <-closeDone:
 		return err

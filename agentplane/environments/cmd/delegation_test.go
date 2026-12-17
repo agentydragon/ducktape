@@ -23,15 +23,14 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.EnvironmentService.ServiceDelegation == nil || len(c.EnvironmentService.ServiceDelegation.Actors) != 1 ||
-		c.EnvironmentService.ServiceDelegation.Actors[0].SPIFFEID != peertls.ActionsURI {
-		t.Fatalf("EnvironmentService service delegation = %+v", c.EnvironmentService.ServiceDelegation)
+	delegation := c.settings.GetEnvironmentService().GetServiceDelegation()
+	if actors := delegation.GetActors(); len(actors) != 1 || actors[0].GetSpiffeId() != peertls.ActionsURI {
+		t.Fatalf("EnvironmentService service delegation = %v", delegation)
 	}
 
 	for name, settings := range map[string]string{
-		"mutation method":       strings.Replace(base, "/agentplane.environments.v1.EnvironmentService/ListEnvironments", "/agentplane.environments.v1.EnvironmentService/CreateEnvironment", 1),
-		"Connection provenance": strings.Replace(base, `spiffe_id: "spiffe://agentplane/actions"`, `spiffe_id: "spiffe://agentplane/actions", connection_provenance: true`, 1),
-		"Identity URI actor":    strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
+		"mutation method":    strings.Replace(base, "/agentplane.environments.v1.EnvironmentService/ListEnvironments", "/agentplane.environments.v1.EnvironmentService/CreateEnvironment", 1),
+		"Identity URI actor": strings.Replace(base, "spiffe://agentplane/actions", "spiffe://agentplane/test/sandbox/credential-id", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, settingsFile(t, validSettings+settings))

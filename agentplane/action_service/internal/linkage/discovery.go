@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 )
 
@@ -34,23 +36,23 @@ type discovered struct {
 // service links: GitHub's MCP server answers its protected resource metadata as `application/json,application/json`,
 // the Kubernetes MCP server (containers/kubernetes-mcp-server v0.0.66) serves Authentik's metadata, whose issuer is
 // Authentik's, at its own origin, and the testing deployment's MCP server is plain HTTP inside the cluster.
-func (a *Authority) discover(ctx context.Context, server Server) (discovered, error) {
+func (a *Authority) discover(ctx context.Context, server *actionconfig.McpServer) (discovered, error) {
 	started := time.Now()
 	found, outcome, err := a.discoverMetadata(ctx, server)
 	observe("discovery", outcome, started)
 	return found, err
 }
 
-func (a *Authority) discoverMetadata(ctx context.Context, server Server) (discovered, string, error) {
+func (a *Authority) discoverMetadata(ctx context.Context, server *actionconfig.McpServer) (discovered, string, error) {
 	failed := func(err error) (discovered, string, error) {
-		slog.WarnContext(ctx, "MCP OAuth metadata discovery failed", "server", server.ServerID, "error", err)
+		slog.WarnContext(ctx, "MCP OAuth metadata discovery failed", "server", server.GetServerId(), "error", err)
 		return discovered{}, "transport", &UnusableError{Reason: "MCP OAuth metadata discovery failed"}
 	}
-	serverURL, err := url.Parse(server.ServerURL)
+	serverURL, err := url.Parse(server.GetServerUrl())
 	if err != nil {
 		return failed(err)
 	}
-	probe, err := a.get(ctx, server.ServerURL)
+	probe, err := a.get(ctx, server.GetServerUrl())
 	if err != nil {
 		return failed(err)
 	}
@@ -119,8 +121,8 @@ func (a *Authority) discoverMetadata(ctx context.Context, server Server) (discov
 	}
 
 	switch {
-	case len(server.Scopes) > 0:
-		found.scopes = server.Scopes
+	case len(server.GetScopes()) > 0:
+		found.scopes = server.GetScopes()
 	case challenge.scope != "":
 		found.scopes = strings.Fields(challenge.scope)
 	case resource != nil && resource.ScopesSupported != nil:
@@ -161,11 +163,11 @@ type challenge struct {
 	scope string
 }
 
-func challengeOf(ctx context.Context, server Server, probe *http.Response) challenge {
+func challengeOf(ctx context.Context, server *actionconfig.McpServer, probe *http.Response) challenge {
 	challenges, err := oauthex.ParseWWWAuthenticate(probe.Header.Values("WWW-Authenticate"))
 	if err != nil {
 		// The Python SDK finds parameters in a malformed header by pattern; none is taken from one here.
-		slog.WarnContext(ctx, "MCP server sent a malformed WWW-Authenticate header", "server", server.ServerID, "error", err)
+		slog.WarnContext(ctx, "MCP server sent a malformed WWW-Authenticate header", "server", server.GetServerId(), "error", err)
 		return challenge{}
 	}
 	var found challenge

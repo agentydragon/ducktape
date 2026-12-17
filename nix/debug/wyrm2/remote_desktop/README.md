@@ -23,6 +23,11 @@ from these remote-desktop paths.
   `HOME`, which XRDP's PAM environment did not set and Xfce needed to start.
 - **Sunshine/Moonlight:** Uncomment `services.sunshine` in Wyrm2's host config
   and install `moonlight-qt` on the client. Sunshine needs a logged-in session.
+  **Gotcha:** NVENC needs KMS capture and CUDA on one DRM device. With the
+  desktop on virtio-gpu and CUDA on the 5090s, Sunshine fell back to software
+  x264 (`"card1" is not a CUDA device`). Proxmox's virglrenderer has no video
+  encode, so VA-API through virgl offered no encode profiles either. Steam
+  Remote Play can use NVENC wherever the display is.
   Its previous uinput rule granted the local user access to virtual input:
   `KERNEL=="uinput", SUBSYSTEM=="misc", OPTIONS+="static_node=uinput", TAG+="uaccess"`.
   Restore it if input injection is needed. For virtio-gpu KMS capture,

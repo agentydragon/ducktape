@@ -2,7 +2,6 @@ package dispatcher
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -16,29 +15,26 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
 	policyservicetesting "github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/grpc-ecosystem/grpc-gateway/v2/runtime"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/sets"
 )
 
 func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel)
 	if _, err := createSession(queueStore, admitted(t), "test-mailbox-session", "test-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +81,12 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 	}
 	label := "sender-session"
 	sent, err := client.AppendMailboxMessage(ctx, &dispatcherpb.AppendMailboxMessageRequest{SessionId: session, Message: &dispatcherpb.MailboxMessage{
-		Sender:         &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"},
-		SenderSandbox:  "sender-sandbox",
-		IdempotencyKey: "k1", Body: "hello", FromSession: &label,
+		Sender:                &identitypb.Identity{Name: "sender", Uid: "00000000-0000-4000-8000-00000000b001"},
+		SenderEnvironmentName: "sender-environment",
+		IdempotencyKey:        "k1", Body: "hello", FromSession: &label,
 	}})
-	if err != nil || sent.GetEntry().GetCursor() != 2 || sent.GetEntry().GetMessage().GetMessageId() == "" {
+	if message := sent.GetEntry().GetMessage(); err != nil || sent.GetEntry().GetCursor() != 2 || message.GetMessageId() == "" ||
+		message.GetSenderEnvironmentName() != "sender-environment" {
 		t.Fatalf("append message: %v %v", sent, err)
 	}
 	if entry := nextEntry(); entry.GetMessage().GetBody() != "hello" || entry.GetMessage().GetFromSession() != label {
@@ -125,11 +122,7 @@ func TestMailboxRPCsAppendWatchAcknowledge(t *testing.T) {
 
 func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-notice-session"
 	if _, err := createSession(queueStore, admitted(t), session, "test-notice-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
@@ -151,7 +144,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 	for _, key := range []string{"a", "b"} {
 		if _, err := queueStore.AppendMailboxMessage(ctx, session, store.MailboxMessage{
 			SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-			SenderSandbox: "sender-sandbox", IdempotencyKey: key, Body: "x",
+			SenderEnvironmentName: "sender-sandbox", IdempotencyKey: key, Body: "x",
 		}, limits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 			t.Fatal(err)
 		}
@@ -174,11 +167,7 @@ func TestMailboxNoticeWorkerSubmitsOneNoticeForAppendedEntries(t *testing.T) {
 
 func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-status-session"
 	if _, err := createSession(queueStore, admitted(t), session, "test-status-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
@@ -213,7 +202,7 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 	}
 	if _, err := queueStore.AppendMailboxMessage(t.Context(), session, store.MailboxMessage{
 		SenderIdentityName: "sender", SenderIdentityUID: "00000000-0000-4000-8000-00000000b001",
-		SenderSandbox: "sender-sandbox", IdempotencyKey: "a", Body: "x",
+		SenderEnvironmentName: "sender-sandbox", IdempotencyKey: "a", Body: "x",
 	}, service.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.AppURI}); err != nil {
 		t.Fatal(err)
 	}
@@ -233,9 +222,9 @@ func TestMailboxStatusWatchResendsOnlyChanges(t *testing.T) {
 func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	api := kubeapiserver.StartForTest(t)
 	const policyNamespace = "test-dispatcher-mailbox-send"
-	policy := policyservicetesting.NewFromConfig(t, api.Config, policyNamespace, peertls.SessionDispatcherURI)
-	owner := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
-	sender := workloadauthtesting.NewIdentityWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
+	policy := policyservicetesting.New(t, policyNamespace, peertls.SessionDispatcherURI)
+	owner := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-owner")
+	sender := workloadauthtesting.NewWorkload(t, api, policy, caller.Namespace, "mailbox-sender")
 	ownerIdentity := &identitypb.Identity{Name: owner.Identity.Name, Uid: string(owner.Identity.UID)}
 	ownerSandbox := SandboxSnapshot{Name: owner.Sandbox.Name, Namespace: owner.Sandbox.Namespace, UID: string(owner.Sandbox.UID)}
 	inventory := &authorityInventory{sandbox: ownerSandbox, identity: ownerIdentity}
@@ -261,34 +250,37 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 	// The Session's own Identity needs no grant, and its sender comes from its credential.
 	own, err := send(owner.URI, "own")
 	if err != nil || own.GetEntry().GetMessage().GetSender().GetUid() != ownerIdentity.GetUid() ||
-		own.GetEntry().GetMessage().GetSenderSandbox() != owner.Sandbox.Name || own.GetEntry().GetMessage().GetSenderSandboxUid() != string(owner.Sandbox.UID) {
+		own.GetEntry().GetMessage().GetSenderEnvironmentName() != owner.Sandbox.Name || own.GetEntry().GetMessage().GetSenderEnvironmentUid() != string(owner.Sandbox.UID) {
 		t.Fatalf("own Identity's message: %v %v", own, err)
 	}
 	if _, err := send(sender.URI, "ungranted"); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("another Identity without a grant: %v", err)
 	}
 	if _, err := dial(owner.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
-		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderSandboxUid: string(sender.Sandbox.UID)},
+		SessionId: session, Message: &dispatcherpb.MailboxMessage{IdempotencyKey: "spoof-uid", Body: "hello", SenderEnvironmentUid: string(sender.Sandbox.UID)},
 	}); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("a spoofed sender Sandbox UID: %v", err)
+		t.Fatalf("a spoofed sender Environment UID: %v", err)
 	}
 	// A named sender is refused: the credential is the only sender.
 	if _, err := dial(sender.URI).AppendMailboxMessage(t.Context(), &dispatcherpb.AppendMailboxMessageRequest{
 		SessionId: session, Message: &dispatcherpb.MailboxMessage{
-			IdempotencyKey: "spoof", Body: "hello", Sender: ownerIdentity, SenderSandbox: owner.Sandbox.Name,
+			IdempotencyKey: "spoof", Body: "hello", Sender: ownerIdentity, SenderEnvironmentName: owner.Sandbox.Name,
 		},
 	}); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("a spoofed sender: %v", err)
 	}
 	sendRules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
+		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send", UID: "00000000-0000-4000-8000-00000000000f"},
 		Spec: policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "session_inbox_access", Operations: []string{"send_message"}, Targets: &policyapi.SandboxTargets{Sandboxes: []policyapi.SandboxTarget{{Name: ownerSandbox.Name}}},
 		}}},
 	})
 	sendRules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "mailbox-send"},
-		Spec:       policyapi.PolicyBindingSpec{Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name}}, PolicySets: []string{"mailbox-send"}},
+		Spec: policyapi.PolicyBindingSpec{
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: sender.Identity.Name, UID: string(sender.Identity.UID)}},
+			PolicySetRefs: []policyapi.SetReference{{Name: "mailbox-send", UID: "00000000-0000-4000-8000-00000000000f"}},
+		},
 	})
 	granted, err := send(sender.URI, "granted")
 	if err != nil || granted.GetEntry().GetMessage().GetSender().GetUid() != string(sender.Identity.UID) {
@@ -310,11 +302,7 @@ func TestIdentityWorkloadMessagesASessionOnlyWithItsGrant(t *testing.T) {
 // The operator app follows a mailbox over the generated JSON facade, not a handwritten route.
 func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
 	queueStore, databaseURL := testStoreWithURL(t, 5)
-	hub, err := wakeups.Listen(t.Context(), databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, databaseURL, store.MailboxNotifyChannel, store.NotifyChannel)
 	const session = "test-facade-mailbox-session"
 	if _, err := createSession(queueStore, admitted(t), session, "test-facade-mailbox-environment", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
 		t.Fatal(err)
@@ -341,32 +329,23 @@ func TestMailboxWatchesAreServedByTheGeneratedJSONFacade(t *testing.T) {
 	}
 	httpServer := httptest.NewServer(mux)
 	t.Cleanup(httpServer.Close)
-	firstFrame := func(path string) json.RawMessage {
+	firstFrame := func(path string, frame proto.Message) {
 		t.Helper()
 		response, err := (&http.Client{Timeout: 10 * time.Second}).Get(httpServer.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
-		if response.StatusCode != http.StatusOK {
-			t.Fatalf("%s: HTTP status = %d", path, response.StatusCode)
-		}
-		var envelope struct {
-			Result json.RawMessage `json:"result"`
-		}
-		if err := json.NewDecoder(response.Body).Decode(&envelope); err != nil {
-			t.Fatal(err)
-		}
-		return envelope.Result
+		grpcstream.Gateway(t, response).Read(frame)
 	}
 	entry := &dispatcherpb.WatchMailboxResponse{}
-	if err := protojson.Unmarshal(firstFrame("/v1/sessions/"+session+"/mailbox/entries:watch?after_cursor=0"), entry); err != nil ||
-		entry.GetEntry().GetEvent().GetSourceEventKey() != "delivery-1" || string(entry.GetEntry().GetEvent().GetPayload()) != "payload" {
-		t.Fatalf("entries frame: %v %v", entry, err)
+	firstFrame("/v1/sessions/"+session+"/mailbox/entries:watch?after_cursor=0", entry)
+	if entry.GetEntry().GetEvent().GetSourceEventKey() != "delivery-1" || string(entry.GetEntry().GetEvent().GetPayload()) != "payload" {
+		t.Fatalf("entries frame: %v", entry)
 	}
 	current := &dispatcherpb.WatchMailboxStatusResponse{}
-	if err := protojson.Unmarshal(firstFrame("/v1/sessions/"+session+"/mailbox/status:watch"), current); err != nil ||
-		current.GetStatus().GetMailbox().GetLastCursor() != 1 || current.GetStatus().GetUnannouncedCount() != 1 {
-		t.Fatalf("status frame: %v %v", current, err)
+	firstFrame("/v1/sessions/"+session+"/mailbox/status:watch", current)
+	if current.GetStatus().GetMailbox().GetLastCursor() != 1 || current.GetStatus().GetUnannouncedCount() != 1 {
+		t.Fatalf("status frame: %v", current)
 	}
 }

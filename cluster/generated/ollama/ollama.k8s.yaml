@@ -625,25 +625,6 @@ spec:
           reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: claude-sandbox
       type: Opaque
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: ollama
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -1003,6 +984,45 @@ spec:
 apiVersion: v1
 kind: PersistentVolume
 metadata:
+  name: wyrm2-tabbyapi-qwen4-513
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 43Gi
+  claimRef:
+    name: tabbyapi-qwen4-513
+    namespace: ollama
+  local:
+    path: /games/llm-models/tabbyapi-checkpoints/qwen4-exl3-513
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - wyrm2
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: tabbyapi-qwen4-513
+  namespace: ollama
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 43Gi
+  storageClassName: ""
+  volumeName: wyrm2-tabbyapi-qwen4-513
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
   name: wyrm2-tabbyapi-prefix-cache
 spec:
   accessModes:
@@ -1047,7 +1067,7 @@ metadata:
   name: tabbyapi
   namespace: ollama
 spec:
-  replicas: 1
+  replicas: 0
   selector:
     matchLabels:
       app.kubernetes.io/name: tabbyapi
@@ -1064,7 +1084,7 @@ spec:
         - env:
             - name: CUDA_DEVICE_ORDER
               value: PCI_BUS_ID
-          image: ghcr.io/theroyallab/tabbyapi@sha256:d6f076aca377b98869909b7f8ac809c672713476bdf4fa93be0a04bd11ed98ee
+          image: ghcr.io/theroyallab/tabbyapi@sha256:bcfbac0187f251985230c0c5530223e6d9db46bbfb5c0a03e3a172a33fc181f3
           name: tabbyapi
           ports:
             - containerPort: 5000
@@ -1108,6 +1128,9 @@ spec:
             - mountPath: /models/qwen38-exl3-250-abliterated
               name: abliterated-weights
               readOnly: true
+            - mountPath: /models/qwen4-exl3-513
+              name: weights-qwen4
+              readOnly: true
             - mountPath: /app/config.yml
               name: config
               readOnly: true
@@ -1129,14 +1152,14 @@ spec:
             - mountPath: /dev/shm
               name: shm
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - cp
             - -a
             - /app/.
             - /work/
-          image: git.allegedly.works/ducktape-ci/tabbyapi:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/tabbyapi:unset
           name: install-tabbyapi
           resources:
             limits:
@@ -1172,6 +1195,10 @@ spec:
         - name: abliterated-weights
           persistentVolumeClaim:
             claimName: tabbyapi-flash-next-abliterated
+            readOnly: true
+        - name: weights-qwen4
+          persistentVolumeClaim:
+            claimName: tabbyapi-qwen4-513
             readOnly: true
         - name: tabbyapi-prefix-cache
           persistentVolumeClaim:
@@ -1264,3 +1291,220 @@ spec:
       app.kubernetes.io/name: tabbyapi
   policyTypes:
     - Ingress
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: wyrm2-basalt-qwen4-nvfp4
+spec:
+  accessModes:
+    - ReadWriteOnce
+  capacity:
+    storage: 33Gi
+  claimRef:
+    name: basalt-qwen4-nvfp4
+    namespace: ollama
+  local:
+    path: /games/llm-models/basalt-qwen4-nvfp4
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - wyrm2
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: basalt-qwen4-nvfp4
+  namespace: ollama
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 33Gi
+  storageClassName: ""
+  volumeName: wyrm2-basalt-qwen4-nvfp4
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/name: basalt
+  name: basalt
+  namespace: ollama
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: basalt
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: basalt
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - /models/Qwen4-35B-A3B-NVFP4.basalt
+            - --alias
+            - qwen4-35b-a3b-nvfp4-1m
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --allowed-host
+            - basalt.ollama.svc
+            - --allowed-host
+            - basalt.ollama.svc.cluster.local
+            - --gpu
+            - 0,1
+            - --gpu-mode
+            - split
+            - --max-running
+            - "4"
+            - --max-context
+            - "1048576"
+            - --kv
+            - nvfp4
+            - --ple-io
+            - ram
+            - --drafter
+            - mtp
+            - --answer-room
+            - "0"
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt:unset
+          name: basalt
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          readinessProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - import json, sys, urllib.request as u; live = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['live']; sys.exit(live['state'] not in ('idle', 'reading', 'generating'))
+            failureThreshold: 3
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            limits:
+              memory: 52Gi
+              nvidia.com/gpu: "2"
+            requests:
+              cpu: "8"
+              memory: 40Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            runAsNonRoot: true
+          startupProbe:
+            exec:
+              command:
+                - python3
+                - -c
+                - import json, sys, urllib.request as u; live = json.load(u.urlopen('http://127.0.0.1:8080/metrics', timeout=3))['live']; sys.exit(live['state'] not in ('idle', 'reading', 'generating'))
+            failureThreshold: 72
+            periodSeconds: 5
+            timeoutSeconds: 5
+          volumeMounts:
+            - mountPath: /models
+              name: weights
+              readOnly: true
+            - mountPath: /dev/shm
+              name: shm
+      imagePullSecrets:
+        - name: ducktape-images-gitlab
+      nodeSelector:
+        kubernetes.io/hostname: wyrm2
+      runtimeClassName: nvidia
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+        - name: weights
+          persistentVolumeClaim:
+            claimName: basalt-qwen4-nvfp4
+            readOnly: true
+        - emptyDir:
+            medium: Memory
+            sizeLimit: 8Gi
+          name: shm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: basalt
+  name: basalt
+  namespace: ollama
+spec:
+  ports:
+    - name: http
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    app.kubernetes.io/name: basalt
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: basalt-ingress
+  namespace: ollama
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: litellm
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: litellm
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: gatus
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: gatus
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: alloy-node
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: basalt
+  policyTypes:
+    - Ingress
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: basalt
+  namespace: ollama
+spec:
+  podMetricsEndpoints:
+    - interval: 15s
+      params:
+        format:
+          - prometheus
+      path: /metrics
+      port: http
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: basalt

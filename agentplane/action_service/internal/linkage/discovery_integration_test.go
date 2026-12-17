@@ -8,8 +8,10 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/linkage"
-	"github.com/agentydragon/ducktape/agentplane/action_service/testing/nettest"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 )
 
 // answer is what a fake MCP server or authorization server answers at a path; every other path answers 404.
@@ -148,9 +150,9 @@ func TestDiscoveryFindsTheEndpointsResourceAndScopesALinkRequests(t *testing.T) 
 			}))
 			t.Cleanup(upstream.Close)
 			answers = tc.answers(upstream.URL)
-			server := linkage.Server{
-				ServerID: testServer, ServerURL: upstream.URL + tc.path, AuthorizationEndpoint: new(configuredAuthorization),
-				TokenEndpoint: new(configuredToken), ClientID: new("test-client"), RedirectURI: "https://test-actions.example/callback",
+			server := &actionconfig.McpServer{
+				ServerId: new(testServer), ServerUrl: new(upstream.URL + tc.path), AuthorizationEndpoint: new(configuredAuthorization),
+				TokenEndpoint: new(configuredToken), ClientId: new("test-client"), RedirectUri: new("https://test-actions.example/callback"),
 			}
 			if tc.configureResource != "" {
 				server.Resource = &tc.configureResource
@@ -192,15 +194,15 @@ func TestAServerWhoseMetadataCannotBeUsedCannotBeLinked(t *testing.T) {
 	f := newFixture(t)
 	silent := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(silent.Close)
-	unreachable := "http://" + nettest.RefusingAddress(t)
-	for name, server := range map[string]linkage.Server{
+	unreachable := "http://" + listenertest.RefusingAddress(t)
+	for name, server := range map[string]*actionconfig.McpServer{
 		"no metadata and no configured endpoints": {
-			ServerID: testServer, ServerURL: silent.URL + "/mcp",
-			ClientID: new("test-client"), RedirectURI: "https://test-actions.example/callback",
+			ServerId: new(testServer), ServerUrl: new(silent.URL + "/mcp"),
+			ClientId: new("test-client"), RedirectUri: new("https://test-actions.example/callback"),
 		},
 		"unreachable": {
-			ServerID: testServer, ServerURL: unreachable + "/mcp", ClientID: new("test-client"),
-			RedirectURI: "https://test-actions.example/callback", AuthorizationEndpoint: new("https://test-configured.example/authorize"),
+			ServerId: new(testServer), ServerUrl: new(unreachable + "/mcp"), ClientId: new("test-client"),
+			RedirectUri: new("https://test-actions.example/callback"), AuthorizationEndpoint: new("https://test-configured.example/authorize"),
 			TokenEndpoint: new("https://test-configured.example/token"),
 		},
 	} {

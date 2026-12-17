@@ -1,5 +1,8 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
-load("//devinfra/python:defs.bzl", "py_library", "py_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("//devinfra/python:defs.bzl", "py_library")
+load("//devinfra/python:proto.bzl", "py_proto_library_with_mypy_stubs")
 
 package(default_visibility = ["//agentplane:__subpackages__"])
 
@@ -7,6 +10,7 @@ go_library(
     name = "peertls",
     srcs = [
         "client_tls.go",
+        "config.go",
         "credentials.go",
         "expiry_credentials.go",
         "http_expiry.go",
@@ -21,6 +25,7 @@ go_library(
         "//cluster/providers/agentplane:__subpackages__",
     ],
     deps = [
+        ":config_go_proto",
         "//agentplane/identity/credentials/workloadid",
         "@com_github_spiffe_go_spiffe_v2//bundle/x509bundle",
         "@com_github_spiffe_go_spiffe_v2//spiffeid",
@@ -37,6 +42,7 @@ go_test(
     name = "peertls_test",
     srcs = [
         "client_tls_test.go",
+        "config_test.go",
         "credentials_test.go",
         "http_expiry_test.go",
         "http_server_expiry_test.go",
@@ -46,9 +52,13 @@ go_test(
     embed = [":peertls"],
     race = "on",
     deps = [
+        ":config_go_proto",
         "//agentplane/identity/credentials/workloadid",
         "//agentplane/net/peertls/testing",
+        "//agentplane/protosettings/settingstest",
         "//agentplane/testing/eventually",
+        "//agentplane/testing/listenertest",
+        "@build_buf_go_protovalidate//:protovalidate",
         "@com_github_spiffe_go_spiffe_v2//proto/spiffe/workload",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//codes",
@@ -68,19 +78,66 @@ py_library(
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__pkg__",
         "//cluster/cdk8s/agentplane:__pkg__",
-        "//cluster/providers/agentplane:__pkg__",
     ],
     deps = ["@pypi//pydantic"],
 )
 
-py_test(
-    name = "test_config",
-    srcs = ["test_config.py"],
+proto_library(
+    name = "config_proto",
+    srcs = ["config.proto"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
     deps = [
-        ":config",
-        "//:conftest",
-        "@pypi//pydantic",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
+        ":service_id_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "config_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig",
+    proto = ":config_proto",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = [
+        ":service_id_go_proto",
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+    ],
+)
+
+proto_library(
+    name = "service_id_proto",
+    srcs = ["service_id.proto"],
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["@protovalidate//proto/protovalidate/buf/validate:validate_proto"],
+)
+
+go_proto_library(
+    name = "service_id_go_proto",
+    importpath = "github.com/agentydragon/ducktape/agentplane/net/peertls/serviceid",
+    proto = ":service_id_proto",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/providers/agentplane:__subpackages__",
+    ],
+    deps = ["@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate"],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "config_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [
+        ":config_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
     ],
 )

@@ -1,5 +1,53 @@
 # Agentplane TODOs
 
+- [ ] Release Sandbox volumes Agentplane no longer needs, once Volumes are decoupled from
+      Environments. Sandbox state/workspace PVCs use `piraeus-hdd-local` (`Retain`), so deleting a
+      Sandbox leaves a Released PV whose LINSTOR resource keeps disk and a per-node DRBD port. On
+      2026-12-16, 87 such volumes filled `wyrm2`'s port range and blocked every new Sandbox there;
+      107 were deleted by hand. Decide which owner deletes the PV when a Volume is deleted (and
+      whether Environment deletion offers it; see `LINKED_DELETE_RULES` in
+      [task DAG](plans/task_dag.md)), and alert on Released PVs piling up until then.
+
+- [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
+      with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
+      `buf` in the repository first.
+
+- [ ] Stop persisting ProtoJSON. It is keyed by field names: any proto field rename or removal breaks
+      strict `protojson.Unmarshal` of stored rows and needs a data migration (e.g. History 00033 strips
+      `ExactEnvironment.name` from `thread_history_summary.attached`). Binary is tag-based, so renames
+      are free. Persist `bytea` or project into typed columns. Sites:
+      History `thread_history_summary.attached` (`history_service/internal/projection/lifecycle.go:88`),
+      `thread_entity.state` (`projection/recording.go:67,311`); Action Service execution-error resume
+      fields (`action_service/internal/store/execution_error.go:115,120`); Environments create intent
+      (`environments/internal/service/management/access.go:543`); Dispatcher mailbox payload embedding
+      notification `Source` (`session_dispatcher/internal/store/subscription.go:305`); sampler code-mode
+      action receipt in a protocol event (`sampler/internal/residentruntime/session/codemode_actions.go:253`).
+
+- [ ] Finish renaming Sandbox to Environment. Reference an Environment by bare `environment_uid`;
+      carry a name only for an explicit search by name. Agentplane has one namespace, so drop
+      namespace fields. Keep tag numbers (binary is tag-based), but find name-keyed JSON first:
+      stored Action arguments, frontend↔`app` ProtoJSON, CLI output, MCP input schemas. Stage
+      each as expand → readers → contract, as in #24908/#24918/#24919 and #25110/#25111/#25112.
+      Remaining:
+  - Runtime and app protos: `sandbox_uid` in `env/runtime/control/environment_runtime.proto`
+    and `env/runtime/execution/executor.proto` (`SandboxIncarnationChanged`); `sandbox_uid` in
+    `app/app_service.proto`; `sandbox_identity{,_uid}_metadata_key` in `app/public_config.proto`.
+  - RPCs and messages named for Sandbox: `RevokeSandboxPolicyBinding` and
+    `PutSandboxLauncherGrant` (`policy/v1/policy_service.proto`); `ListSandboxPresets`,
+    `GetSandboxForm`, `SandboxPreset` and `NewSandboxDefaults` (`app/`); `SandboxDestination`
+    (`proto/identity.proto`).
+  - Dispatcher columns: `mailbox_entry.sender_sandbox{,_uid}` and the `sandbox_name`/`sandbox_uid`
+    columns (`session_dispatcher/migrations/dispatcher/00042_baseline.sql`). Rename them in new
+    migrations that old and new replicas can both run against.
+  - Decide where History gets Environment names, so `ExactEnvironment.name`
+    (`proto/session.proto`) can go and the sampler executor shrinks to a UID. Proposal: History
+    asks EnvironmentService when it records each event.
+  - Decide one noun, Session or Thread, for the same object across the APIs.
+  - Settings fields (`sandbox_namespace`, `NewSandboxDefaults`, `env/config.proto`'s `Sandbox`,
+    `firecracker/config.proto`'s `sandbox_uid`) wait for protobuf settings adoption: settings
+    files are keyed by field name.
+  - Rename the `sandboxes/api` package last, once nothing uses the old names.
+
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
       Kubernetes declarations and PolicyService clients together, including unknown future variants.
@@ -96,3 +144,34 @@
       The Runtime proxy keeps only the latest guest sample. Correlate by Sandbox, workload and
       volume UIDs to distinguish replacements. Preserve gaps during suspension or missing observations
       and show the lowest headroom per bucket.
+
+- [ ] Consider packaging `agentplane/skills/approval_friction` (`skill_package` in a `BUILD.bazel` plus a
+      `skills/skills_registry.json` entry, per [skills README](../skills/README.md)) so Nix installs it into
+      agent homes. Until then it is read from the repository.
+
+- [ ] [Open one Sampler attempt in Langfuse](plans/task_dag.md#langfuse_attempt_links--open-one-sampler-attempt-in-langfuse)
+      from the Session view or CLI.
+
+- [ ] Revisit a [short-lived HTTP recorder](plans/task_freezer.md#llm_http_recorder--short-lived-raw-http-debugging)
+      if debugging needs the original bytes or SSE framing. Deferred.
+
+- [ ] Close the remaining paths by which a caller can pick its own Langfuse Session or trace (LiteLLM 1.112.1,
+      `proxy/litellm_pre_call_utils.py` `get_chain_id_from_headers`). The ingress sets `x-litellm-session-id` only for
+      delegated sampler calls and removes every caller's copy; `attribution.strip_headers` removes the headers a
+      deployment lists. Still open: (1) any header not listed. LiteLLM accepts any `x-<vendor>-session-id` whose value
+      looks like an ID, so a list cannot be complete; consider an allowlist of headers forwarded to LiteLLM instead
+      of a deny list. (2) The request body: `metadata.session_id` and the Anthropic `metadata.user_id` session marker
+      reach LiteLLM unchanged, because the ingress never rewrites bodies. (3) Workload callers have no verified
+      Session, so Codex's and Claude Code's own session headers stay unscrubbed in staging on purpose; decide
+      whether Langfuse Sessions should mean Agentplane Sessions only. Verified `agentplane.*` metadata is not
+      affected by any of these. Contract: [LLM ingress README](llm_ingress/README.md).
+
+- [ ] Keep thread transcripts current for chatty central-sampler Sessions. On 2026-12-17 one 8-hour
+      staging Session held about 5M History events: about 1.8M each of `BOUNDARY_RECORD` and
+      `EXECUTION_PROGRESS` and 1.4M `TEXT_DELTA`, about three per generated token (1.65M completion tokens,
+      mostly reasoning). The History fold advanced one 1,000-event page per 5–9 s cycle, so the transcript
+      ran about 30 minutes behind and a failed turn looked mid-turn. (1) Read why each provider stream chunk
+      becomes a `BoundaryRecord` and an `ExecutionProgress` twin, and who reads them; consider coalescing
+      chunks while keeping raw evidence. (2) Profile one fold cycle before changing page size or
+      pages per cycle. (3) Show fold lag on the thread page (fold checkpoint vs stored `last_cursor`)
+      so a lagging transcript is labelled rather than looking live.

@@ -158,7 +158,7 @@ it.each([
 it("presents a historical record as read only without requiring a current Dispatcher watch", () => {
   const historical = threadView({
     metadata: { threadId: ID },
-    summary: { sandbox: undefined },
+    summary: { environment: undefined },
     historical: true,
     session: undefined,
   });

@@ -1,0 +1,568 @@
+// Environment Runtime's file contracts, shared by Pod and VM provisioning. cdk8s renders `Configuration`, the
+// template's policy (/run/agentplane/config/environment-runtime.json); the Sandbox controller writes `Launch`, the
+// Sandbox's identity (/run/agentplane/sandbox/launch.json). Address, URL and arithmetic budget checks live in
+// agentplane/env/configuration.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.env;
+
+import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/log_level.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/env/envconfig";
+
+// All Environment Runtime policy supplied by its template, separate from Sandbox launch identity.
+message Configuration {
+  option (buf.validate.message).oneof = {fields: ["runtime_log_level", "log_level"]};
+  option (buf.validate.message).cel = {
+    id: "configuration.executor_codex"
+    message: "executor requires Codex"
+    expression: "!has(this.environment.executor) || has(this.codex)"
+  };
+  option (buf.validate.message).cel = {
+    id: "configuration.svid_ingress_mtls"
+    message: "SVID ingress requires Runtime mTLS credentials"
+    expression: "!has(this.ingress.svid) || this.control.security.mode == 'mtls' || has(this.control.security.mtls)"
+  };
+
+  int32 version = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.const = 3
+  ];
+  // Omitted keeps INFO. DEBUG includes journal failure caller stacks.
+  agentplane.proto.LogLevel runtime_log_level = 18 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use runtime_log_level.
+  // CLEANUP(added 2026-12-17): reserve once the producers write runtime_log_level (step 2 of the LogLevel enum roll)
+  //   and no running Sandbox image predates this reader, since Sandbox images read this file.
+  string log_level = 2 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "debug",
+        "info",
+        "warn",
+        "error"
+      ]
+    }
+  ];
+  // Maximum concurrent Session COSI reconciliations; does not limit Session admission.
+  int32 session_reconcile_concurrency = 3 [(buf.validate.field).int32.gt = 0];
+  string state_dir = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string workspace_root = 5 [(buf.validate.field).string.prefix = "/"];
+  string initialization_cwd = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  EnvironmentRuntimeControl control = 7 [(buf.validate.field).required = true];
+  Endpoint ingress = 8 [(buf.validate.field).required = true];
+  // Local sidecar gRPC target (host:port) for Claude model configuration.
+  string model_config_target = 9;
+  string platform_instructions = 10 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  EnvironmentVariables environment_runtime_environment = 11;
+  EnvironmentVariables harness_environment = 12 [(buf.validate.field).required = true];
+  Harness claude = 13;
+  Codex codex = 14;
+  CodexReadiness codex_readiness = 15;
+  Environment environment = 16 [(buf.validate.field).required = true];
+  DebugCheckpoint debug_checkpoint = 17;
+}
+
+// The Environment Runtime gRPC server the Gateway dials.
+message EnvironmentRuntimeControl {
+  // host:port.
+  string listen_address = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  agentplane.net.peertls.Security security = 2 [(buf.validate.field).required = true];
+}
+
+// A service endpoint authenticated by exactly one of a bearer or the Runtime's SVID.
+message Endpoint {
+  // host:port.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  oneof credential {
+    option (buf.validate.oneof).required = true;
+
+    // Presented to a token platform route.
+    string bearer = 2 [(buf.validate.field).string.min_len = 1];
+    SVIDEndpoint svid = 3;
+  }
+}
+
+// Reuses Runtime's control certificate for an end-to-end connection carried by the local egress sidecar.
+message SVIDEndpoint {
+  string server_uri = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.const = "spiffe://agentplane/history-ingress"
+  ];
+  // The local egress sidecar's host:port for CONNECT.
+  string proxy_address = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// Inherited names are read from the Runtime's environment first; explicit values take precedence.
+message EnvironmentVariables {
+  repeated string inherit = 1 [(buf.validate.field).repeated.items.string.pattern = "^[^=\\x00]+$"];
+  map<string, string> values = 2 [
+    (buf.validate.field).map.keys.string.pattern = "^[^=\\x00]+$",
+    (buf.validate.field).map.values.string.pattern = "^[^\\x00]*$"
+  ];
+}
+
+message Harness {
+  string binary = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  // Absolute HTTP(S) URL without credentials, query or fragment.
+  string base_url = 2 [(buf.validate.field).required = true];
+  // The Runtime environment variable holding the provider token.
+  string token_env = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[^=\\x00]+$"
+  ];
+}
+
+// A `Harness` with Codex's extra fields; its first three fields mirror `Harness`.
+message Codex {
+  string binary = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string base_url = 2 [(buf.validate.field).required = true];
+  string token_env = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[^=\\x00]+$"
+  ];
+  // Codex config keys, as dotted paths to scalars or arrays of scalars, passed as `-c` overrides to the shared
+  // app-server. Keys Agentplane sets itself are rejected at startup.
+  map<string, google.protobuf.Value> config = 4;
+  // Receive aggregate turn diff notifications on the shared app-server connection; omitted disables them.
+  bool turn_diff_notifications = 5;
+}
+
+// Codex startup windows; omitted values keep the Environment Runtime defaults.
+message CodexReadiness {
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_ready_timeout_once"
+    message: "set exec_server_ready_timeout or exec_server_ready_timeout_ms, not both"
+    expression: "!(has(this.exec_server_ready_timeout) && has(this.exec_server_ready_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_probe_timeout_once"
+    message: "set exec_server_probe_timeout or exec_server_probe_timeout_ms, not both"
+    expression: "!(has(this.exec_server_probe_timeout) && has(this.exec_server_probe_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_probe_interval_once"
+    message: "set exec_server_probe_interval or exec_server_probe_interval_ms, not both"
+    expression: "!(has(this.exec_server_probe_interval) && has(this.exec_server_probe_interval_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.exec_server_dependency_timeout_once"
+    message: "set exec_server_dependency_timeout or exec_server_dependency_timeout_ms, not both"
+    expression: "!(has(this.exec_server_dependency_timeout) && has(this.exec_server_dependency_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.app_server_start_timeout_once"
+    message: "set app_server_start_timeout or app_server_start_timeout_ms, not both"
+    expression: "!(has(this.app_server_start_timeout) && has(this.app_server_start_timeout_ms))"
+  };
+  option (buf.validate.message).cel = {
+    id: "codex_readiness.app_server_initialize_timeout_once"
+    message: "set app_server_initialize_timeout or app_server_initialize_timeout_ms, not both"
+    expression: "!(has(this.app_server_initialize_timeout) && has(this.app_server_initialize_timeout_ms))"
+  };
+
+  // Deprecated: use exec_server_ready_timeout. CLEANUP(added 2026-12-16): remove after producers write exec_server_ready_timeout (contract PRs).
+  int32 exec_server_ready_timeout_ms = 1 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use exec_server_probe_timeout. CLEANUP(added 2026-12-16): remove after producers write exec_server_probe_timeout (contract PRs).
+  int32 exec_server_probe_timeout_ms = 2 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use exec_server_probe_interval. CLEANUP(added 2026-12-16): remove after producers write exec_server_probe_interval (contract PRs).
+  int32 exec_server_probe_interval_ms = 3 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use exec_server_dependency_timeout. CLEANUP(added 2026-12-16): remove after producers write exec_server_dependency_timeout (contract PRs).
+  int32 exec_server_dependency_timeout_ms = 4 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use app_server_start_timeout. CLEANUP(added 2026-12-16): remove after producers write app_server_start_timeout (contract PRs).
+  int32 app_server_start_timeout_ms = 5 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use app_server_initialize_timeout. CLEANUP(added 2026-12-16): remove after producers write app_server_initialize_timeout (contract PRs).
+  int32 app_server_initialize_timeout_ms = 6 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  google.protobuf.Duration exec_server_ready_timeout = 7 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration exec_server_probe_timeout = 8 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration exec_server_probe_interval = 9 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration exec_server_dependency_timeout = 10 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration app_server_start_timeout = 11 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration app_server_initialize_timeout = 12 [(buf.validate.field).duration.gt = {}];
+}
+
+// `pid1` supervises as a container's PID 1; `systemd` as a VM guest's systemd service, which alone takes the VM fields.
+message Environment {
+  option (buf.validate.message).cel = {
+    id: "environment.systemd_fields"
+    message: "systemd supervision requires resources, agent UID/GID and block devices; pid1 takes none of them"
+    expression: "this.supervision == 'systemd' ? has(this.resources) && has(this.agent_uid) && has(this.agent_gid) && size(this.block_devices) > 0 : !(has(this.resources) || has(this.console_autologin) || has(this.agent_uid) || has(this.agent_gid) || size(this.block_devices) > 0)"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment.executor_owner"
+    message: "pid1 supervision requires a companion executor owner; systemd supervision a systemd one"
+    expression: "!has(this.executor) || this.executor.owner.kind == (this.supervision == 'pid1' ? 'companion' : 'systemd')"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment.executor_budget"
+    message: "executor endpoint and resource budget must be supplied together"
+    expression: "this.supervision != 'systemd' || has(this.executor) == has(this.resources.executor)"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment.executor_workload_budget"
+    message: "systemd executor placement and executor workload budget must be supplied together"
+    expression: "this.supervision != 'systemd' || (has(this.executor) && this.executor.placement == 'systemd') == has(this.resources.executor_workload)"
+  };
+
+  string supervision = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "pid1",
+        "systemd"
+      ]
+    }
+  ];
+  GuestResources resources = 2;
+  bool console_autologin = 3;
+  uint32 agent_uid = 4 [(buf.validate.field).uint32.gte = 1];
+  uint32 agent_gid = 5 [(buf.validate.field).uint32.gte = 1];
+  repeated string block_devices = 6 [(buf.validate.field).repeated.items.string.prefix = "/"];
+  Executor executor = 7;
+}
+
+// VM size, enclosing systemd slice caps, and native service budgets.
+message GuestResources {
+  option (buf.validate.message).cel = {
+    id: "guest_resources.os_reserve"
+    message: "os_reserve_bytes must be smaller than guest_memory_bytes"
+    expression: "this.os_reserve_bytes < this.guest_memory_bytes"
+  };
+  option (buf.validate.message).cel = {
+    id: "guest_resources.service_memory"
+    message: "service memory high must not exceed service memory max, which must leave the OS reserve"
+    expression: "this.service_memory_high_bytes <= this.service_memory_max_bytes && this.service_memory_max_bytes <= this.guest_memory_bytes - this.os_reserve_bytes"
+  };
+  option (buf.validate.message).cel = {
+    id: "guest_resources.service_cpu"
+    message: "service CPU quota must fit guest vCPU capacity and map to an integral systemd CPUQuota percent"
+    expression: "this.service_cpu_quota_micros <= this.guest_vcpu_count * 100000 && this.service_cpu_quota_micros % 1000 == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "guest_resources.aggregate"
+    message: "aggregate limits must fit within Environment Runtime service limits"
+    expression: "this.aggregate.memory_max_bytes <= this.service_memory_high_bytes && this.aggregate.cpu_quota_micros <= this.service_cpu_quota_micros && this.aggregate.pids_max <= this.service_pids_max"
+  };
+  option (buf.validate.message).cel = {
+    id: "guest_resources.process"
+    message: "process limits must fit within aggregate limits"
+    expression: "this.process.memory_max_bytes <= this.aggregate.memory_max_bytes && this.process.cpu_quota_micros <= this.aggregate.cpu_quota_micros && this.process.pids_max <= this.aggregate.pids_max"
+  };
+
+  int64 guest_memory_bytes = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  int32 guest_vcpu_count = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int64 os_reserve_bytes = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gte = 0
+  ];
+  int64 service_memory_high_bytes = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  int64 service_memory_max_bytes = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  int32 service_cpu_quota_micros = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 service_pids_max = 7 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  ResourceLimits aggregate = 8 [(buf.validate.field).required = true];
+  ResourceLimits process = 9 [(buf.validate.field).required = true];
+  ResourceLimits executor = 10;
+  ResourceLimits executor_workload = 11;
+}
+
+// A cgroup-v2 budget; CPU quota is per fixed 100,000 microsecond period.
+message ResourceLimits {
+  int32 cpu_quota_micros = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int64 memory_max_bytes = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  int32 pids_max = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int64 read_bps = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  int64 write_bps = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int64.gt = 0
+  ];
+  int32 read_iops = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  int32 write_iops = 7 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+}
+
+message Executor {
+  option (buf.validate.message).cel = {
+    id: "executor.shell"
+    message: "the native implementation requires an executor shell; Codex takes none"
+    expression: "(this.implementation == 'native') == has(this.shell)"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.limits"
+    message: "execution limits require the native implementation"
+    expression: "this.implementation == 'native' || !has(this.limits)"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.systemd_placement"
+    message: "systemd executor placement requires a native executor with a systemd owner"
+    expression: "this.placement != 'systemd' || (this.implementation == 'native' && this.owner.kind == 'systemd')"
+  };
+
+  ExecutorShell shell = 1;
+  string url = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^ws://127\\.0\\.0\\.1:[1-9][0-9]{0,4}$"
+  ];
+  ExecutorOwner owner = 3 [(buf.validate.field).required = true];
+  string placement = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "direct",
+        "systemd"
+      ]
+    }
+  ];
+  string implementation = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "native",
+        "codex"
+      ]
+    }
+  ];
+  ExecutionLimits limits = 6;
+}
+
+// `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.
+message ExecutorOwner {
+  option (buf.validate.message).cel = {
+    id: "executor_owner.socket"
+    message: "a companion owner requires its ownership socket; a systemd owner takes none"
+    expression: "(this.kind == 'companion') == has(this.socket)"
+  };
+
+  string kind = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "companion",
+        "systemd"
+      ]
+    }
+  ];
+  string socket = 2 [(buf.validate.field).string.prefix = "/"];
+}
+
+message ExecutorShell {
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "bash",
+        "sh",
+        "zsh"
+      ]
+    }
+  ];
+  string path = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+}
+
+// Overrides of the execution service's limits; omitted values keep its defaults. Runtime passes this block on as
+// JSON, which the execution service decodes with its own types (agentplane/env/runtime/execution/settings).
+message ExecutionLimits {
+  NativeExecutionLimits native = 1;
+  CodexProtocolLimits codex = 2;
+}
+
+message NativeExecutionLimits {
+  option (buf.validate.message).cel = {
+    id: "native_execution_limits.session_retention_once"
+    message: "set session_retention or session_retention_seconds, not both"
+    expression: "!(has(this.session_retention) && has(this.session_retention_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "native_execution_limits.process_retention_once"
+    message: "set process_retention or process_retention_seconds, not both"
+    expression: "!(has(this.process_retention) && has(this.process_retention_seconds))"
+  };
+
+  int32 max_sessions = 1 [(buf.validate.field).int32.gt = 0];
+  int32 max_processes_per_session = 2 [(buf.validate.field).int32.gt = 0];
+  int32 max_files_per_session = 3 [(buf.validate.field).int32.gt = 0];
+  int32 max_writes_per_process = 4 [(buf.validate.field).int32.gt = 0];
+  int32 max_processes = 5 [(buf.validate.field).int32.gt = 0];
+  int32 max_output_bytes_per_process = 6 [(buf.validate.field).int32.gt = 0];
+  int32 max_output_bytes = 7 [(buf.validate.field).int32.gt = 0];
+  int32 max_writes = 8 [(buf.validate.field).int32.gt = 0];
+  int32 max_read_bytes = 9 [(buf.validate.field).int32.gt = 0];
+  int32 max_stdin_queue_bytes_per_process = 10 [(buf.validate.field).int32.gt = 0];
+  int32 max_stdin_queue_bytes = 11 [(buf.validate.field).int32.gt = 0];
+  int32 max_stdin_queue_chunks_per_process = 12 [(buf.validate.field).int32.gt = 0];
+  // Deprecated: use session_retention. CLEANUP(added 2026-12-16): remove after producers write session_retention (contract PRs).
+  int32 session_retention_seconds = 13 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Deprecated: use process_retention. CLEANUP(added 2026-12-16): remove after producers write process_retention (contract PRs).
+  int32 process_retention_seconds = 14 [
+    deprecated = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Whole seconds within int32: the executor's limits JSON carries session_retention_seconds.
+  google.protobuf.Duration session_retention = 15 [
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    },
+    (buf.validate.field).cel = {
+      id: "native_execution_limits.session_retention_whole_seconds"
+      message: "session_retention must be whole seconds"
+      expression: "this == duration(string(this.getSeconds()) + 's')"
+    }
+  ];
+  // Whole seconds within int32: the executor's limits JSON carries process_retention_seconds.
+  google.protobuf.Duration process_retention = 16 [
+    (buf.validate.field).duration = {
+      gt: {}
+      lte: {seconds: 2147483647}
+    },
+    (buf.validate.field).cel = {
+      id: "native_execution_limits.process_retention_whole_seconds"
+      message: "process_retention must be whole seconds"
+      expression: "this == duration(string(this.getSeconds()) + 's')"
+    }
+  ];
+}
+
+message CodexProtocolLimits {
+  int32 max_message_bytes = 1 [(buf.validate.field).int32.gt = 0];
+  int32 max_concurrent_requests = 2 [(buf.validate.field).int32.gt = 0];
+  int32 max_open_files = 3 [(buf.validate.field).int32.gt = 0];
+  int32 max_buffered_http_bytes = 4 [(buf.validate.field).int32.gt = 0];
+  int32 max_walk_depth = 5 [(buf.validate.field).int32.gt = 0];
+  int32 max_walk_directories = 6 [(buf.validate.field).int32.gt = 0];
+  int32 max_walk_entries = 7 [(buf.validate.field).int32.gt = 0];
+  int32 max_walk_response_bytes = 8 [(buf.validate.field).int32.gt = 0];
+  int32 max_discovery_roots = 9 [(buf.validate.field).int32.gt = 0];
+  int32 max_discovery_depth = 10 [(buf.validate.field).int32.gt = 0];
+  int32 max_discovery_directories = 11 [(buf.validate.field).int32.gt = 0];
+  int32 max_discovery_entries = 12 [(buf.validate.field).int32.gt = 0];
+  int32 max_discovery_file_bytes = 13 [(buf.validate.field).int32.gt = 0];
+  int32 max_discovery_bundle_bytes = 14 [(buf.validate.field).int32.gt = 0];
+  int32 max_read_file_bytes = 15 [(buf.validate.field).int32.gt = 0];
+  int32 max_read_directory_entries = 16 [(buf.validate.field).int32.gt = 0];
+}
+
+message DebugCheckpoint {
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string command_id = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// The Sandbox controller's per-Sandbox launch file. It keeps protobuf's JSON names (`scopeRuntimeState`).
+message Launch {
+  Sandbox sandbox = 1 [(buf.validate.field).required = true];
+  // Scope the Runtime's state to this Sandbox's UID.
+  bool scope_runtime_state = 2;
+  // Runs once before the Sandbox's first Session.
+  string bootstrap = 3 [(buf.validate.field).string.min_len = 1];
+}
+
+message Sandbox {
+  string namespace = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string name = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string uid = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}

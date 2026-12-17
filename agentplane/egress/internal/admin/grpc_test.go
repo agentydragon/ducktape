@@ -14,7 +14,6 @@ import (
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	egressadminpb "github.com/agentydragon/ducktape/agentplane/egress/api/admin/egress_adminpb"
-	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/history"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -107,10 +106,8 @@ func ofSubject(namespace, name string) *egressadminpb.DecisionFilter {
 	}}
 }
 
-func ofIdentity(name string) *egressadminpb.DecisionFilter {
-	return &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_Identity{
-		Identity: &egressrulespb.IdentitySubject{Name: name},
-	}}
+func ofExactIdentity(uid string) *egressadminpb.DecisionFilter {
+	return &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_IdentityUid{IdentityUid: uid}}
 }
 
 var unauthenticated = &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_Unauthenticated{
@@ -167,6 +164,7 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 	store := &fakeDecisions{records: []decision.Record{admitted, refused}}
 	client, _ := serveGRPC(t, ServiceOptions{Decisions: store})
 
+	exactIdentity := ofExactIdentity("identity-uid")
 	response, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: ofSubject("test-namespace", "test-workload")})
 	if err != nil {
 		t.Fatal(err)
@@ -192,14 +190,33 @@ func TestListDecisionsReadsTheSelectedSubject(t *testing.T) {
 		}
 	}
 
-	for _, filter := range []*egressadminpb.DecisionFilter{unauthenticated, ofIdentity("test-workload")} {
+	for _, filter := range []*egressadminpb.DecisionFilter{unauthenticated, exactIdentity} {
 		if _, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: filter}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if len(store.asked) != 3 || store.asked[0] != subject || store.asked[1] != nil ||
-		store.asked[2] != (decision.Identity{Name: "test-workload"}) {
+		store.asked[2] != (decision.Identity{UID: "identity-uid"}) {
 		t.Fatalf("asked for %v", store.asked)
+	}
+}
+
+func TestRetiredNameIdentityFilterIsRejected(t *testing.T) {
+	store := &fakeDecisions{}
+	client, _ := serveGRPC(t, ServiceOptions{Decisions: store})
+
+	// Field 3 was the old name-only Identity filter. Older clients can still send it on the wire.
+	filter := &egressadminpb.DecisionFilter{}
+	wire := append([]byte{0x1a, 0x0f, 0x0a, 0x0d}, []byte("test-workload")...)
+	if err := proto.Unmarshal(wire, filter); err != nil {
+		t.Fatal(err)
+	}
+	_, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: filter})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("retired filter returned %v, want InvalidArgument", err)
+	}
+	if len(store.asked) != 0 {
+		t.Fatalf("history read for retired name-only filter: %v", store.asked)
 	}
 }
 
@@ -208,12 +225,12 @@ func TestFilterMustSelectAWholeSubjectOrTheUnauthenticated(t *testing.T) {
 	client, _ := serveGRPC(t, ServiceOptions{Decisions: store})
 
 	for name, filter := range map[string]*egressadminpb.DecisionFilter{
-		"absent":       nil,
-		"empty":        {},
-		"no name":      ofSubject("test-namespace", ""),
-		"no namespace": ofSubject("", "test-workload"),
-		"neither":      ofSubject("", ""),
-		"no identity":  ofIdentity(""),
+		"absent":                nil,
+		"empty":                 {},
+		"no name":               ofSubject("test-namespace", ""),
+		"no namespace":          ofSubject("", "test-workload"),
+		"neither":               ofSubject("", ""),
+		"exact identity no UID": ofExactIdentity(""),
 	} {
 		_, err := client.ListDecisions(context.Background(), &egressadminpb.ListDecisionsRequest{Filter: filter})
 		if status.Code(err) != codes.InvalidArgument {
@@ -451,14 +468,9 @@ func TestReasonOfNamesStoredReasonsAndAnUnnamedOneAsUnknown(t *testing.T) {
 	}
 }
 
-func TestExactIdentityFilter(t *testing.T) {
-	id := &identitypb.Identity{Name: "builder", Uid: "incarnation"}
-	filter := &egressadminpb.DecisionFilter{Scope: &egressadminpb.DecisionFilter_ExactIdentity{ExactIdentity: id}}
-	if got, err := subjectOf(filter); err != nil || got != (decision.Identity{Name: id.Name, UID: id.Uid}) {
-		t.Fatalf("exact subject: %v, %v", got, err)
-	}
-	id.Uid = ""
-	if _, err := subjectOf(filter); status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("missing UID: %v", err)
+func TestLegacyIdentityDecisionKeepsUnknownUID(t *testing.T) {
+	got := decisionsOf([]decision.Record{record(decision.Identity{Name: "builder"})})[0]
+	if got.GetIdentityUid() != "" {
+		t.Fatalf("legacy decision UID = %q, want unknown", got.GetIdentityUid())
 	}
 }

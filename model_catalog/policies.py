@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from model_catalog.catalog import (
     ANTHROPIC_SUBSCRIPTION_ROUTES,
     ANTIGRAVITY_ROUTES,
+    BASALT_QWEN4,
     CHATGPT_MESSAGES_ROUTES,
     GEMINI_EMBEDDING_ALIAS,
     GEMINI_EMBEDDING_ROUTES,
@@ -19,6 +20,7 @@ from model_catalog.catalog import (
     OLLAMA_CHAT_ROUTES,
     OLLAMA_EMBEDDING_ROUTE,
     OPENAI_API_ROUTES,
+    QWEN4_35B_A3B,
     RUGGED_LOCAL_CANDIDATE_ROUTES,
     RUGGED_LOCAL_EXPERIMENTAL_ROUTES,
     SERVED_ROUTES,
@@ -83,6 +85,8 @@ KEY_MODEL_LANES = {
     "tabbyapi_chat_client_models": ModelLaneRoutes(
         allowed=(TABBYAPI_QWEN_STOCK, TABBYAPI_QWEN_318, TABBYAPI_QWEN_ABLITERATED)
     ),
+    "tabbyapi_qwen4_client_models": ModelLaneRoutes(allowed=(QWEN4_35B_A3B,)),
+    "basalt_qwen4_client_models": ModelLaneRoutes(allowed=(BASALT_QWEN4,)),
     "cheap_experiments_models": ModelLaneRoutes(allowed=CHEAP_EXPERIMENTS_ROUTES),
 }
 
@@ -94,4 +98,6 @@ AGENTPLANE_STAGING_MODEL_LANES = (
     "antigravity_client_models",
     "ollama_chat_client_models",
     "tabbyapi_chat_client_models",
+    "tabbyapi_qwen4_client_models",
+    "basalt_qwen4_client_models",
 )

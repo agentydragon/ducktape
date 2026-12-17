@@ -21,7 +21,7 @@ from cdk8s_plus_34 import k8s
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.flux import ConfigMapArgs
 from cluster.cdk8s.forgejo import namespace, secret_copy
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.rotator_cron_job import RotatorCronJob, secret_mount
 from cluster.cdk8s.secret_ref import SecretRef
@@ -31,7 +31,7 @@ NAME = "forgejo-token-rotation"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/forgejo-token-rotation"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/forgejo-token-rotation-image-pins"
 _NAMESPACE = "agents-infra"  # owned by authentik-jwt-rotation
-_IMAGE = "git.allegedly.works/ducktape-ci/forgejo-token-rotation:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/forgejo-token-rotation:unset"
 _CONFIG_FILE = "tokens.yaml"
 
 
@@ -117,7 +117,7 @@ def chart(app: App) -> Chart:
         # No Kubernetes API access; all source credentials arrive as mounted Secrets.
         service_account_name="",
         automount_service_account_token=False,
-        image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
         credential_mounts=tuple(
             secret_mount(credential.volume_name, credential.secret.name, str(credential.mount_directory))
             for credential in credentials

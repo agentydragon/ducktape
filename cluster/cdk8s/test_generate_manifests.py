@@ -18,7 +18,6 @@ import pytest_bazel
 import yaml
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT, PARKED_ROOT
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS
 from cluster.cdk8s.testing.manifests import find_resource
@@ -64,6 +63,19 @@ def active_manifests_by_path(manifests_by_path: ManifestsByPath) -> ManifestsByP
 @pytest.fixture(scope="module")
 def documents(active_manifests_by_path: ManifestsByPath) -> list[dict[str, Any]]:
     return [doc for docs in active_manifests_by_path.values() for doc in docs]
+
+
+def test_home_switch_runner_can_use_both_home_zones(documents: list[dict[str, Any]]) -> None:
+    runner = find_resource(documents, "Terraform", "home-switch")["spec"]["runnerPodTemplate"]["spec"]
+    assert "nodeSelector" not in runner
+    terms = runner["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]["nodeSelectorTerms"]
+    assert terms == [
+        {
+            "matchExpressions": [
+                {"key": "topology.kubernetes.io/zone", "operator": "In", "values": ["home-lan", "atlas"]}
+            ]
+        }
+    ]
 
 
 def test_gaffer_archive_reads_app_ids_and_signing_key_from_same_secret(documents: list[dict[str, Any]]) -> None:
@@ -297,42 +309,6 @@ def test_generated_tree_matches_committed_snapshot(generated: Path, checkout: Pa
         )
 
     assert not failures, "\n\n".join(failures)
-
-
-def test_private_crossplane_providers_can_pull_from_forgejo(documents: list[dict[str, Any]], checkout: Path) -> None:
-    # The registry tenant owns the credential. Crossplane pulls provider packages in its installation namespace.
-    source = yaml.safe_load((checkout / HAND_WRITTEN_ROOT / "forgejo-images/registry-creds.sops.yaml").read_text())
-    source_name = source["metadata"]["name"]
-    source_namespace = source["metadata"]["namespace"]
-    namespace = find_resource(documents, "HelmRelease", "crossplane")["metadata"]["namespace"]
-    mirror = find_resource(documents, "ExternalSecret", source_name, namespace=namespace)["spec"]
-    assert mirror["dataFrom"] == [{"extract": {"key": source_name}}]
-    assert mirror["target"]["template"]["type"] == source["type"] == "kubernetes.io/dockerconfigjson"
-
-    ref = mirror["secretStoreRef"]
-    store = find_resource(documents, ref["kind"], ref["name"])["spec"]
-    assert store["conditions"] == [{"namespaces": [namespace]}]
-    kubernetes = store["provider"]["kubernetes"]
-    assert kubernetes["remoteNamespace"] == source_namespace
-    reader = kubernetes["auth"]["serviceAccount"]
-    account_namespace = reader.get("namespace", namespace)
-    find_resource(documents, "ServiceAccount", reader["name"], namespace=account_namespace)
-    rbac = Rbac(doc for doc in documents if doc["kind"] in {"Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"})
-    assert rbac.subjects({("ServiceAccount", reader["name"], account_namespace)}) == {
-        Permission(source_namespace, "", "secrets", "get", source_name)
-    }
-
-    private = [
-        doc
-        for doc in documents
-        if doc.get("apiVersion") == "pkg.crossplane.io/v1"
-        and doc["kind"] == "Provider"
-        and doc["spec"]["package"].startswith("git.allegedly.works/")
-    ]
-    assert private
-    credential = {"name": mirror["target"].get("name", source_name)}
-    for provider in private:
-        assert credential in provider["spec"].get("packagePullSecrets", []), provider["metadata"]["name"]
 
 
 def test_gitops_roots_have_distinct_opentofu_state(documents: list[dict[str, Any]]) -> None:

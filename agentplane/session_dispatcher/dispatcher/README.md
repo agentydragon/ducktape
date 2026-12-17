@@ -19,15 +19,15 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   other Session RPCs operate on them. `GetDispatch`, `ListDispatches`, `WatchDispatches`, and
   `CancelDispatch` read or cancel command receipts
   ([proto](api/session/session_dispatcher.proto)). Commands name the Session; Dispatcher resolves its placement.
-  A broker with an incarnation-scoped grant supplies `expected_sandbox_uid` as an authorization
-  precondition. `command_id` is the idempotency key across every command RPC.
+  `command_id` is the idempotency key across every command RPC.
 - **Watching**: `WatchDispatches` sends the current Dispatches and retained deletion receipts in scope,
   ordered by version, then a `CaughtUp` checkpoint. It replays versions after the request's opaque,
   filter-bound `resume_token`; every response carries a token, and `CaughtUp` may recur after later
   changes. A checkpoint advances even when a change is outside the filter. Tokens carry no caller
   identity, so every request is authorized normally. Reusing a token with a different filter returns
   `INVALID_ARGUMENT`; a token older than retained coverage returns `OUT_OF_RANGE` with resynchronization
-  detail. `DispatchFilter.command_ids` (at most 1000) narrows either scope to those commands. Tombstones
+  detail. List and watch select one Session ID or Sandbox UID. `DispatchFilter.command_ids`
+  (at most 1000) narrows either scope to those commands. Tombstones
   are used for watch snapshots and replay; `GetDispatch` and `ListDispatches` continue to read current rows.
   The App persists a cursor with its applied local receipts; `session_client` carries one in the input
   observation token. Both clear expired cursors and resync, while preserving an explicit coverage-loss
@@ -45,8 +45,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   A delayed or uncertain delivery follows the same receipt and recovery rules as other commands.
 - **Creating a Session**: `CreateSession` durably commits the logical Session using the caller-minted
   canonical lowercase UUID `session_id` and returns a minimal `Session` resource. Its `placement`
-  projects the shared `SessionPlacement` in `SessionSpec.placement`; the read projection does not
-  expose SessionSpec or instructions. `status` reports owner materialization, not harness readiness
+  and `placement_generation` describe the checked attachment without exposing instructions.
+  The creation spec retains the initial target for idempotent retries. `status` reports owner materialization, not harness readiness
   ([contract](SPEC.md#session-resource)).
   `environment_hosted` carries one exact environment and the native Claude/Codex harness selection;
   `central_sampler_v1` carries one exact `executor_environment`; its identity, admission, notification,
@@ -103,11 +103,9 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   `mailbox_message_body_limit_bytes`, and one sender Identity may hold at most
   `unacknowledged_mailbox_messages_per_sender` unacknowledged messages (`RESOURCE_EXHAUSTED`). A Session
   created before mailboxes has none and fails `FAILED_PRECONDITION` until backfilled.
-- **Admission**: `CloseSession`/`ReopenSession`, for the app's service identity alone, close and reopen a
-  Session's admission. A closed Session refuses new commands, mailbox appends and acknowledgements
-  (`FAILED_PRECONDITION`), holds its queued commands with the `SESSION_CLOSED` delivery blocker, sends no
-  notices and requests no wake, and the Dispatcher interrupts the turn its activity shows running. Reopening
-  resumes the held commands in order. See [SPEC.md](SPEC.md#session-admission-state).
+- **[Session admission](SPEC.md#session-admission-state)** governs who may close, reopen, archive
+  and unarchive a Session. Closing holds queued commands, stops new work and interrupts the visible
+  turn. Reopening resumes the held commands in order.
 - **Messages**: an Identity workload sends to a Session's mailbox as itself, with the sender and its Sandbox
   taken from its credential. A Session takes messages from its own Identity without a grant; any other Identity
   needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher
@@ -158,8 +156,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   The receipt remains `QUEUED_IN_DISPATCHER` through disabled, denied, rate-limited, failed and
   uncertain wake outcomes; those observations never become command failures. `observed_at`, target
   generation, optional retry time and structured status details describe the latest decision. A
-  rate-limited result is retried at its shared-budget `retry_at`. An uncertain wake outcome is not
-  repeated for the same observed generation; the worker reassesses after that generation changes.
+  rate-limited result is retried at its shared-budget `retry_at`. After an uncertain wake, the worker
+  waits for a newer Sandbox generation before retrying. A replica may still see an older generation.
   A failed `WakeEnvironment` call is a failed assessment, retried with backoff: Environments writes
   only at the expected generation, so a repeat cannot wake twice.
   The PostgreSQL budget allows 10 distinct guarded wake generations per caller principal in a

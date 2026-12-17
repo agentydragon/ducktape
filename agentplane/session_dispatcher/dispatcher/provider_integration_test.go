@@ -1,0 +1,231 @@
+package dispatcher
+
+import (
+	"bytes"
+	"slices"
+	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
+	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"k8s.io/apimachinery/pkg/util/sets"
+)
+
+func providerFixture(t *testing.T) (*store.Store, dispatcherpb.SessionDispatcherClient) {
+	t.Helper()
+	queue := testStore(t, 5)
+	for _, id := range []string{"a", "b", "closed"} {
+		if _, err := createSession(queue, t.Context(), id, "sandbox-api", sandboxUID, &sessionpb.SessionSpec{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	service := &Service{Store: queue, DispatcherServices: sets.New(peertls.NotificationsURI)}
+	rule, err := auth.Services([]string{peertls.NotificationsURI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, ProviderMethods(rule), func(server *grpc.Server) {
+		dispatcherpb.RegisterSessionDispatcherServer(server, service)
+	}, peertls.NotificationsURI)
+	return queue, dispatcherpb.NewSessionDispatcherClient(grpcmethods.AsCaller(conn, peertls.NotificationsURI))
+}
+
+func providerWatch(t *testing.T, queue *store.Store, session, provider, principal string) string {
+	t.Helper()
+	var id string
+	if err := queue.DB.QueryRowContext(t.Context(), `INSERT INTO mailbox_subscription
+		(session_id, provider, provider_spiffe_id, source_spec, expires_at)
+		VALUES ($1, $2, $3, $4, now()+interval '1 hour') RETURNING subscription_id`, session, provider, principal, []byte{18, 0}).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func providerAccept(t *testing.T, client dispatcherpb.SessionDispatcherClient, id string) int64 {
+	t.Helper()
+	receipt, err := client.DecideProviderSubscription(t.Context(), &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: id, Accepted: proto.Bool(true)})
+	if err != nil || !receipt.GetAccepted() {
+		t.Fatalf("accept %s: %v %v", id, receipt, err)
+	}
+	return receipt.Cursor
+}
+
+func TestProviderDiscoveryAndDecisions(t *testing.T) {
+	queue, client := providerFixture(t)
+	ctx := t.Context()
+	accepted := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	pending := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	rejected := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	other := providerWatch(t, queue, "a", "github", peertls.AppURI)
+	providerWatch(t, queue, "a", "actions", peertls.NotificationsURI)
+	if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: other, Accepted: proto.Bool(true)}); status.Code(err) != codes.NotFound {
+		t.Fatalf("other provider decision: %v", err)
+	}
+	for _, decision := range []*bool{nil, proto.Bool(false)} {
+		if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: rejected, Accepted: decision}); status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("incomplete decision: %v", err)
+		}
+	}
+	refuse := &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: rejected, Accepted: proto.Bool(false), Detail: "repository inaccessible"}
+	receipt, err := client.DecideProviderSubscription(ctx, refuse)
+	if err != nil || receipt.GetAccepted() || receipt.GetDetail() != refuse.Detail || receipt.GetCursor() != 1 {
+		t.Fatalf("reject: %v %v", receipt, err)
+	}
+	retry, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: rejected, Accepted: proto.Bool(true)})
+	if err != nil || !proto.Equal(receipt, retry) {
+		t.Fatalf("decision changed: %v %v", retry, err)
+	}
+	if cursor := providerAccept(t, client, accepted); cursor != 2 {
+		t.Fatalf("cursor %d", cursor)
+	}
+	ids := []string{pending, accepted}
+	slices.Sort(ids)
+	request := &dispatcherpb.ListProviderSubscriptionsRequest{Provider: "github", Limit: 1}
+	for i, id := range ids {
+		page, err := client.ListProviderSubscriptions(ctx, request)
+		if err != nil || len(page.GetSubscriptions()) != 1 {
+			t.Fatalf("page %d: %v %v", i, page, err)
+		}
+		sub := page.Subscriptions[0]
+		if sub.SubscriptionId != id || !proto.Equal(sub.Identity, testExecutionIdentity()) || sub.GetAccepted() != (id == accepted) || !bytes.Equal(sub.SourceSpec, []byte{18, 0}) || !sub.ExpiresAt.AsTime().After(sub.CreatedAt.AsTime()) {
+			t.Fatalf("subscription: %v", sub)
+		}
+		if (i == 0 && page.NextAfterId != id) || (i == 1 && page.NextAfterId != "") {
+			t.Fatalf("continuation: %v", page)
+		}
+		request.AfterId = page.NextAfterId
+	}
+	if _, err := queue.CloseSession(ctx, "a", testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if cursor := providerAccept(t, client, accepted); cursor != 2 {
+		t.Fatalf("lost reply after close: cursor %d", cursor)
+	}
+	if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: pending, Accepted: proto.Bool(true)}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("late decision: %v", err)
+	}
+	if page, err := client.ListProviderSubscriptions(ctx, request); err != nil || len(page.GetSubscriptions()) != 0 {
+		t.Fatalf("closed session: %v %v", page, err)
+	}
+}
+
+func TestProviderFanout(t *testing.T) {
+	queue, client := providerFixture(t)
+	ctx := t.Context()
+	watch := func(session string) string {
+		return providerWatch(t, queue, session, "github", peertls.NotificationsURI)
+	}
+	a1, a2, b, closed := watch("a"), watch("a"), watch("b"), watch("closed")
+	expired, pending, rejected := watch("a"), watch("b"), watch("b")
+	for _, id := range []string{a1, a2, b, closed, expired} {
+		providerAccept(t, client, id)
+	}
+	if _, err := client.DecideProviderSubscription(ctx, &dispatcherpb.DecideProviderSubscriptionRequest{SubscriptionId: rejected, Accepted: proto.Bool(false), Detail: "inaccessible"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.CloseSession(ctx, "closed", testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.DB.ExecContext(ctx, `UPDATE mailbox_subscription SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' WHERE subscription_id=$1`, expired); err != nil {
+		t.Fatal(err)
+	}
+	foreign := providerWatch(t, queue, "b", "github", peertls.AppURI)
+	actions := providerWatch(t, queue, "b", "actions", peertls.NotificationsURI)
+	request := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "comment-1", Payload: []byte{0, 255}, SubscriptionIds: []string{b, a1, pending, closed, expired, rejected, foreign, actions, uuid.NewString()}}
+	got, err := client.DeliverProviderObservation(ctx, request)
+	if err != nil || len(got.GetDeliveries()) != len(request.SubscriptionIds) {
+		t.Fatalf("delivery: %v %v", got, err)
+	}
+	for i, want := range []dispatcherpb.ProviderDelivery_Outcome{
+		dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED, dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED,
+		dispatcherpb.ProviderDelivery_OUTCOME_PENDING, dispatcherpb.ProviderDelivery_OUTCOME_CANCELLED,
+		dispatcherpb.ProviderDelivery_OUTCOME_EXPIRED, dispatcherpb.ProviderDelivery_OUTCOME_REJECTED,
+		dispatcherpb.ProviderDelivery_OUTCOME_NOT_FOUND, dispatcherpb.ProviderDelivery_OUTCOME_NOT_FOUND, dispatcherpb.ProviderDelivery_OUTCOME_NOT_FOUND,
+	} {
+		d := got.Deliveries[i]
+		if d.Outcome != want || d.SubscriptionId != request.SubscriptionIds[i] || (i > 1 && d.Cursor != 0) {
+			t.Errorf("delivery %d: %v, want %v", i, d, want)
+		}
+	}
+	if got.Deliveries[0].Cursor != 3 || got.Deliveries[1].Cursor != 4 {
+		t.Fatalf("observation did not follow decisions: %v", got)
+	}
+	// A new match joins the same event, but it must have been accepted before that event.
+	late := watch("a")
+	providerAccept(t, client, late)
+	request.SubscriptionIds = []string{a2, a1, b, late}
+	if _, err := queue.CloseSession(ctx, "b", testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	again, err := client.DeliverProviderObservation(ctx, request)
+	if err != nil || len(again.GetDeliveries()) != 4 || again.Deliveries[0].Cursor != 4 || again.Deliveries[1].Cursor != 4 || again.Deliveries[2].Cursor != 3 || again.Deliveries[3].Outcome != dispatcherpb.ProviderDelivery_OUTCOME_BEFORE_DECISION {
+		t.Fatalf("replay: %v %v", again, err)
+	}
+	_, entries, err := queue.MailboxEntriesAfter(ctx, "a", 3, 10, testStoreCaller())
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("mailbox: %v %v", entries, err)
+	}
+	event := entries[0].Content.(store.MailboxEvent)
+	want := []string{a1, a2}
+	slices.Sort(want)
+	if !slices.Equal(event.SubscriptionIDs, want) || !bytes.Equal(event.Payload, request.Payload) {
+		t.Fatalf("merged observation: %v", event)
+	}
+}
+
+func TestProviderAtomicRetry(t *testing.T) {
+	queue, client := providerFixture(t)
+	ctx := t.Context()
+	a := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	b := providerWatch(t, queue, "b", "github", peertls.NotificationsURI)
+	providerAccept(t, client, a)
+	providerAccept(t, client, b)
+	request := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "comment-2", Payload: []byte("first"), SubscriptionIds: []string{b}}
+	if _, err := client.DeliverProviderObservation(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	// A is written first. The conflict in B must roll back A's entry and cursor.
+	request.SubscriptionIds = []string{b, a}
+	request.Payload = []byte("changed")
+	if _, err := client.DeliverProviderObservation(ctx, request); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("payload conflict: %v", err)
+	}
+	if box, err := queue.GetMailbox(ctx, "a", testStoreCaller()); err != nil || box.LastCursor != 1 {
+		t.Fatalf("partial commit: %v %v", box, err)
+	}
+	request.Payload = []byte("first")
+	reversed := proto.Clone(request).(*dispatcherpb.DeliverProviderObservationRequest)
+	slices.Reverse(reversed.SubscriptionIds)
+	results := make(chan error, 2)
+	for _, req := range []*dispatcherpb.DeliverProviderObservationRequest{request, reversed} {
+		go func() {
+			response, err := client.DeliverProviderObservation(ctx, req)
+			if err == nil && (len(response.GetDeliveries()) != 2 || response.Deliveries[0].Cursor != 2 || response.Deliveries[1].Cursor != 2) {
+				t.Errorf("retry: %v", response)
+			}
+			results <- err
+		}()
+	}
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	for _, session := range []string{"a", "b"} {
+		if box, err := queue.GetMailbox(ctx, session, testStoreCaller()); err != nil || box.LastCursor != 2 {
+			t.Fatalf("retry in %s: %v %v", session, box, err)
+		}
+	}
+	request.SourceEventKey = "subscription-decision:" + a
+	if _, err := client.DeliverProviderObservation(ctx, request); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("decision key admitted: %v", err)
+	}
+}

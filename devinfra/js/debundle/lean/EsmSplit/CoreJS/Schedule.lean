@@ -16,17 +16,6 @@ namespace CoreJS
 
 variable {W : World}
 
-/-- The same statement under the same identity, in two scopes that agree on the names it mentions. -/
-def SameUnit (u u' : LinkedUnit) : Prop :=
-  u.id = u'.id ∧ u.stmt = u'.stmt ∧ Agree u.stmt.free u.env u'.env
-
-/-- Two lists of statements with their scopes that are the same place by place. -/
-inductive SameUnits : List LinkedUnit → List LinkedUnit → Prop
-  | nil : SameUnits [] []
-  |
-  cons {u u' : LinkedUnit} {us us' : List LinkedUnit} :
-    SameUnit u u' → SameUnits us us' → SameUnits (u :: us) (u' :: us')
-
 /-- The units of a list execute in order, propagating any abrupt result from the prefix. -/
 theorem runUnits_append (fuel : Nat) (pre suffix : List LinkedUnit) :
     (runUnits fuel (pre ++ suffix) : M W Unit) =
@@ -50,12 +39,6 @@ theorem runUnits_same (n : Nat) {us us' : List LinkedUnit} (h : SameUnits us us'
     subst hs
     unfold runUnits
     rw [runUnit_agree hagree, ih]
-
-theorem sameUnit_ids {us us' : List LinkedUnit} (h : SameUnits us us') :
-    us.map (·.1) = us'.map (·.1) := by
-  induction h with
-  | nil => rfl
-  | cons hu _ ih => simp [hu.1, ih]
 
 /-- Run one linked unit using its original identity and scope. -/
 def unitStep (n : Nat) (u : LinkedUnit) : M W Flow :=

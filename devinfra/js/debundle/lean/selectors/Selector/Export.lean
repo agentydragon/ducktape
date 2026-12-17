@@ -465,10 +465,19 @@ def buildOutcomeReport (program : ESTree.Program) (source : Source.Index)
     Except String OutcomeReport := do
   return { outcomes := ← buildOutcomeRows program source entities infos results }
 
+/-- Use the authored selector index, not the position after resolver filtering. -/
+def EntityInfo.describeTarget (info : EntityInfo) (position : Nat) : String := Id.run do
+  let location := s!"chunk {repr info.chunk}, module {repr info.logicalModule}, {info.selectorKind.label}[{info.selectorIndex}]"
+  let some target := info.targets[position]? | return location
+  let binding := target.targetBinding.map (fun name => s!", binding {repr name}")
+  let exported := (targetOutcomeName target.entity).map (fun name => s!", export {repr name}")
+  return location ++ binding.getD "" ++ exported.getD ""
+
 def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     (owners : Array Owner) (source : Source.Index) (entities : Array Resolution.Entity)
     (infos : Array EntityInfo) (results : Array Resolution.Result)
-    (chunkImports : Option (Array ImportEntry) := none) : Except String Placement := do
+    (chunkImports : Option (Array ImportEntry) := none)
+    (catchall : Option (String × Array Nat) := none) : Except String Placement := do
   unless entities.size == infos.size && entities.size == results.size do
     throw "selector placement entity, metadata, and result counts differ"
   let mut units := source.units.mapIdx fun ordinal _ => ({ ordinal } : PlacementUnit)
@@ -480,8 +489,13 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
     unless info.targets.size == entity.exports.size && info.targets.size == decisions[entityIndex]!.size do
       throw s!"selector placement metadata cardinality differs for entity {entityIndex}"
     if collisions.contains entityIndex then
-      let collisionIndex := collisionGroupIndex entities decisions entityIndex
-      throw s!"selector entity {entityIndex} shares a resolved source unit with selector entity {collisionIndex}; cannot export canonical placement"
+      -- The first member of a collision group is its own group index.
+      -- Report a different claimant on that unit, even for the first member.
+      let claimedUnit := fun index => (Resolution.firstResolved decisions index).map (·.unit)
+      let other := collisions.find? fun index =>
+        index != entityIndex && claimedUnit index == claimedUnit entityIndex
+      let peer := other.map fun index => infos[index]!.describeTarget 0
+      throw s!"{info.describeTarget 0} shares a resolved source unit with {peer.getD "another selector"}; cannot export canonical placement"
     for (decision, position) in decisions[entityIndex]!.zipIdx do
       match decision with
       | .resolved place _ =>
@@ -502,9 +516,15 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
           unit := { unit with members := unit.members.push (binding, readable) }
         units := units.set! (Selector.Source.SourceUnitOrdinal.toNat place.unit) unit
       | .ambiguous _ =>
-        throw s!"selector entity {entityIndex} target {position} is ambiguous; cannot export canonical placement"
+        throw s!"{info.describeTarget position} is ambiguous; cannot export canonical placement"
       | .rejected reason =>
-        throw s!"selector entity {entityIndex} target {position} was rejected ({repr reason}); cannot export canonical placement"
+        throw s!"{info.describeTarget position} was rejected ({repr reason}); cannot export canonical placement"
+  -- Assign only unclaimed executable slots. A target may already own explicit
+  -- claims, including readable names, and still receives just one move.
+  if let some (owner, slots) := catchall then
+    for i in slots do
+      let some unit := units[i]? | throw s!"{chunkId}: missing catchall source unit {i}"
+      if unit.owner.isNone then units := units.set! i { unit with owner := some owner }
   let retainedOwners := units.foldl (fun names unit => match unit.owner with
     | some owner => if names.contains owner then names else names.push owner
     | none => names) (#[] : Array String)
@@ -514,9 +534,11 @@ def buildPlacement (chunkId sourceSha256 : String) (importOrder : Array String)
   let retainedOrder := importOrder.filter retainedOwners.contains
   let mut moduleImports := #[]
   for owner in owners do
-    if retainedOrder.contains owner.path then
-      if let some imports := owner.imports then
+    if let some imports := owner.imports then
+      if retainedOrder.contains owner.path then
         moduleImports := moduleImports.push (owner.path, imports)
+      else if !imports.isEmpty then
+        throw s!"{chunkId}::{owner.path}: cannot apply imports to a module with no claimed units"
   return { chunkId, sourceSha256, importOrder := retainedOrder, moduleImports, chunkImports, units }
 
 /-- Project settled decisions into Rust-compatible source-match outcomes and

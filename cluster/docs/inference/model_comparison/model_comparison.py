@@ -361,7 +361,7 @@ fig.savefig("fig2_context.svg", bbox_inches="tight", metadata={"Date": None})
 # without a comparable number is dropped rather than mixed: DSV4-Flash (numbers span
 # 8.1 no-CoT → ~37 reasoning → 45 with-tools) and three frontier anchors (Sonnet 5,
 # GPT-5.5, Gemini 3.5 Flash, only with-tools HLE published). Better a sparse honest axis.
-# Qwen3.8 is absent from this plot: the external Terminal-Bench score in PLAN.md is
+# Qwen3.8 is absent from this plot: its external score (AA Terminal-Bench 4.0) is
 # not SWE-bench, and the cluster Ollama run did not score local coding quality.
 
 # %%

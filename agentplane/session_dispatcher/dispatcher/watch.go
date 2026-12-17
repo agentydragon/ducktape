@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/internal/resumetoken"
@@ -55,9 +56,9 @@ func dispatchFilter(filter *dispatcherpb.DispatchFilter) (*dispatcherpb.Dispatch
 		if scope.SessionId == "" {
 			return nil, status.Error(codes.InvalidArgument, "session_id is required")
 		}
-	case *dispatcherpb.DispatchFilter_Sandbox:
-		if scope.Sandbox == "" {
-			return nil, status.Error(codes.InvalidArgument, "sandbox is required")
+	case *dispatcherpb.DispatchFilter_EnvironmentUid:
+		if !canonicaluuid.Valid(scope.EnvironmentUid) {
+			return nil, status.Error(codes.InvalidArgument, "environment_uid must be a canonical UUID")
 		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "dispatch filter scope is required")

@@ -10,7 +10,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/policy/inboxaccess"
-	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/dispatchstate"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
@@ -44,9 +43,9 @@ func describeMailboxEntry(entry *store.MailboxEntry) (*dispatcherpb.MailboxEntry
 		}}
 	case store.MailboxMessage:
 		described.Content = &dispatcherpb.MailboxEntry_Message{Message: &dispatcherpb.MailboxMessage{
-			MessageId:     content.ID.String(),
-			Sender:        &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
-			SenderSandbox: content.SenderSandbox, SenderSandboxUid: content.SenderSandboxUID,
+			MessageId:             content.ID.String(),
+			Sender:                &identitypb.Identity{Name: content.SenderIdentityName, Uid: content.SenderIdentityUID},
+			SenderEnvironmentName: content.SenderEnvironmentName, SenderEnvironmentUid: content.SenderEnvironmentUID,
 			IdempotencyKey: content.IdempotencyKey, Body: content.Body, FromSession: content.FromSession,
 		}}
 	default:
@@ -117,13 +116,31 @@ func (s *Service) AppendMailboxEvent(ctx context.Context, request *dispatcherpb.
 		SubscriptionIDs: event.GetSubscriptionIds(), Payload: event.GetPayload(),
 	}, caller)
 	if err != nil {
-		return nil, apiError(err)
+		return nil, mailboxAppendError(err)
 	}
 	described, err := describeMailboxEntry(entry)
 	if err != nil {
 		return nil, apiError(err)
 	}
 	return &dispatcherpb.AppendMailboxEventResponse{Entry: described}, nil
+}
+
+func mailboxAppendError(err error) error {
+	base := apiError(err)
+	var reason dispatcherpb.MailboxAppendRefusal_Reason
+	switch {
+	case errors.Is(err, store.ErrSessionClosed):
+		reason = dispatcherpb.MailboxAppendRefusal_REASON_SESSION_CLOSED
+	case errors.Is(err, store.ErrNoMailbox):
+		reason = dispatcherpb.MailboxAppendRefusal_REASON_NO_MAILBOX
+	default:
+		return base
+	}
+	detailed, detailErr := status.Convert(base).WithDetails(&dispatcherpb.MailboxAppendRefusal{Reason: reason})
+	if detailErr != nil {
+		return base
+	}
+	return detailed.Err()
 }
 
 func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*dispatcherpb.AppendMailboxMessageResponse, error) {
@@ -158,7 +175,7 @@ func (s *Service) AppendMailboxMessage(ctx context.Context, request *dispatcherp
 // appendServiceMessage appends for a Dispatcher service that names its already verified sender.
 func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), message.GetSenderSandbox()); err != nil {
+	if err := required(message.GetSender().GetName(), message.GetSender().GetUid(), message.GetSenderEnvironmentName()); err != nil {
 		return nil, err
 	}
 	caller, err := s.caller(ctx)
@@ -167,7 +184,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: message.GetSender().GetName(), SenderIdentityUID: message.GetSender().GetUid(),
-		SenderSandbox: message.GetSenderSandbox(), SenderSandboxUID: message.GetSenderSandboxUid(), IdempotencyKey: message.GetIdempotencyKey(),
+		SenderEnvironmentName: message.GetSenderEnvironmentName(), SenderEnvironmentUID: message.GetSenderEnvironmentUid(), IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, caller)
 }
@@ -179,7 +196,7 @@ func (s *Service) appendServiceMessage(ctx context.Context, request *dispatcherp
 // Sandbox it has no grant for.
 func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.IdentityPrincipal, request *dispatcherpb.AppendMailboxMessageRequest) (*store.MailboxEntry, error) {
 	message := request.GetMessage()
-	if message.GetSender() != nil || message.GetSenderSandbox() != "" || message.GetSenderSandboxUid() != "" {
+	if message.GetSender() != nil || message.GetSenderEnvironmentName() != "" || message.GetSenderEnvironmentUid() != "" {
 		return nil, status.Error(codes.InvalidArgument, "an Identity caller does not name its sender")
 	}
 	owner, ok := sender.Workload.Owner.(auth.ControllerOwner)
@@ -198,7 +215,7 @@ func (s *Service) appendIdentityMessage(ctx context.Context, sender auth.Identit
 	}
 	return s.Store.AppendMailboxMessage(ctx, request.GetSessionId(), store.MailboxMessage{
 		SenderIdentityName: senderIdentity.GetName(), SenderIdentityUID: senderIdentity.GetUid(),
-		SenderSandbox: owner.Name, SenderSandboxUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
+		SenderEnvironmentName: owner.Name, SenderEnvironmentUID: owner.UID, IdempotencyKey: message.GetIdempotencyKey(),
 		Body: message.GetBody(), FromSession: message.FromSession,
 	}, s.MailboxLimits, store.ServiceCaller{SPIFFEID: peertls.SessionsURI})
 }
@@ -223,13 +240,12 @@ func (s *Service) authorizeSend(ctx context.Context, sender *identitypb.Identity
 	if err != nil {
 		return status.Error(codes.Unavailable, "sandbox environment unavailable")
 	}
-	target := environment.GetTarget()
-	if !found || snapshot.UID != session.SandboxUID || target.GetUid() != session.SandboxUID {
+	if !found || snapshot.UID != session.SandboxUID || environment.GetUid() != session.SandboxUID {
 		return store.ErrNotFound
 	}
-	grantee := reader.Identity{Name: sender.GetName(), UID: types.UID(sender.GetUid())}
+	grantee := identityKey(sender)
 	recipient := inboxaccess.Recipient{
-		Name: target.GetName(), UID: types.UID(target.GetUid()), InboxTags: environment.GetConfiguration().GetInboxTags(),
+		Name: environment.GetName(), UID: types.UID(environment.GetUid()), InboxTags: environment.GetConfiguration().GetInboxTags(),
 	}
 	if !inboxaccess.Permits(s.SendRules, grantee, recipient) {
 		return status.Error(codes.PermissionDenied, "caller may not message this Session")

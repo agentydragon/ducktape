@@ -26,7 +26,7 @@ from cluster.cdk8s.cnpg import cluster
 from cluster.cdk8s.config_format import yaml_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import ConfigMapArgs
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.github_secrets_sync import workspace
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
@@ -57,7 +57,7 @@ DATABASE = cluster.PostgresRef.generated(name="attic-db", namespace=NAMESPACE)
 _GITHUB_PAT = SecretRef(namespace=NAMESPACE, name="github-secrets-sync-pat")
 _ROTATOR = "attic-jwt-rotator"
 # Placeholder tag; image-pins/kustomization.yaml sets the real one.
-_ROTATOR_IMAGE = "git.allegedly.works/ducktape-ci/attic-jwt-rotation:unset"
+_ROTATOR_IMAGE = f"{image_automation.GITLAB_REGISTRY}/attic-jwt-rotation:unset"
 _ROTATORS_CONFIG_MAP = "attic-rotators-config"
 _NEXT = "attic-next"
 _NEXT_CONFIG_MAP = "attic-local-config"
@@ -314,7 +314,7 @@ def _local_server(scope: Construct, postgres: Cluster) -> None:
                 spec=k8s.PodSpec(
                     service_account_name=_ROTATOR,
                     automount_service_account_token=True,
-                    image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     restart_policy="OnFailure",
                     security_context=k8s.PodSecurityContext(
                         run_as_non_root=True,
@@ -392,7 +392,7 @@ def _rotation(scope: Construct) -> None:
         ServiceAccount.from_service_account_name(scope, "notification-identity", _ROTATOR, namespace_name=NAMESPACE)
     )
     k8s.KubeServiceAccount(
-        scope, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=NAMESPACE)
+        scope, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
     # The rotator's GitHub PAT, copied from the canonical external-creds source
     # (external_creds.py approves nix-cache as a consumer).
@@ -421,7 +421,7 @@ def _rotation(scope: Construct) -> None:
                 )
             },
         ),
-        image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
     )
     k8s.KubeRole(
         scope,
@@ -522,7 +522,6 @@ def _rotation(scope: Construct) -> None:
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=NAMESPACE, vpa=Vpa.AUTO)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     postgres = _database(chart)
     _service(chart)
     _rotation(chart)

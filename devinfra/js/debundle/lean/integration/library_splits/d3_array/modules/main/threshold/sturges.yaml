@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      function thresholdSturges(values) {
+        return Math.max(1, Math.ceil(EXPR / Math.LN2) + 1);
+      }
+    bindings: [thresholdSturges]

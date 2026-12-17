@@ -1,6 +1,6 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.Web.MessageChannels
 
 public section
@@ -19,8 +19,7 @@ private def host : World where
     | _, _ => none
   hostObject := MessageChannels.identity?
   hostGetValue := fun owner key state => (MessageChannels.getHandler state owner key).map (·, state)
-  hostSet := fun owner key value state => MessageChannels.setPrimitive state owner key value
-  hostSetHandle := fun owner key handle callable state => MessageChannels.setHandle state owner key handle callable
+  hostSet := fun owner key value state => MessageChannels.setHandler state owner key value
 
 private def channel (name : String) : Stmt :=
   .decl .const name (.new (.prim (.globalRef "MessageChannel") []) [])
@@ -37,7 +36,7 @@ private def assertEq (label : String) (actual expected : Expr) : Stmt :=
 private def assertNe (label : String) (actual expected : Expr) : Stmt :=
   assertEq label (.binary .strictEq actual expected) (.bool false)
 
-private def run (body : List Stmt) := runProgram host [] 1000 (.single body)
+private def run (body : List Stmt) := Machine.runProgram host [] 1000 (.single body)
 
 private def checkInitialPorts : IO Unit := do
   let first := port "a" "port1"

@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
-public import EsmSplit.CoreJS.Fuel
+public import EsmSplit.CoreJS.EvalFuel
 public import EsmSplit.CoreJS.FreshPropertyWrite
 public import EsmSplit.CoreJS.LinkedCells
 
@@ -39,7 +39,7 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     (address : env.vars.lookup param = some c)
     (cell : s.cellAt c = some { value := some (.obj a), mutable := true })
     (obj : s.objAt a = some o) (hp : o.proto = none) (noProxy : o.proxy = none) (ha : o.props.lookup (.str name) = none)
-    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.frozen = false) :
+    (ordinary : o.array = false) (noView : o.integerView = none) (ext : o.extensible = true) :
     evalExpr (n + 4) env (body param key value) s =
       (writeObj a (FreshPropertyWrite.insertField (.str name) (.str value))
         >>= fun _ => pure (Val.obj a)) s := by
@@ -75,10 +75,8 @@ private theorem body_runs {s : State w} {o : Obj} {a c : Addr} (n : Nat)
     cases h
     change readVar env param _ = _
     simp only [readVar, address, M.bind_apply, getState]
-    change (match s.cellAt c with
-      | some { value := some v, .. } => pure v
-      | _ => throwErr .reference _) _ = _
-    rw [cell]
+    unfold State.cellAt at cell ⊢
+    simp only [cell]
   | _ => rfl
 
 /-- A proof-only sequence consumes the same depth as a short-circuiting
@@ -104,12 +102,7 @@ private theorem call (n : Nat) (fname : DisplayName) (param : Name)
           pure (Val.obj a)) s := by
   let f := arrow fname param key value
   let closed := env.capture f.closes
-  have dispatch : callFn (W := w) (n + 7) (.obj fn) .undef [.obj a] s =
-      runLocalCall (execStmts (n + 6)) f closed .undef [.obj a] s := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getNonProxyObj, hf, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [dispatch]
+  rw [callFn_local hf rfl rfl rfl rfl]
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
     execStmts (n + 6) inner [.ret (body param key value)] >>= Flow.functionResult) s = _
   rw [enter]
@@ -164,12 +157,7 @@ private theorem short (padded : Bool) (env : Env) (fname : DisplayName) (param :
   have func := (created allocatesReceiver).extendsState.objs _ _ (alloc_objAt allocated)
   let f := arrow fname param k v
   let closed := env.capture f.closes
-  have dispatch : callFn (W := w) 6 (.obj fn) .undef [.obj a] s2 =
-      runLocalCall (execStmts 5) f closed .undef [.obj a] s2 := by
-    simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure,
-      M.bind_apply, getNonProxyObj, func, Option.bind_some, funcObject, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
-    rfl
-  rw [dispatch] at called
+  rw [callFn_local func rfl rfl rfl rfl] at called
   change (enterFunction f closed .undef [.obj a] >>= fun inner =>
     execStmts 5 inner [.ret (body param k v)] >>= Flow.functionResult) s2 = _ at called
   obtain ⟨inner, mid, _, done_⟩ := bind_ok called

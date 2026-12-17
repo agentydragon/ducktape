@@ -50,6 +50,15 @@ def test_card_responses_describe_the_same_accounts_and_statement_spend() -> None
         assert card.spend_minor_units == card.pending_minor_units + card.posted_minor_units
 
 
+def test_filtered_statement_uses_only_the_selected_purchases_and_credits() -> None:
+    scenario = dashboard.scenario(transaction_ids={"cafe", "refund"})
+    card = next(card for card in scenario.view.cards if card.statement_period.kind == "statement")
+    assert card.posted_minor_units == -4_200
+    assert card.pending_minor_units == 1_500
+    assert card.spend_minor_units == -2_700
+    assert card.spend_percent == Decimal("-2.7")
+
+
 def test_transaction_classifications_follow_configured_first_match() -> None:
     config = dashboard.configuration()
     assert config.allowance is not None

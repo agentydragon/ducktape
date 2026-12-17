@@ -12,15 +12,23 @@ namespace EsmSplit.Approaches.Operations
 open CoreJS CoreJS.LinkedBehavior
 
 def ScheduleLocation.toJson (location : ScheduleLocation) : Lean.Json :=
-  Lean.Json.mkObj [
+  Lean.Json.mkObj <| [
     ("module", .str location.module),
-    ("position", location.position.map Lean.toJson |>.getD .null)]
+    ("position", location.position.map Lean.toJson |>.getD .null)] ++
+    location.range.toList.map fun pair => ("range", Lean.toJson pair)
 
 def ScheduleUnit.toJson (unit : ScheduleUnit) : Lean.Json :=
   Lean.Json.mkObj [
     ("id", Lean.toJson unit.id),
     ("source", unit.source.toJson),
     ("candidate", unit.candidate.toJson)]
+
+private def CandidateVisit.toJson (visit : CandidateVisit) : Lean.Json :=
+  Lean.Json.mkObj [
+    ("module", .str visit.module), ("position", Lean.toJson visit.position),
+    ("firstImporter", Lean.toJson visit.firstImporter),
+    ("requests", .arr (visit.requests.map fun (index, name) =>
+      Lean.Json.mkObj [("index", Lean.toJson index), ("module", .str name)]).toArray)]
 
 private def ExchangeInventory.toJson (inventory : ExchangeInventory) : Lean.Json :=
   Lean.Json.mkObj [
@@ -133,6 +141,8 @@ def ScheduleFailure.toJson (failure : ScheduleFailure) : Lean.Json :=
      ("namedUnits", .arr (failure.namedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("movedUnits", .arr (failure.movedUnits.map ScheduleUnit.toJson |>.toArray)),
      ("crossedUnits", .arr (failure.crossedUnits.map ScheduleUnit.toJson |>.toArray))] ++
+    (if failure.candidateOrder.isEmpty then [] else
+      [("candidateOrder", .arr (failure.candidateOrder.map CandidateVisit.toJson).toArray)]) ++
     (failure.regionWitness.map fun witness => [("regionWitness", regionWitnessToJson witness)]).getD [] ++
     (failure.scheduleDifference.map fun difference =>
       [("scheduleDifference", linkedScheduleDifferenceToJson difference)]).getD [] ++

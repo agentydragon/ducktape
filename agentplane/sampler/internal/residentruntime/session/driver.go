@@ -73,7 +73,7 @@ type Slot interface {
 }
 
 func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
-	loadCtx, cancelLoad := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+	loadCtx, cancelLoad := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
 	session, err := r.store.GetSession(loadCtx, sessionID, "")
 	cancelLoad()
 	if err != nil {
@@ -85,8 +85,8 @@ func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 	if r.slot.IsStopping() {
 		return
 	}
-	claimCtx, claimCancel := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
-	owner, err := r.claimLease(claimCtx, session.ConversationID, time.Duration(r.settings.LeaseSeconds)*time.Second)
+	claimCtx, claimCancel := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
+	owner, err := r.claimLease(claimCtx, session.ConversationID, r.settings.Lease())
 	claimCancel()
 	if err != nil {
 		var lost *sessionstore.LostOwnershipError
@@ -136,7 +136,7 @@ func (r *Driver) Drive(runtimeCtx context.Context, sessionID string) {
 			reason = releaseFailed
 			slog.Error("central sampler execution stopped", "session_id", sessionID, "error", executionErr)
 		}
-		failCtx, cancel := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+		failCtx, cancel := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
 		if err := r.store.FailExecution(failCtx, owner, sessionID, activeCommand, executionErr); err != nil && !errors.Is(err, context.Canceled) {
 			slog.Error("central sampler could not record execution failure", "session_id", sessionID, "error", err)
 		}
@@ -175,7 +175,7 @@ func (r *Driver) logDrainExit(sessionID string, owner sessionstore.Owner, active
 }
 
 func (r *Driver) heartbeat(ctx context.Context, owner sessionstore.Owner) error {
-	period := time.Duration(r.settings.LeaseSeconds) * time.Second / 3
+	period := r.settings.Lease() / 3
 	ticker := time.NewTicker(period)
 	defer ticker.Stop()
 	for {
@@ -183,8 +183,8 @@ func (r *Driver) heartbeat(ctx context.Context, owner sessionstore.Owner) error 
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			renewCtx, cancel := context.WithTimeout(context.Background(), time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
-			err := r.store.Renew(renewCtx, owner, time.Duration(r.settings.LeaseSeconds)*time.Second)
+			renewCtx, cancel := context.WithTimeout(context.Background(), r.settings.RPCTimeout())
+			err := r.store.Renew(renewCtx, owner, r.settings.Lease())
 			cancel()
 			if err != nil {
 				if ctx.Err() == nil {
@@ -218,7 +218,7 @@ const (
 // cleanupTimeout bounds a store call made while the driver winds down. Zero or less means the
 // shutdown budget is already spent.
 func (r *Driver) cleanupTimeout() time.Duration {
-	timeout := time.Duration(r.settings.RPCTimeoutSeconds) * time.Second
+	timeout := r.settings.RPCTimeout()
 	shutdownDeadline := r.slot.ShutdownDeadline()
 	if !shutdownDeadline.IsZero() {
 		timeout = min(timeout, r.settings.ExecutorCleanupTimeout(), time.Until(shutdownDeadline))
@@ -304,7 +304,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 	if err != nil {
 		return nil, err
 	}
-	encoding := r.settings.Models[sessionForHost.Model].ExecEncoding
+	encoding := samplersettings.ExecEncoding(r.settings.GetModels()[sessionForHost.Model])
 	if r.isDraining() {
 		return nil, nil
 	}
@@ -350,7 +350,10 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		if release, err := r.drainReleases(ctx, sessionID, owner, activeCommand, &drainContinued); err != nil || release {
 			return activeCommand, err
 		}
-		command, err := r.store.NextCommand(ctx, owner, sessionID)
+		// A new input commits the first checkpoint. Keep it for host setup and
+		// the first advance, but start the turn deadline only after pickup.
+		commandCtx := sessionstore.WithTurnCheckpoint(ctx, owner)
+		command, err := r.store.NextCommand(commandCtx, owner, sessionID)
 		if errors.Is(err, protocol.ErrPrecondition) {
 			return nil, nil
 		}
@@ -412,7 +415,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				changes = live.executor.ProcessChanges()
 			}
 			if live.executor != nil && changes != reconciled {
-				progressed, err := live.executor.ReconcileProcesses(ctx, time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+				progressed, err := live.executor.ReconcileProcesses(ctx, r.settings.RPCTimeout())
 				if err != nil {
 					return activeCommand, err
 				}
@@ -476,17 +479,16 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 		}
 		var turnCtx context.Context
 		var cancel context.CancelFunc
-		if seconds := r.settings.TurnTimeoutSeconds; seconds != nil {
+		if timeout, ok := r.settings.TurnTimeout(); ok {
 			if timedCommand != command.ID {
 				timedCommand = command.ID
-				turnDeadline = time.Now().Add(time.Duration(*seconds) * time.Second)
+				turnDeadline = time.Now().Add(timeout)
 			}
-			turnCtx, cancel = context.WithDeadline(ctx, turnDeadline)
+			turnCtx, cancel = context.WithDeadline(commandCtx, turnDeadline)
 		} else {
-			turnCtx, cancel = context.WithCancel(ctx)
+			turnCtx, cancel = context.WithCancel(commandCtx)
 		}
 		turnCtx = samplermetrics.WithTurn(turnCtx)
-		turnCtx = sessionstore.WithTurnCheckpoint(turnCtx)
 		var result sessionstore.TurnResult
 		if payload.GetCompact() != nil {
 			conversation, readErr := r.store.Read(turnCtx, owner)
@@ -538,7 +540,7 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 							err = callErr
 							break
 						}
-						needsHost := len(state.Cells) > 0 || len(calls) > 0 && calls[0].IsModelTool(r.settings.Models[session.Model].ExecEncoding)
+						needsHost := len(state.Cells) > 0 || len(calls) > 0 && calls[0].IsModelTool(samplersettings.ExecEncoding(r.settings.GetModels()[session.Model]))
 						if needsHost {
 							interrupts, interruptErr := r.store.PendingInterrupts(turnCtx, owner)
 							if interruptErr != nil {
@@ -633,15 +635,15 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 // persistence won the cancellation race can already prove the turn complete. Otherwise settle
 // provider-only failure; native work still follows FailExecution's uncertainty checks.
 func (r *Driver) settleExpiredProviderCommand(ctx context.Context, owner sessionstore.Owner, sessionID, commandID string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(r.settings.RPCTimeoutSeconds)*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, r.settings.RPCTimeout())
 	defer cancel()
 	attempt, err := r.store.CurrentProviderAttempt(ctx, owner, sessionID)
 	if err != nil {
 		return false, err
 	}
 	reason := "turn time limit reached"
-	if seconds := r.settings.TurnTimeoutSeconds; seconds != nil {
-		reason = fmt.Sprintf("turn time limit reached (maximum: %s)", time.Duration(*seconds)*time.Second)
+	if timeout, ok := r.settings.TurnTimeout(); ok {
+		reason = fmt.Sprintf("turn time limit reached (maximum: %s)", timeout)
 	}
 	if attempt != nil {
 		if attempt.CommandID != commandID {

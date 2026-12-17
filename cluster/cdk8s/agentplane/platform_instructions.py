@@ -15,12 +15,14 @@ class ServiceUrls:
     actions: str
     sessions: str
     docs: str
+    dispatcher_subscriptions: bool = False
 
 
 def service_urls(env: Environment, *, egress_host: str = "127.0.0.1") -> ServiceUrls:
     actions_service = actions.service(env.namespace)
     sessions_service = runner_gateway.sessions_service(env.namespace)
     return ServiceUrls(
+        dispatcher_subscriptions=env.subscription_rollout == "dispatcher",
         platform_routes=platform_routes.listener_url(host=egress_host),
         actions=f"http://{actions_service.authority}",
         sessions=f"http://{sessions_service.authority}",
@@ -44,6 +46,7 @@ def platform_instructions(env: Environment, *, session_runtime: SessionRuntime, 
 def agent_cli_environment(urls: ServiceUrls) -> dict[str, str]:
     """Return first-party service URLs; callers configure bearer credentials only when needed."""
     return {
+        **({"AGENTPLANE_SUBSCRIPTION_BACKEND": "dispatcher"} if urls.dispatcher_subscriptions else {}),
         "AGENTPLANE_DOCS_URL": urls.docs,
         "AGENTPLANE_ACTIONS_URL": urls.actions,
         "AGENTPLANE_SESSIONS_URL": urls.sessions,

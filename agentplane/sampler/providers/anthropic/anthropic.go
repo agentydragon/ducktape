@@ -7,15 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"golang.org/x/time/rate"
 )
+
+// unknownEventLog bounds warnings about new provider stream event types to one a minute.
+var unknownEventLog = rate.Sometimes{First: 1, Interval: time.Minute}
 
 func messageFields(record json.RawMessage) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
@@ -30,13 +37,16 @@ func endTurn(record json.RawMessage) bool {
 	return roleOf(fields) == RoleAssistant && stopReasonOf(fields) == StopEndTurn
 }
 
+// PreviousMessageID is the ID of the latest provider response in the context, which cache
+// diagnostics compare the next request against. A compaction response counts: it is the previous
+// /v1/messages response of the first request after compaction.
 func PreviousMessageID(context *Context) string {
 	if context == nil {
 		return ""
 	}
 	for i := len(context.messages) - 1; i >= 0; i-- {
 		fields := messageFields(context.messages[i].Native)
-		if roleOf(fields) == RoleAssistant && stopReasonOf(fields) != StopCompaction {
+		if roleOf(fields) == RoleAssistant {
 			return rawString(fields, "id")
 		}
 	}
@@ -107,10 +117,7 @@ type RequestParams struct {
 	Tools        protocol.ToolSurface
 }
 
-func BuildRequest(params RequestParams, config Config, previousMessageID string) (Request, error) {
-	if err := config.Validate(); err != nil {
-		return Request{}, err
-	}
+func BuildRequest(params RequestParams, config *samplerconfig.AnthropicMessages, previousMessageID string) (Request, error) {
 	if params.Model == "" {
 		return Request{}, errors.New("Anthropic request model is required")
 	}
@@ -137,16 +144,19 @@ func BuildRequest(params RequestParams, config Config, previousMessageID string)
 	// current code, so a rollout that edits it makes Anthropic reject replayed signed thinking
 	// ("The tools list differs from the one this block was created with").
 	body := Request{
-		Model: params.Model, MaxTokens: config.MaxTokens, System: system, Messages: messages, Stream: true, Thinking: config.Thinking,
-		Tools: []Tool{{Name: "exec", Description: params.Tools.Description, InputSchema: schema, Strict: config.StrictToolInput, EagerInputStreaming: config.EagerInputStreaming}},
+		Model: params.Model, MaxTokens: int(config.GetMaxTokens()), System: system, Messages: messages, Stream: true, Thinking: thinkingRequest(config.GetThinking()),
+		Tools: []Tool{{Name: "exec", Description: params.Tools.Description, InputSchema: schema, Strict: config.GetStrictToolInput(), EagerInputStreaming: config.GetEagerInputStreaming()}},
 	}
 	if params.Effort != "" {
 		body.OutputConfig = &OutputConfig{Effort: params.Effort}
 	}
-	if config.PromptCache != nil {
-		body.CacheControl = &CacheControl{Type: "ephemeral", TTL: config.PromptCache.TTL}
+	if cache := config.GetPromptCache(); cache != nil {
+		body.CacheControl = &CacheControl{Type: "ephemeral", TTL: cache.GetTtl()}
 	}
-	if config.CacheDiagnostics {
+	// TODO: Nothing surfaces the diagnostics.cache_miss_reason Anthropic returns on message_start;
+	//   it is only in retained native evidence. Check what staging Sessions report (e.g. whether
+	//   effort controls or environment-context appends break the cache) and consider exposing it.
+	if config.GetCacheDiagnostics() {
 		var previous *string
 		if previousMessageID != "" {
 			previous = &previousMessageID
@@ -156,23 +166,23 @@ func BuildRequest(params RequestParams, config Config, previousMessageID string)
 	return body, nil
 }
 
-func anthropicBetas(config Config) string {
+func anthropicBetas(config *samplerconfig.AnthropicMessages) string {
 	var betas []string
 	// Include capabilities from the first request, so enabling continuation features never changes
 	// a cached prefix's headers halfway through a conversation.
-	if config.Compaction != nil {
+	if config.GetCompaction() != nil {
 		betas = append(betas, "compact-2026-09-04")
 	}
-	if config.PerMessageEffort {
+	if config.GetPerMessageEffort() {
 		betas = append(betas, "mid-conversation-output-config-2026-07-01")
 	}
-	if config.Thinking != nil && config.Thinking.BlockBinding != nil {
+	if thinking := thinkingRequest(config.GetThinking()); thinking != nil && thinking.BlockBinding != nil {
 		betas = append(betas, "thinking-binding-controls-2026-08-01")
 	}
 	return strings.Join(betas, ",")
 }
 
-func Headers(config Config) map[string]string {
+func Headers(config *samplerconfig.AnthropicMessages) map[string]string {
 	headers := map[string]string{"content-type": "application/json", "anthropic-version": "2023-06-01"}
 	if betas := anthropicBetas(config); betas != "" {
 		headers["anthropic-beta"] = betas
@@ -192,7 +202,7 @@ func (r Response) Audit() *Audit {
 	return &Audit{Response: r.Message, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}
 }
 
-func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config Config, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {
+func Sample(ctx context.Context, client *http.Client, baseURL, credential string, config *samplerconfig.AnthropicMessages, wire []byte, evidence protocol.EvidenceSink, compaction bool, hooks protocol.ProviderHooks) (*Response, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/v1/messages", bytes.NewReader(wire))
 	if err != nil {
 		return nil, err
@@ -209,13 +219,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, credential string
 	defer response.Body.Close()
 	requestID := response.Header.Get(requestIDHeader)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		body, err := io.ReadAll(io.LimitReader(response.Body, protocol.MaxProviderStreamBytes))
-		if err != nil {
-			return nil, providerio.ProviderTransportError(ctx, err)
-		}
-		return nil, providerio.ProviderStatusError(response, "Anthropic", map[string]any{
-			"http_status": response.StatusCode, "provider_request_id": requestID, "content_type": response.Header.Get("Content-Type"), "body": string(body),
-		})
+		return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleAnthropicMessages, requestIDHeader, protocol.MaxProviderStreamBytes)
 	}
 	result, err := ReadStream(ctx, response.Body, evidence, compaction, hooks)
 	if err != nil {
@@ -232,6 +236,9 @@ type anthropicBlock struct {
 	fields  map[string]json.RawMessage
 	input   strings.Builder
 	stopped bool
+	// incompleteInput marks a tool_use block whose streamed input is not a complete JSON object.
+	// The message_delta stop reason decides whether that is an output limit or malformed output.
+	incompleteInput bool
 }
 
 func rawString(fields map[string]json.RawMessage, key string) string {
@@ -287,18 +294,19 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	started, deltaSeen := false, false
 	var usage map[string]json.RawMessage
 	fail := func(reason string) error {
-		return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason, "events": result.Events}}
+		return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Anthropic Messages stream: " + reason}
 	}
 	dispatch := func(data string, batch *providerio.Batch) (eventErr error) {
 		var observations []*eventpb.Event
 		semanticProgress := false
 		var event struct {
-			Type         string                     `json:"type"`
+			Type         EventType                  `json:"type"`
 			Index        *int                       `json:"index"`
 			Message      map[string]json.RawMessage `json:"message"`
 			ContentBlock map[string]json.RawMessage `json:"content_block"`
 			Delta        map[string]json.RawMessage `json:"delta"`
 			Usage        map[string]json.RawMessage `json:"usage"`
+			Error        json.RawMessage            `json:"error"`
 		}
 		// Even malformed/unsupported events are durable before the parser returns to the runtime.
 		defer func() {
@@ -310,16 +318,22 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 		}()
 		result.Events = append(result.Events, json.RawMessage(data))
 		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			return fmt.Errorf("invalid Anthropic stream event: %w", err)
-		}
-		if event.Type == "error" {
-			return fail("Anthropic stream error")
-		}
-		if event.Type == "ping" {
-			return nil
+			return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Anthropic Messages stream: event is not valid JSON", Cause: err}
 		}
 		switch event.Type {
-		case "message_start":
+		case EventError:
+			message := "The Anthropic Messages API reported a stream error"
+			if summary := providerio.ErrorSummary(event.Error); summary != "" {
+				message += ": " + summary
+			}
+			kind := providerio.ErrorKind(event.Error)
+			if kind == "" {
+				kind = protocol.ProviderFailureRejected
+			}
+			return &protocol.ProviderFailure{Kind: kind, Message: message}
+		case EventPing:
+			return nil
+		case EventMessageStart:
 			if started || event.Message == nil {
 				return fail("invalid message_start ordering")
 			}
@@ -336,7 +350,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				return fail("message_start must have empty content")
 			}
 			semanticProgress = true
-		case "content_block_start":
+		case EventContentBlockStart:
 			if !started || deltaSeen || event.Index == nil || *event.Index != len(blocks) || event.ContentBlock == nil {
 				return fail("invalid content block ordering")
 			}
@@ -352,7 +366,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				observations = append(observations, observation)
 			}
 			semanticProgress = true
-		case "content_block_delta":
+		case EventContentBlockDelta:
 			if event.Index == nil || *event.Index < 0 || *event.Index >= len(blocks) || blocks[*event.Index].stopped || deltaSeen {
 				return fail("invalid content delta ordering")
 			}
@@ -383,11 +397,13 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 					return fail("signature_delta requires a string signature field")
 				}
 			case DeltaInputJSON:
-				partial, ok := stringField(event.Delta, "partial_json")
+				// Input accumulates in block.input, not block.fields, and is validated at content_block_stop.
+				var ok bool
+				delta, ok = stringField(event.Delta, "partial_json")
 				if !ok {
 					return fail("input_json_delta requires a string partial_json field")
 				}
-				block.input.WriteString(partial)
+				block.input.WriteString(delta)
 			default:
 				return fail("unsupported Anthropic delta " + string(kind))
 			}
@@ -406,7 +422,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 				observations = append(observations, observation)
 			}
 			semanticProgress = delta != ""
-		case "content_block_stop":
+		case EventContentBlockStop:
 			if event.Index == nil || *event.Index < 0 || *event.Index >= len(blocks) || blocks[*event.Index].stopped || deltaSeen {
 				return fail("invalid content stop ordering")
 			}
@@ -418,16 +434,15 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			if blockTypeOf(block.fields) == BlockToolUse {
 				var input map[string]json.RawMessage
 				if err := json.Unmarshal(block.fields["input"], &input); err != nil || input == nil {
-					return fail("tool input is not a complete JSON object")
-				}
-				if observation := anthropicToolArguments(message, *event.Index, block.fields); observation != nil {
+					block.incompleteInput = true
+				} else if observation := anthropicToolArguments(message, *event.Index, block.fields); observation != nil {
 					observations = append(observations, observation)
 				}
 			} else if observation := anthropicBlockCompleted(message, *event.Index, block.fields); observation != nil {
 				observations = append(observations, observation)
 			}
 			semanticProgress = true
-		case "message_delta":
+		case EventMessageDelta:
 			if !started || deltaSeen {
 				return fail("invalid message_delta ordering")
 			}
@@ -439,11 +454,24 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			deltaSeen = true
 			maps.Copy(message, event.Delta)
 			maps.Copy(usage, event.Usage)
-			switch StopReason(rawString(event.Delta, "stop_reason")) {
+			stop := StopReason(rawString(event.Delta, "stop_reason"))
+			if stop == StopMaxTokens {
+				return &protocol.ProviderFailure{Kind: protocol.ProviderFailureOutputLimit, Message: "Anthropic response reached its output token limit (stop reason max_tokens)"}
+			}
+			if slices.ContainsFunc(blocks, func(block *anthropicBlock) bool { return block.incompleteInput }) {
+				return fail("tool input is not a complete JSON object")
+			}
+			switch stop {
 			case StopEndTurn, StopToolUse, StopCompaction:
 				semanticProgress = true
+			case StopRefusal:
+				return &protocol.ProviderFailure{Kind: protocol.ProviderFailureRefusal, Message: "Anthropic model refused to respond (stop reason refusal)"}
+			case StopModelContextWindowExceeded:
+				return &protocol.ProviderFailure{Kind: protocol.ProviderFailureContextOverflow, Message: "Anthropic response reached the model context window (stop reason model_context_window_exceeded)"}
+			default:
+				return fail(fmt.Sprintf("unsupported stop reason %.64q", stop))
 			}
-		case "message_stop":
+		case EventMessageStop:
 			if !started || !deltaSeen {
 				return fail("message_stop without message delta")
 			}
@@ -484,7 +512,7 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 					return fail("compaction must return one signed compaction block")
 				}
 			} else if !((stop == StopEndTurn && tools == 0 && compactions == 0) || (stop == StopToolUse && tools > 0 && compactions == 0)) {
-				return fail("unsupported Anthropic stop reason or inconsistent output: " + string(stop))
+				return fail("output is inconsistent with stop reason " + string(stop))
 			}
 			encoded, err := json.Marshal(content)
 			if err != nil {
@@ -500,28 +528,58 @@ func ReadStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 			if err != nil {
 				return err
 			}
-			total := 0
-			for _, key := range []string{"input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"} {
-				var value int
-				if err := json.Unmarshal(usage[key], &value); err == nil {
-					total += value
-				}
+			result.ContextTokens = contextTokens(usage)
+			if result.ContextTokens == nil {
+				slog.WarnContext(ctx, "Anthropic usage has no valid token counts; auto-compaction cannot use this turn")
 			}
-			result.ContextTokens = &total
 			semanticProgress = true
 			return providerio.ErrComplete
 		default:
-			return fail("unsupported Anthropic stream event " + event.Type)
+			// Anthropic may add stream event types; the deferred record keeps the raw event.
+			unknownEventLog.Do(func() {
+				// The type is provider-supplied; bound what reaches the log.
+				eventType := string(event.Type)
+				if len(eventType) > 64 {
+					eventType = strings.ToValidUTF8(eventType[:64], "")
+				}
+				slog.WarnContext(ctx, "ignoring unknown Anthropic stream event", "type", eventType)
+			})
+			return nil
 		}
 
 		return nil
 	}
 	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleAnthropicMessages, dispatch)
 	if err == io.EOF {
-		return nil, &protocol.ProviderTransientError{Cause: errors.New("Anthropic stream ended before message_stop")}
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Anthropic stream ended before message_stop"}
 	}
 	if err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// contextTokens totals the usage that occupies the context window. It is nil, meaning unknown,
+// when input or output tokens are missing or any count is not a non-negative integer: an
+// undercount would hold off auto-compaction. Absent or null cache counts mean no cache use.
+func contextTokens(usage map[string]json.RawMessage) *int {
+	total := 0
+	for _, field := range []struct {
+		key      string
+		required bool
+	}{{"input_tokens", true}, {"output_tokens", true}, {"cache_creation_input_tokens", false}, {"cache_read_input_tokens", false}} {
+		raw, present := usage[field.key]
+		if !present || string(raw) == "null" {
+			if field.required {
+				return nil
+			}
+			continue
+		}
+		var value int
+		if json.Unmarshal(raw, &value) != nil || value < 0 {
+			return nil
+		}
+		total += value
+	}
+	return &total
 }

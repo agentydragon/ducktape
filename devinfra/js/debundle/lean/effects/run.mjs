@@ -36,7 +36,6 @@ const generatedGaps = process.argv.includes("--generated-known-gaps");
 // `generateCases(seed)` and `requiredFamilies`. A case without `premises` of its own gets those of its file.
 const knownGaps = {
   "./debug/general_known_gaps/cases.mjs": "intrinsic summaries",
-  "./debug/p1_known_gaps/cases.mjs": "P1",
   "../translation/debug/generator_findings/cases.mjs": "P3",
 };
 if ((auditGaps || generatedGaps) && (process.env.CASES || permutations || (auditGaps && generatedGaps)))
@@ -260,7 +259,9 @@ for (const [category, count] of observedGaps) console.log(`${count} expected wro
 if (generatedGaps) {
   for (const [family, count] of observedGapFamilies)
     console.log(`${family}: ${count}/${familyCounts.get(family)} divergent reorders accepted`);
-  const unobserved = Object.keys(requiredFamilies).filter((family) => !observedGapFamilies.has(family));
+  // Fixed families still require divergent Node output and rejection of every unsafe reorder.
+  const expectedGaps = new Set(cases.filter((c) => c.reorders.some((r) => r.knownGap)).map((c) => c.family));
+  const unobserved = [...expectedGaps].filter((family) => !observedGapFamilies.has(family));
   if (unobserved.length) throw new Error(`no known gap reproduced for ${unobserved.join(", ")}`);
 }
 console.log(`${caseCount} cases`);

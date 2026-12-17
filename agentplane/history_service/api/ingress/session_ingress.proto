@@ -15,6 +15,42 @@ service SessionJournalIngress {
   rpc Push(stream PushFrame) returns (stream Acknowledgement);
 }
 
+// The Dispatcher alone may commit a native writer handoff after validating
+// termination and destination storage. Does not itself reopen a journal.
+service NativeJournalPlacement {
+  rpc TransferSealed(TransferSealedRequest) returns (TransferSealedResponse);
+}
+
+message TransferSealedRequest {
+  string session_id = 1;
+  agentplane.proto.Identity execution_identity = 2;
+  string previous_environment_uid = 3;
+  agentplane.proto.ExactEnvironment destination = 4;
+  agentplane.proto.Sealed seal = 5;
+}
+
+message TransferSealedResponse {}
+
+// Temporary, read-only proof for pruning legacy inline Sampler bodies. Only the
+// configured Sampler service can call this method, without Identity delegation.
+service HTTPBodyMaintenance {
+  rpc GetHTTPBodyHandoff(GetHTTPBodyHandoffRequest) returns (GetHTTPBodyHandoffResponse);
+}
+
+message GetHTTPBodyHandoffRequest {
+  string session_id = 1;
+  string source_id = 2;
+  // Both bindings must match the retained journal, even after retirement.
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.EnvironmentTarget executor = 4;
+}
+
+message GetHTTPBodyHandoffResponse {
+  // The same durable prefix as a Push acknowledgement. No writer is bound,
+  // seal reopened, or snapshot committed by this lookup.
+  Acknowledgement acknowledgement = 1;
+}
+
 message PushFrame {
   oneof frame {
     // First frame, exactly once: the Session's snapshot. Its `session_id` is the UUID the client
@@ -30,7 +66,22 @@ message PushFrame {
     Heartbeat heartbeat = 4;
     // Alternative first frame for an explicitly authorized central sampler.
     SamplerAnnouncement sampler_announce = 5;
+    // Only after the initial acknowledgement advertises batch_limits. A nonempty
+    // batch follows the same ordering and replay rules as individual entries.
+    // It starts at a commit boundary and is committed and acknowledged as a unit.
+    EventBatch batch = 6;
   }
+}
+
+message EventBatch {
+  repeated agentplane.proto.EventEntry entries = 1;
+}
+
+message BatchLimits {
+  uint32 max_entries = 1;
+  // Sum of serialized EventEntry sizes, excluding batch framing. Send an
+  // oversized entry alone using PushFrame.entry followed by a heartbeat.
+  uint32 max_entry_bytes = 2;
 }
 
 // Sent after each commit, and in answer to every heartbeat.
@@ -40,6 +91,13 @@ message Acknowledgement {
   uint64 cursor = 1;
   // The seal at `cursor` is committed; the ingress accepts nothing more from this journal.
   bool sealed = 2;
+  // On a sampler push, the receiver supports detached HTTP body fragments and has
+  // committed the body or a retention decision for each fragment through cursor.
+  // Only this acknowledgement permits the sender to release its pending bytes.
+  bool http_body_handoff = 3;
+  // Initial Sampler acknowledgement only. Absence selects individual entries
+  // with a heartbeat at the end of each page for the lifetime of this call.
+  BatchLimits batch_limits = 4;
 }
 
 message SamplerAnnouncement {
@@ -49,3 +107,52 @@ message SamplerAnnouncement {
 }
 
 message Heartbeat {}
+
+// Direct Sampler service SVID only. Neither operation binds a writer, reopens a
+// seal, grants Push authority or requires a live execution Identity.
+service SamplerJournalRetention {
+  rpc GetProtection(SamplerJournalBinding) returns (SamplerJournalProtection);
+  rpc ProtectPrefix(ProtectPrefixRequest) returns (ProtectPrefixResponse);
+}
+
+message SamplerJournalBinding {
+  string session_id = 1;
+  string source_id = 2;
+  agentplane.proto.Identity execution_identity = 3;
+  agentplane.proto.EnvironmentTarget executor = 4;
+}
+
+message SamplerJournalProtection {
+  // Stable across restarts and database restores. Check coverage after a restore.
+  string store_id = 1;
+  string writer_service_uri = 2;
+  SamplerJournalBinding binding = 3;
+  uint64 last_cursor = 4;
+  bool sealed = 5;
+  // Monotone in this database. This alone does not verify the caller's entries.
+  uint64 protected_through = 6;
+  // Cursor in the last committed Session announcement, or zero if unavailable.
+  // A backup can contain committed entries ahead of this snapshot.
+  uint64 snapshot_cursor = 7;
+}
+
+message ProtectPrefixRequest {
+  SamplerJournalBinding binding = 1;
+  // Required. Pin the destination learned from GetProtection.
+  string store_id = 2;
+  // Must be within the protected prefix. Retry the same page after a lost reply.
+  uint64 after = 3;
+  // One digest per consecutive original entry starting at after+1, at most 256.
+  // SHA-256 of "agentplane.EventEntry.v1" + NUL + deterministic protobuf bytes.
+  // See journalproof.DigestV1. No diagnostic body hydration or normalization.
+  repeated bytes entry_sha256_v1 = 4;
+}
+
+message ProtectPrefixResponse {
+  SamplerJournalProtection protection = 1;
+  uint64 after = 2;
+  // Only (after, verified_through] matched this call and is durably protected.
+  // May stop early at the page byte limit, a gap, a mismatch, a settlement,
+  // a removal or an inline provider diagnostic. Equal to after means no match.
+  uint64 verified_through = 3;
+}

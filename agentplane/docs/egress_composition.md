@@ -157,7 +157,7 @@ until a rule needs one.
 
 The `inference-experiments` set in staging grants direct Ollama
 inference and LiteLLM's existing `cheap-experiments` key. It is separate from
-`basic-identity`, which contains Agentplane platform operations. The default selection for a newly created Identity
+`basic`, which contains Agentplane platform operations. The default selection for a newly created Identity
 includes both sets. Launches reusing an Identity keep its existing grants. Standing caller bindings
 and static OpenClaw explicitly include `inference-experiments`. Changing the defaults does not rewrite existing grants. Run `agentplane egress rules` for the active
 hosts, methods, paths, and credential placeholders; send the returned placeholder

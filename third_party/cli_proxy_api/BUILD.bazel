@@ -47,6 +47,7 @@ test_suite(
         "@com_github_router_for_me_cliproxyapi_v8//internal/api/middleware:middleware_test",
         "@com_github_router_for_me_cliproxyapi_v8//internal/logging:upstream_timing_test",
         "@com_github_router_for_me_cliproxyapi_v8//internal/managementasset:managementasset_test",
+        "@com_github_router_for_me_cliproxyapi_v8//internal/runtime/executor:codex_headers_test",
     ],
     visibility = ["//visibility:public"],
 )

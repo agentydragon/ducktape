@@ -7,8 +7,9 @@ from uuid import uuid4
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
+from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.proto import identity_pb2, session_pb2
+from agentplane.proto import session_pb2
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
 from agentplane.system_tests.driver.agent import Agent, scripted_turn_with_admission_and_history
 from agentplane.system_tests.driver.app_sandbox import wait_until_running
@@ -19,7 +20,7 @@ from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios import runner_identity
 
 
-async def _wait_suspended(client: Client, target: identity_pb2.EnvironmentTarget) -> None:
+async def _wait_suspended(client: Client, target: EnvironmentRef) -> None:
     with tracer.start_as_current_span("system_test.sandbox.suspend"):
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(REQUEST_SECONDS),
@@ -40,15 +41,7 @@ async def _open_agent(
     harness: session_pb2.Harness,
     model_name: str,
 ) -> Agent:
-    agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=model_name,
-    )
+    agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=model_name)
     await client.wait_for_thread_feed(agent.thread_id, timeout_s=REQUEST_SECONDS)
     return agent
 
@@ -65,7 +58,7 @@ async def pod_mtls_session_survives_replacement_and_keeps_history(
     view = await sandbox(f"systest-runner-pod-{uuid4().hex[:8]}", template=POD_TEMPLATE)
     assert view.kubernetes_diagnostics.HasField("pod")
     old_pod_uid, old_credential_id = await runner_identity.identity(cluster, view.kubernetes_diagnostics.pod.name)
-    await runner_identity.assert_certificate_issued(cluster, view.target.name, old_credential_id, view.target.namespace)
+    await runner_identity.assert_certificate_issued(cluster, view.name, old_credential_id, cluster.namespace)
 
     agent = await _open_agent(client, dispatcher, view, harness, offered_model)
     model = scripted.model(view.kubernetes_diagnostics.pod.name, harness)
@@ -81,18 +74,16 @@ async def pod_mtls_session_survives_replacement_and_keeps_history(
     )
     assert "POD_MTLS_OK" in "\n".join(turn.tool_outputs)
 
-    await client.suspend_sandbox(view.target)
-    await _wait_suspended(client, view.target)
-    await client.resume_sandbox(view.target)
-    resumed = await wait_until_running(client, view.target)
-    assert resumed.target.uid == view.target.uid
+    await client.suspend_sandbox(view)
+    await _wait_suspended(client, view)
+    await client.resume_sandbox(view)
+    resumed = await wait_until_running(client, view)
+    assert resumed.uid == view.uid
     assert resumed.kubernetes_diagnostics.HasField("pod")
     new_pod_uid, new_credential_id = await runner_identity.identity(cluster, resumed.kubernetes_diagnostics.pod.name)
     assert new_pod_uid != old_pod_uid
     assert new_credential_id != old_credential_id
-    await runner_identity.assert_certificate_issued(
-        cluster, resumed.target.name, new_credential_id, resumed.target.namespace
-    )
+    await runner_identity.assert_certificate_issued(cluster, resumed.name, new_credential_id, cluster.namespace)
 
     resumed_model = scripted.model(resumed.kubernetes_diagnostics.pod.name, harness)
     turn, history_after, recall = await scripted_turn_with_admission_and_history(

@@ -35,7 +35,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	request := requestFor("create", map[string]any{
-		"target":                  map[string]string{"namespace": serviceexectest.CallerNamespace, "name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
+		"target":                  map[string]string{"name": serviceexectest.CallerName, "uid": "sandbox-uid-1"},
 		"session_id":              serviceexectest.SessionID,
 		"spec":                    map[string]any{"harness": "HARNESS_CLAUDE", "model": "claude-sonnet", "cwd": "/workspace/{session_id}"},
 		"additional_instructions": "Investigate the child task.",
@@ -78,7 +78,7 @@ func TestOpenUnknownOutcomeIsNotRetried(t *testing.T) {
 	backend := &serviceexectest.RecordingBackend{T: t, OpenErr: status.Error(codes.Unavailable, "private backend detail")}
 	executor := serviceexectest.NewDelegatedExecutor(t, backend, sessiondispatcher.NewExecutor, false)
 	_, err := executor.Attempt(t.Context(), requestFor("create", map[string]any{
-		"target":     map[string]string{"namespace": serviceexectest.CallerNamespace, "name": "sandbox-one", "uid": "sandbox-uid-1"},
+		"target":     map[string]string{"name": "sandbox-one", "uid": "sandbox-uid-1"},
 		"session_id": serviceexectest.SessionID,
 		"spec":       map[string]any{"harness": "HARNESS_CLAUDE", "model": "model", "cwd": "/workspace"},
 	}))
@@ -97,7 +97,7 @@ func TestSubmitInputForwardsTheCallerAndDurableCommandIdentity(t *testing.T) {
 		t.Fatalf("outcome=%+v error=%v", outcome, err)
 	}
 	if backend.GotSubmit == nil || backend.GotSubmit.GetSessionId() != serviceexectest.SessionID || backend.GotSubmit.GetCommandId() != serviceexectest.CommandID ||
-		backend.GotSubmit.GetExpectedSandboxUid() != "" || backend.GotSubmit.GetText() != "Do the requested work." {
+		backend.GotSubmit.GetText() != "Do the requested work." {
 		t.Fatalf("SubmitInput request = %v", backend.GotSubmit)
 	}
 	var result struct {
@@ -231,7 +231,7 @@ func (p *liveIdentityReader) GetIdentity(_ context.Context, request *policypb.Ge
 
 func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 	const executionName, executionUID = "target-identity", "target-identity-uid"
-	target := envcontract.TargetRef{Namespace: serviceexectest.CallerNamespace, Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
+	target := envcontract.TargetRef{Name: serviceexectest.CallerName, UID: "sandbox-uid-1"}
 	for _, test := range []struct {
 		name     string
 		identity *policypb.Identity
@@ -239,7 +239,6 @@ func TestServiceProfileCreateUsesTheLiveTargetIdentity(t *testing.T) {
 	}{
 		{"live target Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: executionUID}}, true},
 		{"deleting Identity", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: executionUID}, DeletionTimestamp: timestamppb.Now()}, false},
-		{"different namespace", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: "other", Name: executionName, Uid: executionUID}}, false},
 		{"same-name successor", &policypb.Identity{Identity: &policypb.PolicyResourceIdentity{Namespace: serviceexectest.CallerNamespace, Name: executionName, Uid: "successor-uid"}}, false},
 		{"absent Identity", nil, false},
 	} {
@@ -340,7 +339,7 @@ func TestExecutorOffersOnlySessionActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := slices.Sorted(maps.Keys(executor.Actions()))
-	if want := []string{"cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
+	if want := []string{"attach", "cancel_input", "change_model", "change_reasoning_effort", "create", "get_dispatch", "get_session", "interrupt_turn", "list_sessions", "submit_input"}; !slices.Equal(got, want) {
 		t.Fatalf("offered actions = %v, want %v", got, want)
 	}
 	for _, action := range got {

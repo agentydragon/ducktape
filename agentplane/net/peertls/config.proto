@@ -1,0 +1,120 @@
+// Peer TLS blocks shared by Agentplane service settings files.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.net.peertls;
+
+import "agentplane/net/peertls/service_id.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig";
+
+// Verifies a backend SVID, optionally authenticating with the caller's service SVID.
+message ClientTLS {
+  option (buf.validate.message).cel = {
+    id: "client_tls.service_svid"
+    message: "service SVID requires cert_file, key_file and client_uri together"
+    expression: "(has(this.cert_file) || has(this.key_file) || has(this.client_uri)) == (has(this.cert_file) && has(this.key_file) && has(this.client_uri))"
+  };
+
+  string ca_file = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string server_uri = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^spiffe://agentplane/(docs|runner-gateway|egress-proxy|history-ingress|notifications|llm-ingress|session-dispatcher|actions|policy-controller|central-sampler|mcp-edge|sandbox-controller)$"
+  ];
+  string cert_file = 3 [(buf.validate.field).string.prefix = "/"];
+  string key_file = 4 [(buf.validate.field).string.prefix = "/"];
+  // A service SPIFFE ID: service IDs never use the agent Identity workload grammar.
+  string client_uri = 5 [(buf.validate.field).string.(agentplane.net.peertls.service_spiffe_id) = true];
+}
+
+// A service's `policy_service` block: PolicyService over mutual TLS with the service's SVID.
+message PolicyServicePeer {
+  option (buf.validate.message).cel = {
+    id: "policy_service.caller_svid"
+    message: "policy_service.tls requires the caller's service SVID"
+    expression: "has(this.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "policy_service.server_uri"
+    message: "policy_service.tls.server_uri must be spiffe://agentplane/policy-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/policy-controller'"
+  };
+
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// An additional gRPC listener serving a workload-CA server SVID and bearer-authenticated RPCs.
+message ServerTLSListener {
+  string listen = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string cert_file = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string key_file = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.prefix = "/"
+  ];
+  string client_ca_file = 4 [(buf.validate.field).string.prefix = "/"];
+}
+
+// Transport authentication on a Runner control connection: mutual TLS, or explicitly insecure.
+message Security {
+  option (buf.validate.message).cel = {
+    id: "security.tls"
+    message: "mtls requires tls; insecure takes none"
+    expression: "(this.mode == 'mtls') == has(this.tls)"
+  };
+  option (buf.validate.message).cel = {
+    id: "security.one_form"
+    message: "set exactly one of mode (with tls) and transport (mtls or insecure)"
+    expression: "has(this.mode) != (has(this.mtls) || has(this.insecure))"
+  };
+
+  message Insecure {}
+
+  // Deprecated: use mtls or insecure. CLEANUP(added 2026-12-17): reserve mode and tls once producers write
+  // transport and no running Sandbox image predates this reader.
+  string mode = 1 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "mtls",
+        "insecure"
+      ]
+    }
+  ];
+  // Deprecated: use mtls. See mode.
+  TLS tls = 2 [deprecated = true];
+  // Named transport while the deprecated mode field holds the name; the oneof name is not on the wire.
+  oneof transport {
+    TLS mtls = 3;
+    Insecure insecure = 4;
+  }
+}
+
+// A certificate source: files, or one Workload API socket. The canonical-URI check on the socket lives in Go.
+message TLS {
+  option (buf.validate.message).cel = {
+    id: "tls.one_source"
+    message: "TLS takes cert_file, key_file and ca_file, or workload_api_socket alone"
+    expression: "has(this.workload_api_socket) ? !(has(this.cert_file) || has(this.key_file) || has(this.ca_file) || has(this.client_ca_file)) : (has(this.cert_file) && has(this.key_file) && has(this.ca_file))"
+  };
+
+  string cert_file = 1 [(buf.validate.field).string.prefix = "/"];
+  string key_file = 2 [(buf.validate.field).string.prefix = "/"];
+  string ca_file = 3 [(buf.validate.field).string.prefix = "/"];
+  // Replaces `ca_file` for the client certificates this side verifies as a server.
+  string client_ca_file = 4 [(buf.validate.field).string.prefix = "/"];
+  string workload_api_socket = 5 [(buf.validate.field).string.prefix = "unix:///"];
+}

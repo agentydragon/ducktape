@@ -24,6 +24,7 @@ from tenacity import AsyncRetrying, retry_if_exception, retry_if_result, stop_af
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import ThreadView
+from agentplane.environments.v1 import environment_service_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -60,22 +61,11 @@ def environment_runtime_startup_retries() -> AsyncRetrying:
 class Agent:
     """One Thread. `run` returns only a successfully completed turn."""
 
-    def __init__(
-        self,
-        client: Client,
-        dispatcher: SessionDispatcherClient,
-        *,
-        thread_id: UUID,
-        cursor: int,
-        sandbox_uid: str | None = None,
-    ) -> None:
-        if sandbox_uid == "":
-            raise ValueError("Sandbox UID must be nonempty")
+    def __init__(self, client: Client, dispatcher: SessionDispatcherClient, *, thread_id: UUID, cursor: int) -> None:
         self._client = client
         self._dispatcher = dispatcher
         self._thread_id = thread_id
         self._cursor = cursor
-        self._sandbox_uid = sandbox_uid
 
     @property
     def thread_id(self) -> UUID:
@@ -87,9 +77,7 @@ class Agent:
         client: Client,
         dispatcher: SessionDispatcherClient,
         *,
-        sandbox: str,
-        sandbox_uid: str,
-        identity_name: str,
+        sandbox: environment_service_pb2.EnvironmentDescriptor,
         harness: session_pb2.Harness,
         model: str,
         instructions: str = "",
@@ -103,27 +91,30 @@ class Agent:
         `instructions` are the session's standing orders, in front of the model on every turn; empty
         is the proto's own default and creates the session the runner would create without the field.
         """
+        # Keep the same placement and identity on every retry, even if the descriptor changes.
+        name, sandbox_uid, identity_uid = sandbox.name, sandbox.uid, sandbox.identity_uid
+        if not sandbox_uid:
+            raise ValueError("Sandbox UID must be nonempty")
         with tracer.start_as_current_span(
             "system_test.session.create",
-            attributes={"sandbox.name": sandbox, "harness": session_pb2.Harness.Name(harness)},
+            attributes={"sandbox.name": name, "harness": session_pb2.Harness.Name(harness)},
         ):
             spec = environment_session_spec(
-                sandbox, sandbox_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
+                name, sandbox_uid, harness=harness, model=model, cwd=cwd, instructions=instructions
             )
             # Retry the same desired Session even if an earlier create reached the runner.
             session_id = uuid4()
             async for attempt in environment_runtime_startup_retries():
                 with attempt:
                     await client.create_session_and_wait(
-                        sandbox,
                         session_id,
                         dispatcher=dispatcher,
                         sandbox_uid=sandbox_uid,
-                        identity_name=identity_name,
+                        identity_uid=identity_uid,
                         overrides=MessageToDict(spec),
                     )
                     thread = await client.wait_for_thread_projection(session_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-                    return cls(client, dispatcher, thread_id=thread.id, cursor=0, sandbox_uid=sandbox_uid)
+                    return cls(client, dispatcher, thread_id=thread.id, cursor=0)
             raise AssertionError("unreachable: reraise=True either returns an agent or raises")
 
     async def run(self, prompt: str) -> Turn:
@@ -135,10 +126,8 @@ class Agent:
         return await self._collect(after=after, awaiting_command_id=command_id)
 
     async def submit_input(self, command_id: str, text: str) -> session_dispatcher_pb2.Dispatch:
-        """Send one command directly to Dispatcher with this Session's pinned target."""
-        if self._sandbox_uid is None:
-            self._sandbox_uid = await self._dispatcher.session_sandbox_uid(str(self._thread_id))
-        return await self._dispatcher.submit_input(str(self._thread_id), command_id, self._sandbox_uid, text)
+        """Send one command by Session ID; Dispatcher resolves the placement."""
+        return await self._dispatcher.submit_input(str(self._thread_id), command_id, text)
 
     async def next_turn(self, *, awaiting_command_id: str | None = None) -> Turn:
         """Collect the next turn after the last one collected, whatever started it: an inbox notice

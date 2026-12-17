@@ -20,7 +20,7 @@ def returnArrow (display : DisplayName) (body : Expr) : Func :=
   .mk display .arrow false [] [.ret body]
 
 private theorem arrowRun {w : World} (display : DisplayName) (closed : Env) (body : Expr) (n : Nat) :
-    runLocalCall (W := w) (execStmts (n + 2)) (returnArrow display body) closed .undef [] =
+    runLocalCall (W := w) (callFn (n + 2)) (execStmts (n + 2)) (returnArrow display body) closed .undef [] =
       evalExpr n closed body := by
   have enter : enterFunction (W := w) (returnArrow display body) closed .undef [] = pure closed := by
     cases closed
@@ -37,9 +37,7 @@ private theorem callArrowAt {w : World} {s : State w} {a : Addr} {o : Obj} (atOb
     {display : DisplayName} {closed : Env} {body : Expr} {fields}
     (code : o.code = some (.closure (returnArrow display body) closed fields)) (n : Nat) :
     callFn (n + 3) (.obj a) .undef [] s = evalExpr n closed body s := by
-  have get : getNonProxyObj a s = .ok o s := by simp [getNonProxyObj, atObj, ordinary]
-  simp only [callFn, dispatchCall, dispatchCallWithDeferred, proxyCallTarget, inspectProxy, State.proxyOf, pure, M.bind_apply, atObj,
-    Option.bind_some, ordinary, get, code, returnArrow]
+  rw [callFn_local atObj ordinary code rfl rfl]
   exact congrFun (arrowRun display closed body n) s
 
 private theorem agree_of_capture {env closed : Env} {names : List Name}

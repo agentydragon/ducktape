@@ -42,8 +42,8 @@ class _Stream:
 
 
 async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.MonkeyPatch) -> None:
-    target = identity_pb2.EnvironmentTarget(namespace="test", name="native", uid="sandbox-uid")
-    create = AsyncMock(return_value=target)
+    target = identity_pb2.EnvironmentTarget(name="native", uid="sandbox-uid")
+    create = AsyncMock(return_value=environment_service_pb2.CreateEnvironmentResponse(name="native", uid="sandbox-uid"))
     stream = _Stream([environment_service_pb2.WatchEnvironmentsResponse(snapshot_complete=Empty())])
     watch = Mock(return_value=stream)
     stub = SimpleNamespace(CreateEnvironment=create, WatchEnvironments=watch)
@@ -53,7 +53,9 @@ async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.Mo
 
     assert (
         await client.create_environment(
-            environment_service_pb2.CreateEnvironmentRequest(name="native", template="pod", identity="identity")
+            environment_service_pb2.CreateEnvironmentRequest(
+                name="native", template="pod", acting_identity_uid="b7ffe091-0393-4a82-bfa4-233623c9594d"
+            )
         )
         == target
     )
@@ -70,12 +72,14 @@ async def test_environment_unary_and_watch_send_no_bearer(monkeypatch: pytest.Mo
 
 
 async def test_environment_waits_end_at_the_first_match_and_at_not_found(monkeypatch: pytest.MonkeyPatch) -> None:
-    target = identity_pb2.EnvironmentTarget(namespace="test", name="watched", uid="sandbox-uid")
+    target = identity_pb2.EnvironmentTarget(name="watched", uid="sandbox-uid")
 
     def update(stop_stage: str) -> environment_service_pb2.WatchEnvironmentResponse:
         return environment_service_pb2.WatchEnvironmentResponse(
             environment=environment_service_pb2.EnvironmentDescriptor(
-                target=target, observed_state=environment_service_pb2.EnvironmentObservedState(stop_stage=stop_stage)
+                name=target.name,
+                uid=target.uid,
+                observed_state=environment_service_pb2.EnvironmentObservedState(stop_stage=stop_stage),
             )
         )
 
@@ -91,6 +95,9 @@ async def test_environment_waits_end_at_the_first_match_and_at_not_found(monkeyp
     assert stopped.observed_state.stop_stage == "Stopped"
     await client.wait_for_environment_removal(target, timeout_s=5)
     assert all(stream.cancelled for stream in streams)
+    for call in stub.WatchEnvironment.call_args_list:
+        request = call.args[0]
+        assert request.environment_uid == target.uid
 
 
 if __name__ == "__main__":

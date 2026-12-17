@@ -42,67 +42,37 @@ type SubjectStatus struct {
 	Key SubjectKey
 }
 
-// Status is the shared state behind a GitHub subscription: the accesses it reads through, which are its
-// repository's and those of every repository holding a revision of its subject, and the subject.
+// Status reports the bound installation's access and the shared subject and resource state.
 type Status struct {
-	// Access is ordered by repository, then installation.
 	Access         []AccessStatus
 	Subject        SubjectStatus
 	CheckRuns      *RefreshStatus
 	CommitStatuses *RefreshStatus
 	Reviews        *RefreshStatus
+	IssueComments  *RefreshStatus
+	ReviewComments *RefreshStatus
 }
 
 // LoadStatus returns the shared source state read within q's snapshot. The caller supplies the binding stored on
 // the generic subscription; all GitHub-owned row reads stay behind this package boundary.
 func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, subject SubjectKey) (Status, error) {
-	rows, err := q.QueryContext(ctx, `
-		SELECT installation_id, repository_id FROM github_repository_access
-		WHERE app_id = $1 AND ((repository_id = $2 AND installation_id = $3) OR repository_id IN (
-			SELECT head_repository_id FROM github_subject_revision
-			WHERE repository_id = $2 AND kind = $4 AND subject_key = $5))
-		ORDER BY repository_id, installation_id`, appID, subject.RepositoryID, installationID, subject.Kind, subject.Key)
+	key := AccessKey{AppID: appID, InstallationID: installationID, RepositoryID: subject.RepositoryID}
+	grant, err := loadRefresh(ctx, q, key)
 	if err != nil {
 		return Status{}, err
 	}
-	var keys []AccessKey
-	for rows.Next() {
-		key := AccessKey{AppID: appID}
-		if err := rows.Scan(&key.InstallationID, &key.RepositoryID); err != nil {
-			rows.Close()
-			return Status{}, err
-		}
-		keys = append(keys, key)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+	refresh, err := grant.status()
+	if err != nil {
 		return Status{}, err
 	}
-
-	status := Status{Subject: SubjectStatus{Key: subject}}
-	at := now()
-	for _, key := range keys {
-		row, err := loadRefresh(ctx, q, key)
-		if err != nil {
-			return Status{}, err
-		}
-		refresh, err := row.status()
-		if err != nil {
-			return Status{}, err
-		}
-		valid, err := accessValid(ctx, q, key, row, at)
-		if err != nil {
-			return Status{}, err
-		}
-		access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: valid}
-		if row.checkedAt.Valid {
-			access.CheckedAt = utc(row.checkedAt.Time)
-		}
-		if row.validUntil.Valid {
-			access.ValidUntil = utc(row.validUntil.Time)
-		}
-		status.Access = append(status.Access, access)
+	access := AccessStatus{RefreshStatus: refresh, Key: key, CurrentlyValid: grant.accessValid(now())}
+	if grant.checkedAt.Valid {
+		access.CheckedAt = utc(grant.checkedAt.Time)
 	}
-
+	if grant.validUntil.Valid {
+		access.ValidUntil = utc(grant.validUntil.Time)
+	}
+	status := Status{Subject: SubjectStatus{Key: subject}, Access: []AccessStatus{access}}
 	row, err := loadRefresh(ctx, q, subject)
 	if err != nil {
 		return Status{}, err
@@ -121,6 +91,14 @@ func LoadStatus(ctx context.Context, q Querier, appID, installationID int64, sub
 		}
 		review := ReviewRefreshKey{AppID: appID, InstallationID: installationID, Subject: subject}
 		if status.Reviews, err = loadResourceStatus(ctx, q, review); err != nil {
+			return Status{}, err
+		}
+		comment := CommentRefreshKey{ReviewRefreshKey: review, Event: githubmodel.EventIssueComment}
+		if status.IssueComments, err = loadResourceStatus(ctx, q, comment); err != nil {
+			return Status{}, err
+		}
+		comment.Event = githubmodel.EventPullRequestReviewComment
+		if status.ReviewComments, err = loadResourceStatus(ctx, q, comment); err != nil {
 			return Status{}, err
 		}
 	}

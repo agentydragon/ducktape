@@ -33,7 +33,7 @@ func policyOwner(owner Owner) *policypb.WorkloadRegistrationOwner {
 	msg := &policypb.WorkloadRegistrationOwner{Namespace: owner.Namespace, Name: owner.Name}
 	switch holder := owner.Holder.(type) {
 	case Sandbox:
-		msg.SandboxUid = string(holder.UID)
+		msg.EnvironmentUid = string(holder.UID)
 	case Unowned:
 		msg.Subject = &identitypb.Identity{
 			Name: holder.Labels[ActionBoxIdentityLabel], Uid: holder.Labels[ActionBoxIdentityUIDLabel],

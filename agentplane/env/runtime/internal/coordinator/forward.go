@@ -5,7 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/lifecycle"
 
-	"github.com/agentydragon/ducktape/agentplane/env/configuration"
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	runtimecontrol "github.com/agentydragon/ducktape/agentplane/env/runtime/control"
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
@@ -40,7 +40,7 @@ func (r *Runtime) admitExecutionCall(ctx context.Context, scope *executorpb.Exec
 		if found && progress.Generation == r.desired.Generation && progress.NativeStopped {
 			return status.Error(codes.FailedPrecondition, "environment native work has stopped")
 		}
-		if err := validateExecutionScope(scope, r.config.Launch.Sandbox, authorization.SandboxUID(), authorization.IncarnationUID()); err != nil {
+		if err := validateExecutionScope(scope, r.config.Launch.GetSandbox(), authorization.SandboxUID(), authorization.IncarnationUID()); err != nil {
 			return err
 		}
 		client = r.executionOwner.executor(scope.ExpectedIncarnationUid)
@@ -85,14 +85,14 @@ func (r *Runtime) registerExecutionCallLocked(cancel context.CancelFunc, release
 	}
 }
 
-func validateExecutionScope(scope *executorpb.ExecutionScope, sandbox configuration.SandboxIdentity, sandboxUID, incarnationUID string) error {
+func validateExecutionScope(scope *executorpb.ExecutionScope, sandbox *envconfig.Sandbox, sandboxUID, incarnationUID string) error {
 	if scope == nil || scope.Destination == nil || scope.Destination.Target == nil || scope.Destination.Owner == nil || scope.SessionId == "" || scope.ExpectedIncarnationUid == "" {
 		return status.Error(codes.InvalidArgument, "execution scope is incomplete")
 	}
-	if sandboxUID != sandbox.UID {
+	if sandboxUID != sandbox.GetUid() {
 		return status.Error(codes.PermissionDenied, "execution destination names another Sandbox")
 	}
-	err := service.ValidateScopeBinding(scope, sandbox.Namespace, sandbox.Name, sandbox.UID, incarnationUID)
+	err := service.ValidateScopeBinding(scope, sandbox.GetNamespace(), sandbox.GetName(), sandbox.GetUid(), incarnationUID)
 	if status.Code(err) != codes.FailedPrecondition || incarnationUID == "" {
 		return err
 	}
@@ -124,7 +124,7 @@ func (p *executionProxy) OpenSession(request *executorpb.OpenSessionRequest, str
 		if r.executionOwner.recovering() || !r.acceptingLocked() {
 			return status.Error(codes.Unavailable, "execution admission is closed")
 		}
-		if err := validateExecutionScope(request.GetScope(), r.config.Launch.Sandbox, authorization.SandboxUID(), authorization.IncarnationUID()); err != nil {
+		if err := validateExecutionScope(request.GetScope(), r.config.Launch.GetSandbox(), authorization.SandboxUID(), authorization.IncarnationUID()); err != nil {
 			return err
 		}
 		client = r.executionOwner.executor(request.GetScope().ExpectedIncarnationUid)

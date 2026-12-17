@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 
-import type { LangfuseSearchSettings } from "../../app_service_pb";
+import type { LangfuseSearch } from "../../public_config_pb";
 import { langfuseSandboxTraceUrl, langfuseSessionTraceUrl } from "./langfuse_search";
 import { LANGFUSE_SEARCH_SETTINGS } from "./langfuse_search_fixture";
 
-const settings: LangfuseSearchSettings = {
+const settings: LangfuseSearch = {
   ...LANGFUSE_SEARCH_SETTINGS,
   baseUrl: "https://langfuse.example.test/observability/",
   projectId: "langfuse-litellm-project",
@@ -27,7 +27,7 @@ it("builds Langfuse's metadata-filter URL for the Sandbox's bound Identity incar
 });
 
 it("escapes configured filter keys and metadata values before the outer URL encoding", () => {
-  const adversarial: LangfuseSearchSettings = {
+  const adversarial: LangfuseSearch = {
     ...settings,
     projectId: "project;one,west",
     sandboxIdentityMetadataKey: "metadata.agentplane;untrusted,identity",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/harness_host"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/postgres/wakeups"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	sampleradminpb "github.com/agentydragon/ducktape/agentplane/sampler/api/sampleradminpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
@@ -21,31 +21,36 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
+	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
+
+var rpcIntegrationDatabase *postgres.Database
+
+func TestMain(m *testing.M) {
+	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &rpcIntegrationDatabase))
+}
 
 func newHostFixture(t *testing.T) (*HarnessHost, string) {
 	t.Helper()
-	dsn := rpcIntegrationDatabase.Clone(t)
-	store := sessionstore.New(postgres.Open(t, dsn), 30*time.Second, nil)
-	hub, err := wakeups.Listen(t.Context(), dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
+	store, dsn := storetest.NewWithDSN(t, rpcIntegrationDatabase)
+	hub := testwakeups.NewHub(t, dsn, sessionstore.OutboxChannel, sessionstore.WorkChannel)
 	settings := fixtureSettings()
 	settings.ServiceCallers = append(settings.ServiceCallers, peertls.ActionsURI)
-	return &HarnessHost{Sampler: &Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
+	return &HarnessHost{Sampler: Sampler{Store: store, Runtime: &residentruntime.Runtime{}, Settings: settings, Wakeups: hub}}, dsn
 }
 
 func hostCreateRequest() *harnesshostpb.CreateSessionRequest {
@@ -63,9 +68,16 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An exact retry confirms the immutable admission row.
-	again, err := h.CreateSession(ctx, request)
+	createRetry := proto.CloneOf(request)
+	createRetry.Spec.Placement.GetCentralSamplerV1().ExecutorEnvironment.Name = ""
+	createRetry.ExecutionIdentity.Name = ""
+	again, err := h.CreateSession(ctx, createRetry)
 	if err != nil || again.GetAttached() == nil {
-		t.Fatalf("retry=%v err=%v", again, err)
+		t.Fatalf("createRetry=%v err=%v", again, err)
+	}
+	createRetry.ExecutionIdentity.Uid = uuid.NewString()
+	if _, err := h.CreateSession(ctx, createRetry); status.Code(err) != codes.AlreadyExists {
+		t.Fatalf("changed execution UID=%v", err)
 	}
 	changed := proto.CloneOf(request)
 	changed.Spec.Cwd = "/changed"
@@ -94,22 +106,22 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if _, err := h.ChangeReasoningEffort(ctx, &harnesshostpb.ChangeReasoningEffortRequest{SessionId: request.SessionId, CommandId: "effort", Effort: "high"}); err != nil {
 		t.Fatal(err)
 	}
-	session, err := h.Sampler.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
+	session, err := h.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := h.Sampler.Store.Claim(t.Context(), session.ConversationID, time.Minute)
+	owner, err := h.Store.Claim(t.Context(), session.ConversationID, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Sampler.Store.NextCommand(t.Context(), owner, session.ID); err != nil {
+	if _, err := h.Store.NextCommand(t.Context(), owner, session.ID); err != nil {
 		t.Fatal(err)
 	}
 	_, staleErr := h.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{SessionId: session.ID, CommandId: "stale", TurnId: "earlier-turn"})
 	if status.Code(staleErr) != codes.FailedPrecondition {
 		t.Fatalf("stale interrupt=%v", staleErr)
 	}
-	if _, err := h.Sampler.Store.GetCommand(ctx, session.ID, "stale"); !errors.Is(err, protocol.ErrMissing) {
+	if _, err := h.Store.GetCommand(ctx, session.ID, "stale"); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("stale interrupt admission=%v, want missing", err)
 	}
 	if _, err := h.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{SessionId: session.ID, CommandId: "interrupt", TurnId: "input"}); err != nil {
@@ -126,7 +138,7 @@ func TestHarnessHostUsesSamplerAdmissionAndFencing(t *testing.T) {
 	if err != nil || len(hidden.GetSessions()) != 0 {
 		t.Fatalf("cross-owner list=%v err=%v", hidden, err)
 	}
-	if err := h.Sampler.Store.Release(ctx, owner); err != nil {
+	if err := h.Store.Release(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
 	_, unownedErr := h.InterruptTurn(ctx, &harnesshostpb.InterruptTurnRequest{SessionId: session.ID, CommandId: "unowned", TurnId: "input"})
@@ -147,22 +159,16 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, err := h.Sampler.Store.GetSession(ctx, request.SessionId, peertls.SessionsURI)
+	session, err := h.Store.GetSession(ctx, request.SessionId, peertls.SessionsURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := h.Sampler.Store.Claim(ctx, session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.Sampler.Store.NextCommand(ctx, owner, session.ID); err != nil {
-		t.Fatal(err)
-	}
+	// Model a retained block from before automatic execution recovery.
 	const privateEvidence = "private test executor output"
-	if err := h.Sampler.Store.FailExecution(ctx, owner, session.ID, &input.CommandId, errors.New(privateEvidence)); err != nil {
+	if _, err := h.Store.DB().ExecContext(ctx, `UPDATE sampler_session SET blocked=true,blocked_reason=$2 WHERE id=$1`, session.ID, privateEvidence); err != nil {
 		t.Fatal(err)
 	}
-	blocked, err := h.Sampler.Store.GetSession(ctx, session.ID, peertls.SessionsURI)
+	blocked, err := h.Store.GetSession(ctx, session.ID, peertls.SessionsURI)
 	if err != nil || blocked == nil || !blocked.Blocked || blocked.BlockedReason == nil || !strings.Contains(*blocked.BlockedReason, privateEvidence) {
 		t.Fatalf("blocked session=%+v err=%v, want retained evidence", blocked, err)
 	}
@@ -170,7 +176,7 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 	if status.Code(err) != codes.FailedPrecondition || strings.Contains(status.Convert(err).Message(), privateEvidence) {
 		t.Fatalf("blocked session admission=%v, want FailedPrecondition without retained evidence", err)
 	}
-	if _, err := h.Sampler.Store.GetCommand(ctx, session.ID, "second"); !errors.Is(err, protocol.ErrMissing) {
+	if _, err := h.Store.GetCommand(ctx, session.ID, "second"); !errors.Is(err, protocol.ErrMissing) {
 		t.Fatalf("new command admission=%v, want missing", err)
 	}
 	retry, err := h.SubmitInput(ctx, input)
@@ -181,13 +187,13 @@ func TestHarnessHostBlockedAdmissionPreservesRetryAndKeepsRecoveryEvidencePrivat
 
 func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 	h, _ := newHostFixture(t)
-	h.Sampler.Settings.Models["fixed-effort"] = samplersettings.ModelConfig{
-		Connection: "provider", ProviderModel: "fixed-effort", API: protocol.APIStyleAnthropicMessages,
-		AnthropicMessages: &anthropic.Config{MaxTokens: 1024}, ExecEncoding: protocol.ExecEncodingJSON,
+	h.Settings.Models["fixed-effort"] = &samplerconfig.Model{
+		Connection: proto.String("provider"), ProviderModel: proto.String("fixed-effort"), Api: proto.String("anthropic_messages"),
+		AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, ExecEncoding: proto.String("json"),
 		ReasoningEfforts: []string{"low", "high"},
 	}
-	h.Sampler.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
-	admin := SamplerAdmin{Sampler: *h.Sampler}
+	h.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
+	admin := SamplerAdmin{Sampler: h.Sampler}
 	ctx := serviceContext(t, peertls.SessionsURI)
 	request := hostCreateRequest()
 	request.Spec.Model = "fixed-effort"
@@ -210,7 +216,7 @@ func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 		if status.Code(refusal.err) != refusal.want {
 			t.Errorf("%s=%v, want %s", refusal.commandID, refusal.err, refusal.want)
 		}
-		if _, err := h.Sampler.Store.GetCommand(ctx, request.SessionId, refusal.commandID); !errors.Is(err, protocol.ErrMissing) {
+		if _, err := h.Store.GetCommand(ctx, request.SessionId, refusal.commandID); !errors.Is(err, protocol.ErrMissing) {
 			t.Errorf("%s admission=%v, want missing", refusal.commandID, err)
 		}
 	}
@@ -390,15 +396,15 @@ func TestModelChangeExplainsRejectedResponsesSession(t *testing.T) {
 	if _, err := h.CreateSession(ctx, request); err != nil {
 		t.Fatal(err)
 	}
-	replacement := h.Sampler.Settings.Models["test-model"]
-	replacement.ProviderModel = "another-model"
-	h.Sampler.Settings.Models["replacement"] = replacement
+	replacement := cloneModel(h.Settings.Models["test-model"])
+	replacement.ProviderModel = proto.String("another-model")
+	h.Settings.Models["replacement"] = replacement
 	change := &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "replacement"}
 	_, err := h.ChangeModel(ctx, change)
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(status.Convert(err).Message(), "sampler policy") {
 		t.Fatalf("incompatible change: %v", err)
 	}
-	delete(h.Sampler.Settings.Models, "test-model")
+	delete(h.Settings.Models, "test-model")
 	_, err = h.ChangeModel(ctx, change)
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(status.Convert(err).Message(), "current model configuration is no longer available") {
 		t.Fatalf("missing current model: %v", err)
@@ -413,42 +419,46 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 	for _, scenario := range []string{"configured", "removed", "compacted", "foreign-history", "foreign-compaction", "group-standard", "group-lite-compacted", "group-foreign-history"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, _ := newHostFixture(t)
-			settings, store := &h.Sampler.Settings, h.Sampler.Store
+			settings, store := &h.Settings, h.Store
 			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
 			const oldModel = "chatgpt-sub/oai-responses/fixture-old"
 			const newModel = "chatgpt-sub/oai-responses/fixture-new"
-			connection := samplersettings.ConnectionConfig{
-				BaseURL: "https://ingress.example.test",
-				Auth:    samplersettings.AuthConfig{Type: samplersettings.AuthTypeAgentplaneIngress},
+			connection := &samplerconfig.Connection{
+				BaseUrl: proto.String("https://ingress.example.test"),
+				Auth:    &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAgentplaneIngress)},
 			}
-			old := settings.Models["test-model"]
-			old.Connection, old.ProviderModel = "fixture-ingress", oldModel
-			replacement := old
-			replacement.ProviderModel = newModel
+			old := cloneModel(settings.Models["test-model"])
+			old.Connection, old.ProviderModel = proto.String("fixture-ingress"), proto.String(oldModel)
+			replacement := cloneModel(old)
+			replacement.ProviderModel = proto.String(newModel)
 			grouped := strings.HasPrefix(scenario, "group-")
 			if grouped {
 				// Route IDs and provider model names deliberately differ. Neither wire model
 				// matches the subscription naming convention.
-				old.ProviderModel, replacement.ProviderModel = "provider-a", "provider-b"
-				settings.ContextCompatibilityGroups = map[string][]string{"fixture": {oldModel, newModel}}
+				old.ProviderModel, replacement.ProviderModel = proto.String("provider-a"), proto.String("provider-b")
+				group, err := structpb.NewList([]any{oldModel, newModel})
+				if err != nil {
+					t.Fatal(err)
+				}
+				settings.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": group}
 				if scenario == "group-standard" {
-					old.Responses.Dialect, replacement.Responses.Dialect = responses.DialectStandard, responses.DialectStandard
-					old.ExecEncoding, replacement.ExecEncoding = protocol.ExecEncodingJSON, protocol.ExecEncodingJSON
+					old.Responses.Dialect, replacement.Responses.Dialect = proto.String("standard"), proto.String("standard")
+					old.ExecEncoding, replacement.ExecEncoding = proto.String("json"), proto.String("json")
 				}
 			}
-			settings.Connections[old.Connection] = connection
+			settings.Connections[old.GetConnection()] = connection
 			settings.Models[oldModel], settings.Models[newModel] = old, replacement
-			chat := samplersettings.ModelConfig{Connection: old.Connection, ProviderModel: "fixture-chat", API: protocol.APIStyleChatCompletions, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""}}
+			chat := &samplerconfig.Model{Connection: old.Connection, ProviderModel: proto.String("fixture-chat"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
 			settings.Models["fixture-chat"] = chat
-			standard := replacement
-			standard.Responses.Dialect = responses.DialectStandard
+			standard := cloneModel(replacement)
+			standard.Responses.Dialect = proto.String("standard")
 			settings.Models["fixture-standard"] = standard
-			otherProvider := replacement
-			otherProvider.ProviderModel = "fixture-account/oai-responses/fixture-new"
+			otherProvider := cloneModel(replacement)
+			otherProvider.ProviderModel = proto.String("fixture-account/oai-responses/fixture-new")
 			settings.Models["fixture-other-provider"] = otherProvider
-			otherConnection := replacement
-			otherConnection.Connection = "other-ingress"
-			settings.Connections[otherConnection.Connection] = connection
+			otherConnection := cloneModel(replacement)
+			otherConnection.Connection = proto.String("other-ingress")
+			settings.Connections[otherConnection.GetConnection()] = connection
 			settings.Models["fixture-other-connection"] = otherConnection
 
 			request := hostCreateRequest()
@@ -489,12 +499,12 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err := switchTo("active", newModel); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "unfinished work") {
 				t.Fatalf("change during an active turn: %v", err)
 			}
-			source := old
+			source := cloneModel(old)
 			if scenario == "foreign-history" || scenario == "group-foreign-history" {
 				source.ProviderModel = otherProvider.ProviderModel
 			}
-			prep := providerrequest.Preparation{ModelConfig: source, SessionConfiguration: session.Configuration}
-			initial, _, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, source), &prep, providerAttemptTestPolicyPointer())
+			prep := providerrequest.Preparation{Model: source, SessionConfiguration: session.Configuration}
+			initial, _, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, source), &prep, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -518,10 +528,10 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				}
 				prep.Compaction = true
 				if scenario == "foreign-compaction" {
-					prep.ModelConfig = otherProvider
+					prep.Model = otherProvider
 				}
-				request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentCompaction, connection, prep.ModelConfig)
-				compaction, _, err := store.BeginCompaction(ctx, owner, request, conversation.Context(), &prep, *providerAttemptTestPolicyPointer())
+				request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentCompaction, connection, prep.Model)
+				compaction, _, err := store.BeginCompaction(ctx, owner, request, conversation.Context(), &prep, *storetest.AttemptPolicy())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -566,9 +576,9 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err != nil || session.Model != newModel || session.Blocked {
 				t.Fatalf("session after change=%+v err=%v", session, err)
 			}
-			prep.ModelConfig = replacement
+			prep.Model = replacement
 			prep.Compaction = false
-			_, body, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, replacement), &prep, providerAttemptTestPolicyPointer())
+			_, body, err := store.Begin(ctx, owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, connection, replacement), &prep, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -579,8 +589,8 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			if err := json.Unmarshal(body, &continued); err != nil {
 				t.Fatal(err)
 			}
-			if continued.Model != replacement.ProviderModel {
-				t.Fatalf("continued provider model = %q, want %q", continued.Model, replacement.ProviderModel)
+			if continued.Model != replacement.GetProviderModel() {
+				t.Fatalf("continued provider model = %q, want %q", continued.Model, replacement.GetProviderModel())
 			}
 			var input strings.Builder
 			for _, item := range continued.Input {
@@ -626,78 +636,96 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 	}
 }
 
-func TestRemovedChatRouteCanSwitchToConfiguredChatRoute(t *testing.T) {
-	h, _ := newHostFixture(t)
-	chat := samplersettings.ModelConfig{Connection: "provider", ProviderModel: "old-provider-model", API: protocol.APIStyleChatCompletions, ExecEncoding: protocol.ExecEncodingJSON, ReasoningEfforts: []string{""}}
-	h.Sampler.Settings.Models["old-chat"] = chat
-	chat.ProviderModel = "replacement-provider-model"
-	h.Sampler.Settings.Models["new-chat"] = chat
-	ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
-	request := hostCreateRequest()
-	request.Spec.Model = "old-chat"
-	if _, err := h.CreateSession(ctx, request); err != nil {
-		t.Fatal(err)
+// A removed Chat Completions route continues only on a route whose context compatibility group
+// covers every model that produced the retained history; replayed reasoning text is model-specific.
+func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {
+	for _, scenario := range []string{"grouped", "ungrouped", "foreign-history"} {
+		t.Run(scenario, func(t *testing.T) {
+			h, _ := newHostFixture(t)
+			chat := &samplerconfig.Model{Connection: proto.String("provider"), ProviderModel: proto.String("old-provider-model"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
+			h.Settings.Models["old-chat"] = chat
+			// The removed route's provider model stays served under another route ID.
+			h.Settings.Models["renamed-chat"] = cloneModel(chat)
+			replacement := cloneModel(chat)
+			replacement.ProviderModel = proto.String("replacement-provider-model")
+			h.Settings.Models["new-chat"] = replacement
+			if scenario != "ungrouped" {
+				group, err := structpb.NewList([]any{"renamed-chat", "new-chat"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				h.Settings.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": group}
+			}
+			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
+			request := hostCreateRequest()
+			request.Spec.Model = "old-chat"
+			if _, err := h.CreateSession(ctx, request); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "old-input", Text: "remember this"}); err != nil {
+				t.Fatal(err)
+			}
+			session, err := h.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner, err := h.Store.Claim(t.Context(), session.ConversationID, time.Minute)
+			if err != nil {
+				t.Fatal(err)
+			}
+			command, err := h.Store.NextCommand(t.Context(), owner, session.ID)
+			if err != nil || command == nil || command.ID != "old-input" {
+				t.Fatalf("old input=%v err=%v", command, err)
+			}
+			source := cloneModel(chat)
+			if scenario == "foreign-history" {
+				source.ProviderModel = proto.String("ungrouped-provider-model")
+			}
+			prep := providerrequest.Preparation{Model: source, SessionConfiguration: session.Configuration}
+			intent, _, err := h.Store.Begin(t.Context(), owner, sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, h.Settings.Connections["provider"], source), &prep, storetest.AttemptPolicy())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := h.Store.Finish(t.Context(), owner, intent, map[string]any{"status": "completed"},
+				[]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"Earlier answer","reasoning_content":"fixture reasoning"}`)}, nil); err != nil {
+				t.Fatal(err)
+			}
+			delete(h.Settings.Models, "old-chat")
+			if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "while-active", Model: "new-chat"}); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("active turn: %v", err)
+			}
+			if err := h.Store.FinishCommand(t.Context(), owner, session.ID, "old-input", sessionstore.TurnDone); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "wrong-protocol", Model: "test-model"}); status.Code(err) != codes.FailedPrecondition {
+				t.Fatalf("incompatible protocol: %v", err)
+			}
+			_, err = h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "new-chat"})
+			if scenario != "grouped" {
+				if status.Code(err) != codes.FailedPrecondition {
+					t.Fatalf("switch outside the history's compatibility group: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Queued input is validated against the replacement, before the model change drains.
+			if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-after-switch", Text: "continue"}); err != nil {
+				t.Fatal(err)
+			}
+			command, err = h.Store.NextCommand(t.Context(), owner, session.ID)
+			if err != nil || command == nil || command.ID != "change" {
+				t.Fatalf("model change=%v err=%v", command, err)
+			}
+			session, err = h.Store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
+			if err != nil || session.Model != "new-chat" || session.Blocked {
+				t.Fatalf("session=%+v err=%v", session, err)
+			}
+		})
 	}
-	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "old-input", Text: "remember this"}); err != nil {
-		t.Fatal(err)
-	}
-	session, err := h.Sampler.Store.GetSession(t.Context(), request.SessionId, peertls.SessionsURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	owner, err := h.Sampler.Store.Claim(t.Context(), session.ConversationID, time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	command, err := h.Sampler.Store.NextCommand(t.Context(), owner, session.ID)
-	if err != nil || command == nil || command.ID != "old-input" {
-		t.Fatalf("old input=%v err=%v", command, err)
-	}
-	delete(h.Sampler.Settings.Models, "old-chat")
-	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "while-active", Model: "new-chat"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("active turn: %v", err)
-	}
-	if err := h.Sampler.Store.FailExecution(t.Context(), owner, session.ID, &command.ID, &protocol.KnownFailureError{Message: "The selected model route is no longer configured."}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-before-switch", Text: "hello"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("input with missing route: %v", err)
-	}
-	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "wrong-protocol", Model: "test-model"}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("incompatible protocol: %v", err)
-	}
-	if _, err := h.ChangeModel(ctx, &harnesshostpb.ChangeModelRequest{SessionId: request.SessionId, CommandId: "change", Model: "new-chat"}); err != nil {
-		t.Fatal(err)
-	}
-	// Queued input is validated against the replacement, before the model change drains.
-	if _, err := h.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: request.SessionId, CommandId: "input-after-switch", Text: "continue"}); err != nil {
-		t.Fatal(err)
-	}
-	command, err = h.Sampler.Store.NextCommand(t.Context(), owner, session.ID)
-	if err != nil || command == nil || command.ID != "change" {
-		t.Fatalf("model change=%v err=%v", command, err)
-	}
-	session, err = h.Sampler.Store.GetSession(t.Context(), session.ID, peertls.SessionsURI)
-	if err != nil || session.Model != "new-chat" || session.Blocked {
-		t.Fatalf("session=%+v err=%v", session, err)
-	}
-	command, err = h.Sampler.Store.NextCommand(t.Context(), owner, session.ID)
-	if err != nil || command == nil || command.ID != "input-after-switch" {
-		t.Fatalf("continuation=%v err=%v", command, err)
-	}
-	conversation, err := h.Sampler.Store.Read(t.Context(), owner)
-	if err != nil {
-		t.Fatal(err)
-	}
-	records, err := conversation.Context().Records()
-	if err != nil {
-		t.Fatal(err)
-	}
-	var history strings.Builder
-	for _, record := range records {
-		history.Write(record)
-	}
-	if !strings.Contains(history.String(), "remember this") || !strings.Contains(history.String(), "continue") {
-		t.Fatalf("conversation records=%s", history.String())
-	}
+}
+
+func cloneModel(model *samplerconfig.Model) *samplerconfig.Model {
+	return proto.Clone(model).(*samplerconfig.Model)
 }

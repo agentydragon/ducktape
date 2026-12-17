@@ -3,17 +3,17 @@
 Grants ServiceAccounts access by named, reusable sets, so a person chooses "basic cluster
 diagnostics" rather than hundreds of per-namespace RoleBindings. It owns `PolicyBinding` expiry for
 every rule type, and reads the Kubernetes rules of PostgreSQL `PolicySet` records,
-`ServiceAccountGrant` and
-`KubernetesRoleSet`, and of `ManagedServiceAccount`.
+`ServiceAccountGrant` and `KubernetesRoleSet`.
 
 ## Settings
 
 `AGENTPLANE_POLICY_CONTROLLER_CONFIG_FILE` must name one readable YAML document matching
-[`settings.py`](settings.py). Unknown keys are rejected. Namespace scopes, listener addresses,
+[`config.proto`](config.proto). Unknown keys are logged and ignored. Namespace scopes, listener addresses,
 component service allowlists come from that file. The PostgreSQL URL is supplied through
 `AGENTPLANE_POLICY_CONTROLLER_DATABASE_URL`.
 Kubernetes client configuration and telemetry still use their infrastructure environment.
-Kubernetes runs by default. With `kubernetes_enabled: false`, the binary serves the same PostgreSQL
+Kubernetes runs when `kubernetes` is set (and, from the deprecated flat fields, unless `kubernetes_enabled: false`).
+Without it, the binary serves the same PostgreSQL
 catalog over TLS without a Kubernetes client or reconciliation manager; the policy namespace is
 only a catalog scope. Database expiry still runs, but native effects and owner collection require
 Kubernetes reconciliation. Sandbox grants, Sandbox revocations and launcher grants require live
@@ -25,7 +25,7 @@ mode these checks return `UNAVAILABLE` if it is not configured.
 PolicyBinding readers filter expired bindings at their deadline. The Policy Controller removes
 expired bindings and reconciles their native effects.
 
-For ManagedServiceAccount and ServiceAccountGrant the service records expiry in PostgreSQL in a
+For ServiceAccountGrant the service records expiry in PostgreSQL in a
 loop that does not wait for Kubernetes requests. In Kubernetes mode, the leader runs that loop. A successful Delete RPC also records intent to remove the exact UID.
 Pending removal reserves the name, excludes the record from new realization, and remains visible
 on Get as `removal_requested_at`. The same rules apply to explicit KubernetesRoleSet deletion.
@@ -44,20 +44,33 @@ An edit that omits a UID preserves the existing pin for that name. To adopt a re
 submit its UID explicitly. Retrying a keyed create returns the original record.
 
 A missing Identity rejects the write. A missing set gets the all-zero UUID and grants
-nothing, even if a set later appears under that name. This differs from an absent UID
-on a legacy record, which readers temporarily resolve by name.
+nothing, even if a set later appears under that name. A missing or empty stored UID
+also grants nothing. An unrelated edit cannot turn a missing pin into authority over a
+same-named replacement. Supply a live UID explicitly to repair the reference.
 
-Deploy readers before writers. Pause target deletion and name reuse during the overlap.
-Once all old writers have drained, backfill legacy records and verify that no references
-lack UIDs. Then remove name-only resolution and redundant stored names in follow-up
-changes. Names remain useful for input and display.
+Complete the [migration 20 backfill](README.md#policy-reference-uid-backfill) before
+rolling out readers that require pins. A matching ownership label cannot substitute
+for an Identity subject UID.
+
+PolicyBindings carry ordered `policySetRefs` and ServiceAccountGrants carry ordered
+`roleSetRefs`. Each entry pairs a display name with the exact target UID. Supply a
+name alone on creation to resolve it under the writer lock. On edit, an
+omitted UID preserves the previous pin for that name. Conflicting pins for the same
+name are invalid. A stored binding or grant without direct references grants
+nothing. Repair requires explicit UIDs.
+
+PolicyService uses field 5 for ordered references and reserves former fields 2
+and 4. Crossplane declarations can still specify names and lookup policy. Follow
+the [rollout checks](README.md#retiring-the-old-set-fields) before switching writers.
 
 ## Grants
 
 - A `PolicyBinding` in the controller's policy namespace grants by existing: creating one allows,
-  deleting one takes that back. It names one ServiceAccount, which must live in one of
-  the controller's subject namespaces, or one `Identity`, and `PolicySet` names in its own
-  namespace. An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
+  deleting one takes that back. PolicyService requires one Identity subject on creates,
+  updates and launcher grants. It pins that Identity and the selected PolicySets in the
+  policy namespace by UID. Existing ServiceAccount bindings remain readable and continue
+  to reconcile until deleted or expired.
+  An Identity binding selecting no Kubernetes rules reports `KubernetesReady=True`
   with zero native bindings. Selecting Kubernetes rules for an Identity reports
   `SubjectNotServiceAccount`: an identity reaches Kubernetes only by acting as an account a
   `ServiceAccountGrant` provisions.
@@ -109,14 +122,15 @@ composing effective grants. They pass through stored Kubernetes owner references
 the observed binding UID and revision, its subject and ownership. It refuses Flux-managed records
 and records with other owners. Sandbox-owned grants remain revocable through the Sandbox operation.
 
-Both creates take an optional `idempotency_key` of 1 to 200 characters of UTF-8 (AIP-155). Without
-one, behavior is as above. With one, an identical retry answers with the original result: the same
-Identity incarnation, or the same binding. The key reused for a different request is
-`ALREADY_EXISTS`, as is a key whose object is being deleted, which is never adopted. A
-CreateIdentity key is scoped by the Identity name; an Identity of that name the key did not create
-is `ALREADY_EXISTS` too. A grant key is scoped by the Identity incarnation: its binding is named
-after the Identity with a suffix derived from the Identity UID and the key, so a retry meets the
-first call's live binding and reuses that grant.
+Both creates take an optional `idempotency_key` of 1 to 200 UTF-8 characters. An identical
+retry returns the original live record, even for concurrent requests. Reusing a key with a
+different request returns `ALREADY_EXISTS`.
+
+- `CreateIdentity` checks the key across the whole Identity catalog, including tombstones.
+  A different name with the same key, a taken name with another key, or a retry after deletion
+  returns `ALREADY_EXISTS`.
+- `GrantIdentityPolicyBinding` scopes the key to the Identity incarnation. It derives the binding
+  name from the Identity name, UID and key. Without a key each call creates a new grant.
 
 Generic `CreatePolicySet` and `CreatePolicyBinding` support optional create keys scoped to the
 authenticated service, kind, and name. A matching retry returns the same active record incarnation.
@@ -125,28 +139,25 @@ The key survives deletion. A retry for a deleted original or a changed request r
 create after a lost response. Update and Delete take the named record's UID. A stale UID cannot act on
 a same-named successor. Policy mutations require the separate `policy_manager_services` role.
 
-**Identity record store.** Identities live in the Policy Controller's PostgreSQL database for policy writes and
-transactional deletion. The single-valued `identity_store` setting never selected a backend and has been removed from
-the authoring model, rendered configuration and parser. During the rollout, the compatible parser first accepted
-either the existing `database` setting or omission and rejected other values. The chart, staging config, fixtures and
-authoring model then stopped emitting it; the parser field was removed only after that config reached every replica
-and all old config had been replaced. Strict known-field decoding now rejects a stale `identity_store` key. An Identity's
-UID is a UUID assigned at creation. The record set has one `revision`, a counter bumped inside every
-transaction that changes it (so it follows commit order and survives a restart); each Identity carries the
-revision of its last change as `Identity.revision`, `CreateIdentityResponse`
-returns it, and `WatchIdentitiesResponse.revision` is the snapshot's revision on `snapshot_complete`, the
-Identity's on `upsert`, and the deletion's on `removed` (absent on `snapshot` chunks). A deleted Identity stays
-as a tombstone, and its name may be created again. `WatchIdentities` re-reads on a database `NOTIFY` and every 5 s, so a lost `NOTIFY` delays a frame by
-at most one tick. Readiness includes the database and its change listener. `CreateIdentity` with an
-`idempotency_key` is a unique key plus a request digest: the same key and request returns the first
-Identity (even from a concurrent retry), the same key with another request is `ALREADY_EXISTS`, and a key
-whose Identity was deleted is `ALREADY_EXISTS` too.
+## Identity records
 
-The Crossplane Identity provider has no RPC of its own: it is listed in `reader_services` and `writer_services` and uses
-`GetIdentity`, `CreateIdentity` (keyed by its object's UID) and `DeleteIdentity` (with the UID it recorded). No record is
-protected from any caller with `DeleteIdentity`.
+The [Identity store](internal/identitystore/identities.go) assigns each Identity a UUID. Deletion
+leaves a tombstone. Reusing the name creates a new incarnation. The settings parser logs and
+ignores the retired `identity_store` key.
 
-**Identity claims.**
+The catalog revision advances in commit order and survives restart. Creates and reads return
+the Identity's last change revision. [WatchIdentities](../policy/v1/policy_service.proto)
+reports the snapshot revision on `snapshot_complete`, the Identity's revision on `upsert`
+and the deletion revision on `removed`. Snapshot chunks have no frame revision. The watch
+checks for changes on PostgreSQL notifications and every five seconds to recover missed
+notifications. Readiness checks the database and change listener.
+
+The Crossplane provider uses ordinary reader and writer permissions. It keys `CreateIdentity`
+by its object's UID and passes the recorded Identity UID to `DeleteIdentity`. The same deletion
+checks apply to every authorized writer.
+
+### Identity claims
+
 `claim_owners` maps exact service SPIFFE IDs to the claim kind they own (`sandbox|session|connection`); only
 those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
 claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
@@ -165,27 +176,27 @@ which denies the methods.
   registered before the stream was opened (the fence, on the database clock) become exactly the live claims
   sent; claims registered after the fence stay, so an owner opens the stream before it lists its objects.
   Claims naming a dead incarnation are not stored and are returned in `gone`.
-- `DeleteIdentity` (also `validate_only`, with the same refusal and no change) fails `FAILED_PRECONDITION` while any claim exists, in the one transaction that
-  would tombstone the row, with one `PreconditionFailure` violation per claim: `type` `SandboxClaim`,
-  `SessionClaim` or `ConnectionClaim`, `subject` the claim key (at most 100, in kind and key order).
-  The checks of PolicyBindings and WorkloadCredentials below are not claims: they run first, stay advisory
-  (a reference created concurrently is not fenced).
 
-`PolicyService.DeleteIdentity`, behind the same writer allowlist, deletes one Identity by name and
-observed UID, then deletes the PolicyBindings it owns in the same database transaction. It refuses an Identity
-named by a PolicyBinding whose `identity-uid` label does not match its UID: such a binding names a
-subject by name only, so it would grant a later Identity of the same name. It also refuses while a
-`WorkloadCredential` in a
-namespace the workload-identity issuer serves has an Identity subject with the same name and either no UID or the
-current UID, since that workload acts as it. A credential pinned to a different UID does not block deletion.
-That refusal is `FAILED_PRECONDITION` with a `PreconditionFailure` violation per binding
-(type `PolicyBinding`, subject its name) and per credential (type `WorkloadCredential`, subject
-`namespace/name`). The check is advisory; a reference created between the read and the delete is
-not fenced.
+### Deleting an Identity
+
+`DeleteIdentity` requires the namespace, name and observed UID. A different live UID returns
+`ABORTED`. [The deletion transaction](internal/identitystore/identities.go) checks these
+references in order. The first nonempty group returns `FAILED_PRECONDITION` with
+`PreconditionFailure` details.
+
+| Blocking reference                                                | Violation type                                      | Subject                                       |
+| ----------------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------- |
+| Claim on this UID                                                 | `SandboxClaim`, `SessionClaim` or `ConnectionClaim` | Claim key (first 100 ordered by kind and key) |
+| Unrevoked workload registration pinned to this UID                | `WorkloadCredential`                                | `namespace/name`                              |
+| PolicyBinding referencing this UID that the Identity does not own | `PolicyBinding`                                     | Binding name                                  |
+
+`validate_only` checks the same references without changing the catalog or reserving the result.
+On success a real delete removes the Identity's own grants and tombstones the Identity together.
+A registration pinned to another UID does not block deletion.
 
 ## Kubernetes account intent
 
-PolicyService's Get/Create/Update/Delete methods for ManagedServiceAccount, ServiceAccountGrant and
+PolicyService's Get/Create/Update/Delete methods for ServiceAccountGrant and
 KubernetesRoleSet use PostgreSQL only. `reader_services` admits read callers and
 `policy_manager_services` admits mutations. Staging only authorizes the Crossplane provider SVID
 to manage this catalog. Creates can use a caller-scoped idempotency key; updates and deletion
@@ -199,26 +210,17 @@ ServiceAccount UID and labels grants by PostgreSQL record UID, subject UID and s
 do not block the remaining valid ones. A role set pending removal stops contributing to all
 grants; its record is retained until the worker completes a grant sweep without outstanding cleanup.
 
-A ManagedServiceAccount creates a ServiceAccount in the accounts namespace and records its UID.
-The worker also keeps an EgressCredential and a PolicySet named `k8s-account-<name>`. The
-credential uses the Kubernetes ServiceAccount source and a Bearer token target; the set has one
-cluster-internal egress rule for the local API server. Existing PolicyBindings can grant use of
-that set. The native effects are explicitly reconciled by the worker, without a Kubernetes
-ownerReference to database intent. A validating admission policy limits the controller's credential
-writes and prevents taking over a static or foreign credential. The worker never adopts a
-same-named ServiceAccount, EgressCredential or PolicySet belonging to another owner.
-
-On removal the worker withdraws the PolicySet and deletes the credential, ServiceAccount and
-controller-owned native bindings for that account incarnation. Revocation needs to remove the
-bindings: RBAC matches by name and impersonation does not require a ServiceAccount object.
-Per-grant cleanup is independent: a name-based ServiceAccountGrant can bind a later account of
-the same name if it still expresses active intent. No legacy owner references or UIDs are imported.
+The controller reads existing ServiceAccounts. The [standing account chart](../../cluster/cdk8s/agentplane/kubernetes_accounts.py)
+declares the ServiceAccount, EgressCredential, PolicySet and grant independently. Grant expiry
+removes the grant's native bindings and leaves the account intact. RBAC matches by name, so a
+live grant can bind a replacement ServiceAccount. Deleting an account alone does not revoke
+impersonation. Remove its grants and access to its credential when retiring the account.
 
 ## Workload credentials
 
 Workload registrations live in the controller's PostgreSQL database and are served through
-PolicyService. Each keeps the shape of a `WorkloadCredential`. With `workload_issuer` and
-`workload_namespaces` set, the controller hosts the
+PolicyService. Each keeps the shape of a `WorkloadCredential`. With `kubernetes.workload_issuance` set, the
+controller hosts the
 [workload-identity issuer](../identity/credentials/README.md) for the registrations of those
 namespaces. It is their status's only writer, and the only creator of Certificates for
 three-segment workload URIs:

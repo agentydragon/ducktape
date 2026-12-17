@@ -40,20 +40,13 @@ func checkResourceCaller(ctx context.Context) error {
 	return nil
 }
 
-func completeResourceTarget(target *identitypb.EnvironmentTarget) bool {
-	return target.GetNamespace() != "" && target.GetName() != "" && target.GetUid() != ""
-}
-
 func (s *Service) GetEnvironmentResources(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentResources, error) {
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
-	target := request.GetTarget()
-	if !completeResourceTarget(target) {
-		return nil, status.Error(codes.InvalidArgument, "complete target handle is required")
-	}
-	if target.Namespace != s.namespace {
-		return nil, status.Error(codes.NotFound, "environment not found")
+	target, err := s.requestTarget(ctx, request)
+	if err != nil {
+		return nil, err
 	}
 	series := s.currentResourceMetrics(ctx)
 	return s.environmentResources(ctx, target, series)
@@ -63,23 +56,27 @@ func (s *Service) BatchGetEnvironmentResourceSummaries(ctx context.Context, requ
 	if err := checkResourceCaller(ctx); err != nil {
 		return nil, err
 	}
-	targets := request.GetTargets()
-	if len(targets) == 0 || len(targets) > 100 {
+	uids := request.GetEnvironmentUids()
+	if len(uids) == 0 || len(uids) > 100 {
 		return nil, status.Error(codes.InvalidArgument, "1..100 targets are required")
 	}
-	for _, target := range targets {
-		if !completeResourceTarget(target) {
-			return nil, status.Error(codes.InvalidArgument, "complete target handles are required")
+	for _, uid := range uids {
+		if uid == "" {
+			return nil, status.Error(codes.InvalidArgument, "target UIDs are required")
 		}
 	}
 	series := s.currentResourceMetrics(ctx)
 	result := &environmentpb.BatchGetEnvironmentResourceSummariesResponse{}
-	for _, target := range targets {
+	for _, uid := range uids {
 		if ctx.Err() != nil {
 			return nil, status.FromContextError(ctx.Err()).Err()
 		}
-		summary := &environmentpb.EnvironmentResourceSummary{Target: target, Status: resourceTargetNotFound}
-		if target.Namespace == s.namespace {
+		summary := &environmentpb.EnvironmentResourceSummary{EnvironmentUid: uid, Status: resourceTargetNotFound}
+		target, err := s.exactTarget(ctx, uid)
+		if err != nil && status.Code(err) != codes.NotFound {
+			return nil, err
+		}
+		if err == nil {
 			details, err := s.environmentResources(ctx, target, series)
 			switch status.Code(err) {
 			case codes.OK:
@@ -119,7 +116,7 @@ func (s *Service) environmentResources(ctx context.Context, target *identitypb.E
 	if err != nil {
 		return nil, err
 	}
-	result := &environmentpb.EnvironmentResources{Target: target, Status: unavailableResources}
+	result := &environmentpb.EnvironmentResources{EnvironmentUid: target.GetUid(), Status: unavailableResources}
 	if s.resourceMetrics == nil {
 		result.Status = notConfigured
 		return result, nil

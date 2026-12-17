@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
 import { create } from "@bufbuild/protobuf";
 
-import { TraceSearchSettingsSchema } from "../../app_service_pb";
+import { TraceSearchSchema } from "../../public_config_pb";
 import { traceSearchUrl } from "./trace_search";
 
-const settings = create(TraceSearchSettingsSchema, {
+const settings = create(TraceSearchSchema, {
   grafanaBaseUrl: "https://grafana.example.test/observability/",
   tempoDatasourceUid: "tempo-uid",
   deploymentEnvironment: "agentplane-staging",

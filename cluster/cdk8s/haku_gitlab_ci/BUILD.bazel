@@ -6,6 +6,7 @@ py_library(
     visibility = ["//cluster/cdk8s/agentplane:__pkg__"],
     deps = [
         "//agentplane/egress:sidecar_config",
+        "//agentplane/egress/sidecar:config_pb2",
         "//cluster/cdk8s:config_format",
         "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:node_scheduling",
@@ -14,7 +15,7 @@ py_library(
         "//cluster/cdk8s/agentplane:egress",
         "//cluster/cdk8s/agentplane:environment",
         "//cluster/cdk8s/cert_manager:cluster_ca",
-        "//cluster/cdk8s/forgejo_registry:pull_credentials",
+        "//cluster/cdk8s/forgejo_registry:image_automation",
         "//cluster/cdk8s/providers/agentplane:identity",
         "//cluster/cdk8s/providers/agentplane:standing_workload_registration",
         "//cluster/cdk8s/providers/cilium:network_policy",
@@ -22,6 +23,7 @@ py_library(
         "@pypi//cdk8s",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
     ],
 )
 

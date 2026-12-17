@@ -22,7 +22,30 @@ func TestBaselinePreservesDeployedHistory(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
-	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id>0 AND is_applied`) != 33 {
+	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 15 AND 47 AND is_applied`) != 33 {
 		t.Fatal("changed deployed history")
 	}
+}
+
+func TestJournalProtectionBounds(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `WITH c AS (
+		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
+	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,cursor)
+	SELECT 'session',id,'owner','','model','medium','source',10 FROM c`)
+	postgres.Exec(t, db, `INSERT INTO sampler_journal_protection
+		(session_id,destination,store_id,verified_through,writer_service_uri,binding)
+		VALUES ('session','history',gen_random_uuid(),5,'spiffe://agentplane/central-sampler','binding')`)
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_journal_protection WHERE reclaimed_through=0") != 1 {
+		t.Fatal("verification alone must leave the entire journal local")
+	}
+	for _, floor := range []int{-1, 6} {
+		if _, err := db.ExecContext(t.Context(), "UPDATE sampler_journal_protection SET reclaimed_through=$1", floor); err == nil {
+			t.Fatalf("accepted invalid reclaimed cursor %d", floor)
+		}
+	}
+	postgres.Exec(t, db, "UPDATE sampler_journal_protection SET reclaimed_through=verified_through")
 }

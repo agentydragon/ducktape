@@ -40,6 +40,7 @@ def _presentation_contract(group: str, name: str) -> str:
 # Actions whose closed compact card already shows every argument of the calls below, so it has no expanded version.
 CLOSED_CARD_SHOWS_EVERYTHING = frozenset(
     {
+        ("kubernetes_admin", "resources_list"),
         ("kubernetes_admin", "pods_get"),
         ("grocy_sf", "products_list"),
         ("grocy_sf", "quantity_units_list"),
@@ -251,8 +252,8 @@ ARGUMENT_LAYOUTS = [
             "fieldSelector": "status.phase=Running," + "x" * 48,
             "labelSelector": "app=" + "demo-" + "d" * 56,
         },
-        ["field selector status.phase=Running", "label selector app=demo-"],
-        "List Pod resources in namespace apps",
+        ["Field: status.phase=Running", "Label: app=demo-"],
+        "List Pod · v1 · in namespace apps",
         id="resource-list-selectors",
     ),
     pytest.param(

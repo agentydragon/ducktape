@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/httpbody/maintenance"
 	"github.com/agentydragon/ducktape/agentplane/journalstats"
 	statspb "github.com/agentydragon/ducktape/agentplane/proto/journalstatspb"
 
@@ -27,19 +28,25 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/actions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/exportmetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/session"
 	samplerrpc "github.com/agentydragon/ducktape/agentplane/sampler/internal/rpc"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
+	"go.opentelemetry.io/otel"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
-const samplerDatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+const (
+	samplerConfigEnv      = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
+	samplerDatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+)
 
 type startupFailure struct {
 	stage string
@@ -94,50 +101,70 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	if settings.PlatformInstructions == nil {
 		slog.Warn("Agentplane platform guidance is not configured; new Sessions retain caller-only instructions")
 	}
-	if err := migrate.Run(ctx, settings.DatabaseURL, migrations.Up); err != nil {
+	if err := migrate.Run(ctx, settings.GetDatabaseUrl(), migrations.Up); err != nil {
 		return atStartupStage("database_migrations", err)
 	}
 	// Allow session state writes and lease renewals, eight exporter workers, and sixteen RPCs.
-	db, err := postgres.Open(ctx, settings.DatabaseURL, 2*settings.MaxLiveSessions+8+16, 16)
+	db, err := postgres.Open(ctx, settings.GetDatabaseUrl(), 2*int(settings.GetMaxLiveSessions())+8+16, 16)
 	if err != nil {
 		return atStartupStage("service_database", err)
 	}
 	defer db.Close()
-	if err := os.MkdirAll(settings.Logs, 0700); err != nil {
+	poolMetrics, err := observability.RegisterDatabasePoolMetrics(otel.Meter("agentplane/sampler/database"), "sampler", db.Stats)
+	if err != nil {
+		return atStartupStage("database_pool_metrics", err)
+	}
+	defer poolMetrics.Unregister()
+	if err := os.MkdirAll(settings.GetLogs(), 0700); err != nil {
 		return atStartupStage("logs_directory", err)
 	}
 	store := sessionstore.New(db, settings.DatabaseOperationTimeout(), &settings)
-	hub, err := wakeups.Listen(ctx, settings.DatabaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
+	recoveryMetrics, err := samplermetrics.RegisterRecovery(otel.Meter("agentplane/sampler/recovery"), store.RecoveryStats)
+	if err != nil {
+		return atStartupStage("recovery_metrics", err)
+	}
+	defer recoveryMetrics.Unregister()
+	if settings.HistoryTarget != nil {
+		registration, err := exportmetrics.Register(otel.Meter("agentplane/sampler/export"), func(ctx context.Context) (exportmetrics.Backlog, error) {
+			backlog, err := store.HistoryExportBacklog(ctx, settings.GetHistoryTarget())
+			return exportmetrics.Backlog{PendingSessions: backlog.PendingSessions, PendingEntries: backlog.PendingEntries}, err
+		})
+		if err != nil {
+			return atStartupStage("history_export_metrics", err)
+		}
+		defer registration.Unregister()
+	}
+	hub, err := wakeups.Listen(ctx, settings.GetDatabaseUrl(), sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
 	}
 	defer hub.Close()
 	var actionClient *actions.Client
 	if settings.Actions != nil {
-		actionClient, err = actions.Dial(ctx, settings.Actions.Target, settings.Actions.TLS, time.Duration(settings.RPCTimeoutSeconds)*time.Second)
+		actionClient, err = actions.Dial(ctx, settings.GetActions().GetTarget(), samplersettings.ActionsTLS(settings.GetActions()), settings.RPCTimeout())
 		if err != nil {
 			return atStartupStage("actions_client", err)
 		}
 		defer actionClient.Close()
 	}
-	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.CodeModeHost, settings.Logs, time.Duration(settings.RPCTimeoutSeconds)*time.Second, settings.CodeModeObservationTimeout()), store, actionClient))
+	runtime := residentruntime.New(store, settings, session.NewCodeModeHost(codemode.NewManager(context.Background(), settings.GetCodeModeHost(), settings.GetLogs(), settings.RPCTimeout(), settings.CodeModeObservationTimeout()), store, actionClient))
 	// The health-only listener stays untraced: probes would each start a root span.
 	serverOptions := []grpc.ServerOption{grpc.MaxRecvMsgSize(64 * 1024 * 1024), grpc.MaxSendMsgSize(64 * 1024 * 1024), observability.GRPCServerOption()}
 	register := func(server *grpc.Server) {
-		sampler := &samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
+		sampler := samplerrpc.Sampler{Store: store, Runtime: runtime, Settings: settings, Wakeups: hub}
 		statspb.RegisterJournalStatsServiceServer(server, journalstats.Sampler(db))
-		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: *sampler})
+		sampleradminpb.RegisterSamplerAdminServer(server, &samplerrpc.SamplerAdmin{Sampler: sampler})
 		harnesshostpb.RegisterHarnessHostServer(server, &samplerrpc.HarnessHost{Sampler: sampler})
 	}
 	healthServer := health.NewServer()
 	healthOnlyServer := newHealthOnlyServer(healthServer)
-	healthListener, err := netlistener.Open(settings.HealthListenAddress())
+	healthListener, err := netlistener.Open(settings.GetHealthListen())
 	if err != nil {
 		healthOnlyServer.Stop()
 		return atStartupStage("grpc_health_listener", err)
 	}
 	defer healthListener.Close()
-	credentials, err := settings.ListenTLS.Credentials(peertls.CentralSamplerURI)
+	credentials, err := peertls.ServerTLSListenerFromConfig(settings.GetListenTls()).Credentials(peertls.CentralSamplerURI)
 	if err != nil {
 		return atStartupStage("grpc_tls_credentials", err)
 	}
@@ -145,7 +172,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	tlsServer := grpc.NewServer(tlsOptions...)
 	register(tlsServer)
 	healthpb.RegisterHealthServer(tlsServer, healthServer)
-	tlsListener, err := netlistener.Open(settings.ListenTLS.Listen)
+	tlsListener, err := netlistener.Open(settings.GetListenTls().GetListen())
 	if err != nil {
 		tlsServer.Stop()
 		return atStartupStage("grpc_tls_listener", err)
@@ -153,10 +180,13 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	defer tlsListener.Close()
 	running, runningCtx := errgroup.WithContext(ctx)
 	running.Go(func() error { return runtime.Run(runningCtx, hub) })
-	if settings.HistoryTarget != "" {
+	if settings.HistoryTarget != nil {
 		running.Go(func() error {
-			return historyexport.Run(runningCtx, store, settings.HistoryTarget, settings.HistoryTokenFile, sessionstore.OutboxChannel, hub, settings.HistoryTLS, historyexport.Paging{
+			return historyexport.Run(runningCtx, store, settings.GetHistoryTarget(), sessionstore.OutboxChannel, hub, peertls.ClientTLSFromConfig(settings.GetHistoryTls()), historyexport.Paging{
 				PageEntries: settings.ExportPageEntries(), PagesPerTurn: settings.ExportPagesPerTurn(), Timeout: settings.HistoryExportTimeout(),
+				PendingScanInterval: settings.HTTPBodyGCInterval(),
+				CoalesceWindow:      settings.ExportCoalesceWindow(),
+				CoalesceEntries:     settings.ExportCoalesceEntries(),
 			})
 		})
 	}
@@ -178,7 +208,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		<-runningCtx.Done()
 		healthServer.Shutdown()
 		for _, server := range []*grpc.Server{healthOnlyServer, tlsServer} {
-			stopping, release := context.WithTimeout(context.Background(), 5*time.Second)
+			stopping, release := graceful.DrainContext(context.Background())
 			graceful.Stop(stopping, server)
 			release()
 		}
@@ -232,6 +262,41 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "bulk-reclaim-journal" {
+		if err := runBulkReclaimJournal(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler bulk journal scan stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "audit-journal" {
+		if err := runAuditJournal(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler journal audit stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "monitor-http-body-prune" {
+		if err := maintenance.RunMonitor(ctx, os.Args[2:]); err != nil {
+			slog.Error("HTTP body cleanup monitor stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && (os.Args[1] == "protect-journal" || os.Args[1] == "reclaim-journal") {
+		if err := runJournalMaintenance(ctx, os.Args[1], os.Args[2:]); err != nil {
+			slog.Error("central sampler journal maintenance stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "prune-http-bodies" {
+		if err := runPruneHTTPBodies(ctx, os.Args[2:]); err != nil {
+			slog.Error("central sampler HTTP body pruning stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if handled, err := runOwnershipCommand(ctx, os.Args[1:], os.Stdout); handled {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "central-sampler ownership:", err)
@@ -239,7 +304,7 @@ func main() {
 		}
 		return
 	}
-	configuration := flag.String("config", os.Getenv("AGENTPLANE_CENTRAL_SAMPLER_CONFIG"), "JSON settings path")
+	configuration := flag.String("config", os.Getenv(samplerConfigEnv), "JSON settings path")
 	flag.Parse()
 	settings, err := samplersettings.LoadSettings(*configuration)
 	if err == nil {

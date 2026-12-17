@@ -22,7 +22,6 @@ typed_lint_sources(
     extra_srcs = [
         "//haku/console/frontend/tool_rendering:typed_lint_srcs",
         "//haku/console/frontend/tool_rendering/haku_routine:typed_lint_srcs",
-        "//haku/console/frontend/tool_rendering/screenshot:typed_lint_srcs",
     ],
 )
 
@@ -42,13 +41,12 @@ filegroup(
         "//:node_modules/@tabler/icons-react",
         "//:node_modules/@tailwindcss/cli",
         "//:node_modules/@uiw/react-codemirror",
-        "//:node_modules/ajv",
         "//:node_modules/date-fns",
         "//:node_modules/esbuild",
         "//:node_modules/happy-dom",
         "//:node_modules/openapi-fetch",
         "//:node_modules/tailwindcss",
-        "//haku/console/mcp:launch_routine_arguments",
+        "//:node_modules/zod",
     ],
 )
 
@@ -608,21 +606,33 @@ spa_bundle(
 # Python tests in test_visual.py own interactions, readiness and capture.
 
 ts_library(
-    name = "screenshot_harness_lib",
+    name = "harness_api",
+    testonly = True,
     srcs = [
-        "harness/harness.tsx",
         "harness/mock_api.ts",
         "harness/sample_data.ts",
     ],
+    isolated_typecheck = True,
+    tsconfig = TSCONFIG,
+    deps = [
+        ":schema",
+        "//:node_modules/openapi-fetch",
+    ],
+)
+
+ts_library(
+    name = "screenshot_harness_lib",
+    testonly = True,
+    srcs = ["harness/harness.tsx"],
     isolated_typecheck = True,
     tags = ["no-lint"],
     tsconfig = TSCONFIG,
     deps = [
         ":client",
         ":haku_ui_embed",
+        ":harness_api",
         ":query",
         ":routing",
-        ":schema",
         ":shell_chrome",
         ":theme",
         "//:node_modules/@mantine/core",
@@ -655,8 +665,7 @@ py_visual_test(
     size = "medium",
     harness = "harness/dist/harness.js",
     inline_page = True,
-    # The shell reads `localStorage`, frames another origin and parses its own location, and the mock
-    # fetch parses relative `/api/…` URLs it never sends: it needs the origin of a real page.
+    # The shell reads localStorage, frames another origin and resolves same-origin API requests.
     page_url = "https://haku-console.test/",
     # The shell frames Haku's UI, an origin that does not exist here: the fence answers it with a striped
     # test document, so layout overlap with the frame is visible in the image.
@@ -740,6 +749,7 @@ haku_vitest_test(
     isolated_typecheck = True,
     deps = [
         ":client",
+        ":harness_api",
         "//:node_modules/vitest",
     ],
 )
@@ -859,6 +869,7 @@ haku_vitest_test(
     isolated_typecheck = True,
     deps = [
         ":client",
+        ":harness_api",
         ":query",
         ":schema",
         ":settings_panel",

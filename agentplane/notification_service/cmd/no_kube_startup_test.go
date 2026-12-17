@@ -5,26 +5,20 @@ import (
 	"crypto/x509"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
-	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
-	clientfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -44,55 +38,30 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	configtest.WithoutKubernetes(t)
 
 	ca := peertesting.NewCA(t)
-	scheme := runtime.NewScheme()
-	if err := policyapi.AddToScheme(scheme); err != nil {
-		t.Fatal(err)
-	}
-	objects := clientfake.NewClientBuilder().WithScheme(scheme).Build()
-	policy, _ := policyservice.NewWithWorkloadReader(
-		t, objects, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
+	policy := policyservice.NewWithWorkloadReader(
+		t, noKubeTestNamespace, peertls.NotificationsURI, peertls.NotificationsURI, []string{noKubeTestNamespace},
 	)
 	identity := policy.CreateIdentityAndWait(t, "no-kube-workload")
-	workloadID := workloadid.ID{
+	workloadURI := policy.RegisterStandingWorkload(t, identity, workloadid.ID{
 		Namespace: noKubeTestNamespace, Name: "no-kube-workload", CredentialID: "0123456789abcdef0123456789abcdef",
-	}
-	workloadURI, err := workloadID.URI()
-	if err != nil {
-		t.Fatal(err)
-	}
-	record := &workloadapi.WorkloadCredential{
-		ObjectMeta: metav1.ObjectMeta{Namespace: noKubeTestNamespace, Name: workloadID.Name},
-		Spec: workloadapi.WorkloadCredentialSpec{Subject: workloadapi.Subject{
-			Identity: &workloadapi.IdentitySubject{Name: identity.Name, UID: types.UID(identity.UID)},
-		}},
-		Status: workloadapi.WorkloadCredentialStatus{CredentialID: workloadID.CredentialID, URI: workloadURI},
-	}
-	policy.RegisterWorkload(t, record)
+	})
 	serving := ca.IssueWithUsage(t, peertls.NotificationsURI, x509.ExtKeyUsageServerAuth)
 
 	grpcListener, grpcAddressFD := listenertest.InheritedTCP(t)
-	tokens := t.TempDir()
-	tokenFile := func(name string) string {
-		path := filepath.Join(tokens, name)
-		if err := os.WriteFile(path, []byte("test-peer-token\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
 	// These clients connect lazily and no work is queued, so the startup test does not need backend servers.
-	c := defaultConfig()
-	c.DatabaseURL = noKubeTestDatabase.URL
-	c.Namespace = noKubeTestNamespace
-	c.Host, c.HTTPPort = "127.0.0.1", 0
-	c.RPC = listener.Config{
-		ListenAddress: grpcAddressFD,
-		TLS:           &listener.TLS{CertFile: serving.CertFile, KeyFile: serving.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: ca.RootFile}},
+	actions, sessionDispatcher := actionsPeer(t, ca, "127.0.0.1:1"), dispatcherPeer(t, ca, "127.0.0.1:1")
+	c := config{
+		settings: &notificationconfig.Settings{
+			Namespace: proto.String(noKubeTestNamespace),
+			// Port 0: the HTTP listener takes any free port; the test only calls gRPC.
+			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
+			Rpc:     spiffeListener(grpcAddressFD, serving),
+			Actions: actions, SessionDispatcher: sessionDispatcher,
+			PolicyService:          policyServiceSettings(policy.Peer()),
+			OperatorReaderServices: []string{peertls.AppURI},
+		},
+		databaseURL: noKubeTestDatabase.URL,
 	}
-	c.Actions = actionPeer{URL: "http://127.0.0.1:1", TokenFile: tokenFile("actions"), RequestTimeoutSeconds: 5}
-	c.SessionDispatcher = peer{Target: "127.0.0.1:1", TokenFile: tokenFile("dispatcher"), RequestTimeoutSeconds: 5}
-	c.PolicyService = policy.Peer()
-	c.OperatorReaderServices = []string{peertls.AppURI}
 
 	server := grpcserver.StartService(t, noKubeCallDeadline, func(ctx context.Context) error { return run(ctx, c) })
 	defer func() {

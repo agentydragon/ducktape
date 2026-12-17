@@ -49,10 +49,12 @@ class NativeSandboxClients:
 
     def runner(self, target: identity_pb2.EnvironmentTarget) -> SandboxRunner:
         """Address this exact Sandbox through the Environments Service."""
-        if target.namespace != self.cluster.namespace or not target.name or not target.uid:
-            raise ValueError("runner status requires this cluster's complete Environment target")
+        if not target.name or not target.uid:
+            raise ValueError("runner status requires an Environment name and UID")
+        namespace = self.cluster.namespace
         destination = identity_pb2.SandboxDestination(
-            owner=identity_pb2.ServiceAccount(namespace=target.namespace, name=target.name), target=target
+            owner=identity_pb2.ServiceAccount(namespace=namespace, name=target.name),
+            target=identity_pb2.EnvironmentTarget(namespace=namespace, name=target.name, uid=target.uid),
         )
         return SandboxRunner(self.control, destination, host_control=self.host_control)
 

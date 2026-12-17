@@ -184,14 +184,10 @@ func TestManagerCacheSyncNeedsOnlyGrantedSandboxWatchKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identityObjects, err := client.NewWithWatch(kube.Config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
 	rows, _ := recordstoretesting.Listening(t)
 	r := &Reconciler{
 		Claims: sandboxclaims.Disabled(),
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Identities: policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI).View(),
+		Kube:   NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false), Identities: policyservicetesting.New(t, ns, peertls.SandboxControllerURI).View(),
 		States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: ns, Templates: testTemplates{},
 	}
 	if err := r.SetupWithManager(mgr); err != nil {
@@ -260,11 +256,7 @@ func startController(t *testing.T, ns string) controllerFixture {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	identityObjects, err := client.NewWithWatch(config, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
-	policy := policyservicetesting.New(t, identityObjects, ns, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, ns, peertls.SandboxControllerURI)
 	rows, _ := recordstoretesting.Listening(t)
 	template, err := rows.CreateTemplate(ctx, "environment-runtime", &templatespec.SandboxTemplateSpec{
 		Pod: &corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: EnvironmentRuntimeContainer, Image: "example.invalid/runner:v1"}}}},
@@ -277,8 +269,8 @@ func startController(t *testing.T, ns string) controllerFixture {
 		t.Fatal(err)
 	}
 	r := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), KubeVirt: false,
+		Claims:     sandboxclaims.Disabled(),
+		Kube:       NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), false),
 		Quiescer:   noSessions{},
 		Identities: policy.View(),
 		States:     NewRuntimeStates(nil, time.Now), Now: time.Now,
@@ -359,7 +351,7 @@ func TestChildApplyOwnershipAndDriftWithoutKubeVirt(t *testing.T) {
 		return objects.Get(ctx, launchKey, &launch) == nil && launch.Data[LaunchFile] == wantLaunch && launch.Data["unrelated"] == "keep"
 	})
 	version := launch.ResourceVersion
-	if blocked, err := r.ensureLaunch(ctx, sandbox); blocked != nil || err != nil {
+	if blocked, err := r.Kube.ensureLaunch(ctx, sandbox); blocked != nil || err != nil {
 		t.Fatalf("unchanged launch apply: %v, %v", blocked, err)
 	}
 	if err := objects.Get(ctx, launchKey, &launch); err != nil || launch.ResourceVersion != version {

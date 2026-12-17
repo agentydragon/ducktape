@@ -20,7 +20,7 @@ spec:
         app.kubernetes.io/name: props-registry-proxy
     spec:
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       automountServiceAccountToken: false
       nodeSelector:
         topology.kubernetes.io/zone: hil-ovh
@@ -33,7 +33,7 @@ spec:
                     operator: DoesNotExist
       containers:
         - name: registry-proxy
-          image: git.allegedly.works/ducktape-ci/props-registry-proxy:devel-20260828065254-d97304f # {"$imagepolicy": "flux-system:props-registry-proxy"}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/props-registry-proxy:devel-20260828065254-d97304f # {"$imagepolicy": "flux-system:props-registry-proxy"}
           imagePullPolicy: Always
           ports:
             - containerPort: 8000

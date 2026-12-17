@@ -12,6 +12,8 @@ import (
 
 type cleanupRemoval struct{ started bool }
 
+const maxConcurrentBaseRemovals = 2
+
 func (cleanupRemoval) gitEvent()   {}
 func (cleanupRemoval) cacheEvent() {}
 
@@ -175,7 +177,9 @@ func runCleanup(
 					detachedBases = make(chan string)
 				}
 				// Limit simultaneous recursive erasure to bound disk I/O.
-				results = removeBases(ctx, jobs, min(workers, 2), prepared.operations.remove, detachedBases)
+				results = removeBases(
+					ctx, jobs, min(workers, maxConcurrentBaseRemovals), prepared.operations.remove, detachedBases,
+				)
 			}
 		case finding, ok := <-findings:
 			if !ok {
@@ -205,7 +209,7 @@ func runCleanup(
 			case cleanupRemoval:
 				report.removalActivity(item)
 			case gitInventory:
-				report.addGitInventory(item)
+				report.addInventory(item.kind, item.total)
 			case gitCheckingPRs:
 				if item.active {
 					report.checkingPRs++

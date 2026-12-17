@@ -8,17 +8,16 @@ py_library(
     deps = [
         ":event_classifier",
         ":fmt",
+        ":gmail_client",
         ":inbox",
         ":models",
         ":plan",
         ":plan_display",
-        "//gmail_api:labels",
         "//gmail_archiver/cli:filters",
         "//gmail_archiver/cli:labels",
         "//gmail_archiver/cli:options",
         "//gmail_archiver/planners:aliexpress",
-        "//gmail_archiver/planners:anthem_eob",
-        "//gmail_archiver/planners:anthem_reimbursement",
+        "//gmail_archiver/planners:anthem",
         "//gmail_archiver/planners:anthropic",
         "//gmail_archiver/planners:dbsa",
         "//gmail_archiver/planners:doordash",
@@ -133,6 +132,7 @@ py_library(
     deps = [
         "//gmail_api:filters",
         "//gmail_api:messages",
+        "//gmail_api:model",
         "@pypi//pydantic",
     ],
 )
@@ -217,7 +217,6 @@ py_test(
     srcs = ["test_filter_sync.py"],
     deps = [
         ":filter_sync",
-        ":gmail_api_models",
         ":gmail_yaml_filters_models",
         "//:conftest",
         "//gmail_api:labels",
@@ -286,5 +285,21 @@ py_test(
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+    ],
+)
+
+py_test(
+    name = "test_main",
+    srcs = ["test_main.py"],
+    deps = [
+        ":gmail_api_models",
+        ":gmail_client",
+        ":main",
+        ":models",
+        "//:conftest",
+        "//gmail_api:labels",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+        "@pypi//typer",
     ],
 )

@@ -14,7 +14,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
 	"google.golang.org/grpc"
-	"k8s.io/apimachinery/pkg/types"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/reads"
@@ -96,22 +95,22 @@ func (s *Service) scopedReader(ctx context.Context) (*reads.Reader, func() bool,
 	var caller reader.Identity
 	switch identity := admission.(type) {
 	case auth.IdentityAdmission:
-		caller = reader.Identity{Name: identity.Caller.Identity.Name, UID: types.UID(identity.Caller.Identity.UID)}
+		caller = reader.Identity(identity.Caller.Identity)
 	case auth.ServiceAdmission:
 		return s.reader.WithReadScope(storage.AllSessions()), nil, nil
 	case auth.DelegatedServiceIdentityAdmission:
-		caller = reader.Identity{Name: identity.EffectiveCaller.Name, UID: types.UID(identity.EffectiveCaller.UID)}
+		caller = reader.Identity(identity.EffectiveCaller)
 	default:
 		return s.reader.WithReadScope(storage.ReadScope{}), nil, nil
 	}
 	if s.access == nil {
-		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity{Name: caller.Name, UID: string(caller.UID)})), nil, nil
+		return s.reader.WithReadScope(storage.OwnedByIdentity(storage.Identity(caller))), nil, nil
 	}
 	scope := s.access(caller)
 	var owners []storage.Identity
 	for owner := range scope {
 		if scope.Allows(owner, sessionaccess.Read) {
-			owners = append(owners, storage.Identity{Name: owner.Name, UID: string(owner.UID)})
+			owners = append(owners, storage.Identity(owner))
 		}
 	}
 	// A stream pins its original view. Stop before sending any more data if a

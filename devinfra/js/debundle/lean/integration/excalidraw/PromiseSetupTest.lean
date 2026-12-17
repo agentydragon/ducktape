@@ -1,7 +1,7 @@
 module
 
 import EditorInit.Page
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
@@ -9,14 +9,17 @@ open CoreJS
 
 private def world := EditorInit.page "https://example.test" {}
 
+private def eval (expr : Expr) : M world Val :=
+  Machine.run 100 (.expr ⟨[], .undef, none⟩ expr, []) >>= Machine.Ret.val?
+
 private def readPromise : M world Val :=
-  evalExpr 100 {vars := [], this := .undef} (.prim (.globalRef "Promise") [])
+  eval (.prim (.globalRef "Promise") [])
 
 private def closure (params : List Name) (body : List Stmt) : M world Val :=
-  evalExpr 100 {vars := [], this := .undef} (.func (.mk (.fixed "") .normal false params body))
+  eval (.func (.mk (.fixed "") .normal false params body))
 
 private def callMethod (receiver : Val) (key : String) (args : List Val) : M world Val := do
-  let call := callFn 100
+  let call := Machine.call 100
   call (← getProp call receiver (.str key)) receiver args
 
 private def expectSlot (value : Val) (slot : PromiseSlot) : M world Unit := do
@@ -31,11 +34,11 @@ private def scenario : M world Unit := do
     .expr (.call (.var "resolve") [.num 1]),
     .expr (.call (.var "reject") [.num 2]),
     .throw (.num 3)]
-  let first ← construct 100 ctor [executor]
+  let first ← Machine.construct 100 ctor ctor [executor]
   expectSlot first (.fulfilled (.num 1))
 
   let throwing ← closure [] [.throw (.num 4)]
-  let second ← construct 100 ctor [throwing]
+  let second ← Machine.construct 100 ctor ctor [throwing]
   expectSlot second (.rejected (.num 4))
 
   let fulfilled ← callMethod ctor "resolve" [.num 5]
@@ -43,20 +46,36 @@ private def scenario : M world Unit := do
   expectSlot fulfilled (.fulfilled (.num 5))
   expectSlot rejected (.rejected first)
 
-  let handler := Val.host "handler must wait for a Promise job"
+  let handler ← closure [] []
   let next ← callMethod fulfilled "then" [handler]
   let caught ← callMethod rejected "catch" [handler]
-  expectSlot next .pending
-  expectSlot caught .pending
-  let state ← getState
-  match state.world.state.promises.reactions.toList with
-  | [(source1, .host handler1, .prim .undef, result1),
-      (source2, .prim .undef, .host handler2, result2)] =>
-    unless (← fromW source1) == fulfilled && (← fromW result1) == next &&
-        (← fromW source2) == rejected && (← fromW result2) == caught &&
-        handler == .host handler1 && handler == .host handler2 && next != caught do
-      unknown "Promise reactions lost their receivers, handlers or result identities"
-  | _ => unknown "unexpected Promise reactions"
+  expectSlot next (.pending [])
+  expectSlot caught (.pending [])
+  -- Settled promises enqueue their reaction jobs at once, each with the derived promise's capability.
+  let resolveNext ← match (← getState).jobs.toList with
+    | [.reaction .fulfill (some forNext) (some handler1) argument1,
+        .reaction .reject (some forCaught) (some handler2) argument2] =>
+      unless forNext.promise == next && handler1 == handler && argument1 == .num 5 &&
+          forCaught.promise == caught && handler2 == handler && argument2 == first && next != caught do
+        unknown "Promise jobs lost their capabilities, handlers or arguments"
+      pure forNext.resolve
+    | _ => unknown "unexpected Promise jobs"
+  -- A pending promise keeps the reaction until it settles. A non-callable handler is empty.
+  let last ← callMethod next "then" [.num 0, handler]
+  let .obj nextAddr := next | unknown "expected a Promise object"
+  let reactions := match (← getNonProxyObj nextAddr).promise with
+    | some (.pending reactions) => reactions
+    | _ => []
+  let [reaction] := reactions | unknown "expected one pending reaction"
+  unless reaction.onFulfilled == none && reaction.onRejected == some handler &&
+      (reaction.capability.map (·.promise)) == some last do
+    unknown "unexpected pending reaction"
+  let _ ← Machine.call 100 resolveNext .undef [.num 7]
+  expectSlot next (.fulfilled (.num 7))
+  match (← getState).jobs.toList.getLast? with
+  | some (.reaction .fulfill (some forLast) none argument) =>
+    unless forLast.promise == last && argument == .num 7 do unknown "the settled reaction lost its capability"
+  | _ => unknown "settling a pending promise did not enqueue its reaction"
 
 private def wrongBrand : M world Val := do
   let obj ← alloc {proto := some promiseProto, props := []}
@@ -65,7 +84,7 @@ private def wrongBrand : M world Val := do
 private def changedSpecies : M world Val := do
   let promise ← callMethod (← readPromise) "resolve" []
   let ctor ← alloc {proto := some objectProto, props := []}
-  let _ ← setProp (callFn 100) promise (.str "constructor") (.obj ctor)
+  let _ ← setProp (Machine.call 100) promise (.str "constructor") (.obj ctor)
   callMethod promise "then" []
 
 def main : IO Unit := do
@@ -77,7 +96,8 @@ def main : IO Unit := do
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "synchronous Promise scenario failed")
   for check in [
-      (do callFn 100 (← readPromise) .undef []), (do construct 100 (← readPromise) [.num 1]), wrongBrand] do
+      (do Machine.call 100 (← readPromise) .undef []),
+      (do let ctor ← readPromise; Machine.construct 100 ctor ctor [.num 1]), wrongBrand] do
     match check state with
     | .throw _ _ => pure ()
     | _ => throw (IO.userError "expected a synchronous Promise exception")

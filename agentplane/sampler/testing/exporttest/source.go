@@ -11,12 +11,15 @@ import (
 	"time"
 
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/historyexport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
 )
 
@@ -31,7 +34,46 @@ func New(db *sql.DB, operationTimeout time.Duration) *Source {
 	return &Source{store: sessionstore.New(db, operationTimeout, nil)}
 }
 
+// WithHTTPBodyPolicy reopens the same database with the selected sampler setting.
+func (s *Source) WithHTTPBodyPolicy(target string, keep bool) *Source {
+	return &Source{store: sessionstore.New(s.store.DB(), 30*time.Second, &settings.Settings{Settings: &samplerconfig.Settings{
+		HistoryTarget: &target, KeepHttpBodiesAfterExport: &keep,
+	}})}
+}
+
+// PruneLegacyHTTPBodies uses the production maintenance handshake against the test ingress.
+func (s *Source) PruneLegacyHTTPBodies(ctx context.Context, id string, probe *historyexport.HTTPBodyHandoffProbe) error {
+	_, err := s.store.PruneLegacyHTTPBodies(ctx, id, sessionstore.HTTPBodyPruneOptions{
+		Apply: true, LockBudget: sessionstore.DefaultJournalCompactionOptions().LockBudget,
+		BeforeBatch: func(context.Context, int64) error { return nil },
+		ConfirmHandoff: func(ctx context.Context, session string) (uint64, error) {
+			return probe.Cursor(ctx, s.store, session)
+		},
+	})
+	return err
+}
+
 func (s *Source) Outbox() historyexport.Outbox { return s.store }
+
+// ReclaimJournal exercises the operator's read-only comparison and protected
+// deletion against the test ingress. Small pages and a one-entry tail force
+// multiple transactions on the short fixture journal.
+func (s *Source) ReclaimJournal(ctx context.Context, historyDB *sql.DB, id, target string, client ingresspb.SamplerJournalRetentionClient) (uint64, error) {
+	options := sessionstore.JournalBulkOptions{
+		JournalProtectionOptions: sessionstore.JournalProtectionOptions{MaxEntries: 3, LockBudget: sessionstore.DefaultJournalCompactionOptions().LockBudget},
+		Destination:              target, RecentTail: 1,
+		BeforeBatch: func(ctx context.Context, _ int64) error { return ctx.Err() },
+	}
+	preview, err := s.store.PreviewJournalPrefix(ctx, historyDB, id, options)
+	if err != nil {
+		return 0, err
+	}
+	if preview.ExactMatchedEntries == 0 || preview.ExactMatchedThrough+1 != preview.Cursor {
+		return 0, fmt.Errorf("incomplete journal preview: matched through %d of %d, blocker %s", preview.ExactMatchedThrough, preview.Cursor, preview.Blocker)
+	}
+	result, err := s.store.ReclaimJournalRange(ctx, client, id, preview.ReclaimedThrough, preview.ExactMatchedThrough, options)
+	return result.Through, err
+}
 
 // LostOwnership reports whether an error is the Store's owner-generation fence error.
 func LostOwnership(err error) bool {
@@ -272,7 +314,7 @@ func (s *FailedInputScenario) CommandResult(ctx context.Context, commandID strin
 	if err != nil {
 		return nil, err
 	}
-	return &FailedCommandResult{Outcome: response.GetOutcome(), FailureReason: response.GetFailureReason()}, nil
+	return &FailedCommandResult{Outcome: response.Outcome, FailureReason: response.FailureReason}, nil
 }
 
 func (s *FailedInputScenario) BlockedReason(ctx context.Context) (*string, error) {

@@ -65,8 +65,8 @@ func TestASummaryReportsTheFoldBesideCommittedHistory(t *testing.T) {
 	if !got.FirstEventAt.AsTime().Equal(testOrigin.Add(20 * time.Minute)) {
 		t.Fatalf("first event at %v", got.FirstEventAt.AsTime())
 	}
-	if got.Sandbox.GetName() != sandbox || got.Sandbox.GetNamespace() != "test-sandbox-namespace" {
-		t.Fatalf("sandbox = %v", got.Sandbox)
+	if got.GetEnvironmentName() != sandbox {
+		t.Fatalf("environment name = %q, want %q", got.GetEnvironmentName(), sandbox)
 	}
 	lag := summaries[lagging.String()]
 	if lag.ProjectionEpoch != nil || lag.FoldedThrough != 0 || lag.CommittedCursor != 1 || lag.FirstEventAt != nil {
@@ -198,8 +198,8 @@ func findIDs(t *testing.T, f fixture, request *historypb.FindSessionsRequest) []
 	}
 	var ids []string
 	for _, found := range response.Sessions {
-		if found.Sandbox.Name == "" || found.Sandbox.Namespace != "test-sandbox-namespace" {
-			t.Fatalf("session %s has sandbox %v", found.SessionId, found.Sandbox)
+		if found.EnvironmentName == "" {
+			t.Fatalf("session %s has no environment name", found.SessionId)
 		}
 		ids = append(ids, found.SessionId)
 	}
@@ -215,10 +215,10 @@ func TestSessionsAreFoundByTheNameOfTheSandboxThatWroteThem(t *testing.T) {
 	f.session(t, f.history, "wildXY-"+unique)
 	plain := f.session(t, f.history, "plain-"+unique)
 
-	exact := findIDs(t, f, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_SandboxName{SandboxName: "plain-" + unique}})
-	wrongCase := findIDs(t, f, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_SandboxName{SandboxName: "PLAIN-" + unique}})
-	partial := findIDs(t, f, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_SandboxNameContains{SandboxNameContains: "LAIN-" + unique}})
-	literal := findIDs(t, f, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_SandboxNameContains{SandboxNameContains: strings.ToUpper("ild_%-" + unique)}})
+	exact := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: "plain-" + unique}})
+	wrongCase := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: "PLAIN-" + unique}})
+	partial := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{EnvironmentNameContains: "LAIN-" + unique}})
+	literal := findIDs(t, f, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{EnvironmentNameContains: strings.ToUpper("ild_%-" + unique)}})
 
 	if !slices.Equal(exact, []string{plain.String()}) || len(wrongCase) != 0 || !slices.Equal(partial, exact) {
 		t.Fatalf("exact %v, exact in another case %v, partial %v; want only %s", exact, wrongCase, partial, plain)
@@ -243,14 +243,15 @@ func TestSessionsExposeAndFilterBySandboxUID(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := summary.GetSandbox().GetUid(); got != sandboxUID {
+		if got := summary.GetEnvironmentUid(); got != sandboxUID {
 			t.Errorf("summary UID = %q, want %q", got, sandboxUID)
 		}
-		found := findIDs(t, f, &historypb.FindSessionsRequest{
-			Sandbox: &historypb.FindSessionsRequest_SandboxUid{SandboxUid: sandboxUID},
-		})
-		if !slices.Equal(found, []string{sessionID.String()}) {
-			t.Errorf("FindSessions(%q) = %v, want only %s", sandboxUID, found, sessionID)
+		for _, request := range []*historypb.FindSessionsRequest{
+			{Environment: &historypb.FindSessionsRequest_EnvironmentUid{EnvironmentUid: sandboxUID}},
+		} {
+			if found := findIDs(t, f, request); !slices.Equal(found, []string{sessionID.String()}) {
+				t.Errorf("FindSessions(%v) = %v, want only %s", request, found, sessionID)
+			}
 		}
 	}
 }
@@ -259,9 +260,9 @@ func TestFindingSessionsNeedsANonEmptyName(t *testing.T) {
 	f := newFixture(t)
 	for name, request := range map[string]*historypb.FindSessionsRequest{
 		"no match":       {},
-		"empty exact":    {Sandbox: &historypb.FindSessionsRequest_SandboxName{}},
-		"empty contains": {Sandbox: &historypb.FindSessionsRequest_SandboxNameContains{}},
-		"empty UID":      {Sandbox: &historypb.FindSessionsRequest_SandboxUid{}},
+		"empty exact":    {Environment: &historypb.FindSessionsRequest_EnvironmentName{}},
+		"empty contains": {Environment: &historypb.FindSessionsRequest_EnvironmentNameContains{}},
+		"empty UID":      {Environment: &historypb.FindSessionsRequest_EnvironmentUid{}},
 	} {
 		if _, err := f.reader.FindSessions(t.Context(), request); !errors.Is(err, storage.ErrInvalidArgument) {
 			t.Errorf("%s: %v, want ErrInvalidArgument", name, err)

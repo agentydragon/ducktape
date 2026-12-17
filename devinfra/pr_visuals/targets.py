@@ -14,18 +14,23 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
+from pydantic.alias_generators import to_camel
 
 from devinfra.pr_visuals.artifacts import INVOCATION_ABSENT, Runner
 
 
-class TestSummary(BaseModel):
+class _BuildBuddyModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel)
+
+
+class TestSummary(_BuildBuddyModel):
     """The test half of a target's row. A target that was only built has none."""
 
     # Absent for an unsharded target, which is one shard.
-    shard_count: int = Field(default=1, alias="shardCount")
-    first_start_time: datetime = Field(alias="firstStartTime")
-    last_stop_time: datetime = Field(alias="lastStopTime")
+    shard_count: int = 1
+    first_start_time: datetime
+    last_stop_time: datetime
 
     @property
     def wall_time(self) -> timedelta:
@@ -37,11 +42,11 @@ class TestSummary(BaseModel):
         return self.last_stop_time - self.first_start_time
 
 
-class TargetMetadata(BaseModel):
+class TargetMetadata(_BuildBuddyModel):
     label: str
 
 
-class Target(BaseModel):
+class Target(_BuildBuddyModel):
     """One row of the listing, which is not always a run.
 
     A target contributes several rows: one naming its output files, one for its build, and -- if
@@ -54,16 +59,16 @@ class Target(BaseModel):
     # here dispatches on it -- it is reported so a reader can see a run that did not pass, while
     # a status BuildBuddy adds tomorrow prints rather than failing a measurement run.
     status: str | None = None
-    test_summary: TestSummary | None = Field(default=None, alias="testSummary")
+    test_summary: TestSummary | None = None
 
 
-class TargetGroup(BaseModel):
+class TargetGroup(_BuildBuddyModel):
     # bbapi omits the key rather than sending an empty list.
     targets: list[Target] = []
 
 
-class TargetListing(BaseModel):
-    target_groups: list[TargetGroup] = Field(default=[], alias="targetGroups")
+class TargetListing(_BuildBuddyModel):
+    target_groups: list[TargetGroup] = []
 
 
 @dataclass(frozen=True)

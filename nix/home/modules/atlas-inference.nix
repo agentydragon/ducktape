@@ -1,4 +1,4 @@
-# Shared OpenCode access to the Atlas-hosted TabbyAPI models.
+# Shared OpenCode access to the Atlas-hosted Qwen models.
 { config, lib, ... }:
 let
   cfg = config.ducktape.atlasInference;
@@ -17,7 +17,7 @@ in
     };
 
     ducktape.opencode.providers.atlas-inference = {
-      name = "Atlas inference (TabbyAPI)";
+      name = "Atlas inference";
       package = "@opencode/ai/providers/openai-compatible";
       settings = {
         baseURL = "https://litellm.allegedly.works/v1";
@@ -25,7 +25,7 @@ in
         # Checkpoint switches and cold prefills can take several minutes.
         headerTimeout = 900000;
       };
-      # Keep these route IDs in sync with tabbyapi_chat_client_models in
+      # Keep these route IDs in sync with the host's model lanes in
       # model_catalog/policies.py, used by cluster/cdk8s/litellm/crossplane_keys.py.
       models =
         let
@@ -49,13 +49,36 @@ in
               output = 8192;
             };
           };
+          qwen4 = name: effort: {
+            inherit name;
+            capabilities = {
+              tools = true;
+              reasoning = {
+                supported = true;
+                inherit effort;
+              };
+            };
+            compatibility.reasoningField = "reasoning_content";
+            limit = {
+              context = 1048576;
+              output = 32768;
+            };
+          };
         in
         {
+          "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m" = qwen4 "Qwen4 35B-A3B NVFP4 (1M)" [ "high" ];
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k" = qwen "Qwen3.8 Flash-Next EXL3 2.68 bpw (256K)";
           "tabbyapi/oai-chat/qwen3.8-flash-next-exl3-3.18bpw" =
             qwen "Qwen3.8 Flash-Next EXL3 3.18 bpw (256K)";
           "tabbyapi/oai-chat/qwen3.8-flash-next-abliterated" =
             qwen "Qwen3.8 Flash-Next Abliterated (EXL3 2.50 bpw)";
+        }
+        // lib.optionalAttrs (cfg.machine == "wyrm2") {
+          "tabbyapi/oai-chat/qwen4-35b-a3b-exl3-5.13bpw-1m" = qwen4 "Qwen4 35B-A3B EXL3 5.13 bpw (1M)" [
+            "high"
+            "low"
+            "xhigh"
+          ];
         };
     };
 

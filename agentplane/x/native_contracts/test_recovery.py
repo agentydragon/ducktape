@@ -13,7 +13,7 @@ import pytest
 import pytest_bazel
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events
 from agentplane.env.e2e.testing.claude_transcript import wait_for_claude_transcript
 from agentplane.env.e2e.testing.config import RunnerTestConfig
@@ -22,7 +22,6 @@ from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import MTLS
 from agentplane.proto import event_log_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
@@ -48,7 +47,7 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     process = await start_runtime()
     session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
     first_id = str(uuid4())
-    first = await dispatcher.submit_input(session_id, first_id, sandbox.uid, "Reply FIRST")
+    first = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission
     await model.reply(await model.request(), Text("FIRST"))
     before = await recorded(history_service, session_id, first_receipt.cursor - 1)
@@ -69,10 +68,10 @@ async def test_runtime_transport_outage_retains_history_and_accepts_next_input(
     await start_runtime()
     assert session_id in {row.session_id for row in await remote.list_sessions(sandbox.destination)}
     # This is Dispatcher receipt replay; the separate native admission case bypasses it.
-    replay = await dispatcher.submit_input(session_id, first_id, sandbox.uid, "Reply FIRST")
+    replay = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     assert (await admitted(dispatcher, replay)).admission == first_receipt
     second_id = str(uuid4())
-    second = await dispatcher.submit_input(session_id, second_id, sandbox.uid, "Reply SECOND")
+    second = await dispatcher.submit_input(session_id, second_id, "Reply SECOND")
     second_receipt = (await admitted(dispatcher, second)).admission
     await model.reply(await model.request(), Text("SECOND"))
     after = await recorded(history_service, session_id, second_receipt.cursor - 1)
@@ -141,7 +140,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
         )
     assert operation_collision.value.code == grpc.StatusCode.ALREADY_EXISTS
     next_id = str(uuid4())
-    next_dispatch = await dispatcher.submit_input(session_id, next_id, sandbox.uid, "Reply NEXT")
+    next_dispatch = await dispatcher.submit_input(session_id, next_id, "Reply NEXT")
     next_admission = (await admitted(dispatcher, next_dispatch)).admission
     next_request = await model.request()
     assert next_request.user_texts == ["Reply ORIGINAL", "Reply NEXT"]
@@ -169,12 +168,12 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
     process = await start_runtime()
     session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
     seed_id, active_id, next_id = (str(uuid4()) for _ in range(3))
-    seed = await dispatcher.submit_input(session_id, seed_id, sandbox.uid, "Reply SEED")
+    seed = await dispatcher.submit_input(session_id, seed_id, "Reply SEED")
     seed_receipt = (await admitted(dispatcher, seed)).admission
     await model.reply(await model.request(), Text("SEED"))
     seed_entries = await recorded(history_service, session_id, seed_receipt.cursor - 1)
     await wait_for_claude_transcript(spec, session_id, seed_entries, config.state_dir, "SEED")
-    active = await dispatcher.submit_input(session_id, active_id, sandbox.uid, "Reply ACTIVE")
+    active = await dispatcher.submit_input(session_id, active_id, "Reply ACTIVE")
     active_receipt = (await admitted(dispatcher, active)).admission
     active_request = await model.request()
     assert active_request.user_texts[-1] == "Reply ACTIVE"
@@ -204,7 +203,7 @@ async def test_active_runtime_crash_preserves_history_and_does_not_resubmit_the_
         ),
     )
     assert events.of_kind(recovered, "harness_lost")
-    fresh = await dispatcher.submit_input(session_id, next_id, sandbox.uid, "Reply NEXT")
+    fresh = await dispatcher.submit_input(session_id, next_id, "Reply NEXT")
     fresh_receipt = (await admitted(dispatcher, fresh)).admission
     fresh_request = await model.request()
     assert fresh_request.user_texts[-1] == "Reply NEXT"
@@ -241,12 +240,12 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
     await start_runtime()
     session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
     first_id, second_id = (str(uuid4()) for _ in range(2))
-    first = await dispatcher.submit_input(session_id, first_id, sandbox.uid, "Reply FIRST")
+    first = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, first)).admission
     await model.reply(await model.request(), Text("FIRST"))
     await recorded(history_service, session_id, first_receipt.cursor - 1)
     prefix = list((await history_service.reader.read_session_events(session_id, limit=1000)).entries)
-    second = await dispatcher.submit_input(session_id, second_id, sandbox.uid, "Reply OFFLINE")
+    second = await dispatcher.submit_input(session_id, second_id, "Reply OFFLINE")
     second_receipt = (await admitted(dispatcher, second)).admission
     request = await model.request()
     remote = gateway_service.environment_runtime_client()
@@ -293,7 +292,7 @@ async def test_history_outage_replays_the_runtime_journal_and_resumes_the_reader
         events.assert_contiguous(complete)
 
         third_id = str(uuid4())
-        third = await dispatcher.submit_input(session_id, third_id, sandbox.uid, "Reply AFTER HISTORY")
+        third = await dispatcher.submit_input(session_id, third_id, "Reply AFTER HISTORY")
         third_receipt = (await admitted(dispatcher, third)).admission
         next_request = await model.request()
         assert next_request.user_texts == ["Reply FIRST", "Reply OFFLINE", "Reply AFTER HISTORY"]
@@ -314,16 +313,13 @@ async def test_workload_reads_the_live_session_after_history_restarts(
     dispatcher: SessionDispatcherClient,
     history_service: GoHistoryService,
     sandbox: SandboxCluster,
-    control: EnvironmentRuntimeControl,
+    control: config_pb2.EnvironmentRuntimeControl,
     start_runtime: Callable[[], Awaitable[RunnerProcess]],
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    assert isinstance(control.security, MTLS)
+    assert control.security.mode == "mtls"
     tls = control.security.tls
-    assert tls.ca_file is not None
-    assert tls.key_file is not None
-    assert tls.cert_file is not None
     credentials = grpc.ssl_channel_credentials(
         root_certificates=await asyncio.to_thread(Path(tls.ca_file).read_bytes),
         private_key=await asyncio.to_thread(Path(tls.key_file).read_bytes),
@@ -332,7 +328,7 @@ async def test_workload_reads_the_live_session_after_history_restarts(
     await start_runtime()
     session_id = await create_and_wait(dispatcher, spec, sandbox.execution_identity)
     first_id, second_id = (str(uuid4()) for _ in range(2))
-    initial = await dispatcher.submit_input(session_id, first_id, sandbox.uid, "Reply FIRST")
+    initial = await dispatcher.submit_input(session_id, first_id, "Reply FIRST")
     first_receipt = (await admitted(dispatcher, initial)).admission
     await model.reply(await model.request(), Text("FIRST"))
     await recorded(history_service, session_id, first_receipt.cursor - 1)
@@ -353,7 +349,7 @@ async def test_workload_reads_the_live_session_after_history_restarts(
     ) as reader:
         retained = await reader.read_session_events(session_id, limit=len(prefix.entries))
         assert retained.entries == prefix.entries
-        next_input = await dispatcher.submit_input(session_id, second_id, sandbox.uid, "Reply SECOND")
+        next_input = await dispatcher.submit_input(session_id, second_id, "Reply SECOND")
         next_receipt = (await admitted(dispatcher, next_input)).admission
         request = await model.request()
         assert request.user_texts == ["Reply FIRST", "Reply SECOND"]

@@ -17,7 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/executortest"
 	"github.com/agentydragon/ducktape/agentplane/environments/testing/servicetest"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -58,12 +58,11 @@ func TestMain(m *testing.M) {
 }
 
 // fixture is a namespace holding the default and an extra PolicySet, an Executor launching there, and the
-// PolicyService, Session Dispatcher and History Service it calls.
+// PolicyService and Session Dispatcher it calls.
 type fixture struct {
 	namespace  string
-	caller     store.ServiceAccount
+	caller     store.IdentityCaller
 	dispatcher *recordingDispatcher
-	history    *fakeHistory
 	executor   *Executor
 	// records are the Sandboxes EnvironmentService launched.
 	records servicetest.Records
@@ -77,14 +76,13 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	namespace := fmt.Sprintf("orchestration-test-%d", namespaces.Add(1))
 	dispatcher := &recordingDispatcher{openings: map[string]*dispatcherpb.Session{}}
-	history := &fakeHistory{summaries: map[string]*historypb.SessionSummary{}}
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatal(err)
 	}
 	// Launches read Sandbox records and their Identities only; no Pod or ServiceAccount exists here.
 	objects := fake.NewClientBuilder().WithScheme(scheme).Build()
-	identities := policyservice.New(t, objects, namespace, peertls.ActionsURI)
+	identities := policyservice.New(t, namespace, peertls.ActionsURI)
 	for _, name := range []string{testDefaultPolicy, testExtraPolicy} {
 		identities.SeedDatabasePolicySet(t, name, policyapi.PolicySetSpec{Rules: []policyapi.Rule{{
 			Type: "egress", Hosts: []string{"test.invalid"},
@@ -99,22 +97,15 @@ func newFixture(t *testing.T) fixture {
 		Presets: json.RawMessage(testPresets),
 	}, policy, environment,
 		dispatcherpb.NewSessionDispatcherClient(serve(t, func(s *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(s, dispatcher) })),
-		historypb.NewHistoryServiceClient(serve(t, func(s *grpc.Server) { historypb.RegisterHistoryServiceServer(s, history) })), 30*time.Second, time.Second)
+		30*time.Second, time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
+	caller := identities.CreateIdentityAndWait(t, "test-caller")
 	return fixture{
-		namespace: namespace, caller: store.ServiceAccount{Namespace: namespace, Name: "test-caller"},
-		dispatcher: dispatcher, history: history, executor: executor, records: records,
+		namespace: namespace, caller: store.IdentityCaller{Identity: store.Identity{Name: caller.Name, UID: caller.UID}},
+		dispatcher: dispatcher, executor: executor, records: records,
 		identities: identities, policy: policy,
-	}
-}
-
-func (f fixture) serviceBackend() backendClients {
-	return backendClients{
-		environment: f.executor.environment,
-		dispatcher:  f.executor.dispatcher,
-		history:     f.executor.history,
 	}
 }
 
@@ -135,7 +126,7 @@ func (f fixture) findSandbox(t *testing.T, name string) *environmentpb.Environme
 		t.Fatal(err)
 	}
 	for _, sandbox := range response.GetItems() {
-		if sandbox.GetTarget().GetName() == name {
+		if sandbox.GetName() == name {
 			return sandbox
 		}
 	}
@@ -163,11 +154,11 @@ func serve(t *testing.T, register func(*grpc.Server), serverOptions ...grpc.Serv
 
 // attempt runs one attempt at action as caller. Execute is attempt under worker.Hold, whose lease only the worker
 // makes.
-func (f fixture) attempt(t *testing.T, caller store.ServiceAccount, action, arguments string) executortest.Attempt {
+func (f fixture) attempt(t *testing.T, caller store.Caller, action, arguments string) executortest.Attempt {
 	t.Helper()
 	outcome, err := f.executor.attempt(t.Context(), store.ExecutionRequest{
 		RequestID: uuid.New(), Action: store.ActionIdentity{Group: f.executor.group, Name: action},
-		Arguments: json.RawMessage(arguments), Caller: store.ServiceAccountCaller{Account: caller},
+		Arguments: json.RawMessage(arguments), Caller: caller,
 	})
 	return executortest.Attempt{T: t, Outcome: outcome, Err: err}
 }
@@ -258,11 +249,10 @@ func (f fixture) identityGrant(t *testing.T, identity auth.Identity) policyapi.P
 // refusal while that is set. Its reads answer from the openings and Dispatches a test has it hold.
 type recordingDispatcher struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
-	mu         sync.Mutex
-	requests   []proto.Message
-	refusal    error
-	openings   map[string]*dispatcherpb.Session
-	dispatches []*dispatcherpb.Dispatch
+	mu       sync.Mutex
+	requests []proto.Message
+	refusal  error
+	openings map[string]*dispatcherpb.Session
 }
 
 func (d *recordingDispatcher) record(request proto.Message) error {
@@ -285,35 +275,22 @@ func (d *recordingDispatcher) received() []proto.Message {
 	return append([]proto.Message{}, d.requests...)
 }
 
-func (d *recordingDispatcher) CreateSession(_ context.Context, request *dispatcherpb.CreateSessionRequest) (*dispatcherpb.CreateSessionResponse, error) {
-	if err := d.record(request); err != nil {
-		return nil, err
-	}
-	opening := &dispatcherpb.Session{
-		SessionId: request.GetSessionId(), Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
-	}
-	opening.Placement = request.GetSpec().GetPlacement()
-	return &dispatcherpb.CreateSessionResponse{Session: opening}, nil
-}
-
 func (d *recordingDispatcher) SubmitInput(_ context.Context, request *dispatcherpb.SubmitInputRequest) (*dispatcherpb.SubmitInputResponse, error) {
 	if err := d.record(request); err != nil {
 		return nil, err
 	}
 	return &dispatcherpb.SubmitInputResponse{Dispatch: &dispatcherpb.Dispatch{
 		CommandId: request.GetCommandId(), SessionId: request.GetSessionId(),
-		SandboxUid: request.GetExpectedSandboxUid(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
+		State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER,
 	}}, nil
 }
 
-// hold has the Dispatcher hold opening, and dispatches after those it holds.
-func (d *recordingDispatcher) hold(opening *dispatcherpb.Session, dispatches ...*dispatcherpb.Dispatch) {
+func (d *recordingDispatcher) hold(opening *dispatcherpb.Session) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if opening != nil {
 		d.openings[opening.GetSessionId()] = opening
 	}
-	d.dispatches = append(d.dispatches, dispatches...)
 }
 
 func (d *recordingDispatcher) GetSession(_ context.Context, request *dispatcherpb.GetSessionRequest) (*dispatcherpb.GetSessionResponse, error) {
@@ -324,108 +301,4 @@ func (d *recordingDispatcher) GetSession(_ context.Context, request *dispatcherp
 		return nil, status.Error(codes.NotFound, "dispatch not found")
 	}
 	return &dispatcherpb.GetSessionResponse{Session: opening}, nil
-}
-
-// ListDispatches answers a Session's Dispatches, oldest first.
-func (d *recordingDispatcher) ListDispatches(_ context.Context, request *dispatcherpb.ListDispatchesRequest) (*dispatcherpb.ListDispatchesResponse, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	response := &dispatcherpb.ListDispatchesResponse{}
-	for _, dispatch := range d.dispatches {
-		if dispatch.GetSessionId() == request.GetFilter().GetSessionId() {
-			response.Dispatches = append(response.Dispatches, dispatch)
-		}
-	}
-	return response, nil
-}
-
-func (d *recordingDispatcher) InterruptTurn(_ context.Context, request *dispatcherpb.InterruptTurnRequest) (*dispatcherpb.InterruptTurnResponse, error) {
-	if err := d.record(request); err != nil {
-		return nil, err
-	}
-	return &dispatcherpb.InterruptTurnResponse{Dispatch: &dispatcherpb.Dispatch{CommandId: request.GetCommandId(), SessionId: request.GetSessionId(), State: dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER}}, nil
-}
-
-// fakeHistory is a History Service holding the summaries a test gives it, or refusing every read while refusal is set.
-type fakeHistory struct {
-	historypb.UnimplementedHistoryServiceServer
-	mu        sync.Mutex
-	summaries map[string]*historypb.SessionSummary
-	refusal   error
-	follow    func(*historypb.FollowSessionRequest, grpc.ServerStreamingServer[historypb.FollowSessionResponse]) error
-}
-
-func (h *fakeHistory) hold(summaries ...*historypb.SessionSummary) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for _, summary := range summaries {
-		h.summaries[summary.GetSessionId()] = summary
-	}
-}
-
-func (h *fakeHistory) refuse(err error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.refusal = err
-}
-
-func (h *fakeHistory) GetSessionSummary(_ context.Context, request *historypb.GetSessionSummaryRequest) (*historypb.SessionSummary, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.refusal != nil {
-		return nil, h.refusal
-	}
-	summary, held := h.summaries[request.GetSessionId()]
-	if !held {
-		return nil, status.Error(codes.NotFound, "session history not found")
-	}
-	return summary, nil
-}
-
-// BatchGetSessionSummaries refuses more than 200 Sessions, as the History Service does.
-func (h *fakeHistory) BatchGetSessionSummaries(_ context.Context, request *historypb.BatchGetSessionSummariesRequest) (*historypb.BatchGetSessionSummariesResponse, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.refusal != nil {
-		return nil, h.refusal
-	}
-	if len(request.GetSessionIds()) > 200 {
-		return nil, status.Error(codes.InvalidArgument, "too many Sessions in one summary read")
-	}
-	response := &historypb.BatchGetSessionSummariesResponse{}
-	for _, id := range request.GetSessionIds() {
-		if summary, held := h.summaries[id]; held {
-			response.Summaries = append(response.Summaries, summary)
-		}
-	}
-	return response, nil
-}
-
-// FindSessions finds by Sandbox UID only, the one match the executor uses.
-func (h *fakeHistory) FindSessions(_ context.Context, request *historypb.FindSessionsRequest) (*historypb.FindSessionsResponse, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.refusal != nil {
-		return nil, h.refusal
-	}
-	response := &historypb.FindSessionsResponse{}
-	for id, summary := range h.summaries {
-		if summary.GetSandbox().GetUid() == request.GetSandboxUid() {
-			response.Sessions = append(response.Sessions, &historypb.SessionSandbox{SessionId: id, Sandbox: summary.GetSandbox()})
-		}
-	}
-	return response, nil
-}
-
-func (h *fakeHistory) FollowSession(request *historypb.FollowSessionRequest, stream grpc.ServerStreamingServer[historypb.FollowSessionResponse]) error {
-	h.mu.Lock()
-	follow, refused := h.follow, h.refusal
-	h.mu.Unlock()
-	if refused != nil {
-		return refused
-	}
-	if follow == nil {
-		return status.Error(codes.Unimplemented, "no test follow")
-	}
-	return follow(request, stream)
 }

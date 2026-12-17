@@ -22,6 +22,14 @@ structure Expando where
   key : String
   kind : ExpandoKind
 
+/-- Whether [HostEnsureCanCompileStrings](https://tc39.es/ecma262/#sec-hostensurecancompilestrings)
+permits the Function constructor, for example under a Content Security Policy
+without `'unsafe-eval'`. -/
+inductive StringCompilation where
+  | allowed
+  | blocked
+  deriving BEq
+
 /-- A Window realm adds DOM observations and app bindings to the standard
 ECMAScript runtime. The parent configuration contains the ECMAScript inputs. -/
 structure Config extends ECMAScriptStartup.Config where
@@ -32,6 +40,8 @@ structure Config extends ECMAScriptStartup.Config where
   undefinedGlobals : List String := []
   expandos : List Expando := []
   recordListenerArguments : Bool := false
+  /-- `none` leaves every Function constructor call unanswered. -/
+  stringCompilation : Option StringCompilation := none
 
 /-- Argument shape recorded by the browser wrapper without reading option properties. -/
 structure ListenerArguments where
@@ -49,6 +59,7 @@ def eventTargetKind (config : Config) : String → Option EventTarget.TargetKind
 
 inductive Frame where
   | enqueueMicrotask (callback : WVal)
+  | finishMicrotask
   | listenerKind (receiver : WVal) (args : List WVal)
   | optionKind (receiver : WVal) (args : List WVal) (kind : String)
   | eventOptions (read : EventTarget.OptionsRead)
@@ -56,12 +67,11 @@ inductive Frame where
 
 structure State extends ECMAScriptStartup.State where
   events : Events := {}
-  expandoValues : List ((String × String) × WVal) := []
-  callableExpandos : List (String × String) := []
+  expandoValues : List ((String × String) × HostWrite) := []
   channels : MessageChannels.State := {}
   mutationObservers : MutationObserver.State := {}
-  microtasks : Array WVal := #[]
   dom : DOM.State := {}
+  functions : Array DynamicFunction.Body := #[]
   pending : List (Sum ECMAScriptStartup.Frame Frame) := []
 
 structure RealmState (Input : Type) extends toWindow : State where
@@ -69,19 +79,16 @@ structure RealmState (Input : Type) extends toWindow : State where
 
 abbrev Next := HostDispatch.Next State Frame
 
-def State.expando? (s : State) (owner key : String) : Option WVal :=
+def State.expando? (s : State) (owner key : String) : Option HostWrite :=
   s.expandoValues.lookup (owner, key)
 
 def Config.allowsExpando (config : Config) (owner key : String) (kind : ExpandoKind) : Bool :=
   config.expandos.any fun e => e.owner == owner && e.key == key && e.kind == kind
 
-def setExpando (s : State) (owner key : String) (value : WVal) (callable : Bool) :
-    HostResult × State :=
+def setExpando (s : State) (owner key : String) (value : HostWrite) : HostResult × State :=
   let slot := (owner, key)
-  let callableExpandos := s.callableExpandos.filter (· != slot)
   (.ret .undef, {s with
-    expandoValues := (slot, value) :: s.expandoValues.filter (fun entry => entry.1 != slot)
-    callableExpandos := if callable then slot :: callableExpandos else callableExpandos})
+    expandoValues := (slot, value) :: s.expandoValues.filter (fun entry => entry.1 != slot)})
 
 def tracePortAssignment (s : State) (assignment : HostResult × MessageChannels.State) :
     HostResult × State :=
@@ -122,6 +129,23 @@ def windowCall? : String → Option WindowCall
 
 def callable (name : String) : Bool := (windowCall? name).isSome
 
+/-- The Function constructor and the functions it made. Runs before the
+ECMAScript dispatcher so that no other handler answers `%Function%`. A blocked
+realm throws EvalError only once every argument is a primitive string: then no
+coercion can run first, whichever order the engine coerces and checks in. -/
+def startFunction (config : Config) (msg : Told) (s : State) : Option Next := do
+  let .host name _ args _ := msg | none
+  match config.stringCompilation with
+  | some .allowed =>
+    let (request, functions) ← DynamicFunction.start "window" msg s.functions
+    return ⟨request, {s with functions}, none⟩
+  | some .blocked =>
+    guard (name == IntrinsicName.function)
+    unless args.all (· matches .prim (.str _)) do
+      return ⟨.unknown "a blocked Function constructor call coerces a non-string argument", s, none⟩
+    return ⟨.throw (.error .eval "Function: string compilation is blocked"), s, none⟩
+  | none => none
+
 def start (config : Config) (msg : Told) (s : State) : Option Next := do
   if let some (next, dom) := DOM.talk msg s.dom then
     let calls := if dom.canvasImage.contexts.size != s.dom.canvasImage.contexts.size then
@@ -158,7 +182,8 @@ def start (config : Config) (msg : Told) (s : State) : Option Next := do
 def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :=
   match frame, reply with
   | .enqueueMicrotask callback, .value (.prim (.str "function")) =>
-    ⟨.done (.prim .undef), {s with calls := s.calls.push "queueMicrotask", microtasks := s.microtasks.push callback}, none⟩
+    ⟨.enqueueMicrotask callback, {s with calls := s.calls.push "queueMicrotask"}, some .finishMicrotask⟩
+  | .finishMicrotask, .value (.prim .undef) => ⟨.done (.prim .undef), s, none⟩
   | .enqueueMicrotask _, .value (.prim (.str _)) => ⟨.throw (.error .type "queueMicrotask callback is not a function"), s, none⟩
   | .listenerKind self args, .value (.prim (.str name)) =>
     let kind := toString name
@@ -176,6 +201,9 @@ def resume (config : Config) (frame : Frame) (reply : Told) (s : State) : Next :
 
 def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue × State) := do
   if let .property owner key := r then
+    -- A stored expando supersedes initial DOM absence. Defer to
+    -- windowGetValue so handed objects keep their original handles.
+    guard (s.expando? owner key).isNone
     if let some value := s.mutationObservers.ref owner key then return (value, s)
     if let some value := MessageChannels.portRef s.channels owner key then
       return (value, {s with calls := s.calls.push key})
@@ -190,21 +218,25 @@ def windowRef (config : Config) (r : HostRef) (s : State) : Option (HostValue ×
     if let some value := ECMAScriptStartup.errorConstructor config.toConfig name then return (value, s)
   (config.readOnlyRefs.lookup r).map (·, s)
 
-def windowSet (config : Config) (owner key : String) (value : Primitive) (s : State) :
-    Option (HostResult × State) :=
-  ((DOM.write s.dom owner key value).map fun (result, dom) => (result, {s with dom})).orElse fun _ =>
-    match MessageChannels.setPrimitive s.channels owner key value with
-    | some assignment => some (tracePortAssignment s assignment)
-    | none =>
-      if config.allowsExpando owner key .primitive then some (setExpando s owner key (.prim value) false)
-      else none
+def windowSet (config : Config) (owner key : String) (value : HostWrite) (s : State) :
+    Option (HostResult × State) := do
+  if let .prim primitive := value then
+    if let some (result, dom) := DOM.write s.dom owner key primitive then
+      return (result, {s with dom})
+  if let some assignment := MessageChannels.setHandler s.channels owner key value then
+    return tracePortAssignment s assignment
+  let kind := match value with
+    | .prim _ => ExpandoKind.primitive
+    | .handle .. => ExpandoKind.handle
+  guard (config.allowsExpando owner key kind)
+  return setExpando s owner key value
 
 def windowGetValue (config : Config) (owner key : String) (s : State) : Option (WVal × State) :=
   ((DOM.readValue s.dom owner key).orElse fun _ =>
     (MessageChannels.getHandler s.channels owner key).orElse fun _ =>
       ((config.readOnlyValues.lookup (owner, key)).map WVal.prim).orElse fun _ =>
         if config.expandos.any (fun e => e.owner == owner && e.key == key) then
-          some ((s.expando? owner key).getD (.prim .undef))
+          some (((s.expando? owner key).map HostWrite.value).getD (.prim .undef))
         else none).map (·, s)
 
 def windowObject (config : Config) (name : String) : Option HostObjectIdentity :=
@@ -213,10 +245,11 @@ def windowObject (config : Config) (name : String) : Option HostObjectIdentity :
         WebName.requestAnimationFrame].contains name || HostPremises.windowFeatureFunctions.contains name ||
       (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       name == MutationObserver.observe then some {identity := name}
+  else if config.stringCompilation == some .allowed && DynamicFunction.isIdentity name then some {identity := name}
   else (MessageChannels.identity? name).orElse fun _ => DOM.hostObject config.dom name
 
 def windowTypeof (config : Config) (name : String) : Option String :=
-  if callable name then some "function"
+  if callable name || (config.stringCompilation == some .allowed && DynamicFunction.isIdentity name) then some "function"
   else if (config.root.map Prod.snd) == some name || MutationObserver.isObserverIdentity name ||
       (MessageChannels.identity? name).isSome then some "object"
   else DOM.hostTypeof config.dom name
@@ -235,13 +268,6 @@ continuation stack, so calls can cross the boundary in either direction. -/
   hostSet := fun owner key value s =>
     ((ECMAScriptStartup.hostSet owner key value s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowSet config owner key value s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
-  hostSetHandle := fun owner key handle isCallable s =>
-    let result := match MessageChannels.setHandle s.channels owner key handle isCallable with
-      | some assignment => some (tracePortAssignment s.toWindow assignment)
-      | none =>
-        if config.allowsExpando owner key .handle then some (setExpando s.toWindow owner key (.handle handle) isCallable)
-        else none
-    result.map fun (v, window) => (v, {s with toWindow := window})
   hostGetValue := fun owner key s =>
     ((ECMAScriptStartup.hostGetValue owner key s.toWindow.toState).map fun (v, js) => (v, {s with toWindow := {s.toWindow with toState := js}})).orElse
       fun _ => (windowGetValue config owner key s.toWindow).map fun (v, window) => (v, {s with toWindow := window})
@@ -251,14 +277,17 @@ continuation stack, so calls can cross the boundary in either direction. -/
     some (tag.map (fun t => .ret (.str t)) |>.getD (.unknown s!"typeof {n}"), s)
   hostObject := fun name => (ECMAScriptStartup.hostObject name).orElse fun _ => windowObject config name
   hostTypeof := fun name => (ECMAScriptStartup.hostTypeof name).orElse fun _ => windowTypeof config name
-  hostInObject := DOM.canObserveIn
-  hostIn := fun owner key s => (DOM.inProperty config.dom s.dom owner key).map (·, s)
+  hostInObject := fun owner => DOM.canObserveIn owner || config.expandos.any (·.owner == owner)
+  hostIn := fun owner key s =>
+    if (s.toWindow.expando? owner key).isSome then some (true, s)
+    else (DOM.inProperty config.dom s.dom owner key).map (·, s)
   step := fun fn self args s =>
     let (result, js, input) := ECMAScriptStartup.step services fn self args s.toWindow.toState s.input
     (result, {s with toWindow := {s.toWindow with toState := js}, input})
-  talk := HostDispatch.talk
+  talk := HostDispatch.talk ECMAScriptStartup.receiverName?
     (fun msg s =>
-      ((ECMAScriptStartup.start services callable msg s.toWindow.toState s.input).map fun next =>
+      ((startFunction config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr).orElse fun _ =>
+      ((ECMAScriptStartup.start config.toConfig services callable msg s.toWindow.toState s.input).map fun next =>
         next.map (fun (js, input) => {s with toWindow := {s.toWindow with toState := js}, input}) Sum.inl).orElse fun _ =>
         (start config msg s.toWindow).map fun next => next.map (fun window => {s with toWindow := window}) Sum.inr)
     (fun frame msg s =>

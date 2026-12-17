@@ -5,36 +5,41 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 )
 
 // Maintenance expires GitHub's optional webhook bodies, cached receipts and observations. It makes no GitHub API
 // calls, and runs even when the GitHub source is disabled. Published mailbox content has its own lifetime.
 type Maintenance struct {
-	Fanout    *fanout.Coordinator
-	Retention settings.Retention
-	// Zero disables branch reconciliation when the GitHub provider is disabled.
-	BranchRefreshInterval time.Duration
+	Fanout *fanout.Coordinator
+	// Retention reads the GitHub block's retention settings only; an absent block takes their defaults.
+	Retention *notificationconfig.GitHub
+	// Provider is nil when only retention runs.
+	Provider *Provider
 }
 
-// Cleanup deletes one bounded page of expired GitHub state and expires optional bodies independently.
+// Cleanup restores missing source schedules and expires one page of GitHub state.
 func (m Maintenance) Cleanup(ctx context.Context) error {
 	now := time.Now()
-	if m.BranchRefreshInterval > 0 {
-		if err := m.Fanout.ScheduleIdleBranches(ctx, now.Add(-m.BranchRefreshInterval)); err != nil {
+	if p := m.Provider; p != nil {
+		if err := m.Fanout.ScheduleIdleBranches(ctx, now.Add(-p.state.Freshness())); err != nil {
+			return err
+		}
+		if err := m.Fanout.ScheduleIdlePullRequests(ctx, p.appID, p.prRepairInterval); err != nil {
 			return err
 		}
 	}
-	if m.Retention.PayloadHours != nil {
-		cutoff := now.Add(-time.Duration(*m.Retention.PayloadHours) * time.Hour)
+	if !durations.RawBodiesKeptIndefinitely(m.Retention) {
+		cutoff := now.Add(-durations.RawBodyRetention(m.Retention))
 		if err := m.Fanout.CleanupPayloads(ctx, cutoff); err != nil {
 			return err
 		}
 	}
-	if m.Retention.Hours != nil {
-		return m.Fanout.Cleanup(ctx, now.Add(-time.Duration(*m.Retention.Hours)*time.Hour))
+	if !durations.FactsKeptIndefinitely(m.Retention) {
+		return m.Fanout.Cleanup(ctx, now.Add(-durations.FactRetention(m.Retention)))
 	}
 	return nil
 }
@@ -53,7 +58,7 @@ func (m Maintenance) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			slog.WarnContext(ctx, "GitHub retention unavailable; retrying", "error", err)
+			slog.WarnContext(ctx, "GitHub maintenance unavailable; retrying", "error", err)
 			delay = 5 * time.Second
 		}
 		timer.Reset(delay)

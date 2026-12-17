@@ -3,7 +3,7 @@
 BuildBuddy supplies hosted Bazel runners, remote execution, and build artifacts.
 This directory owns the tools and integration code specific to that service.
 
-- [`bbr.py`](bbr.py) wraps `bb remote` with session metadata, a Git-base check,
+- [`bbr/`](bbr/bbr.py) wraps `bb remote` with session metadata, a Git-base check,
   and inner invocation-ID tracking. The repo-root [`.bbrc`](../../.bbrc) supplies
   native runner defaults for both `bbr` and GitHub Actions.
 - [`bbapi/`](bbapi/) contains our Go API CLI, distinct from upstream `bb`.
@@ -21,6 +21,7 @@ This directory owns the tools and integration code specific to that service.
   [remote execution](docs/remote.md), and [RBE workflows](docs/rbe_workflows.md).
   [Service reuse](docs/service_reuse.md) covers recycling, snapshot publication,
   service compatibility, fresh test state, and local fixture lifecycles.
+  [Deployment options](docs/deployment_options.md) gates self-hosted and GitLab topologies.
   [`debug/`](debug/) holds investigations; [`x/`](x/) holds experimental tools.
 - [Snapshot reuse plan](plans/snapshot-reuse/README.md) records checked BuildBuddy
   defaults and an approval-gated validation proposal.

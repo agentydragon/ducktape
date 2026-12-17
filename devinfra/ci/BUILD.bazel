@@ -131,12 +131,6 @@ py_test(
 )
 
 py_library(
-    name = "release_metadata",
-    srcs = ["release_metadata.py"],
-    visibility = ["//:__subpackages__"],
-)
-
-py_library(
     name = "plan_releases",
     srcs = ["plan_releases.py"],
     visibility = ["//:__subpackages__"],
@@ -275,12 +269,6 @@ py_binary(
 )
 
 py_binary(
-    name = "release_metadata_bin",
-    main_module = "devinfra.ci.release_metadata",
-    deps = [":release_metadata"],
-)
-
-py_binary(
     name = "bazel_ci_bin",
     main_module = "devinfra.ci.bazel_ci",
     deps = [":bazel_ci"],
@@ -311,15 +299,6 @@ py_test(
         "//:conftest",
         "@pypi//pytest_bazel",
         "@rules_python//python/runfiles",
-    ],
-)
-
-py_test(
-    name = "test_release_metadata",
-    srcs = ["test_release_metadata.py"],
-    deps = [
-        ":release_metadata",
-        "@pypi//pytest_bazel",
     ],
 )
 

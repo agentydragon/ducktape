@@ -104,6 +104,50 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
+      - ducktape-images-gitlab
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - ducktape-images-gitlab-ci
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-registry-notifications
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
+      - gitlab-registry-webhook
+    resources:
+      - secrets
+    verbs:
+      - get
+      - update
+      - patch
+      - delete
+  - apiGroups:
+      - ""
+    resourceNames:
       - finance-agent-agentplane
     resources:
       - secrets
@@ -170,7 +214,7 @@ rules:
   - apiGroups:
       - ""
     resourceNames:
-      - haku-state-gitlab-agentplane
+      - health-insurance-finance-agent
     resources:
       - secrets
     verbs:
@@ -204,17 +248,6 @@ rules:
       - ""
     resourceNames:
       - haku-state-gitlab-flux-write
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resourceNames:
-      - haku-state-gitlab-runtime
     resources:
       - secrets
     verbs:
@@ -382,84 +415,6 @@ subjects:
     name: opentofu-gitlab
     namespace: crossplane-system
 ---
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: opentofu-gitlab
-  namespace: gitlab-demo
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - gitlab-registry
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-    verbs:
-      - create
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: rolebindingc848ea3692bd4e5439f6b412e9199526df62de2b5d
-  namespace: gitlab-demo
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: opentofu-gitlab
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: opentofu-gitlab
-    namespace: crossplane-system
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
-metadata:
-  name: opentofu-gitlab
-  namespace: gitlab-ci
-rules:
-  - apiGroups:
-      - ""
-    resourceNames:
-      - gitlab-runner
-    resources:
-      - secrets
-    verbs:
-      - get
-      - update
-      - patch
-      - delete
-  - apiGroups:
-      - ""
-    resources:
-      - secrets
-    verbs:
-      - create
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: rolebindingc848ea3692bd4e5439f6b412e9199526df62de2b5d
-  namespace: gitlab-ci
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: opentofu-gitlab
-subjects:
-  - apiGroup: ""
-    kind: ServiceAccount
-    name: opentofu-gitlab
-    namespace: crossplane-system
----
 apiVersion: opentofu.upbound.io/v1beta1
 kind: ProviderConfig
 metadata:
@@ -523,6 +478,7 @@ spec:
         visibility_level = "private"
       }
 
+      # GitLab uses a zero projects limit to disable personal-namespace project creation.
       resource "gitlab_user" "agentydragon" {
         name              = data.kubernetes_secret_v1.oidc.data["name"]
         username          = data.kubernetes_secret_v1.oidc.data["username"]
@@ -531,7 +487,7 @@ spec:
         is_admin          = false
         can_create_group  = false
         skip_confirmation = true
-        projects_limit    = 0
+        projects_limit    = 100
       }
 
       resource "gitlab_user_identity" "agentydragon" {
@@ -553,177 +509,6 @@ spec:
         title      = each.key
         key        = each.value.key
         expires_at = each.value.expires_at
-      }
-
-      resource "gitlab_project" "acceptance" {
-        # checkov:skip=CKV_GLB_1:Required MR approvals are Premium; evaluate Free without enforcing two reviewers.
-        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium; this repo contains only disposable acceptance fixtures.
-        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium; the delivery acceptance fixture includes unsigned synthetic commits.
-        name                            = "Acceptance"
-        path                            = "acceptance"
-        description                     = "Private GitLab delivery acceptance project"
-        namespace_id                    = tonumber(gitlab_group.platform.id)
-        visibility_level                = "private"
-        default_branch                  = "main"
-        initialize_with_readme          = true
-        repository_access_level         = "private"
-        builds_access_level             = "private"
-        merge_requests_access_level     = "private"
-        container_registry_access_level = "private"
-      }
-
-      resource "gitlab_branch_protection" "acceptance_main" {
-        project          = gitlab_project.acceptance.id
-        branch           = "main"
-        allowed_to_push  = [{ access_level = "maintainer" }]
-        allowed_to_merge = [{ access_level = "maintainer" }]
-        allow_force_push = false
-      }
-
-      resource "gitlab_deploy_key" "acceptance" {
-        for_each = var.project_deploy_keys
-
-        project    = gitlab_project.acceptance.id
-        title      = each.key
-        key        = each.value.key
-        can_push   = each.value.can_push
-        expires_at = each.value.expires_at
-      }
-
-      resource "gitlab_project_access_token" "flux" {
-        project      = gitlab_project.acceptance.id
-        name         = "gitlab-flux"
-        description  = "Read the Git source and push Flux image updates for the acceptance project"
-        access_level = "maintainer"
-        scopes       = ["read_repository", "write_repository"]
-
-        rotation_configuration = {
-          expiration_days    = 90
-          rotate_before_days = 14
-        }
-      }
-
-      resource "gitlab_project_access_token" "proof" {
-        project      = gitlab_project.acceptance.id
-        name         = "gitlab-proof"
-        description  = "Push unprotected proof branches and read acceptance project metadata"
-        access_level = "developer"
-        scopes       = ["read_api", "write_repository"]
-
-        rotation_configuration = {
-          expiration_days    = 90
-          rotate_before_days = 14
-        }
-      }
-
-      data "gitlab_user" "flux" {
-        user_id = gitlab_project_access_token.flux.user_id
-      }
-
-      resource "gitlab_project_deploy_token" "registry" {
-        project  = gitlab_project.acceptance.id
-        name     = "gitlab-registry-pull"
-        username = "gitlab-registry-reader"
-        scopes   = ["read_registry"]
-      }
-
-      resource "gitlab_user_runner" "acceptance" {
-        runner_type = "project_type"
-        project_id  = tonumber(gitlab_project.acceptance.id)
-        description = "gitlab project runner"
-        untagged    = true
-        tag_list    = []
-      }
-
-      resource "random_password" "flux_webhook" {
-        length  = 40
-        special = false
-      }
-
-      locals {
-        flux_receiver_url = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.flux_webhook.result, "gitlab", "flux-system"]))}"
-      }
-
-      resource "gitlab_project_hook" "flux_receiver" {
-        project                 = gitlab_project.acceptance.id
-        url                     = local.flux_receiver_url
-        name                    = "Flux GitOps receiver"
-        description             = "Notify Flux when Git source or pipeline status changes"
-        token                   = random_password.flux_webhook.result
-        push_events             = true
-        pipeline_events         = true
-        tag_push_events         = false
-        enable_ssl_verification = true
-      }
-
-      resource "kubernetes_secret_v1" "flux_git" {
-        metadata {
-          name      = "gitlab-git"
-          namespace = "flux-system"
-        }
-
-        data = {
-          username = data.gitlab_user.flux.username
-          password = gitlab_project_access_token.flux.token
-        }
-      }
-
-      resource "kubernetes_secret_v1" "proof_token" {
-        metadata {
-          name      = "gitlab-proof"
-          namespace = "gitlab"
-        }
-
-        data = {
-          username = "oauth2"
-          token    = gitlab_project_access_token.proof.token
-        }
-      }
-
-      resource "kubernetes_secret_v1" "registry_pull" {
-        for_each = toset(["flux-system", "gitlab-demo"])
-
-        metadata {
-          name      = "gitlab-registry"
-          namespace = each.value
-        }
-
-        type = "kubernetes.io/dockerconfigjson"
-
-        data = {
-          ".dockerconfigjson" = jsonencode({
-            auths = {
-              "registry-gitlab.allegedly.works" = {
-                username = gitlab_project_deploy_token.registry.username
-                password = gitlab_project_deploy_token.registry.token
-                auth     = base64encode("${gitlab_project_deploy_token.registry.username}:${gitlab_project_deploy_token.registry.token}")
-              }
-            }
-          })
-        }
-      }
-
-      resource "kubernetes_secret_v1" "flux_webhook" {
-        metadata {
-          name      = "gitlab-webhook"
-          namespace = "flux-system"
-        }
-
-        data = {
-          token = random_password.flux_webhook.result
-        }
-      }
-
-      resource "kubernetes_secret_v1" "runner" {
-        metadata {
-          name      = "gitlab-runner"
-          namespace = "gitlab-ci"
-        }
-
-        data = {
-          "runner-token"              = gitlab_user_runner.acceptance.token
-          "runner-registration-token" = ""
-        }
       }
 
       resource "gitlab_group" "datasets" {
@@ -826,6 +611,52 @@ spec:
           username = "oauth2"
           password = gitlab_project_access_token.thrive[each.key].token
           repo_url = "https://gitlab.allegedly.works/datasets/thrive-scrape.git"
+        }
+      }
+
+      resource "gitlab_project" "health_insurance" {
+        # checkov:skip=CKV_GLB_1:Required approvals are Premium. This private records repository has no MR workflow.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. Insurance records are intentionally private.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium.
+        name                            = "health-insurance"
+        description                     = "Health insurance explanations of benefits, reimbursements, and checks."
+        namespace_id                    = gitlab_user.agentydragon.namespace_id
+        visibility_level                = "private"
+        initialize_with_readme          = true
+        lfs_enabled                     = true
+        repository_access_level         = "private"
+        merge_requests_access_level     = "disabled"
+        builds_access_level             = "disabled"
+        container_registry_access_level = "disabled"
+
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      resource "gitlab_project_access_token" "health_insurance_finance" {
+        project      = gitlab_project.health_insurance.id
+        name         = "health-insurance-finance-agent"
+        access_level = "reporter"
+        scopes       = ["read_repository"]
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+      }
+
+      # Agentplane's egress proxy copies only this token; the finance agent sees a placeholder.
+      resource "kubernetes_secret_v1" "health_insurance_finance" {
+        metadata {
+          name      = "health-insurance-finance-agent"
+          namespace = "gitlab"
+        }
+
+        data = {
+          username = "oauth2"
+          password = gitlab_project_access_token.health_insurance_finance.token
+          repo_url = gitlab_project.health_insurance.http_url_to_repo
         }
       }
 
@@ -1046,9 +877,10 @@ spec:
         group_runners_enabled           = false
         # Pipelines take no caller-supplied variables, so a trigger cannot reshape a job.
         ci_pipeline_variables_minimum_override_role = "no_one_allowed"
-        # The merge gate haku-state's code-change procedure relies on: a merge request merges only
-        # after its pipeline succeeds, so a skipped (`[skip ci]`) or missing pipeline blocks it too.
-        only_allow_merge_if_pipeline_succeeds = true
+        # Off (2026-12-16) so agentydragon can merge past a red pipeline; GitLab CE has no per-user bypass.
+        # Any Maintainer, haku-agent included, can now merge red, skipped or missing pipelines. haku-state's
+        # memory/procedures/code_changes.md names this setting as its merge gate.
+        only_allow_merge_if_pipeline_succeeds = false
 
         lifecycle {
           prevent_destroy = true
@@ -1198,11 +1030,12 @@ spec:
       # schedules, while Terraform keeps project settings and deletion.
       locals {
         haku_memberships = {
-          haku-state    = { project = gitlab_project.haku_state.id, role = "maintainer" }
-          finance-agent = { project = gitlab_project.finance_agent.id, role = "developer" }
-          ledger        = { project = gitlab_project.ledger_and_cpap["ledger"].id, role = "reporter" }
-          cpap-data     = { project = gitlab_project.ledger_and_cpap["cpap-data"].id, role = "reporter" }
-          thrive-scrape = { project = gitlab_project.thrive_scrape.id, role = "reporter" }
+          haku-state       = { project = gitlab_project.haku_state.id, role = "maintainer" }
+          finance-agent    = { project = gitlab_project.finance_agent.id, role = "developer" }
+          health-insurance = { project = gitlab_project.health_insurance.id, role = "reporter" }
+          ledger           = { project = gitlab_project.ledger_and_cpap["ledger"].id, role = "reporter" }
+          cpap-data        = { project = gitlab_project.ledger_and_cpap["cpap-data"].id, role = "reporter" }
+          thrive-scrape    = { project = gitlab_project.thrive_scrape.id, role = "reporter" }
         }
       }
 
@@ -1265,6 +1098,188 @@ spec:
         }
       }
 
+      # Container images built by Ducktape CI. Ducktape's source stays on GitHub; this project holds only
+      # the registry. GitLab refuses to delete, rename or move a project whose registry holds tags.
+      resource "gitlab_project" "ducktape_images" {
+        # checkov:skip=CKV_GLB_1:Required approvals are Premium. The repository stays empty.
+        # checkov:skip=CKV_GLB_3:Secret-file push rules are Premium. The repository stays empty.
+        # checkov:skip=CKV_GLB_4:Signed-commit push rules are Premium. The repository stays empty.
+        name                            = "ducktape"
+        description                     = "Container images built by Ducktape CI. The source is on GitHub; this repository stays empty."
+        namespace_id                    = gitlab_user.agentydragon.namespace_id
+        visibility_level                = "private"
+        initialize_with_readme          = false
+        repository_access_level         = "private"
+        merge_requests_access_level     = "disabled"
+        builds_access_level             = "disabled"
+        container_registry_access_level = "private"
+
+        lifecycle {
+          prevent_destroy = true
+        }
+      }
+
+      locals {
+        registry_host = "registry-gitlab.allegedly.works"
+        # ci: read by github-secrets-sync for GitHub Actions pushes. pull: kubelet pulls and Flux tag scans.
+        ducktape_images_clients = {
+          ci   = { role = "developer", scopes = ["read_registry", "write_registry"] }
+          pull = { role = "reporter", scopes = ["read_registry"] }
+        }
+        # Namespaces pulling from this project: workloads, flux-system tag scans and crossplane-system
+        # Provider packages. Parked manifests (props, cluster/parked) are not listed.
+        ducktape_images_pull_namespaces = join(",", [
+          "activitywatch",
+          "agentplane-staging",
+          "agents-infra",
+          "airlock",
+          "attendant",
+          "buildbuddy-executor",
+          "claude-session-sync",
+          "cli-proxy-api",
+          "cpap-sync",
+          "crossplane-system",
+          "flux-system",
+          "google-mcp",
+          "grocy-sf",
+          "grocy-vallejo",
+          "ha-mcp",
+          "haku-console",
+          "haku-gitlab-ci",
+          "haku-mailbox",
+          "haku-sandbox",
+          "home-assistant",
+          "langfuse",
+          "litellm",
+          "loki-read-proxy",
+          "matrix",
+          "monitoring",
+          "nix-cache",
+          "ollama",
+          "plaid-mcp",
+          "platform-sessions",
+          "roaming-node-controller",
+          "session-backup",
+          "ssh-mcp",
+          "study-casino",
+          "tana-mcp",
+          "thrive-scraper", # gaffer-private
+          "website",
+        ])
+      }
+
+      resource "gitlab_project_access_token" "ducktape_images" {
+        for_each = local.ducktape_images_clients
+
+        project      = gitlab_project.ducktape_images.id
+        name         = "ducktape-images-${each.key}"
+        access_level = each.value.role
+        scopes       = each.value.scopes
+
+        rotation_configuration = {
+          expiration_days    = 90
+          rotate_before_days = 14
+        }
+      }
+
+      data "gitlab_user" "ducktape_images" {
+        for_each = gitlab_project_access_token.ducktape_images
+
+        user_id = each.value.user_id
+      }
+
+      resource "kubernetes_secret_v1" "ducktape_images_ci" {
+        metadata {
+          name      = "ducktape-images-gitlab-ci"
+          namespace = "gitlab"
+        }
+
+        data = {
+          username = data.gitlab_user.ducktape_images["ci"].username
+          password = gitlab_project_access_token.ducktape_images["ci"].token
+        }
+      }
+
+      resource "kubernetes_secret_v1" "ducktape_images_pull" {
+        metadata {
+          name      = "ducktape-images-gitlab"
+          namespace = "gitlab"
+          annotations = {
+            "reflector.v1.k8s.emberstack.com/reflection-allowed"            = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces" = local.ducktape_images_pull_namespaces
+            "reflector.v1.k8s.emberstack.com/reflection-auto-enabled"       = "true"
+            "reflector.v1.k8s.emberstack.com/reflection-auto-namespaces"    = local.ducktape_images_pull_namespaces
+          }
+        }
+
+        type = "kubernetes.io/dockerconfigjson"
+
+        data = {
+          ".dockerconfigjson" = jsonencode({
+            auths = {
+              (local.registry_host) = {
+                username = data.gitlab_user.ducktape_images["pull"].username
+                password = gitlab_project_access_token.ducktape_images["pull"].token
+                auth = base64encode(join(":", [
+                  data.gitlab_user.ducktape_images["pull"].username,
+                  gitlab_project_access_token.ducktape_images["pull"].token,
+                ]))
+              }
+            }
+          })
+        }
+      }
+
+      # Registry push notifications go to the generic `registry` Receiver in `gitlab`
+      # (cluster/cdk8s/gitlab/app.py), which rescans that image's ImageRepository. The URL path,
+      # sha256(token, receiver name, namespace), is the Receiver's only secret, so the GitLab
+      # HelmRelease reads the endpoint from this Secret instead of committed values.
+      resource "random_password" "registry_webhook" {
+        length  = 40
+        special = false
+      }
+
+      resource "kubernetes_secret_v1" "registry_webhook" {
+        metadata {
+          name      = "gitlab-registry-webhook"
+          namespace = "gitlab"
+        }
+
+        data = {
+          token = random_password.registry_webhook.result
+        }
+      }
+
+      resource "kubernetes_secret_v1" "registry_notifications" {
+        metadata {
+          name      = "gitlab-registry-notifications"
+          namespace = "gitlab"
+          # Lets helm-controller upgrade the release as soon as this Secret changes.
+          labels = {
+            "reconcile.fluxcd.io/watch" = "Enabled"
+          }
+        }
+
+        data = {
+          "values.yaml" = yamlencode({
+            global = {
+              registry = {
+                notifications = {
+                  endpoints = [{
+                    name       = "flux"
+                    url        = "https://flux-webhook.allegedly.works/hook/${sha256(join("", [random_password.registry_webhook.result, "registry", "gitlab"]))}"
+                    timeout    = "2s"
+                    maxretries = 3
+                    backoff    = "1s"
+                    ignore     = { actions = ["pull"] }
+                  }]
+                }
+              }
+            }
+          })
+        }
+      }
+
 
       terraform {
         required_version = ">= 1.0"
@@ -1289,16 +1304,6 @@ spec:
         description = "Optional SSH public keys attached to the managed Authentik human account, keyed by GitLab title."
         type = map(object({
           key        = string
-          expires_at = optional(string)
-        }))
-        default = {}
-      }
-
-      variable "project_deploy_keys" {
-        description = "Optional project SSH deploy keys keyed by GitLab title."
-        type = map(object({
-          key        = string
-          can_push   = optional(bool, false)
           expires_at = optional(string)
         }))
         default = {}

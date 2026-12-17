@@ -87,6 +87,10 @@ three different stopping points.
 - `e6a01e12-f1d4-4154-adcc-872c5802af89` — `execution ended before its external effects could be confirmed`.
   Archiving does not settle those effects. We left the block in place.
 
+**December 17 follow-up.** The three attached Environments have since been deleted. The blocked
+Sampler records remain archived with their uncertain effects unresolved; Environment deletion did
+not remove their History or settle those effects.
+
 ## Earlier staging incidents
 
 ### October 27, 2026 · VM compute survived its state mount

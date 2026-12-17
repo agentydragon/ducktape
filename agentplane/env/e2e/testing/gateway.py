@@ -12,10 +12,10 @@ from uuid import UUID
 
 import grpc
 
-from agentplane.env.config import EnvironmentRuntimeControl
+from agentplane.env import config_pb2
 from agentplane.env.runtime.control import environment_runtime_pb2, environment_runtime_pb2_grpc
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
-from agentplane.net.peertls.config import MTLS, TLS, Insecure
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.proto import environment_runtime_state_pb2, identity_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.tls import RUNNER_GATEWAY_TEST_DNS, CertificateAuthority, issue_workload_leaf, make_ca, write_ca
@@ -45,10 +45,13 @@ class _RunnerMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
 
 
 async def bind_incarnation(
-    endpoint: EnvironmentRuntimeControl, sandbox_uid: str, incarnation_uid: str, credentials: grpc.ChannelCredentials
+    endpoint: config_pb2.EnvironmentRuntimeControl,
+    sandbox_uid: str,
+    incarnation_uid: str,
+    credentials: grpc.ChannelCredentials,
 ) -> None:
     """Model the Controller's authenticated observation, independent of Gateway ownership."""
-    if isinstance(endpoint.security, Insecure):
+    if endpoint.security.mode == "insecure":
         raise ValueError("the test Runner must present its Sandbox workload SVID")
     deadline = asyncio.get_running_loop().time() + 30
     while True:
@@ -105,7 +108,7 @@ class ControlListener:
         self._connected = asyncio.Condition()
         self._ready_connection = 0
 
-    async def connect(self, endpoint: EnvironmentRuntimeControl, sandbox_uid: str) -> None:
+    async def connect(self, endpoint: config_pb2.EnvironmentRuntimeControl, sandbox_uid: str) -> None:
         """Dial the Runner and establish its state watch, retrying until it is ready."""
         await self.disconnect()
         await bind_incarnation(endpoint, sandbox_uid, self.incarnation_uid, self._controller_credentials)
@@ -156,13 +159,13 @@ class ControlListener:
 
     async def _new_channel(
         self,
-        endpoint: EnvironmentRuntimeControl,
+        endpoint: config_pb2.EnvironmentRuntimeControl,
         metadata: tuple[tuple[str, str], ...] = (),
         options: tuple[tuple[str, Any], ...] = (),
         credentials: grpc.ChannelCredentials | None = None,
     ) -> grpc.aio.Channel:
         interceptors = (_RunnerMetadataInterceptor(metadata),) if metadata else ()
-        if isinstance(endpoint.security, Insecure):
+        if endpoint.security.mode == "insecure":
             raise ValueError("the test Runner must present its Sandbox workload SVID")
         return grpc.aio.secure_channel(
             endpoint.listen_address,
@@ -172,7 +175,7 @@ class ControlListener:
         )
 
     async def open_channel(
-        self, endpoint: EnvironmentRuntimeControl, *, options: tuple[tuple[str, Any], ...] = ()
+        self, endpoint: config_pb2.EnvironmentRuntimeControl, *, options: tuple[tuple[str, Any], ...] = ()
     ) -> grpc.aio.Channel:
         """Open a separately authenticated channel for other Runtime services."""
         return await self._new_channel(endpoint, options=options)
@@ -282,11 +285,13 @@ class Gateway:
     sandbox: SandboxCluster
     ca: CertificateAuthority
     execution_identity: identity_pb2.Identity
-    runtime_tls: TLS
+    runtime_tls: peertls_config_pb2.TLS
 
     @property
-    def endpoint(self) -> EnvironmentRuntimeControl:
-        return EnvironmentRuntimeControl(listen_address=self.target, security=MTLS(tls=self.runtime_tls))
+    def endpoint(self) -> config_pb2.EnvironmentRuntimeControl:
+        return config_pb2.EnvironmentRuntimeControl(
+            listen_address=self.target, security=peertls_config_pb2.Security(mode="mtls", tls=self.runtime_tls)
+        )
 
 
 @asynccontextmanager
@@ -297,7 +302,7 @@ async def serve_gateway(sandbox: SandboxCluster, directory: Path) -> AsyncIterat
     tls_directory.mkdir()
     ca_file, _ = write_ca(ca, tls_directory, "ca")
     runtime_cert, runtime_key = issue_workload_leaf(ca, sandbox.environment_runtime_identity_uri, tls_directory)
-    runtime_tls = TLS(
+    runtime_tls = peertls_config_pb2.TLS(
         cert_file=str(runtime_cert), key_file=str(runtime_key), ca_file=str(ca_file), client_ca_file=str(ca_file)
     )
     gateway_directory = directory / "gateway-client-tls"

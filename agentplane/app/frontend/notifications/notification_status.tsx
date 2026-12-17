@@ -1,11 +1,10 @@
 /** Read-only, Session-addressed inbox diagnostics. Payloads and acknowledgement remain private. */
 import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
-import { fromJson, toJson } from "@bufbuild/protobuf";
-import { TimestampSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { toJson } from "@bufbuild/protobuf";
+import { TimestampSchema, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { useEffect, useMemo, useState, type JSX } from "react";
 import {
   SourceFailureKind,
-  WatchSubscriptionsResponseSchema,
   type GitHubAccessStatus,
   type GitHubRefreshStatus,
   type GitHubSubject,
@@ -18,6 +17,7 @@ import {
   MailboxNoticeWait,
   type MailboxEntry,
   type MailboxStatus,
+  type MailboxSubscription,
 } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import type { StreamConnection } from "../transport/stream_reader";
@@ -27,13 +27,23 @@ import {
   type CollectionWatchHandlers,
   type DeltaCollectionFrame,
 } from "../transport/watch_collection";
-import { followNotificationWatch } from "./inbox_watch";
+import {
+  dispatcherSubscriptionState,
+  followDispatcherSubscriptions,
+  hasProviderStatus,
+  providerStatusIds,
+} from "./dispatcher_subscriptions";
+import { followNotificationWatch, followProviderSubscriptionStatus } from "./inbox_watch";
 import { followMailboxEntries, followMailboxStatus } from "./mailbox_watch";
 
 type SubscriptionFilter = "not-cancelled" | "active" | "expired" | "cancelled" | "all";
 
 const SUBSCRIPTIONS: Pick<CollectionConfig<Subscription, never>, "kind" | "key"> = {
   kind: "Notification subscription",
+  key: (subscription) => subscription.id,
+};
+const PROVIDER_STATUS: Pick<CollectionConfig<Subscription, never>, "kind" | "key"> = {
+  kind: "Provider subscription status",
   key: (subscription) => subscription.id,
 };
 
@@ -91,6 +101,11 @@ function sourceLabel(source: Source | undefined): string {
       return "Unknown source";
   }
 }
+function isPullRequestSubscription(subscription: Subscription): boolean {
+  const subject =
+    subscription.source?.provider.case === "github" ? subscription.source.provider.value.subject : undefined;
+  return subject?.subject.case === "pullRequest";
+}
 function subscriptionLabel(sub: Subscription): string {
   if (sub.cancelled) return "cancelled";
   if (sub.expired) return "expired";
@@ -101,6 +116,67 @@ function subscriptionLabel(sub: Subscription): string {
   if (failure !== undefined) return words(SourceFailureKind[failure] ?? "unknown");
   if (sub.github?.access.some((access) => !access.currentlyValid)) return "GitHub access not validated";
   return "no current source error";
+}
+/**
+ * A subscription's source health as the Notification Service reports it. `expiry` leads the schedule line; a provider
+ * status for a Dispatcher watch has none, since the Dispatcher owns its lifecycle.
+ */
+function SourceHealth({ sub, expiry }: { sub: Subscription; expiry: string | null }): JSX.Element {
+  const check = sub.nextSourceCheckAt
+    ? `${sub.error ? "retry" : "next source check"} ${time(sub.nextSourceCheckAt)}`
+    : null;
+  const schedule = [expiry, check].filter((part) => part !== null).join(" · ");
+  return (
+    <>
+      {schedule !== "" && (
+        <Text size="xs" c="dimmed">
+          {schedule.charAt(0).toUpperCase() + schedule.slice(1)}
+        </Text>
+      )}
+      <Text size="xs" c="dimmed">
+        {sub.lastSuccessAt
+          ? `Last successful processing: ${time(sub.lastSuccessAt)}`
+          : "No successful processing recorded"}
+      </Text>
+      {sub.github?.access.map((access) => (
+        <Stack gap={0} key={`${access.appId}/${access.installationId}/${access.repositoryId}`}>
+          <SharedRefresh
+            label={`Shared GitHub access · repository ${access.repositoryId} · installation ${access.installationId}`}
+            state={access}
+          />
+          <Text size="xs" c="dimmed">
+            {access.currentlyValid ? `Validated until ${time(access.validUntil)}` : "Access not currently validated"}
+          </Text>
+        </Stack>
+      ))}
+      {sub.github?.subject && (
+        <SharedRefresh
+          label={`Shared GitHub subject · ${subjectLabel(sub.github.subject.subject)}`}
+          state={sub.github.subject}
+        />
+      )}
+      {sub.github?.checkRuns && <SharedRefresh label="Shared check runs" state={sub.github.checkRuns} />}
+      {sub.github?.commitStatuses && <SharedRefresh label="Shared commit statuses" state={sub.github.commitStatuses} />}
+      {sub.github?.reviews && <SharedRefresh label="Shared reviews" state={sub.github.reviews} />}
+      {isPullRequestSubscription(sub) && sub.github?.issueComments && (
+        <SharedRefresh label="Shared conversation comments" state={sub.github.issueComments} />
+      )}
+      {isPullRequestSubscription(sub) && sub.github?.reviewComments && (
+        <SharedRefresh label="Shared inline review comments" state={sub.github.reviewComments} />
+      )}
+      {sub.error && (
+        <Text c="red" size="sm">
+          Source: {sub.error}
+          {sub.errorSince ? ` · since ${time(sub.errorSince)}` : ""}
+          {sub.errorObservedAt ? ` · last observed ${time(sub.errorObservedAt)}` : ""}
+        </Text>
+      )}
+    </>
+  );
+}
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+function matchesFilter(filter: SubscriptionFilter, state: "active" | "expired" | "cancelled" | "rejected"): boolean {
+  return filter === "all" || (filter === "not-cancelled" ? state !== "cancelled" : filter === state);
 }
 /** Most characters of an entry's stored content shown; the rest is cut. */
 const CONTENT_PREVIEW = 300;
@@ -123,7 +199,7 @@ function entryLabel(entry: MailboxEntry): { title: string; content: string } {
     case "message": {
       const message = entry.content.value;
       return {
-        title: `Message from ${message.sender?.name ?? "unknown sender"} (Sandbox ${message.senderSandbox})`,
+        title: `Message from ${message.sender?.name ?? "unknown sender"} (Environment ${message.senderEnvironmentName})`,
         content: storedText(message.body),
       };
     }
@@ -161,28 +237,19 @@ function InboxDetails({
   }));
   // Entries start after the cursor the Session had acknowledged when its status first arrived.
   const [entriesAfter, setEntriesAfter] = useState<bigint | null>(null);
+  const [dispatcherSubscriptions, setDispatcherSubscriptions] = useState<ReadonlyMap<string, MailboxSubscription>>(
+    new Map()
+  );
+  // Without Dispatcher subscriptions (legacy phase) its retrying watch does not count as a disconnection.
+  const [dispatcherNone, setDispatcherNone] = useState(false);
+  const [dispatcherConnection, setDispatcherConnection] = useState<StreamConnection>(() => ({
+    phase: "connecting",
+    since: Date.now(),
+  }));
+  const [now, setNow] = useState(Date.now);
   const subscriptionsFollow = useMemo(
     () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
-      followNotificationWatch(sessionId, {
-        onOpen: handlers.onOpen,
-        onConnection: handlers.onConnection,
-        onFrame: (json) => {
-          const response = fromJson(WatchSubscriptionsResponseSchema, json);
-          switch (response.frame.case) {
-            case "snapshot":
-              handlers.onFrame({ case: "snapshot", value: response.frame.value.subscriptions });
-              break;
-            case "delta":
-              handlers.onFrame({
-                case: "delta",
-                value: { upserted: response.frame.value.upserted, removed: response.frame.value.removedIds },
-              });
-              break;
-            default:
-              throw new Error("Invalid subscriptions frame");
-          }
-        },
-      }),
+      followNotificationWatch(sessionId, handlers),
     [sessionId]
   );
   const { items: subscriptionItems, connection: subscriptionsConnection } = useWatchDeltaCollection(
@@ -218,7 +285,64 @@ function InboxDetails({
       setEntriesConnection
     );
   }, [sessionId, entriesAfter]);
-  const connections = [statusConnection, subscriptionsConnection, ...(status ? [entriesConnection] : [])];
+  useEffect(() => {
+    setDispatcherSubscriptions(new Map());
+    setDispatcherNone(false);
+    setDispatcherConnection({ phase: "connecting", since: Date.now() });
+    return followDispatcherSubscriptions(
+      sessionId,
+      (subscription) => {
+        setDispatcherNone(false);
+        setDispatcherSubscriptions((held) => new Map(held).set(subscription.subscriptionId, subscription));
+      },
+      () => {
+        setDispatcherNone(true);
+        setDispatcherSubscriptions(new Map());
+      },
+      setDispatcherConnection
+    );
+  }, [sessionId]);
+  // Re-render when the next Dispatcher watch expires; the Dispatcher sends no update then.
+  useEffect(() => {
+    const next = Math.min(
+      ...[...dispatcherSubscriptions.values()]
+        .flatMap((subscription) =>
+          !subscription.cancelled && subscription.expiresAt ? [timestampMs(subscription.expiresAt)] : []
+        )
+        .filter((expiry) => expiry > now)
+    );
+    if (!Number.isFinite(next)) return undefined;
+    // Longer delays overflow `setTimeout` and fire at once; a 30-day watch takes two timers.
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.min(next - now, MAX_TIMEOUT_MS));
+    return () => window.clearTimeout(timer);
+  }, [dispatcherSubscriptions, now]);
+  // A stable key: a version bump on a held row keeps the same watch.
+  const providerIds = providerStatusIds(dispatcherSubscriptions.values(), now).join(",");
+  const providerFollow = useMemo(
+    () =>
+      providerIds === ""
+        ? null
+        : (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
+            followProviderSubscriptionStatus(providerIds.split(","), handlers),
+    [providerIds]
+  );
+  const { items: providerItems, connection: providerConnection } = useWatchDeltaCollection(
+    PROVIDER_STATUS,
+    providerFollow,
+    false
+  );
+  const providerStatus = useMemo(
+    () => new Map((providerItems ?? []).map((subscription) => [subscription.id, subscription] as const)),
+    [providerItems]
+  );
+  const connections = [
+    statusConnection,
+    subscriptionsConnection,
+    ...(status ? [entriesConnection] : []),
+    ...(dispatcherNone ? [] : [dispatcherConnection]),
+    // The provider watch reopens whenever the ID set changes; only a failed one is a disconnection.
+    ...(providerFollow !== null && providerConnection.phase === "reconnecting" ? [providerConnection] : []),
+  ];
   const live = connections.filter((connection) => connection.phase === "live").length === connections.length;
   const reconnecting = connections.some((connection) => connection.phase === "reconnecting");
   if (status === null) return <Text size="sm">No inbox for Session {sessionId}.</Text>;
@@ -234,10 +358,14 @@ function InboxDetails({
     .sort((a, b) => (a.cursor < b.cursor ? -1 : a.cursor > b.cursor ? 1 : 0));
   const ordered = afterAcknowledgement.slice(0, ENTRIES_SHOWN);
   const more = afterAcknowledgement.length > ENTRIES_SHOWN;
-  const shown = [...subscriptions.values()].filter((sub) => {
-    const state = sub.cancelled ? "cancelled" : sub.expired ? "expired" : "active";
-    return filter === "all" || (filter === "not-cancelled" ? state !== "cancelled" : filter === state);
-  });
+  const shown = [...subscriptions.values()].filter((sub) =>
+    matchesFilter(filter, sub.cancelled ? "cancelled" : sub.expired ? "expired" : "active")
+  );
+  const shownDispatcher = [...dispatcherSubscriptions.values()]
+    .map((sub) => ({ sub, state: dispatcherSubscriptionState(sub, now) }))
+    .filter(({ state }) =>
+      matchesFilter(filter, state === "cancelled" || state === "expired" || state === "rejected" ? state : "active")
+    );
   const notice = status.latestNotice;
   const unannounced = status.unannouncedCount;
   const unacknowledged = status.unacknowledgedCount;
@@ -327,56 +455,37 @@ function InboxDetails({
           </Text>
         )}
         <Divider label="Subscriptions" />
-        {shown.length === 0 && <Text size="sm">No subscriptions to show</Text>}
+        {shown.length === 0 && shownDispatcher.length === 0 && <Text size="sm">No subscriptions to show</Text>}
         {shown.map((sub) => (
           <Stack gap={2} key={sub.id}>
             <Text size="sm">
               {sourceLabel(sub.source)} · {subscriptionLabel(sub)}
             </Text>
-            <Text size="xs" c="dimmed">
-              Expires {time(sub.expiresAt)}
-              {sub.nextSourceCheckAt
-                ? ` · ${sub.error ? "retry" : "next source check"} ${time(sub.nextSourceCheckAt)}`
-                : ""}
-            </Text>
-            <Text size="xs" c="dimmed">
-              {sub.lastSuccessAt
-                ? `Last successful processing: ${time(sub.lastSuccessAt)}`
-                : "No successful processing recorded"}
-            </Text>
-            {sub.github?.access.map((access) => (
-              <Stack gap={0} key={`${access.appId}/${access.installationId}/${access.repositoryId}`}>
-                <SharedRefresh
-                  label={`Shared GitHub access · repository ${access.repositoryId} · installation ${access.installationId}`}
-                  state={access}
-                />
-                <Text size="xs" c="dimmed">
-                  {access.currentlyValid
-                    ? `Validated until ${time(access.validUntil)}`
-                    : "Access not currently validated"}
-                </Text>
-              </Stack>
-            ))}
-            {sub.github?.subject && (
-              <SharedRefresh
-                label={`Shared GitHub subject · ${subjectLabel(sub.github.subject.subject)}`}
-                state={sub.github.subject}
-              />
-            )}
-            {sub.github?.checkRuns && <SharedRefresh label="Shared check runs" state={sub.github.checkRuns} />}
-            {sub.github?.commitStatuses && (
-              <SharedRefresh label="Shared commit statuses" state={sub.github.commitStatuses} />
-            )}
-            {sub.github?.reviews && <SharedRefresh label="Shared reviews" state={sub.github.reviews} />}
-            {sub.error && (
-              <Text c="red" size="sm">
-                Source: {sub.error}
-                {sub.errorSince ? ` · since ${time(sub.errorSince)}` : ""}
-                {sub.errorObservedAt ? ` · last observed ${time(sub.errorObservedAt)}` : ""}
-              </Text>
-            )}
+            <SourceHealth sub={sub} expiry={`Expires ${time(sub.expiresAt)}`} />
           </Stack>
         ))}
+        {shownDispatcher.map(({ sub, state }) => {
+          const health = providerStatus.get(sub.subscriptionId);
+          return (
+            <Stack gap={2} key={`dispatcher/${sub.subscriptionId}`}>
+              <Text size="sm">
+                {sourceLabel(sub.source)} · {state}
+              </Text>
+              <Text size="xs" c="dimmed">
+                Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
+              </Text>
+              {hasProviderStatus(state) &&
+                providerItems !== null &&
+                (health ? (
+                  <SourceHealth sub={health} expiry={null} />
+                ) : (
+                  <Text size="xs" c="dimmed">
+                    Provider has not picked this up yet
+                  </Text>
+                ))}
+            </Stack>
+          );
+        })}
         <Accordion variant="contained" chevronPosition="right">
           <Accordion.Item value="diagnostics">
             <Accordion.Control>Inbox diagnostics</Accordion.Control>

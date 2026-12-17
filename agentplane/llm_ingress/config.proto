@@ -1,0 +1,222 @@
+// The LLM ingress settings file. The LiteLLM key comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.llm_ingress;
+
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/log_level.proto";
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig";
+
+message Settings {
+  option (buf.validate.message).oneof = {fields: ["log_level", "log_levels"]};
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the LLM ingress's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/llm-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.central_sampler_delegation"
+    message: "central_sampler_identity_callers, when set, must be true exactly when central_sampler_services is non-empty"
+    expression: "!has(this.central_sampler_identity_callers) || (size(this.central_sampler_services) > 0) == this.central_sampler_identity_callers"
+  };
+
+  // Namespaces containing accepted live workload credentials.
+  repeated string allowed_service_account_namespaces = 1 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      string: {min_len: 1}
+    }
+  }];
+  // Supplies Identities through PolicyService.WatchIdentities.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 2 [(buf.validate.field).required = true];
+  // Exact service SPIFFE IDs admitted to GetModelConfig.
+  repeated string model_config_service_callers = 3 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to act as delegating actors for an Identity on Session inference.
+  // Empty means no service may delegate.
+  repeated string central_sampler_services = 4 [(buf.validate.field).repeated.unique = true];
+  // Deprecated: redundant with central_sampler_services being non-empty; not read.
+  // CLEANUP(added 2026-12-17): step 2, producers stop writing it once every LLM ingress runs this release;
+  //   step 3, reserve it and drop the settings.central_sampler_delegation rule.
+  bool central_sampler_identity_callers = 5 [deprecated = true];
+  // Log full LLM request bodies and streamed response chunks. These logs can contain prompts, reasoning, generated
+  // text, and tool arguments.
+  bool log_llm_requests = 6;
+  // Per-route client configuration exposed to authenticated workloads.
+  repeated Model models = 7;
+  // Literal JSON-header and W3C baggage keys mapped to verified caller fields. Absent means the ingress default.
+  Attribution attribution = 8;
+  // JSON file with a `models` list, served to Codex at `/agentplane/codex/models`; its hash is sent as
+  // `X-Models-Etag` on every Responses reply, so a running Codex refetches an edited catalog.
+  string codex_model_catalog_file = 9;
+  // Internal LiteLLM base URL. URL rules live in the ingress's Go validation.
+  string litellm_url = 10 [(buf.validate.field).required = true];
+  // Absent means INFO.
+  agentplane.proto.LogLevel log_level = 16 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use log_level. Only the `agentplane.llm_ingress` entry, else `root`, is read.
+  // CLEANUP(added 2026-12-17): reserve once the producers write log_level (step 2 of the LogLevel enum roll).
+  map<string, string> log_levels = 11 [
+    deprecated = true,
+    (buf.validate.field).map.values.string = {
+      in: [
+        "DEBUG",
+        "INFO",
+        "WARNING",
+        "ERROR"
+      ]
+    }
+  ];
+  agentplane.identity.auth.listener.Listener rpc = 12 [(buf.validate.field).required = true];
+
+  // Retired; a file still carrying them gets the unknown-key warning. litellm_key comes from its Secret.
+  reserved 13 to 15;
+  reserved resolve_workloads_via_policy_service, kubeconfig, litellm_key;
+}
+
+// Agentplane client policy for an exposed route, not verified provider capacity.
+message Model {
+  // Exposed model route ID, not the backend's model slug.
+  string model = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Configured total context budget for the harness: input and output share this budget. Not an independent input
+  // limit, output limit, or verified provider capacity. Harness-specific reserves and compaction behavior still apply.
+  int32 total_context_budget_tokens = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).int32.gt = 0
+  ];
+}
+
+message Attribution {
+  option (buf.validate.message).cel = {
+    id: "attribution.unique_baggage_keys"
+    message: "attribution has duplicate output key"
+    expression: "this.baggage.all(field, this.baggage.filter(other, other.key == field.key).size() == 1)"
+  };
+  // W3C baggage keys are HTTP tokens.
+  option (buf.validate.message).cel = {
+    id: "attribution.baggage_key"
+    message: "attribution baggage key is invalid"
+    expression: "this.baggage.all(field, field.key.matches('^[!#$%&\\'*+.^_`|~0-9A-Za-z-]+$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.output"
+    message: "attribution must configure at least one output"
+    expression: "size(this.json_headers) + size(this.baggage) + size(this.headers) > 0"
+  };
+  // A plain header is a single lowercase `x-` header whose whole value is one claim.
+  option (buf.validate.message).cel = {
+    id: "attribution.header_name"
+    message: "attribution header name is invalid"
+    expression: "this.headers.all(field, field.key.matches('^x-[!#$%&\\'*+.^_`|~0-9a-z-]*$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.reserved_header_name"
+    message: "attribution has invalid header"
+    expression: "this.headers.all(field, !field.key.matches('(?i)^x-(api-key|litellm-api-key|real-ip|http-method-override|litellm-agent-id|litellm-customer-id|litellm-spend-logs-metadata|forwarded-.*|original-.*)$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.unique_header_names"
+    message: "attribution has duplicate header name"
+    expression: "this.headers.all(field, this.headers.filter(other, other.key == field.key).size() == 1 && !this.json_headers.exists(json, json.name == field.key))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.strip_header_name"
+    message: "attribution strip header name is invalid"
+    expression: "this.strip_headers.all(name, name.matches('^[!#$%&\\'*+.^_`|~0-9a-z-]+$') && !name.matches('^(authorization|host|content-length|content-type|content-encoding|transfer-encoding|connection|upgrade|traceparent|tracestate|baggage)$'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "attribution.unique_strip_headers"
+    message: "attribution strip headers repeat or duplicate an output header"
+    expression: "this.strip_headers.all(name, this.strip_headers.filter(other, other == name).size() == 1 && !this.headers.exists(field, field.key == name) && !this.json_headers.exists(json, json.name == name))"
+  };
+  repeated JsonHeader json_headers = 1;
+  repeated Field baggage = 2;
+  // Each `key` is an `x-` header name; its value is the claim itself, not a JSON object. LiteLLM reads some of
+  // these directly, such as `x-litellm-session-id`, which the Langfuse exporter reports as the trace's session.
+  repeated Field headers = 3;
+  // Caller headers LiteLLM would read as request or session identity (for example `x-litellm-trace-id`), removed
+  // from every request before forwarding. The ingress already removes its own attribution headers; list only the
+  // others to scrub. Lowercase HTTP tokens; never a header the request cannot work without.
+  repeated string strip_headers = 4;
+}
+
+message JsonHeader {
+  // Credential and routing headers the ingress or LiteLLM interprets are never attribution targets.
+  option (buf.validate.message).cel = {
+    id: "json_header.reserved_name"
+    message: "attribution has invalid JSON header"
+    expression: "!this.name.matches('(?i)^x-(api-key|litellm-api-key|real-ip|http-method-override|litellm-agent-id|litellm-customer-id|forwarded-.*|original-.*)$')"
+  };
+  option (buf.validate.message).cel = {
+    id: "json_header.unique_keys"
+    message: "attribution has duplicate output key"
+    expression: "this.fields.all(field, this.fields.filter(other, other.key == field.key).size() == 1)"
+  };
+
+  // HTTP header name receiving a JSON object: an `x-` token.
+  string name = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "^[Xx]-[!#$%&'*+.^_`|~0-9A-Za-z-]*$"
+  ];
+  repeated Field fields = 2 [(buf.validate.field).repeated.min_items = 1];
+}
+
+// A verified caller field. A ServiceAccount caller has no identity claims and an Identity caller no namespace or
+// service_account claim; only a delegated central-sampler call has a session_id, and only one that sets
+// them has a step_id, attempt_id or attempt_no.
+enum VerifiedClaim {
+  VERIFIED_CLAIM_UNSPECIFIED = 0;
+  VERIFIED_CLAIM_NAMESPACE = 1;
+  VERIFIED_CLAIM_SERVICE_ACCOUNT = 2;
+  VERIFIED_CLAIM_POD_NAME = 3;
+  VERIFIED_CLAIM_POD_UID = 4;
+  VERIFIED_CLAIM_IDENTITY = 5;
+  VERIFIED_CLAIM_IDENTITY_UID = 6;
+  VERIFIED_CLAIM_SESSION_ID = 7;
+  VERIFIED_CLAIM_STEP_ID = 8;
+  VERIFIED_CLAIM_ATTEMPT_ID = 9;
+  VERIFIED_CLAIM_ATTEMPT_NO = 10;
+}
+
+message Field {
+  option (buf.validate.message).oneof = {
+    fields: ["claim", "source"]
+    required: true
+  };
+
+  // Literal JSON member or W3C baggage key.
+  string key = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Verified caller field supplying the value. A field whose claim the caller lacks is omitted.
+  VerifiedClaim claim = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use claim.
+  // CLEANUP(added 2026-12-17): reserve once the producers write claim (step 2 of the enum roll).
+  string source = 2 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "namespace",
+        "service_account",
+        "pod_name",
+        "pod_uid",
+        "identity",
+        "identity_uid",
+        "session_id"
+      ]
+    }
+  ];
+}

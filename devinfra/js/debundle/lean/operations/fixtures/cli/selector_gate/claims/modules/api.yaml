@@ -1,0 +1,3 @@
+members:
+  - name: display
+    selector: { binding: { name: render, kind: function_declaration } }

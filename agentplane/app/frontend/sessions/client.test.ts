@@ -6,6 +6,7 @@ import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import {
   archiveThread,
   batchGetDispatches,
+  dispatchFromJson,
   interruptTurn,
   setSessionAdmission,
   changeModel,
@@ -17,7 +18,6 @@ import {
   threadNativeFrames,
   threadObservations,
   listThreadMetadata,
-  listHistoricalThreads,
   selectThreadWindow,
 } from "./client";
 import {
@@ -62,7 +62,8 @@ it("keeps app metadata and History SessionSummary in their generated message sha
   });
   const summary = create(SessionSummarySchema, {
     sessionId: "thread-id",
-    sandbox: { name: "sandbox", uid: "sandbox-uid" },
+    environmentName: "sandbox",
+    environmentUid: "sandbox-uid",
     attached: {
       sessionId: "thread-id",
       spec: {
@@ -116,23 +117,37 @@ it("filters Sandbox membership from Dispatcher Sessions", () => {
   expect(result.threads.map((thread) => thread.metadata.threadId)).toEqual(["thread-id"]);
 });
 
-it("reads App metadata without a Sandbox filter", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    requests.push(new Request(input, init));
+it("reads every App metadata page without a Sandbox filter", async () => {
+  const requests: URL[] = [];
+  vi.stubGlobal("fetch", (input: URL) => {
+    requests.push(input);
     return Promise.resolve(
-      Response.json({
-        threads: [{ threadId: "thread-id", createdAt: "2026-01-01T00:00:00Z", name: "Generated name" }],
-      })
+      Response.json(
+        requests.length === 1
+          ? { threads: [{ threadId: "first", name: "Generated name" }], nextPageToken: "next+/=" }
+          : { threads: [{ threadId: "second" }] }
+      )
     );
   });
   const metadata = await listThreadMetadata();
-  expect(metadata.get("thread-id")?.name).toBe("Generated name");
-  expect(requests).toHaveLength(1);
-  const url = new URL(requests[0]!.url);
-  expect(url.pathname).toBe("/upstream/app/v1/threads");
-  expect(url.searchParams.get("sandbox_uid")).toBeNull();
-  expect(url.searchParams.get("limit")).toBe("200");
+  expect([...metadata.keys()]).toEqual(["first", "second"]);
+  expect(metadata.get("first")?.name).toBe("Generated name");
+  expect(requests).toHaveLength(2);
+  expect(requests[0]!.pathname).toBe("/upstream/app/v1/threads");
+  expect(requests[0]!.searchParams.get("sandbox_uid")).toBeNull();
+  expect(requests[0]!.searchParams.get("limit")).toBe("200");
+  expect(requests[1]!.searchParams.get("page_token")).toBe("next+/=");
+});
+
+it("rejects incomplete App metadata when page tokens cycle", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ threads: [{ threadId: "first" }], nextPageToken: "a" }))
+    .mockResolvedValueOnce(Response.json({ nextPageToken: "b" }))
+    .mockResolvedValueOnce(Response.json({ nextPageToken: "a" }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(listThreadMetadata()).rejects.toThrow("Thread metadata page token did not advance");
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 it.each([
@@ -146,7 +161,8 @@ it.each([
   const summary = create(SessionSummarySchema, {
     sessionId: "archived-session",
     feedStatus: FeedStatus.ENDED,
-    sandbox: { name: "archived-sandbox", uid: "archived-sandbox-uid" },
+    environmentName: "archived-sandbox",
+    environmentUid: "archived-sandbox-uid",
     attached: {
       spec: { model: "archived-model" },
       historicalHarness,
@@ -241,26 +257,6 @@ it("includes historical archives in search, count and filtering while live Sessi
     metadata: { archived: false },
   });
   expect(liveWins.threads.find((thread) => thread.metadata.threadId === liveId)?.historical).toBeUndefined();
-});
-
-it("reads every historical catalog page", async () => {
-  const requests: Request[] = [];
-  vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request);
-    const page =
-      requests.length === 1
-        ? { threads: [{ sessionId: "first", archived: true }], nextPageToken: "next" }
-        : { threads: [{ sessionId: "second", archived: false }] };
-    return Promise.resolve(Response.json(page));
-  });
-
-  const rows = await listHistoricalThreads();
-
-  expect([...rows.keys()]).toEqual(["first", "second"]);
-  expect(new URL(requests[0]!.url).pathname).toBe("/upstream/dispatcher/v1/historicalThreads");
-  expect(new URL(requests[0]!.url).searchParams.get("limit")).toBe("100");
-  expect(new URL(requests[1]!.url).searchParams.get("page_token")).toBe("next");
 });
 
 it.each(["before", "after"] as const)("preserves %s archive cursors above JS integer precision", async (direction) => {
@@ -514,7 +510,7 @@ it("passes History protobuf evidence and native frame pages through unchanged", 
   });
 });
 const input = { commandId: "immutable-command", text: "keep this input" };
-const target = { sandbox: "original-sandbox", sandboxUid: "original-uid" };
+const target = { environmentUid: "original-uid" };
 
 it.each([
   [504, 4],
@@ -644,15 +640,6 @@ it.each([
   { dispatch: { commandId: input.commandId, sessionId: "thread", ...target } },
   {
     dispatch: {
-      commandId: input.commandId,
-      sessionId: "thread",
-      ...target,
-      sandboxUid: "",
-      state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
-    },
-  },
-  {
-    dispatch: {
       commandId: "other-command",
       sessionId: "thread",
       ...target,
@@ -692,6 +679,17 @@ it("retries the same Session command and payload after a lost transport reply", 
   }
 });
 
+it("reads the Environment UID of a Dispatch from an older app or local record", () => {
+  const dispatch = dispatchFromJson({
+    commandId: input.commandId,
+    sessionId: "thread",
+    sandbox: "original-sandbox",
+    sandboxUid: "original-uid",
+    state: "DELIVERY_STATE_QUEUED_IN_DISPATCHER",
+  });
+  expect(dispatch.environmentUid).toBe("original-uid");
+});
+
 const batchSessionId = "5c35dc98-6f98-45f4-a536-506abe79c8af";
 const legacyReceipt = {
   commandId: "legacy",
@@ -704,7 +702,7 @@ const legacyReceipt = {
 
 it("reads current receipts, legacy deletion receipts, and misses in exact command ID order", async () => {
   const ids = ["current", "legacy", "missing"];
-  const current = { ...legacyReceipt, commandId: "current", sandbox: "demo", sandboxUid: "sandbox-id" };
+  const current = { ...legacyReceipt, commandId: "current", environmentUid: "sandbox-id" };
   const fetch = vi.fn((input: RequestInfo | URL) => {
     const url = new URL(String(input), window.location.href);
     expect(url.pathname).toBe(`/upstream/dispatcher/v1/sessions/${batchSessionId}/dispatches:batchGet`);
@@ -744,7 +742,7 @@ it.each([
     error: "mismatched Dispatcher destination or command",
   },
   {
-    result: { legacyDeletionReceipt: { ...legacyReceipt, sandbox: "demo", sandboxUid: "sandbox-id" } },
+    result: { legacyDeletionReceipt: { ...legacyReceipt, environmentUid: "sandbox-id" } },
     error: "Invalid legacy deletion receipt",
   },
   {

@@ -36,7 +36,6 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
             langfuseSearch: {
               baseUrl: "https://langfuse.example.test/",
               projectId: "fixture-project",
-              sessionMetadataKey: "session",
               sandboxIdentityMetadataKey: "identity",
               sandboxIdentityUidMetadataKey: "identity_uid",
             },
@@ -46,7 +45,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
       if (path.endsWith("/sandbox-form")) {
         return Response.json({
           policySets: ["alpha", "zeta"],
-          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfterSeconds: "900" },
+          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfterSeconds: 900 },
         });
       }
       return Response.json({
@@ -57,17 +56,21 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
             template: "linux",
             policySets: ["baseline"],
             inboxTags: [],
-            sessionDefaults: {
-              harness: "HARNESS_CODEX",
-              model: "model-a",
-              cwd: "/workspace",
-              reasoningEffort: "medium",
-              instructions: "",
-              setupScript: "echo ready",
-            },
+            threadPreset: "default",
             bootstrap: "mkdir -p /workspace",
           },
         ],
+        threadPresets: {
+          default: {
+            title: "Default",
+            harness: "HARNESS_CODEX",
+            model: "model-a",
+            cwd: "/workspace",
+            reasoningEffort: "medium",
+            instructions: "",
+            setupScript: "echo ready",
+          },
+        },
       });
     })
   );
@@ -82,14 +85,19 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   ]);
   const config = await getFrontendConfig();
   expect(config.traceSearch?.grafanaBaseUrl).toBe("https://grafana.example.test/");
+  // An unset explicit-presence field reads as its config.proto default.
+  expect(config.langfuseSearch?.sessionMetadataKey).toBe(
+    "attributes.litellm.metadata.spend_logs_metadata.agentplane.session_id"
+  );
   expect(config.langfuseSearch?.sandboxIdentityMetadataKey).toBe("identity");
   expect(config.langfuseSearch?.sandboxIdentityUidMetadataKey).toBe("identity_uid");
-  const [preset] = await listSandboxPresets();
-  expect(preset?.sessionDefaults?.harness).toBe(Harness.CODEX);
-  expect(preset?.sessionDefaults?.reasoningEffort).toBe("medium");
+  const { presets, threadPresets } = await listSandboxPresets();
+  const thread = threadPresets[presets[0]?.threadPreset ?? ""];
+  expect(thread?.harness).toBe(Harness.CODEX);
+  expect(thread?.reasoningEffort).toBe("medium");
   const form = await getSandboxForm();
   expect(form.policySets).toEqual(["alpha", "zeta"]);
-  expect(form.newSandboxDefaults.idleSuspendAfterSeconds).toBe(900n);
+  expect(form.newSandboxDefaults.idleSuspendAfterSeconds).toBe(900);
   expect(paths).toEqual([
     "/upstream/app-config/v1/models",
     "/upstream/app-config/v1/frontend-config",
@@ -110,11 +118,23 @@ it("maps unset ProtoJSON message fields to absent optional links", async () => {
 
 it.each([
   { label: "models", read: listModels, wire: '{"harnesses":[{"harness":"HARNESS_UNSPECIFIED"}]}' },
-  { label: "presets without session defaults", read: listSandboxPresets, wire: '{"presets":[{"name":"no-defaults"}]}' },
+  {
+    label: "preset ThreadPresets",
+    read: listSandboxPresets,
+    wire: '{"presets":[{"name":"no-harness","threadPreset":"empty"}],"threadPresets":{"empty":{}}}',
+  },
 ])("rejects $label that name no known harness", async ({ read, wire }) => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => new Response(wire))
   );
   await expect(read()).rejects.toThrow("unknown harness");
+});
+
+it("rejects a preset naming a ThreadPreset the response lacks", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response('{"presets":[{"name":"orphan","threadPreset":"missing"}]}'))
+  );
+  await expect(listSandboxPresets()).rejects.toThrow("unknown ThreadPreset");
 });

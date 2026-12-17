@@ -11,6 +11,7 @@ from external_secrets_crds.io.external_secrets import (
 
 from cluster.cdk8s import cilium, external_creds, namespaces
 from cluster.cdk8s.container_resources import container_resources
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.plaid_mcp import db
 from cluster.cdk8s.plaid_mcp.secret_copy import copy_secret
@@ -35,7 +36,6 @@ FINANCE_CONFIG_READER = "plaid-spend-finance-config-reader"
 _WEB_OIDC_CREDENTIALS = SecretRef(namespace=NAMESPACE, name="plaid-spend-web-oidc-config")
 _COINBASE_CREDENTIALS_NAME = "coinbase-api-credentials"
 _COINBASE_CREDENTIALS = SecretRef(namespace=NAMESPACE, name=_COINBASE_CREDENTIALS_NAME)
-_EXTERNAL_CREDS_READER = "external-creds-reader"
 _DB = db.SPEND
 _CONFIG_PATH = SpendSettings.model_fields["config_path"].default
 _DESKTOP_OIDC_ISSUER = "https://auth.allegedly.works/application/o/plaid-spend-desktop/"
@@ -57,8 +57,8 @@ _CONFIG = {
 def _coinbase_credentials(chart: Chart) -> None:
     ServiceAccount(
         chart,
-        "external-creds-reader",
-        metadata=ApiObjectMetadata(name=_EXTERNAL_CREDS_READER, namespace=NAMESPACE),
+        external_creds.READER_NAME,
+        metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
         automount_token=False,
     )
     ExternalSecret(
@@ -110,12 +110,12 @@ def _deployment(chart: Chart) -> None:
                 spec=k8s.PodSpec(
                     service_account_name=_NAME,
                     automount_service_account_token=False,
-                    image_pull_secrets=[k8s.LocalObjectReference(name="forgejo-images-creds")],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     volumes=[k8s.Volume(name="config", secret=k8s.SecretVolumeSource(secret_name=_POLICY.name))],
                     containers=[
                         k8s.Container(
                             name=_NAME,
-                            image="git.allegedly.works/ducktape-ci/plaid-spend:unset",
+                            image=f"{image_automation.GITLAB_REGISTRY}/plaid-spend:unset",
                             image_pull_policy="Always",
                             security_context=k8s.SecurityContext(
                                 run_as_user=1000, run_as_group=1000, run_as_non_root=True

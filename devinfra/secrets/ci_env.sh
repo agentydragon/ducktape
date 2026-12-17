@@ -13,11 +13,6 @@
 # workflow-scoped token GitHub Actions provisions per run) plumbed through
 # `bb remote`'s `x-buildbuddy-platform.env-overrides`. See
 # .github/workflows/push-images.yml for the wiring.
-#
-# TODO: secrets/ci/ghcr-credentials.sops.yaml is no longer consumed by any
-# CI workflow after the migration to secrets.GITHUB_TOKEN. It can be deleted
-# once no out-of-tree consumer depends on it; keeping it temporarily so the
-# change is trivially revertible.
 
 # shellcheck source=_common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"

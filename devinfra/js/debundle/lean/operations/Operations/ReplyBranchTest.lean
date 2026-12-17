@@ -1,6 +1,8 @@
 module
 
 import Operations.MissedReply
+import EsmSplit.CoreJS.Machine
+import EsmSplit.CoreJS.StateMatch
 
 public section
 
@@ -17,6 +19,10 @@ private def host (reply : Primitive) : World where
     | .host "register" _ [.handle k] false, none => (.call (.handle k) (.prim .undef) [], some k)
     | .value (.prim (.num 7)), some k => (.done (.prim reply), some k)
     | _, st => (.unknown "unexpected registration step", st)
+
+private instance (reply : Primitive) : DecidableEq (host reply).σ := by
+  change DecidableEq (Option Nat)
+  infer_instance
 
 private def provider : List (Nat × Stmt) :=
   [(0, .decl .let_ "live" (.bool false)), (1, .decl .const "snapshot" (.var "live")),
@@ -49,8 +55,12 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
   let some snapshot := owner.vars.lookup "snapshot" | throw (IO.userError "missing snapshot")
   match units : unitsOf linked.linked with
   | [a, b, c, d, (id, .decl .const x (.cond (.var test) (.var binding) (.bool false)), env)] =>
-    match ran : runUnits 32 [a, b, c, d] linked.ready with
-    | .ok () s =>
+    match Machine.runUnits 32 [a, b, c, d] linked.ready, ran : runUnits 32 [a, b, c, d] linked.ready with
+    | .ok () s, .ok () legacy =>
+      -- The ordered-link refusal still uses the evaluator. Its proof must
+      -- describe the very same state reached after machine reentry.
+      let some ⟨same⟩ := StateMatch.state (w := host reply) legacy s
+        | throw (IO.userError "the refusal proof and machine disagree after registration")
       unless (show Option Nat from s.world.state) == some 0 && s.cellAt live == some ⟨some (.bool true), true⟩ &&
           s.cellAt snapshot == some ⟨some (.bool false), false⟩ do
         throw (IO.userError "expected the same callback write and stale snapshot")
@@ -60,14 +70,18 @@ private def observe (p : Program) (reply : Primitive) (useLive : Bool) (result :
         | .ok branch =>
           if h : branch = useLive ∧ env.vars.lookup x = some result ∧ s.cellAt result = some ⟨none, false⟩ then
             let expected := if useLive then value else false
-            unless observed result (runProgram world [] 32 p) == some (.bool expected) do
-              throw (IO.userError "unexpected final result")
+            let .ok () final := Machine.runProgram world [] 32 p
+              | throw (IO.userError "the machine did not complete the conditional read")
+            unless final.cellAt result == some ⟨some (.bool expected), false⟩ &&
+                final.cellAt live == s.cellAt live && final.cellAt snapshot == s.cellAt snapshot do
+              throw (IO.userError "unexpected result or changed provider cell after the conditional read")
             return ⟨value, .intro (pre := [a, b, c, d]) (id := id) (env := env) (reply := test)
-              (binding := binding) (target := x) linked units ran answer (by rw [truth, h.1]) read h.2.1 h.2.2⟩
+              (binding := binding) (target := x) linked units (ran.trans (congrArg (Res.ok ()) same))
+              answer (by rw [truth, h.1]) read h.2.1 h.2.2⟩
           else throw (IO.userError "wrong reply or target binding")
         | _ => throw (IO.userError "unmodeled reply")
       | _, _ => throw (IO.userError "missing conditional operand")
-    | _ => throw (IO.userError "registration did not finish")
+    | _, _ => throw (IO.userError "registration did not finish")
   | _ => throw (IO.userError "unexpected schedule")
 
 def main : IO Unit := do

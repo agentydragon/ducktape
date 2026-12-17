@@ -40,8 +40,9 @@ go_test(
     tags = ["requires_docker"],
     deps = [
         "//agentplane/env/runtime/execution:executor_go_proto",
-        "//agentplane/postgres/wakeups",
         "//agentplane/proto:command_go_proto",
+        "//agentplane/sampler:config_go_proto",
+        "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/internal/codemode",
         "//agentplane/sampler/internal/executor",
@@ -50,6 +51,7 @@ go_test(
         "//agentplane/sampler/internal/residentruntime/testing",
         "//agentplane/sampler/internal/sessionstore",
         "//agentplane/sampler/internal/settings",
+        "//agentplane/sampler/internal/storetest",
         "//agentplane/sampler/internal/testsupport",
         "//agentplane/sampler/migrations",
         "//agentplane/sampler/protocol",
@@ -57,8 +59,10 @@ go_test(
         "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",
+        "//agentplane/testing/wakeups",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
+        "@org_golang_google_protobuf//proto",
     ],
 )
 

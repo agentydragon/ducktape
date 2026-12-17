@@ -1,0 +1,71 @@
+module
+
+import EsmSplit.CoreJS.JobSimulation
+import EsmSplit.CoreJS.Runtime.Web.Startup
+
+public section
+
+open CoreJS CoreJS.Machine
+
+private abbrev window := Startup.world {}
+
+/-- Both closures capture the same binding. Resolving the thenable queues
+its listener behind the already waiting Window callback. -/
+private def prepare (flag report : Bool) : M window Addr := do
+  let cell ← newCell ⟨some (.bool flag), true⟩
+  let env : Env := { vars := [("flag", cell)], this := .undef }
+  let .val method ← Machine.run 256
+      (.expr env (.func (.mk (.fixed "") .normal false ["resolve", "reject"]
+        [.expr (.call (.var "resolve") [.var "flag"])])), [])
+    | unknown "expected a then method"
+  let receiver ← alloc { proto := none, props := [("then", .data method true true true)] }
+  let invoke := Machine.call 256
+  let source ← invoke (.host Promise.resolve) (.host Promise.identity) [.obj receiver]
+  let .obj listener ← invoke (.host Promise.prototypeThen) source [] | unknown "missing derived promise"
+  let action : Stmt := if report then .throw (.var "flag") else .expr (.var "flag")
+  let .val callback ← Machine.run 256
+      (.expr env (.func (.mk (.fixed "") .normal false [] [action])), [])
+    | unknown "expected a callback"
+  let _ ← invoke (.host WebName.queueMicrotask) .undef [callback]
+  pure listener
+
+private def check (flag report : Bool) : IO (Array Job) := do
+  let .ok listener before := prepare flag report (initialState window 1 [])
+    | throw (IO.userError "failed to prepare a thenable and callback")
+  let [first, second] := before.jobs.toList | throw (IO.userError "wrong initial queue")
+  let .resolveThenable .. := first | throw (IO.userError "expected a thenable job")
+  let .microtask _ := second | throw (IO.userError "expected a callback")
+  let .unknown _ rejected := runJobPrefix 256 [second, first] before
+    | throw (IO.userError "accepted the wrong order")
+  let .ok () mid := runJobPrefix 256 [first] before | throw (IO.userError "thenable step failed")
+  let [waiting, added] := mid.jobs.toList | throw (IO.userError "missing nested reaction")
+  unless waiting == second && rejected.jobs == mid.jobs do
+    throw (IO.userError "expected head selected the job or nested work overtook the callback")
+  for budget in [0, 1, 2] do
+    let .fuel := drainJobs 256 budget before | throw (IO.userError "skipped a scheduled job")
+  match ran : runJobPrefix 256 [first, second, added] before with
+  | .ok () final =>
+    if empty : final.jobs = #[] then
+      have matched := JobSimulation.of_success [.obj listener] ran
+      have _checkpoint := fun budget => JobSimulation.checkpoint_iff budget matched ran empty
+      let errors := if report then #[Val.bool flag] else #[]
+      let settled := fun (s : State window) =>
+        s.jobs.isEmpty && s.microtaskErrors == errors &&
+          (s.objAt listener).bind Obj.promise == some (.fulfilled (.bool flag))
+      unless settled final do throw (IO.userError "lost a captured value or a callback report")
+      for budget in [3, 4] do
+        match report, drainJobs 256 budget before with
+        | false, .ok () done | true, .unknown (.model "uncaught exception in queueMicrotask callback") done =>
+          unless settled done do throw (IO.userError "checkpoint lost the listener or callback report")
+        | _, _ => throw (IO.userError "wrong checkpoint outcome")
+    else throw (IO.userError "work remains after the listener")
+  | _ => throw (IO.userError "expected all three jobs")
+  pure before.jobs
+
+def main : IO Unit := do
+  for report in [false, true] do
+    let left ← check true report
+    let right ← check false report
+    unless left == right do throw (IO.userError "the two initial queues must be identical")
+
+end

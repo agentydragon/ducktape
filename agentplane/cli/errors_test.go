@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/cli/internal/invocation"
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	rpcCode "google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -77,12 +78,7 @@ func TestGRPCRetryInfoBecomesRetryAfterSeconds(t *testing.T) {
 }
 
 func TestUnreachableServiceExitsTransient(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	endpoint := "http://" + listener.Addr().String()
-	_ = listener.Close()
+	endpoint := "http://" + listenertest.RefusingAddress(t)
 	code, stdout, stderr := invoke(actionsEnv(endpoint), "actions", "get", missingID, "--json")
 	got := errorOf(t, stderr)
 	if code != invocation.ExitTransient || stdout != "" || got.Code != "UNAVAILABLE" || got.Source != "grpc" {
@@ -309,7 +305,7 @@ func TestUsageErrorsExitBeforeAnyActionRPC(t *testing.T) {
 		{"actions", "submit", "g/a", "--title", "t", "--until", "decision"},
 		{"actions", "wait", missingID, "--until", "never"},
 		{"actions", "requests", "--limit", "-1"},
-		{"actions", "events", missingID, "--after", "2147483648"},
+		{"actions", "events", missingID, "--after=-1"},
 		{"actions", "requests", "--state", "not_a_state"},
 	}
 	for _, args := range cases {

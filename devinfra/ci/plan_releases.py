@@ -24,10 +24,6 @@ Two properties this deliberately keeps:
   skipped bazel-ci must degrade to publishing everything, never to publishing
   nothing.
 
-Rows carrying custom `bazelFlags` (today only `debundle`, at `-c opt`) can't share
-the plan build's configuration, so they skip the fast path and always stay in the
-matrix — their own job checks and skips exactly as before.
-
 Runs as bare `python3 -m` on a GitHub Actions runner, so it stays on the standard
 library. `gh` is preinstalled there.
 """
@@ -73,8 +69,6 @@ def is_published(release: Release, by_label: Mapping[str, list[Output]], tag_exi
 
     Every uncertain path returns False so the row stays in the matrix.
     """
-    if not release.uses_default_config:
-        return False
     try:
         digest = content_hash(release, by_label)
     except ValueError as e:
@@ -107,9 +101,7 @@ def matrix_include(decided: list[tuple[Release, bool]], tests: TestEvidence) -> 
     for release, published in decided:
         if published:
             continue
-        gate = tests.publication_gate(
-            release.pkg, release.tests, action="released", uses_default_config=release.uses_default_config
-        )
+        gate = tests.publication_gate(release.pkg, release.tests, action="released")
         if gate is TestGate.BLOCK:
             continue
         row = release.as_matrix_row()

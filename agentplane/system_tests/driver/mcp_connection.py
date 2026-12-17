@@ -102,7 +102,7 @@ async def _authorize(
         handle=handle,
         expected_version=preview.version,
         allow=connection_service_pb2.EnrollmentAllow(
-            identity=identity,
+            identity_uid=identity.uid,
             new_connection=connection_service_pb2.NewConnection(display_name="Test external Session coordinator"),
         ),
     )

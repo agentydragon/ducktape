@@ -74,8 +74,13 @@ async def request_standing_registration(
         controller.client(CROSSPLANE_PROVIDER_AGENTPLANE_URI) as policy,
         asyncio.timeout(_ISSUANCE_TIMEOUT_SECONDS),
     ):
+        identity = await policy.get_identity(identity_name)
+        if identity is None:
+            raise LookupError(f"standing registration Identity {identity_name!r} does not exist")
         while True:
-            registration = await policy.ensure_standing_registration(owner, identity_name=identity_name)
+            registration = await policy.ensure_standing_registration(
+                owner, identity_name=identity_name, identity_uid=identity.identity.uid
+            )
             if (await policy.get_standing_registration(owner)).ready:
                 break
             await _issue_certificates(api, ca, owner.namespace)

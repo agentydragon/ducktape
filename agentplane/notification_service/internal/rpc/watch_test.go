@@ -16,7 +16,7 @@ func TestSubscriptionWatchUpdatesWhenExpiryFallsDue(t *testing.T) {
 	s := newServer(t)
 	sub := s.subscribe(t, "expires")
 	postgres.Exec(t, s.db, `UPDATE subscription SET expires_at = $2 WHERE id = $1`, sub.GetId(), time.Now().Add(2*time.Second))
-	stream, err := s.client.WatchSubscriptions(bearing(t, operatorCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
+	stream, err := s.operator.WatchSubscriptions(callContext(t), &pb.WatchSubscriptionsRequest{SessionId: testSession})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestSubscriptionWatchUpdatesWhenExpiryFallsDue(t *testing.T) {
 
 func TestDrainingEndsOpenWatches(t *testing.T) {
 	s := newServer(t)
-	stream, err := s.client.WatchSubscriptions(bearing(t, operatorCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
+	stream, err := s.operator.WatchSubscriptions(callContext(t), &pb.WatchSubscriptionsRequest{SessionId: testSession})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestDrainingEndsOpenWatches(t *testing.T) {
 func TestSessionWatchContinuesWhenItsSessionHasNoPlacement(t *testing.T) {
 	s := newServer(t)
 	s.subscribe(t, "watch-fence")
-	stream, err := s.client.WatchSubscriptions(bearing(t, identityCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
+	stream, err := s.owner.WatchSubscriptions(callContext(t), &pb.WatchSubscriptionsRequest{SessionId: testSession})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestWorkloadWatchBoundsDispatcherIdentityLookups(t *testing.T) {
 			// The client deadline bounds a broken service; a backend timeout must end the watch first.
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
-			stream, err := s.client.WatchSubscriptions(context.WithValue(ctx, callerContextKey{}, identityCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
+			stream, err := s.owner.WatchSubscriptions(ctx, &pb.WatchSubscriptionsRequest{SessionId: testSession})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -120,7 +120,7 @@ func TestQuietSubscriptionWatchRevalidatesWithoutSendingAFrame(t *testing.T) {
 	s.openings.observed = make(chan struct{}, 10)
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()
-	stream, err := s.client.WatchSubscriptions(context.WithValue(ctx, callerContextKey{}, identityCaller), &pb.WatchSubscriptionsRequest{SessionId: testSession})
+	stream, err := s.owner.WatchSubscriptions(ctx, &pb.WatchSubscriptionsRequest{SessionId: testSession})
 	if err != nil {
 		t.Fatal(err)
 	}

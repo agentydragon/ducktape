@@ -1,9 +1,7 @@
 package rpc
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +21,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -129,27 +128,17 @@ func TestWatchActionPolicyUsesGetAuthorizationAndHTTPFacade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
-	lines := bufio.NewScanner(response.Body)
-	if !lines.Scan() {
-		t.Fatalf("HTTP watch: status %d, %v", response.StatusCode, lines.Err())
-	}
-	var envelope struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := json.Unmarshal(lines.Bytes(), &envelope); err != nil {
-		t.Fatal(err)
-	}
 	frame := &action_servicepb.GetActionPolicyResponse{}
-	if err := protojson.Unmarshal(envelope.Result, frame); err != nil || response.StatusCode != http.StatusOK ||
-		!proto.Equal(frame.GetActionPolicy().GetSubject(), accountView(callerAccount)) {
-		t.Fatalf("HTTP watch = %d %v, %v", response.StatusCode, frame, err)
+	grpcstream.Gateway(t, response).Read(frame)
+	if !proto.Equal(frame.GetActionPolicy().GetSubject(), accountView(callerAccount)) {
+		t.Fatalf("HTTP watch = %v", frame)
 	}
 }
 
 func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) {
 	s := serve(t)
 	identity := s.otherCaller.Identity.Proto()
-	request := &action_servicepb.GetActionPolicyRequest{Identity: identity}
+	request := &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}
 	for _, tc := range []struct {
 		name, token string
 		operator    bool
@@ -187,6 +176,11 @@ func TestIdentityActionPolicyUsesTheSameAuthorizationAndRedaction(t *testing.T) 
 			}
 		})
 	}
+	legacy := &action_servicepb.GetActionPolicyRequest{}
+	legacy.ProtoReflect().SetUnknown([]byte{0x1a, 0x00}) // Retired field 3: empty Identity selector.
+	_, legacyErr := s.client.GetActionPolicy(as(t, otherCertificate), legacy)
+	wantCode(t, "retired selector cannot default to self", legacyErr, codes.InvalidArgument)
+
 	own, err := s.client.GetActionPolicy(as(t, otherCertificate), &action_servicepb.GetActionPolicyRequest{})
 	named, namedErr := s.client.GetActionPolicy(as(t, otherCertificate), request)
 	if err != nil || namedErr != nil || !proto.Equal(own, named) {
@@ -204,7 +198,7 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	namespace.identities.GrantIdentityPolicy(t, identity, set.Name)
 	index := namespace.watch(t)
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
-	request := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Name: identity.Name, Uid: identity.UID}}
+	request := &action_servicepb.GetActionPolicyRequest{IdentityUid: &identity.UID}
 	ctx := as(t, s.operatorToken)
 	watch, err := s.client.WatchActionPolicy(ctx, request)
 	if err != nil {
@@ -212,23 +206,27 @@ func TestIdentityPolicyWatchStaysWithTheSelectedUID(t *testing.T) {
 	}
 	initial, err := watch.Recv()
 	if err != nil || len(initial.GetActionPolicy().GetAutoApproveIf()) != 1 ||
-		!proto.Equal(initial.GetActionPolicy().GetIdentity(), request.Identity) {
+		!proto.Equal(initial.GetActionPolicy().GetIdentity(), &identitypb.Identity{Name: identity.Name, Uid: identity.UID}) {
 		t.Fatalf("initial Identity policy = %v, %v", initial, err)
 	}
 
 	successor := namespace.identities.ReplaceIdentityAndWait(t, identity)
 	namespace.identities.GrantIdentityPolicy(t, successor, set.Name)
-	successorRequest := &action_servicepb.GetActionPolicyRequest{Identity: &identitypb.Identity{Name: successor.Name, Uid: successor.UID}}
+	successorRequest := &action_servicepb.GetActionPolicyRequest{IdentityUid: &successor.UID}
 	eventually.Eventually(t, "the successor's policy", func() bool {
 		got, err := s.client.GetActionPolicy(ctx, successorRequest)
-		return err == nil && proto.Equal(got.GetActionPolicy().GetIdentity(), successorRequest.Identity) &&
+		return err == nil && proto.Equal(got.GetActionPolicy().GetIdentity(), &identitypb.Identity{Name: successor.Name, Uid: successor.UID}) &&
 			len(got.GetActionPolicy().GetAutoApproveIf()) != 0
 	})
 	cleared, err := watch.Recv()
 	empty := &action_servicepb.GetActionPolicyResponse{ActionPolicy: &action_servicepb.CallerActionPolicy{
-		Identity: request.Identity, Synced: true,
+		Identity: &identitypb.Identity{Uid: identity.UID}, Synced: true,
 	}}
-	if err != nil || !proto.Equal(cleared, empty) {
+	// Binding deletion may arrive before the Identity deletion, while the
+	// display name is still available. Both frames must clear the grants.
+	if err != nil || (!proto.Equal(cleared, empty) && !proto.Equal(cleared, &action_servicepb.GetActionPolicyResponse{
+		ActionPolicy: &action_servicepb.CallerActionPolicy{Identity: initial.GetActionPolicy().GetIdentity(), Synced: true},
+	})) {
 		t.Fatalf("watch after replacement = %v, %v; want %v", cleared, err, empty)
 	}
 	got, err := s.client.GetActionPolicy(ctx, request)
@@ -268,7 +266,7 @@ func (n policyNamespace) binding(t *testing.T, name string, subject auth.Account
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: n.name, Name: name},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySets: sets,
+			Subject: policyapi.Subject{Namespace: subject.Namespace, Name: subject.Name}, PolicySetRefs: policyapi.RequestedSets(sets),
 		},
 	}
 	n.identities.SeedPolicies(t, binding)
@@ -373,18 +371,16 @@ func TestEachPrincipalReadsThePolicyOfTheAccountsItMayName(t *testing.T) {
 func TestActionPolicyRejectsMalformedSelectors(t *testing.T) {
 	s := serve(t)
 	for name, request := range map[string]*action_servicepb.GetActionPolicyRequest{
-		"both selectors":                {Subject: accountView(callerAccount), Identity: s.caller.Identity.Proto()},
+		"empty UID selector":            {IdentityUid: proto.String("")},
+		"both selectors":                {Subject: accountView(callerAccount), IdentityUid: proto.String(s.caller.Identity.UID)},
 		"no namespace":                  {Subject: &identitypb.ServiceAccount{Name: callerAccount.Name}},
 		"no ServiceAccount name":        {Subject: &identitypb.ServiceAccount{Namespace: testNamespace}},
 		"malformed namespace":           {Subject: &identitypb.ServiceAccount{Namespace: "bad.namespace", Name: callerAccount.Name}},
 		"malformed ServiceAccount name": {Subject: &identitypb.ServiceAccount{Namespace: testNamespace, Name: "bad/account"}},
 		"empty ServiceAccount":          {Subject: &identitypb.ServiceAccount{}},
-		"no Identity name":              {Identity: &identitypb.Identity{Uid: s.caller.Identity.UID}},
-		"no Identity UID":               {Identity: &identitypb.Identity{Name: s.caller.Identity.Name}},
-		"malformed Identity name":       {Identity: &identitypb.Identity{Name: "bad/name", Uid: s.caller.Identity.UID}},
-		"malformed Identity UID":        {Identity: &identitypb.Identity{Name: s.caller.Identity.Name, Uid: "not-a-uid"}},
-		"zero Identity UID":             {Identity: &identitypb.Identity{Name: s.caller.Identity.Name, Uid: uuid.Nil.String()}},
-		"empty Identity":                {Identity: &identitypb.Identity{}},
+
+		"malformed Identity UID": {IdentityUid: proto.String("not-a-uid")},
+		"zero Identity UID":      {IdentityUid: proto.String(uuid.Nil.String())},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, token := range []string{callerCertificate, s.operatorToken} {
@@ -409,8 +405,8 @@ func TestOnlyAnOperatorIsShownTheBindingDiagnostics(t *testing.T) {
 	binding := &policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Namespace: namespace.name, Name: "test-binding"},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject:    policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
-			PolicySets: []string{"test-set", "test-refused-set", "test-missing-set"},
+			Subject:       policyapi.Subject{Namespace: callerAccount.Namespace, Name: callerAccount.Name},
+			PolicySetRefs: policyapi.RequestedSets([]string{"test-set", "test-refused-set", "test-missing-set"}),
 		},
 	}
 	namespace.identities.SeedPolicies(t, binding)
@@ -527,7 +523,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 	s := serveWithPolicy(t, &catalog.Catalog{}, namespace, index)
 	account := fmt.Sprintf("?subject.namespace=%s&subject.name=%s", otherAccount.Namespace, otherAccount.Name)
 	identity := s.otherCaller.Identity.Proto()
-	named := "?" + url.Values{"identity.name": {identity.GetName()}, "identity.uid": {identity.GetUid()}}.Encode()
+	named := "?" + url.Values{"identityUid": {identity.GetUid()}}.Encode()
 	for name, tc := range map[string]struct {
 		token, query string
 		request      *action_servicepb.GetActionPolicyRequest
@@ -535,7 +531,7 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"a caller's own":                 {callerCertificate, "", &action_servicepb.GetActionPolicyRequest{}},
 		"another account's, by a caller": {callerCertificate, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
 		"an account's, by an operator":   {s.operatorToken, account, &action_servicepb.GetActionPolicyRequest{Subject: accountView(otherAccount)}},
-		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{Identity: identity}},
+		"an Identity's, by an operator":  {s.operatorToken, named, &action_servicepb.GetActionPolicyRequest{IdentityUid: proto.String(identity.Uid)}},
 	} {
 		code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token)
 		answered := &action_servicepb.GetActionPolicyResponse{}
@@ -556,7 +552,6 @@ func TestTheHTTPFacadeAnswersActionPolicyAsTheRPC(t *testing.T) {
 		"an unlabeled reader":           {readerCertificate, "", http.StatusForbidden},
 		"an operator naming no account": {s.operatorToken, "", http.StatusBadRequest},
 		"a subject without a name":      {callerCertificate, "?subject.namespace=" + testNamespace, http.StatusBadRequest},
-		"an Identity without a UID":     {callerCertificate, "?identity.name=" + identity.GetName(), http.StatusBadRequest},
 		"both selectors":                {callerCertificate, account + "&" + strings.TrimPrefix(named, "?"), http.StatusBadRequest},
 	} {
 		if code, body := s.get(t, "/v1/action-policy"+tc.query, tc.token); code != tc.code {

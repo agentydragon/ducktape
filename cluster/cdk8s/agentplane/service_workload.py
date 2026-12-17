@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from cdk8s import ApiObjectMetadata, Duration
+from cdk8s import ApiObjectMetadata, Duration, SizeRoundingBehavior
 from cdk8s_plus_34 import (
     Container,
     ContainerPort,
@@ -32,6 +32,18 @@ from cluster.cdk8s import node_scheduling, pod_policy
 from cluster.cdk8s.agentplane import telemetry
 from cluster.cdk8s.agentplane.environment import Environment, ReplicaProfile
 from cluster.cdk8s.service_ref import ServiceRef
+
+# Go's GC does not see the cgroup limit, so without GOMEMLIMIT a heap grows until the OOM killer acts.
+# The remainder covers stacks, runtime metadata and the Codex host child process.
+_GO_MEMORY_LIMIT_FRACTION = 0.8
+
+
+def _go_memory_limit(resources: ContainerResources) -> dict[str, EnvValue]:
+    limit = resources.memory.limit if resources.memory is not None else None
+    if limit is None:
+        return {}
+    mebibytes = int(limit.to_mebibytes(rounding=SizeRoundingBehavior.FLOOR) * _GO_MEMORY_LIMIT_FRACTION)
+    return {"GOMEMLIMIT": EnvValue.from_value(f"{mebibytes}MiB")}
 
 
 @dataclass(frozen=True)
@@ -63,13 +75,18 @@ def add_service_workload(
     traffic_distribution: str | None = None,
     placement: node_scheduling.Placement | None = None,
     telemetry_enabled: bool = False,
+    metrics_enabled: bool = False,
     registry_secret_name: str | None = None,
     automount_service_account_token: bool = True,
     read_only_root_filesystem: bool = False,
     run_as: int = 1000,
+    go_memory_limit: bool = False,
 ) -> ServiceWorkload:
     """`serves` identify the Pod ports and shared name/labels. Normally build their Service here;
-    a separately reconciled Service can instead use the same refs. Mount into the returned container."""
+    a separately reconciled Service can instead use the same refs. Mount into the returned container.
+
+    `go_memory_limit` is for Go binaries: it sets `GOMEMLIMIT` to a fraction of the container's own
+    memory limit, and does nothing when the container has none."""
     name = one({ref.name for ref in serves})
     labels = one({ref.pods for ref in serves}).selector
     # Several Service ports may target one listener; keep its first name.
@@ -105,12 +122,21 @@ def add_service_workload(
         ),
         security_context=PodSecurityContextProps(ensure_non_root=True, user=run_as, group=run_as, fs_group=run_as),
     )
+    if metrics_enabled and not telemetry_enabled:
+        raise ValueError(f"metrics_enabled requires telemetry_enabled: {name}")
     service_environment = (
-        {name: EnvValue.from_value(value) for name, value in telemetry.service_environment(env.namespace, name).items()}
+        {
+            key: EnvValue.from_value(value)
+            for key, value in {
+                **telemetry.service_environment(env.namespace, name),
+                **(telemetry.metrics_environment() if metrics_enabled else {}),
+            }.items()
+        }
         if telemetry_enabled
         else {}
     )
-    conflicting_environment = set(service_environment) & set(env_variables or {})
+    go_environment = _go_memory_limit(resources) if go_memory_limit else {}
+    conflicting_environment = (set(service_environment) | set(go_environment)) & set(env_variables or {})
     if conflicting_environment:
         names = ", ".join(sorted(conflicting_environment))
         raise ValueError(f"service telemetry environment conflicts with workload environment: {names}")
@@ -118,7 +144,7 @@ def add_service_workload(
         name=container,
         image=image,
         image_pull_policy=image_pull_policy,
-        env_variables={**(env_variables or {}), **service_environment},
+        env_variables={**(env_variables or {}), **service_environment, **go_environment},
         ports=[*ports.values(), *(extra_ports or [])],
         readiness=readiness,
         liveness=liveness,

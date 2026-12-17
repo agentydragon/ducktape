@@ -22,9 +22,7 @@ from agentplane.system_tests.driver.sandbox import Sandboxes
 
 
 def _view(name: str, sandbox_uid: str, pod_uid: str) -> environment_service_pb2.EnvironmentDescriptor:
-    view = environment_service_pb2.EnvironmentDescriptor(
-        target=identity_pb2.EnvironmentTarget(namespace="test", name=name, uid=sandbox_uid)
-    )
+    view = environment_service_pb2.EnvironmentDescriptor(name=name, uid=sandbox_uid)
     view.observed_state.operating_mode = environment_service_pb2.OPERATING_MODE_RUNNING
     view.observed_state.readiness.state = environment_service_pb2.READINESS_STATE_READY
     view.kubernetes_diagnostics.pod.uid = pod_uid
@@ -56,7 +54,7 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
             del template
             view = _view(name, f"sandbox-{len(pool.created)}", f"pod-{len(pool.created)}")
             pool.created.append(view)
-            owned.append(view.target.uid)
+            owned.append(view.uid)
             return view
 
         try:
@@ -67,12 +65,12 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
                 raise RuntimeError("cleanup failed")
 
     async def observed(target: identity_pb2.EnvironmentTarget) -> environment_service_pb2.EnvironmentDescriptor:
-        view = next(view for view in pool.created if view.target == target)
+        view = next(view for view in pool.created if view.uid == target.uid)
         result = environment_service_pb2.EnvironmentDescriptor()
         result.CopyFrom(view)
         match pool.failure:
             case "target-replaced":
-                result.target.namespace = "replacement-namespace"
+                result.uid = "replacement-uid"
             case "pod-replaced":
                 result.kubernetes_diagnostics.pod.uid = "replacement-pod"
             case "not-ready":
@@ -108,9 +106,9 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> _Pool:
 async def test_native_pod_reuses_healthy_guest_and_recreates_after_failed_lease(pool: _Pool, failure: str) -> None:
     async with pool.leases as borrow:
         async with borrow() as first:
-            first_uid = first.target.uid
+            first_uid = first.uid
         async with borrow() as second:
-            assert second.target.uid == first_uid
+            assert second.uid == first_uid
         assert len(pool.created) == 1
 
         if failure == "body":
@@ -130,8 +128,8 @@ async def test_native_pod_reuses_healthy_guest_and_recreates_after_failed_lease(
         assert pool.deleted == [first_uid]
 
         async with borrow() as fresh:
-            assert fresh.target.uid != first_uid
-    assert pool.deleted == [view.target.uid for view in pool.created]
+            assert fresh.uid != first_uid
+    assert pool.deleted == [view.uid for view in pool.created]
 
 
 async def _finish_scenario(pool: _Pool, error: AssertionError | None = None) -> None:
@@ -148,7 +146,7 @@ async def test_outer_failure_remains_primary_when_pool_cleanup_fails(pool: _Pool
     with pytest.raises(AssertionError) as raised:
         await _finish_scenario(pool, original)
     assert raised.value is original
-    assert pool.deleted == [pool.created[0].target.uid]
+    assert pool.deleted == [pool.created[0].uid]
 
 
 async def test_cleanup_failure_alone_fails_the_scenario(pool: _Pool) -> None:

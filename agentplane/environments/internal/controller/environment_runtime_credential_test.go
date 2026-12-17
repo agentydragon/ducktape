@@ -73,7 +73,7 @@ func fakeCertManagerCreate(ctx context.Context, c client.WithWatch, obj client.O
 func issueCredential(t *testing.T, r *Reconciler, sandbox client.ObjectKey) {
 	t.Helper()
 	for range 3 {
-		policyOf(t, r).ProvisionWorkloads(t, r.Client, sandbox.Namespace)
+		policyOf(t, r).ProvisionWorkloads(t, r.Kube.client, sandbox.Namespace)
 	}
 }
 
@@ -125,7 +125,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 	c := fake.NewClientBuilder().WithScheme(scheme).WithObjectTracker(tracker).
 		WithObjects(others...).
 		WithInterceptorFuncs(interceptor.Funcs{Create: fakeCertManagerCreate}).Build()
-	policy := policyservicetesting.New(t, c, credentialTestNamespace, peertls.SandboxControllerURI)
+	policy := policyservicetesting.New(t, credentialTestNamespace, peertls.SandboxControllerURI)
 	identity := policy.CreateIdentityAndWait(t, defaultTestIdentity)
 	for _, sandbox := range sandboxes {
 		recorded := sandbox.DeepCopy()
@@ -136,7 +136,7 @@ func newCredentialReconciler(t *testing.T, objects ...client.Object) (*Reconcile
 		recordstoretesting.Record(t, db, recorded)
 		*sandbox = *recorded
 	}
-	r := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
+	r := &Reconciler{Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, false), Credentials: policy.WorkloadLifecycle(t), Identities: policy.View(), States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: rows, Namespace: credentialTestNamespace, Templates: testTemplates{}}
 	registerIdentities(t, r, policy, identity)
 	return r, c
 }
@@ -603,7 +603,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 				if err := c.Delete(ctx, vmi); err != nil {
 					t.Fatal(err)
 				}
-				if err := r.haltVM(ctx, getVM(t, c)); err != nil {
+				if err := r.Kube.haltVM(ctx, getVM(t, c)); err != nil {
 					t.Fatal(err)
 				}
 				// Simulate status lagging acceptance as well as the following restart.
@@ -639,7 +639,7 @@ func TestVMChildWriteSurvivesFailedCredentialStatusWrite(t *testing.T) {
 			}
 			allow()
 			// Fresh API objects and a new Reconciler model a leader restart after the failed write.
-			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Client: c, Objects: c, KubeVirt: true, Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
+			recovered := &Reconciler{Claims: sandboxclaims.Disabled(), Kube: NewKubernetesBackend(c, c, true), Credentials: r.Credentials, Identities: r.Identities, States: NewRuntimeStates(nil, time.Now), Now: time.Now, Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates}
 			if _, err := recovered.Reconcile(ctx, request); err != nil {
 				t.Fatal(err)
 			}

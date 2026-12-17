@@ -1,0 +1,219 @@
+# Shared proof inventory
+
+Source review, 2026-12-16. See the [migration plan](PLAN.md#one-machine-and-one-schedule).
+These notes identify duplicated derivations and boundaries of current rules.
+A narrow rule can safely refuse. None of these observations by itself shows
+that the CLI accepted a wrong split. The examples are proposed small controls,
+not results of running those programs through Debundle.
+
+Paths below are relative to [CoreJS](../EsmSplit/CoreJS) for runtime operations
+and [Operations](Operations) for the production checker. When retiring an
+item, record the shared law, its actual callers and a regression test in
+the [engineering log](ENGINEERING_LOG.md). A standalone lemma does not retire it.
+
+## Binding identity and lifetime
+
+- **B1. Shadowing.** `Runtime/GlobalReference.resolveGlobal` and
+  `Runtime/Web/Window/Bindings.read` both prioritize lexical cells over
+  global declarative cells. [They now share that choice](https://github.com/agentydragon/ducktape/pull/25358). Only a miss should reach
+  the respective object or host lookup. In `{ typeof Array; let Array }`
+  the lexical cell exists but is uninitialized: throw ReferenceError.
+  Contrast `typeof trulyMissing`.
+- **B2. Overwriting a builtin.** `HostProfile.writableGlobal` and
+  `FromESTree.reference` distinguish writable globals such as Array from
+  ambient bindings such as Object. Reuse the saved-value reasoning in
+  `WritableGlobal.newBeforeArguments` across calls and construction.
+  In a fresh realm, after `const old = Array`, the expression
+  `new Array((Array = function () {}, 1))` uses the old constructor.
+  A later lookup sees its replacement. Preserve the identity of the
+  callee obtained before evaluating the arguments.
+- **B3. Aliased capture (regression guard).** `Schedule.capturesDefiner`
+  recognizes direct capture of `Object.defineProperty`.
+  `OrderedGlobalRead.propertyDeclaration` also handles aliases. Check
+  before extending alias projection that the barriers still protect `const O = Object; replace(); const f = O.defineProperty`
+  when `replace` changes that property. Track receiver identity and key
+  through aliases and invalidate the read across a possible intervening
+  write. Require the replacement or a refusal. The current intrinsic
+  matcher needs a direct global read, and prefix projection forgets
+  facts across unknown calls. Source review found no unsafe admission.
+- **B4. Scope creation.** `Runtime/FunctionOps.enterBlock` and
+  `ProgramLink.Stmt.bindings` build uninitialized lexical bindings.
+  Share this step and closure allocation after capture
+  (`ProgramLink.makeFuncIndexed_eq` and `Runtime/EvalOps.makeFunc`).
+  Keep the allocation region, self-binding and live import alias.
+  Check an exported reader before and after a write through another
+  function, plus a cyclic read before initialization.
+- **B5. Fresh cells.** `copyBindings` already has `ScopeKernel.copyBindings_congr`.
+  The machine's loop entry and `MachineScopeLoop` select which bindings
+  to copy separately. Factor [CreatePerIterationEnvironment](https://tc39.es/ecma262/#sec-createperiterationenvironment).
+  Closures saved in two iterations of `for (let i = 0; i < 2; i++)`
+  must see 0 and 1 even with `continue`; `var` shares the final 2.
+  For catch, the frontend currently takes a single identifier.
+  Share binding initialization when extending to patterns:
+  `let x=1,f; try{throw {x:2}}catch({x}){f=()=>x}` leaves 1 outside
+  and 2 inside. A throwing getter skips the handler body.
+
+## Expressions and references
+
+- **E1. Evaluation and conversion.** `Runtime/EvalOps.applyBinary`
+  shares object addition with `+=` and `Runtime/Operators.binopNumeric`
+  shares primitive arithmetic. Object subtraction, multiplication and
+  division reach `Runtime/Coercion.toNumber`, which stops on objects.
+  Factor [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator).
+  Evaluate both operands before conversion. Preserve the different
+  hints and order: `+` converts both to primitives before deciding
+  on concatenation, while `-` converts the left to numeric before
+  converting the right. In `a - prepare()`, log the right expression,
+  then the left hook, then the right hook. If the left hook returns
+  a Symbol, numeric conversion throws before the right hook.
+- **E2. Purity depends on values.** [Scalar and writer proofs](https://github.com/agentydragon/ducktape/pull/25356)
+  now share `MachineProjection.Reads.binary` under explicit cell and
+  heap stability. `directBinary?` must succeed independently of which
+  implementation handles calls.
+  Compare `2 * spacing` at 3 and at `{valueOf(){seen++; return 3}}`.
+  Equal numbers do not imply equal effects. Before expanding conversion,
+  revisit `MachineRegion.Operand.binary`: excluding addition will no
+  longer suffice to show that the operator cannot call user code.
+- **E3. Compound assignment and update.** Build on
+  `MachineScopeAssign.Scoped.assignOp` and `Runtime/EvalOps.getRef`
+  and `putRef`. Keep the resolved reference and old value across the
+  right operand. For `p.x++`, a getter returning an object whose
+  conversion yields `4n` gives the setter `5n` and returns `4n`.
+  A throwing conversion keeps prior effects and skips the setter.
+  Share ToNumeric and the type-specific increment across updates.
+  Do not use a may-write traversal as evaluation order evidence.
+- **E4. Member access.** Reconcile the shared parts of
+  `MachineScopeReference.ScopedTarget.member`, `MachineScopeChain.Chain.get`
+  and `MachineProjection.Reads.member`. Keep the receiver, reference
+  and key evaluation explicit. In `o[k()] += rhs()`, run the key
+  expression once, get before the right operand and set afterwards.
+  A call through a property keeps its receiver; `o?.[k()]` can skip
+  the key. Preserve getter, proxy and `super` effects.
+- **E5. Optional delete.** `FromESTree.linkedExprScoped` restricts
+  delete to member targets. Preserve a final reference across optional
+  chaining so `delete o?.[key()]` returns true without computing the
+  key for nullish `o`. Otherwise call the delete operation without
+  invoking a getter for the property being removed.
+- **E6. Property keys and calls.** `Runtime/Object/Properties.toKey`
+  preserves supported symbols but object conversion stops. Model
+  [ToPropertyKey](https://tc39.es/ecma262/#sec-topropertykey) with the
+  string hint, retaining conversion effects before the access.
+  Factor receiver transport through the machine's `methodKey` and
+  `chainGet` frames. Compare `(o?.m)()` with `(0,o.m)?.()` in strict
+  code. Only the first supplies `o` as receiver.
+
+## Object behavior and definitions
+
+- **O1. Ordinary descriptors and array length.** In
+  `Runtime/Object/Properties`, `defineOwnWith` uses `applyDesc` and
+  index growth but refuses changes that supply an array length value.
+  Give [ArraySetLength](https://tc39.es/ecma262/#sec-arraysetlength)
+  its own proof over ordinary descriptor operations. For `a=[0,1,2]`
+  with index 1 nonconfigurable, defining length 0 through Reflect
+  returns false but removes index 2 and leaves length 2. Failure
+  need not restore the whole object.
+- **O2. Integer-indexed slots.** `IntegerView.validIntegerIndex?`,
+  `propertyAt` and `Obj.orderedOwnKeys` know about virtual elements.
+  `Runtime/Object/Access.setProp` can write one, while `ownIndexWrite`
+  restricts definitions. Reuse bounds and element conversion, keeping
+  the two internal methods distinct. For `t=new Uint8Array(1)`,
+  `Reflect.set(t,"1",7)` returns true but
+  `Reflect.defineProperty(t,"1",{value:7})` returns false.
+- **O3. Proxy descriptors.** `Runtime/ECMAScript/Object/Reflection`
+  shares `getOwnProperty` between own-property queries and descriptor
+  reads. `defaultProxyTarget` supports limited forwarding. For active
+  traps, share the trap call and target invariant checks. Both
+  `Object.hasOwn` and `Object.getOwnPropertyDescriptor` must throw
+  if a trap reports a nonconfigurable own property as missing.
+- **O4. Class and object members.** The machine's `propKey` and
+  `memberKey` frames now [share `defineMethod`](https://github.com/agentydragon/ducktape/pull/25365)
+  with explicit target, home object and enumerability. Compare
+  `Object.keys({m(){}})` with `Object.keys(class C {m(){}}.prototype)`.
+  The first lists `m`; the second does not. Preserve computed key order,
+  static versus instance initialization, and the home used by `super`.
+  Compare descriptors too: methods are writable and configurable;
+  accessors have get/set entries and no writable flag. Test a literal,
+  a class prototype and a static member.
+- **O5. Home versus receiver.** `Runtime/ClassOps.getSuperProp` looks
+  up a method's current home prototype, while the getter receives the
+  call receiver. Give an object literal a method that reads and writes
+  `super.x`. Change its prototype, then call the method with a different
+  receiver. Check which parent supplies the accessor and which object
+  receives the write. Preserve these facts when sharing member proofs.
+  This is a proposed coverage check, not a known runtime failure.
+
+## Calls, construction and exchanges
+
+- **C1. Ordinary invocation.** `Runtime/AsyncOps.ordinaryCallBody`
+  already factors execution. `SharedPrefix.constant`,
+  `MachineWriter.callWriter` and `MachineConstruction.invoke`
+  separately reduce a known closure through dispatch. Share a machine
+  step from the actual callee, receiver and arguments, with a premise
+  establishing the same live code and captures. Test `const g=f; f=()=>0`:
+  calls to `g` and the new `f` may differ. A class called without
+  `new` throws even if its body is empty.
+- **C2. Entering a function.** `CoreJS.FunctionEntry.simpleParameter`
+  shares the one-simple-parameter, no-implicit-binding entry used by
+  `RegExpFactory.enter` and `MachineWriter.enter`, including the fresh
+  parameter cell shadowing the captured environment. Broader entry cases
+  still need their own evidence. Compare `function f(x){x=2;return x}`
+  with `function g(y){x=2;return y}` in a scope with mutable `x`. Only
+  the second writes the outer cell. Require evidence for rest,
+  `arguments`, `new.target` and declared locals where relevant.
+- **C3. Constructor evidence.** `MachineConstruction.evaluateNew`
+  serves both direct and factory paths. [Direct construction](https://github.com/agentydragon/ducktape/pull/25360)
+  now covers RegExp and selected Array forms. Follow the [constructor plan](PLAN.md#one-machine-and-one-schedule).
+  In `Runtime.constructHost`, same-target Array has a model;
+  String construction delegates to the host. Proving `String("x")`
+  returns a primitive does not justify exchanging `new String("x")`.
+  Check `new Array(2)` (holes), `new Array("2")` (one element) and
+  `new Array(1.5)` (RangeError). Preserve actual binding evidence,
+  realm representation and `newTarget`.
+- **C4. Source-defined effects.** Summarize a known body by sequencing
+  the proofs of its statements. Instantiate the result for the reached
+  closure, including captured cells and argument effects. Compare
+  `function build(p){return new RegExp(p)}` and
+  `function build(p){const q=p;return new RegExp(q)}`. A helper that
+  also writes the peer's input must lose the exchange. A fresh return
+  value alone says nothing about side effects.
+- **C5. Pair selection.** `MachineExchange.reachedStep?` tries
+  `bindingPair?`, `writerPair?` and `skipAcrossCall?` in both orders.
+  `LocalEffect` already covers one write and addressed reads;
+  `MachineReduction.Reduction` covers region-local actions. Derive
+  compatibility from per-action evidence where possible. For
+  `record(1); const k=seed`, contrast a call that only writes a
+  disjoint log with one that changes `seed`. Account for escapes,
+  allocation identities, host effects, queues and throws. A supplied
+  summary still has to cover the actual effects.
+
+## Completion and pending work
+
+- **Q1. Exceptions.** `StatementFrame.execStmt_reachFrame_step`
+  repeats the split on the outcome of `attempt` for catch and finally.
+  Carry the shared rule into machine proofs: a thrown JS value can
+  enter a handler, but exhaustion, model refusal and contract violations
+  cannot. A returning finally block can override a pending return.
+  Keep the controls in `model/ErrorRealmTest.lean`.
+- **Q2. Suspension.** `AsyncPrefixFrame.complete_reachFrame` and
+  `invokeBody_reachFrame` repeat cases from `AsyncPrefix.finish`.
+  Check whether a common continuation proof retains the value across
+  fulfillment and rejection without conflating a suspended activation
+  with settlement. Exercise a throwing thenable getter and a resume
+  after the caller returns.
+- **Q3. Jobs.** `MachineJob.stepJob_some_iff` and
+  `AwaitFulfillment.resume_head` expose the first job and remaining
+  queue separately. Share FIFO decomposition. The latter accepts a
+  specific fulfillment reaction without a capability. A proof about
+  that job does not imply a host runs the queue to completion.
+  Use the successive awaits in `OrderedMachineTest` and pending writes
+  in `CallbackQueueTest` to distinguish those obligations.
+- **Q4. What a stopped prefix exposes.** In
+  `HostStopCrossingTest.checkSpread`, moving an allocation before a host
+  stop can change a private cell without changing a visible root.
+  [Compare the observations](https://github.com/agentydragon/ducktape/pull/25363) with and without a retained
+  closure: `async function read(){await 0;return live}`, followed by
+  `read(); hook(); live=1`. Moving the write across a stopping hook
+  can change the cell a suspended frame retains even when the job
+  queues look identical. Use `JobObservation.snapshot_pendingCell` to
+  check that difference. One admitted world can refute a universal
+  claim but cannot prove it. Keep strict publication closed on stops.

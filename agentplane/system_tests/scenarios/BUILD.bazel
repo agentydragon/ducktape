@@ -1,7 +1,5 @@
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
-# gazelle:resolve py agentplane.sampler.api.sampler_pb2 //agentplane/sampler/api:sampler_pb2
-# gazelle:resolve py agentplane.sampler.api.sampler_admin_pb2 //agentplane/sampler/api:sampler_admin_pb2
 # gazelle:resolve py agentplane.environments.v1.environment_service_pb2_grpc //agentplane/environments/v1:environment_service_pb2_grpc
 # gazelle:resolve py agentplane.policy.v1.policy_service_pb2 //agentplane/policy/v1:policy_service_pb2
 
@@ -70,15 +68,11 @@ py_library(
     deps = [
         ":session",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/grpc:calls",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/native/codex/testing:responses_sse",
-        "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2",
-        "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:cluster",
@@ -92,7 +86,6 @@ py_library(
         "//agentplane/testing:codex_model",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
-        "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//pytest",
     ],
@@ -117,6 +110,7 @@ py_library(
         "//agentplane/system_tests/driver:dispatcher_operations",
         "//agentplane/system_tests/driver:dispatcher_transport",
         "//agentplane/system_tests/driver:environment_transport",
+        "//agentplane/system_tests/driver:fixture_database",
         "//agentplane/system_tests/driver:identity",
         "//agentplane/system_tests/driver:native_auth",
         "//agentplane/system_tests/driver:native_platform",
@@ -192,7 +186,6 @@ py_library(
     deps = [
         "//agentplane:crd_group",
         "//agentplane/action_service/api/contracts:action_service_pb2",
-        "//agentplane/action_service/policies:resources",
         "//agentplane/app/testing:client",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
@@ -210,7 +203,6 @@ py_library(
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_agent",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
         "@pypi//httpx",
         "@pypi//more_itertools",
         "@pypi//protobuf",
@@ -225,8 +217,8 @@ py_library(
     deps = [
         ":runner_identity",
         "//agentplane/app/testing:client",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/session_dispatcher/dispatcher:testing_client",
         "//agentplane/system_tests/driver:agent",
@@ -272,6 +264,7 @@ py_library(
     deps = [
         "//agentplane:sandbox_resource",
         "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/grpc:calls",
         "//agentplane/proto:identity_pb2",
         "//agentplane/proto:session_pb2",
         "//agentplane/system_tests/driver:cluster",
@@ -297,6 +290,7 @@ py_library(
         "//agentplane:sandbox_resource",
         "//agentplane/app/testing:client",
         "//agentplane/app/testing:history_reads",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/native/codex/testing:responses_sse",
@@ -442,6 +436,7 @@ py_library(
         "//agentplane/system_tests/driver:sandbox_diagnostics",
         "//agentplane/system_tests/driver:scripted_upstream",
         "//agentplane/system_tests/driver:session_spec",
+        "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//grpcio",
         "@pypi//kubernetes_asyncio",
@@ -474,8 +469,8 @@ py_library(
     name = "workload_trust",
     srcs = ["workload_trust.py"],
     deps = [
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:dispatcher_transport",
         "//agentplane/system_tests/driver:environment_transport",
@@ -575,7 +570,6 @@ py_library(
         "//agentplane/native/codex/testing:requests",
         "//agentplane/native/codex/testing:responses_sse",
         "//agentplane/proto:event_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:cluster",
         "//agentplane/system_tests/driver:containerd_task",
@@ -597,9 +591,9 @@ py_library(
         "//agentplane/grpc:calls",
         "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/native/codex/testing:requests",
+        "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:scripted_upstream",
@@ -616,11 +610,12 @@ py_test(
     srcs = ["test_gateway_recovery.py"],
     deps = [
         ":gateway_recovery",
+        ":session",
         "//:conftest",
+        "//agentplane/history_service/api/history:history_service_pb2",
         "//agentplane/native/codex/testing:requests",
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/proto:event_pb2",
-        "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/system_tests:conftest",
         "//agentplane/testing:codex_model",
         "//agentplane/testing:scripted_model",

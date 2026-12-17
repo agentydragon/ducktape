@@ -10,13 +10,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
-func renderProviderRequest(store *contentdb.Store, request ProviderRequest) ([]byte, error) {
+func renderProviderRequest(store *contentdb.Reader, request ProviderRequest) ([]byte, error) {
 	ids, err := store.LoadContext(request.ContextID)
 	if err != nil {
 		return nil, err
@@ -37,10 +38,20 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	}
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
+	checkpoint := turnCheckpoint(ctx)
+	if checkpoint != nil && checkpoint.owner != owner {
+		checkpoint = nil
+	}
 	var body []byte
+	var reader *contentdb.Reader
 	err := postgres.ReadTransaction(ctx, s.db, sql.TxOptions{ReadOnly: true}, func(tx *sql.Tx) error {
+		if checkpoint != nil {
+			reader = contentdb.NewCachedReader(ctx, tx, samplerContentReferences, checkpoint.providerContent.Load())
+		} else {
+			reader = &newContentDB(ctx, tx).Reader
+		}
 		var err error
-		body, err = renderProviderRequest(newContentDB(ctx, tx), *request)
+		body, err = renderProviderRequest(reader, *request)
 		if err != nil {
 			return err
 		}
@@ -62,8 +73,20 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 		}
 		return checkInterrupt(ctx, tx, owner)
 	})
+	var workingSet *contentdb.WorkingSet
+	var reads contentdb.WorkingSetReads
+	if err == nil {
+		if checkpoint != nil {
+			workingSet, reads = reader.TakeWorkingSet()
+		}
+		err = ctx.Err()
+	}
 	if err != nil {
 		return id, nil, fmt.Errorf("render committed provider request %s: %w", id, err)
+	}
+	if checkpoint != nil {
+		checkpoint.providerContent.Store(workingSet)
+		samplermetrics.ProviderRenderCache(ctx, reads.Reused, reads.Fetched, reads.HadPrevious, workingSet == nil)
 	}
 	return id, body, nil
 }
@@ -116,11 +139,11 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 		if intent.ProviderRequest == nil || intent.ProfileID == "" {
 			return protocol.ErrMissing
 		}
-		body, err := renderProviderRequest(newContentDB(ctx, tx), *intent.ProviderRequest)
+		body, err := renderProviderRequest(&newContentDB(ctx, tx).Reader, *intent.ProviderRequest)
 		if err != nil {
 			return err
 		}
-		result = &StoredProviderRequest{RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID, Method: intent.Method, URL: intent.URL, Headers: intent.Headers, Body: body}
+		result = &StoredProviderRequest{RequestID: requestID, ContextID: intent.ContextID, ProfileID: intent.ProfileID, Method: intent.Method, URL: intent.URL, Headers: intent.allHeaders(), Body: body}
 		return nil
 	})
 	return result, err

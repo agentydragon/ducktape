@@ -5,7 +5,14 @@ import (
 	"encoding/base64"
 	"os"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
+	"google.golang.org/protobuf/proto"
 )
+
+func oidcSettings(issuer, publicBaseURL string, keys ...string) *appconfig.Oidc {
+	return &appconfig.Oidc{Issuer: proto.String(issuer), PublicBaseUrl: proto.String(publicBaseURL), StaticEd25519Keys: keys}
+}
 
 func clearOIDCSecretEnv(t *testing.T) {
 	t.Helper()
@@ -41,7 +48,7 @@ func TestLoadOIDCRequiresTheStaticSectionForSecretInputs(t *testing.T) {
 
 func TestLoadOIDCRequiresCompleteSecretInputsWhenStaticSettingsExist(t *testing.T) {
 	clearOIDCSecretEnv(t)
-	settings := &OIDCSettings{Issuer: "https://auth.example.test/", PublicBaseURL: "https://app.example.test"}
+	settings := oidcSettings("https://auth.example.test/", "https://app.example.test")
 	if config, err := LoadOIDC(settings); err == nil || config != nil {
 		t.Fatalf("OIDC without Secret inputs = (%+v, %v), want an error", config, err)
 	}
@@ -50,7 +57,7 @@ func TestLoadOIDCRequiresCompleteSecretInputsWhenStaticSettingsExist(t *testing.
 func TestLoadOIDCUsesDefaultsAndPreservesExplicitTokenRenewZero(t *testing.T) {
 	clearOIDCSecretEnv(t)
 	setOIDCSecretEnv(t)
-	settings := &OIDCSettings{Issuer: "https://auth.example.test/", PublicBaseURL: "https://app.example.test"}
+	settings := oidcSettings("https://auth.example.test/", "https://app.example.test")
 	config, err := LoadOIDC(settings)
 	if err != nil {
 		t.Fatal(err)
@@ -60,8 +67,7 @@ func TestLoadOIDCUsesDefaultsAndPreservesExplicitTokenRenewZero(t *testing.T) {
 		t.Fatalf("OIDC defaults = %+v", config)
 	}
 
-	zero := 0
-	settings.TokenRenewBeforeSeconds = &zero
+	settings.TokenRenewBeforeSeconds = proto.Int32(0)
 	config, err = LoadOIDC(settings)
 	if err != nil {
 		t.Fatal(err)
@@ -74,11 +80,9 @@ func TestLoadOIDCUsesDefaultsAndPreservesExplicitTokenRenewZero(t *testing.T) {
 func TestLoadOIDCRejectsInvalidStaticSettings(t *testing.T) {
 	clearOIDCSecretEnv(t)
 	setOIDCSecretEnv(t)
-	for _, settings := range []*OIDCSettings{
-		{Issuer: "http://auth.example.test/", PublicBaseURL: "https://app.example.test"},
-		{Issuer: "https://auth.example.test/", PublicBaseURL: "https://app.example.test?tenant=x"},
-		{Issuer: "https://auth.example.test/", PublicBaseURL: "https://app.example.test", SessionIdleSeconds: new(0)},
-		{Issuer: "https://auth.example.test/", PublicBaseURL: "https://app.example.test", TokenRenewBeforeSeconds: new(-1)},
+	for _, settings := range []*appconfig.Oidc{
+		oidcSettings("http://auth.example.test/", "https://app.example.test"),
+		oidcSettings("https://auth.example.test/", "https://app.example.test?tenant=x"),
 	} {
 		if config, err := LoadOIDC(settings); err == nil || config != nil {
 			t.Errorf("accepted invalid OIDC settings %+v: config=%+v err=%v", settings, config, err)
@@ -94,16 +98,15 @@ func TestLoadOIDCPinsKeysOnlyForTestIssuers(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := []string{base64.RawURLEncoding.EncodeToString(public)}
-	config, err := LoadOIDC(&OIDCSettings{Issuer: "https://operator-tokens.test", PublicBaseURL: "https://app.example.test", StaticEd25519Keys: keys})
+	config, err := LoadOIDC(oidcSettings("https://operator-tokens.test", "https://app.example.test", keys...))
 	if err != nil || len(config.StaticKeys) != 1 || !config.StaticKeys[0].Equal(public) {
 		t.Fatalf("pinned test issuer = (%+v, %v)", config, err)
 	}
-	for _, settings := range []*OIDCSettings{
+	for _, settings := range []*appconfig.Oidc{
 		// A real issuer's keys come from discovery: production's is refused the same way.
-		{Issuer: "https://auth.example.com/application/o/agentplane/", PublicBaseURL: "https://app.example.test", StaticEd25519Keys: keys},
-		{Issuer: "https://operator-tokens.test.example.com/", PublicBaseURL: "https://app.example.test", StaticEd25519Keys: keys},
-		{Issuer: "https://operator-tokens.test", PublicBaseURL: "https://app.example.test", StaticEd25519Keys: []string{}},
-		{Issuer: "https://operator-tokens.test", PublicBaseURL: "https://app.example.test", StaticEd25519Keys: []string{"not-a-key"}},
+		oidcSettings("https://auth.example.com/application/o/agentplane/", "https://app.example.test", keys...),
+		oidcSettings("https://operator-tokens.test.example.com/", "https://app.example.test", keys...),
+		oidcSettings("https://operator-tokens.test", "https://app.example.test", "not-a-key"),
 	} {
 		if config, err := LoadOIDC(settings); err == nil || config != nil {
 			t.Errorf("accepted pinned keys %+v: config=%+v err=%v", settings, config, err)

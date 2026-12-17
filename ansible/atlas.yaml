@@ -104,7 +104,7 @@
     # renders + NVENC-encodes on a passed-through RTX 5090. Not in Debian,
     # and upstream's Cloudsmith apt repo ships no amd64 builds (Raspberry Pi
     # arches only) — Flathub is the supported x86_64 path.
-    # See debug/atlas/gpu_strategy.md.
+    # See nix/debug/wyrm2/remote_desktop/README.md.
     - name: Install flatpak
       ansible.builtin.apt:
         name: flatpak
@@ -161,17 +161,7 @@
         group: root
       tags: [users, ssh]
 
-    # ssh-mcp (cluster/k8s/ssh-mcp) targets this account's SSH access separately from root, with
-    # its own dedicated key -- see ssh_keys/atlas-mcp-agentydragon.pub. Uses
-    # ansible.posix.authorized_key (idempotent add) rather than the copy pattern above: unlike
-    # root's authorized_keys, which this playbook already fully owns, this session does not know
-    # what agentydragon's authorized_keys on atlas already contains, and must not overwrite it.
-    - name: Authorize ssh-mcp's dedicated key for agentydragon
-      ansible.posix.authorized_key:
-        user: "{{ my_user }}"
-        key: "{{ lookup('file', playbook_dir ~ '/../ssh_keys/atlas-mcp-agentydragon.pub') }}"
-        state: present
-      tags: [users, ssh]
+    # agentydragon's authorized_keys belongs to Home Manager (nix/home/hosts/atlas.nix).
 
     - name: Allow input group access to /dev/uinput
       ansible.builtin.copy:
@@ -275,7 +265,7 @@
     # AMD 800 Series chipset PCIe fabric (ata7 errors → chipset-wide lockup).
     # Kernel 6.8 did not default to min_power and ran 12+ days stable.
     # =0 (keep_firmware_settings) also disables DIPM on this board's firmware,
-    # but =1 (max_performance) is explicit. See debug/atlas/black_screen_lockup.md.
+    # but =1 (max_performance) is explicit. See docs/atlas_host_lockups_2026.md.
     #
     # Reserve 96 x 1 GiB hugepages for wyrm2. The VM owns nearly all of Atlas's
     # interactive workload, so its RAM should not sit on the normal LRU where
@@ -337,7 +327,7 @@
     # RTX 5090 (Blackwell) has a known VFIO bug where the GPU can't wake
     # from D3cold after VM shutdown, causing FLR timeouts and host soft
     # lockups. Prevent vfio-pci from putting GPUs into D3 when idle.
-    # See debug/atlas/black_screen_lockup.md for details.
+    # See docs/atlas_host_lockups_2026.md.
     - name: Prevent VFIO D3 idle on GPUs (RTX 5090 Blackwell workaround)
       ansible.builtin.copy:
         dest: /etc/modprobe.d/vfio-pci.conf
@@ -404,7 +394,7 @@
     # pcie_aspm=off and BIOS "Disabled" (BIOS-controlled) are both insufficient —
     # BIOS 2102 still enables L1 on 27+ devices. Belt-and-suspenders with setpci.
     # Also disable D3cold and runtime PM on all PCIe bridges.
-    # See debug/atlas/black_screen_lockup.md.
+    # See docs/atlas_host_lockups_2026.md.
     - name: Disable ASPM on all PCI devices and D3cold on bridges
       ansible.builtin.copy:
         src: files/99-disable-chipset-aspm.rules
@@ -425,7 +415,7 @@
     # out pages via the zvol, but ZFS needs memory to perform that I/O, causing
     # a priority inversion that freezes the host. zram compresses pages in RAM
     # (no disk I/O) and avoids the deadlock entirely.
-    # See debug/atlas/black_screen_lockup.md, incident 16.
+    # See docs/atlas_host_lockups_2026.md (memory-pressure mode).
     - name: Install zram-tools
       ansible.builtin.apt:
         name: zram-tools

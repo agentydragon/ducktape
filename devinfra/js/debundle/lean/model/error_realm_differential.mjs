@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
 
 function dataIs(object, key, value, writable, enumerable, configurable) {
   const descriptor = Object.getOwnPropertyDescriptor(object, key);
@@ -51,20 +52,132 @@ function rethrow(value) {
     throw caught;
   }
 }
-const originalError = Error("same payload");
+const originalError = new Error("same payload");
+const calledError = Error("same payload");
 let escapedError;
 try {
   rethrow(originalError);
 } catch (caught) {
   escapedError = caught;
 }
-const samePayloadError = Error("same payload");
+const samePayloadError = new Error("same payload");
+const emptyError = new Error();
+const undefinedError = new Error(undefined);
+const explicitEmpty = Error("");
 const rethrowIdentity = [
   escapedError === originalError,
   escapedError !== samePayloadError,
+  originalError !== calledError,
   escapedError.message === "same payload",
+  calledError.message === "same payload",
   samePayloadError.message === "same payload",
+  emptyError.message === "",
+  undefinedError.message === "",
+  emptyError !== undefinedError,
+  [emptyError, undefinedError, explicitEmpty, escapedError].every((error, i) => {
+    const expected = [undefined, undefined, "", "same payload"][i];
+    if (Object.hasOwn(error, "message") !== (expected !== undefined)) return false;
+    return expected === undefined
+      ? Object.getOwnPropertyDescriptor(error, "message") === undefined
+      : dataIs(error, "message", expected, true, false, true);
+  }),
 ];
+const savedMessage = Error.prototype.message;
+try {
+  Error.prototype.message = "inherited";
+  rethrowIdentity.push(emptyError.message === "inherited", explicitEmpty.message === "");
+} finally {
+  Error.prototype.message = savedMessage;
+}
+function Alternate() {}
+Alternate.prototype.message = "alternate";
+const throwing = new Proxy(Alternate, {
+  get() {
+    throw "lookup";
+  },
+});
+const alternate = Reflect.construct(Error, [], Alternate);
+assert.equal(alternate.message, "alternate");
+assert.throws(
+  () => Reflect.construct(Error, [], throwing),
+  (e) => e === "lookup"
+);
+assert.equal(Reflect.apply(Error, throwing, []).message, "");
+assert.equal(Reflect.construct(Error, [], Error).message, "");
+// Message text is engine-specific. Compare its descriptor and prototype,
+// and check that rethrow preserves the object while a second failure does not.
+function badCall() {
+  const missing = undefined;
+  let saved;
+  try {
+    try {
+      missing();
+    } catch (caught) {
+      saved = caught;
+      throw caught;
+    }
+  } catch (escaped) {
+    assert.equal(escaped, saved);
+    return escaped;
+  }
+  assert.fail("missing call returned");
+}
+const first = badCall();
+assert.notEqual(first, badCall());
+assert.equal(Object.getPrototypeOf(first), TypeError.prototype);
+assert.equal(typeof first.message, "string");
+assert.ok(dataIs(first, "message", first.message, true, false, true));
+const foreign = runInNewContext(`
+  try { undefined(); }
+  catch (error) { ({ error, proto: TypeError.prototype }); }
+`);
+assert.equal(Object.getPrototypeOf(foreign.error), foreign.proto);
+assert.notEqual(foreign.proto, TypeError.prototype);
+for (const fail of [
+  () => Symbol.keyFor(1),
+  () => WeakSet.prototype.add.call(null, 1),
+  () => Map.prototype.get.call(null, 1),
+  () => Set.prototype.has.call(null, 1),
+  () => Reflect.isExtensible(null),
+]) {
+  assert.throws(fail, TypeError);
+}
+
+for (const [expression, kind] of [
+  ["late; let late = 1;", "ReferenceError"],
+  ["new Array(4294967296);", "RangeError"],
+]) {
+  // A shadowing binding must not supply the engine's exception prototype.
+  const result = runInNewContext(`
+    const proto = ${kind}.prototype;
+    function capture() {
+      const ${kind} = null;
+      let saved, side;
+      try {
+        try {
+          side = true;
+          ${expression}
+          side = false;
+        } catch (caught) {
+          saved = caught;
+          throw caught;
+        }
+      } catch (escaped) {
+        return { escaped, saved, side };
+      }
+    }
+    ({ ...capture(), again: capture().escaped, proto })
+  `);
+  assert.equal(result.side, true);
+  assert.equal(result.escaped, result.saved);
+  assert.notEqual(result.escaped, result.again);
+  assert.equal(result.escaped.name, kind);
+  assert.equal(Object.getPrototypeOf(result.escaped), result.proto);
+  assert.equal(Object.getPrototypeOf(result.again), result.proto);
+  assert.notEqual(result.proto, globalThis[kind].prototype);
+  assert.ok(dataIs(result.escaped, "message", result.escaped.message, true, false, true));
+}
+
 const node = [
   Error !== Error.prototype,
   Object.getPrototypeOf(Error) === Function.prototype,
@@ -96,6 +209,6 @@ const node = [
 ].map(String);
 const model = execFileSync(process.env.ERROR_REALM_TEST, { encoding: "utf8" }).trimEnd().split("\n");
 assert.deepEqual(model, node);
-assert(node.slice(0, -6).every((result) => result === "true"));
-assert.deepEqual(node.slice(-6, -4), ["TypeError", "TypeError"]);
-assert.deepEqual(node.slice(-4), ["true", "true", "true", "true"]);
+assert(node.slice(0, -rethrowIdentity.length - 2).every((result) => result === "true"));
+assert.deepEqual(node.slice(-rethrowIdentity.length - 2, -rethrowIdentity.length), ["TypeError", "TypeError"]);
+assert.deepEqual(node.slice(-rethrowIdentity.length), Array(rethrowIdentity.length).fill("true"));

@@ -473,6 +473,14 @@ func (s *Store) retryRepackBatch(ctx context.Context, sessionID uuid.UUID, opera
 }
 
 func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UUID, operation string, work func(context.Context, *sql.Tx) error) error {
+	return s.runLockedHistoryBatch(ctx, sessionID, "repack_"+operation, func(fields ...any) {
+		slog.InfoContext(ctx, "History repack batch transaction", append(fields, "operation", operation)...)
+	}, func(ctx context.Context, tx *sql.Tx, _ *historyRow) error {
+		return work(ctx, tx)
+	})
+}
+
+func (s *Store) runLockedHistoryBatch(ctx context.Context, sessionID uuid.UUID, operation string, report func(...any), work func(context.Context, *sql.Tx, *historyRow) error) error {
 	if err := postgres.ValidateMaintenanceLockDuration(s.options.RepackLockWait); err != nil {
 		return err
 	}
@@ -485,13 +493,14 @@ func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UU
 	defer cancel()
 	var lockWait, lockHold time.Duration
 	var lockAcquiredAt time.Time
-	err := postgres.NamedTransaction(batchCtx, s.db, sql.TxOptions{}, "history.repack_"+operation, func(tx *sql.Tx) error {
+	err := postgres.NamedTransaction(batchCtx, s.db, sql.TxOptions{}, "history."+operation, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(batchCtx, `SELECT set_config('lock_timeout',$1,true),set_config('transaction_timeout',$2,true)`,
 			fmt.Sprintf("%dms", s.options.RepackLockWait.Milliseconds()), budget.String()); err != nil {
 			return err
 		}
 		waitStarted := time.Now()
-		if _, err := lockRow(batchCtx, tx, sessionID); err != nil {
+		row, err := lockRow(batchCtx, tx, sessionID)
+		if err != nil {
 			lockWait = time.Since(waitStarted)
 			var pgErr *pq.Error
 			if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
@@ -501,7 +510,7 @@ func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UU
 		}
 		lockWait = time.Since(waitStarted)
 		lockAcquiredAt = time.Now()
-		return work(batchCtx, tx)
+		return work(batchCtx, tx, row)
 	})
 	if !lockAcquiredAt.IsZero() {
 		lockHold = time.Since(lockAcquiredAt)
@@ -520,8 +529,8 @@ func (s *Store) runRepackBatchTransaction(ctx context.Context, sessionID uuid.UU
 	case err != nil:
 		outcome = "rolled_back"
 	}
-	slog.InfoContext(ctx, "History repack batch transaction",
-		"session_id", sessionID, "operation", operation,
+	report(
+		"session_id", sessionID,
 		"lock_wait", lockWait, "lock_wait_budget", s.options.RepackLockWait,
 		"lock_hold", lockHold, "context_budget", contextBudget, "budget", budget, "outcome", outcome)
 	return err

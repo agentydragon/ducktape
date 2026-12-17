@@ -12,7 +12,7 @@ this boot's dmesg.
 - **Host-side PCIe/VFIO instability**: Zero SATA errors, zero soft lockups on
   atlas. The host is healthy. PCIe link to both GPUs is Gen 5 x8 (32.0 GT/s)
   post-lockup — the link did not drop. This is not the same failure mode as
-  incidents 1-16 in `black_screen_lockup.md`.
+  incidents 1-16 in <../../../docs/atlas_host_lockups_2026.md>.
 - **NVIDIA Runtime D3**: `nvidia-bug-report.sh` confirms `Runtime D3 status:
 Disabled by default` on both GPUs. The platform lacks ACPI `_PR3` power
   resources (missing `power_resources_D3hot` sysfs directory). The full D3cold
@@ -44,7 +44,7 @@ Disabled by default` on both GPUs. The platform lacks ACPI `_PR3` power
   before it could dump GPU registers or GSP-RM logs, so we have no data on
   firmware state.
 - **Blackwell VFIO bugs**: RTX 5090 VFIO is known buggy (community reports in
-  `black_screen_lockup.md`). The open kernel module is the only option for
+  <../../../docs/atlas_host_lockups_2026.md>). The open kernel module is the only option for
   Blackwell.
 
 ## Key Observations
@@ -89,5 +89,4 @@ suspend explained this lockup (they remain in git history).
 ## Related
 
 - <../wyrm_gpu_lockup.md> — prior GPU lockup investigation (Feb 2026)
-- <../black_screen_lockup.md> — host-level chipset/VFIO instability (resolved)
-- <../gpu_strategy.md> — GPU strategy overview
+- <../../../docs/atlas_host_lockups_2026.md> — host-level chipset/VFIO instability (resolved, historical)

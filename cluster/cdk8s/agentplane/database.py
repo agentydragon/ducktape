@@ -4,16 +4,22 @@ credentials for managed roles.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from cdk8s import ApiObjectMetadata
+from cdk8s_plus_34 import k8s
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecManaged,
     ClusterSpecManagedRoles,
     ClusterSpecManagedRolesEnsure,
     ClusterSpecManagedRolesPasswordSecret,
+    ClusterSpecMonitoringCustomQueriesConfigMap,
     ClusterSpecPostgresql,
+    ClusterSpecPrimaryUpdateMethod,
+    ClusterSpecResources,
 )
 from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecDatabaseReclaimPolicy,
@@ -21,14 +27,18 @@ from cnpg_database_crds.io.cnpg.postgresql import (
     DatabaseSpecExtensionsEnsure,
 )
 from constructs import Construct
+from python.runfiles import Runfiles
 
+from cluster.cdk8s.agentplane.database_reader import grant_job, grant_network_policy
 from cluster.cdk8s.agentplane.environment import Environment
-from cluster.cdk8s.agentplane.service_database import Database, role_secret_name
+from cluster.cdk8s.agentplane.service_database import READER_ROLE, Database, role_secret_name
 from cluster.cdk8s.cnpg import cluster as cnpg  # Local `cluster` parameters shadow the module name.
 from cluster.cdk8s.cnpg.cluster import ClusterPlacement
 from cluster.cdk8s.cnpg.role_credentials import mint_db_role_secret
 
 _ELECTRIC_ROLE = "electric"
+_HTTP_BODY_MONITOR_ROLE = "http_body_monitor"
+_SAMPLER_WAL_METRICS_CONFIG_MAP = "postgres-sampler-wal-queries"
 
 
 def postgres(env: Environment) -> cnpg.PostgresRef:
@@ -62,15 +72,21 @@ def _role_credentials(
 @dataclass(frozen=True)
 class DbProps:
     instances: int
-    # Archive WAL and take base backups into the environment's SeaweedFS bucket
-    # (agentplane/db_backups.py) through the barman-cloud plugin.
+    # Archive WAL to the ObjectStore named after the Cluster (`cnpg.backup.CnpgBackup`, which
+    # also takes base backups) through the barman-cloud plugin.
     wal_archive: bool
     # Node selector, storage class, and control-plane tolerance are selected together.
     profile: ClusterPlacement
     size: str = "5Gi"
+    resources: ClusterSpecResources | None = None
+    primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None
     resize_in_use_volumes: bool | None = None
     # Log completed statements slower than this environment's configured threshold.
     log_min_duration_statement: str | None = None
+    http_body_monitor: bool = False
+    database_reader: Mapping[Database, tuple[str, ...]] | None = None
+    # PostgreSQL 18's wal_compression setting; None leaves the PostgreSQL default unchanged.
+    wal_compression: Literal["off", "pglz", "lz4", "zstd"] | None = None
 
 
 class Db(Construct):
@@ -82,15 +98,50 @@ class Db(Construct):
         super().__init__(scope, id)
         cluster = postgres(env)
         # CNPG initdb owns app. The optional sampler keeps its database when disabled.
-        roles = [
-            role.value
-            for role in Database
-            if role != Database.APP and (role != Database.CENTRAL_SAMPLER or env.central_sampler is not None)
-        ]
+        databases = [role for role in Database if role != Database.CENTRAL_SAMPLER or env.central_sampler is not None]
+        roles = [role for role in databases if role != Database.APP]
 
         for role in roles:
             _role_credentials(self, f"role-credentials-{role}", cluster=cluster, role=role)
         _role_credentials(self, "role-credentials-electric", cluster=cluster, role=_ELECTRIC_ROLE, database_name="app")
+
+        auxiliary_roles: list[ClusterSpecManagedRoles] = []
+        if props.database_reader is not None:
+            _role_credentials(
+                self, "role-credentials-reader", cluster=cluster, role=READER_ROLE, database_name=Database.APP
+            )
+            auxiliary_roles.append(
+                ClusterSpecManagedRoles(
+                    name=READER_ROLE,
+                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
+                    login=True,
+                    password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(READER_ROLE)),
+                )
+            )
+            grant_network_policy(self, cluster)
+            for database in databases:
+                grant_job(self, cluster=cluster, database=database, tables=props.database_reader[database])
+        if props.http_body_monitor:
+            _role_credentials(
+                self,
+                "role-credentials-http-body-monitor",
+                cluster=cluster,
+                role=_HTTP_BODY_MONITOR_ROLE,
+                database_name="postgres",
+            )
+            # Reconcile ensure: absent before removing this role so CNPG drops the login.
+            auxiliary_roles.append(
+                ClusterSpecManagedRoles(
+                    name=_HTTP_BODY_MONITOR_ROLE,
+                    ensure=ClusterSpecManagedRolesEnsure.PRESENT,
+                    login=True,
+                    inherit=True,
+                    in_roles=["pg_monitor"],
+                    password_secret=ClusterSpecManagedRolesPasswordSecret(
+                        name=role_secret_name(_HTTP_BODY_MONITOR_ROLE)
+                    ),
+                )
+            )
 
         postgresql_parameters = {
             "max_slot_wal_keep_size": "512MB",
@@ -109,6 +160,24 @@ class Db(Construct):
         }
         if props.log_min_duration_statement is not None:
             postgresql_parameters["log_min_duration_statement"] = props.log_min_duration_statement
+        if props.wal_compression is not None:
+            postgresql_parameters["wal_compression"] = props.wal_compression
+
+        custom_queries = None
+        if env.central_sampler is not None:
+            query_file = Runfiles.CreateOrRaise().root() / "ducktape/cluster/cdk8s/agentplane/sampler_wal_metrics.yaml"
+            k8s.KubeConfigMap(
+                self,
+                "sampler-wal-metrics-queries",
+                metadata=k8s.ObjectMeta(name=_SAMPLER_WAL_METRICS_CONFIG_MAP, namespace=env.namespace),
+                data={"queries": query_file.read_text(encoding="utf-8")},
+            )
+            # Preserve CNPG's standard query ConfigMap while adding the
+            # Agentplane-specific queries only to this Cluster.
+            custom_queries = [
+                ClusterSpecMonitoringCustomQueriesConfigMap(name="cnpg-default-monitoring", key="queries"),
+                ClusterSpecMonitoringCustomQueriesConfigMap(name=_SAMPLER_WAL_METRICS_CONFIG_MAP, key="queries"),
+            ]
 
         postgres_cluster = cnpg.cluster(
             self,
@@ -117,6 +186,8 @@ class Db(Construct):
             instances=props.instances,
             profile=props.profile,
             size=props.size,
+            resources=props.resources,
+            primary_update_method=props.primary_update_method,
             resize_in_use_volumes=props.resize_in_use_volumes,
             # Electric's WAL-loss recovery purges every shape, then stays unready while
             # rebuilding its replication pipeline. Keep a bounded outage budget below the
@@ -125,6 +196,7 @@ class Db(Construct):
             # its replicas plus a rollout's surge Pod, exceed the default 100; a rejected connection
             # fails requests and can stop background loops such as the History Service fold.
             postgresql=ClusterSpecPostgresql(parameters=postgresql_parameters),
+            custom_queries_config_map=custom_queries,
             initdb=cnpg.same_owner_initdb("app"),
             wal_archive=props.wal_archive,
             managed=ClusterSpecManaged(
@@ -146,6 +218,7 @@ class Db(Construct):
                         password_secret=ClusterSpecManagedRolesPasswordSecret(name=role_secret_name(_ELECTRIC_ROLE)),
                     )
                 ]
+                + auxiliary_roles
             ),
         )
 

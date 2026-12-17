@@ -25,6 +25,7 @@ def main : IO Unit := do
       (replay.arraySorts[0]?.map (·.order)) == some [1, 0] do
     throw (IO.userError "startup inputs did not survive decoding in order")
   for invalid in [input ["3ff0000000000000"], input ["000000000000000g"], input ["00000000"],
+      input [] [("rootId", .str "app")], -- Only a full Window deployment configures the page.
       input [] [("numberFormatting", toJson [spelling half "0.i", spelling half "0.j"])],
       input [] [("numberFormatting", toJson [spelling half "0.i" 37])],
       input [] [("now", toJson [8640000000000001])]] do

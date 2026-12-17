@@ -78,7 +78,7 @@ def chart(app: App) -> Chart:
     )
     _store(
         chart,
-        "kubernetes-external-creds-secret-store",
+        external_creds.STORE_NAME,
         # Defense in depth: the source-side RoleBindings remain authoritative.
         namespaces=sorted(
             {consumer.namespace for credential in external_creds.CREDENTIALS for consumer in credential.consumers}
@@ -86,7 +86,7 @@ def chart(app: App) -> Chart:
         remote_namespace=external_creds.NAMESPACE,
         # Referent authentication resolves this identity in each consuming
         # ExternalSecret's namespace. Access still requires a source-side grant.
-        service_account=ClusterSecretStoreSpecProviderKubernetesAuthServiceAccount(name="external-creds-reader"),
+        service_account=ClusterSecretStoreSpecProviderKubernetesAuthServiceAccount(name=external_creds.READER_NAME),
     )
     # Mirrors rotator-published tokens (authentik-jwt-rotation k8s_secret outputs) into
     # consumer namespaces without coupling distribution to the rotator.
@@ -120,44 +120,13 @@ def chart(app: App) -> Chart:
         "kubernetes-forgejo-images-secret-store",
         namespaces=[
             # keep-sorted start
-            "activitywatch",
             "agentplane-staging",
-            "agents-infra",
-            "airlock",
-            "attendant",
-            "buildbuddy-executor",  # prebuilt KVM worker containerDisks
-            "claude-session-sync",
-            "cli-proxy-api",
-            "cpap-sync",
             "flux-system",
-            "google-mcp",
-            "grocy-sf",
-            "grocy-vallejo",
-            "ha-mcp",
-            "haku-console",
-            "haku-gitlab-ci",
-            "haku-mailbox",
-            "home-assistant",
-            "litellm",
-            "loki-read-proxy",
-            "matrix",
-            "monitoring",
-            "nix-cache",
-            "ollama",
-            "plaid-mcp",
             "platform-sessions",  # gaffer-private; ESO lives in that repo's k8s/
-            "props",
             "public-coder-agent",
             "quest-diagnostics",  # gaffer-private; ESO lives in that repo's k8s/
-            "roaming-node-controller",
-            "sdr",
-            "session-backup",
-            "ssh-mcp",
-            "study-casino",
-            "tana-mcp",
             "thrive-scraper",  # gaffer-private (not cdk8s); ESO lives in that repo's k8s/
             "wayback-cache",
-            "website",
             # keep-sorted end
         ],
         remote_namespace="forgejo-images",

@@ -447,7 +447,8 @@ unlimited). To continue, pass the last item's id as --after.`,
 }
 
 func (a *commands) eventsCommand() *cobra.Command {
-	var limit, after int
+	var limit int
+	var after int64
 	command := &cobra.Command{
 		Use:   "events ID [--after SEQUENCE]",
 		Short: "List the state events of an Action request",
@@ -455,10 +456,10 @@ func (a *commands) eventsCommand() *cobra.Command {
 50; 0 is unlimited). To continue, pass the last item's sequence as --after.`,
 		Args: cobra.ExactArgs(1),
 		RunE: a.actionCommand(func(ctx context.Context, client action_servicepb.ActionServiceClient, args []string) error {
-			if after < 0 || after > int(1<<31-1) {
-				return invocation.UsageFailure("--after must be between 0 and 2147483647")
+			if after < 0 {
+				return invocation.UsageFailure("--after must not be negative")
 			}
-			fetch := func(after int32, size int) ([]*action_servicepb.ActionEvent, error) {
+			fetch := func(after int64, size int) ([]*action_servicepb.ActionEvent, error) {
 				request := &action_servicepb.ListActionRequestEventsRequest{RequestId: args[0], AfterSequence: after}
 				limit := int32(size)
 				request.Limit = &limit
@@ -468,11 +469,11 @@ func (a *commands) eventsCommand() *cobra.Command {
 				}
 				return response.GetEvents(), nil
 			}
-			return invocation.ShowProtoPages(a.Invocation, limit, int32(after), fetch, (*action_servicepb.ActionEvent).GetSequence, eventLine, protojson.MarshalOptions{})
+			return invocation.ShowProtoPages(a.Invocation, limit, after, fetch, (*action_servicepb.ActionEvent).GetSequence, eventLine, protojson.MarshalOptions{})
 		}),
 	}
 	command.Flags().IntVar(&limit, "limit", invocation.DefaultLimit, "stop after this many items; 0 is unlimited")
-	command.Flags().IntVar(&after, "after", 0, "continue after this event sequence")
+	command.Flags().Int64Var(&after, "after", 0, "continue after this event sequence")
 	return command
 }
 

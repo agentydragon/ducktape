@@ -38,6 +38,7 @@ from cdk8s_plus_34 import (
     Role,
     RoleBinding,
     RolePolicyRule,
+    Secret,
     Service,
     ServiceAccount,
     Volume,
@@ -48,6 +49,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from cluster.cdk8s import (
     agent_access_profiles as access,
     disruption_budget,
+    external_creds,
     node_scheduling,
     pod_policy,
     public_web_pki,
@@ -55,7 +57,7 @@ from cluster.cdk8s import (
 )
 from cluster.cdk8s.api_resource import as_api_resource
 from cluster.cdk8s.config_format import yaml_config
-from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_secret_ref
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.haku import console_config, database
 from cluster.cdk8s.haku.database import NAMESPACE
@@ -69,8 +71,8 @@ from util.settings_contract import env_name
 NAME = "haku-console"
 HOSTNAME = "haku.allegedly.works"
 PUBLIC_BASE_URL = f"https://{HOSTNAME}"
-IMAGE = "git.allegedly.works/ducktape-ci/haku-console"
-_STATIC_IMAGE = "git.allegedly.works/ducktape-ci/haku-console-static"
+IMAGE = f"{image_automation.GITLAB_REGISTRY}/haku-console"
+_STATIC_IMAGE = f"{image_automation.GITLAB_REGISTRY}/haku-console-static"
 PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 # The public route targets the static shell; this port serves nginx's in-cluster proxy and any
 # trusted in-cluster API consumer.
@@ -171,8 +173,8 @@ class Console(Construct):
         # Consumer-owned referent identity for source-approved external credentials.
         ServiceAccount(
             self,
-            "external-creds-reader",
-            metadata=ApiObjectMetadata(name="external-creds-reader", namespace=NAMESPACE),
+            external_creds.READER_NAME,
+            metadata=ApiObjectMetadata(name=external_creds.READER_NAME, namespace=NAMESPACE),
             automount_token=False,
         )
 
@@ -244,7 +246,9 @@ class Console(Construct):
             ),
             service_account=service_account,
             automount_service_account_token=True,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             # Above uvicorn's 10s graceful wait (app.main) plus the lifespan handing chat-session
             # leases back; the default 30s hid the dependency.
             termination_grace_period=Duration.seconds(25),
@@ -321,7 +325,9 @@ class Console(Construct):
                 max_surge=PercentOrAbsolute.absolute(1), max_unavailable=PercentOrAbsolute.absolute(0)
             ),
             automount_service_account_token=False,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "static-forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "static-gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000, fs_group=1000),
         )
         deployment.select(LabelSelector.of(labels=_STATIC.pods.selector))

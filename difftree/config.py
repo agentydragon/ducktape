@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from difftree.progress_bar import BlockChars
+from difftree.progress_bar import DEFAULT_LEFT_BLOCKS, DEFAULT_RIGHT_BLOCKS, BlockChars
 
 
 class Column(StrEnum):
@@ -44,8 +44,8 @@ class RenderConfig:
     columns: list[Column]
     bar_width: int = 20
     max_depth: int | None = None
-    bar_left_blocks: BlockChars | None = None
-    bar_right_blocks: BlockChars | None = None
+    bar_left_blocks: BlockChars = DEFAULT_LEFT_BLOCKS
+    bar_right_blocks: BlockChars = DEFAULT_RIGHT_BLOCKS
 
 
 # Default configuration with all columns

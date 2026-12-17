@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/internal/retained"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/session"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
-	environmentruntimestatepb "github.com/agentydragon/ducktape/agentplane/proto/environmentruntimestatepb"
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"github.com/cosi-project/runtime/pkg/controller"
@@ -405,7 +404,7 @@ func holdJournalBatch(t *testing.T, ctx context.Context, s *session.Session) fun
 	releaseBatch := func() {
 		once.Do(func() {
 			close(release)
-			if err := <-done; err != nil {
+			if err := waitResult(t, done, "journal batch release"); err != nil {
 				t.Errorf("release journal transaction: %v", err)
 			}
 		})
@@ -457,8 +456,7 @@ func TestClosingIntentPreservesSealAndWaitsForSetup(t *testing.T) {
 		t.Fatalf("GetStatus while setup blocks halt = %+v", blocked)
 	}
 
-	closed := make(chan error, 1)
-	go func() { closed <- r.Close(context.Background()) }()
+	closed := closeAsync(context.Background(), r)
 	waitLifecycle(t, r, func() bool { return environmentDesired(r).Mode == lifecycle.Closing }, "accepted Close")
 	if seal := s.EventJournal().SealState(); seal != nil {
 		t.Fatalf("sealed before setup: %+v", seal)
@@ -553,7 +551,7 @@ func TestQuiesceWaitsForExactSealedCursorAcknowledgement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if facts.QuiesceStage != environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_FLUSHING {
+	if facts.QuiesceStage != sessionpb.QuiesceStage_QUIESCE_STAGE_FLUSHING {
 		t.Fatalf("facts after under-cursor acknowledgement = %s, want FLUSHING", facts.QuiesceStage)
 	}
 	if current := currentSessionLifecycleStatus(r); current.Stage != lifecycle.Flushing {
@@ -572,7 +570,7 @@ func TestQuiesceWaitsForExactSealedCursorAcknowledgement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if facts.QuiesceStage != environmentruntimestatepb.EnvironmentRuntimeFacts_QUIESCE_STAGE_QUIESCED {
+	if facts.QuiesceStage != sessionpb.QuiesceStage_QUIESCE_STAGE_QUIESCED {
 		t.Fatalf("facts after exact sealed cursor acknowledgement = %s, want QUIESCED", facts.QuiesceStage)
 	}
 }
@@ -664,8 +662,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 	if !admissionBlocked || facts.IdleSince != nil {
 		t.Fatalf("facts during admission = %v, want Admission blocker without idle token", facts)
 	}
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	if err := lifecycle.WatchStatus(ctx, r.lifecycleState, func(runtime lifecycle.Status) (bool, error) {
 		return runtime.Stage == lifecycle.Draining, nil
 	}); err != nil {
@@ -690,7 +687,7 @@ func TestCloseWaitsForAdmission(t *testing.T) {
 	default:
 	}
 	releaseBatch()
-	if err := <-inputDone; status.Code(err) != codes.Aborted {
+	if err := waitResult(t, inputDone, "held input admission"); status.Code(err) != codes.Aborted {
 		t.Fatalf("late input admission error = %v, want Aborted", err)
 	}
 	if err := waitClose(t, closeDone); err != nil {
@@ -885,8 +882,7 @@ func TestAdmissionCompletionStateFailureIsReported(t *testing.T) {
 
 func TestCloseProgressesForEmptyRuntime(t *testing.T) {
 	r := newBareRuntime(t)
-	closeDone := make(chan error, 1)
-	go func() { closeDone <- r.Close(context.Background()) }()
+	closeDone := closeAsync(context.Background(), r)
 	if err := waitClose(t, closeDone); err != nil {
 		t.Fatalf("Close empty Runtime: %v", err)
 	}
@@ -926,13 +922,12 @@ func TestNewIncarnationWaitsForTeardown(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), lifecycleTestTimeout)
 	defer cancel()
 	adoptionCtx, cancelAdoption := context.WithCancel(ctx)
-	adopted := make(chan error, 1)
-	go func() { adopted <- r.adoptIncarnation(adoptionCtx, "replacement-incarnation") }()
+	adopted := adoptAsync(adoptionCtx, r, "replacement-incarnation")
 	if environmentDesired(r).Mode != lifecycle.Quiescing || sessionAdmissionOpen(r) {
 		t.Fatal("replacement reopened admission before setup settled")
 	}
 	cancelAdoption()
-	if err := waitClose(t, adopted); !errors.Is(err, context.Canceled) {
+	if err := waitResult(t, adopted, "incarnation adoption"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled adoption: %v", err)
 	}
 	finishSetup()

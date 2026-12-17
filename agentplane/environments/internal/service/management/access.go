@@ -89,11 +89,17 @@ func (a *Access) Create(ctx context.Context, request *environmentpb.CreateEnviro
 		return &identitypb.EnvironmentTarget{Namespace: existing.Namespace, Name: existing.Name, Uid: string(existing.UID)}, nil
 	}
 
-	identity, err := a.requireIdentity(ctx, request.GetIdentity())
+	// A retry can recover the recorded result even after the Identity is gone.
+	// Only a new launch waits for a freshly created UID to reach the policy watch.
+	name, err := a.WaitForIdentityName(ctx, request.GetActingIdentityUid())
 	if err != nil {
 		return nil, err
 	}
-	if expected := request.GetIdentityUid(); expected != "" && expected != identity.UID {
+	identity, err := a.requireIdentity(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if expected := request.GetActingIdentityUid(); expected != identity.UID {
 		return nil, &InvalidSandboxError{Reason: fmt.Sprintf("Identity %s no longer has the requested UID", identity.Name)}
 	}
 	intent, err := encodeCreateIntent(request, a.actor, identity.UID)
@@ -173,6 +179,30 @@ func (a *Access) SetIdleSuspendAfter(ctx context.Context, name, uid string, valu
 	})
 }
 
+// WaitForIdentityName allows a newly created Identity to reach the Policy watch
+// before a launch or rebind. Callers must recheck the UID before writing.
+func (a *Access) WaitForIdentityName(ctx context.Context, uid string) (string, error) {
+	catalog, ok := a.identities.(interface {
+		WaitForUID(context.Context, string) (auth.Identity, error)
+	})
+	if !ok {
+		return "", errors.New("identity catalog unavailable")
+	}
+	wait, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	selected, err := catalog.WaitForUID(wait, uid)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "", &InvalidSandboxError{Reason: "unknown identity UID"}
+	}
+	if err != nil {
+		return "", err
+	}
+	return selected.Name, nil
+}
+
 // ResolveIdentity pins the name chosen by the operator to its current incarnation.
 // A change between this read and the patch is refused by SetIdentity.
 func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.Identity, error) {
@@ -193,6 +223,9 @@ func (a *Access) ResolveIdentity(ctx context.Context, name string) (*identitypb.
 // identity. The claim on the new Identity is registered before the write and released if it fails; the claim on the
 // former Identity is released once the write has committed.
 func (a *Access) SetIdentity(ctx context.Context, name, uid string, expected *identitypb.Identity) error {
+	if expected != nil && (expected.GetName() == "" || expected.GetUid() == "") {
+		return &InvalidSandboxError{Reason: "the exact Identity name and UID are required"}
+	}
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		resource, err := a.incarnation(ctx, name, uid)
 		if err != nil {
@@ -257,13 +290,12 @@ func (a *Access) releaseFormer(ctx context.Context, before *sandboxapi.Sandbox, 
 		return
 	}
 	uid := ref.UID
-	var err error
-	if uid == "" {
-		uid, err = a.claims.ClaimedUID(ctx, before)
+	if uid == "" || uid == newUID {
+		// An unpinned historical reference carries no usable Identity. The controller's claim sync
+		// removes any claim it left behind; this authoring path never recovers one by name.
+		return
 	}
-	if err == nil && uid != "" && uid != newUID {
-		err = a.claims.Release(ctx, uid, sandboxclaims.Key(before))
-	}
+	err := a.claims.Release(ctx, uid, sandboxclaims.Key(before))
 	if err != nil {
 		slog.WarnContext(ctx, "release the claim on the former Identity; the next sync repairs it", "sandbox", before.Name, "error", err)
 	}
@@ -372,7 +404,7 @@ func (a *Access) retry(ctx context.Context, request *environmentpb.CreateEnviron
 		}
 		return nil, err
 	}
-	if resource.DeletionTimestamp != nil || !sameIntent(resource.Annotations[sandboxapi.CreateIntentAnnotation], request, a.actor, resource.Spec.Identity) {
+	if resource.DeletionTimestamp != nil || !sameIntent(resource.Annotations[sandboxapi.CreateIntentAnnotation], request, a.actor) {
 		return nil, &SandboxConflictError{Name: name}
 	}
 	return resource, nil
@@ -418,6 +450,7 @@ func sandboxForCreate(
 			Namespace: namespace, Name: request.GetName(), Annotations: annotations,
 		},
 		Spec: sandboxapi.SandboxSpec{
+			WorkspaceVolumeUID: request.GetWorkspaceVolumeUid(), HarnessStoreUID: request.GetHarnessStoreUid(),
 			Template: request.GetTemplate(), Running: true, Identity: &sandboxapi.IdentityRef{Name: identity.Name, UID: identity.UID},
 			WakeOnSend: request.GetWakeOnSend(), InboxTags: inboxTags, Bootstrap: request.GetBootstrap(),
 		},
@@ -439,8 +472,8 @@ func validateCreate(request *environmentpb.CreateEnvironmentRequest) error {
 	if !reference.IsValidSandboxName(name) || len(validation.IsDNS1123Subdomain(request.GetTemplate())) != 0 {
 		return &InvalidSandboxError{Reason: "valid name and template are required"}
 	}
-	if request.GetIdentity() == "" {
-		return &InvalidSandboxError{Reason: "the Identity the Environment acts as is required"}
+	if request.GetActingIdentityUid() == "" {
+		return &InvalidSandboxError{Reason: "the exact Identity name and UID the Environment acts as are required"}
 	}
 	if request.Preset != nil && !validLabelValue(request.GetPreset()) {
 		return &InvalidSandboxError{Reason: "preset must be a valid label value"}
@@ -507,7 +540,7 @@ type intentCaller struct {
 
 func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor Actor, identityUID string) (string, error) {
 	// Proto field names, as receipts have always spelled them and readers of the annotation expect.
-	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutIdentityUID(request))
+	requestJSON, err := (protojson.MarshalOptions{UseProtoNames: true}).Marshal(withoutActingIdentity(request))
 	if err != nil {
 		return "", err
 	}
@@ -522,7 +555,7 @@ func encodeCreateIntent(request *environmentpb.CreateEnvironmentRequest, actor A
 
 // sameIntent reports whether recorded is a create by caller of request. A receipt that does not decode is
 // someone else's.
-func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor, binding *sandboxapi.IdentityRef) bool {
+func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest, actor Actor) bool {
 	var intent createIntent
 	if err := json.Unmarshal([]byte(recorded), &intent); err != nil {
 		return false
@@ -530,30 +563,35 @@ func sameIntent(recorded string, request *environmentpb.CreateEnvironmentRequest
 	if intent.Caller != nil || intent.Actor == nil || intent.Actor.Kind != "service" || intent.Actor.ServiceSPIFFEID != actor.ServiceSPIFFEID {
 		return false
 	}
-	var recordedRequest environmentpb.CreateEnvironmentRequest
-	if err := protojson.Unmarshal(intent.Request, &recordedRequest); err != nil {
+	if request.GetActingIdentityUid() == "" || intent.IdentityUID != request.GetActingIdentityUid() {
 		return false
 	}
-	if uid := request.GetIdentityUid(); uid != "" {
-		if intent.IdentityUID == "" {
-			if !binding.Matches(request.GetIdentity(), uid) {
-				return false
-			}
-		} else if intent.IdentityUID != uid {
-			return false
-		}
+	var recordedRequest environmentpb.CreateEnvironmentRequest
+	// Pre-cutover receipts contain a routing name. Only discard that field,
+	// after confirming the separately recorded, immutable Identity UID above.
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(intent.Request, &fields) != nil || fields == nil {
+		return false
 	}
-	return proto.Equal(&recordedRequest, withoutIdentityUID(request))
+	delete(fields, "identity")
+	canonical, err := json.Marshal(fields)
+	if err != nil {
+		return false
+	}
+	if err := protojson.Unmarshal(canonical, &recordedRequest); err != nil {
+		return false
+	}
+	return proto.Equal(&recordedRequest, withoutActingIdentity(request))
 }
 
 // The confirmed UID lives beside the request so an older replica can still read the request
 // proto in a receipt written by a newer replica.
-func withoutIdentityUID(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
-	if request.GetIdentityUid() == "" {
+func withoutActingIdentity(request *environmentpb.CreateEnvironmentRequest) *environmentpb.CreateEnvironmentRequest {
+	if request.GetActingIdentityUid() == "" {
 		return request
 	}
 	legacy := proto.CloneOf(request)
-	legacy.IdentityUid = ""
+	legacy.ActingIdentityUid = ""
 	return legacy
 }
 

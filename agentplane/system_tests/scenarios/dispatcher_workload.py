@@ -32,30 +32,21 @@ async def sandbox_cli_denies_create_but_lists_its_identity_session(
     view = await sandbox(f"systest-dispatcher-svid-{uuid4().hex[:8]}")
     assert view.kubernetes_diagnostics.HasField("pod")
     agent = await Agent.create(
-        client,
-        dispatcher,
-        sandbox=view.target.name,
-        sandbox_uid=view.target.uid,
-        identity_name=view.identity_name,
-        harness=harness,
-        model=offered_model,
-        instructions=f"SVID-SESSION-{uuid4()}",
+        client, dispatcher, sandbox=view, harness=harness, model=offered_model, instructions=f"SVID-SESSION-{uuid4()}"
     )
 
     session_id = str(uuid4())
     existing_session_id = str(agent.thread_id)
-    spec = environment_session_spec(
-        view.target.name, view.target.uid, harness=harness, model=offered_model, cwd=WORKING_DIRECTORY
-    )
+    spec = environment_session_spec(view.name, view.uid, harness=harness, model=offered_model, cwd=WORKING_DIRECTORY)
     identity = await sandbox_identity(cluster, view)
     create = json_command(
         "session-dispatcher",
         "create",
         session_id,
         "--sandbox",
-        view.target.name,
+        view.name,
         "--sandbox-uid",
-        view.target.uid,
+        view.uid,
         "--identity",
         identity.name,
         "--identity-uid",

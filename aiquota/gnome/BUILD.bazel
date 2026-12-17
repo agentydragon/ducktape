@@ -93,5 +93,4 @@ gnome_devkit(
     daemon = "//aiquota:desktop_bin",
     extension_zip = ":aiquota_zip",
     fixture_env = "AI_QUOTA_FIXTURE",
-    uuid = "aiquota@allegedly.works",
 )

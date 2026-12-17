@@ -72,7 +72,7 @@ it("distinguishes an empty policy, an unsynced policy, and an unavailable watch"
   const { container, rerender } = await mountWithMantine(
     <ActionPolicySection policy={fromJson(CallerActionPolicySchema, { synced: true })} />
   );
-  expect(container.textContent).toContain("No auto-approval rules for this ServiceAccount.");
+  expect(container.textContent).toContain("No auto-approval rules for this Identity.");
   await rerender(<ActionPolicySection policy={fromJson(CallerActionPolicySchema, {})} />);
   expect(container.textContent).toContain("watch has not synced");
   await rerender(<ActionPolicySection policy={null} error="unavailable" />);
@@ -81,24 +81,24 @@ it("distinguishes an empty policy, an unsynced policy, and an unavailable watch"
 
 it("uses the generated watch and drops the old subject when the target changes", async () => {
   const { container, rerender } = await mountWithMantine(
-    <ActionPolicyWatch subject={{ namespace: "team", name: "old" }} fence="uid-1" />
+    <ActionPolicyWatch subject={{ uid: "first", name: "old" }} fence="uid-1" />
   );
   const first = watch.calls[0]!;
-  expect(first.url).toContain("subject.namespace=team");
-  expect(first.url).toContain("subject.name=old");
+  expect(first.url).toContain("identityUid=first");
+  expect(first.url).not.toContain("identity.name");
   await act(async () =>
-    first.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "old" }, synced: true } })
+    first.handlers.onFrame({ actionPolicy: { identity: { uid: "first", name: "old" }, synced: true } })
   );
-  expect(container.textContent).toContain("No auto-approval rules for this ServiceAccount.");
-  await rerender(<ActionPolicyWatch subject={{ namespace: "team", name: "new" }} fence="uid-2" />);
+  expect(container.textContent).toContain("No auto-approval rules for this Identity.");
+  await rerender(<ActionPolicyWatch subject={{ uid: "second", name: "new" }} fence="uid-2" />);
   expect(first.stopped).toBe(true);
-  expect(container.textContent).not.toContain("No auto-approval rules for this ServiceAccount.");
+  expect(container.textContent).not.toContain("No auto-approval rules for this Identity.");
   const second = watch.calls[1]!;
-  expect(() => second.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "old" } } })).toThrow(
+  expect(() => second.handlers.onFrame({ actionPolicy: { identity: { uid: "first", name: "old" } } })).toThrow(
     "different subject"
   );
   await act(async () =>
-    second.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "new" }, synced: false } })
+    second.handlers.onFrame({ actionPolicy: { identity: { uid: "second", name: "new" }, synced: false } })
   );
   expect(container.textContent).toContain("watch has not synced");
   await act(async () =>
@@ -110,7 +110,7 @@ it("uses the generated watch and drops the old subject when the target changes",
   expect(container.textContent).toContain("Last seen Action policy");
   await act(async () => {
     second.handlers.onConnection({ phase: "live", since: 1 });
-    second.handlers.onFrame({ actionPolicy: { subject: { namespace: "team", name: "new" }, synced: true } });
+    second.handlers.onFrame({ actionPolicy: { identity: { uid: "second", name: "new" }, synced: true } });
   });
   expect(container.textContent).not.toContain("Last seen");
   expect(container.textContent).not.toContain("watch has not synced");
@@ -121,14 +121,14 @@ it("requires the exact Identity on every frame and clears the previous incarnati
   const replacement = { ...original, uid: "second" };
   const { container, rerender } = await mountWithMantine(<ActionPolicyWatch subject={original} />);
   const first = watch.calls[0]!;
-  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identity.name=builder&identity.uid=first");
+  expect(first.url).toBe("/upstream/actions/v1/action-policy:watch?identityUid=first");
   await act(async () => first.handlers.onFrame({ actionPolicy: { identity: original, synced: true } }));
   expect(container.textContent).toContain("No auto-approval rules for this Identity.");
   await rerender(<ActionPolicyWatch subject={replacement} />);
   expect(first.stopped).toBe(true);
   expect(container.textContent).not.toContain("No auto-approval rules");
   const next = watch.calls[1]!;
-  expect(next.url).toContain("identity.uid=second");
+  expect(next.url).toContain("identityUid=second");
   const invalidFrames: JsonValue[] = [
     { identity: original },
     { identity: { ...replacement, name: "foreign" } },

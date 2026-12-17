@@ -18,6 +18,7 @@ from cnpg_cluster_crds.io.cnpg.postgresql import (
     ClusterSpecCertificates,
     ClusterSpecManaged,
     ClusterSpecMonitoring,
+    ClusterSpecMonitoringCustomQueriesConfigMap,
     ClusterSpecPlugins,
     ClusterSpecPostgresql,
     ClusterSpecPrimaryUpdateMethod,
@@ -99,6 +100,17 @@ class PostgresRef:
             pods=Pods(namespace=self.namespace, labels=(("cnpg.io/cluster", self.name),)),
         )
 
+    @property
+    def ro(self) -> ServiceRef:
+        """CNPG's replica-only Service, which has no endpoints without a ready standby."""
+        return ServiceRef(
+            name=f"{self.name}-ro",
+            port=PORT,
+            pods=Pods(
+                namespace=self.namespace, labels=(("cnpg.io/cluster", self.name), ("cnpg.io/instanceRole", "replica"))
+            ),
+        )
+
 
 def same_owner_initdb(
     name: str, *, secret: SecretRef | None = None, locale_c_type: str | None = None, locale_collate: str | None = None
@@ -143,6 +155,7 @@ def cluster(
     postgresql: ClusterSpecPostgresql | None = None,
     resources: ClusterSpecResources | None = None,
     primary_update_method: ClusterSpecPrimaryUpdateMethod | None = None,
+    custom_queries_config_map: Sequence[ClusterSpecMonitoringCustomQueriesConfigMap] | None = None,
 ) -> Cluster:
     """`ref`'s CNPG `Cluster`. Keywords are `ClusterSpec` fields under the same names and types,
     except `initdb` (`bootstrap.initdb`; `None` leaves CNPG's default, an `app` database and
@@ -188,7 +201,9 @@ def cluster(
                 )
             ),
             # TODO: Migrate to manually managed PodMonitors (enablePodMonitor is deprecated).
-            monitoring=ClusterSpecMonitoring(enable_pod_monitor=True),
+            monitoring=ClusterSpecMonitoring(
+                enable_pod_monitor=True, custom_queries_config_map=custom_queries_config_map
+            ),
         ),
     )
 

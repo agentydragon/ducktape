@@ -14,6 +14,40 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// ExecutorSession returns the retained executor session under the current owner's lease fence.
+func (s *Store) ExecutorSession(ctx context.Context, owner Owner) (string, bool, error) {
+	var retained sql.NullString
+	err := s.transaction(ctx, "sampler.executor_session", func(ctx context.Context, tx *sql.Tx) error {
+		return lockOwnerField(ctx, tx, owner, "executor_session", &retained)
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return retained.String, retained.Valid, nil
+}
+
+// ExecutorSessionToResume returns the session pinned by live remote process handles.
+// Check both under the same owner lock. Unread output from exited processes is local.
+func (s *Store) ExecutorSessionToResume(ctx context.Context, owner Owner) (string, error) {
+	var sessionID string
+	err := s.transaction(ctx, "sampler.executor_session_to_resume", func(ctx context.Context, tx *sql.Tx) error {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
+			return err
+		}
+		live, err := hasLiveProcess(ctx, tx, owner.ConversationID)
+		if err != nil || !live {
+			return err
+		}
+		if !retained.Valid {
+			return &protocol.UnknownEffectError{Reason: "live execution handles have no retained execution session; session substitution is unsafe"}
+		}
+		sessionID = retained.String
+		return nil
+	})
+	return sessionID, err
+}
+
 // BindInitialExecutorSession atomically stores the verified first-open incarnation and native
 // session. Older configuration rows already carry an incarnation and continue using that fence.
 func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, sandboxUID, incarnationUID, sessionID string, shell *string) error {
@@ -21,11 +55,11 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 		return protocol.ErrInvalid
 	}
 	return s.transaction(ctx, "sampler.bind_initial_executor_session", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
-		if err != nil {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
 			return err
 		}
-		session, err := sessionForConversation(ctx, tx, conversation.ID)
+		session, err := sessionForConversation(ctx, tx, owner.ConversationID)
 		if err != nil {
 			return err
 		}
@@ -35,7 +69,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 		}
 		if configuration.GetExecutor().GetTarget().GetUid() != sandboxUID ||
 			configuration.GetExpectedIncarnationUid() != "" && configuration.GetExpectedIncarnationUid() != incarnationUID ||
-			conversation.ExecutorSession != nil && *conversation.ExecutorSession != sessionID {
+			retained.Valid && retained.String != sessionID {
 			return protocol.ErrPrecondition
 		}
 		configuration.ExpectedIncarnationUid = incarnationUID
@@ -47,9 +81,7 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 			return err
 		}
 		session.Configuration = wire
-		conversation.ExecutorSession = &sessionID
-		conversation.ExecutorShell = shell
-		if err := s.updateConversation(ctx, tx, conversation); err != nil {
+		if err := persistExecutorSession(ctx, tx, owner.ConversationID, sessionID, shell); err != nil {
 			return err
 		}
 		// Advance History's metadata snapshot together with the new incarnation fence.
@@ -62,12 +94,12 @@ func (s *Store) BindInitialExecutorSession(ctx context.Context, owner Owner, san
 // SetExecutorSession records the exec-server session and the shell it reported, if any.
 func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID string, shell *string) error {
 	return s.transaction(ctx, "sampler.set_executor_session", func(ctx context.Context, tx *sql.Tx) error {
-		conversation, err := lockOwner(ctx, tx, owner)
-		if err != nil {
+		var retained sql.NullString
+		if err := lockOwnerField(ctx, tx, owner, "executor_session", &retained); err != nil {
 			return err
 		}
-		if conversation.ExecutorSession != nil && *conversation.ExecutorSession != sessionID {
-			liveProcess, err := hasLiveProcess(ctx, tx, conversation.ID)
+		if retained.Valid && retained.String != sessionID {
+			liveProcess, err := hasLiveProcess(ctx, tx, owner.ConversationID)
 			if err != nil {
 				return err
 			}
@@ -78,10 +110,14 @@ func (s *Store) SetExecutorSession(ctx context.Context, owner Owner, sessionID s
 				return &protocol.UnknownEffectError{Reason: "executor returned another session; existing handles cannot be replaced"}
 			}
 		}
-		conversation.ExecutorSession = &sessionID
-		conversation.ExecutorShell = shell
-		return s.updateConversation(ctx, tx, conversation)
+		return persistExecutorSession(ctx, tx, owner.ConversationID, sessionID, shell)
 	})
+}
+
+func persistExecutorSession(ctx context.Context, tx *sql.Tx, conversationID, sessionID string, shell *string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET executor_session=$2,executor_shell=$3 WHERE id=$1`,
+		conversationID, sessionID, nullableString(shell))
+	return err
 }
 
 // recordEnvironmentContext advances the environment baseline. A replacement
@@ -129,9 +165,9 @@ func (s *Store) recordEnvironmentContext(objects content.ContentWriter, conversa
 
 func persistSession(ctx context.Context, tx *sql.Tx, session *Session) error {
 	_, err := tx.ExecContext(ctx, `UPDATE sampler_session SET model=$2,effort=$3,active_turn=$4,active_command=$5,
-		workspace_prepared=$6,setup_state=$7,setup_started=$8,blocked=$9,blocked_reason=$10,cursor=$11 WHERE id=$1`,
+		workspace_prepared=$6,setup_state=$7,setup_started=$8,blocked=$9,blocked_reason=$10,cursor=$11,awaiting_native_recovery_turn=$12 WHERE id=$1`,
 		session.ID, session.Model, session.Effort, nullableString(session.ActiveTurn), nullableString(session.ActiveCommand),
-		session.WorkspacePrepared, int32(session.SetupState), session.SetupStarted, session.Blocked, nullableString(session.BlockedReason), session.Cursor)
+		session.WorkspacePrepared, int32(session.SetupState), session.SetupStarted, session.Blocked, nullableString(session.BlockedReason), session.Cursor, session.awaitingNativeRecoveryTurn)
 	return err
 }
 

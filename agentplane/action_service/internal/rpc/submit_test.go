@@ -8,17 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcstream"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
-	"gopkg.in/yaml.v3"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/wait"
 )
 
@@ -55,10 +58,10 @@ func exactActions(group string, names ...string) policyapi.Rule {
 func (s *served) bind(t *testing.T, rules ...policyapi.Rule) {
 	t.Helper()
 	s.namespace.identities.SeedDatabasePolicySet(t, "test-set", policyapi.PolicySetSpec{Rules: rules})
-	subject := reader.Identity{Name: s.caller.Identity.Name, UID: types.UID(s.caller.Identity.UID)}
+	subject := reader.Identity(s.caller.Identity)
 	s.removeCallerBinding(t)
 	s.namespace.identities.SeedDatabasePolicyBinding(t, testPolicyBinder, policyapi.PolicyBindingSpec{
-		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySets: []string{"test-set"},
+		Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: subject.Name}}, PolicySetRefs: policyapi.RequestedSets([]string{"test-set"}),
 	})
 	if err := wait.PollUntilContextTimeout(t.Context(), 20*time.Millisecond, callDeadline, true, func(context.Context) (bool, error) {
 		bindings := s.index.ResolveBindings(subject)
@@ -103,8 +106,8 @@ func TestASubmissionNoPolicyDecidesWaitsForAnOperator(t *testing.T) {
 }
 
 func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
-	var groups catalog.Settings
-	if err := yaml.Unmarshal([]byte(`
+	const serviceDescription = "Use service\x00authority."
+	settings, err := settingstest.ActionGroups(`
 sessions:
   title: Session controls
   description: Queued Session changes
@@ -112,14 +115,14 @@ sessions:
   actions:
     change: {description: Choose an authority, allowed_profiles: [caller, service]}
     single: {description: Use the configured authority, allowed_profiles: [caller]}
-`), &groups); err != nil {
+`, map[string]*actionconfig.ExecutionProfile{
+		"caller":  {Mode: new("caller_identity"), Description: new("Use the submitting Identity.")},
+		"service": {Mode: new("action_service"), Description: new(serviceDescription)},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
-	const serviceDescription = "Use service\x00authority."
-	configured, err := catalog.New(groups, catalog.ExecutionProfiles{
-		"caller":  {Mode: "caller_identity", Description: "Use the submitting Identity."},
-		"service": {Mode: "action_service", Description: serviceDescription},
-	}, time.Second)
+	configured, err := catalog.New(settings.GetActionGroups(), settings.GetExecutionProfiles(), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +441,7 @@ func TestASubmittedRequestIsWatchedUntilItFinishesOrTheClientsDeadline(t *testin
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	pendingWatch, err := s.client.WatchActionRequest(context.WithValue(ctx, certificateConnectionKey{}, callerCertificate),
+	pendingWatch, err := s.client.WatchActionRequest(grpcmethods.Caller(ctx, callerCertificate),
 		&action_servicepb.WatchActionRequestRequest{RequestId: waiting.GetId(), Until: action_servicepb.WatchUntil_WATCH_UNTIL_DECISION})
 	if err != nil {
 		t.Fatal(err)
@@ -446,7 +449,7 @@ func TestASubmittedRequestIsWatchedUntilItFinishesOrTheClientsDeadline(t *testin
 	if frame, err := pendingWatch.Recv(); err != nil || frame.GetActionRequest().GetState() != pending {
 		t.Errorf("first frame %v, %v; want the pending receipt", frame, err)
 	}
-	wantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
+	grpcstream.WantEnd(t, "a watch past the client's deadline", pendingWatch, codes.DeadlineExceeded)
 }
 
 func TestTheHTTPFacadeSubmits(t *testing.T) {

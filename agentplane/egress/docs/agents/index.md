@@ -11,9 +11,11 @@ PolicySets can bundle egress, Action auto-approval and Kubernetes rules; PolicyB
 to a ServiceAccount and may expire. The live rules describe effective egress, not every available
 grant. A Session ID, launch preset, or credential name does not establish access.
 
-Preserve the configured proxy and CA trust. Send exact placeholders in their declared presentation;
-never obtain substituted tokens, bypass the proxy, or disable certificate verification. A placeholder
-is inert outside the substitution path. Prefer existing allowed credentials, standing Kubernetes
+Preserve the configured proxy and CA trust. Send exact placeholders in their declared presentation.
+Substituted tokens never reach you, the proxy cannot be bypassed, and substitution only resolves for
+credentials bound to your Identity — these hold by construction, so working around them is futile.
+A placeholder is inert outside the substitution path and harmless to print or share.
+Prefer existing allowed credentials, standing Kubernetes
 permissions, or auto-approved Actions before requesting an Action that needs manual approval.
 
 ## Workflows

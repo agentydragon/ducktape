@@ -735,7 +735,6 @@ creation_rules:
           - *iguana-agentydragon
   # --- All-user secrets (admin + all user SSH keys) ---
   # cluster-secrets-age: Flux SOPS decryption key (TODO: consider narrowing to admin-only)
-  # flux-deploy-key: ED25519 SSH key registered as GitHub deploy key
   # cluster-tokens: Proxmox API token for tofu apply; legacy HCloud token retained for account history
   # habitify, huggingface: personal API tokens exported as env vars
   - path_regex: secrets/shared/.*\.yaml$

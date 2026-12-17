@@ -15,12 +15,15 @@ import (
 
 // ClientTLS verifies an exact server SVID. The optional client certificate fields
 // select service SVID authentication instead of a bearer token.
+//
+// CLEANUP(added 2026-12-15): Drop the struct tags once no Go test harness serializes a ClientTLS (directly or in an
+// identitycache.Peer) into a service settings file; the harnesses then write config.proto messages.
 type ClientTLS struct {
-	CAFile    string `mapstructure:"ca_file" json:"ca_file" yaml:"ca_file"`
-	ServerURI string `mapstructure:"server_uri" json:"server_uri" yaml:"server_uri"`
-	CertFile  string `mapstructure:"cert_file" json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
-	KeyFile   string `mapstructure:"key_file" json:"key_file,omitempty" yaml:"key_file,omitempty"`
-	ClientURI string `mapstructure:"client_uri" json:"client_uri,omitempty" yaml:"client_uri,omitempty"`
+	CAFile    string `json:"ca_file" yaml:"ca_file"`
+	ServerURI string `json:"server_uri" yaml:"server_uri"`
+	CertFile  string `json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
+	KeyFile   string `json:"key_file,omitempty" yaml:"key_file,omitempty"`
+	ClientURI string `json:"client_uri,omitempty" yaml:"client_uri,omitempty"`
 }
 
 func (c ClientTLS) Validate() error {
@@ -45,23 +48,17 @@ func (c *ClientTLS) UsesSVID() bool {
 	return c != nil && (c.CertFile != "" || c.KeyFile != "" || c.ClientURI != "")
 }
 
-// ValidateCaller requires exactly one caller authentication mode. Binary settings
-// pass their role URI; shared dialers pass an empty expectedClientURI.
-func (c *ClientTLS) ValidateCaller(tokenPath, expectedClientURI string) error {
-	if c != nil {
-		if err := c.Validate(); err != nil {
-			return err
-		}
+// ValidateCaller requires a valid service SVID caller. Binary settings pass their role URI; shared dialers pass an
+// empty expectedClientURI.
+func (c *ClientTLS) ValidateCaller(expectedClientURI string) error {
+	if !c.UsesSVID() {
+		return errors.New("a service SVID is required")
 	}
-	if c.UsesSVID() {
-		if tokenPath != "" {
-			return errors.New("service SVID and bearer token authentication cannot be combined")
-		}
-		if expectedClientURI != "" && c.ClientURI != expectedClientURI {
-			return fmt.Errorf("client_uri must be %q", expectedClientURI)
-		}
-	} else if tokenPath == "" {
-		return errors.New("a bearer token file or service SVID is required")
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	if expectedClientURI != "" && c.ClientURI != expectedClientURI {
+		return fmt.Errorf("client_uri must be %q", expectedClientURI)
 	}
 	return nil
 }

@@ -1,5 +1,3 @@
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
 
@@ -19,6 +17,7 @@ py_library(
         "//finance/plaid/db:products",
         "//finance/plaid/db:secret_store",
         "//finance/plaid/db:sync",
+        "//util:async_cleanup",
         "//util:oidc_login",
         "@pypi//fastapi",
         "@pypi//pydantic",
@@ -30,13 +29,6 @@ py_binary(
     name = "app_cli",
     data = ["//finance/plaid/link/ui:bundle"],
     main_module = "finance.plaid.link.app",
-    deps = [":app"],
-)
-
-aspect_py_binary(
-    name = "server_bin",
-    data = ["//finance/plaid/link/ui:bundle"],
-    main = "app.py",
     deps = [":app"],
 )
 
@@ -66,14 +58,11 @@ genrule(
 py_oci_image(
     name = "server_image",
     binary_name = "server_bin",
+    data = ["//finance/plaid/link/ui:bundle"],
     layer_name = "server_layers",
+    local_repo = "plaid-mcp-server",
+    module = "app",
     visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "server_load",
-    image = ":server_image",
-    repo_tags = ["plaid-mcp-server:latest"],
 )
 
 py_test(
@@ -87,10 +76,10 @@ py_test(
         "//finance/plaid/db:config",
         "//finance/plaid/db:errors",
         "//finance/plaid/db:link_store",
+        "//testing:oidc_session",
         "@pypi//cryptography",
         "@pypi//fastapi",
         "@pypi//httpx",
-        "@pypi//itsdangerous",
         "@pypi//plaid_python",
         "@pypi//pyjwt",
         "@pypi//pytest_bazel",

@@ -2,18 +2,174 @@ package providerio
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/testing/httptransport"
 )
+
+type evidenceSink struct {
+	records  []protocol.EvidenceRecord
+	sawReady bool
+}
+
+func (s *evidenceSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	if next != nil {
+		s.sawReady = true
+	}
+	s.records = append(s.records, records...)
+	return nil
+}
+
+func TestHTTPFailureKinds(t *testing.T) {
+	for _, test := range []struct {
+		status int
+		body   string
+		kind   protocol.ProviderFailureKind
+	}{
+		{400, `{"error":{"code":"context_length_exceeded","message":"fixture","type":"invalid_request_error"}}`, protocol.ProviderFailureContextOverflow},
+		{400, `{"error":{"code":"content_filter","message":"fixture"}}`, protocol.ProviderFailureContentFilter},
+		{400, `{"error":{"type":"invalid_request_error","message":"fixture"}}`, protocol.ProviderFailureRejected},
+		{401, `{"error":{"type":"authentication_error","message":"fixture"}}`, protocol.ProviderFailureRejected},
+		{400, `not json`, protocol.ProviderFailureRejected},
+		{408, `not json`, protocol.ProviderFailureRequestTimeout},
+		{429, `{"error":{"type":"rate_limit_error","message":"fixture"}}`, protocol.ProviderFailureRateLimited},
+		{429, `{"error":{"code":"insufficient_quota","message":"fixture","type":"insufficient_quota"}}`, protocol.ProviderFailureQuotaExhausted},
+		{402, `{"error":{"type":"billing_error","message":"fixture"}}`, protocol.ProviderFailureQuotaExhausted},
+		{529, `{"error":{"type":"overloaded_error","message":"fixture"}}`, protocol.ProviderFailureOverloaded},
+		{500, `{"error":{"type":"api_error","message":"fixture"}}`, protocol.ProviderFailureServerError},
+	} {
+		response := &http.Response{
+			StatusCode: test.status,
+			Header:     http.Header{"X-Request-Id": {"req_fixture"}, "Retry-After": {"4"}},
+			Body:       io.NopCloser(strings.NewReader(test.body)),
+		}
+		err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
+		var failure *protocol.ProviderFailure
+		if !errors.As(err, &failure) || failure.Kind != test.kind || failure.RetryAfter != 4*time.Second {
+			t.Fatalf("HTTP %d %s: failure=%#v, want kind %s with Retry-After 4s", test.status, test.body, err, test.kind)
+		}
+	}
+}
+
+func TestErrorKind(t *testing.T) {
+	for _, test := range []struct {
+		object string
+		kind   protocol.ProviderFailureKind
+	}{
+		{`{"type":"overloaded_error","message":"fixture"}`, protocol.ProviderFailureOverloaded},
+		{`{"code":"server_is_overloaded"}`, protocol.ProviderFailureOverloaded},
+		{`{"code":"rate_limit_exceeded","type":"requests"}`, protocol.ProviderFailureRateLimited},
+		{`{"code":400,"type":"api_error"}`, protocol.ProviderFailureServerError},
+		{`{"code":"fixture_unlisted","type":"invalid_request_error"}`, ""},
+		{`"not an object"`, ""},
+	} {
+		if got := ErrorKind(json.RawMessage(test.object)); got != test.kind {
+			t.Fatalf("ErrorKind(%s) = %q, want %q", test.object, got, test.kind)
+		}
+	}
+}
+
+func TestHTTPFailureReasonIsBounded(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("é", 1000)
+	body := `{"error":{"type":"invalid_request_error","message":"` + long + `","param":"private-sentinel"}}`
+	response := &http.Response{
+		StatusCode: 400,
+		Header:     http.Header{"X-Request-Id": []string{"req_fixture"}},
+		Body:       io.NopCloser(strings.NewReader(body)),
+	}
+	err := ProviderStatusError(t.Context(), response, protocol.APIStyleResponses, "x-request-id", 1<<20)
+	reason := err.Error()
+	for _, want := range []string{"HTTP 400", "invalid_request_error: provider-diagnostic", "req_fixture"} {
+		if !strings.Contains(reason, want) {
+			t.Fatalf("failure reason %q missing %q", reason, want)
+		}
+	}
+	if len(reason) > 500 || !utf8.ValidString(reason) || strings.Contains(reason, "private-sentinel") {
+		t.Fatalf("failure reason %q is not a bounded provider error summary", reason)
+	}
+}
+
+func TestDoCanOmitHTTPBodyCapture(t *testing.T) {
+	const body = "private provider error details"
+	client := &http.Client{Transport: httptransport.RoundTripperFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusBadRequest,
+			Header:     http.Header{"X-Request-Id": []string{"req_fixture"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+		}, nil
+	})}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "https://fixture.invalid", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sink := &evidenceSink{}
+	response, err := Do(client, request, "x-request-id", sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if err != nil || string(got) != body {
+		t.Fatalf("response body=%q err=%v, want readable body %q", got, err, body)
+	}
+	if len(sink.records) != 1 {
+		t.Fatalf("records=%v, want only the HTTP response head", sink.records)
+	}
+	head, ok := sink.records[0].Payload.(protocol.HTTPResponseHead)
+	if !ok || head.HTTPStatus != http.StatusBadRequest || head.ProviderRequestID != "req_fixture" {
+		t.Fatalf("response head=%+v, want status and request ID", sink.records[0].Payload)
+	}
+}
+
+func TestReadSSEOmitCaptureDoesNotSendReadyWire(t *testing.T) {
+	const first = "data: first\n\n"
+	const second = "data: second\n\n"
+	const third = "data: third\n\n"
+	reader := capturedBody{
+		Reader: io.MultiReader(strings.NewReader(first), strings.NewReader(second), strings.NewReader(third)),
+		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
+	}
+	sink := reader.sink.(*evidenceSink)
+	dispatches := 0
+	err := ReadSSE(t.Context(), reader, sink, protocol.ProviderHooks{BatchEvents: 1, OmitHTTPBodyCapture: true}, protocol.APIStyleResponses,
+		func(data string, batch *Batch) error {
+			dispatches++
+			batch.Add(protocol.EvidenceRecord{
+				Payload:      protocol.HTTPResponseHead{HTTPStatus: http.StatusOK},
+				Observations: []*eventpb.Event{{Observation: &eventpb.Event_TextDelta{TextDelta: &eventpb.TextDelta{Text: data}}}},
+			}, nil)
+			return nil
+		})
+	if !errors.Is(err, io.EOF) || dispatches != 3 {
+		t.Fatalf("ReadSSE err=%v dispatches=%d, want all parsed frames followed by EOF", err, dispatches)
+	}
+	if sink.sawReady {
+		t.Fatal("raw read-ahead was sent to the evidence sink with capture omitted")
+	}
+	if len(sink.records) != 3 {
+		t.Fatalf("stored parsed records=%d, want 3", len(sink.records))
+	}
+	for _, record := range sink.records {
+		if _, ok := record.Payload.(protocol.WireBytes); ok {
+			t.Fatal("raw wire bytes were persisted with capture omitted")
+		}
+		if len(record.Observations) != 1 {
+			t.Fatalf("parsed observations=%v, want one observation for each event", record.Observations)
+		}
+	}
+}
 
 func TestProviderResponseHeaderTimeoutCoversHeaderWait(t *testing.T) {
 	started := make(chan struct{})
@@ -292,7 +448,7 @@ type blockingEvidenceSink struct {
 	ctxErr  error
 }
 
-func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord) error {
+func (s *blockingEvidenceSink) RecordBatch(ctx context.Context, _ []protocol.EvidenceRecord, _ protocol.ReadyWire) error {
 	s.entered <- struct{}{}
 	<-s.release
 	s.ctxErr = ctx.Err()
@@ -305,12 +461,38 @@ func closedChannel() chan struct{} {
 	return release
 }
 
+func TestStreamLimitReaderFailsOnlyPastLimit(t *testing.T) {
+	const limit = 8
+	exact, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit)), limit))
+	if err != nil || len(exact) != limit {
+		t.Fatalf("stream at limit read %d bytes, err=%v; want %d bytes and clean EOF", len(exact), err, limit)
+	}
+	over, err := io.ReadAll(newStreamLimitReader(strings.NewReader(strings.Repeat("x", limit+1)), limit))
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput || len(over) != limit {
+		t.Fatalf("stream past limit read %d bytes, err=%v; want %d bytes and a malformed-output failure", len(over), err, limit)
+	}
+}
+
+func TestReadSSEStreamLimitIsPermanentThroughCapturedBody(t *testing.T) {
+	reader := capturedBody{
+		Reader: strings.NewReader(strings.Repeat("x", protocol.MaxProviderStreamBytes+1)),
+		ctx:    t.Context(), sink: &evidenceSink{}, omitWireCapture: true,
+	}
+	err := ReadSSE(t.Context(), reader, reader.sink, protocol.ProviderHooks{OmitHTTPBodyCapture: true}, protocol.APIStyleChatCompletions,
+		func(string, *Batch) error { return nil })
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureMalformedOutput {
+		t.Fatalf("ReadSSE err=%v, want a malformed-output failure", err)
+	}
+}
+
 func TestProviderTransportClassificationAndRetryAfter(t *testing.T) {
 	want := errors.New("fixture connection reset")
 	classified := ProviderTransportError(context.Background(), want)
-	var transient *protocol.ProviderTransientError
-	if !errors.As(classified, &transient) || !errors.Is(classified, want) {
-		t.Fatalf("transport error=%v, want typed transient wrapping the cause", classified)
+	var failure *protocol.ProviderFailure
+	if !errors.As(classified, &failure) || failure.Kind != protocol.ProviderFailureTransport || !errors.Is(classified, want) {
+		t.Fatalf("transport error=%v, want a transport failure wrapping the cause", classified)
 	}
 	if got := ParseProviderRetryAfter("17"); got != 17*time.Second {
 		t.Fatalf("delta Retry-After=%s, want 17s", got)
@@ -340,16 +522,18 @@ func TestProviderEvidenceAndCallerCancellationAreNotTransient(t *testing.T) {
 	if got := ProviderTransportError(ctx, cause); !errors.Is(got, context.Canceled) {
 		t.Fatalf("caller cancellation changed classification: %v", got)
 	} else {
-		var transient *protocol.ProviderTransientError
-		if errors.As(got, &transient) {
-			t.Fatalf("caller cancellation became provider-transient: %v", got)
+		var failure *protocol.ProviderFailure
+		if errors.As(got, &failure) {
+			t.Fatalf("caller cancellation became a provider failure: %v", got)
 		}
 	}
 }
 
 type rejectingSink struct{ err error }
 
-func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord) error { return s.err }
+func (s rejectingSink) RecordBatch(context.Context, []protocol.EvidenceRecord, protocol.ReadyWire) error {
+	return s.err
+}
 
 func TestFailedHeadWriteClosesBodyBeforeIdlePhase(t *testing.T) {
 	body := &blockedBody{started: make(chan struct{}), closed: make(chan struct{})}
@@ -370,5 +554,45 @@ func TestFailedHeadWriteClosesBodyBeforeIdlePhase(t *testing.T) {
 	case <-body.closed:
 	default:
 		t.Fatal("response body leaked after head write failure")
+	}
+}
+
+type partialBody struct{ err error }
+
+func (b partialBody) Read(p []byte) (int, error) {
+	return copy(p, "data: partial"), b.err
+}
+
+func TestOverlapKeepsBytesAndReadError(t *testing.T) {
+	readErr := errors.New("connection lost")
+	storeErr := errors.New("wire write failed")
+	for _, tc := range []struct {
+		name string
+		take bool
+		want error
+	}{
+		{"already committed", true, readErr},
+		{"standalone write failed", false, storeErr},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stream := streamBody{capturedBody: capturedBody{Reader: partialBody{readErr}, ctx: t.Context(), sink: rejectingSink{storeErr}}}
+			buf := make([]byte, 32)
+			ready := stream.start(len(buf))
+			if tc.take {
+				if got := string(<-ready); got != "data: partial" {
+					t.Fatal(got)
+				}
+			}
+			n, err := stream.Read(buf)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if tc.take && string(buf[:n]) != "data: partial" {
+				t.Fatal("lost committed partial frame")
+			}
+			if !tc.take && (n != 0 || !errors.As(err, new(*protocol.ProviderEvidencePersistenceError))) {
+				t.Fatalf("exposed uncommitted bytes or lost persistence failure: %d %v", n, err)
+			}
+		})
 	}
 }

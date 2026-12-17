@@ -129,7 +129,7 @@ spec:
                 secretKeyRef:
                   key: MANAGEMENT_OIDC_ALLOWED_SUBJECTS
                   name: cli-proxy-api-admin-oidc
-          image: git.allegedly.works/ducktape-ci/cli-proxy-api:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/cli-proxy-api:unset
           livenessProbe:
             initialDelaySeconds: 30
             periodSeconds: 30
@@ -162,7 +162,7 @@ spec:
             - mountPath: /data
               name: data
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       initContainers:
         - command:
             - sh

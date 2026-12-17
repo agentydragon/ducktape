@@ -11,15 +11,15 @@ import httpx
 import pytest
 import pytest_bazel
 from dbus_fast import Variant
-from dbus_fast.aio import MessageBus
-from dbus_fast.service import ServiceInterface
 from httpx_sse import ServerSentEvent
 from pydantic import SecretStr
+from python.runfiles import Runfiles
 
 from aiquota.cache import QuotaCache
 from aiquota.config import Config, RemoteAPISettings
-from aiquota.desktop import BASE_RETRY_SECONDS, INTERFACE_NAME, QuotaDaemon, SSEProtocolError, _bounded_error
+from aiquota.desktop import BASE_RETRY_SECONDS, QuotaDaemon, SSEProtocolError, _bounded_error
 from aiquota.models import AllQuotas
+from gnome.testing.view_daemon import ViewSignals, assert_daemon_interface
 from util.net import listen_tcp
 
 NOW = datetime(2026, 10, 18, 12, tzinfo=UTC)
@@ -64,22 +64,6 @@ def sse_view(payload: dict[str, object] | None = None) -> bytes:
     return f"event:view\ndata:{serialized}\n\n".encode()
 
 
-class SignalRecorder:
-    def __init__(self) -> None:
-        self.messages: list[tuple[object, ...]] = []
-
-    def _interface_signal_notify(self, *args: object) -> None:
-        self.messages.append(args)
-
-
-def record_signals(interface: ServiceInterface) -> SignalRecorder:
-    """Attach a recorder in place of a bus connection. `_add_bus` is dbus-fast's private API; its method-handler
-    factory is never called because no method is invoked."""
-    recorder = SignalRecorder()
-    ServiceInterface._add_bus(interface, cast(MessageBus, recorder), lambda *_: lambda *_: None)
-    return recorder
-
-
 class OneChunkStream(httpx.AsyncByteStream):
     def __init__(self, chunk: bytes) -> None:
         self.chunk = chunk
@@ -108,75 +92,62 @@ def install_network_monitor(monkeypatch: pytest.MonkeyPatch) -> list[Callable[[]
     return online_callbacks
 
 
-async def test_view_event_updates_dbus_and_raw_offline_cache(tmp_path: Path) -> None:
+@pytest.fixture
+async def quota_daemon(tmp_path: Path) -> AsyncIterator[QuotaDaemon]:
     cache = QuotaCache(tmp_path / "quotas.json")
     daemon = QuotaDaemon(Config(remote_api=RemoteAPISettings(url="https://example.test")), cache=cache)
     try:
-        recorder = record_signals(daemon.bus_interface)
-        introspection = daemon.bus_interface.introspect()
-
-        assert [(method.name, method.out_signature) for method in introspection.methods] == [("GetView", "s")]
-        assert {prop.name: prop.signature for prop in introspection.properties} == {
-            "Error": "s",
-            "LastAttemptAt": "d",
-            "NextRetryAt": "d",
-            "Status": "s",
-        }
-        assert [(signal.name, signal.signature) for signal in introspection.signals] == [("ViewChanged", "s")]
-
-        payload = view_payload()
-        raw_json = json.dumps(payload, separators=(",", ":"))
-        assert daemon.accept_event(ServerSentEvent(event="view", data=raw_json))
-
-        assert json.loads(daemon.view_json) == payload
-        assert daemon.status == "connected"
-        assert daemon.last_attempt_at == 0
-        assert daemon.next_retry_at == 0
-        cached = cache.read()
-        assert cached is not None
-        assert cached.providers[0].provider == "codex"
-        assert daemon.retry_delay == BASE_RETRY_SECONDS
-        assert any(
-            len(message) >= 5 and message[2] == "ViewChanged" and message[4] == [raw_json]
-            for message in recorder.messages
-        )
+        yield daemon
     finally:
         await daemon.http.aclose()
 
 
-async def test_presentation_only_events_do_not_rewrite_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cache = QuotaCache(tmp_path / "quotas.json")
-    daemon = QuotaDaemon(Config(remote_api=RemoteAPISettings(url="https://example.test")), cache=cache)
+def test_packaged_extension_matches_daemon(quota_daemon: QuotaDaemon, runfiles: Runfiles) -> None:
+    assert_daemon_interface(quota_daemon.bus_interface, runfiles.root())
+
+
+def test_view_event_updates_dbus_and_raw_offline_cache(quota_daemon: QuotaDaemon) -> None:
+    recorder = ViewSignals(quota_daemon.bus_interface)
+    payload = view_payload()
+    raw_json = json.dumps(payload, separators=(",", ":"))
+    assert quota_daemon.accept_event(ServerSentEvent(event="view", data=raw_json))
+
+    assert json.loads(quota_daemon.view_json) == payload
+    assert quota_daemon.status == "connected"
+    assert quota_daemon.last_attempt_at == 0
+    assert quota_daemon.next_retry_at == 0
+    cached = quota_daemon.cache.read()
+    assert cached is not None
+    assert cached.providers[0].provider == "codex"
+    assert quota_daemon.retry_delay == BASE_RETRY_SECONDS
+    assert recorder.views == [raw_json]
+
+
+def test_presentation_only_events_do_not_rewrite_cache(
+    quota_daemon: QuotaDaemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
     writes: list[AllQuotas] = []
-    original_write = cache.write
+    original_write = quota_daemon.cache.write
 
     def record_write(quotas: AllQuotas) -> None:
         writes.append(quotas)
         original_write(quotas)
 
-    monkeypatch.setattr(cache, "write", record_write)
-    try:
-        payload = view_payload()
-        assert daemon.accept_event(ServerSentEvent(event="view", data=json.dumps(payload)))
-        providers = cast(list[dict[str, object]], payload["providers"])
-        providers[0]["summary_tint"] = "warn"
-        assert daemon.accept_event(ServerSentEvent(event="view", data=json.dumps(payload)))
-        assert len(writes) == 1
-        assert json.loads(daemon.view_json)["providers"][0]["summary_tint"] == "warn"
-    finally:
-        await daemon.http.aclose()
+    monkeypatch.setattr(quota_daemon.cache, "write", record_write)
+    payload = view_payload()
+    assert quota_daemon.accept_event(ServerSentEvent(event="view", data=json.dumps(payload)))
+    providers = cast(list[dict[str, object]], payload["providers"])
+    providers[0]["summary_tint"] = "warn"
+    assert quota_daemon.accept_event(ServerSentEvent(event="view", data=json.dumps(payload)))
+    assert len(writes) == 1
+    assert json.loads(quota_daemon.view_json)["providers"][0]["summary_tint"] == "warn"
 
 
-async def test_malformed_view_event_is_rejected_without_cache_write(tmp_path: Path) -> None:
-    cache = QuotaCache(tmp_path / "quotas.json")
-    daemon = QuotaDaemon(Config(remote_api=RemoteAPISettings(url="https://example.test")), cache=cache)
-    try:
-        with pytest.raises(SSEProtocolError):
-            daemon.accept_event(ServerSentEvent(event="view", data='{"providers": "invalid"}'))
-        assert cache.read() is None
-        assert daemon.view_json == ""
-    finally:
-        await daemon.http.aclose()
+def test_malformed_view_event_is_rejected_without_cache_write(quota_daemon: QuotaDaemon) -> None:
+    with pytest.raises(SSEProtocolError):
+        quota_daemon.accept_event(ServerSentEvent(event="view", data='{"providers": "invalid"}'))
+    assert quota_daemon.cache.read() is None
+    assert quota_daemon.view_json == ""
 
 
 async def test_stream_reconnects_and_keeps_latest_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -203,28 +174,26 @@ async def test_stream_reconnects_and_keeps_latest_cache(tmp_path: Path, monkeypa
         cache=cache,
         http=http,
     )
-    recorder = record_signals(daemon.bus_interface)
-    statuses: list[tuple[str, str]] = []
-    set_status = daemon.set_status
-
-    def record_status(status: str, error: str = "") -> None:
-        statuses.append((status, error))
-        set_status(status, error)
-
-    monkeypatch.setattr(daemon, "set_status", record_status)
+    recorder = ViewSignals(daemon.bus_interface)
     task = asyncio.create_task(daemon.stream_forever())
     try:
         await asyncio.wait_for(task, timeout=1)
         assert attempts == 2
-        assert ("disconnected", "SSEProtocolError: AIQuota event stream ended") in statuses
-        assert statuses[-1] == ("connecting", "")
+        statuses = [change for change in recorder.properties if "Status" in change]
+        assert statuses[-2:] == [
+            {
+                "Status": Variant("s", "disconnected"),
+                "Error": Variant("s", "SSEProtocolError: AIQuota event stream ended"),
+            },
+            {"Status": Variant("s", "connecting"), "Error": Variant("s", "")},
+        ]
         assert daemon.status == "connecting"
         assert daemon.error == ""
         assert cache.read() is not None
         assert json.loads(daemon.view_json) == view_payload()
         assert daemon.last_attempt_at > 0
         assert daemon.next_retry_at == 0
-        assert any(message[2] == "ViewChanged" for message in recorder.messages)
+        assert recorder.views
     finally:
         if not task.done():
             daemon.stop_event.set()
@@ -249,7 +218,7 @@ async def test_stream_cancellation_stops_backoff(tmp_path: Path, monkeypatch: py
         cache=cache,
         http=http,
     )
-    recorder = record_signals(daemon.bus_interface)
+    recorder = ViewSignals(daemon.bus_interface)
     retry_scheduled = asyncio.Event()
     set_next_retry = daemon._set_next_retry
 
@@ -266,15 +235,7 @@ async def test_stream_cancellation_stops_backoff(tmp_path: Path, monkeypatch: py
         assert daemon.status == "disconnected"
         expected_error = "ConnectError: offline [redacted]"
         assert daemon.error == expected_error
-        assert any(
-            message[2:5]
-            == (
-                "PropertiesChanged",
-                "sa{sv}as",
-                [INTERFACE_NAME, {"Status": Variant("s", "disconnected"), "Error": Variant("s", expected_error)}, []],
-            )
-            for message in recorder.messages
-        )
+        assert {"Status": Variant("s", "disconnected"), "Error": Variant("s", expected_error)} in recorder.properties
         assert daemon.last_attempt_at > 0
         assert daemon.next_retry_at > time.time()
         task.cancel()
@@ -296,7 +257,7 @@ async def test_network_recovery_wakes_backoff_and_cancels_stuck_stream_without_o
         Config(remote_api=RemoteAPISettings(url="https://example.test", bearer_token=SecretStr("test-token"))),
         cache=QuotaCache(tmp_path / "quotas.json"),
     )
-    recorder = record_signals(daemon.bus_interface)
+    recorder = ViewSignals(daemon.bus_interface)
     first_attempt_failed = asyncio.Event()
     retry_scheduled = asyncio.Event()
     backoff_woken = asyncio.Event()
@@ -359,16 +320,8 @@ async def test_network_recovery_wakes_backoff_and_cancels_stuck_stream_without_o
         assert attempts == 3
         assert active_connections == 0
         assert daemon.next_retry_at == 0
-        property_updates = [
-            message[4][1]
-            for message in recorder.messages
-            if len(message) >= 5
-            and message[2] == "PropertiesChanged"
-            and isinstance(message[4], list)
-            and len(message[4]) > 1
-        ]
-        assert any("LastAttemptAt" in update for update in property_updates)
-        assert any("NextRetryAt" in update for update in property_updates)
+        assert any("LastAttemptAt" in update for update in recorder.properties)
+        assert any("NextRetryAt" in update for update in recorder.properties)
     finally:
         if not task.done():
             daemon.stop_event.set()

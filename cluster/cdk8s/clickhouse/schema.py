@@ -25,7 +25,7 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 NAME = "clickhouse-schema"
 OUTPUT_DIR = f"{GENERATED_ROOT}/clickhouse/schema"
 _CONFIG_MAP = "clickhouse-aiquota-schema"
-_JOB_NAME = "clickhouse-aiquota-schema-v12"
+_JOB_NAME = "clickhouse-aiquota-schema-v13"
 _LABELS = {
     "app.kubernetes.io/name": NAME,
     "app.kubernetes.io/instance": "clickhouse",

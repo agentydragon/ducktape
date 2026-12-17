@@ -11,14 +11,8 @@ import grpc
 import pytest
 import pytest_bazel
 
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_LISTEN_ADDRESS,
-    PlaintextRouteTransport,
-    PlatformRoute,
-    PlatformRoutes,
-)
-from agentplane.egress.sidecar_config import Proxy, SpiffeProxyAuth, TLSProxyTransport
-from agentplane.egress.testing.sidecar_process import sidecar_process
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, Proxy, RouteTransport
+from agentplane.egress.testing.sidecar_process import sidecar_process, sidecar_proxy
 from agentplane.testing.tls import issue_workload_leaf, make_ca, workload_uri, write_ca
 
 UNARY = "/test.Echo/Unary"
@@ -98,15 +92,8 @@ def token_file(tmp_path: Path) -> Path:
 def unused_proxy(tmp_path: Path) -> Proxy:
     """A proxy hop the sidecar requires at startup and the plaintext route never dials."""
     ca = make_ca("agentplane-egress-sidecar-test")
-    cert_file, key_file = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), tmp_path)
-    return Proxy(
-        connect_handshake_timeout_seconds=10,
-        max_connect_refusal_body_bytes=64 * 1024,
-        address="127.0.0.1:1",
-        transport=TLSProxyTransport(
-            ca_file=write_ca(ca, tmp_path, "root")[0], auth=SpiffeProxyAuth(cert_file=cert_file, key_file=key_file)
-        ),
-    )
+    certificate = issue_workload_leaf(ca, workload_uri("test-ns", "test-sandbox", "credential-id"), tmp_path)
+    return sidecar_proxy("127.0.0.1:1", ca_file=write_ca(ca, tmp_path, "root")[0], certificate=certificate)
 
 
 @pytest.fixture
@@ -114,16 +101,13 @@ async def route_channel(
     upstream: tuple[Upstream, int], token_file: Path, unused_proxy: Proxy
 ) -> AsyncIterator[RouteUnderTest]:
     handler, port = upstream
-    route_config = PlatformRoutes(
-        listen_address=PLATFORM_ROUTES_LISTEN_ADDRESS,
-        routes={
-            "control": PlatformRoute(
-                service_prefixes=("/test.Echo/",),
-                upstream=f"127.0.0.1:{port}",
-                transport=PlaintextRouteTransport(token_file=token_file),
-            )
-        },
-    )
+    route_config = {
+        "control": PlatformRoute(
+            service_prefixes=["/test.Echo/"],
+            upstream=f"127.0.0.1:{port}",
+            transport=RouteTransport(mode="plaintext", token_file=str(token_file)),
+        )
+    }
     async with (
         sidecar_process(proxy=unused_proxy, platform_routes=route_config) as sidecar,
         grpc.aio.insecure_channel(

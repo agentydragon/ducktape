@@ -13,8 +13,6 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 GITOPS_NAME = "gitlab-gitops"
 GITOPS_DIR = f"{GENERATED_ROOT}/gitlab/gitops"
 KUBERNETES_IDENTITY = "opentofu-gitlab"
-INTEGRATIONS_NAME = "gitlab-integrations"
-INTEGRATIONS_DIR = f"{GENERATED_ROOT}/gitlab/integrations"
 
 
 class SshKey(BaseModel):
@@ -35,6 +33,7 @@ def gitops_chart(app: App) -> Chart:
         }
     )
     identity = opentofu.kubernetes_service_account(chart, KUBERNETES_IDENTITY)
+    # Keep the Acceptance Secret grants until OpenTofu has removed the retired resources.
     for access_id, namespace, reads, writes in (
         (
             "gitlab-secrets",
@@ -45,19 +44,20 @@ def gitops_chart(app: App) -> Chart:
                 "cpap-data-gitlab-haku",
                 "cpap-data-gitlab-reader",
                 "cpap-data-gitlab-writer",
+                "ducktape-images-gitlab",
+                "ducktape-images-gitlab-ci",
+                "gitlab-registry-notifications",
+                "gitlab-registry-webhook",
                 "finance-agent-agentplane",
                 "finance-agent-flux",
                 "finance-agent-haku",
                 "gitlab-proof",
                 "haku-gitlab",
                 "haku-gitlab-runner",
-                # CLEANUP(added 2026-12-12): drop haku-state-gitlab-{agentplane,runtime} once
-                #   the gitlab Workspace apply has destroyed them (gone from its state).
-                "haku-state-gitlab-agentplane",
+                "health-insurance-finance-agent",
                 "haku-state-gitlab-claude",
                 "haku-state-gitlab-flux-read",
                 "haku-state-gitlab-flux-write",
-                "haku-state-gitlab-runtime",
                 "ledger-gitlab-claude",
                 "ledger-gitlab-haku",
                 "thrive-scrape-gitlab-writer",
@@ -77,8 +77,6 @@ def gitops_chart(app: App) -> Chart:
                 "haku-state-gitlab-webhook",
             ),
         ),
-        ("demo-secrets", "gitlab-demo", (), ("gitlab-registry",)),
-        ("runner-secrets", "gitlab-ci", (), ("gitlab-runner",)),
     ):
         opentofu.secret_access(chart, access_id, identity=identity, namespace=namespace, read=reads, write=writes)
     opentofu.gitops_workspace(

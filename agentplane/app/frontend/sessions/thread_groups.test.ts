@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import {
-  SandboxPhase,
+  EnvironmentPhase,
   OperatingMode,
   type EnvironmentDescriptor,
 } from "../../../environments/v1/environment_service_pb";
@@ -13,14 +13,14 @@ import { threadView } from "./testing/state";
 function sandbox(name: string, uid = `00000000-0000-4000-8000-${name.padStart(12, "0")}`): EnvironmentDescriptor {
   const value = testSandbox(name, uid);
   value.observedState!.operatingMode = OperatingMode.RUNNING;
-  value.observedState!.phase = SandboxPhase.CREATING;
+  value.observedState!.phase = EnvironmentPhase.CREATING;
   return value;
 }
 
 function thread(id: string, sandboxName: string, uid: string, archived = false) {
   return threadView({
     metadata: { threadId: id, archived },
-    summary: { sandbox: { name: sandboxName, uid } },
+    summary: { environment: { name: sandboxName, uid } },
   });
 }
 
@@ -30,7 +30,7 @@ it("groups threads by exact Sandbox identity, newest thread first fixing each gr
   const oldest = thread("t-oldest", "sb-a", `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`);
   const suspended = sandbox("sb-b");
   suspended.observedState!.operatingMode = OperatingMode.SUSPENDED;
-  suspended.observedState!.phase = SandboxPhase.SUSPENDED;
+  suspended.observedState!.phase = EnvironmentPhase.SUSPENDED;
   const sandboxes = { "sb-a": sandbox("sb-a"), "sb-b": suspended };
 
   const groups = groupThreads([newest, middle, oldest], sandboxes, false, null);
@@ -83,7 +83,7 @@ it("groups historical Threads by retained Sandbox facts without attaching them t
   const uid = `00000000-0000-4000-8000-${"sb-a".padStart(12, "0")}`;
   const retained = threadView({
     metadata: { threadId: "historical" },
-    summary: { sandbox: { name: "sb-a", uid } },
+    summary: { environment: { name: "sb-a", uid } },
     historical: true,
     session: undefined,
   });
@@ -100,7 +100,7 @@ it("groups historical Threads by retained Sandbox facts without attaching them t
 it("gives historical Threads without a summary an explicit ownerless group", () => {
   const retained = threadView({
     metadata: { threadId: "historical-without-summary" },
-    summary: { sandbox: undefined },
+    summary: { environment: undefined },
     historical: true,
   });
 

@@ -21,7 +21,7 @@ from google.protobuf.json_format import MessageToDict, Parse
 from PIL import Image
 
 from agentplane.action_service.api.contracts import action_service_pb2
-from agentplane.env import config as configuration
+from agentplane.env import config_pb2 as env_config_pb2  # `config_pb2` is the Session Dispatcher schema
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.gateway import serve_gateway
 from agentplane.env.e2e.testing.history_ingress import history_ingress
@@ -35,7 +35,7 @@ from agentplane.environments.testing.environment_service_process import (
 from agentplane.grpc.calls import dial
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.go_service import GoHistoryService, go_history_service, migrate_history_database
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.identity.auth import delegation_pb2
 from agentplane.native.codex.testing.requests import InputMessage, ResponsesRequest
 from agentplane.native.codex.testing.responses_sse import (
     CustomToolCall,
@@ -45,12 +45,12 @@ from agentplane.native.codex.testing.responses_sse import (
     response_stream,
 )
 from agentplane.native.testing.model_endpoint import ModelExchange
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     HISTORY_SERVICE_URI,
-    MTLS,
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
@@ -70,9 +70,9 @@ from agentplane.sampler.testing import (
 )
 from agentplane.sampler.testing_store import Store
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster, sandbox_cluster
+from agentplane.session_dispatcher import config_pb2
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient, admitted, create_and_wait
-from agentplane.session_dispatcher.settings import CentralSamplerTarget
 from agentplane.session_dispatcher.testing.dispatcher_process import DispatcherProcess, run_dispatcher
 from agentplane.subjects import ServiceAccountRef
 from agentplane.system_tests.driver.action_cli import submission
@@ -178,9 +178,10 @@ class GatewayStack:
     store: Store
 
 
-def actions_delegation(prefix: str, *methods: str) -> ServiceDelegation:
-    return ServiceDelegation(
-        actors=(ServiceDelegator(spiffe_id=ACTIONS_URI),), methods=tuple(f"{prefix}/{method}" for method in methods)
+def actions_delegation(prefix: str, *methods: str) -> delegation_pb2.ServiceDelegation:
+    return delegation_pb2.ServiceDelegation(
+        actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
+        methods=tuple(f"{prefix}/{method}" for method in methods),
     )
 
 
@@ -249,12 +250,13 @@ async def gateway_stack(
                 executor_url=executor_companion.url,
                 executor_socket=executor_companion.socket,
             )
-            control = configuration.EnvironmentRuntimeControl(
+            control = env_config_pb2.EnvironmentRuntimeControl(
                 listen_address="127.0.0.1:9090",
-                security=MTLS(
+                security=peertls_config_pb2.Security(
+                    mode="mtls",
                     tls=environments.issue_workload_tls(
                         sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
-                    )
+                    ),
                 ),
             )
             async with (
@@ -296,7 +298,7 @@ async def gateway_stack(
                         environments,
                         policy_controller,
                         database_url=gateway_database,
-                        central_sampler=CentralSamplerTarget(target=stub.target, tls=stub.client_tls),
+                        central_sampler=config_pb2.CentralSampler(target=stub.target, tls=stub.client_tls),
                         actions_delegation=actions_delegation(
                             "/agentplane.runner_gateway.dispatcher.SessionDispatcher",
                             "CreateSession",
@@ -360,16 +362,15 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
         environments, remote, running_runner = stack.environments, stack.remote, stack.runner
         history, store = stack.history, stack.store
         initial_companion = await asyncio.to_thread(inspect_executor_companion, executor_companion.socket)
+        recovery = sampler_admin_pb2.RecoverSessionRequest(
+            session_id=session_id, operator_note="Check missing session."
+        )
         with pytest.raises(grpc.aio.AioRpcError) as bearer_rejected:
-            await stub.admin.GetSession(
-                sampler_admin_pb2.GetSessionRequest(session_id=session_id),
-                metadata=(("authorization", "Bearer ignored"),),
-                timeout=10,
-            )
+            await stub.admin.RecoverSession(recovery, metadata=(("authorization", "Bearer ignored"),), timeout=10)
         assert bearer_rejected.value.code() == grpc.StatusCode.UNAUTHENTICATED
         assert not await store.events(session_id, 0, limit=1000)
         with pytest.raises(grpc.aio.AioRpcError) as absent_session:
-            await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10)
+            await stub.admin.RecoverSession(recovery, timeout=10)
         assert absent_session.value.code() == grpc.StatusCode.NOT_FOUND
         await create_and_wait(
             dispatcher,
@@ -378,9 +379,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             session_id=session_id,
             setup_script=request.setup_script,
         )
-        shell = await dispatcher.submit_input(
-            session_id, "shell-and-patch", sandbox.uid, "Write, patch and read the file."
-        )
+        shell = await dispatcher.submit_input(session_id, "shell-and-patch", "Write, patch and read the file.")
         await admitted(dispatcher, shell)
         code = (
             "text(await tools.apply_patch("
@@ -435,16 +434,16 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         outage_command_id = str(uuid4())
         outage_prompt = "Complete this input while History is unavailable."
-        dispatch = await dispatcher.submit_input(session_id, outage_command_id, sandbox.uid, outage_prompt)
+        dispatch = await dispatcher.submit_input(session_id, outage_command_id, outage_prompt)
         assert dispatch.command_id == outage_command_id
-        assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
         outage_request = await endpoint.next()
         parsed = ResponsesRequest.model_validate(outage_request.request.body)
         assert parsed.client_metadata.session_id == session_id
         assert any(isinstance(item, InputMessage) and item.text == outage_prompt for item in parsed.input)
-        active = await stub.admin.GetSession(sampler_admin_pb2.GetSessionRequest(session_id=session_id), timeout=10)
-        assert active.attached.active_turn_id == outage_command_id
-        before = await history.folded(UUID(session_id), active.attached.last_cursor)
+        active = await store.get_session(session_id)
+        assert active.active_turn_id == outage_command_id
+        before = await history.folded(UUID(session_id), active.cursor)
         assert before.attached.active_turn_id == outage_command_id
         prefix = list((await history.reader.read_session_events(session_id, limit=before.committed_cursor)).entries)
         assert prefix[-1].cursor == before.committed_cursor
@@ -487,9 +486,9 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
 
         next_command_id = str(uuid4())
         next_prompt = "Complete a fresh input after History recovery."
-        dispatch = await dispatcher.submit_input(session_id, next_command_id, sandbox.uid, next_prompt)
+        dispatch = await dispatcher.submit_input(session_id, next_command_id, next_prompt)
         assert dispatch.command_id == next_command_id
-        assert (await admitted(dispatcher, dispatch)).sandbox_uid == sandbox.uid
+        assert (await admitted(dispatcher, dispatch)).environment_uid == sandbox.uid
         async with await endpoint.next() as exchange:
             parsed = ResponsesRequest.model_validate(exchange.request.body)
             assert parsed.client_metadata.session_id == session_id
@@ -503,7 +502,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             await turn_completed(stub, session_id, next_command_id, timeout_s=20)
         ).status == event_pb2.TURN_STATUS_COMPLETED
         for command_id in (outage_command_id, next_command_id):
-            await wait_for_command(stub, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
+            await wait_for_command(store, session_id, command_id, sampler_pb2.COMMAND_OUTCOME_APPLIED)
         recovered_snapshot = await store.get_session(session_id)
         await assert_history_ready(history, session_id, recovered_snapshot.cursor)
         final_page = await history.reader.read_session_events(session_id, limit=1000)
@@ -594,7 +593,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             for entity in entities.entities
         )
         summary = await history.reader.get_session_summary(session_id)
-        assert summary.sandbox.uid == sandbox.uid
+        assert summary.environment_uid == sandbox.uid
 
 
 async def test_parent_cli_delegates_to_native_and_central_children(
@@ -624,7 +623,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         ) as actions,
         sandbox.policy_controller.client(POLICY_MANAGER_URI) as manager,
     ):
-        target = MessageToDict(sandbox.destination.target)
+        target = {"name": sandbox.destination.target.name, "uid": sandbox.destination.target.uid}
         instructions = "Standing child instruction: include the marker from the request."
         await manager.create_policy_set(
             "parent-actions",
@@ -645,7 +644,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
         await manager.create_policy_binding(
             "parent-actions",
-            {"subject": {"identity": {"name": sandbox.execution_identity_name}}, "policySets": ["parent-actions"]},
+            {
+                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "policySetRefs": [{"name": "parent-actions"}],
+            },
         )
 
         async def open_native(session_id: str, *, instructions: str = "") -> None:
@@ -694,7 +696,7 @@ async def test_parent_cli_delegates_to_native_and_central_children(
             command = shlex.join(["env", f"AGENTPLANE_ACTIONS_URL={actions.origin}", str(actions.cli), *arguments])
             command_id = str(uuid4())
             prompt = f"Run this CLI command: {command_id}"
-            await stack.dispatcher.submit_input(parent, command_id, sandbox.uid, prompt)
+            await stack.dispatcher.submit_input(parent, command_id, prompt)
             while True:
                 async with await stack.endpoint.next() as exchange:
                     if prompt not in json.dumps(exchange.request.body["input"]):
@@ -793,7 +795,10 @@ async def test_parent_cli_delegates_to_native_and_central_children(
         )
         await manager.create_policy_binding(
             "bind-child",
-            {"subject": {"identity": {"name": sandbox.execution_identity_name}}, "policySets": ["bind-child"]},
+            {
+                "subject": {"identity": {"name": sandbox.execution_identity_name}},
+                "policySetRefs": [{"name": "bind-child"}],
+            },
         )
         async with asyncio.timeout(15):
             while True:

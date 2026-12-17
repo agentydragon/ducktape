@@ -1,2 +1,0 @@
-static/importer.js
-static/provider.js

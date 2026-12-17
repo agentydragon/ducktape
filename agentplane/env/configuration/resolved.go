@@ -1,13 +1,11 @@
 package configuration
 
 import (
-	"bytes"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 
+	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/codexappserver"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/execution/backend"
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/harness"
@@ -15,52 +13,22 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/env/runtime/supervision"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/session_instructions"
 	"go.uber.org/zap/zapcore"
 )
 
-type SandboxIdentity struct {
-	Namespace string `json:"namespace"`
-	Name      string `json:"name"`
-	UID       string `json:"uid"`
-}
-
-type SandboxLaunch struct {
-	Sandbox              SandboxIdentity `json:"sandbox"`
-	Bootstrap            *string         `json:"bootstrap"`
-	PlatformInstructions string          `json:"-"`
-}
-
-func (l SandboxLaunch) Instructions(sessionID, additionalInstructions string) string {
-	return sessioninstructions.Compose(l.PlatformInstructions, sessionID, additionalInstructions)
-}
-
-type Endpoint struct {
-	Target string        `json:"target"`
-	Bearer string        `json:"bearer,omitempty"`
-	SVID   *SVIDEndpoint `json:"svid,omitempty"`
-}
-
-// SVIDEndpoint reuses Runtime's control certificate for an end-to-end service
-// connection carried by the local egress sidecar.
-type SVIDEndpoint struct {
-	ServerURI    string `json:"server_uri"`
-	ProxyAddress string `json:"proxy_address"`
-}
-
-// EnvironmentRuntimeControlConfiguration exposes the Environment Runtime as a Gateway-dialed gRPC server.
-type EnvironmentRuntimeControlConfiguration struct {
-	ListenAddress string                               `json:"listen_address"`
-	Security      environmentruntimetransport.Security `json:"security"`
-}
-
+// Resolved is the Runtime's configuration composed from the configuration file, the launch file and the
+// Runtime's own environment.
 type Resolved struct {
-	LogLevel                         zapcore.Level
-	Control                          EnvironmentRuntimeControlConfiguration
-	ModelConfigTarget                *string
-	StateDir                         string
-	SessionReconcileConcurrency      int
-	Launch                           SandboxLaunch
+	LogLevel                    zapcore.Level
+	Control                     *envconfig.EnvironmentRuntimeControl
+	ModelConfigTarget           *string
+	StateDir                    string
+	SessionReconcileConcurrency int
+	Launch                      *envconfig.Launch
+	// HarnessStoreUID is the HarnessStore Volume UID beside the launch file; empty without one.
+	HarnessStoreUID string
+	// PlatformInstructions are the configured instructions, trimmed.
+	PlatformInstructions             string
 	HarnessEnvironment               map[string]string
 	Claude, Codex                    *harness.LaunchConfig
 	SystemdLauncher                  *supervision.SystemdLauncher
@@ -73,19 +41,20 @@ type Resolved struct {
 	DebugCheckpoint                  *session.DebugCheckpointConfig
 }
 
-func ValidateControlIdentity(control EnvironmentRuntimeControlConfiguration, sandbox SandboxIdentity) error {
-	if err := control.Security.Validate(); err != nil {
+func ValidateControlIdentity(control *envconfig.EnvironmentRuntimeControl, sandbox *envconfig.Sandbox) error {
+	security := environmentruntimetransport.SecurityFromConfig(control.GetSecurity())
+	if err := security.Validate(); err != nil {
 		return fmt.Errorf("Environment Runtime control security: %w", err)
 	}
-	if control.Security.Mode == environmentruntimetransport.Insecure {
+	if security.Mode == environmentruntimetransport.Insecure {
 		return nil
 	}
-	if control.Security.TLS.WorkloadAPISocket != "" {
+	if security.TLS.WorkloadAPISocket != "" {
 		// Runtime owns the bounded Workload API source and validates the local
 		// identity after opening that shared source during composition.
 		return nil
 	}
-	identity, err := control.Security.TLS.LocalIdentity(x509.ExtKeyUsageServerAuth)
+	identity, err := security.TLS.LocalIdentity(x509.ExtKeyUsageServerAuth)
 	if err != nil {
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
@@ -94,20 +63,8 @@ func ValidateControlIdentity(control EnvironmentRuntimeControlConfiguration, san
 		return fmt.Errorf("Environment Runtime control certificate: %w", err)
 	}
 	// The Sandbox's WorkloadCredential takes its name; the credential ID tells incarnations apart.
-	if workload.Namespace != sandbox.Namespace || workload.Name != sandbox.Name {
+	if workload.Namespace != sandbox.GetNamespace() || workload.Name != sandbox.GetName() {
 		return errors.New("Environment Runtime control certificate does not name the configured Sandbox namespace and name")
-	}
-	return nil
-}
-
-func decodeStrict(data []byte, value any) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(value); err != nil {
-		return err
-	}
-	if err := d.Decode(new(any)); err != io.EOF {
-		return errors.New("unexpected trailing JSON data")
 	}
 	return nil
 }

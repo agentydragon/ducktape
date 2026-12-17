@@ -1,15 +1,19 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
 
 public section
 
 open CoreJS
 
+private def call : Call World.probe := Machine.call 30
+
 private def regexpConstructor : Val := .host "%RegExp%"
 
+private def newRegExp : List Val → M World.probe Val :=
+  Machine.construct 30 regexpConstructor regexpConstructor
+
 private def observe (regexp : Val) : M World.probe (List Val) := do
-  let call := callFn 30
   let source ← getProp call regexp (.str "source")
   let flags ← getProp call regexp (.str "flags")
   let hasIndices ← getProp call regexp (.str "hasIndices")
@@ -26,14 +30,25 @@ private def observe (regexp : Val) : M World.probe (List Val) := do
       lastIndex]
 
 private def scenario : M World.probe (List Val) := do
-  let combiningMarks ← callFn 30 regexpConstructor .undef
+  let combiningMarks ← call regexpConstructor .undef
     [.str "[\\u0300-\\u036f\\ufe20-\\ufe2f\\u20d0-\\u20ff]", .str "g"]
-  let alternateRange ← construct 30 regexpConstructor [.str "[a-z]", .str "g"]
-  let anchoredSequence ← callFn 30 regexpConstructor .undef [.str "^[A-Z][a-z]*$"]
+  let alternateRange ← newRegExp [.str "[a-z]", .str "g"]
+  let anchoredSequence ← call regexpConstructor .undef [.str "^[A-Z][a-z]*$"]
   let composedSource := "^(?:" ++ "cat|dog" ++ ")$"
-  let composed ← construct 30 regexpConstructor [.str composedSource, .str "i"]
+  let composed ← newRegExp [.str composedSource, .str "i"]
+  let slash ← newRegExp [.str "[/]", .str "g"]
+  let escaped ← call regexpConstructor .undef [.str "[\\]/]", .str "i"]
+  let path ← newRegExp [.str "a/b", .str "i"]
+  let letter ← call regexpConstructor .undef [.str "^\\p{Letter}+$", .str "u"]
+  let script ← newRegExp [.str "[\\P{Script=Greek}\\u{1F642}]", .str "gu"]
+  let reversed ← newRegExp [.str "(?:猫|\\p{S})", .str "ug"]
+  let lines ← newRegExp [.str "[^/\n]+/\r\n\u2028\u2029", .str "u"]
+  let escapedLines ← newRegExp [.str "[^\\\n]/\\\r\\\u2028\\\u2029"]
+  let paired ← newRegExp [.str "\\\\\n/", .str "gu"]
   return (← observe combiningMarks) ++ (← observe alternateRange) ++ (← observe anchoredSequence) ++
-    (← observe composed)
+    (← observe composed) ++ (← observe slash) ++ (← observe escaped) ++ (← observe path) ++
+    (← observe letter) ++ (← observe script) ++ (← observe reversed) ++
+    (← observe lines) ++ (← observe escapedLines) ++ (← observe paired)
 
 private def render : Val → String
   | .str value => value.toString?.getD "ill-formed string"
@@ -60,11 +75,12 @@ def main (args : List String) : IO Unit := do
   match scenario state with
   | .ok values _ =>
     let refused :=
-      [outcomeKind (callFn 30 regexpConstructor .undef [.str "[\\u036f-\\u0300]", .str "g"]),
-        outcomeKind (construct 30 regexpConstructor [.str "[\\u0300-\\u036f", .str "g"]),
-        outcomeKind (construct 30 regexpConstructor [.str "(?:cat|dog", .str "i"]),
-        outcomeKind (construct 30 regexpConstructor [.str "[a-z]", .str "gi"]),
-        outcomeKind (construct 30 regexpConstructor [.str "a/b", .str "i"])]
+      [outcomeKind (call regexpConstructor .undef [.str "[\\u036f-\\u0300]", .str "g"]),
+        outcomeKind (newRegExp [.str "[\\u0300-\\u036f", .str "g"]),
+        outcomeKind (newRegExp [.str "(?:cat|dog", .str "i"]),
+        outcomeKind (newRegExp [.str "[^/\n", .str "u"]),
+        outcomeKind (newRegExp [.str "[^\\\n]", .str "u"]),
+        outcomeKind (newRegExp [.str "[a-z]", .str "gi"])]
     IO.println (String.intercalate "\n" ((values.map render) ++ refused))
   | .throw _ _ => throw (IO.userError "RegExp observations unexpectedly threw")
   | .unknown why _ => throw (IO.userError why.message)

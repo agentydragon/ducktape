@@ -58,7 +58,7 @@ export function IdleSuspendInput({
     if (draft === idleMinutes(stored)) return;
     setSaving(true);
     const idleSuspendAfterSeconds = idleSeconds(draft);
-    const failure = await setEnvironmentIdleSuspend(sandbox.target!, idleSuspendAfterSeconds).then(
+    const failure = await setEnvironmentIdleSuspend(sandbox, idleSuspendAfterSeconds).then(
       () => null,
       (reason: unknown) => reason
     );
@@ -69,7 +69,7 @@ export function IdleSuspendInput({
 
   return (
     <NumberInput
-      aria-label={"Idle suspend minutes for " + sandbox.target!.name}
+      aria-label={"Idle suspend minutes for " + sandbox.name}
       placeholder="Never"
       min={1}
       allowNegative={false}

@@ -8,25 +8,6 @@ metadata:
   name: website
 spec: {}
 ---
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: website
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -55,7 +36,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-        - image: git.allegedly.works/ducktape-ci/website:unset
+        - image: registry-gitlab.allegedly.works/agentydragon/ducktape/website:unset
           imagePullPolicy: IfNotPresent
           livenessProbe:
             failureThreshold: 3
@@ -97,7 +78,7 @@ spec:
       enableServiceLinks: true
       hostNetwork: false
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       restartPolicy: Always
       securityContext:
         fsGroupChangePolicy: Always

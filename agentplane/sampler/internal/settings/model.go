@@ -4,166 +4,190 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-type AuthType string
-
 const (
-	AuthTypeBearer AuthType = "bearer"
+	AuthTypeBearer = "bearer"
 	// AuthTypeAgentplaneIngress is Agentplane's LLM ingress: it uses the sampler's projected
 	// workload token or central sampler service SVID, and a Session executing as an Identity is
 	// sampled as a delegating actor for that Identity (providerAuthorization).
-	AuthTypeAgentplaneIngress AuthType = "agentplane_ingress"
-	AuthTypeAnthropicAPIKey   AuthType = "anthropic_api_key"
+	AuthTypeAgentplaneIngress = "agentplane_ingress"
+	AuthTypeAnthropicAPIKey   = "anthropic_api_key"
 )
 
-// ModelConfig contains the provider settings and sampler policy for one model route.
-type ModelConfig struct {
-	ResponseHeaderTimeoutSeconds *int                              `json:"response_header_timeout_seconds,omitempty"`
-	AutoCompactTokens            *int                              `json:"auto_compact_tokens,omitempty"`
-	Connection                   string                            `json:"connection"`
-	ProviderModel                string                            `json:"provider_model"`
-	API                          protocol.APIStyle                 `json:"api"`
-	Responses                    responses.Config                  `json:"responses,omitzero"`
-	AnthropicMessages            *anthropic.Config                 `json:"anthropic_messages,omitempty"`
-	ChatCompaction               *chatcompletions.CompactionConfig `json:"chat_compaction,omitempty"`
-	ExecEncoding                 protocol.ExecEncoding             `json:"exec_encoding"`
-	ReasoningEfforts             []string                          `json:"reasoning_efforts"`
-}
+// Extra headers are public request metadata. Reserve authentication, delegation,
+// tracing, HTTP framing and the provider adapters' own protocol headers.
+var (
+	extraHeaderName  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	extraHeaderValue = regexp.MustCompile(`^[ -~]+$`)
+)
 
-func (c ModelConfig) Validate() error {
-	if c.ResponseHeaderTimeoutSeconds != nil && (*c.ResponseHeaderTimeoutSeconds <= 0 || int64(*c.ResponseHeaderTimeoutSeconds) > maxExecutorInitializeTimeoutSeconds) {
-		return invalidSetting("response_header_timeout_seconds", "must be positive and fit in time.Duration")
-	}
-	if c.Connection == "" {
-		return invalidSetting("connection", "model connection is required")
-	}
-	if c.ProviderModel == "" {
-		return invalidSetting("provider_model", "model provider_model is required")
-	}
-	if len(c.ReasoningEfforts) == 0 {
-		return invalidSetting("reasoning_efforts", "model reasoning_efforts must not be empty")
-	}
-	if c.ExecEncoding != protocol.ExecEncodingFreeform && c.ExecEncoding != protocol.ExecEncodingJSON {
-		return invalidSetting("exec_encoding", "exec_encoding must be freeform or json")
-	}
-	if c.ChatCompaction != nil {
-		if c.API != protocol.APIStyleChatCompletions {
-			return invalidSetting("chat_compaction", "requires the chat_completions API")
+// ValidateExtraHeaders checks configured headers and, on recovery, the headers a stored request recorded.
+func ValidateExtraHeaders(headers map[string]string) error {
+	for name, value := range headers {
+		reserved := strings.HasPrefix(name, "x-agentplane-") || strings.HasPrefix(name, "agentplane-") ||
+			strings.HasPrefix(name, "x-litellm-") || strings.HasPrefix(name, "x-forwarded-")
+		switch name {
+		case "authorization", "proxy-authorization", "cookie", "x-api-key", "api-key", "x-auth-token", "x-access-token",
+			"host", "connection", "proxy-connection", "keep-alive", "upgrade", "te", "trailer", "transfer-encoding",
+			"content-type", "content-length", "content-encoding", "accept-encoding", "expect", "forwarded",
+			"traceparent", "tracestate", "baggage", "anthropic-version", "anthropic-beta",
+			"x-openai-internal-codex-responses-lite", "x-codex-beta-features":
+			reserved = true
 		}
-		if err := c.ChatCompaction.Validate(); err != nil {
-			return invalidSettingWithCause("chat_compaction", "settings are invalid", err)
+		if reserved || !extraHeaderName.MatchString(name) {
+			return invalidSetting("extra_headers", "expected a lowercase, non-reserved provider header name")
 		}
-	}
-	switch c.API {
-	case protocol.APIStyleResponses:
-		if err := c.Responses.Validate(); err != nil {
-			return invalidSettingWithCause("responses", "responses settings are invalid", err)
+		if !extraHeaderValue.MatchString(value) || strings.TrimSpace(value) != value {
+			return invalidSetting("extra_headers", "expected a nonempty printable ASCII value without surrounding whitespace")
 		}
-		if c.AnthropicMessages != nil {
-			return invalidSetting("anthropic_messages", "settings are only valid for the anthropic_messages API")
-		}
-	case protocol.APIStyleAnthropicMessages:
-		if c.Responses != (responses.Config{}) {
-			return invalidSetting("responses", "settings are only valid for the responses API")
-		}
-		if c.ExecEncoding != protocol.ExecEncodingJSON {
-			return invalidSetting("exec_encoding", "anthropic_messages requires exec_encoding json")
-		}
-		if c.AnthropicMessages == nil {
-			return invalidSetting("anthropic_messages", "settings are required for the anthropic_messages API")
-		}
-		for _, effort := range c.ReasoningEfforts {
-			if !slices.Contains([]string{"low", "medium", "high", "xhigh", "max"}, effort) {
-				return invalidSettingWithCause("reasoning_efforts", "anthropic reasoning effort is unsupported", fmt.Errorf("anthropic reasoning effort %q is unsupported", effort))
-			}
-		}
-		if err := c.AnthropicMessages.Validate(); err != nil {
-			return invalidSettingWithCause("anthropic_messages", "settings are invalid", err)
-		}
-	case protocol.APIStyleChatCompletions:
-		if c.Responses != (responses.Config{}) || c.AnthropicMessages != nil {
-			return invalidSetting("api", "Chat Completions cannot set options for another API")
-		}
-		if c.ExecEncoding != protocol.ExecEncodingJSON {
-			return invalidSetting("exec_encoding", "chat_completions requires exec_encoding json")
-		}
-	default:
-		return invalidSetting("api", "model api must be responses, anthropic_messages, or chat_completions")
-	}
-	if c.AutoCompactTokens != nil && (*c.AutoCompactTokens <= 0 || !c.SupportsCompaction()) {
-		return invalidSetting("auto_compact_tokens", "must be positive and requires compaction support")
 	}
 	return nil
 }
 
-func (c ModelConfig) SupportsCompaction() bool {
-	switch c.API {
-	case protocol.APIStyleResponses:
-		return c.Responses.Dialect == responses.DialectLite
-	case protocol.APIStyleAnthropicMessages:
-		return c.AnthropicMessages != nil && c.AnthropicMessages.Compaction != nil
-	case protocol.APIStyleChatCompletions:
-		return c.ChatCompaction != nil
+// API is the model route's API style.
+func API(model *samplerconfig.Model) protocol.APIStyle {
+	return protocol.APIStyle(model.GetApi())
+}
+
+// ExecEncoding is the model route's exec tool encoding: exec_tool_encoding, else the deprecated exec_encoding.
+func ExecEncoding(model *samplerconfig.Model) protocol.ExecEncoding {
+	switch model.GetExecToolEncoding() {
+	case samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM:
+		return protocol.ExecEncodingFreeform
+	case samplerconfig.ExecEncoding_EXEC_ENCODING_JSON:
+		return protocol.ExecEncodingJSON
 	default:
-		return false
+		return protocol.ExecEncoding(model.GetExecEncoding())
 	}
 }
 
+// Dialect is the Responses dialect of a responses route, or "" for another API: api_dialect, else the deprecated
+// dialect.
+func Dialect(model *samplerconfig.Model) responses.Dialect {
+	return responsesDialect(model.GetResponses())
+}
+
+func responsesDialect(settings *samplerconfig.Responses) responses.Dialect {
+	switch settings.GetApiDialect() {
+	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE:
+		return responses.DialectLite
+	case samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD:
+		return responses.DialectStandard
+	default:
+		return responses.Dialect(settings.GetDialect())
+	}
+}
+
+// ContextCompatibleRoutes is route's group in context_compatibility_route_groups, else in the deprecated
+// context_compatibility_groups; nil when route is ungrouped.
 func (s Settings) ContextCompatibleRoutes(route string) []string {
-	for _, routes := range s.ContextCompatibilityGroups {
-		if slices.Contains(routes, route) {
-			return routes
+	for _, group := range s.GetContextCompatibilityRouteGroups() {
+		if slices.Contains(group.GetRoutes(), route) {
+			return group.GetRoutes()
+		}
+	}
+	for _, routes := range s.GetContextCompatibilityGroups() {
+		names := routeNames(routes.GetValues())
+		if slices.Contains(names, route) {
+			return names
 		}
 	}
 	return nil
 }
 
-func (c ModelConfig) Compatible(other ModelConfig, sameContextGroup bool) bool {
-	// Check the route contract. Cross-model switches also require a settled session at admission.
-	if c.Connection != other.Connection || c.API != other.API || c.ExecEncoding != other.ExecEncoding {
-		return false
+// SameEffect compares settings as the getters read them: a field written with its default value equals an omitted
+// one, so a renderer that starts or stops writing defaults never makes two routes incompatible.
+func SameEffect(left, right proto.Message) bool {
+	return proto.Equal(withoutDefaults(left), withoutDefaults(right))
+}
+
+func withoutDefaults(message proto.Message) proto.Message {
+	message = proto.Clone(message)
+	if message != nil {
+		toLegacyForm(message)
+		clearDefaults(message.ProtoReflect())
 	}
-	switch c.API {
-	case protocol.APIStyleResponses:
-		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses.Compatible(other.Responses)
-	case protocol.APIStyleAnthropicMessages:
-		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.Responses == other.Responses && c.AnthropicMessages.Compatible(other.AnthropicMessages)
-	case protocol.APIStyleChatCompletions:
-		return (c.ProviderModel == other.ProviderModel || sameContextGroup) && c.ChatCompaction.Compatible(other.ChatCompaction)
-	default:
-		return false
+	return message
+}
+
+// toLegacyForm rewrites the enum settings and the thinking mode in message into their deprecated form, so either
+// form compares equal. CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
+func toLegacyForm(message proto.Message) {
+	switch settings := message.(type) {
+	case *samplerconfig.Responses:
+		if settings.GetApiDialect() != samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED {
+			settings.Dialect, settings.ApiDialect = proto.String(string(responsesDialect(settings))), nil
+		}
+	case *samplerconfig.AnthropicMessages:
+		switch mode := settings.GetThinking().GetMode().(type) {
+		case *samplerconfig.AnthropicThinking_Adaptive:
+			settings.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("adaptive"), BlockBinding: mode.Adaptive.GetBlockBinding()}
+		case *samplerconfig.AnthropicThinking_Disabled:
+			settings.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("disabled")}
+		case *samplerconfig.AnthropicThinking_Enabled:
+			settings.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled"), BudgetTokens: proto.Int32(mode.Enabled.GetBudgetTokens())}
+		}
+	case *samplerconfig.ChatCompaction:
+		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {
+			replacement.Role, replacement.MessageRole = proto.String(string(chatcompletions.ReplacementRole(replacement))), nil
+		}
 	}
 }
 
-type ConnectionConfig struct {
-	TLS     *peertls.ClientTLS `json:"tls,omitempty"`
-	BaseURL string             `json:"base_url"`
-	Auth    AuthConfig         `json:"auth"`
+func clearDefaults(message protoreflect.Message) {
+	message.Range(func(field protoreflect.FieldDescriptor, value protoreflect.Value) bool {
+		switch {
+		case field.IsList() || field.IsMap():
+		case field.Message() != nil:
+			clearDefaults(value.Message())
+		case value.Equal(field.Default()):
+			message.Clear(field)
+		}
+		return true
+	})
+}
+
+// AuthType is the AuthType* constant naming auth's method: the method oneof, else the deprecated type.
+func AuthType(auth *samplerconfig.Auth) string {
+	switch auth.GetMethod().(type) {
+	case *samplerconfig.Auth_Bearer:
+		return AuthTypeBearer
+	case *samplerconfig.Auth_AnthropicApiKey:
+		return AuthTypeAnthropicAPIKey
+	case *samplerconfig.Auth_AgentplaneIngress:
+		return AuthTypeAgentplaneIngress
+	}
+	return auth.GetType()
+}
+
+// UsesServiceSVID reports a connection that authenticates with the central Sampler's service SVID.
+func UsesServiceSVID(connection *samplerconfig.Connection) bool {
+	return AuthType(connection.GetAuth()) == AuthTypeAgentplaneIngress && peertls.ClientTLSFromConfig(connection.GetTls()).UsesSVID()
 }
 
 // httpClient builds the connection's own client and connection pool. A service-SVID connection
 // verifies the selected service; external providers use the standard HTTPS verifier. Requests are
 // traced and carry W3C trace context to the provider or LLM ingress. The TLS
 // config reloads rotated certificates, so the client may be kept for the process lifetime.
-func (c ConnectionConfig) httpClient() (*http.Client, error) {
+func httpClient(connection *samplerconfig.Connection) (*http.Client, error) {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if c.TLS != nil {
-		config, err := c.TLS.TLSConfig()
+	if tls := peertls.ClientTLSFromConfig(connection.GetTls()); tls != nil {
+		config, err := tls.TLSConfig()
 		if err != nil {
 			return nil, err
 		}
@@ -176,12 +200,12 @@ func (c ConnectionConfig) httpClient() (*http.Client, error) {
 // provider requests reuse keep-alive (and TLS) connections. A client is built on first use; a
 // failed build (for example, an SVID not yet mounted) is retried on the next request.
 type ProviderClients struct {
-	connections map[string]ConnectionConfig
+	connections map[string]*samplerconfig.Connection
 	mu          sync.Mutex
 	clients     map[string]*http.Client
 }
 
-func NewProviderClients(connections map[string]ConnectionConfig) *ProviderClients {
+func NewProviderClients(connections map[string]*samplerconfig.Connection) *ProviderClients {
 	return &ProviderClients{connections: connections, clients: map[string]*http.Client{}}
 }
 
@@ -196,7 +220,7 @@ func (p *ProviderClients) Client(name string) (*http.Client, error) {
 	if !ok {
 		return nil, fmt.Errorf("unknown connection %s", name)
 	}
-	client, err := connection.httpClient()
+	client, err := httpClient(connection)
 	if err != nil {
 		return nil, err
 	}
@@ -204,82 +228,35 @@ func (p *ProviderClients) Client(name string) (*http.Client, error) {
 	return client, nil
 }
 
-type AuthConfig struct {
-	Type           AuthType `json:"type"`
-	Credential     string   `json:"credential,omitempty"`
-	CredentialFile string   `json:"credential_file,omitempty"`
+// credentialSource is auth's inline credential and credential file, "" when absent: the method oneof's, else the
+// deprecated fields'.
+func credentialSource(auth *samplerconfig.Auth) (credential, file string) {
+	switch method := auth.GetMethod().(type) {
+	case *samplerconfig.Auth_Bearer:
+		return method.Bearer.GetCredential(), method.Bearer.GetCredentialFile()
+	case *samplerconfig.Auth_AnthropicApiKey:
+		return method.AnthropicApiKey.GetCredential(), method.AnthropicApiKey.GetCredentialFile()
+	case *samplerconfig.Auth_AgentplaneIngress:
+		return method.AgentplaneIngress.GetCredential(), method.AgentplaneIngress.GetCredentialFile()
+	}
+	return auth.GetCredential(), auth.GetCredentialFile()
 }
 
-func (c ConnectionConfig) Validate() error {
-	parsed, err := url.Parse(c.BaseURL)
-	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || strings.HasSuffix(parsed.Host, ":") || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.ContainsAny(c.BaseURL, "?#") {
-		return invalidSetting("base_url", "connection base_url must be a safe http(s) URL without credentials, query, or fragment")
-	}
-	if rawPort := parsed.Port(); rawPort != "" {
-		port, err := strconv.Atoi(rawPort)
-		if err != nil || port < 1 || port > 65535 {
-			return invalidSetting("base_url", "connection base_url must use a valid TCP port")
-		}
-	}
-	if c.TLS != nil {
-		if parsed.Scheme != "https" {
-			return invalidSetting("tls", "connection tls requires an https base_url")
-		}
-		if err := c.TLS.Validate(); err != nil {
-			return invalidSettingWithCause("tls", "connection TLS settings are invalid", err)
-		}
-	}
-	switch c.Auth.Type {
-	case AuthTypeBearer, AuthTypeAnthropicAPIKey:
-		if (c.Auth.Credential == "") == (c.Auth.CredentialFile == "") {
-			return invalidSetting("auth", "connection auth requires exactly one of credential and credential_file")
-		}
-		if c.TLS != nil && c.TLS.UsesSVID() {
-			return invalidSetting("tls", "service SVID authentication is only supported for agentplane_ingress connections")
-		}
-	case AuthTypeAgentplaneIngress:
-		hasCredential := c.Auth.Credential != "" || c.Auth.CredentialFile != ""
-		if c.Auth.Credential != "" && c.Auth.CredentialFile != "" {
-			return invalidSetting("auth", "connection auth requires at most one of credential and credential_file")
-		}
-		if c.TLS != nil && c.TLS.ServerURI != peertls.LLMIngressURI {
-			return invalidSetting("tls.server_uri", "agentplane_ingress connections must verify the LLM ingress service")
-		}
-		if c.TLS != nil && c.TLS.UsesSVID() {
-			if hasCredential {
-				return invalidSetting("auth,tls", "service SVID and bearer credential authentication cannot be combined")
-			}
-			if err := c.TLS.ValidateCaller("", peertls.CentralSamplerURI); err != nil {
-				return invalidSettingWithCause("tls", "connection service SVID caller is invalid", err)
-			}
-		} else {
-			if !hasCredential {
-				return invalidSetting("auth", "agentplane_ingress requires a credential or central sampler service SVID")
-			}
-			if c.TLS != nil {
-				if err := c.TLS.ValidateCaller("configured", ""); err != nil {
-					return invalidSettingWithCause("tls", "connection TLS settings are invalid", err)
-				}
-			}
-		}
-	default:
-		return invalidSetting("auth.type", "connection auth.type must be bearer, agentplane_ingress or anthropic_api_key")
-	}
-	return nil
-}
-
-func (a AuthConfig) ReadCredential() (string, error) {
-	if (a.Credential == "") == (a.CredentialFile == "") {
+// ReadCredential returns the inline credential or the trimmed contents of credential_file, read on each call so a
+// rotated file takes effect.
+func ReadCredential(auth *samplerconfig.Auth) (string, error) {
+	credential, file := credentialSource(auth)
+	if (credential == "") == (file == "") {
 		return "", errors.New("connection auth requires exactly one of credential and credential_file")
 	}
-	if a.CredentialFile == "" {
-		return a.Credential, nil
+	if credential != "" {
+		return credential, nil
 	}
-	data, err := os.ReadFile(a.CredentialFile)
+	data, err := os.ReadFile(file)
 	if err != nil {
 		return "", fmt.Errorf("read provider credential file: %w", err)
 	}
-	credential := strings.TrimSpace(string(data))
+	credential = strings.TrimSpace(string(data))
 	if credential == "" {
 		return "", errors.New("provider credential file is empty")
 	}

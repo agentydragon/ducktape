@@ -20,6 +20,8 @@ from uuid import uuid4
 import httpx
 import uvicorn
 import yaml
+from google.protobuf.json_format import MessageToDict
+from google.protobuf.message import Message
 from playwright.async_api import Page
 from python.runfiles import Runfiles
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -28,21 +30,31 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from agentplane.app.oidc import OIDCSecretInputs, OIDCSettings
-from agentplane.app.settings import EnvironmentServicePeer
+from agentplane.app import config_pb2
+from agentplane.app.oidc import OIDCSecretInputs
 from agentplane.app.testing.browser_certificate import BrowserCertificate, browser_certificate
 from agentplane.app.testing.model_test_data import TEST_REASONING_EFFORTS
+from agentplane.app.testing.peer_tls import app_peer_tls
 from agentplane.environments.testing.environment_service_process import run_environment_service
 from agentplane.history_service.client import HistoryServiceClient
 from agentplane.history_service.testing.go_service import GoHistoryService
-from agentplane.net.peertls.config import APP_URI, POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI, ClientTLS
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import (
+    APP_URI,
+    EGRESS_PROXY_URI,
+    HISTORY_SERVICE_URI,
+    NOTIFICATIONS_URI,
+    POLICY_CONTROLLER_URI,
+    SANDBOX_CONTROLLER_URI,
+    SESSION_DISPATCHER_URI,
+)
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
 from agentplane.testing.go_process import GoProcess, HttpReadiness, go_process
 from agentplane.testing.postgres_url import go_postgres_url
-from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf, make_ca
+from agentplane.testing.tls import CertificateAuthority
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
 from testing.asgi import serve_app_in_loop
-from testing.mock_oidc import build_mock_oidc_app, generate_rsa_keypair, sign_jwt
+from testing.mock_oidc import SigningKey, build_mock_oidc_app
 from util.net import Listener, listen_tcp
 
 # gazelle:include_dep @pypi//protobuf
@@ -58,7 +70,7 @@ class SandboxesAccess:
 class GatewayAccess:
     target: str
     policy_controller: PolicyController
-    tls: ClientTLS | None = None
+    tls: peertls_config_pb2.ClientTLS
     environment_runtime_ca: CertificateAuthority | None = None
 
 
@@ -228,49 +240,56 @@ def fixture_config() -> dict[str, object]:
         },
         "session_dispatcher_target": "127.0.0.1:1",
         "history_service_target": "127.0.0.1:1",
+        "policy_service_target": "127.0.0.1:1",
         "notifications_url": unused,
-        "notifications_token_file": "/test-unused-token",
-        "session_dispatcher_token_file": "/test-unused-token",
-        "history_service_token_file": "/test-unused-token",
-        "egress_admin_token_file": "/test-unused-token",
         "egress_admin_url": unused,
         "connection_service_url": unused,
         "action_federation": {
             "mode": "direct",
             "service_url": unused,
             "login_jwks_uri": unused + "/jwks",
-            "login_token_profile": "dex",
+            "login_profile": "TOKEN_PROFILE_DEX",
             "target": {
                 "issuer": unused,
                 "audience": "test-agentplane",
                 "jwks_uri": unused + "/jwks",
-                "token_profile": "dex",
+                "profile": "TOKEN_PROFILE_DEX",
             },
             "scope": "test-agentplane",
         },
     }
 
 
-def _unused_environment_service(directory: Path) -> dict[str, object]:
-    """An unreachable EnvironmentService peer for app processes whose tests never call it."""
-    ca = make_ca("unused Environment Service test trust")
-    ca_file = directory / "environment-service-ca.pem"
-    ca_file.write_bytes(ca.cert_pem)
-    certificate, key = issue_workload_leaf(ca, APP_URI, directory)
-    return EnvironmentServicePeer(
-        target="127.0.0.1:1",
-        request_timeout_s=10,
-        tls=ClientTLS(
-            ca_file=ca_file, server_uri=SANDBOX_CONTROLLER_URI, cert_file=certificate, key_file=key, client_uri=APP_URI
+def _unused_peer_tls(directory: Path, server_uri: str) -> peertls_config_pb2.ClientTLS:
+    """App SVID TLS toward `server_uri`, for peers the tests never call."""
+    return app_peer_tls(directory / server_uri.rsplit("/", 1)[-1], server_uri).client
+
+
+def _unused_peers(directory: Path) -> dict[str, object]:
+    """App SVID transport for every peer fixture_config names, plus an unreachable EnvironmentService."""
+    return {
+        "session_dispatcher_tls": _message_dict(_unused_peer_tls(directory, SESSION_DISPATCHER_URI)),
+        "history_service_tls": _message_dict(_unused_peer_tls(directory, HISTORY_SERVICE_URI)),
+        "policy_service_tls": _message_dict(_unused_peer_tls(directory, POLICY_CONTROLLER_URI)),
+        "notifications_tls": _message_dict(_unused_peer_tls(directory, NOTIFICATIONS_URI)),
+        "egress_admin_tls": _message_dict(_unused_peer_tls(directory, EGRESS_PROXY_URI)),
+        "environment_service": _message_dict(
+            config_pb2.EnvironmentServicePeer(
+                target="127.0.0.1:1", request_timeout_s=10, tls=_unused_peer_tls(directory, SANDBOX_CONTROLLER_URI)
+            )
         ),
-    ).model_dump(mode="json")
+    }
+
+
+def _message_dict(message: Message) -> dict[str, object]:
+    return MessageToDict(message, preserving_proto_field_name=True)
 
 
 @asynccontextmanager
 async def spawn_go_app(
     config: dict[str, object],
     *,
-    oidc: OIDCSettings | None = None,
+    oidc: config_pb2.Oidc | None = None,
     oidc_secrets: OIDCSecretInputs | None = None,
     env: dict[str, str] | None = None,
     listener: Listener | None = None,
@@ -279,13 +298,13 @@ async def spawn_go_app(
         nullcontext(listener) if listener is not None else listen_tcp() as endpoint,
         TemporaryDirectory(prefix="go-app-") as directory,
     ):
-        configured = fixture_config() | {"environment_service": _unused_environment_service(Path(directory))} | config
+        configured = fixture_config() | _unused_peers(Path(directory)) | config
         database_url = go_postgres_url(str(configured.pop("database_url")))
         url = f"http://{endpoint.host}:{endpoint.port}"
         listener_fd = endpoint.socket.fileno()
         configured["listen_address"] = f"fd:{listener_fd}"
         if oidc is not None:
-            configured.setdefault("oidc", oidc.model_dump(mode="json", exclude_unset=True))
+            configured.setdefault("oidc", _message_dict(oidc))
         config_file = Path(directory) / "config.yaml"
         config_file.write_text(yaml.safe_dump(configured, sort_keys=False))
         process_env = {key: value for key, value in os.environ.items() if not key.startswith("AGENTPLANE_")}
@@ -333,12 +352,11 @@ async def oidc_provider(
         listener.bind(("127.0.0.1", 0))
         issuer_path = "/application/o/agentplane/" if provider_options.authentik_compatible else ""
         url = f"https://127.0.0.1:{listener.getsockname()[1]}{issuer_path}"
-        private, public = await asyncio.to_thread(generate_rsa_keypair)
+        signing_key = await asyncio.to_thread(SigningKey)
         subject = "test-operator"
         app = build_mock_oidc_app(
             issuer_url=url,
-            private_key=private,
-            public_key=public,
+            signing_key=signing_key,
             subject=subject,
             extra_id_token_claims={"preferred_username": subject},
             authentik_compatible=provider_options.authentik_compatible,
@@ -409,8 +427,7 @@ async def oidc_provider(
         app.routes.insert(0, Route(token_path, token, methods=["POST"]))
         ca = certificate.directory / "certificate.pem"
         now = int(time.time())
-        operator_id_token = sign_jwt(
-            private,
+        operator_id_token = signing_key.sign(
             {
                 "iss": url,
                 "aud": client_id,
@@ -419,7 +436,7 @@ async def oidc_provider(
                 "preferred_username": subject,
                 "iat": now,
                 "exp": now + 3600,
-            },
+            }
         )
         server = ReadyServer(
             uvicorn.Config(
@@ -606,21 +623,9 @@ async def app_process(
                 "kubeconfig": str(sandboxes.kubeconfig),
                 "sandbox_namespace": sandboxes.namespace,
                 "history_service_target": history.read_target,
-                "history_service_token_file": "",
-                "history_service_tls": history.reader_tls.model_dump(mode="json"),
+                "history_service_tls": _message_dict(history.reader_tls),
             }
-            if gateway is None:
-                policy_ca = make_ca("unused Policy Service test trust")
-                policy_ca_file = Path(directory) / "policy-service-ca.pem"
-                policy_ca_file.write_bytes(policy_ca.cert_pem)
-                settings.update(
-                    {
-                        "policy_service_target": "127.0.0.1:1",
-                        "policy_service_token_file": "/test-unused-token",
-                        "policy_service_tls": {"ca_file": str(policy_ca_file), "server_uri": POLICY_CONTROLLER_URI},
-                    }
-                )
-            else:
+            if gateway is not None:
                 environments = await backends.enter_async_context(
                     run_environment_service(
                         sandboxes.kubeconfig,
@@ -631,22 +636,21 @@ async def app_process(
                 )
                 policy_service = gateway.policy_controller.peer(APP_URI)
                 settings["policy_service_target"] = policy_service.target
-                settings["policy_service_token_file"] = ""
-                settings["policy_service_tls"] = policy_service.tls.model_dump(mode="json")
-                settings["environment_service"] = EnvironmentServicePeer(
-                    target=environments.target, request_timeout_s=20, tls=environments.tls
-                ).model_dump(mode="json")
+                settings["policy_service_tls"] = _message_dict(policy_service.tls)
+                settings["environment_service"] = _message_dict(
+                    config_pb2.EnvironmentServicePeer(
+                        target=environments.target, request_timeout_s=20, tls=environments.tls
+                    )
+                )
                 settings["session_dispatcher_target"] = gateway.target
-                settings["session_dispatcher_token_file"] = ""
-                if gateway.tls is not None:
-                    settings["session_dispatcher_tls"] = gateway.tls.model_dump(mode="json")
+                settings["session_dispatcher_tls"] = _message_dict(gateway.tls)
             if electric_url is not None:
                 settings["electric_url"] = electric_url
-            oidc = OIDCSettings(
+            oidc = config_pb2.Oidc(
                 issuer=issuer,
                 public_base_url=certificate.url if certificate is not None else f"http://127.0.0.1:{port}",
             )
-            settings["oidc"] = oidc.model_dump(mode="json", exclude_unset=True)
+            settings["oidc"] = _message_dict(oidc)
             configured = settings.copy()
 
             def merge_overrides(overrides: dict[str, object]) -> None:

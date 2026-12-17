@@ -10,13 +10,19 @@ def quantities(values: dict[str, str]) -> dict[str, k8s.Quantity]:
 
 
 def container_resources(
-    *, cpu: str, memory: str, cpu_limit: str | None = None, memory_limit: str
+    *, cpu: str, memory: str, cpu_limit: str | None = None, memory_limit: str, ephemeral_storage: str | None = None
 ) -> k8s.ResourceRequirements:
-    """Requests `cpu` and `memory`; limits `memory`, and `cpu` only when `cpu_limit` is given."""
+    """Requests `cpu` and `memory`; limits `memory`, and `cpu` only when `cpu_limit` is given.
+
+    `ephemeral_storage`, when given, is only a request: bound emptyDirs with `size_limit`.
+    """
+    requests = {"cpu": cpu, "memory": memory}
+    if ephemeral_storage is not None:
+        requests["ephemeral-storage"] = ephemeral_storage
     limits = {"memory": memory_limit}
     if cpu_limit is not None:
         limits["cpu"] = cpu_limit
-    return k8s.ResourceRequirements(requests=quantities({"cpu": cpu, "memory": memory}), limits=quantities(limits))
+    return k8s.ResourceRequirements(requests=quantities(requests), limits=quantities(limits))
 
 
 def sandbox_limits(*, max_pod_cpu: str, max_pod_memory: str) -> k8s.LimitRangeSpec:

@@ -2,7 +2,6 @@ import { create } from "@bufbuild/protobuf";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { HttpError } from "../transport/client";
-import { EnvironmentTargetSchema } from "../../../proto/identity_pb";
 import { Harness, SessionSpecSchema } from "../../../proto/session_pb";
 import { SessionStatus_Materialization } from "../../../session_dispatcher/dispatcher/api/session/session_dispatcher_pb";
 import {
@@ -14,7 +13,7 @@ import {
 } from "./session_client";
 
 const id = "b351b316-fdc4-4f50-a642-758992ae3323";
-const target = create(EnvironmentTargetSchema, { namespace: "team", name: "test", uid: "uid" });
+const target = { name: "test", uid: "uid" };
 afterEach(() => vi.unstubAllGlobals());
 
 it.each([undefined, null, "", "setup"])(
@@ -24,6 +23,7 @@ it.each([undefined, null, "", "setup"])(
       Response.json(
         {
           sessionId: id,
+          placementGeneration: "9007199254740993",
           status: { materialization: "SESSION_MATERIALIZATION_WAITING" },
           placement: {
             environmentHosted: {
@@ -38,7 +38,7 @@ it.each([undefined, null, "", "setup"])(
     vi.stubGlobal("fetch", fetchMock);
     const session = await createSession(
       target,
-      "test-identity",
+      "test-identity-uid",
       id,
       create(SessionSpecSchema, {
         placement: {
@@ -53,11 +53,10 @@ it.each([undefined, null, "", "setup"])(
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe("/sandboxes/test/sessions");
+    expect(url).toBe("/environment-uids/uid/sessions");
     expect(JSON.parse(init.body)).toEqual({
       session_id: id,
-      sandbox_uid: "uid",
-      identity_name: "test-identity",
+      identity_uid: "test-identity-uid",
       spec: {
         placement: {
           environmentHosted: {
@@ -73,6 +72,7 @@ it.each([undefined, null, "", "setup"])(
       ...(setup === undefined ? {} : { setup_script: setup }),
     });
     expect(session.sessionId).toBe(id);
+    expect(session.placementGeneration).toBe(9007199254740993n);
     expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_WAITING);
   }
 );
@@ -93,13 +93,13 @@ it("looks up the same Session identity without repeating an uncertain Create", a
       })
     );
   vi.stubGlobal("fetch", fetchMock);
-  await expect(createSession(target, "test-identity", id, create(SessionSpecSchema))).rejects.toMatchObject({
+  await expect(createSession(target, "test-identity-uid", id, create(SessionSpecSchema))).rejects.toMatchObject({
     code: 4,
   });
   const session = await getSession(id);
   expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-    "/sandboxes/test/sessions",
+    "/environment-uids/uid/sessions",
     `/upstream/dispatcher/v1/sessions/${id}`,
   ]);
 });
@@ -107,7 +107,7 @@ it("looks up the same Session identity without repeating an uncertain Create", a
 it("keeps a non-JSON intermediary failure uncertain and retains its diagnostics", async () => {
   const fetchMock = vi.fn().mockResolvedValue(new Response("temporary edge failure", { status: 429 }));
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+  const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 
@@ -128,7 +128,7 @@ it.each([
     })
   );
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+  const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 
@@ -141,7 +141,7 @@ it.each([
 it("keeps malformed creation acknowledgements uncertain", async () => {
   const fetchMock = vi.fn().mockResolvedValue(Response.json({ sessionId: id, placement: [] }));
   vi.stubGlobal("fetch", fetchMock);
-  const error: unknown = await createSession(target, "test-identity", id, create(SessionSpecSchema)).catch(
+  const error: unknown = await createSession(target, "test-identity-uid", id, create(SessionSpecSchema)).catch(
     (reason: unknown) => reason
   );
 

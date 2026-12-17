@@ -1,0 +1,48 @@
+// Operator-token OIDC block shared by Agentplane service settings files.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.identity.operator;
+
+import "buf/validate/validate.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig";
+
+// Where operator tokens come from. URL rules (https, or http on loopback) live in operator.Settings.Validate.
+message OperatorOidc {
+  option (buf.validate.message).oneof = {fields: ["profile", "token_profile"]};
+
+  // Compared with a token's `iss` exactly, unnormalized (RFC 7519 section 4.1.1).
+  string issuer = 1 [(buf.validate.field).required = true];
+  string audience = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string jwks_uri = 3 [(buf.validate.field).required = true];
+  // Absent means TOKEN_PROFILE_AUTHENTIK.
+  TokenProfile profile = 5 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use profile.
+  // CLEANUP(added 2026-12-17): reserve once the producers write profile (step 2 of the TokenProfile enum roll).
+  string token_profile = 4 [
+    deprecated = true,
+    default = "authentik",
+    (buf.validate.field).string = {
+      in: [
+        "authentik",
+        "dex"
+      ]
+    }
+  ];
+}
+
+// An issuer's access-token contract, which decides how the `azp` claim is checked.
+enum TokenProfile {
+  TOKEN_PROFILE_UNSPECIFIED = 0;
+  // Tokens name the audience in `azp` too.
+  TOKEN_PROFILE_AUTHENTIK = 1;
+  // Tokens leave `azp` out for a single audience; one that is present must still name it.
+  TOKEN_PROFILE_DEX = 2;
+}

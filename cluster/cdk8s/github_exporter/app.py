@@ -27,7 +27,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import external_creds
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry import pull_credentials
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import grafana_instance
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
@@ -44,7 +44,7 @@ _GRAPHQL = "github-graphql-rate-exporter"
 _REST_HTTP = Port(name="http", number=9171)
 _GRAPHQL_HTTP = Port(name="http", number=9172)
 # The tag is a placeholder: `PINS_DIR` sets the real one.
-_GRAPHQL_IMAGE = "git.allegedly.works/ducktape-ci/github-graphql-rate-exporter:unset"
+_GRAPHQL_IMAGE = f"{image_automation.GITLAB_REGISTRY}/{_GRAPHQL}:unset"
 _TOKEN_DIR = "/var/run/secrets/github"
 
 
@@ -172,8 +172,8 @@ def _graphql_exporter(chart: Chart, service: ServiceRef, account: str) -> None:
         account=account,
         description=f"GitHub GraphQL rate-limit exporter for the {account} account.",
         # The upstream exporter beside this one pulls from Docker Hub; this image comes
-        # from the private Forgejo registry and needs the pull secret.
-        image_pull_secrets=[k8s.LocalObjectReference(name=pull_credentials.SECRET_NAME)],
+        # from the private GitLab registry and needs the pull secret.
+        image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
         container=k8s.Container(
             name="exporter",
             image=_GRAPHQL_IMAGE,
@@ -221,11 +221,12 @@ def _service_monitor(chart: Chart, app: str, endpoint: ServiceMonitorSpecEndpoin
 
 def chart(app: App) -> Chart:
     chart = Chart(app, "github-exporter", disable_resource_name_hashes=True)
-    pull_credentials.forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     # The exporters receive namespace-local copies of the centralized PATs through
     # their source-approved credential edges.
     k8s.KubeServiceAccount(
-        chart, "external-creds-reader", metadata=k8s.ObjectMeta(name="external-creds-reader", namespace=_NAMESPACE)
+        chart,
+        external_creds.READER_NAME,
+        metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=_NAMESPACE),
     )
     for account in _ACCOUNTS:
         _token_external_secret(chart, account)

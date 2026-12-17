@@ -36,6 +36,24 @@ py_library(
 TSCONFIG = "//agentplane/app/frontend:tsconfig"
 
 ts_library(
+    name = "cache_probe",
+    srcs = ["cache_probe.ts"],
+    tsconfig = TSCONFIG,
+)
+
+ts_library(
+    name = "topbar",
+    srcs = ["topbar.tsx"],
+    tsconfig = TSCONFIG,
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/react",
+        "//agentplane/app/frontend/shell:topbar",
+        "//util/frontend:react_test_utils",
+    ],
+)
+
+ts_library(
     name = "watch",
     srcs = ["watch.ts"],
     tsconfig = TSCONFIG,
@@ -59,7 +77,6 @@ ts_library(
     deps = [
         "//:node_modules/@bufbuild/protobuf",
         "//agentplane/environments/v1:environment_service_pb",
-        "//agentplane/proto:identity_pb",
         "//agentplane/proto:session_pb",
     ],
 )
@@ -104,6 +121,7 @@ ts_library(
     name = "visual_entry_lib",
     srcs = [
         "disclosure_visual.tsx",
+        "switch_probe.ts",
         "visual_entry.tsx",
     ],
     tsconfig = TSCONFIG,
@@ -133,6 +151,7 @@ ts_library(
         "//agentplane/action_service/api/contracts:action_service_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app:app_service_pb",
+        "//agentplane/app:public_config_pb",
         "//agentplane/app/frontend/actions:action_client",
         "//agentplane/app/frontend/actions/testing:proto_fixtures",
         "//agentplane/app/frontend/actions/testing:visual_fixtures",

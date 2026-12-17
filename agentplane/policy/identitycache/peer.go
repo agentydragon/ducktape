@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"google.golang.org/grpc"
@@ -20,9 +20,21 @@ import (
 const StandardGrace = 30 * time.Second
 
 // Peer is a service's `policy_service` settings block: PolicyService reached over mutual TLS with the service's SVID.
+//
+// CLEANUP(added 2026-12-15): Drop the struct tags once no Go test harness serializes a Peer into a service settings
+// file (e.g. policyservice.Fixture.PeerFor into YAML); the harnesses then write config.proto messages.
 type Peer struct {
-	Target string            `mapstructure:"target" json:"target" yaml:"target"`
-	TLS    peertls.ClientTLS `mapstructure:"tls" json:"tls" yaml:"tls"`
+	Target string            `json:"target" yaml:"target"`
+	TLS    peertls.ClientTLS `json:"tls" yaml:"tls"`
+}
+
+// PeerFromConfig is the runtime form of a `policy_service` settings block.
+func PeerFromConfig(settings *peertlsconfig.PolicyServicePeer) Peer {
+	peer := Peer{Target: settings.GetTarget()}
+	if tls := peertls.ClientTLSFromConfig(settings.GetTls()); tls != nil {
+		peer.TLS = *tls
+	}
+	return peer
 }
 
 // Validate requires a target and a mutual-TLS caller presenting clientURI to the Policy Controller.
@@ -30,7 +42,7 @@ func (p Peer) Validate(clientURI string) error {
 	if strings.TrimSpace(p.Target) == "" {
 		return errors.New("policy_service.target is required")
 	}
-	if err := p.TLS.ValidateCaller("", clientURI); err != nil {
+	if err := p.TLS.ValidateCaller(clientURI); err != nil {
 		return fmt.Errorf("policy_service.tls: %w", err)
 	}
 	if p.TLS.ServerURI != peertls.PolicyControllerURI {
@@ -45,7 +57,7 @@ func (p Peer) Dial() (*grpc.ClientConn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return grpc.NewClient(p.Target, observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(), grpc.WithTransportCredentials(credentials))
+	return grpc.NewClient(p.Target, observability.GRPCClientOptions(credentials)...)
 }
 
 // Start dials PolicyService and runs a Cache until ctx ends. stop ends it, waits for it and closes the connection.

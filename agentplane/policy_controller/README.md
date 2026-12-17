@@ -1,6 +1,6 @@
 # Policy Controller
 
-PolicyService owns Identity and policy records, including Kubernetes account and grant intent,
+PolicyService owns Identity and policy records, including Kubernetes grant intent,
 in PostgreSQL. Its leader realizes Kubernetes access as native ServiceAccounts, RoleBindings
 and ClusterRoleBindings. See the [API and realization contract](SPEC.md) and the
 [staging cutover guide](../../cluster/k8s/agentplane-staging/kubernetes-account-cutover.md).
@@ -22,14 +22,16 @@ JSON fields and the old-writer projection trigger.
 
 Staging runs it from
 [`cluster/cdk8s/agentplane/policy_controller.py`](../../cluster/cdk8s/agentplane/policy_controller.py),
-with its YAML settings authored through [`settings.py`](settings.py). The staging chart
+with its YAML settings following [`config.proto`](config.proto). The staging chart
 includes Crossplane resources for the GitOps policy catalog. Locally, write `config.yaml`
 with the service identities admitted to your PolicyService.
 
 ```yaml
 policy_namespace: agentplane-staging
-subject_namespaces: [agentplane-staging]
-accounts_namespace: agentplane-staging-k8s-accounts
+kubernetes:
+  subject_namespaces: [agentplane-staging]
+  accounts_namespace: agentplane-staging-k8s-accounts
+  environment_service: { ... } # see EnvironmentServicePeer in config.proto
 grpc_tls:
   listen: ":8083"
   cert_file: /run/agentplane/workload-tls/tls.crt
@@ -55,7 +57,7 @@ Existing Identity rows, their keys and claims use the same database and tables. 
 read through PolicyService before any policies are created.
 
 The Policy Controller watches ServiceAccounts, roles and native bindings for PolicyBinding
-reconciliation. It reconciles Kubernetes account intent from PostgreSQL notifications and a
+reconciliation. It reconciles Kubernetes grant intent from PostgreSQL notifications and a
 periodic sweep, using uncached target reads to confirm cleanup. Only the leader writes native
 effects. Watch RPCs run on every replica and read PostgreSQL snapshots.
 Metrics are served on `:8080`. Health and readiness are served on `:8081`.
@@ -75,10 +77,109 @@ checks return `UNAVAILABLE` if it is not configured.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
 See the [service contract](SPEC.md#policy-resource-watches).
 
+### Policy reference UID backfill
+
+Migration 20 fills missing UID pins in PolicyBindings, ServiceAccountGrants and
+credential-bearing PolicySet rules. It snapshots the policy catalog under the normal
+policy writer lock. It uses the binding's stored Identity foreign key for Identity
+subjects. An absent target receives the zero UUID, so later creation under that name
+does not confer authority. Existing nonempty pins stay attached to their original record.
+The migration updates the catalog revision and wakes policy watches when it changes rows.
+
+Roll out and verify the UID-aware readers and writers **before** deploying a binary that
+contains migration 20. Keep referenced policy and credential deletions and reuse paused
+through the backfill. An older writer could erase pins on a later update, and an older
+reader could follow the reused name. The migration only knows the catalog current at
+cutover. It cannot reconstruct an older incarnation from a name-only record.
+
+Check that the Goose history contains version 20 and that the current PolicyService
+snapshots carry the expected pins, including the zero UID for intentionally unresolved
+references, before resuming those operations. Roll back the serving image to the
+UID-aware writer release if necessary and keep migration 20 applied. Returning to a
+name-following release requires a reviewed cutover that accounts for any reused names.
+
+### Direct set reference backfill
+
+Deploy migration 22 after migration 21 and after all PolicyService writers emit direct
+set references. Migration 22 copies the existing ordered names and pins into
+`policySetRefs` and `roleSetRefs` under the policy writer lock. It preserves unknown
+fields, stale pins and unresolved zero UUIDs. A missing pin stops the migration.
+Investigate the affected record before retrying. Never infer a historical UID from a
+current name.
+
+### Retiring the old set fields
+
+Before deploying readers that require direct references, verify migration 22 in
+`policy_controller_goose_version`. Every serving and rollback Policy Controller
+must write both representations. Run this read-only check against the policy
+database. It must return no rows. A query error also blocks rollout.
+
+```sql
+WITH records AS (
+    SELECT kind, name, object->'spec' AS spec,
+           CASE kind WHEN 'PolicyBinding' THEN 'policySet' ELSE 'roleSet' END AS prefix
+    FROM policy_object WHERE kind IN ('PolicyBinding', 'ServiceAccountGrant')
+), fields AS (
+    SELECT kind, name, spec->(prefix || 's') AS names,
+           spec->(prefix || 'Uids') AS pins, spec->(prefix || 'Refs') AS refs
+    FROM records
+)
+SELECT kind, name FROM fields
+WHERE coalesce(json_array_length(refs), 0) = 0
+   OR json_array_length(names) IS DISTINCT FROM json_array_length(refs)
+   OR EXISTS (
+       SELECT FROM json_array_elements(refs) WITH ORDINALITY AS r(ref, pos)
+       WHERE coalesce(ref->>'name', '') = '' OR coalesce(ref->>'uid', '') = ''
+          OR ref->>'name' IS DISTINCT FROM names->>(pos::int - 1)
+          OR ref->>'uid' IS DISTINCT FROM pins->>(ref->>'name')
+   )
+   OR EXISTS (
+       SELECT FROM json_object_keys(pins) AS p(key)
+       WHERE NOT EXISTS (SELECT FROM json_array_elements_text(names) AS n(value) WHERE n.value = p.key)
+   );
+```
+
+After rollout check PolicyService watch health, reader conditions and realized
+RBAC. Roll back to the dual-write release with migration 22 applied if necessary.
+A map-only writer can erase direct references on edit. If one ran, repeat the
+check and repair affected rows from their recorded pins before proceeding.
+
+Before deploying the direct-only writer, upgrade the app, Crossplane provider,
+launcher retry comparison and their rollback images. Verify that readers consume
+field 5 alone and that edits and retries preserve exact pins when fields 2 and 4
+are absent. Repeat the check above **before** the first direct-only write.
+PolicyService reserves fields 2 and 4 and writes only ordered references. Existing
+dual-format rows remain readable. Crossplane still accepts names for lookup.
+
+### Removing stored projections
+
+Deploy migration 23 only after every active and rollback writer emits direct
+references alone. During mixed deployment, run the migration 22 query with
+`WHERE names IS NOT NULL OR pins IS NOT NULL` applied to the input of its
+final SELECT, so it checks agreement only on rows still carrying an old field.
+Migration 23 validates every direct reference under the writer lock and aborts
+the transaction on missing or inconsistent pins. Investigate any such record
+using its original grant evidence. Never repair it by looking up the name.
+
+After migration 23 the following query must return no rows. Verify policy
+watches advance, reader conditions remain current and realized RBAC is unchanged.
+A rollback must still read and write direct references alone. A dual writer
+could restore the old fields after the migration has already run.
+
+```sql
+SELECT kind, name FROM policy_object
+WHERE (kind = 'PolicyBinding' AND (
+          object->'spec'->'policySets' IS NOT NULL OR object->'spec'->'policySetUids' IS NOT NULL
+          OR coalesce(json_array_length(object->'spec'->'policySetRefs'), 0) = 0))
+   OR (kind = 'ServiceAccountGrant' AND (
+          object->'spec'->'roleSets' IS NOT NULL OR object->'spec'->'roleSetUids' IS NOT NULL
+          OR coalesce(json_array_length(object->'spec'->'roleSetRefs'), 0) = 0));
+```
+
 ### Running the catalog without Kubernetes
 
-Set `kubernetes_enabled: false` in the settings above and omit `subject_namespaces`,
-`accounts_namespace`, `workload_issuer` and `workload_namespaces`. Keep `policy_namespace`
+Omit `kubernetes` from the settings above and set `kubernetes_enabled: false`; until the deprecated flat Kubernetes
+fields are retired, a file without either still means Kubernetes mode. Keep `policy_namespace`
 as the catalog scope; it need not exist in a cluster. The same binary serves Identity and
 policy CRUD and watches using PostgreSQL and the same TLS and caller allowlists. No kubeconfig,
 Kubernetes API server, manager or leader-election Lease is needed. Timed bindings are still

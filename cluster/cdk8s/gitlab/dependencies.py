@@ -37,14 +37,11 @@ _SECRET_READER = "gitlab-s3-secret-reader"
 
 
 def _databases(chart: Chart) -> None:
-    mint_db_role_secret(
-        chart,
-        "praefect-password",
-        name=app.PRAEFECT_PASSWORD.name,
-        cluster=app.GITLAB_DB,
-        role=app.PRAEFECT_DATABASE,
-        database=app.PRAEFECT_DATABASE,
-    )
+    for id, secret, role in (
+        ("praefect-password", app.PRAEFECT_PASSWORD, app.PRAEFECT_DATABASE),
+        ("registry-password", app.REGISTRY_PASSWORD, app.REGISTRY_DATABASE),
+    ):
+        mint_db_role_secret(chart, id, name=secret.name, cluster=app.GITLAB_DB, role=role, database=role)
     postgres = cluster.cluster(
         chart,
         "gitlab-cluster",
@@ -58,9 +55,11 @@ def _databases(chart: Chart) -> None:
         managed=ClusterSpecManaged(
             roles=[
                 ClusterSpecManagedRoles(
-                    name=app.PRAEFECT_DATABASE,
-                    login=True,
-                    password_secret=ClusterSpecManagedRolesPasswordSecret(name=app.PRAEFECT_PASSWORD.name),
+                    name=role, login=True, password_secret=ClusterSpecManagedRolesPasswordSecret(name=secret.name)
+                )
+                for role, secret in (
+                    (app.PRAEFECT_DATABASE, app.PRAEFECT_PASSWORD),
+                    (app.REGISTRY_DATABASE, app.REGISTRY_PASSWORD),
                 )
             ]
         ),
@@ -75,14 +74,15 @@ def _databases(chart: Chart) -> None:
         adopt_existing=False,
         instance_sidecar_configuration=backup.sidecar_resource_requests(cpu_millis=250, memory_mib=160),
     )
-    cluster.Database(
-        chart,
-        "praefect-database",
-        metadata=ApiObjectMetadata(name="praefect", namespace=app.NAMESPACE),
-        cluster=postgres,
-        name=app.PRAEFECT_DATABASE,
-        owner=app.PRAEFECT_DATABASE,
-    )
+    for database in (app.PRAEFECT_DATABASE, app.REGISTRY_DATABASE):
+        cluster.Database(
+            chart,
+            f"{database}-database",
+            metadata=ApiObjectMetadata(name=database, namespace=app.NAMESPACE),
+            cluster=postgres,
+            name=database,
+            owner=database,
+        )
     # Adopt the bootstrap-created database so CNPG installs and keeps these extensions.
     # Retain prevents deleting the Database CR from deleting GitLab's data.
     cluster.Database(
@@ -185,6 +185,11 @@ def _object_storage(chart: Chart) -> None:
                 f"  bucket: {name}\n"
                 "  pathstyle: true\n"
                 "  checksum_disabled: true\n"
+                # 2026-12-16: the default 100 concurrent 32 MiB part copies per blob commit overran the HDD volume
+                # servers' -concurrentUploadLimitMB=256 (seaweedfs/cluster.py; 3 servers, 768 MiB) and failed 1-2 GiB
+                # layer pushes: SeaweedFS answers the volume's 503 with a 500, not SlowDown (seaweedfs/seaweedfs#13996).
+                # 4 caps one commit at 128 MiB in flight. Tracking: #25277.
+                "  multipartcopymaxconcurrency: 4\n"
                 # Omit the driver's default ACL; SeaweedFS requires WriteAcp for explicit ACLs.
                 "  objectownership: true\n"
                 "redirect:\n"

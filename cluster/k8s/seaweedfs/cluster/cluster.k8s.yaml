@@ -29,6 +29,10 @@ spec:
       # viper's `WEED_` env prefix with dot→underscore replacement
       # (seaweedfs/weed/util/config.go) maps env vars onto these TOML keys.
 
+      [filer.options]
+      metaLog.collection = "filer-meta"
+      metaLog.replication = "001"
+
       [postgres2]
       enabled = true
       createTable = """
@@ -82,7 +86,7 @@ spec:
     requests:
       cpu: 50m
       memory: 384Mi
-  image: chrislusf/seaweedfs:4.55
+  image: chrislusf/seaweedfs:4.58
   master:
     affinity:
       podAntiAffinity:
@@ -93,6 +97,9 @@ spec:
                 app.kubernetes.io/name: seaweedfs
             topologyKey: kubernetes.io/hostname
     defaultReplication: "001"
+    env:
+      - name: WEED_MASTER_VOLUME_GROWTH_COPY_2
+        value: "1"
     limits:
       memory: 512Mi
     metricsPort: 9321
@@ -124,6 +131,7 @@ spec:
         value: 1800MiB
     extraArgs:
       - -ip.bind=0.0.0.0
+      - -concurrentUploadLimitMB=512
     limits:
       memory: 2Gi
     metricsPort: 9327
@@ -156,8 +164,13 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=hdd
+        - -concurrentUploadLimitMB=256
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
+      livenessProbe:
+        initialDelaySeconds: 600
       maxVolumeCounts: 2000
       metricsPort: 9325
       minFreeSpacePercent: 10
@@ -167,11 +180,13 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       priorityClassName: stateful-infra
       rack: hil-ovh-h109b04
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
         memory: 512Mi
-        storage: 2500Gi
+        storage: 2756Gi
       storageClassName: piraeus-hdd-local
       tolerations:
         - effect: NoSchedule
@@ -193,6 +208,9 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=hdd
+        - -concurrentUploadLimitMB=256
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 2000
@@ -204,6 +222,8 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       priorityClassName: stateful-infra
       rack: hil-ovh-h109b04
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -230,6 +250,9 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=hdd
+        - -concurrentUploadLimitMB=256
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 2000
@@ -241,6 +264,8 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       priorityClassName: stateful-infra
       rack: hil-ovh-h109b04
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -267,6 +292,9 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=ssd
+        - -concurrentUploadLimitMB=256
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 200
@@ -276,6 +304,8 @@ spec:
         kubernetes.io/hostname: ovh-ns1001419
       priorityClassName: stateful-infra
       rack: hil-ovh-h108b01
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -302,6 +332,9 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=ssd
+        - -concurrentUploadLimitMB=256
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 200
@@ -312,6 +345,8 @@ spec:
         storage.allegedly.works/piraeus-ready: "true"
       priorityClassName: stateful-infra
       rack: hil-ovh-h108b01
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -338,6 +373,9 @@ spec:
           value: 1400MiB
       extraArgs:
         - -disk=ssd
+        - -concurrentUploadLimitMB=256
+        - -compactionMBps=50
+        - -maintenanceMBps=50
       limits:
         memory: 1536Mi
       maxVolumeCounts: 200
@@ -348,6 +386,8 @@ spec:
         storage.allegedly.works/piraeus-ready: "true"
       priorityClassName: stateful-infra
       rack: hil-ovh-h108b01
+      readinessProbe:
+        periodSeconds: 15
       replicas: 1
       requests:
         cpu: 100m
@@ -386,6 +426,35 @@ spec:
     volume.fix.replication -apply -doDelete=false -maxParallelization=2 -maxParallelizationPerServer=1 -retry=5
     volume.balance -collection ALL_COLLECTIONS -byDiskUsage -apply -maxParallelization 1
     unlock
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 1
+  suspend: false
+  timeZone: Etc/UTC
+---
+apiVersion: seaweed.seaweedfs.com/v1
+kind: AdminScript
+metadata:
+  annotations:
+    description: Expire filer metadata change logs older than 30 days.
+  name: filer-log-purge
+  namespace: seaweedfs
+spec:
+  activeDeadlineSeconds: 21600
+  backoffLimit: 0
+  clusterRef:
+    name: seaweedfs
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  resources:
+    limits:
+      memory: 512Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  restartPolicy: Never
+  schedule: 47 4 * * *
+  script: |
+    fs.log.purge -daysAgo=30 -v
   startingDeadlineSeconds: 300
   successfulJobsHistoryLimit: 1
   suspend: false

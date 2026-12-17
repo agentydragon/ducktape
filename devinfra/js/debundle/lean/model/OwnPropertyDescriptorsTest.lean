@@ -1,7 +1,7 @@
 module
 
+import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
-import EsmSplit.CoreJS.Eval
 
 public section
 
@@ -17,7 +17,7 @@ private def expect (label : String) (actual expected : Expr) : Stmt :=
   .ite (.binary .strictEq actual expected) (.block []) (.throw (.str label))
 
 private def check (label : String) (body : List Stmt) : IO Unit := do
-  match runProgram world [] 1000 (.single body) with
+  match Machine.runProgram world [] 1000 (.single body) with
   | .ok .. => pure ()
   | .throw (.str reason) _ => throw (IO.userError s!"{label}: {reason}")
   | .unknown reason _ => throw (IO.userError s!"{label}: {reason.message}")
@@ -53,9 +53,9 @@ private def checkOrder : IO Unit := do
   let symbol := Expr.get (Expr.prim (.globalRef "Symbol") []) (.str "iterator")
   let source := Expr.obj [.init (.str "b") (.num 1), .init (.str "20") (.num 2),
     .init symbol (.num 3), .init (.str "a") (.num 4), .init (.str "2") (.num 5)]
-  match evalExpr 100 ⟨[], .undef, none⟩ (direct source) (initialState world 1 []) with
+  match (Machine.hooks world 100).expr ⟨[], .undef, none⟩ (direct source) (initialState world 1 []) with
   | .ok (.obj addr) state =>
-    let expected : List PropertyKey := [.str "2", .str "20", .str "b", .str "a", .wellKnownSymbol .iterator]
+    let expected : List PropertyKey := [.str "2", .str "20", .str "b", .str "a", .symbol (.wellKnown .iterator)]
     unless ((state.objAt addr).map fun o => o.props.map Prod.fst) == some expected do
       throw (IO.userError "result properties were not created in own-key order")
   | .unknown reason _ => throw (IO.userError reason.message)
@@ -71,7 +71,8 @@ private def checkPrimitiveInputs : IO Unit := do
     expect "boxed string length" (.get (.get result (.str "length")) (.str "value")) (.num 2),
     expect "boxed string length is non-enumerable"
       (.get (.get result (.str "length")) (.str "enumerable")) (.bool false)]
-  let eval (arg : Expr) := evalExpr 100 ⟨[], .undef, none⟩ (direct arg) (initialState world 1 [])
+  let eval (arg : Expr) :=
+    (Machine.hooks world 100).expr ⟨[], .undef, none⟩ (direct arg) (initialState world 1 [])
   for arg in [Expr.null, .undef] do
     match eval arg with
     | .throw (.error .type _) _ => pure ()

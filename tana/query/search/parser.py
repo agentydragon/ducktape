@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tana.domain.nodes import MIN_TUPLE_CHILDREN, BaseNode, TupleNode
+from tana.domain.nodes import MIN_TUPLE_CHILDREN, Node
 from tana.domain.search import (
     BooleanOperator,
     BooleanSearch,
@@ -19,7 +19,7 @@ class SearchParseError(Exception):
     """Raised when a search expression cannot be parsed."""
 
 
-def parse_search_expression(store: TanaGraph, search_node: BaseNode) -> SearchExpression | None:
+def parse_search_expression(store: TanaGraph, search_node: Node) -> SearchExpression | None:
     if search_node.props.doc_type != "search":
         raise SearchParseError(f"Node {search_node.id} is not a search node")
 
@@ -36,7 +36,7 @@ def parse_search_expression(store: TanaGraph, search_node: BaseNode) -> SearchEx
 
     # Search definitions can also be embedded in a view tuple.
     for child in metadata_children:
-        if isinstance(child, TupleNode):
+        if child.is_tuple:
             for view in store.child_nodes(child):
                 if view.props.doc_type == "viewDef" and (
                     expression_tuple := _find_expression_tuple(store.child_nodes(view))
@@ -45,10 +45,10 @@ def parse_search_expression(store: TanaGraph, search_node: BaseNode) -> SearchEx
     return None
 
 
-def _find_expression_tuple(children: list[BaseNode]) -> TupleNode | None:
+def _find_expression_tuple(children: list[Node]) -> Node | None:
     for child in children:
         if (
-            isinstance(child, TupleNode)
+            child.is_tuple
             and len(child.children) >= MIN_TUPLE_CHILDREN
             and child.children[0] == SEARCH_EXPRESSION_KEY_ID
         ):
@@ -69,7 +69,7 @@ def _parse_expression_components(store: TanaGraph, component_ids: list[NodeId]) 
     return BooleanSearch(operator=BooleanOperator.AND, operands=expressions)
 
 
-def _parse_tuple_operator(store: TanaGraph, node: TupleNode) -> SearchExpression | None:
+def _parse_tuple_operator(store: TanaGraph, node: Node) -> SearchExpression | None:
     """Parse a tuple node that might be a boolean operator or field search."""
     if len(node.children) < MIN_TUPLE_CHILDREN:
         return None
@@ -103,7 +103,7 @@ def _parse_single_component(store: TanaGraph, node_id: NodeId) -> SearchExpressi
     if not node:
         return None
 
-    if isinstance(node, TupleNode):
+    if node.is_tuple:
         return _parse_tuple_operator(store, node)
 
     if node.id.startswith("SYS_T"):

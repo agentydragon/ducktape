@@ -56,7 +56,7 @@ files and run the browser checks on the tree the checker actually accepted.
 
 The [v0.18.1 allocation audit](audits/allocation_v0181/README.md) records historical Rust output counts by input chunk and known original owner, with emitted bytes and historical overlap reported separately.
 
-The [unchanged-artifact baseline](identity_baseline.md) compares the original
+The [historical unchanged-artifact baseline](identity_baseline.md) compared the original
 Excalidraw and library files byte for byte. The [main renderer trial](main.md)
 describes the proof obligations for retained module metadata and bare imports.
 
@@ -66,11 +66,27 @@ describes the proof obligations for retained module metadata and bare imports.
 
 ## Active spec and deferred placements
 
+On [`d920bb76b7`](https://github.com/agentydragon/ducktape/commit/d920bb76b717bdb9bb12b3355d87491e82617c07),
+the [placement pin](operations_accepted_placements.json) lists 399 chunk/owner
+entries and 2,947 distinct (chunk, unit) pairs across nine chunks. The editor
+accounts for 1,656 units and main for 1,161. These counts measure the requested
+placements. A recovery rate also needs an inventory of retained, misplaced,
+generated and unattributed implementations.
+
+- [Chromium](browser_smoke_test.py) draws a rectangle with the split editor and checks Undo.
+- [Default publication refused](https://app.buildbuddy.io/invocation/3795bae1-d8fb-45ad-9bd1-61578951295d)
+  before producing a tree. [The test](operations_resolved.mjs) permits this
+  outcome and checks the reason. Run it with `--test_output=all` to see the verdict.
+- Next, identify the first exchange requiring weaker evidence. Try an
+  order-preserving placement for the same owners. If an exchange remains
+  necessary, reproduce its proof obligation in a small, independent JavaScript
+  fixture with an unsafe variation. Rerun the complete spec after fixing the
+  general rule. Compare readable placement and execute the published tree.
+
 The production Operations build requires `all-outcomes` and normal modeled
 startup for the complete [active spec](../../../excalidraw/spec). The current
-full layout earns `up-to-stop`. The browser replay uses a test-only placement
-preview, so it can still compare each requested owner and readable rename with
-the active module YAMLs. Code outside those requests stays in the original chunks.
+full layout earns `up-to-stop`. The browser smoke uses a test-only placement
+preview. Code outside the requested moves stays in the original chunks.
 
 The [restoration backlog](../../../excalidraw/deferred_placements.md) tracks
 remaining declarations from the original 61 deferred owners. The [strict placement pin](operations_accepted_placements.json) lists
@@ -139,54 +155,43 @@ thunks stay in the editor chunk and execute their vendor bodies there.
 reads its alias eagerly. These two cases remain subject to the
 [no-back-edge rule](../../operations/README.md#no-back-edges).
 
-## Same-site icon initialization in native ESM
+## Icon initialization order
 
-The [same-site initializer test](icon_same_site_initializer_test.mjs) builds a
-slice from the pinned production editor. It uses the real JSX runtime, clsx,
-Rough.js, ShapeCache field initializer, and complete `PlusPromoIcon`
-expression. The three fixture variants use the original editor chunk route
-and the recovered `editor/packages/excalidraw/components/icons.mjs` path.
-They compare the source initializer, a call to an imported arrow at the same
-site, and a control that evaluates the expression in the icons module.
+Two small JavaScript fixtures run Operations and compare the original and
+emitted modules in Node. The [exception test](icon_exception_order_test.mjs)
+checks that a failing setup assignment takes precedence over a forwarded
+getter or a child property read. Operations refuses to advance the initializer
+alone, and a reordered control demonstrates the change in exception.
 
-A hoisted test reader observes the private editor binding through a cycle.
-The test checks its initial `undefined` value, the linked reader and element
-identity after initialization, and the editor fixture's export names. A host
-hook records the order of ShapeCache installation and icon option reads.
-A competing Rough.js failure and JSX getter failure check the first thrown
-value and whether the getter's exact exception escapes. This target exercises
-native ESM with handwritten fixture variants. The Operations emitter and
-checker have their own tests.
+The [same-site test](icon_same_site_initializer_test.mjs) moves a factory and
+leaves its call in the entry. A cyclic reader sees `undefined` before the
+private `var` is initialized and the same object afterwards. Constructing the
+object eagerly in the dependency misses an option installed during setup and
+changes which exception escapes.
 
-## Scroll source and runtime controls
+## Browser smoke
 
-The active Operations spec places `isOutsideViewPort` (#1336) and
-`centerScrollOn` (#1337) in `packages/excalidraw/scene/scroll.mjs`.
-The [wrapper fixture](scroll_refusal.md) traces the pinned editor's first
-CommonJS wrapper to its provider and tests the loader's cache on reentry.
-The [visible-elements fixture](visible_elements_region.md) isolates the
-filter called by `calculateScrollCenter` (#1338) and exercises its linked
-predicates in Node.
-
-## Browser deployment replay
-
-The smoke serves the test-only `operations_placement_preview` at the original
-bundle routes. It checks the report against the authored owners, requested
-renames and [pinned source units](operations_accepted_placements.json).
-Chromium runs the original first, then reuses its clock and random inputs for
-the preview. The test compares startup effects through synchronous module
-return, including listener changes, scheduler calls, DOM markers and image
-sources. It also checks file-system requests, drawing, namespace and geometry.
-The paired observations are in `startup-observations.json`.
+Serve the test-only `operations_placement_preview` over the original app routes. Chromium
+must fetch a split module, render the toolbar, and draw and undo both a rectangle and
+an ellipse without console, page or network errors. The original-editor target runs the same interaction.
+Use small standalone inputs for browser module semantics such as bare imports.
 
 `operations_publication_test` exercises the production gate separately. It runs
 the full spec with the [Window deployment](../../../excalidraw/spec/deployment.json)
-and checks that refusal leaves no output tree. The browser comparison supplies
+and checks that refusal leaves no output tree. The browser smoke supplies
 no startup certificate.
 
 ```sh
 bbr test //devinfra/js/debundle/lean/integration/excalidraw:excalidraw_operations_split_browser_smoke
 ```
+
+To inspect physical ownership without a source-map table, run
+`bbr --run_remotely=true run //devinfra/js/debundle/lean/integration/excalidraw:preview_inventory -- --moves`.
+It checks the preview against the original bundle and reports executable bodies by
+owner, excluding re-exports. On the [geometry trial](https://app.buildbuddy.io/invocation/4ec43452-e438-4c85-a953-4e953ea3d525)
+the six math modules held 37 bodies: point 12, vector 10, line 2, segment 4,
+polygon 6 and ellipse 3. The [browser checks](https://app.buildbuddy.io/invocation/f3aba0c2-8bf2-4162-ad00-0f3e4d820417)
+passed while strict publication still refused the layout with `up-to-stop`.
 
 ### Empty collection constructors
 
@@ -199,15 +204,6 @@ same result and state as the linked statement. The replay rejects a recognized
 site for which it cannot establish that lookup. Other placement obligations,
 including visibility of the initialized binding, still apply.
 
-For pinned main unit 1560 (`YOUTUBE_VIDEO_STATES = new Map()`), run
-`bbr test //devinfra/js/debundle/lean/integration/excalidraw:video_state_map_site_test`.
-It instruments the original and emitted initializer in fresh Chromium contexts.
-At each site it checks the global's own data property, the actual lexical
-constructor, and the native map size. A getter returning native Map and a
-replacement constructor exercise the two ways that check can fail. The browser
-observations cover those two executions; the page model supplies its binding
-data independently.
-
 ### Synchronous editor page
 
 `EditorInit.page` uses a fixed Window environment and the
@@ -216,7 +212,10 @@ for clock readings, random draws, number formatting and sort order.
 The page test runs a React-style listener through bind, apply and registration.
 [Page](EditorInit/Page.lean) · [Listener test](FunctionBindTest.lean)
 
-The [EditorInit runner](EditorInit/Runner.lean) traces small page fixtures.
+The [EditorInit runner](EditorInit/Runner.lean) traces small page fixtures
+on the suspending machine. It drains promise jobs after the last unit
+returns. A stop during the drain reports `phase: "jobs"` without a source
+ordinal. A throw or model stop also reports the remaining job count.
 `deployment_consumption_test` checks the completed prefix and rejects missing
 or unused inputs. `editor_init_runner_certificate_test` also invokes Operations
 with a `startup` section, which requires replay of the original and candidate
@@ -379,38 +378,21 @@ For every CoreJS world, the split ends normally in a given state exactly when
 the bundle does. The other eleven probe verdicts match the default-derived
 census. [Census and inheritance differential suite](https://app.buildbuddy.io/invocation/6d319638-a866-4e58-a82c-144fbcff326f)
 
-## Class allocation moves on the pinned RoughJS chunk
+## Class creation and parent replacement
 
-The [RoughJS heritage test](roughjs_heritage_test.mjs) submits all 73 source
-units of `chunk-X4ON7R5K.js` to Operations. It moves units #0–#7 and #10 to
-`prefix.mjs`, running the independent class allocation #10 ahead of subclasses
-#8 and #9. Operations accepts the two inversions at `up-to-stop`. Its reference
-run completes normally after 72 executable units. The test rereads both
-modules to check their relative execution order. Node loads the published
-split, checks its public bindings and compares a seeded zigzag fill against
-the original chunk.
+The [heritage test](../../operations/class_parent_replacement_test.mjs) defines a subclass before
+or after a call that replaces its parent with zero. In the first order,
+the implicit constructor and explicit `super` call forward the same object
+to the original parent. In the second, defining the subclass throws a
+`TypeError`. Operations accepts a split in each order. Node checks the
+input and emitted modules with throwing getters for the globals used by
+a deferred method.
 
-The isolated probe runs the unchanged `T`, `H` and `N` declarations in CoreJS
-and Node. Both subclasses forward the supplied helper to `T` and inherit its
-methods. Node also creates the classes with throwing ambient `Object` and
-`Math` getters, which the deferred methods would read if called. Replacing
-`T` with `0` makes the first subclass declaration throw, while creating both
-subclasses before the replacement succeeds in Node. Operations refuses the
-requested move because the retained assignment would write to imported `T`.
-A second move takes the writer function along with `T` and both subclasses.
-This makes the import legal. Operations then refuses the changed startup order
-because the retained call can still replace `T`. Neither refusal publishes
-files.
-
-## Roughjs public bindings and facade
-
-The [terminal-export test](roughjs_terminal_exports_test.mjs) checks the
-pinned 73-unit RoughJS chunk and its original `export { Z as a, L as b, is as c }`
-row. Node runs the original graph directly and through `vendor/roughjs.js`.
-The facade's default resolves to the chunk's live `c` export. Both routes
-give the same seeded geometry, drawing effects, callable source text, and
-constructor identities. The [earlier constructor regression](https://app.buildbuddy.io/invocation/f0012e65-f9d9-4679-8815-b8d1f53226c8)
-records the historical 11-unit split and disk reread.
+Moving both classes would leave a direct assignment to an imported
+binding. Operations refuses that move. Putting the assignment in a
+function that moves with the parent makes the import legal, but advancing
+the subclass past the call would suppress the throw. The test checks that
+Operations refuses that exchange and writes no files in either case.
 
 ## How much can be split without modeling module URLs?
 

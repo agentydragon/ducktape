@@ -1,0 +1,22 @@
+load("//devinfra/python:defs.bzl", "py_test")
+
+py_test(
+    name = "test_zai_provider_live",
+    srcs = ["test_zai_provider_live.py"],
+    env_inherit = [
+        "ZAI_API_KEY",
+        "ZAI_MODEL",
+    ],
+    tags = [
+        "live_openai_api",
+        "no-remote-exec",
+    ],
+    deps = [
+        "//:conftest",
+        "//openai_utils:conftest",
+        "@pypi//anthropic",
+        "@pypi//openai",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)

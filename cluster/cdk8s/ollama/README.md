@@ -1,16 +1,105 @@
 # Local inference on wyrm2
 
+## Switching between Basalt and TabbyAPI
+
+[WYRM2_BACKEND](backend.py) selects the only GPU Deployment with a replica.
+Either choice reserves both 5090s. The inactive Deployment stays at zero,
+so it holds no GPU or RAM. Both retain their checkpoints. Ollama stays at
+zero independently.
+
+1. Let active generations finish. Check that the target image has a real
+   `devel-…` tag in the [Flux pins](../../k8s/ollama/image-pins/kustomization.yaml)
+   and its checkpoint is on the SSD.
+2. Set `WYRM2_BACKEND = Backend.BASALT` for Qwen4 NVFP4 or
+   `WYRM2_BACKEND = Backend.TABBYAPI` to restore all four EXL3 routes.
+   Run `bb run //cluster/cdk8s:generate_manifests` and include the generated
+   changes in the same PR.
+3. After merge, Flux scales the Deployments and updates its readiness check,
+   Gatus, Agentplane's picker and the Haku preset. Expect downtime while the old
+   pod releases its GPU allocation, the new one loads and clients roll out.
+   Check `kubectl -n ollama get deployments basalt tabbyapi` and
+   `kubectl -n ducktape-flux get kustomization ollama`. Confirm the selected
+   model can complete a tool turn through LiteLLM.
+
+LiteLLM keeps separate model IDs, upstreams and key grants across switches.
+An inactive backend has no Service endpoints. Its IDs can still appear in
+OpenCode and LiteLLM. Select an available model or start a new session when
+switching backends. Existing conversations keep their model ID. New Haku
+threads use Basalt Qwen4 at high effort or Tabby stock Flash-Next at medium.
+
+## Basalt
+
+`basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m` is available to Agentplane staging's
+central sampler via Chat Completions. On wyrm2, rugged, iguana and atlas,
+Home Manager exposes it to OpenCode under `atlas-inference`.
+The 1,048,576-token window includes up to 32,768 output tokens. Agentplane
+compacts at 983,040 and sends `top_p=0.95` and `top_k=20` per request.
+The picker offers high effort. Basalt uses its own tool handling.
+
+The [server](basalt.py) runs one engine with its layers
+[split](https://github.com/jesdga95/basalt/blob/e55eb3f277e801e3e42dd6457a643450e9f1055e/docs/configuration/gpus.md)
+across both 5090s: layers 0–17 on GPU 0, 18–39 on GPU 1. Both cards work on
+every token. Every routed expert has a VRAM slot, and four request slots share
+the KV pool on what is left, about 13 GiB. Two agents at 900K tokens each still
+left 7.5/5.6 GiB free and never evicted an expert.
+[Run report](../../docs/inference/runs/2026-12-15_basalt_long_agents/README.md).
+
+Pool mode (one engine per card) lost this test. Its elastic KV took expert
+slots from the busy engine and refilled them only from RAM, so after the long
+conversations ended decode stayed at about 140 tok/s instead of about 560.
+
+The engine uses NVFP4 weights and KV, the MTP drafter (a layer split does not
+run DFlash 2) and `--answer-room 0` to preserve high effort under small output
+caps. `--ple-io ram` keeps the 10.7 GiB n-gram table in RAM.
+
+[Basalt inference](https://grafana.allegedly.works/d/basalt-inference/basalt-inference)
+shows the two GPUs, container working set, queue, throughput, first-token latency,
+prefix reuse, draft acceptance and the share of experts in VRAM. Alloy scrapes `/metrics?format=prometheus`
+every 15 seconds. The live decode gauge can miss short requests. Use the
+five-minute rates for throughput including idle time. Latency and ratio charts
+have gaps when there are no observations.
+
+See the [engine comparison](../../docs/inference/runs/2026-12-15_qwen4_engines/README.md)
+for tool and context checks.
+
+The pod mounts a retained local volume read-only. To stage a missing pack on
+Wyrm2, run the following from a Ducktape checkout. It fetches only the NVFP4
+pack, license and model card from the
+[pinned release](https://huggingface.co/jesdga/Qwen4-35B-A3B-Basalt/tree/fde27ca96fb02865c677d689a453ae23e826ddfb).
+The file is 34,384,266,513 bytes. Verify it before publishing the directory.
+
+```bash
+set -euo pipefail
+root=/games/llm-models
+dest=$root/basalt-qwen4-nvfp4
+test ! -e "$dest"
+stage=$(mktemp -d "$root/.basalt-XXXXXXXX")
+pack=Qwen4-35B-A3B-NVFP4.basalt
+nixpkgs_revision=$(jq -er '.nodes.nixpkgs.locked.rev' flake.lock)
+nix shell "github:NixOS/nixpkgs/$nixpkgs_revision#python3Packages.huggingface-hub" \
+  --command hf download jesdga/Qwen4-35B-A3B-Basalt "$pack" LICENSE README.md \
+    --revision fde27ca96fb02865c677d689a453ae23e826ddfb --local-dir "$stage"
+digest=09bc931b1a7b8e2544fcc2b9d8c567f72e778fd4b4cbad0d7c21f7a74e3d07c0
+test "$(nix hash file --type sha256 --base16 "$stage/$pack")" = "$digest"
+chmod 755 "$stage"
+chmod 644 "$stage/$pack" "$stage/LICENSE" "$stage/README.md"
+mv -nT --no-copy "$stage" "$dest"
+test ! -e "$stage"
+```
+
 ## TabbyAPI
 
-TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68-bit and can switch to the
-self-calibrated 3.18-bit or abliterated 2.50-bit checkpoint by request. All three use the two 5090s, a configured
-262,144-token context, and one generation slot. TabbyAPI switches checkpoints
+TabbyAPI starts with Qwen3.8 Flash-Next EXL3 2.68 bpw. The same server
+can load the 3.18 bpw or abliterated 2.50 bpw Flash-Next checkpoint, or
+Qwen4-35B-A3B EXL3 5.13 bpw. Flash-Next uses 262,144 tokens. Qwen4 uses
+1,048,576 tokens including generation. All four share one generation slot
+and the same two 5090s. TabbyAPI switches checkpoints
 by reloading weights from NVMe. Its model-loading lock does not cover the whole
 interval between preparing a request and starting its generation, so concurrent
 requests for different checkpoints can race with a switch. Matching prompt
 prefixes can be restored from the NVMe cache after the switch.
 
-Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v3)
+Ducktape builds the [constrained tool-call fork](https://github.com/agentydragon/tabbyAPI/tree/tool-call-correctness-v4)
 as a [source image](tabbyapi-image/Dockerfile). An init container copies the pinned source into
 `/app`. The serving container uses the upstream parent commit’s CUDA 12 image for Python,
 PyTorch and ExLlamaV3. When updating the fork, check its runtime requirements against that image.
@@ -25,6 +114,17 @@ retains those files across pod replacement. Keep its directory accessible
 only to the host owner and TabbyAPI's UID 0. See the
 [211K-prefix measurements](../../docs/inference/runs/2026-11-19_tabby_prefix_cache/README.md)
 and [directory setup](prefix-cache-probe.md#prepare-the-gitops-rollout).
+
+### Qwen4
+
+Send Chat Completions with model `qwen4-exl3-513` through the same
+`tabbyapi-model-switching.ollama.svc:5000` Service as Flash-Next.
+Qwen4 uses its native template and defaults to high reasoning. It also
+accepts `low` and `xhigh`. Agentplane sends top_p 0.95 and top_k 20 per request.
+Other clients should supply these values explicitly. Qwen4's 19.4 GiB
+n-gram table loads into system RAM.
+
+### Flash-Next
 
 With the original 28/30 GiB loader budgets, a 137K-token prefill ran out of
 memory with about 200 MiB free on GPU 0 and 11.3 GiB free on GPU 1. The
@@ -51,15 +151,16 @@ On wyrm2, rugged, iguana and atlas, Home Manager exposes these routes to OpenCod
 opencode run --model 'atlas-inference/tabbyapi/oai-chat/qwen3.8-flash-next-exl3-256k#high' 'Inspect this project.'
 ```
 
-Each machine has its own `atlas-inference-<machine>` virtual key permitting only the three
-TabbyAPI routes. Flux and that machine read its SOPS Secret; OpenCode reads the decrypted
+Each machine has its own `atlas-inference-<machine>` virtual key for Basalt
+Qwen4 and the three Flash-Next routes. Wyrm2 also has TabbyAPI Qwen4 EXL3.
+Flux and each machine read its SOPS Secret. OpenCode reads the decrypted
 file at runtime.
 For rotation, see the [LiteLLM key procedures](../litellm/README.md#rotating-client-supplied-keys).
-The routes share a generation slot, and switching checkpoints reloads weights and can
-disrupt concurrent requests.
+The TabbyAPI routes share a generation slot. Switching checkpoints reloads
+weights and can disrupt concurrent requests.
 
 The static local volumes mount the [staged checkpoints](#tabbyapi-checkpoint-staging)
-on the wyrm2 NVMe read-only. The ConfigMap overlays a chat template that supports
+on the wyrm2 NVMe read-only. For Flash-Next only, the ConfigMap overlays a chat template that supports
 mid-conversation system messages and maps the established `high` effort to
 Qwen's `xhigh`.
 
@@ -72,8 +173,8 @@ remaining first-use compilation. After a restart, watch the initial request
 and confirm the Service endpoint stays ready.
 
 Ollama is scaled to zero. Its direct API, embeddings, and other model routes
-are offline. To restore Ollama through GitOps, first revert the TabbyAPI
-deployment and LiteLLM bindings and wait for the TabbyAPI Pod to stop.
+are offline. To restore Ollama through GitOps, first disable the selected GPU
+Deployment and its LiteLLM bindings. Wait for the serving pod to stop.
 Then restore the Ollama Deployment to one replica. Its existing claims,
 registry, and completed setup Job support that rollback.
 
@@ -94,6 +195,13 @@ and renames it before Flux rolls Tabby. Follow the download with
 The candidate uses a 26/30 GiB GPU split to accommodate the larger weights.
 A [261K-token cold prefill](../../docs/inference/runs/2026-12-04_tabby_318/README.md#cold-prefix-and-gpu-headroom)
 left at least 2,010/1,708 MiB free on GPUs 0/1 at one-second sampling intervals.
+
+The `stage-qwen4-34fe0e01` Job uses the same verification and rename procedure
+for the [Qwen4 5.13 bpw snapshot](https://huggingface.co/turboderp/Qwen4-35B-A3B-exl3/tree/34fe0e015c89c25f80704ef724f48934e90dca70)
+under `tabbyapi-checkpoints/qwen4-exl3-513`. Allow 43 GiB for a new copy.
+On a fork upgrade, check both the TabbyAPI Image workflow and the init
+container tag in `cluster/k8s/ollama/image-pins/kustomization.yaml`.
+The source image and CUDA runtime have independent pins.
 
 The abliterated model quantizes [OrcaRouter's abliterated BF16 checkpoint](https://huggingface.co/orcarouter/Qwen3.8-Flash-Next-Uncensored).
 The ablation is in the model weights. The download includes the MTP weights and

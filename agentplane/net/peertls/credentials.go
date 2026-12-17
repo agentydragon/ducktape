@@ -101,11 +101,11 @@ var trustDomain = spiffeid.RequireTrustDomainFromString("agentplane")
 // set, replaces it for peers this side serves: a server then verifies client
 // certificates against ClientCAFile alone and keeps CAFile for the servers it dials.
 type Config struct {
-	CertFile          string `json:"cert_file,omitempty" yaml:"cert_file,omitempty" mapstructure:"cert_file,omitempty"`
-	KeyFile           string `json:"key_file,omitempty" yaml:"key_file,omitempty" mapstructure:"key_file,omitempty"`
-	CAFile            string `json:"ca_file,omitempty" yaml:"ca_file,omitempty" mapstructure:"ca_file,omitempty"`
-	ClientCAFile      string `json:"client_ca_file,omitempty" yaml:"client_ca_file,omitempty" mapstructure:"client_ca_file,omitempty"`
-	WorkloadAPISocket string `json:"workload_api_socket,omitempty" yaml:"workload_api_socket,omitempty" mapstructure:"workload_api_socket,omitempty"`
+	CertFile          string `json:"cert_file,omitempty" yaml:"cert_file,omitempty"`
+	KeyFile           string `json:"key_file,omitempty" yaml:"key_file,omitempty"`
+	CAFile            string `json:"ca_file,omitempty" yaml:"ca_file,omitempty"`
+	ClientCAFile      string `json:"client_ca_file,omitempty" yaml:"client_ca_file,omitempty"`
+	WorkloadAPISocket string `json:"workload_api_socket,omitempty" yaml:"workload_api_socket,omitempty"`
 }
 
 // Validate requires either a complete file-backed source or one Workload API
@@ -305,10 +305,10 @@ func (c Config) BearerServerTLSConfig(localURI string) (*tls.Config, error) {
 // ServerTLSListener describes an additional verified TLS listener. ClientCAFile
 // opts into verifying service client certificates; method rules grant admission.
 type ServerTLSListener struct {
-	Listen       string `json:"listen,omitempty" yaml:"listen,omitempty" mapstructure:"listen,omitempty"`
-	CertFile     string `json:"cert_file,omitempty" yaml:"cert_file,omitempty" mapstructure:"cert_file,omitempty"`
-	KeyFile      string `json:"key_file,omitempty" yaml:"key_file,omitempty" mapstructure:"key_file,omitempty"`
-	ClientCAFile string `json:"client_ca_file,omitempty" yaml:"client_ca_file,omitempty" mapstructure:"client_ca_file,omitempty"`
+	Listen       string
+	CertFile     string
+	KeyFile      string
+	ClientCAFile string
 }
 
 func (c ServerTLSListener) Validate() error {

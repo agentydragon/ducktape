@@ -1,6 +1,7 @@
 module
 
 import EsmSplit.CoreJS.HostPromise
+import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 
@@ -89,18 +90,21 @@ private def checkStringSplit : IO Unit := do
   let splitter := Expr.func (.mk (.fixed "") .normal false ["text", "limit"]
     [.ret (.binary .add .this (.var "limit"))])
   let getter := Expr.func (.mk (.fixed "") .normal false []
-    [.expr getterMark, .ret splitter])
+    [.ite (.binary .strictEq .this (.str ".")) (.expr getterMark) (.throw (.str "wrong getter receiver")),
+     .ret splitter])
   let descriptor := Expr.obj [.init (.str "get") getter]
-  let body := [
-    Stmt.decl .let_ "trace" (.str ""),
-    .expr (.prim .defineProperty [.prim .getPrototypeOf [.obj []], splitKey, descriptor]),
-    .decl .const "split" (.callMethod (.str "a.b") (.str "split") [.str ".", .str "raw limit"]),
-    .ite (.binary .strictEq (.binary .add (.var "trace") (.var "split")) (.str "get:.raw limit"))
-      (.block []) (.throw (.str "inherited split getter"))]
-  match runProgram splitWorld [] 1000 (.single body) with
-  | .ok .. => pure ()
-  | .unknown reason _ => throw (IO.userError reason.message)
-  | _ => throw (IO.userError "inherited split getter order or receiver")
+  let stringProto := Expr.get (.get (.prim .globalObject []) (.str "String")) (.str "prototype")
+  for owner in [stringProto, .prim .getPrototypeOf [.obj []]] do
+    let body := [
+      Stmt.decl .let_ "trace" (.str ""),
+      .expr (.prim .defineProperty [owner, splitKey, descriptor]),
+      .decl .const "split" (.callMethod (.str "a.b") (.str "split") [.str ".", .str "raw limit"]),
+      .ite (.binary .strictEq (.binary .add (.var "trace") (.var "split")) (.str "get:.raw limit"))
+        (.block []) (.throw (.str "inherited split getter"))]
+    match runProgram splitWorld [] 1000 (.single body) with
+    | .ok .. => pure ()
+    | .unknown reason _ => throw (IO.userError reason.message)
+    | _ => throw (IO.userError "inherited split getter order or receiver")
 
   let pieces (text separator : String) (limit : Expr) : Expr :=
     .callMethod (.str (.text text)) (.str "split") [.str (.text separator), limit]
@@ -313,6 +317,13 @@ def main : IO Unit := do
   require ((HostPromise.ofId StableIntrinsic.standardMathPI.id).toOption.isNone) "an implied fact is not a promise"
   require ((HostPromise.ofId StableIntrinsic.unreplacedSymbol.id).toOption.isNone) "unreplaced-Symbol is not a promise"
   require ((HostPromise.ofId "unreplaced-WeakMap").toOption.isNone) "an implied binding fact is not a promise"
+  let absent := HostPromise.globalPropertyUndefined "key:with:colons"
+  require ((HostPromise.ofId absent.id).toOption == some absent) "global property names keep embedded colons"
+  require (HostPromise.globalAbsentRootKeys [.ecmascriptGlobal, absent] == [(.str "key:with:colons", absent.id)])
+    "only an undefined global property observation protects its inherited key"
+  for key in ["", "toString", "__proto__", "Infinity", "NaN"] do
+    require (HostPromise.ofId (HostPromise.globalPropertyUndefined key).id).toOption.isNone
+      s!"invalid isolated global observation for {key}"
   let rootKey : HostPromise := .objectPrototypeOwnAbsent "key:with:colons"
   require ((HostPromise.ofId rootKey.id).toOption == some rootKey) "an absence promise preserves its exact key"
   require ((HostPromise.ofId StableIntrinsic.objectDefineProperty.id).toOption.isNone)

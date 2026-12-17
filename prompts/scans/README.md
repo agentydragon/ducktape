@@ -20,6 +20,7 @@ lives in <../../STYLE.md>; these scans operationalize specific rules from it.
 | <manual_serde_needs_pydantic.md>    | Manual serialization that should use Pydantic      |
 | <methods_vs_freestanding.md>        | Methods vs freestanding functions                  |
 | <missing_dataclass_pydantic.md>     | Classes that should be dataclasses/Pydantic models |
+| <more_itertools.md>                 | Manual loops replaceable by `more_itertools`       |
 | <mypy_appeasing_code.md>            | Mypy-appeasing code antipatterns                   |
 | <overly_loose_typing.md>            | Overly loose input/output typing                   |
 | <pydantic_antipatterns.md>          | Pydantic antipatterns                              |

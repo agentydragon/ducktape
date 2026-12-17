@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"github.com/lib/pq"
 )
@@ -227,8 +228,8 @@ func TestPingSucceedsOnALiveConnectionAndFailsOnceTheHubIsClosed(t *testing.T) {
 func TestListeningFailsWhenTheDatabaseCannotBeReached(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	// Port 1 refuses connections.
-	if _, err := Listen(ctx, "postgres://test-user@127.0.0.1:1/test-database?sslmode=disable&connect_timeout=1", "test_wakeups_a"); err == nil {
+	dsn := "postgres://test-user@" + listenertest.RefusingAddress(t) + "/test-database?sslmode=disable&connect_timeout=1"
+	if _, err := Listen(ctx, dsn, "test_wakeups_a"); err == nil {
 		t.Fatal("listening succeeded without a database")
 	}
 }
@@ -245,6 +246,11 @@ func TestKeyedSubscribersReceiveOnlyTheirCommittedKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer stopB()
+	both, stopBoth, err := hub.SubscribeKey("test_keyed", "a", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stopBoth()
 	barrier, _ := subscribe(t, hub, "test_keyed_barrier")
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -262,11 +268,13 @@ func TestKeyedSubscribersReceiveOnlyTheirCommittedKeys(t *testing.T) {
 	notify(t, db, "test_keyed_barrier")
 	awaitWakeup(t, barrier)
 	awaitWakeup(t, a)
+	awaitWakeup(t, both)
 	assertQuiet(t, b)
 	if _, err := db.ExecContext(t.Context(), `SELECT pg_notify('test_keyed', 'b')`); err != nil {
 		t.Fatal(err)
 	}
 	awaitWakeup(t, b)
+	awaitWakeup(t, both)
 	assertQuiet(t, a)
 }
 
@@ -318,10 +326,7 @@ func TestPayloadSubscriptionHandsOffEveryDistinctCommittedKey(t *testing.T) {
 }
 
 func TestListenStartupCanBeCanceledDuringHandshake(t *testing.T) {
-	blackhole, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	blackhole := listenertest.Loopback(t)
 	defer blackhole.Close()
 	accepted := make(chan net.Conn, 1)
 	go func() {

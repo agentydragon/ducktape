@@ -68,19 +68,18 @@ func (i Inventory) GetSandbox(ctx context.Context, name string) (dispatcher.Sand
 	if name != i.Target.Name {
 		return dispatcher.SandboxSnapshot{}, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: i.Target})
+	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return dispatcher.SandboxSnapshot{}, false, err
 	}
-	target := record.GetTarget()
-	return dispatcher.SandboxSnapshot{Name: target.GetName(), Namespace: target.GetNamespace(), UID: target.GetUid()}, true, nil
+	return dispatcher.SandboxSnapshot{Name: record.GetName(), Namespace: i.Target.GetNamespace(), UID: record.GetUid()}, true, nil
 }
 
 func (i Inventory) GetExecutionIdentity(ctx context.Context, sandbox dispatcher.SandboxSnapshot) (*identitypb.Identity, bool, error) {
 	if sandbox.UID != i.Target.Uid || sandbox.Name != i.Target.Name || sandbox.Namespace != i.Target.Namespace {
 		return nil, false, nil
 	}
-	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: i.Target})
+	record, err := i.Client.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: i.Target.GetUid()})
 	if err != nil {
 		return nil, false, err
 	}

@@ -3,6 +3,7 @@ package model
 import (
 	"cmp"
 	"slices"
+	"strconv"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
@@ -31,6 +32,34 @@ func (IssueSubject) isSubject()       {}
 func (BranchSubject) isSubject()      {}
 func (CommitSubject) isSubject()      {}
 
+// SubjectIdentity validates a subject and returns its kind and key within a repository.
+func SubjectIdentity(subject Subject) (kind, key string, err error) {
+	switch subject := subject.(type) {
+	case PullRequestSubject:
+		if subject.Number <= 0 {
+			return "", "", model.Invalid("pull request number must be positive")
+		}
+		return "pull_request", strconv.FormatInt(subject.Number, 10), nil
+	case IssueSubject:
+		if subject.Number <= 0 {
+			return "", "", model.Invalid("issue number must be positive")
+		}
+		return "issue", strconv.FormatInt(subject.Number, 10), nil
+	case BranchSubject:
+		if err := model.CheckText("branch name", subject.Name, 1, 255); err != nil {
+			return "", "", err
+		}
+		return "branch", subject.Name, nil
+	case CommitSubject:
+		if !IsCommitSHA(subject.SHA) {
+			return "", "", model.Invalid("commit SHA must be 40 lowercase hexadecimal characters")
+		}
+		return "commit", subject.SHA, nil
+	default:
+		return "", "", model.Invalid("subject must be a pull request, issue, branch or commit")
+	}
+}
+
 // EventName is a GitHub event selector this service accepts; some selectors name Agentplane observations.
 type EventName string
 
@@ -53,12 +82,17 @@ const (
 )
 
 var (
-	ciEvents        = []EventName{EventCheckRun, EventCheckSuite, EventStatus, EventWorkflowRun, EventWorkflowJob}
-	webhookPREvents = []EventName{EventPullRequest, EventIssueComment, EventPullRequestReview, EventPullRequestReviewComment}
-	prEvents        = slices.Concat(webhookPREvents, []EventName{EventMergeabilityChanged})
-	issueEvents     = []EventName{EventIssues, EventIssueComment}
-	refEvents       = []EventName{EventPush, EventCreate, EventDelete}
+	ciEvents    = []EventName{EventCheckRun, EventCheckSuite, EventStatus, EventWorkflowRun, EventWorkflowJob}
+	prEvents    = []EventName{EventPullRequest, EventIssueComment, EventPullRequestReview, EventPullRequestReviewComment, EventMergeabilityChanged}
+	issueEvents = []EventName{EventIssues, EventIssueComment}
+	refEvents   = []EventName{EventPush, EventCreate, EventDelete}
 )
+
+// IsRef reports whether an event can change the head of a branch.
+func (e EventName) IsRef() bool { return slices.Contains(refEvents, e) }
+
+// IsCI reports whether an event can match by commit revision.
+func (e EventName) IsCI() bool { return slices.Contains(ciEvents, e) }
 
 // EventFilter selects one event name, and optionally some of its `action` values.
 type EventFilter struct {
@@ -75,29 +109,8 @@ func (s Source) Validate() error {
 	if !repositoryPattern.MatchString(s.Repository) {
 		return model.Invalid("repository must be owner/name")
 	}
-	allowed := slices.Clone(ciEvents)
-	switch subject := s.Subject.(type) {
-	case PullRequestSubject:
-		if subject.Number <= 0 {
-			return model.Invalid("pull request number must be positive")
-		}
-		allowed = append(allowed, prEvents...)
-	case IssueSubject:
-		if subject.Number <= 0 {
-			return model.Invalid("issue number must be positive")
-		}
-		allowed = issueEvents
-	case BranchSubject:
-		if err := model.CheckText("branch name", subject.Name, 1, 255); err != nil {
-			return err
-		}
-		allowed = append(allowed, refEvents...)
-	case CommitSubject:
-		if !shaPattern.MatchString(subject.SHA) {
-			return model.Invalid("commit SHA must be 40 lowercase hexadecimal characters")
-		}
-	default:
-		return model.Invalid("subject must be a pull request, issue, branch or commit")
+	if _, _, err := SubjectIdentity(s.Subject); err != nil {
+		return err
 	}
 	if s.Events == nil {
 		return nil
@@ -111,8 +124,9 @@ func (s Source) Validate() error {
 	if len(filters) < 1 || len(filters) > 32 {
 		return model.Invalid("events must hold 1 to 32 filters")
 	}
+	specific, ci := s.subjectEvents()
 	for _, filter := range filters {
-		if !slices.Contains(allowed, filter.Event) {
+		if !slices.Contains(specific, filter.Event) && !(ci && filter.Event.IsCI()) {
 			return model.Invalid("event %q is not supported for this GitHub subject", filter.Event)
 		}
 		if filter.Event == EventMergeabilityChanged && filter.Actions != nil {
@@ -124,7 +138,7 @@ func (s Source) Validate() error {
 		if len(filter.Actions) > 32 {
 			return model.Invalid("an event filter holds at most 32 actions")
 		}
-		if slices.Contains(refEvents, filter.Event) || filter.Event == EventStatus {
+		if filter.Event.IsRef() || filter.Event == EventStatus {
 			return model.Invalid("event %q has no action selector", filter.Event)
 		}
 		for _, action := range filter.Actions {
@@ -145,9 +159,11 @@ func NormalizeFilters(filters []EventFilter) []EventFilter {
 	slices.SortFunc(normalized, func(a, b EventFilter) int {
 		return cmp.Or(cmp.Compare(a.Event, b.Event), slices.Compare(a.Actions, b.Actions))
 	})
-	return slices.CompactFunc(normalized, func(a, b EventFilter) bool {
-		return a.Event == b.Event && (a.Actions == nil) == (b.Actions == nil) && slices.Equal(a.Actions, b.Actions)
-	})
+	return slices.CompactFunc(normalized, sameFilter)
+}
+
+func sameFilter(a, b EventFilter) bool {
+	return a.Event == b.Event && (a.Actions == nil) == (b.Actions == nil) && slices.Equal(a.Actions, b.Actions)
 }
 
 func normalizeActions(actions []string) []string {
@@ -164,7 +180,5 @@ func (s Source) Equal(other Source) bool {
 	if s.Repository != other.Repository || s.Subject != other.Subject || (s.Events == nil) != (other.Events == nil) {
 		return false
 	}
-	return slices.EqualFunc(NormalizeFilters(s.Events), NormalizeFilters(other.Events), func(x, y EventFilter) bool {
-		return x.Event == y.Event && (x.Actions == nil) == (y.Actions == nil) && slices.Equal(x.Actions, y.Actions)
-	})
+	return slices.EqualFunc(NormalizeFilters(s.Events), NormalizeFilters(other.Events), sameFilter)
 }

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionstate"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
@@ -29,8 +27,7 @@ import (
 
 const (
 	// eventsPageSize is the most events one read asks for, which is the most the Action Service returns.
-	eventsPageSize   = 128
-	maxEventSequence = int64(math.MaxInt32)
+	eventsPageSize = 128
 )
 
 // Source is the worker's Provider for Actions subscriptions.
@@ -70,11 +67,11 @@ func (s *Source) Events(ctx context.Context, owner subscriptionstore.Owner, requ
 	if caller.GetName() != owner.Identity.Name || caller.GetUid() != owner.Identity.UID {
 		return nil, &sources.ProviderError{Kind: model.FailureAccessDenied, Message: "SourceNotOwnedError"}
 	}
-	if afterSequence < 0 || afterSequence > maxEventSequence {
+	if afterSequence < 0 {
 		return nil, validationFailure()
 	}
 	page, err := s.Service.ListActionRequestEvents(ctx, &action_servicepb.ListActionRequestEventsRequest{
-		RequestId: requestID.String(), AfterSequence: int32(afterSequence), Limit: proto.Int32(eventsPageSize),
+		RequestId: requestID.String(), AfterSequence: afterSequence, Limit: proto.Int32(eventsPageSize),
 	})
 	if err != nil {
 		return nil, rpcFailure(ctx, err)
@@ -161,16 +158,13 @@ func actionEvent(event *action_servicepb.ActionEvent) (storagecodec.ActionEvent,
 		return storagecodec.ActionEvent{}, validationFailure()
 	}
 	return storagecodec.ActionEvent{
-		Sequence: int64(event.GetSequence()), State: state, At: event.GetAt().AsTime().UTC().Truncate(time.Microsecond), Actor: actor,
+		Sequence: event.GetSequence(), State: state, At: event.GetAt().AsTime().UTC().Truncate(time.Microsecond), Actor: actor,
 	}, nil
 }
 
 func rpcFailure(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
-	}
-	if bearer.IsTokenFileError(err) {
-		return err
 	}
 	code := status.Code(err)
 	kind := model.FailureProcessingError

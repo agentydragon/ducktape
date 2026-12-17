@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 import pytest_bazel
 
+from finance.augur.synthetic_months import month_sequence
 from finance.augur.x.models.macro_var import (
     MacroVarFit,
     fit_macro_var,
@@ -22,7 +23,6 @@ from finance.augur.x.models.macro_var import (
     macro_state_path,
 )
 from finance.augur.x.models.structural_macro import PERCENT_TO_DECIMAL
-from finance.augur.x.models.synthetic_rates import months
 from finance.evidence.loading import MonthlyLevel
 
 TRUE_MACRO_INTERCEPT = (0.00012, 0.00006, 0.00006)
@@ -46,7 +46,7 @@ def _macro_var_path(
     reads inflation as trailing-year log CPI growth, not a rate observed directly."""
 
     rng = np.random.default_rng(seed)
-    all_months = months(n_months, start_year=start_year)
+    all_months = month_sequence(n_months, start_year=start_year)
     transition_matrix = np.array(transition)
     chol = np.array(shock_cholesky)
 
@@ -91,7 +91,7 @@ def test_macro_var_recovers_the_parameters_it_was_generated_from() -> None:
     assert np.array(fit.transition) == pytest.approx(np.array(TRUE_MACRO_TRANSITION), abs=0.03)
     assert np.array(fit.shock_cholesky) == pytest.approx(np.array(TRUE_MACRO_SHOCK_CHOLESKY), abs=1e-4)
 
-    all_months = months(n_months)
+    all_months = month_sequence(n_months)
     assert fit.first_month == all_months[12]
     assert fit.latest_month == all_months[-1]
     assert fit.sample_months == n_months - 12

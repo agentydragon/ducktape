@@ -178,6 +178,11 @@ Shell actions use paths from their execution environment:
 - Ducktape's RBE configuration overrides it with `/bin/bash`, which exists on
   the Ubuntu BuildBuddy workers.
 
+With `use_bash_launcher = True`, `rules_shell` writes its own shebang from
+`BAZEL_SH`. We set it to `/usr/bin/env bash` so the same launcher finds Bash on
+both the remote worker and the NixOS client running `bazelisk run`. Otherwise
+the client’s Nix store path can reach the worker and fail with exit 127.
+
 `--shell_executable` is configuration-wide; it cannot choose a different path
 after Bazel decides where a build action runs. This is why Ducktape forbids
 local fallback from its RBE configuration. A selected local `TestRunner`

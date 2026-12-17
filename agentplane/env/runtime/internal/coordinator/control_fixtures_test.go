@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	environmentruntimetransport "github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
@@ -41,12 +42,7 @@ func dialControl(t *testing.T, address string, source clientCredentialSource, ex
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(address, append([]grpc.DialOption{grpc.WithTransportCredentials(transport)}, options...)...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close() })
-	return conn
+	return grpcserver.NewClient(t, address, append([]grpc.DialOption{grpc.WithTransportCredentials(transport)}, options...)...)
 }
 
 // controlPeers dials a served control listener as the identities it admits. runtimeURI and ca are set only for mTLS:
@@ -70,7 +66,7 @@ func startControl(t *testing.T, config runtimeTestConfig, mode environmentruntim
 			t.Fatal(err)
 		}
 		runtimeTLS := peers.ca.Issue(t, peers.runtimeURI)
-		config.Control.Security = environmentruntimetransport.Security{Mode: mode, TLS: &runtimeTLS}
+		config.Control.Security = mtlsSecurity(runtimeTLS)
 	}
 	r := newLifecycleRuntime(t, config)
 	peers.address = serveControl(t, r)

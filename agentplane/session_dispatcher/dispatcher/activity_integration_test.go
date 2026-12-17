@@ -31,7 +31,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	centralSpec := &sessionpb.SessionSpec{Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: &sessionpb.ExactEnvironment{Name: "shared-host", Uid: uid}}}}}
+	centralSpec := sessionSpecFor(sessionpb.Harness_HARNESS_CENTRAL_SAMPLER, "shared-host", uid)
 	if _, err := createSession(store, ctx, central, "shared-host", uid, centralSpec, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -158,5 +158,51 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 	}
 	if err := store.RecordEnvironmentDown(ctx, repeated, func(context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) { return 0, nil }); err == nil {
 		t.Fatal("unconfirmed EnvironmentDown accepted")
+	}
+}
+
+func TestContinuationSurvivesLostWatchAndCannotBeReplaced(t *testing.T) {
+	db := testStore(t, 5)
+	ctx := admitted(t)
+	id, uid := uuid.NewString(), uuid.NewString()
+	harness := sessionpb.Harness_HARNESS_CODEX
+	if _, err := createSession(db, ctx, id, "host", uid, sessionSpecFor(harness, "host", uid), nil); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := db.AcquireActivity(ctx, uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err = db.BeginActivityEpoch(ctx, owner, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pin := &harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: harness}
+	record := func(value *harnesshostpb.NativeContinuation) {
+		t.Helper()
+		update := hostSession(id, true)
+		update.GetEnvironmentHosted().Continuation = value
+		if err := db.RecordHostActivity(ctx, owner, map[string]*harnesshostpb.Session{id: update}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(pin)
+	pin.NativeSessionId = "thread"
+	record(pin)
+	row, err := db.GetSession(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := DescribeSession(row)
+	if err != nil || public.Status.Activity.GetObserved() == nil || public.Status.Activity.GetObserved().GetEnvironmentHosted().Continuation != nil {
+		t.Fatalf("private reference leaked or activity missing: %v, %v", public, err)
+	}
+	record(&harnesshostpb.NativeContinuation{HarnessStoreUid: uuid.NewString(), Harness: harness, NativeSessionId: "replacement"})
+	if err := db.LoseActivityStream(ctx, owner); err != nil {
+		t.Fatal(err)
+	}
+	row, err = db.GetSession(ctx, id)
+	if err != nil || !proto.Equal(row.Continuation, pin) {
+		t.Fatalf("lost or replaced continuation: %v, %v", row, err)
 	}
 }

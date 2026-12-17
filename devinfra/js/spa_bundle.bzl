@@ -106,6 +106,7 @@ def spa_bundle(
         config = None,
         jsx = None,
         splitting = False,
+        chunk_names = None,
         public = None,
         sourcemap = "linked",
         fingerprint = False,
@@ -130,6 +131,9 @@ def spa_bundle(
             sets instead.
         jsx: esbuild `jsx` mode, e.g. `"automatic"` for React. Inline-config path.
         splitting: Enable esbuild code splitting (emits shared chunks).
+        chunk_names: esbuild `chunkNames` template, e.g. `"chunks/[name]-[hash]"`
+            so a server can route every split chunk by one path prefix.
+            Inline-config path only.
         public: Files copied verbatim into `dist`, with the package's `public/`
             prefix stripped (e.g. `glob(["public/**/*"])` → `public/icon.svg`
             lands at `/icon.svg`).
@@ -150,6 +154,8 @@ def spa_bundle(
         fail("spa_bundle: fingerprint=True currently supports inline jsx config only")
     if fingerprint and index_html == None:
         fail("spa_bundle: fingerprint=True requires an index_html template")
+    if chunk_names != None and (config != None or fingerprint):
+        fail("spa_bundle: chunk_names requires the inline config path without fingerprint")
     if fingerprint and public:
         fail("spa_bundle: fingerprint=True does not yet support public=; pass files through fingerprinted_assets")
 
@@ -158,6 +164,8 @@ def spa_bundle(
         esbuild_config = {}
         if jsx != None:
             esbuild_config["jsx"] = jsx
+        if chunk_names != None:
+            esbuild_config["chunkNames"] = chunk_names
         if fingerprint:
             esbuild_config.update({
                 "assetNames": "assets/[name]-[hash]",

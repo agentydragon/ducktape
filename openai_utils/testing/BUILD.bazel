@@ -8,9 +8,6 @@ py_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//openai_utils:client_factory",
-        "//openai_utils:model",
-        "@pypi//httpx2",
-        "@pypi//openai",
         "@pypi//pytest",
     ],
 )
@@ -24,13 +21,6 @@ py_library(
         "@pypi//pydantic",
         "@pypi//pydantic_core",
     ],
-)
-
-py_library(
-    name = "openai_mock",
-    srcs = ["openai_mock.py"],
-    visibility = ["//:__subpackages__"],
-    deps = ["//openai_utils:model"],
 )
 
 py_library(

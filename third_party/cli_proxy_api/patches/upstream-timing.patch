@@ -1,16 +1,16 @@
 diff --git a/internal/api/middleware/response_writer.go b/internal/api/middleware/response_writer.go
-index 57323930..b997451b 100644
+index f7b8cb7f..6d3f7bb4 100644
 --- a/internal/api/middleware/response_writer.go
 +++ b/internal/api/middleware/response_writer.go
-@@ -55,6 +55,7 @@ type ResponseWriterWrapper struct {
- 	panicked            bool                       // panicked records whether a handler panicked (even after committing a 2xx response).
- 	finalized           bool                       // finalized prevents post-Finalize writes (e.g. outer recovery) from reopening stream writers.
- 	firstChunkTimestamp time.Time                  // firstChunkTimestamp captures TTFB for streaming responses.
-+	firstByteAt         time.Time                  // firstByteAt is when body bytes first reached the client, logged or not.
+@@ -56,6 +56,7 @@ type ResponseWriterWrapper struct {
+ 	panicked            bool                        // panicked records whether a handler panicked (even after committing a 2xx response).
+ 	finalized           bool                        // finalized prevents post-Finalize writes (e.g. outer recovery) from reopening stream writers.
+ 	firstChunkTimestamp time.Time                   // firstChunkTimestamp captures TTFB for streaming responses.
++	firstByteAt         time.Time                   // firstByteAt is when body bytes first reached the client, logged or not.
  }
  
  // NewResponseWriterWrapper creates and initializes a new ResponseWriterWrapper.
-@@ -105,6 +106,9 @@ func (w *ResponseWriterWrapper) Write(data []byte) (int, error) {
+@@ -106,6 +107,9 @@ func (w *ResponseWriterWrapper) Write(data []byte) (int, error) {
  
  	// CRITICAL: Write to client first (zero latency)
  	n, err := w.ResponseWriter.Write(data)
@@ -20,7 +20,7 @@ index 57323930..b997451b 100644
  
  	// THEN: Handle logging based on response type
  	if w.isStreaming && w.chunkChannel != nil {
-@@ -193,6 +197,9 @@ func (w *ResponseWriterWrapper) WriteString(data string) (int, error) {
+@@ -194,6 +198,9 @@ func (w *ResponseWriterWrapper) WriteString(data string) (int, error) {
  
  	// CRITICAL: Write to client first (zero latency)
  	n, err := w.ResponseWriter.WriteString(data)
@@ -30,7 +30,7 @@ index 57323930..b997451b 100644
  
  	// THEN: Capture for logging
  	if w.isStreaming && w.chunkChannel != nil {
-@@ -974,3 +981,8 @@ func hasActionableError(c *gin.Context, statusCode int, apiErrors []*interfaces.
+@@ -1062,3 +1069,8 @@ func hasActionableError(c *gin.Context, statusCode int, apiErrors []*interfaces.
  	}
  	return statusCode >= http.StatusBadRequest
  }
@@ -40,10 +40,10 @@ index 57323930..b997451b 100644
 +	return w.firstByteAt
 +}
 diff --git a/internal/api/middleware/response_writer_test.go b/internal/api/middleware/response_writer_test.go
-index 5565a69e..73d8b702 100644
+index 0e987696..3625bb83 100644
 --- a/internal/api/middleware/response_writer_test.go
 +++ b/internal/api/middleware/response_writer_test.go
-@@ -511,3 +511,28 @@ func TestFinalizeLogsUnrouted404WhenUpstreamEvidenceOrPanicExists(t *testing.T)
+@@ -641,3 +641,28 @@ func TestFinalizeLogsUnrouted404WhenUpstreamEvidenceOrPanicExists(t *testing.T)
  		}
  	})
  }
@@ -73,7 +73,7 @@ index 5565a69e..73d8b702 100644
 +	}
 +}
 diff --git a/internal/logging/gin_logger.go b/internal/logging/gin_logger.go
-index 804d7487..52c87551 100644
+index eae4ad06..03fb4023 100644
 --- a/internal/logging/gin_logger.go
 +++ b/internal/logging/gin_logger.go
 @@ -9,6 +9,7 @@ import (
@@ -84,7 +84,7 @@ index 804d7487..52c87551 100644
  	"time"
  
  	"github.com/gin-gonic/gin"
-@@ -25,8 +26,9 @@ var aiAPIPrefixes = []string{
+@@ -26,8 +27,9 @@ var aiAPIPrefixes = []string{
  }
  
  const (
@@ -96,7 +96,7 @@ index 804d7487..52c87551 100644
  )
  
  // GinLogrusLogger returns a Gin middleware handler that logs HTTP requests and responses
-@@ -98,6 +100,7 @@ func GinLogrusLogger() gin.HandlerFunc {
+@@ -99,6 +101,7 @@ func GinLogrusLogger() gin.HandlerFunc {
  		if creditsUsed(c) {
  			logLine += " [credits]"
  		}
@@ -104,7 +104,7 @@ index 804d7487..52c87551 100644
  		if errorMessage != "" {
  			logLine = logLine + " | " + errorMessage
  		}
-@@ -180,3 +183,97 @@ func creditsUsed(c *gin.Context) bool {
+@@ -181,3 +184,97 @@ func creditsUsed(c *gin.Context) bool {
  	flag, ok := val.(bool)
  	return ok && flag
  }
@@ -291,10 +291,10 @@ index 00000000..232ac7fc
 +	}
 +}
 diff --git a/internal/runtime/executor/helps/logging_helpers.go b/internal/runtime/executor/helps/logging_helpers.go
-index 298d4276..bfd0346d 100644
+index b156bfd2..789da899 100644
 --- a/internal/runtime/executor/helps/logging_helpers.go
 +++ b/internal/runtime/executor/helps/logging_helpers.go
-@@ -63,6 +63,7 @@ func requestLogCaptureEnabled(cfg *config.Config) bool {
+@@ -66,6 +66,7 @@ func requestLogCaptureEnabled(cfg *config.Config) bool {
  
  // RecordAPIRequest stores the upstream request metadata in Gin context for request logging.
  func RecordAPIRequest(ctx context.Context, cfg *config.Config, info UpstreamRequestLog) {
@@ -302,47 +302,47 @@ index 298d4276..bfd0346d 100644
  	if cfg == nil || cfg.CommercialMode {
  		return
  	}
-@@ -193,6 +194,7 @@ func newAPIRequestLogBuilder(index int, info UpstreamRequestLog, timestamp time.
+@@ -295,6 +296,7 @@ func newAPIRequestLogBuilder(index int, info UpstreamRequestLog, timestamp time.
  
  // RecordAPIResponseMetadata captures upstream response status/header information for the latest attempt.
  func RecordAPIResponseMetadata(ctx context.Context, cfg *config.Config, status int, headers http.Header) {
 +	markUpstream(ctx, logging.MarkUpstreamHeaders)
  	logging.SetResponseHeaders(ctx, headers)
  	if !requestLogCaptureEnabled(cfg) {
- 		return
-@@ -247,6 +249,7 @@ func RecordAPIResponseError(ctx context.Context, cfg *config.Config, err error)
+ 		recordDeferredResponseMetadata(ctx, cfg, status, headers)
+@@ -555,6 +557,7 @@ func (l *APIResponseStreamLogger) RecordError(err error) {
  
  // AppendAPIResponseChunk appends an upstream response chunk to Gin context for request logging.
  func AppendAPIResponseChunk(ctx context.Context, cfg *config.Config, chunk []byte) {
 +	markUpstream(ctx, logging.MarkUpstreamChunk)
  	if !requestLogCaptureEnabled(cfg) {
+ 		appendDeferredResponseChunk(ctx, cfg, chunk)
  		return
- 	}
-@@ -291,6 +294,7 @@ func AppendAPIResponseChunk(ctx context.Context, cfg *config.Config, chunk []byt
+@@ -628,6 +631,7 @@ func appendChunkToAttempt(attempt *upstreamAttempt, data []byte, write func([]by
  
  // RecordAPIWebsocketRequest stores an upstream websocket request event in Gin context.
  func RecordAPIWebsocketRequest(ctx context.Context, cfg *config.Config, info UpstreamRequestLog) {
 +	markUpstream(ctx, logging.MarkUpstreamSent)
- 	if !requestLogCaptureEnabled(cfg) {
+ 	if cfg == nil || cfg.CommercialMode {
  		return
  	}
-@@ -323,6 +327,7 @@ func RecordAPIWebsocketRequest(ctx context.Context, cfg *config.Config, info Ups
+@@ -664,6 +668,7 @@ func RecordAPIWebsocketRequest(ctx context.Context, cfg *config.Config, info Ups
  
  // RecordAPIWebsocketHandshake stores the upstream websocket handshake response metadata.
  func RecordAPIWebsocketHandshake(ctx context.Context, cfg *config.Config, status int, headers http.Header) {
 +	markUpstream(ctx, logging.MarkUpstreamHeaders)
  	logging.SetResponseHeaders(ctx, headers)
  	if !requestLogCaptureEnabled(cfg) {
- 		return
-@@ -382,6 +387,7 @@ func WebsocketUpgradeRequestURL(rawURL string) string {
+ 		recordDeferredResponseMetadata(ctx, cfg, status, headers)
+@@ -734,6 +739,7 @@ func WebsocketUpgradeRequestURL(rawURL string) string {
  
  // AppendAPIWebsocketResponse stores an upstream websocket response frame in Gin context.
  func AppendAPIWebsocketResponse(ctx context.Context, cfg *config.Config, payload []byte) {
 +	markUpstream(ctx, logging.MarkUpstreamChunk)
  	if !requestLogCaptureEnabled(cfg) {
+ 		appendDeferredResponseChunk(ctx, cfg, payload)
  		return
- 	}
-@@ -433,6 +439,14 @@ func RecordAPIWebsocketError(ctx context.Context, cfg *config.Config, stage stri
+@@ -794,6 +800,14 @@ func RecordAPIWebsocketError(ctx context.Context, cfg *config.Config, stage stri
  	appendAPIWebsocketTimeline(ginCtx, []byte(builder.String()))
  }
  

@@ -108,7 +108,7 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 	}
 	previous := make(map[string]*environmentpb.EnvironmentDescriptor, len(current))
 	for _, item := range current {
-		previous[item.GetTarget().GetName()] = item
+		previous[item.GetName()] = item
 	}
 	for start := 0; start < len(current); start += collectionChunk {
 		end := min(start+collectionChunk, len(current))
@@ -129,8 +129,8 @@ func (s *Service) WatchEnvironments(_ *emptypb.Empty, stream grpc.ServerStreamin
 		}
 		index(name, podName)
 		old := previous[name]
-		if old != nil && (item == nil || old.GetTarget().GetUid() != item.GetTarget().GetUid()) {
-			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: proto.CloneOf(old.GetTarget())}}); err != nil {
+		if old != nil && (item == nil || old.GetUid() != item.GetUid()) {
+			if err := sendEnvironmentWatch(ctx, stream.Send, &environmentpb.WatchEnvironmentsResponse{Frame: &environmentpb.WatchEnvironmentsResponse_Removed{Removed: &environmentpb.EnvironmentRemoval{Uid: old.GetUid()}}}); err != nil {
 				return err
 			}
 			delete(previous, name)
@@ -344,15 +344,15 @@ func (s *Service) collectionItem(ctx context.Context, caller environmentCaller, 
 
 func (s *Service) collectionDescriptor(ctx context.Context, caller environmentCaller, broad bool, resource *sandboxapi.Sandbox) (*environmentpb.EnvironmentDescriptor, error) {
 	if !broad {
-		if caller.identity == nil || resource.Spec.Identity == nil || resource.Spec.Identity.Name != caller.identity.Name {
+		if caller.identity == nil {
 			return nil, nil
 		}
 		target := &sandboxreader.Identity{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)}
-		owned, err := s.ownsSandbox(ctx, caller.identity, target)
+		readable, err := s.canReadSandbox(ctx, caller.identity, target)
 		if err != nil {
 			return nil, watchFailure(ctx, err)
 		}
-		if !owned {
+		if !readable {
 			return nil, nil
 		}
 	}

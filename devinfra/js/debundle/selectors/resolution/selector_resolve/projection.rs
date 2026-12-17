@@ -4,8 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 use selector_outcome::{
-    Entity, EntityRef, FreeIdentifier, IdentifierMeaning, Outcome, Placement, ProjectionError,
-    SelectorKind, SelectorOutcome, TemplateIdentifiers,
+    Entity, EntityRef, Outcome, Placement, ProjectionError, SelectorKind, SelectorOutcome,
 };
 use source_identity::SourceUnitId;
 use spec::member_selectors::MemberSelectorSpec;
@@ -13,8 +12,8 @@ use spec::member_selectors::MemberSelectorSpec;
 use crate::collect::{Collected, CollectedRow, CollectedShape, Rejection, source_match_groups};
 use crate::placement::FrozenPlacementAnchor;
 use crate::references::{
-    Meaning, Narrowed, Referent, classify, classify_without_local_preference, module_paths,
-    narrow_by_references, reference_entity, settle_references,
+    Meaning, Narrowed, Referent, classify, classify_without_local_preference, narrow_by_references,
+    reference_entity, settle_references,
 };
 use crate::targets::{TargetId, Targets, TargetsBuilder};
 use crate::{
@@ -56,7 +55,6 @@ pub struct Projection {
     pub(crate) member_references: Vec<ResolvedMemberReference>,
     /// Each name pin's places: the declarations of its name, of its kind.
     pub(crate) pin_places: BTreeMap<TargetId, BTreeSet<Place>>,
-    pub(crate) templates: Vec<TemplateIdentifiers>,
 }
 
 /// One [`Chunk::project`].
@@ -72,7 +70,6 @@ pub(crate) struct Resolve<'c, 'm> {
     anonymous: Vec<(TargetId, usize, usize)>,
     projected: Vec<Projected>,
     member_references: Vec<ResolvedMemberReference>,
-    templates: Vec<TemplateIdentifiers>,
 }
 
 impl<'c, 'm> Resolve<'c, 'm> {
@@ -100,7 +97,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
             anonymous: Vec::new(),
             projected: Vec::new(),
             member_references: Vec::new(),
-            templates: Vec::new(),
         }
     }
 
@@ -179,7 +175,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
             projected: self.projected,
             member_references: self.member_references,
             pin_places,
-            templates: self.templates,
         })
     }
 
@@ -227,7 +222,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
     fn project_collected(&mut self, mut collected: Vec<Collected>) -> Result<()> {
         let exports = self.exports_by_name(&collected);
         let shadowing = &self.chunk.places().shadowing;
-        self.record_template_identifiers(&collected, &exports, shadowing);
 
         // Each entity's rows narrowed by its references, or why it has none.
         let mut narrowed = Vec::with_capacity(collected.len());
@@ -377,51 +371,6 @@ impl<'c, 'm> Resolve<'c, 'm> {
             }
         }
         exports
-    }
-
-    /// Records what each collected template's free identifiers mean, for
-    /// templates that have any.
-    fn record_template_identifiers(
-        &mut self,
-        collected: &[Collected],
-        exports: &BTreeMap<&str, Vec<(usize, Referent)>>,
-        shadowing: &BTreeSet<String>,
-    ) {
-        let modules = self.modules;
-        for (index, entity) in collected.iter().enumerate() {
-            let identifiers = entity
-                .free
-                .iter()
-                .map(|name| FreeIdentifier {
-                    name: name.clone(),
-                    meaning: match classify(name, entity.module_index, exports, shadowing) {
-                        Meaning::Reference(_, Referent::Projected(referenced))
-                            if referenced == index =>
-                        {
-                            IdentifierMeaning::Wildcard
-                        }
-                        Meaning::Reference(_, Referent::Unprojected) | Meaning::Wildcard => {
-                            IdentifierMeaning::Wildcard
-                        }
-                        Meaning::Reference(module_index, _) => IdentifierMeaning::Reference {
-                            entity: reference_entity(modules, name, module_index),
-                        },
-                        Meaning::Ambiguous(exporters) => IdentifierMeaning::Ambiguous {
-                            modules: module_paths(modules, &exporters),
-                        },
-                        Meaning::Global => IdentifierMeaning::Global,
-                    },
-                })
-                .collect::<Vec<_>>();
-            if !identifiers.is_empty() {
-                self.templates.push(TemplateIdentifiers {
-                    chunk: self.chunk.name.clone(),
-                    logical_module: modules[entity.module_index].path.clone(),
-                    entities: entity.entities(modules),
-                    identifiers,
-                });
-            }
-        }
     }
 
     /// Declares the targets of every collected entity with surviving rows,
@@ -696,11 +645,11 @@ pub(crate) fn anonymous_entity_outcome(
         entity: EntityIndex::AnonymousStatement(statement.index),
         outcome: SelectorOutcome {
             chunk: chunk.to_string(),
-            placement: Some(Placement {
+            placement: Placement {
                 logical_module: module.path.clone(),
                 entity: Some(Entity::AnonymousStatement(statement.index)),
                 selector_kind: SelectorKind::AnonymousStatement,
-            }),
+            },
             target_binding: None,
             selector_preview: Some(source_match::source_match_preview(
                 &statement.selector.selector().match_source,

@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
-import { create, toJson } from "@bufbuild/protobuf";
+import { toJson } from "@bufbuild/protobuf";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import { EnvironmentDescriptorSchema } from "../../../environments/v1/environment_service_pb";
 import { testSandbox } from "../testing/sandbox";
 
 import { serveEventStreams, stubWatchFetch, type ServedWatch } from "../testing/watch";
+import type { EnvironmentRef } from "./client";
 import { SandboxesLiveProvider, useEnvironmentWatch, useRequiredSandboxesLive } from "./live";
 
 const roots: Root[] = [];
@@ -34,15 +34,11 @@ async function mount(element: ReactNode): Promise<{ container: HTMLDivElement; r
 function Inventory() {
   const { snapshot } = useRequiredSandboxesLive();
   return (
-    <span>
-      {snapshot === null
-        ? "waiting"
-        : snapshot.map((sandbox) => `${sandbox.target!.name}:${sandbox.target!.uid}`).join(",")}
-    </span>
+    <span>{snapshot === null ? "waiting" : snapshot.map((sandbox) => `${sandbox.name}:${sandbox.uid}`).join(",")}</span>
   );
 }
 
-it("publishes a complete snapshot then applies upserts and UID-fenced removals", async () => {
+it("publishes a complete snapshot then applies upserts and removals by UID", async () => {
   let watch: ServedWatch | undefined;
   serveEventStreams(
     (stream) => {
@@ -66,11 +62,11 @@ it("publishes a complete snapshot then applies upserts and UID-fenced removals",
   });
   expect(container.textContent).toBe("box:old");
   await act(async () => {
-    watch?.send({ upsert: toJson(EnvironmentDescriptorSchema, testSandbox("box", "new")) });
+    watch?.send({ removed: { uid: "old" } });
   });
-  expect(container.textContent).toBe("box:new");
+  expect(container.textContent).toBe("");
   await act(async () => {
-    watch?.send({ removed: { namespace: "agentplane-test", name: "box", uid: "old" } });
+    watch?.send({ upsert: toJson(EnvironmentDescriptorSchema, testSandbox("box", "new")) });
   });
   expect(container.textContent).toBe("box:new");
   await act(async () => {
@@ -78,7 +74,7 @@ it("publishes a complete snapshot then applies upserts and UID-fenced removals",
   });
   expect(container.textContent).toBe("box:new,second:u2");
   await act(async () => {
-    watch?.send({ removed: { namespace: "agentplane-test", name: "box", uid: "new" } });
+    watch?.send({ removed: { uid: "new" } });
   });
   expect(container.textContent).toBe("second:u2");
 });
@@ -131,9 +127,9 @@ it("retains the previous inventory until a reconnect snapshot is complete", asyn
   expect(container.textContent).toBe("new:u4");
 });
 
-function Detail({ target }: { target: EnvironmentTarget | undefined }) {
+function Detail({ target }: { target: EnvironmentRef | undefined }) {
   const { environment } = useEnvironmentWatch(target);
-  return <span>{environment?.target?.uid ?? "waiting"}</span>;
+  return <span>{environment?.uid ?? "waiting"}</span>;
 }
 
 it("does not connect or repeatedly report a disabled environment watch", async () => {
@@ -145,24 +141,23 @@ it("does not connect or repeatedly report a disabled environment watch", async (
 
 it("watches exact target identity and clears the old descriptor before observing a replacement", async () => {
   const { served } = stubWatchFetch();
-  const target = create(EnvironmentTargetSchema, { namespace: "test-namespace", name: "test-box", uid: "old" });
+  const target = { name: "test-box", uid: "old" };
   const { container, root } = await mount(<Detail target={target} />);
-  expect(served[0]?.url.pathname).toBe("/upstream/environments/v1/environments/test-namespace/test-box:watch");
-  expect(served[0]?.url.searchParams.get("target.uid")).toBe("old");
+  expect(served[0]?.url.pathname).toBe("/upstream/environments/v1/environment-uids/old:watch");
   await act(async () => {
     served[0]?.send({
-      environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "old", "test-namespace")),
+      environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "old")),
     });
   });
   expect(container.textContent).toBe("old");
-  const replacement = create(EnvironmentTargetSchema, { ...target, uid: "new" });
+  const replacement = { ...target, uid: "new" };
   await act(async () => root.render(<Detail target={replacement} />));
   expect(served[0]?.signal?.aborted).toBe(true);
   expect(container.textContent).toBe("waiting");
-  expect(served[1]?.url.searchParams.get("target.uid")).toBe("new");
+  expect(served[1]?.url.pathname).toBe("/upstream/environments/v1/environment-uids/new:watch");
   await act(async () => {
     served[1]?.send({
-      environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "new", "test-namespace")),
+      environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "new")),
     });
   });
   expect(container.textContent).toBe("new");
@@ -170,11 +165,11 @@ it("watches exact target identity and clears the old descriptor before observing
 
 it("rejects a generated detail frame for a different target", async () => {
   const { served } = stubWatchFetch();
-  const target = create(EnvironmentTargetSchema, { namespace: "test-namespace", name: "test-box", uid: "expected" });
+  const target = { name: "test-box", uid: "expected" };
   const { container } = await mount(<Detail target={target} />);
   await act(async () => {
     served[0]?.send({
-      environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "replacement", "test-namespace")),
+      environment: toJson(EnvironmentDescriptorSchema, testSandbox("test-box", "replacement")),
     });
   });
   expect(container.textContent).toBe("waiting");

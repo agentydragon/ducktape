@@ -1,0 +1,16 @@
+source_matches:
+  - match: "function arrayLength(values) { return 0 | values.length; }"
+    bindings: [arrayLength]
+  - match: "function emptyLength(size) { return !(size > 0); }"
+    bindings: [emptyLength]
+  - match: |
+      function arrayLike(values) {
+        return EXPR || "length" in values ? values : Array.from(values);
+      }
+    bindings: [arrayLike]
+  - match: |
+      function cross(...values) {
+        AST_CONTAINS_BINDING(arrayLike);
+        AST_CONTAINS_BINDING(emptyLength);
+      }
+    bindings: [cross]

@@ -60,15 +60,17 @@ follows it; code that differs converges on it.
   authenticated operator through an appropriately authorized path. An unexpected failure that
   cannot safely carry its cause logs the detail and identifies the failed operation to the caller.
   See [error visibility](principles.md#keep-the-information-make-dropping-it-a-decision).
-- [Go client interceptors](../grpc/rpcerrors/client.go) label deadline failures with the RPC
+- Go services use [GRPCClientOptions](../observability/tracing.go) for tracing and
+  [deadline labels](../grpc/rpcdeadline/client.go). The CLI uses just the labels. Deadline errors name the RPC
   method, including stream setup, send, receive and close. Other errors pass through.
 - [Python calls](../grpc/calls.py) log RPC failures and preserve the status code in `ServiceError`.
   Deadline expiry raises `TimeoutError`. For unary calls, `FAILED_PRECONDITION` raises `RefusedError`.
 
 ## Deadlines
 
-- Set unary deadlines from client settings and bound server-side backend work (use
-  `asyncio.timeout` in Python).
+- Set unary deadlines from client settings. In Go, chain [`rpcdeadline.UnaryTimeout`](../grpc/rpcdeadline/client.go)
+  before any interceptor that needs the bounded context. It preserves earlier caller deadlines.
+  Bound server-side backend work too (use `asyncio.timeout` in Python).
 - Long-lived streams carry no overall deadline. Bound the handshake and each write separately
   with Python's `asyncio.timeout` or a Go context. [`streaming.SendWithin`](../grpc/streaming/send.go)
   bounds a Go server's write under transport backpressure.
@@ -88,10 +90,10 @@ follows it; code that differs converges on it.
   pool. The local pool prevents a fresh per-RPC channel from inheriting the closed channel's
   replica connection. Keep transport retries disabled for calls requiring caller reconciliation.
 - For Go service SVIDs use [`peertls.ClientTLS`](../net/peertls/client_tls.go) with the exact role
-  URI and server URI. The [direct](../grpc/bearer/bearer.go) and
-  [delegated](../identity/auth/grpc/client.go) dialers take an empty token path in this mode.
-  Partial or mixed settings fail validation. Certificate and trust files reload on replacement,
-  and gRPC connections close at either certificate's expiry.
+  URI and server URI; the [direct](../grpc/bearer/bearer.go) and
+  [delegated](../identity/auth/grpc/client.go) dialers require one. Partial settings fail validation.
+  Certificate and trust files reload on replacement, and gRPC connections close at either
+  certificate's expiry.
 - Runtime model config uses the local sidecar or VM relay, which verifies the LLM ingress SVID
   through CONNECT. See [model configuration](../llm_ingress/README.md#per-model-client-configuration).
   The separate [telemetry route](system_overview.md#telemetry) sends plaintext OTLP to Alloy.
@@ -106,10 +108,11 @@ follows it; code that differs converges on it.
 
 ## Server lifecycle
 
-- Go servers use `grpc.Server.Serve` and [`graceful.Stop`](../grpc/graceful/stop.go). LLM ingress
+- Go servers use [`graceful.Stop`](../grpc/graceful/stop.go) for gRPC alone and
+  `graceful.StopAfterHTTP` to drain HTTP before gRPC under one deadline. LLM ingress
   uses `ServeHTTP` on its shared TLS HTTP/2 listener alongside provider-native inference HTTP,
   with separate application authentication for each protocol. Other HTTP routes use a separate
-  listener and Service port that stops before gRPC, so facade calls can finish.
+  listener and Service port. In-flight facade calls can finish their RPCs during the HTTP drain.
 - Python uses [`serving`](../grpc/serving.py) to bind, start, and stop registered servicers.
   Tests bind `127.0.0.1:0` and use zero grace. Use five seconds of grace on service shutdown.
 - Use standard gRPC Health. Native Kubernetes probes call plaintext health listeners, and

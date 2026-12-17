@@ -6,7 +6,8 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 
 from agentplane.env.runtime.harness import Harness
 
@@ -39,10 +40,10 @@ class ThreadView(BaseModel):
 
 
 class ThreadMetadata(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", alias_generator=AliasGenerator(validation_alias=to_camel))
 
-    thread_id: UUID = Field(validation_alias="threadId")
-    created_at: datetime = Field(validation_alias="createdAt")
+    thread_id: UUID
+    created_at: datetime
     name: str | None = None
 
     @property
@@ -58,8 +59,6 @@ def thread_view_from_proto_json(
     attachment = attached if isinstance(attached, dict) else {}
     spec_value = attachment.get("spec")
     spec = spec_value if isinstance(spec_value, dict) else {}
-    sandbox_value = summary.get("sandbox")
-    sandbox = sandbox_value if isinstance(sandbox_value, dict) else {}
     placement_value = spec.get("placement")
     placement = placement_value if isinstance(placement_value, dict) else {}
     native_value = placement.get("environmentHosted")
@@ -77,8 +76,8 @@ def thread_view_from_proto_json(
     return ThreadView.model_validate(
         {
             "id": metadata["threadId"],
-            "sandbox": sandbox.get("name", ""),
-            "sandbox_uid": sandbox.get("uid"),
+            "sandbox": summary.get("environmentName", ""),
+            "sandbox_uid": summary.get("environmentUid"),
             "harness": harness,
             "model": spec.get("model"),
             "cwd": spec.get("cwd"),

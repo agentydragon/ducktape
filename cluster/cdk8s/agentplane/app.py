@@ -21,7 +21,7 @@ from cdk8s_plus_34 import (
 from cilium_crds.io.cilium import CiliumNetworkPolicySpecEgress
 from constructs import Construct
 
-from agentplane.app.settings import SamplerStatsPeer, Settings
+from agentplane.app import config_pb2
 from agentplane.net.peertls.config import ACTIONS_URI, APP_URI, CENTRAL_SAMPLER_URI, MCP_EDGE_URI
 from cluster.cdk8s import cilium, node_scheduling, public_web_pki
 from cluster.cdk8s.agentplane import (
@@ -40,6 +40,7 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.api_resource import custom_resource
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.forgejo_registry.pull_credentials import forgejo_images_creds_external_secret
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.monitoring import alloy_endpoints
@@ -49,9 +50,10 @@ from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
+CONFIG_FILE_ENV = "AGENTPLANE_CONFIG_FILE"
 _PLACEHOLDER_TAG = "unset"  # always overridden by image-pins/kustomization.yaml
 NAME = "app"
-_APP_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-app"
+_APP_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-app"
 
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(128)
@@ -83,7 +85,7 @@ class App(Construct):
         electric: ServiceRef | None,
         database_url: EnvValue,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
@@ -101,15 +103,18 @@ class App(Construct):
         self.service = service(env.namespace)
         self.oidc = oidc_secret(env.namespace)
 
-        settings = self.props.config.model_copy()
-        # These operator-token facades are optional in the settings model, so the workload mounts
+        settings = config_pb2.Settings()
+        settings.CopyFrom(self.props.config)
+        # These operator-token facades are optional in the settings file, so the workload mounts
         # decide them here rather than in each environment's authored config.
-        settings.actions_tls = workload_tls.service_client_tls(ACTIONS_URI, client_uri=APP_URI)
-        settings.connection_service_tls = workload_tls.service_client_tls(MCP_EDGE_URI, client_uri=APP_URI)
+        settings.actions_tls.CopyFrom(workload_tls.service_client_tls(ACTIONS_URI, client_uri=APP_URI))
+        settings.connection_service_tls.CopyFrom(workload_tls.service_client_tls(MCP_EDGE_URI, client_uri=APP_URI))
         if env.central_sampler is not None:
-            settings.sampler_stats = SamplerStatsPeer(
-                target=central_sampler.service(env.namespace).authority,
-                tls=workload_tls.service_client_tls(CENTRAL_SAMPLER_URI, client_uri=APP_URI),
+            settings.sampler_stats.CopyFrom(
+                config_pb2.SamplerStatsPeer(
+                    target=central_sampler.service(env.namespace).authority,
+                    tls=workload_tls.service_client_tls(CENTRAL_SAMPLER_URI, client_uri=APP_URI),
+                )
             )
         config = SettingsFile(
             self,
@@ -133,13 +138,13 @@ class App(Construct):
             self,
             "role",
             metadata=ApiObjectMetadata(name=NAME, namespace=namespace),
-            # The App reads Sandboxes and templates through EnvironmentService. Its only Kubernetes call is the
-            # operator's console stream, which attaches to the Sandbox VM's serial console.
+            # The console checks the VMI UID and Sandbox label on both sides of the name-based attach.
             rules=[
                 RolePolicyRule(
                     resources=[custom_resource("subresources.kubevirt.io", "virtualmachineinstances/console")],
                     verbs=["get"],
-                )
+                ),
+                RolePolicyRule(resources=[custom_resource("kubevirt.io", "virtualmachineinstances")], verbs=["get"]),
             ],
         )
         RoleBinding(
@@ -187,9 +192,11 @@ class App(Construct):
             termination_grace=Duration.seconds(60),
             placement=self.placement,
             telemetry_enabled=True,
+            metrics_enabled=True,
             registry_secret_name=self.registry_secret_name,
+            go_memory_limit=True,
         )
-        config.mount_into(workload.container, env=Settings.config_file_env)
+        config.mount_into(workload.container, env=CONFIG_FILE_ENV)
         workload_tls.service_certificate(self, self.env, container=workload.container, name=NAME, uri=APP_URI)
         public_web_pki.mount(self, workload.container)
         return workload

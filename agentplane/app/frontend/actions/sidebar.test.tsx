@@ -157,7 +157,7 @@ it("expands a compact action preview and only offers a decision on the compact c
 
 it.each([
   ["sessions", "get_session", { session_id: "test-session" }, "test-session"],
-  ["environments", "get", { target: { namespace: "test", name: "box", uid: "uid-1" } }, "UID uid-1"],
+  ["environments", "get", { target: { name: "box", uid: "uid-1" } }, "UID uid-1"],
   ["environments", "list", { limit: 25 }, "Up to 25 environments"],
 ] as const)("shows the principal and decisions on a profiled %s/%s read", async (group, name, args, scope) => {
   const container = await mount(

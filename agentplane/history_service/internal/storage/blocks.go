@@ -189,15 +189,21 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 		entry       *eventlogpb.EventEntry
 		indexedSize int
 	}
-	byCursor := map[uint64]loadedEntry{}
+	// Keep only requested entries across blocks. A block may straddle the
+	// page, with most of its decoded entries outside the requested slices.
+	byCursor := make(map[uint64]loadedEntry, len(references))
+	for _, reference := range references {
+		byCursor[reference.cursor] = loadedEntry{}
+	}
 	if len(cursors) > 0 {
-		rows, err := tx.QueryContext(ctx, `SELECT payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors))
+		rows, err := tx.QueryContext(ctx, `SELECT cursor,payload FROM session_event WHERE session_id=$1 AND cursor=ANY($2)`, sessionID, pq.Array(cursors))
 		if err != nil {
 			return nil, err
 		}
 		for rows.Next() {
+			var cursor uint64
 			var payload []byte
-			if err := rows.Scan(&payload); err != nil {
+			if err := rows.Scan(&cursor, &payload); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -206,7 +212,11 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 				rows.Close()
 				return nil, err
 			}
-			byCursor[entry.GetCursor()] = loadedEntry{entry, len(payload)}
+			if entry.GetCursor() != cursor {
+				rows.Close()
+				return nil, fmt.Errorf("event %d disagrees with its row cursor", entry.GetCursor())
+			}
+			byCursor[cursor] = loadedEntry{entry, len(payload)}
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -247,7 +257,9 @@ func loadEntries(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, reference
 					rows.Close()
 					return nil, fmt.Errorf("event block index disagrees at cursor %d", entry.Cursor)
 				}
-				byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
+				if _, requested := byCursor[entry.GetCursor()]; requested {
+					byCursor[entry.GetCursor()] = loadedEntry{entry, int(sizes[index])}
+				}
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -300,6 +312,10 @@ func CountEventPayloads(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, fi
 }
 
 func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange) error {
+	return deleteEventRangesObserved(ctx, tx, sessionID, ranges, nil)
+}
+
+func deleteEventRangesObserved(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ranges []*historypb.CursorRange, measured *appendMeasurements) error {
 	if len(ranges) == 0 {
 		return nil
 	}
@@ -362,6 +378,7 @@ func deleteEventRanges(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, ran
 				if _, err := tx.ExecContext(ctx, `INSERT INTO session_event(session_id,cursor,kind,payload) VALUES($1,$2,$3,$4)`, sessionID, e.Cursor, observationNumber(e), f); err != nil {
 					return err
 				}
+				measured.addStorageEvent(historypb.EventKind(observationNumber(e)), storageOperationSettlementSurvivorInsert, 1)
 			}
 		}
 	}

@@ -7,25 +7,24 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/app/internal/sessionclient"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/app/publicconfig"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
-	sandboxPresets := map[string]settings.SandboxPreset{"work": {ThreadPreset: "default"}}
-	threadPresets := map[string]settings.ThreadPreset{
+	sandboxPresets := map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("default")}}
+	threadPresets := map[string]*publicconfig.ThreadPreset{
 		"default": {
-			Harness: "HARNESS_CODEX", Model: "model-a", CWD: "/state/workspaces/{session_id}",
-			ReasoningEffort: new("high"), Instructions: "from preset", SetupScript: "setup",
+			Harness: sessionpb.Harness_HARNESS_CODEX.Enum(), Model: proto.String("model-a"), Cwd: proto.String("/state/workspaces/{session_id}"),
+			ReasoningEffort: proto.String("high"), Instructions: proto.String("from preset"), SetupScript: proto.String("setup"),
 		},
 	}
-	sandbox := &environmentpb.EnvironmentDescriptor{Target: &identitypb.EnvironmentTarget{Name: "sandbox", Uid: "sandbox-uid"}, Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
+	sandbox := &environmentpb.EnvironmentDescriptor{Name: "sandbox", Uid: "sandbox-uid", Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")}}
 	defaults, setup, err := sessionDefaults(sandboxPresets, threadPresets, sandbox, false, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +32,11 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	if defaults.GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CODEX || defaults.GetModel() != "model-a" || defaults.GetReasoningEffort() != "high" || setup == nil || *setup != "setup" {
 		t.Fatalf("unexpected preset defaults: spec=%v setup=%v", defaults, setup)
 	}
-	merged, err := sessionclient.ParseSessionSpec(defaults, map[string]any{"model": "", "instructions": "request"})
+	fields, err := structpb.NewStruct(map[string]any{"model": "", "instructions": "request"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := parseSessionSpec(defaults, fields)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,5 +87,37 @@ func TestSessionRPCErrorNamesUnconfirmedDispatcherCreation(t *testing.T) {
 	got := status.Convert(sessionRPCError(status.Error(codes.Unavailable, "private-upstream-diagnostic"), operation))
 	if got.Code() != codes.Unavailable || !strings.Contains(got.Message(), operation) || strings.Contains(got.Message(), "private-upstream-diagnostic") {
 		t.Fatalf("unexpected Dispatcher error: %v", got)
+	}
+}
+
+func TestCentralSamplerPresetUsesExactSandboxAsExecutor(t *testing.T) {
+	sandbox := &environmentpb.EnvironmentDescriptor{
+		Name: "sandbox", Uid: "current-uid",
+		Configuration: &environmentpb.EnvironmentConfiguration{Preset: proto.String("work")},
+	}
+	defaults, _, err := sessionDefaults(
+		map[string]*publicconfig.SandboxPreset{"work": {ThreadPreset: proto.String("central")}},
+		map[string]*publicconfig.ThreadPreset{"central": {Harness: sessionpb.Harness_HARNESS_CENTRAL_SAMPLER.Enum()}},
+		sandbox, false, nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := defaults.GetPlacement().GetCentralSamplerV1().GetExecutorEnvironment()
+	if got.GetName() != "sandbox" || got.GetUid() != "current-uid" {
+		t.Fatalf("central sampler placement lost the Sandbox incarnation: %v", defaults.GetPlacement())
+	}
+}
+
+func TestSessionIdentityUUID(t *testing.T) {
+	const v7 = "018f4e32-6632-7e7f-83dd-7f90ccf84f68"
+	for _, input := range []string{v7, "018F4E3266327E7F83DD7F90CCF84F68"} {
+		id, err := validateSessionID(input)
+		if err != nil || id.String() != v7 {
+			t.Fatalf("validateSessionID(%q) = %v, %v", input, id, err)
+		}
+	}
+	if _, err := validateSessionID("00000000-0000-0000-0000-000000000000"); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("zero Session ID: got %v, want InvalidArgument", err)
 	}
 }

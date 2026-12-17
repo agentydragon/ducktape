@@ -1,131 +1,6 @@
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: agentplane-action-service
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-action-service
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-action-service
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-action-service
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
-  name: agentplane-app
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-app
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-app
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-app
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
-  name: agentplane-central-sampler
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-central-sampler
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-central-sampler
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-central-sampler
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
-  name: agentplane-egress-proxy
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-egress-proxy
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-egress-proxy
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-egress-proxy
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
-  name: agentplane-egress-sidecar
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-egress-sidecar
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: agentplane-egress-sidecar
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: agentplane-egress-sidecar
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: agentplane-environment-firecracker
   namespace: flux-system
 spec:
@@ -176,13 +51,138 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: agentplane-action-service
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-action-service
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-action-service
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-action-service
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: agentplane-app
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-app
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-app
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-app
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: agentplane-central-sampler
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-central-sampler
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-central-sampler
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: agentplane-egress-proxy
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-egress-proxy
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-egress-proxy
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
+  name: agentplane-egress-sidecar
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-sidecar
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: agentplane-egress-sidecar
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: agentplane-egress-sidecar
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: agentplane-environments
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-environments
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -204,10 +204,10 @@ metadata:
   name: agentplane-firecracker-launcher
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-firecracker-launcher
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-firecracker-launcher
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -229,10 +229,10 @@ metadata:
   name: agentplane-frontend
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-frontend
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-frontend
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -254,10 +254,10 @@ metadata:
   name: agentplane-history-service
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-history-service
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-history-service
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -279,10 +279,10 @@ metadata:
   name: agentplane-llm-ingress
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-llm-ingress
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -304,10 +304,10 @@ metadata:
   name: agentplane-mcp-edge
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-mcp-edge
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-mcp-edge
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -329,10 +329,10 @@ metadata:
   name: agentplane-notification-service
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-notification-service
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-notification-service
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -354,10 +354,10 @@ metadata:
   name: agentplane-policy-controller
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-policy-controller
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-policy-controller
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -379,10 +379,10 @@ metadata:
   name: agentplane-runner-disk
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-runner-disk
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-runner-disk
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -404,10 +404,10 @@ metadata:
   name: agentplane-sandbox
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-sandbox
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -429,10 +429,10 @@ metadata:
   name: agentplane-sandbox-build
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-sandbox-build
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sandbox-build
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -454,10 +454,10 @@ metadata:
   name: agentplane-sessions
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/agentplane-sessions
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-sessions
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -479,10 +479,10 @@ metadata:
   name: ai-session-archive-importer
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/ai-session-archive-importer
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-importer
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -504,10 +504,10 @@ metadata:
   name: ai-session-archive-web
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/ai-session-archive-web
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/ai-session-archive-web
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -529,10 +529,10 @@ metadata:
   name: aiquota-api
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/aiquota-api
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/aiquota-api
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -554,10 +554,10 @@ metadata:
   name: airlock
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/airlock
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/airlock
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -579,10 +579,10 @@ metadata:
   name: att-gateway-exporter
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/att-gateway-exporter
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/att-gateway-exporter
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -604,10 +604,10 @@ metadata:
   name: attic-jwt-rotation
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/attic-jwt-rotation
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/attic-jwt-rotation
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -629,10 +629,10 @@ metadata:
   name: authentik-jwt-rotation
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/authentik-jwt-rotation
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/authentik-jwt-rotation
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -654,10 +654,10 @@ metadata:
   name: aw-server
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/aw-server
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/aw-server
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -676,13 +676,38 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: basalt
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/basalt
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: basalt
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: basalt
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: claude-session-sync
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/claude-session-sync
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/claude-session-sync
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -704,10 +729,10 @@ metadata:
   name: cli-proxy-api
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/cli-proxy-api
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/cli-proxy-api
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -729,10 +754,10 @@ metadata:
   name: cpap-gateway
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/cpap-gateway
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-gateway
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -754,10 +779,10 @@ metadata:
   name: cpap-sync
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/cpap-sync
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/cpap-sync
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -779,10 +804,10 @@ metadata:
   name: crossplane-provider-agentplane
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/crossplane-provider-agentplane
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-agentplane
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -804,10 +829,10 @@ metadata:
   name: crossplane-provider-buildbuddy
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/crossplane-provider-buildbuddy
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/crossplane-provider-buildbuddy
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -829,10 +854,10 @@ metadata:
   name: environment-tools
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/environment-tools
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/environment-tools
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -854,10 +879,10 @@ metadata:
   name: forgejo-token-rotation
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/forgejo-token-rotation
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/forgejo-token-rotation
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -879,10 +904,10 @@ metadata:
   name: github-graphql-rate-exporter
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/github-graphql-rate-exporter
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/github-graphql-rate-exporter
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -904,10 +929,10 @@ metadata:
   name: google-mcp
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/google-mcp
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/google-mcp
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -929,10 +954,10 @@ metadata:
   name: grocy-mcp-oidc-server
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/grocy-mcp
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/grocy-mcp
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -954,10 +979,10 @@ metadata:
   name: grocy-user-perms-provisioner
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/grocy-user-perms-provisioner
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/grocy-user-perms-provisioner
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -979,10 +1004,10 @@ metadata:
   name: haku-console
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/haku-console
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1004,10 +1029,10 @@ metadata:
   name: haku-console-static
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/haku-console-static
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console-static
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1029,10 +1054,10 @@ metadata:
   name: homeassistant-component-installer
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/homeassistant-component-installer
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-component-installer
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1054,10 +1079,10 @@ metadata:
   name: homeassistant-onboarding
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/homeassistant-onboarding
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-onboarding
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1079,10 +1104,10 @@ metadata:
   name: homeassistant-token-provisioner
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/homeassistant-token-provisioner
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/homeassistant-token-provisioner
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1101,13 +1126,38 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
+  name: llm-archive
+  namespace: flux-system
+spec:
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/llm-archive
+  interval: 5m
+  secretRef:
+    name: ducktape-images-gitlab
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImagePolicy
+metadata:
+  name: llm-archive
+  namespace: flux-system
+spec:
+  filterTags:
+    pattern: ^devel-\d{14}-[0-9a-f]{7}$
+  imageRepositoryRef:
+    name: llm-archive
+  policy:
+    alphabetical:
+      order: asc
+---
+apiVersion: image.toolkit.fluxcd.io/v1
+kind: ImageRepository
+metadata:
   name: loki-read-proxy
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/loki-read-proxy
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/loki-read-proxy
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1129,10 +1179,10 @@ metadata:
   name: matrix-user-provisioner
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/matrix-user-provisioner
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/matrix-user-provisioner
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1154,10 +1204,10 @@ metadata:
   name: mcp-oauth-facade
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/mcp-oauth-facade
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/mcp-oauth-facade
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1179,10 +1229,10 @@ metadata:
   name: plaid-mcp-server
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/plaid-mcp-server
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-server
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1204,10 +1254,10 @@ metadata:
   name: plaid-mcp-sync
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/plaid-mcp-sync
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-mcp-sync
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1229,10 +1279,10 @@ metadata:
   name: plaid-spend
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/plaid-spend
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/plaid-spend
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1254,10 +1304,10 @@ metadata:
   name: platform-sessions-gateway
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/platform-sessions-gateway
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/platform-sessions-gateway
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1279,10 +1329,10 @@ metadata:
   name: props-backend
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/props-backend
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/props-backend
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1304,10 +1354,10 @@ metadata:
   name: props-llm-proxy
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/props-llm-proxy
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/props-llm-proxy
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1329,10 +1379,10 @@ metadata:
   name: props-registry-proxy
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/props-registry-proxy
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/props-registry-proxy
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1351,38 +1401,13 @@ spec:
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImageRepository
 metadata:
-  name: public-coder-agent
-  namespace: flux-system
-spec:
-  image: git.allegedly.works/ducktape-ci/public-coder-agent
-  interval: 5m
-  secretRef:
-    name: forgejo-images-creds
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImagePolicy
-metadata:
-  name: public-coder-agent
-  namespace: flux-system
-spec:
-  filterTags:
-    pattern: ^devel-\d{14}-[0-9a-f]{7}$
-  imageRepositoryRef:
-    name: public-coder-agent
-  policy:
-    alphabetical:
-      order: asc
----
-apiVersion: image.toolkit.fluxcd.io/v1
-kind: ImageRepository
-metadata:
   name: roaming-node-controller
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/roaming-node-controller
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/roaming-node-controller
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1404,10 +1429,10 @@ metadata:
   name: rtl-tcp
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/rtl-tcp
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/rtl-tcp
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1429,10 +1454,10 @@ metadata:
   name: ssh-mcp
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/ssh-mcp
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/ssh-mcp
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1454,10 +1479,10 @@ metadata:
   name: stalwart
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/stalwart
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/stalwart
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1479,10 +1504,10 @@ metadata:
   name: study-casino
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/study-casino
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/study-casino
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1504,10 +1529,10 @@ metadata:
   name: tabbyapi
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/tabbyapi
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/tabbyapi
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1529,10 +1554,10 @@ metadata:
   name: tana-firebase-resigner
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/tana-firebase-resigner
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-firebase-resigner
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1554,10 +1579,10 @@ metadata:
   name: tana-litellm-proxy
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/tana-litellm-proxy
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-litellm-proxy
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1579,10 +1604,10 @@ metadata:
   name: tana-mcp
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/tana-desktop
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-desktop
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1604,10 +1629,10 @@ metadata:
   name: vm-image-restart
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/vm-image-restart
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/vm-image-restart
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1629,10 +1654,10 @@ metadata:
   name: website
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/website
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/website
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy
@@ -1654,10 +1679,10 @@ metadata:
   name: attendant
   namespace: flux-system
 spec:
-  image: git.allegedly.works/ducktape-ci/attendant
+  image: registry-gitlab.allegedly.works/agentydragon/ducktape/attendant
   interval: 5m
   secretRef:
-    name: forgejo-images-creds
+    name: ducktape-images-gitlab
 ---
 apiVersion: image.toolkit.fluxcd.io/v1
 kind: ImagePolicy

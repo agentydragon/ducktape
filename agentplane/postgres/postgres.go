@@ -63,19 +63,61 @@ func Transaction(ctx context.Context, db *sql.DB, options sql.TxOptions, f func(
 // commit or rollback time, so lock-wait logs can be joined by backend PID and time.
 // Use a short, static name without user data. Tagging costs one round trip.
 func NamedTransaction(ctx context.Context, db *sql.DB, options sql.TxOptions, operation string, f func(*sql.Tx) error) error {
+	return NamedTransactionWithTiming(ctx, db, options, operation, f, nil)
+}
+
+// NamedTransactionTiming separates acquiring and starting a transaction from
+// the PostgreSQL query that sets its application name.
+type NamedTransactionTiming struct {
+	Begin         time.Duration
+	Name          time.Duration
+	NameAttempted bool
+}
+
+// NamedTransactionWithTiming runs NamedTransaction and reports database/sql's
+// BeginTx duration and the single application-name query duration after the
+// transaction ends. BeginTx includes any wait for a pooled connection. Observe
+// pool wait separately with DBStats; this callback does not execute SQL.
+func NamedTransactionWithTiming(
+	ctx context.Context,
+	db *sql.DB,
+	options sql.TxOptions,
+	operation string,
+	f func(*sql.Tx) error,
+	observe func(NamedTransactionTiming),
+) error {
 	var started time.Time
 	var pid int
+	var timing NamedTransactionTiming
+	var beginStarted time.Time
+	if observe != nil {
+		beginStarted = time.Now()
+	}
 	err := Transaction(ctx, db, options, func(tx *sql.Tx) error {
 		started = time.Now()
-		if err := tx.QueryRowContext(
+		if observe != nil {
+			timing.Begin = started.Sub(beginStarted)
+			timing.NameAttempted = true
+		}
+		err := tx.QueryRowContext(
 			ctx,
 			`SELECT pg_backend_pid() FROM set_config('application_name', $1, true)`, operation,
-		).Scan(&pid); err != nil {
+		).Scan(&pid)
+		if observe != nil {
+			timing.Name = time.Since(started)
+		}
+		if err != nil {
 			return fmt.Errorf("name PostgreSQL transaction: %w", err)
 		}
 		return f(tx)
 	})
 	ended := time.Now()
+	if observe != nil {
+		if !timing.NameAttempted {
+			timing.Begin = ended.Sub(beginStarted)
+		}
+		observe(timing)
+	}
 	if pid != 0 && ended.Sub(started) >= time.Second {
 		slog.WarnContext(
 			ctx, "slow PostgreSQL transaction",
@@ -98,6 +140,12 @@ func NamedTransaction(ctx context.Context, db *sql.DB, options sql.TxOptions, op
 			operation, pid, started.UTC().Format(time.RFC3339Nano), ended.Sub(started).Round(time.Millisecond), ctx.Err(), err)
 	}
 	return err
+}
+
+// SnapshotOptions keeps related reads on one read-only PostgreSQL snapshot.
+// At the default isolation level each statement can see a different commit.
+func SnapshotOptions() sql.TxOptions {
+	return sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
 }
 
 // ReadTransaction runs f in a read-only transaction and rolls it back after the read.

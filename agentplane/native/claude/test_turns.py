@@ -114,7 +114,16 @@ async def test_baseline_turn(claude: ClaudeLauncher, anthropic_messages: Anthrop
 
         assert (await prompt.result()).result == "CAPTURE_BASELINE_OK"
         assert run.running
-    frames.assert_success(run.native_frames(), "CAPTURE_BASELINE_OK")
+    captured = run.native_frames()
+    frames.assert_success(captured, "CAPTURE_BASELINE_OK")
+    # A UUID is enough for lifecycle receipts even with input replay off.
+    parsed = frames.parse(captured)
+    assert not any(isinstance(frame, wire.UserFrame) and frame.is_replay for frame in parsed)
+    assert [(frame.command_uuid, frame.state) for frame in parsed if isinstance(frame, wire.CommandLifecycleFrame)] == [
+        (prompt.uuid, wire.CommandState.QUEUED),
+        (prompt.uuid, wire.CommandState.STARTED),
+        (prompt.uuid, wire.CommandState.COMPLETED),
+    ]
 
 
 async def test_idle_resume_replays_the_transcript_from_disk(

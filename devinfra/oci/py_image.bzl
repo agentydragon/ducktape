@@ -4,10 +4,11 @@ Uses aspect_rules_py's py_image_layer for multi-layer OCI images
 (interpreter, site-packages, app code) on a debian-slim base with bash.
 The aspect py_binary launcher is a bash script that sets up a venv and
 exec's the Python interpreter, so the base image must provide /bin/bash.
+Usage and the base-image decision: <docs/adr_python_oci_images.md>.
 """
 
-load("@aspect_rules_py//py:defs.bzl", "py_image_layer")
-load("@rules_oci//oci:defs.bzl", "oci_image")
+load("@aspect_rules_py//py:defs.bzl", "py_binary", "py_image_layer")
+load("@rules_oci//oci:defs.bzl", "oci_image", "oci_load")
 load("@rules_pkg//pkg:providers.bzl", "PackageSymlinkInfo")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 
@@ -55,20 +56,42 @@ def py_image_env(binary_name = None, extra_env = {}):
     env.update(extra_env)
     return env
 
-def py_oci_image(name, binary_name, layer_name = "layers", uid = "1000", title = None, visibility = None):
-    """Package one local aspect py_binary on Debian slim, running as its layer owner.
+def py_oci_image(
+        name,
+        module,
+        binary_name = None,
+        data = [],
+        layer_name = "layers",
+        uid = "1000",
+        title = None,
+        local_repo = None,
+        load_visibility = None,
+        visibility = None):
+    """Package one local Python module on Debian slim, running as its layer owner.
 
     The launcher creates the venv under the runfiles tree at startup. Keep the
     layer owner, group and runtime user together so that directory stays writable.
 
     Args:
         name: Image target.
-        binary_name: Local aspect py_binary target name, without a leading colon.
+        module: Local library name. The launcher runs <module>.py as __main__.
+        binary_name: Launcher target and executable name. Defaults to <module>_bin.
+        data: Extra runfiles for the launcher, such as a frontend bundle.
         layer_name: Target name for the Python layers.
         uid: Numeric user and group ID as a string.
         title: Optional OCI title.
+        local_repo: When set, declare a local <repo>:latest loader. The target
+            replaces the image suffix with load (e.g. server_image -> server_load).
+        load_visibility: Visibility of the optional loader.
         visibility: Image visibility.
     """
+    binary_name = binary_name or module + "_bin"
+    py_binary(
+        name = binary_name,
+        data = data,
+        main = module + ".py",
+        deps = [":" + module],
+    )
     py_image_layer(
         name = layer_name,
         binary = ":" + binary_name,
@@ -88,6 +111,13 @@ def py_oci_image(name, binary_name, layer_name = "layers", uid = "1000", title =
         user = uid + ":" + uid,
         visibility = visibility,
     )
+    if local_repo:
+        oci_load(
+            name = name.removesuffix("image") + "load",
+            image = ":" + name,
+            repo_tags = [local_repo + ":latest"],
+            visibility = load_visibility,
+        )
 
 _PY_TOOLCHAIN_TYPE = "@bazel_tools//tools/python:toolchain_type"
 

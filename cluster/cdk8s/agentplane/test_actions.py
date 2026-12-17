@@ -1,10 +1,11 @@
-"""The MCP authority's public HTTPRoute exposes protocol paths and nothing private."""
+"""Action Service routes, workload credentials, and direct and delegated service access."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_bazel
@@ -13,7 +14,8 @@ from cdk8s_plus_34 import EnvValue
 from jsonschema import Draft202012Validator
 from more_itertools import one
 
-from agentplane.action_service.catalog import ExecutionProfile
+from agentplane.action_service import config_pb2
+from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -30,14 +32,15 @@ from cluster.cdk8s.agentplane import (
     environment_service,
     history_service,
     mcp_edge,
+    mounted_settings,
     runner_gateway,
     staging,
     workload_tls,
 )
-from cluster.cdk8s.agentplane.environment import ServiceActionGroupProps
+from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.public_coder import egress as public_coder_egress
-from cluster.cdk8s.testing.manifests import config_map_yaml, find_resource
+from cluster.cdk8s.testing.manifests import find_resource
 from cluster.cdk8s.testing.promtool import PromtoolRules
 
 # types-jsonschema imports referencing in its stubs.
@@ -59,6 +62,23 @@ _MCP_PROTOCOL_PATHS = {
 }
 
 
+def _render_actions(app: App, env: Environment) -> list[dict[str, Any]]:
+    chart = Chart(app, "actions-test", disable_resource_name_hashes=True)
+    # Supply all peers so the tests can detect an unused peer in the settings or egress policy.
+    actions.Actions(
+        chart,
+        "actions",
+        env,
+        database_url=EnvValue.from_value("postgres://unused"),
+        history=history_service.service(env.namespace),
+        dispatcher=runner_gateway.sessions_service(env.namespace),
+        environment_service_endpoint=environment_service.environments_service(env.namespace),
+        placement=None,
+        registry_secret_name=None,
+    ).add_platform_resources()
+    return chart.to_json()
+
+
 def test_public_route_exposes_protocol_paths_only(staging_manifests: list[dict[str, Any]]) -> None:
     route = find_resource(staging_manifests, "HTTPRoute", "mcp-edge-mcp")
     paths = set()
@@ -77,9 +97,10 @@ def test_action_client_metadata_route_targets_mcp_edge(staging_manifests: list[d
     metadata = staging.ENV.actions.mcp_client_metadata
     assert metadata is not None
     edge = mcp_edge.http_service(staging.ENV.namespace)
-    assert route["spec"]["hostnames"] == [metadata.url.host]
+    url = urlsplit(metadata.url)
+    assert route["spec"]["hostnames"] == [url.hostname]
     rule = one(route["spec"]["rules"])
-    assert one(rule["matches"])["path"] == {"type": "Exact", "value": metadata.url.path}
+    assert one(rule["matches"])["path"] == {"type": "Exact", "value": url.path}
     backend = one(rule["backendRefs"])
     assert backend["name"] == edge.name
     assert backend["port"] == edge.port.number
@@ -107,19 +128,7 @@ def test_workload_tls_is_mounted_when_optional_secrets_are_unconfigured(scratch_
     )
     assert props.orchestration_v1 is not None
     env = replace(staging.ENV, actions=props)
-    chart = Chart(scratch_app, "actions-without-secrets", disable_resource_name_hashes=True)
-    actions.Actions(
-        chart,
-        "actions",
-        env,
-        database_url=EnvValue.from_value("postgres://unused"),
-        history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
-        placement=None,
-        registry_secret_name=None,
-    )
-    docs = chart.to_json()
+    docs = _render_actions(scratch_app, env)
     pod = one(doc for doc in docs if doc["kind"] == "Deployment")["spec"]["template"]["spec"]
     container = one(container for container in pod["containers"] if container["name"] == "actions")
     tls_volume = one(
@@ -135,18 +144,7 @@ def actions_without_sampler(scratch_app_factory: Callable[[], App]) -> list[dict
         namespace="agentplane-test",
         actions=replace(staging.ENV.actions, central_sampler_session_delegation=False),
     )
-    chart = Chart(scratch_app_factory(), "delegation-actions", disable_resource_name_hashes=True)
-    component = actions.Actions(
-        chart,
-        "actions",
-        env,
-        database_url=EnvValue.from_value("postgres://unused"),
-        history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
-    )
-    component.add_platform_resources()
-    return chart.to_json()
+    return _render_actions(scratch_app_factory(), env)
 
 
 def test_action_replica_alert(actions_without_sampler: list[dict[str, Any]], promtool: PromtoolRules) -> None:
@@ -186,7 +184,7 @@ def test_gaffer_policy_approves_only_scoped_branch_and_pr_requests(staging_manif
 
 @pytest.fixture(scope="module")
 def staging_settings(staging_manifests: list[dict[str, Any]]) -> dict[str, Any]:
-    return config_map_yaml(staging_manifests, f"{actions.NAME}-settings", "settings.yaml")
+    return mounted_settings.actions(staging_manifests)
 
 
 def test_staging_sampler_delegation_and_credential_files(
@@ -272,7 +270,7 @@ def test_actions_push_otlp_metrics(staging_manifests: list[dict[str, Any]]) -> N
 def test_disabling_sampler_delegation_removes_its_caller_and_ingress_rule(
     actions_without_sampler: list[dict[str, Any]],
 ) -> None:
-    settings = config_map_yaml(actions_without_sampler, f"{actions.NAME}-settings", "settings.yaml")
+    settings = mounted_settings.actions(actions_without_sampler)
     assert not settings.get("session_delegation_service")
     policy = find_resource(actions_without_sampler, "CiliumNetworkPolicy", actions.NAME)
     sampler = central_sampler.service(policy["metadata"]["namespace"]).pods.cilium
@@ -333,7 +331,6 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     ]:
         peer = staging_settings[peer_name]
         assert peer["target"] == target
-        assert peer["token_file"] == ""
         tls = peer["tls"]
         assert tls["server_uri"] == server_uri
         assert certificate["spec"]["uris"] == [tls["client_uri"]]
@@ -398,26 +395,8 @@ def test_service_action_groups_scope_peers_and_egress(
             history=group if group_key == actions.HISTORY_GROUP else None,
         ),
     )
-    chart = Chart(scratch_app, f"only-{group_key}", disable_resource_name_hashes=True)
-    component = actions.Actions(
-        chart,
-        "actions",
-        env,
-        database_url=EnvValue.from_value("postgres://unused"),
-        history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=(
-            environment_service.environments_service(env.namespace)
-            if actions.environment_service_required(env)
-            else None
-        ),
-        placement=None,
-        registry_secret_name=None,
-    )
-    component.add_platform_resources()
-    docs = chart.to_json()
-
-    settings = config_map_yaml(docs, f"{actions.NAME}-settings", "settings.yaml")
+    docs = _render_actions(scratch_app, env)
+    settings = mounted_settings.actions(docs)
     assert set(settings["action_groups"]) & {
         actions.ENVIRONMENTS_GROUP,
         actions.SESSIONS_GROUP,
@@ -453,23 +432,8 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
             staging.ENV.actions, orchestration_v1=orchestration, environments=None, sessions=None, history=None
         ),
     )
-    chart = Chart(scratch_app, "orchestration-direct", disable_resource_name_hashes=True)
-    actions.Actions(
-        chart,
-        "actions",
-        env,
-        database_url=EnvValue.from_value("postgres://unused"),
-        history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=(
-            environment_service.environments_service(env.namespace)
-            if actions.environment_service_required(env)
-            else None
-        ),
-        placement=None,
-        registry_secret_name=None,
-    )
-    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    docs = _render_actions(scratch_app, env)
+    settings = mounted_settings.actions(docs)
     assert "session_dispatcher" in settings
     assert "history_service" in settings
     assert "environment_service" in settings
@@ -483,8 +447,14 @@ def test_orchestration_direct_mode_does_not_enable_delegation(scratch_app: App) 
 def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App) -> None:
     assert staging.ENV.actions.orchestration_v1 is not None
     profiles = {
-        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
-        "broker": ExecutionProfile(mode="action_service", description="Use Action Service authority."),
+        "caller": config_pb2.ExecutionProfile(
+            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+            description="Use the submitting Identity.",
+        ),
+        "broker": config_pb2.ExecutionProfile(
+            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+            description="Use Action Service authority.",
+        ),
     }
     orchestration = replace(
         staging.ENV.actions.orchestration_v1,
@@ -505,20 +475,8 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
         history=None,
     )
     env = replace(staging.ENV, actions=props)
-    chart = Chart(scratch_app, "orchestration-profiles", disable_resource_name_hashes=True)
-    actions.Actions(
-        chart,
-        "actions",
-        env,
-        database_url=EnvValue.from_value("postgres://unused"),
-        history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
-        placement=None,
-        registry_secret_name=None,
-    )
-
-    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    docs = _render_actions(scratch_app, env)
+    settings = mounted_settings.actions(docs)
     group = settings["action_groups"][actions.ORCHESTRATION_GROUP]
     assert "configured caller_identity profiles" in group["description"]
     assert "selected profile where offered" in group["executor"]["description"]
@@ -537,8 +495,14 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
 
 def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
     profiles = dict(staging.ENV.actions.execution_profiles) | {
-        "caller": ExecutionProfile(mode="caller_identity", description="Use the submitting Identity."),
-        "service": ExecutionProfile(mode="action_service", description="Use History's service reader role."),
+        "caller": config_pb2.ExecutionProfile(
+            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+            description="Use the submitting Identity.",
+        ),
+        "service": config_pb2.ExecutionProfile(
+            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+            description="Use History's service reader role.",
+        ),
     }
     history_actions = {
         "get_session_summary": frozenset({"caller", "service"}),
@@ -560,21 +524,10 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
             history=history_group,
         ),
     )
-    chart = Chart(scratch_app, "history-actions", disable_resource_name_hashes=True)
-    actions.Actions(
-        chart,
-        "actions",
-        env,
-        database_url=EnvValue.from_value("postgres://unused"),
-        history=history_service.service(env.namespace),
-        dispatcher=runner_gateway.sessions_service(env.namespace),
-        environment_service_endpoint=environment_service.environments_service(env.namespace),
-        placement=None,
-        registry_secret_name=None,
-    )
-
-    settings = config_map_yaml(chart.to_json(), f"{actions.NAME}-settings", "settings.yaml")
+    docs = _render_actions(scratch_app, env)
+    settings = mounted_settings.actions(docs)
     group = settings["action_groups"][actions.HISTORY_GROUP]
+    assert "environment_service" not in settings
     assert group["executor"]["kind"] == "history"
     assert set(group["actions"]) == set(history_actions)
     assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]

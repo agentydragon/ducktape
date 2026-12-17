@@ -74,10 +74,12 @@ if (publication) {
   } else {
     assert.equal(result.status, 1, result.stderr);
     assert.equal(verdict.status, "rejected");
-    if (verdict.guarantee === "all-outcomes") {
-      assert.equal(verdict.reference.end, "stopped");
+    assert.ok(["all-outcomes", "up-to-stop"].includes(verdict.guarantee));
+    if (verdict.reference.end === "stopped") {
       assert.match(verdict.reason, /reference startup stopped at schedule position/);
+      assert.ok(verdict.reason.endsWith(verdict.reference.reason));
     } else {
+      assert.equal(verdict.reference.end, "normal");
       assert.equal(verdict.guarantee, "up-to-stop");
       assert.match(verdict.reason, /startup requires all-outcomes equivalence/);
     }
@@ -108,6 +110,7 @@ const report = {
     coverage: verdict.guarantees?.[i]?.coverage,
   })),
   guarantee: verdict.guarantee,
+  allOutcomesFailure: verdict.allOutcomesFailure,
   reference: verdict.reference,
   // A refused run of owners is one refusal whose request lists its `moves`.
   refused: verdict.refused

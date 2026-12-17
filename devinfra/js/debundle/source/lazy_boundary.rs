@@ -7,6 +7,29 @@ use std::collections::BTreeSet;
 use swc_ecma_ast::*;
 use swc_ecma_visit::{Visit, VisitWith};
 
+/// Skip callable bodies entirely, but still visit computed keys and eager class parts.
+/// Unlike `impl_lazy_callable_visits!`, these visitors never enter a deeper lazy scope.
+#[macro_export]
+macro_rules! impl_eager_only_visits {
+    () => {
+        fn visit_function(&mut self, _node: &Function) {}
+        fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
+        fn visit_method_prop(&mut self, node: &MethodProp) {
+            node.key.visit_with(self);
+        }
+        fn visit_getter_prop(&mut self, node: &GetterProp) {
+            node.key.visit_with(self);
+        }
+        fn visit_setter_prop(&mut self, node: &SetterProp) {
+            node.key.visit_with(self);
+        }
+
+        fn visit_class_member(&mut self, member: &ClassMember) {
+            $crate::visit_eager_member_parts(self, member);
+        }
+    };
+}
+
 #[macro_export]
 macro_rules! impl_lazy_callable_visits {
     () => {
@@ -141,17 +164,6 @@ pub fn lazy_visit_may_skip<V: LazyBoundary, N: VisitWith<V>>(v: &mut V, node: &N
     node.visit_children_with(v);
     v.position().may_skip_await_depth -= 1;
     v.position().past_await = before;
-}
-
-/// Walk a `for…in`/`for…of` loop with the pre-loop await state restored after it:
-/// the loop may bind and may not run at all, so awaits inside its head and body do
-/// not defer the code after it. `lazy_visit_may_skip` also counts an optional path,
-/// which the write-recording collectors do not want, so they call this instead and
-/// do their head work in `visit_for_head`, which the walk below reaches.
-pub fn lazy_visit_binding_loop<V: LazyBoundary, N: VisitWith<V>>(v: &mut V, node: &N) {
-    let before_loop = v.position().past_await;
-    node.visit_children_with(v);
-    v.position().past_await = before_loop;
 }
 
 pub fn lazy_visit_function<V: LazyBoundary>(v: &mut V, node: &Function) {
@@ -292,58 +304,6 @@ pub fn visit_eager_member_parts<V: Visit>(v: &mut V, member: &ClassMember) {
                 value.visit_with(v);
             }
         }
-    }
-}
-
-/// Finds an `await` outside lazy scopes: function, arrow, method and
-/// accessor bodies and class instance-field initializers may contain
-/// `await` without making the module a top-level-await module.
-#[derive(Default)]
-struct TopLevelAwaitFinder {
-    found: bool,
-}
-
-pub fn module_has_top_level_await(module: &Module) -> bool {
-    module.body.iter().any(item_has_top_level_await)
-}
-
-pub fn item_has_top_level_await(item: &ModuleItem) -> bool {
-    let mut finder = TopLevelAwaitFinder::default();
-    item.visit_with(&mut finder);
-    finder.found
-}
-
-impl Visit for TopLevelAwaitFinder {
-    fn visit_await_expr(&mut self, _node: &AwaitExpr) {
-        self.found = true;
-    }
-
-    fn visit_for_of_stmt(&mut self, node: &ForOfStmt) {
-        self.found |= node.is_await;
-        node.visit_children_with(self);
-    }
-
-    fn visit_using_decl(&mut self, node: &UsingDecl) {
-        self.found |= node.is_await;
-        node.visit_children_with(self);
-    }
-
-    // Lazy boundaries — `await` inside any of these is the body's
-    // own concern (and only legal if the body is itself `async`).
-    fn visit_function(&mut self, _node: &Function) {}
-    fn visit_arrow_expr(&mut self, _node: &ArrowExpr) {}
-    fn visit_method_prop(&mut self, node: &MethodProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_getter_prop(&mut self, node: &GetterProp) {
-        node.key.visit_with(self);
-    }
-    fn visit_setter_prop(&mut self, node: &SetterProp) {
-        node.key.visit_with(self);
-    }
-
-    fn visit_class_member(&mut self, member: &ClassMember) {
-        visit_eager_member_parts(self, member);
     }
 }
 

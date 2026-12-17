@@ -1,7 +1,9 @@
 module
 
-public import EsmSplit.CoreJS.AuthenticatedSource
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.LinkedInput
+public import EsmSplit.ESTreeUnits
 public import EsmSplit.ModuleFiles
 
 public section
@@ -13,7 +15,7 @@ private def observe (program : Program) (state : State World.probe) : Except Str
   let some cell := exports.lookup "observations" | throw "missing observations"
   let read : M World.probe Json := do
     let value ← readCell cell
-    let get (key : String) := getProp (callFn 256) value (.str key)
+    let get (key : String) := getProp (Machine.call 256) value (.str key)
     let .num length ← get "length" | unknown "expected a result array"
     let mut items := #[]
     for i in [:length.toUInt64.toNat] do
@@ -33,8 +35,10 @@ def main (args : List String) : IO Unit := do
   let [input] := args | throw (IO.userError "expected one source path")
   let source ← IO.FS.readFile input
   let ast := (← loadModule input).program
-  let decoded ← IO.ofExcept (AuthenticatedSource.decodeIndexedSource ast source "entry.mjs")
-  match runProgram World.probe [] 256 decoded.program with
+  let nodes ← IO.ofExcept (ESTreeUnits.checkedNodes ast source)
+  let decoded ← IO.ofExcept
+    (LinkedInput.decodeSingletonSourceNodes nodes "entry.mjs" (profile := .worldReferences))
+  match Machine.runProgram World.probe [] 256 decoded.program with
   | .ok () state => IO.println (← IO.ofExcept (observe decoded.program state)).compress
   | .unknown why _ => IO.println (Json.mkObj [("unknown", toJson why.message)]).compress
   | .throw (.error .type why) _ =>

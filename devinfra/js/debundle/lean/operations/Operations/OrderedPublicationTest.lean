@@ -80,6 +80,17 @@ private def run (raises : Bool) (p : Program) :=
   attempt (link p >>= fun ms => DirectCallSchedule.run (dispatch raises) 64 (unitsOf ms))
     (initialState World.probe p.regions [])
 
+private def checkCells {w : World} (names : EntryExports.Bindings) (p : Program)
+    (s : State w) (raises : Bool) : IO Unit := do
+  let some cells := exports w p | throw (IO.userError "missing exports")
+  for (name, expected) in [("live", some (.num 4 : Val)),
+      ("result", if raises then none else some (.num 4)),
+      ("done", if raises then none else some (.num 1))] do
+    let some addr := names.lookup name | throw (IO.userError s!"missing source export {name}")
+    unless cells.lookup name == some addr do throw (IO.userError s!"changed export address for {name}")
+    let some cell := s.cellAt addr | throw (IO.userError s!"missing cell {name}")
+    unless cell.value == expected do throw (IO.userError s!"wrong initialization or value of {name}")
+
 def main : IO Unit := do
   repeatedCalls
   let entry := "entry.mjs"
@@ -108,6 +119,13 @@ def main : IO Unit := do
         have verified := startup.readback (actual := .ok state.checked.program) rfl
         have observations := (GraphState.orderedPublication accepted verified ordered).2.2 before original
           (List.mem_of_find?_eq_some found) names resolved
+        -- Normal startup leaves both cells holding 4. A later throw distinguishes them.
+        if names.lookup "live" == names.lookup "result" then throw (IO.userError "aliased live and result")
+        let world := (HostPromise.premisesFor state.promises).startupWorld deployment.world
+        for p in [state.installed, startup.candidate] do
+          let .ok () final := Machine.runProgram world state.startupDisplay referenceFuel p
+            | throw (IO.userError "machine startup did not complete")
+          checkCells names p final false
         for raises in [false, true] do
           match done : run raises state.installed with
           | .ok outcome final =>
@@ -120,13 +138,7 @@ def main : IO Unit := do
               let .ok exit s := run raises p | throw (IO.userError "unexpected stop")
               unless s.out == #["called"] && (if raises then exit matches .error (.num 4) else exit matches .ok ()) do
                 throw (IO.userError "wrong effects or exit")
-              let some cells := exports World.probe p | throw (IO.userError "missing exports")
-              for (name, expected) in [("live", some (.num 4 : Val)),
-                  ("result", if raises then none else some (.num 4)),
-                  ("done", if raises then none else some (.num 1))] do
-                let some cell := cells.lookup name >>= s.cellAt | throw (IO.userError s!"missing cell {name}")
-                unless cell.value == expected do
-                  throw (IO.userError s!"wrong initialization or value of {name}")
+              checkCells names p s raises
           | _ => throw (IO.userError "missing original ending")
 
 end

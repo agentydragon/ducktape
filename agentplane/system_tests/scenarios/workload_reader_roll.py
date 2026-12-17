@@ -12,7 +12,7 @@ from tenacity import AsyncRetrying, retry_if_exception_type, retry_if_result, st
 
 from agentplane.action_service.api.contracts import action_service_pb2
 from agentplane.crd_group import GROUP
-from agentplane.egress.settings import Settings as EgressSettings
+from agentplane.egress.settings import CONFIG_FILE_ENV
 from agentplane.net.peertls.config import ACTIONS_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, NOTIFICATIONS_URI
 from agentplane.system_tests.deployment import svid_box
 from agentplane.system_tests.driver.action_cli import CLI, submission
@@ -462,7 +462,7 @@ async def live_session_continues_after_the_reader_roll(
                 await check_next_turn("after-notifications-rbac", "Read the marker after Notifications RBAC cleanup.")
             await check_subscription()
             # Replace and restore the Egress Pod template with selector-free settings.
-            egress_settings = await _mounted_config_map(cluster, "egress", "proxy", EgressSettings.config_file_env)
+            egress_settings = await _mounted_config_map(cluster, "egress", "proxy", CONFIG_FILE_ENV)
             async with _roll_settings(cluster, "egress", egress_settings, "settings.yaml", {}):
                 assert await credential_id() == original_credential_id
                 await check_next_turn("after-egress-settings-roll", "Read the marker after the Egress rollout.")

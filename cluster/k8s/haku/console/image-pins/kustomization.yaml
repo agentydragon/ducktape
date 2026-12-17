@@ -1,7 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
-  - name: git.allegedly.works/ducktape-ci/haku-console
-    newTag: devel-20261203150401-4fa2149 # {"$imagepolicy": "flux-system:haku-console:tag"}
-  - name: git.allegedly.works/ducktape-ci/haku-console-static
-    newTag: devel-20261212134835-b29ac3c # {"$imagepolicy": "flux-system:haku-console-static:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console
+    newTag: devel-20261216025555-9e6bab8 # {"$imagepolicy": "flux-system:haku-console:tag"}
+  - name: registry-gitlab.allegedly.works/agentydragon/ducktape/haku-console-static
+    newTag: devel-20261216025759-9e6bab8 # {"$imagepolicy": "flux-system:haku-console-static:tag"}

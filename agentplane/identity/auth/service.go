@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	"google.golang.org/grpc/codes"
@@ -37,14 +38,23 @@ func (DelegatedServiceIdentityAdmission) isAdmission() {}
 // ServiceDelegator is a method-scoped grant to assert Identities. Direct component
 // authority and Connection provenance require their own grants.
 type ServiceDelegator struct {
-	SPIFFEID             string `mapstructure:"spiffe_id" yaml:"spiffe_id" json:"spiffe_id"`
-	ConnectionProvenance bool   `mapstructure:"connection_provenance" yaml:"connection_provenance" json:"connection_provenance"`
+	SPIFFEID             string
+	ConnectionProvenance bool
 }
 
 // ServiceDelegationConfig scopes certificate actors to methods selected by the receiving service.
 type ServiceDelegationConfig struct {
-	Actors  []ServiceDelegator `mapstructure:"actors"`
-	Methods []string           `mapstructure:"methods"`
+	Actors  []ServiceDelegator
+	Methods []string
+}
+
+// ServiceDelegationFromConfig is the runtime form of a `service_delegation` settings block.
+func ServiceDelegationFromConfig(settings *delegationconfig.ServiceDelegation) ServiceDelegationConfig {
+	actors := make([]ServiceDelegator, 0, len(settings.GetActors()))
+	for _, actor := range settings.GetActors() {
+		actors = append(actors, ServiceDelegator{SPIFFEID: actor.GetSpiffeId()})
+	}
+	return ServiceDelegationConfig{Actors: actors, Methods: settings.GetMethods()}
 }
 
 func (c ServiceDelegationConfig) Validate() error {

@@ -79,9 +79,6 @@ releases:
     tests:             (optional) Bazel test targets to run before publishing
     nixPackage:        (optional, default false) enables the PR gate's Nix build check
                        for the release's package (see nix/flake/artifact-checks.nix)
-    bazelFlags:        (optional) extra flags passed to bazel build
-    releaseMetadata:   (optional, default false) upload a <binary>.release.json per release binary
-    metadataPlatform:  (optional) `platforms` string in that release.json
 ```
 
 Every pin assigned to a release has equal standing. `release-artifact` hashes
@@ -122,12 +119,12 @@ Release creation dates never order promotions: an A → B → A revert selects t
 existing A release again. Old or feature-branch CI runs cannot select pins,
 including after a newer CI source requested A without changing any pins.
 
-| Artifact category                                       | Evidence for the desired release tag                                                                                                                    |
-| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Normal workspace targets and skills                     | Deterministic normal-build invocation, exact source, full-sweep patterns, Bazel options and RBE image                                                   |
-| Manual targets, external targets, custom configurations | Same run/attempt's successful package release job and successful deterministic unstamped build, with exact source, targets and observable Bazel options |
-| Multiple assets on one release                          | Complete target/filename/digest set from one invocation; all pins in the group update together                                                          |
-| Stamped assets                                          | Tag identity comes from the unstamped build; downloaded bytes must match GitHub's published asset SHA-256                                               |
+| Artifact category                   | Evidence for the desired release tag                                                                                                                    |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal workspace targets and skills | Deterministic normal-build invocation, exact source, full-sweep patterns, Bazel options and RBE image                                                   |
+| Manual and external targets         | Same run/attempt's successful package release job and successful deterministic unstamped build, with exact source, targets and observable Bazel options |
+| Multiple assets on one release      | Complete target/filename/digest set from one invocation; all pins in the group update together                                                          |
+| Stamped assets                      | Tag identity comes from the unstamped build; downloaded bytes must match GitHub's published asset SHA-256                                               |
 
 A terminal failed workspace build can identify complete outputs already present
 in a published release, just as the release planner skips unchanged content.
@@ -195,13 +192,6 @@ checked-out pin file.
 
 ### Notes on specific entries
 
-**`debundle.bazelFlags: "-c opt --@rules_rust//:extra_rustc_flag=-Cdebuginfo=1"`**
-
-Ship an optimized binary — opt-level=3 LLVM optimizations, debug-assertions
-off. Cuts `modules propose` wall on the tana corpus from ~5 min to ~45 s
-(7x). `-Cdebuginfo=1` (line tables only) preserves addr2line + inlined-frame
-resolution for downstream perf profiling at ~5–10% size cost.
-
 **`aiquota` / `aiquota-extension`**
 
 Two pins ship on one release tag: the Python wheel and the GNOME Shell
@@ -234,4 +224,4 @@ Keep that bootstrap command independent of the standalone `bbr` wheel when
 changing CI prerequisites: an older pinned wheel cannot supply a newly added
 entry point. The wheel pin is in
 [`nix/artifact-pins.json`](../../nix/artifact-pins.json); interactive
-[`bbr`](../buildbuddy/bbr.py) delegates repository defaults to the same native `.bbrc`.
+[`bbr`](../buildbuddy/bbr/bbr.py) delegates repository defaults to the same native `.bbrc`.

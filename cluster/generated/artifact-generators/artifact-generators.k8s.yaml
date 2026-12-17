@@ -23,11 +23,6 @@ spec:
       name: agentplane-staging-delivery
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/agentplane-staging/db-backups/**"
-          to: "@artifact/cluster/generated/agentplane-staging/db-backups/"
-      name: agentplane-staging-db-backups
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/k8s/monitoring/**"
           to: "@artifact/cluster/k8s/monitoring/"
       name: monitoring-stack
@@ -141,11 +136,6 @@ spec:
         - from: "@repo/cluster/generated/gitlab/gitops/**"
           to: "@artifact/cluster/generated/gitlab/gitops/"
       name: gitlab-gitops
-      originRevision: "@repo"
-    - copy:
-        - from: "@repo/cluster/generated/gitlab/integrations/**"
-          to: "@artifact/cluster/generated/gitlab/integrations/"
-      name: gitlab-integrations
       originRevision: "@repo"
     - copy:
         - from: "@repo/cluster/k8s/forgejo-images/**"

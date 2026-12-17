@@ -5,8 +5,7 @@ write-scoped Airlock provider (`cluster/cdk8s/airlock.py`'s `OAUTH_CONFIG`) whos
 ESO-mirrored into *this namespace only* -- never into claude-sandbox, haku-sandbox, or
 agentplane-staging directly. The agent reaches Gmail/Calendar only through agentplane's
 approval-gated MCP tool calls; it never holds the raw Google token. See
-`plans/personal_agents/personal_data_agent.md` and `docs/personal_agents/verdicts.md` for why
-that boundary matters.
+`docs/personal_agents/verdicts.md` § Credentials for why that boundary matters.
 
 Everything google-mcp needs is generated into one Kustomization, mirroring ha_mcp.py's shape:
 its Namespace, ConfigMap-free Deployment/Service/CiliumNetworkPolicy, and its own ESO-minted
@@ -47,10 +46,7 @@ from cluster.cdk8s import cilium, namespaces, pod_policy
 from cluster.cdk8s.agentplane import actions
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.forgejo_registry.pull_credentials import (
-    forgejo_images_creds_external_secret,
-    forgejo_images_creds_secret_ref,
-)
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.probes import http_probe
@@ -64,7 +60,7 @@ _CPU_REQUEST_MILLIS = 50
 _MEMORY_LIMIT_MIB = 512
 OUTPUT_DIR = f"{GENERATED_ROOT}/{NAME}"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/google-mcp-image-pins"
-_IMAGE_NAME = "git.allegedly.works/ducktape-ci/google-mcp"
+_IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/google-mcp"
 _PLACEHOLDER_TAG = "unset"
 SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=8080))
 # The caller-facing bearer this chart mints.
@@ -89,7 +85,6 @@ class GoogleMcpApp(Construct):
         mint_bearer_secret(
             self, "bearer-external-secret", target=BEARER, creation_policy=ExternalSecretSpecTargetCreationPolicy.OWNER
         )
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=NAME)
         deployment = self._add_deployment()
         self._add_service(deployment)
         self._add_network_policy()
@@ -111,7 +106,9 @@ class GoogleMcpApp(Construct):
             replicas=1,
             strategy=DeploymentStrategy.recreate(),
             select=False,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             automount_service_account_token=False,
             enable_service_links=False,
             security_context=PodSecurityContextProps(ensure_non_root=True, user=1000, group=1000),

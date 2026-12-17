@@ -50,6 +50,7 @@ resource isolation, and failure behavior of that arrangement have been evaluated
 
 ## Source ownership
 
+- `envpolicy/` translates the Executor environment policy for Codex and builds native child environments.
 - `native/`: process, session and file ownership.
 - `typedbackend/` and `typedproxy/`: internal typed operations and Runtime admission.
 - `adapter/`: typed Executor RPCs and health probing over the Codex exec-server protocol (the `codex` implementation).

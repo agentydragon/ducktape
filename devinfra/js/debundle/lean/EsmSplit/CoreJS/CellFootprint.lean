@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Reachability
+public import EsmSplit.CoreJS.BindingUpdate
+public import EsmSplit.CoreJS.CellsAgree
 
 @[expose] public section
 
@@ -17,54 +18,12 @@ namespace CoreJS
 
 variable {W : World} {α β : Type}
 
-/-- The complete binding record matters: assignment observes initialization and mutability as well as its value. -/
-def CellsAgree (cells : Addr → Prop) (s t : State W) : Prop :=
-  ∀ a, cells a → s.cellAt a = t.cellAt a
-
-theorem CellsAgree.refl (cells : Addr → Prop) (s : State W) : CellsAgree cells s s := fun _ _ => rfl
-
-theorem CellsAgree.symm {cells : Addr → Prop} {s t : State W} (h : CellsAgree cells s t) :
-    CellsAgree cells t s := fun a ha => (h a ha).symm
-
-theorem CellsAgree.mono {cells cells' : Addr → Prop} {s t : State W} (h : CellsAgree cells s t)
-    (hs : ∀ a, cells' a → cells a) : CellsAgree cells' s t := fun a ha => h a (hs a ha)
-
 theorem CellsAgree.assign {cells : Addr → Prop} {s t : State W} (h : CellsAgree cells s t)
     (a : Addr) (v : Val) : CellsAgree cells (s.assign a v) (t.assign a v) := by
   intro c hc
   by_cases he : c = a
   · subst c; rw [State.cellAt_assign_self, State.cellAt_assign_self, h a hc]
   · rw [State.cellAt_assign_other _ _ _ _ he, State.cellAt_assign_other _ _ _ _ he, h c hc]
-
-private theorem array_modify_comm {γ : Type} (xs : Array γ) {i j : Nat} (f g : γ → γ)
-    (hne : i ≠ j) : (xs.modify i f).modify j g = (xs.modify j g).modify i f := by
-  apply Array.ext_getElem?
-  intro k
-  by_cases hi : i = k <;> by_cases hj : j = k <;> simp_all [Array.getElem?_modify]
-
-private theorem array_modify_same {γ : Type} (xs : Array γ) (i : Nat) (f g : γ → γ) :
-    (xs.modify i f).modify i g = xs.modify i (fun x => g (f x)) := by
-  apply Array.ext_getElem?
-  intro k
-  by_cases hi : i = k <;> simp [Array.getElem?_modify, hi, Option.map_map, Function.comp_def]
-
-/-- Disjoint assignments commute even at missing addresses, without identifying states by lookup observations. -/
-theorem State.assign_comm (s : State W) (a b : Addr) (v w : Val) (hne : a ≠ b) :
-    (s.assign a v).assign b w = (s.assign b w).assign a v := by
-  simp only [State.assign]
-  congr 1
-  by_cases hr : a.region = b.region
-  · have hi : a.index ≠ b.index := by
-      intro he
-      exact
-        hne
-          (by
-            cases a; cases b; simp_all)
-    simp only [hr, array_modify_same]
-    congr 1
-    funext bs
-    exact array_modify_comm bs _ _ hi
-  · exact array_modify_comm s.cells _ _ hr
 
 abbrev CellPatch :=
   List (Addr × Val)
@@ -333,9 +292,23 @@ theorem cellFootprint_readVar (env : Env) (x : Name) :
       (cellFootprint_throwErr (W := W) .reference s!"{x} is not defined")
   | some a =>
     simp only [readVar, hx]
-    exact
-      (cellFootprint_readInitialized (W := W) a s!"cannot access '{x}' before initialization").mono
-        (rd' := fun c => some a = some c) (fun c hc => congrArg some hc.symm) (fun _ h => h)
+    constructor
+    intro s v t h
+    simp only [M.bind_apply, getState] at h
+    cases hc : s.cellAt a with
+    | none =>
+      cases realm : W.errorRealm <;>
+        simp [hc, realm, throwErr, throwVal, unknown] at h
+    | some b =>
+      obtain ⟨value, mutable⟩ := b
+      cases value with
+      | none => simp [hc] at h
+      | some value =>
+        simp only [hc] at h
+        cases h
+        refine ⟨[], by simp [CellPatch.Supported], rfl, fun t ha => ?_⟩
+        simp only [M.bind_apply, getState, (ha a (Or.inl rfl)).symm, hc]
+        rfl
 
 theorem cellFootprint_initVar (env : Env) (x : Name) (v : Val) :
     CellFootprint (fun _ => False) (fun c => env.vars.lookup x = some c)

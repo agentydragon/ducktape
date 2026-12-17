@@ -208,13 +208,18 @@ working tree.
   `devel` ref, and `bazel-ci.yml` avoids the fallback with `run_from_commit`. A stale `origin/devel` puts the diff base hundreds of
   commits behind HEAD: a huge patchset — on `bb` < 5.0.445, possibly an
   unappliable one (next bullet) — instead of the small diff you expect.
-  `devinfra/buildbuddy/bbr.py`'s `check_base_branch_freshness()` **refuses to run** when
+  `devinfra/buildbuddy/bbr/bbr.py`'s `check_base_branch_freshness()` **refuses to run** when
   the tracked base looks stale (`BBR_ALLOW_STALE_BASE=1` overrides); it
-  deliberately never fetches (surprise network calls on every command), so on
+  deliberately never fetches (the incident heads-up in the next bullet is its only network call), so on
   that error run `git fetch <buildbuddy-remote> <default-branch>` (and the
   current branch, if pushed, so bb can base on it directly) and retry. Session
   setup (`devinfra/claude/reconcile_bbr_remote.sh`) fetches once, at session
   start.
+- **`bbr` warns about open BuildBuddy incidents:** before a real run it reads the open `status`+`build-buddy-cloud`
+  issues of `buildbuddy-io/buildbuddy-status` (the data behind status.buildbuddy.io, which the page's own "up"
+  badge does not reflect for remote execution) and prints them on stderr. Advisory only: 3-second timeout, cached
+  5 minutes in `$XDG_CACHE_HOME/bbr/`, skipped for `--dry-run` and with `BBR_SKIP_INCIDENT_CHECK=1`. A failed
+  lookup prints one line saying the status is unknown.
 - **A deleted binary file made the patchset unappliable on `bb` < 5.0.445**:
   `generatePatches` ran `git diff --binary` only for files it detected as
   _modified_ — `isBinaryFile` ran `file --mime` on the working-tree path,

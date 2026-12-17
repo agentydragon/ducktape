@@ -1,4 +1,6 @@
 load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
+load("@io_bazel_rules_go//proto:def.bzl", "go_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
 
 go_library(
     name = "proxy",
@@ -31,7 +33,6 @@ go_library(
         "//agentplane/policy/reader",
         "@com_github_google_uuid//:uuid",
         "@com_github_jackc_pgx_v5//pgproto3",
-        "@io_k8s_apimachinery//pkg/types",
         "@io_opentelemetry_go_otel//:otel",
         "@io_opentelemetry_go_otel//attribute",
         "@io_opentelemetry_go_otel_metric//:metric",
@@ -61,17 +62,17 @@ go_test(
     tags = ["requires_docker"],
     x_defs = {"github.com/agentydragon/ducktape/agentplane/egress/internal/proxy.revocationTestConfigRlocation": "$(rlocationpath testdata/revocation.yaml)"},
     deps = [
-        "//agentplane/configfile",
+        ":revocation_test_settings_go_proto",
         "//agentplane/egress/diagnostics",
         "//agentplane/egress/internal/decision",
         "//agentplane/egress/internal/identity",
         "//agentplane/egress/internal/informer",
         "//agentplane/egress/internal/pgtest",
         "//agentplane/egress/internal/policy",
+        "//agentplane/egress/internal/policytest",
         "//agentplane/egress/internal/upstream",
         "//agentplane/egress/resources",
         "//agentplane/identity/auth",
-        "//agentplane/identity/auth/listener",
         "//agentplane/identity/auth/testing",
         "//agentplane/identity/credentials/api/v1alpha1",
         "//agentplane/net/peertls",
@@ -81,9 +82,11 @@ go_test(
         "//agentplane/policy/v1:policy_service_go_proto",
         "//agentplane/policy/workloadclient/policyservice",
         "//agentplane/policy_controller/testing/policyservice",
+        "//agentplane/protosettings",
         "//agentplane/testing/configtest",
         "//agentplane/testing/eventually",
         "//agentplane/testing/kubeapiserver",
+        "//agentplane/testing/listenertest",
         "//agentplane/watchhealth",
         "@com_github_jackc_pgx_v5//pgconn",
         "@com_github_jackc_pgx_v5//pgproto3",
@@ -97,5 +100,27 @@ go_test(
         "@org_golang_google_grpc//codes",
         "@org_golang_google_grpc//status",
         "@org_golang_x_net//http2",
+    ],
+)
+
+proto_library(
+    name = "revocation_test_settings_proto",
+    testonly = True,
+    srcs = ["revocation_test_settings.proto"],
+    visibility = ["//agentplane/egress:__subpackages__"],
+    deps = [
+        "@protobuf//:duration_proto",
+        "@protovalidate//proto/protovalidate/buf/validate:validate_proto",
+    ],
+)
+
+go_proto_library(
+    name = "revocation_test_settings_go_proto",
+    testonly = True,
+    importpath = "github.com/agentydragon/ducktape/agentplane/egress/internal/proxy/revocationtestsettings",
+    proto = ":revocation_test_settings_proto",
+    deps = [
+        "@build_buf_gen_go_bufbuild_protovalidate_protocolbuffers_go//buf/validate",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

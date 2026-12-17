@@ -1,6 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.HostDispatchClient
+public import EsmSplit.CoreJS.CallbackHandle
+public import EsmSplit.CoreJS.ThrowingRegistration
 
 @[expose] public section
 
@@ -8,29 +9,123 @@ namespace CoreJS.HoistedFunctionLink
 
 variable {w : World} {k n : Nat} {msg : Told} {s t : State w} {reply : Except Val Val}
 
+/-- Evidence for one host reply, with any finite number of calls back into
+the handed object. Each step uses the actual host decision and request interpreter.
+A callback exception is reported to the host, which can catch or rethrow it.
+A failed conversion, refusal or exhausted bound supplies no evidence. -/
+inductive ReplyFor (issue : Nat → Request → M w Told) (slot : Nat) : Nat → Told → State w → Except Val Val → State w → Prop where
+  | done {n msg s raw mid v t}
+      (answer : talk msg s = .ok (.done raw) mid) (decoded : fromW raw mid = .ok v t) :
+      ReplyFor issue slot (n + 1) msg s (.ok v) t
+  | threw {n msg s raw mid e t}
+      (answer : talk msg s = .ok (.throw raw) mid) (decoded : fromW raw mid = .ok e t) :
+      ReplyFor issue slot (n + 1) msg s (.error e) t
+  | call {n msg s receiver args entered result next event sent reply t}
+      (ask : talk msg s = .ok (.call (.handle slot) receiver args) entered)
+      (called : attempt (issue n
+        (.call (.handle slot) receiver args)) entered = .ok result next)
+      (reported : toldOf result next = .ok event sent)
+      (rest : ReplyFor issue slot n event sent reply t) :
+      ReplyFor issue slot (n + 1) msg s reply t
+
+abbrev machineRequest (n : Nat) : Request → M w Told :=
+  perform (Machine.call n) (fun f => Machine.construct n f f) hostCode []
+
+abbrev MachineReply := ReplyFor (w := w) machineRequest
+
+variable {issue : Nat → Request → M w Told}
+
+theorem ReplyFor.finish {slot n : Nat} {msg : Told} {s t : State w} {reply : Except Val Val}
+    (resume : Nat → Told → M w Val)
+    (step : ∀ n msg, resume (n + 1) msg =
+      conversationStep (fun run => run) attempt (issue n) (resume n) msg)
+    (steps : ReplyFor issue slot n msg s reply t) :
+    resume n msg s = match (generalizing := false) reply with
+      | .ok v => .ok v t
+      | .error e => .throw e t := by
+  induction steps with
+  | done answer decoded =>
+    rw [step]
+    simp only [conversationStep, M.bind_apply, answer, decoded]
+  | threw answer decoded =>
+    rw [step]
+    simp only [conversationStep, M.bind_apply, answer, decoded, throwVal]
+  | call ask called reported _ ih =>
+    rw [step]
+    simp only [conversationStep, M.bind_apply, ask, called, reported, ih]
+
+theorem MachineReply.converse {slot n : Nat} {msg : Told} {s t : State w} {reply : Except Val Val}
+    (steps : MachineReply slot n msg s reply t) :
+    Machine.converse n hostCode [] msg s = match (generalizing := false) reply with
+      | .ok v => .ok v t
+      | .error e => .throw e t := by
+  exact ReplyFor.finish (fun i => Machine.converse i hostCode []) (fun _ _ => rfl) steps
+
+open RetainedCallback ThrowingRegistration
+
+namespace MachineReply
+
+/-- Call the reader immediately and acknowledge either value with undefined.
+The host keeps the supplied slot. -/
+def acknowledge : World :=
+  { host with talk := fun
+    | .host "register" _ [.handle k] false, _ => (.call (.handle k) (.prim .undef) [], some k)
+    | .value (.prim (.bool _)), st => (.done (.prim .undef), st)
+    | msg, st => host.talk msg st }
+
+/-- Register the same hoisted closure before or after the owner writes.
+Both registrations return undefined. Invoking the saved slot in their
+respective successor states distinguishes them. -/
+theorem sameReturn (n : Nat) :
+    ∃ s : State acknowledge, let t := s.assign ⟨1, 0⟩ (.bool true)
+      let reply := fun u => MachineReply 0 (n + 8) (.host "register" (.prim .undef) [.handle 0] false)
+        u (.ok .undef) (withHostState u (some 0))
+      register original (initialState acknowledge 2 []) = .ok (.handle 0) s ∧
+      writeVar owner "value" (.bool true) s = .ok () t ∧ reply s ∧ reply t ∧
+      invokeMachine (n + 7) 0 (withHostState s (some 0)) =
+        .ok (.value (.prim (.bool false))) (withHostState s (some 0)) ∧
+      invokeMachine (n + 7) 0 (withHostState t (some 0)) =
+        .ok (.value (.prim (.bool true))) (withHostState t (some 0)) := by
+  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host acknowledge (moved := original)
+    ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+  have deliver {u : State acknowledge} {b : Bool}
+      (call : invokeMachine (n + 7) 0 (withHostState u (some 0)) =
+        .ok (.value (.prim (.bool b))) (withHostState u (some 0))) :
+      MachineReply 0 (n + 8) (.host "register" (.prim .undef) [.handle 0] false)
+        u (.ok .undef) (withHostState u (some 0)) := by
+    refine .call (entered := withHostState u (some 0)) (next := withHostState u (some 0))
+      (result := .ok (.value (.prim (.bool b)))) (receiver := .prim .undef) (args := [])
+      rfl ?_ rfl (.done rfl rfl)
+    unfold invokeMachine at call
+    simp only [machineRequest, attempt, call]
+  have reads := seen (some 0) n
+  exact ⟨s, sent, (seen s.world.state n).2.1, deliver reads.1, deliver reads.2.2, reads.1, reads.2.2⟩
+
+end MachineReply
+
 /-- The outer registration dialogue, in order. Each pair records the
 message delivered to the host and its actual request, including the
 receiver, argument values and handle identities. A callback's own nested
 conversations are inside `perform` and are not flattened here. -/
-inductive Visible (k : Nat) : Nat → Told → State w → List (Told × Request) → Prop where
+inductive VisibleFor (issue : Nat → Request → M w Told) (k : Nat) : Nat → Told → State w → List (Told × Request) → Prop where
   | done {n msg s raw mid v t}
       (answer : talk msg s = .ok (.done raw) mid) (decoded : fromW raw mid = .ok v t) :
-      Visible k (n + 1) msg s [(msg, .done raw)]
+      VisibleFor issue k (n + 1) msg s [(msg, .done raw)]
   | threw {n msg s raw mid e t}
       (answer : talk msg s = .ok (.throw raw) mid) (decoded : fromW raw mid = .ok e t) :
-      Visible k (n + 1) msg s [(msg, .throw raw)]
+      VisibleFor issue k (n + 1) msg s [(msg, .throw raw)]
   | call {n msg s receiver args entered result next event sent rest}
       (ask : talk msg s = .ok (.call (.handle k) receiver args) entered)
-      (called : attempt (perform (callFn n) (construct n) hostCode []
+      (called : attempt (issue n
         (.call (.handle k) receiver args)) entered = .ok result next)
       (reported : toldOf result next = .ok event sent)
-      (more : Visible k n event sent rest) :
-      Visible k (n + 1) msg s ((msg, .call (.handle k) receiver args) :: rest)
+      (more : VisibleFor issue k n event sent rest) :
+      VisibleFor issue k (n + 1) msg s ((msg, .call (.handle k) receiver args) :: rest)
 
 /-- A witness cannot omit a repeated delivery or reorder two requests,
 even if the replies and final states coincide. -/
-theorem Visible.unique {xs ys : List (Told × Request)}
-    (left : Visible k n msg s xs) (right : Visible k n msg s ys) : xs = ys := by
+theorem VisibleFor.unique {xs ys : List (Told × Request)}
+    (left : VisibleFor issue k n msg s xs) (right : VisibleFor issue k n msg s ys) : xs = ys := by
   induction left generalizing ys with
   | done answer _ | threw answer _ =>
     cases right with
@@ -49,8 +144,8 @@ theorem Visible.unique {xs ys : List (Told × Request)}
       cases sent
       rw [ih more]
 
-theorem RetainedReply.visible (steps : RetainedReply k n msg s reply t) :
-    ∃ events, Visible k n msg s events := by
+theorem ReplyFor.visible (steps : ReplyFor issue k n msg s reply t) :
+    ∃ events, VisibleFor issue k n msg s events := by
   induction steps with
   | done answer decoded => exact ⟨_, .done answer decoded⟩
   | threw answer decoded => exact ⟨_, .threw answer decoded⟩
@@ -58,35 +153,7 @@ theorem RetainedReply.visible (steps : RetainedReply k n msg s reply t) :
     obtain ⟨_, more⟩ := ih
     exact ⟨_, .call ask called reported more⟩
 
-/-- Match the actual list at the reached call for every completed retained
-reply. Both schedules reach the same handoff, and the list is unique there.
-No completion of the initializer's continuation is needed. -/
-theorem OrderedLinks.visibleCallback {source candidate : Program} {display : Display}
-    {id : Nat} {c : OpenCall w} {name : String} {a : Addr} {o : Obj}
-    (links : OrderedLinks source candidate)
-    (hit : Reaches source display callFn (n + 1) id c s)
-    (callee : c.callee = .host name) (args : c.args = [.obj a])
-    (route : hostFallback s name a) (allocated : s.objAt a = some o) :
-    Reaches candidate display callFn (n + 1) id c s ∧
-    ∃ slot handed, toW (.obj a) s = .ok (.handle slot) handed ∧ CallbackHandle.Holds handed slot a o ∧
-      let initial := Told.host name (.prim .undef) [.handle slot] false
-      ∀ answer final, RetainedReply slot n initial handed answer final →
-        ∃ events, Visible slot n initial handed events ∧
-          (∀ other, Visible slot n initial handed other → events = other) ∧
-          let outcome := match answer with
-            | .ok v => c.resume v final
-            | .error e => .throw e final
-          runProgram w display (n + 3) source = outcome ∧ runProgram w display (n + 3) candidate = outcome := by
-  obtain ⟨slot, handed, sent, _, before, after⟩ := links.hostDispatch hit callee args route
-  obtain ⟨_, _, same, held⟩ := CallbackHandle.handoff allocated
-  rw [sent] at same
-  cases same
-  refine ⟨links.openCall hit, slot, handed, sent, held, ?_⟩
-  intro initial answer final steps
-  obtain ⟨events, seen⟩ := steps.visible
-  refine ⟨events, seen, fun _ => seen.unique, ?_⟩
-  rw [before, after, M.bind_apply, steps.converse]
-  cases answer <;> exact ⟨rfl, rfl⟩
+abbrev Visible := VisibleFor (w := w) machineRequest
 
 namespace Visible
 
@@ -115,28 +182,28 @@ theorem extraDelivery (n : Nat) :
       let once := [(initial, ask), (seen, finish)]
       let twice := [(initial, ask), (seen, ask), (seen, finish)]
       register original (initialState repeatHost 2 []) = .ok (.handle 0) s ∧
-      (∀ b, converse (n + 6) hostCode [] initial (start b) = .ok (.bool false) (start false)) ∧
-      Visible 0 (n + 6) initial (start false) once ∧ Visible 0 (n + 6) initial (start true) twice ∧
-      ¬ Visible 0 (n + 6) initial (start true) once := by
-  have same : SameUnit original original := ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host repeatHost same
+      (∀ b, Machine.converse (n + 9) hostCode [] initial (start b) = .ok (.bool false) (start false)) ∧
+      Visible 0 (n + 9) initial (start false) once ∧ Visible 0 (n + 9) initial (start true) twice ∧
+      ¬ Visible 0 (n + 9) initial (start true) once := by
+  obtain ⟨_, s, sent, _, seen⟩ := ordered_hoist_host repeatHost (moved := original)
+    ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
   let start := fun b => withHostState s (b, 0)
   let initial := Told.host "register" (.prim .undef) [.handle 0] false
   let ask := Request.call (.handle 0) (.prim .undef) []
   let value := Told.value (.prim (.bool false))
   let finish := Request.done (.prim (.bool false))
   have call (b : Bool) (m : Nat) :
-      attempt (perform (callFn (m + 4)) (construct (m + 4)) hostCode [] ask) (start b) =
+      attempt (machineRequest (m + 7) ask) (start b) =
         .ok (.ok value) (start b) := by
     have run := (seen (b, 0) m).1
-    unfold invoke at run
-    simp only [attempt, ask, start, run, value]
-  have twice : Visible 0 (n + 6) initial (start true)
+    unfold invokeMachine at run
+    simp only [machineRequest, attempt, ask, start, run, value]
+  have twice : Visible 0 (n + 9) initial (start true)
       [(initial, ask), (value, ask), (value, finish)] :=
     .call rfl (call true (n + 1)) rfl (.call rfl (call false n) rfl (.done rfl rfl))
   refine ⟨s, sent, ?_, .call rfl (call false (n + 1)) rfl (.done rfl rfl), twice, ?_⟩
   · intro b
-    have steps : RetainedReply 0 (n + 6) initial (start b) (.ok (.bool false)) (start false) := by
+    have steps : MachineReply 0 (n + 9) initial (start b) (.ok (.bool false)) (start false) := by
       refine .call rfl (call b (n + 1)) rfl ?_
       cases b
       · exact .done rfl rfl

@@ -1,0 +1,34 @@
+source_matches:
+  - match: "function group(values, ...keys) { return nest(values, identity, identity, keys); }"
+    bindings: [group]
+  - match: "function groups(values, ...keys) { return nest(values, Array.from, identity, keys); }"
+    bindings: [groups]
+  - match: |
+      function flatten(groupsArray, keys) {
+        for (let DECLARATORS; EXPR; EXPR) groupsArray = groupsArray.flatMap(ARGS);
+        return groupsArray;
+      }
+    bindings: [flatten]
+  - match: "function flatGroup(values, ...keys) { return flatten(groups(ARGS), keys); }"
+    bindings: [flatGroup]
+  - match: "function flatRollup(values, reducer, ...keys) { return flatten(rollups(ARGS), keys); }"
+    bindings: [flatRollup]
+  - match: "function rollup(values, reducer, ...keys) { return nest(values, identity, reducer, keys); }"
+    bindings: [rollup]
+  - match: "function rollups(values, reducer, ...keys) { return nest(values, Array.from, reducer, keys); }"
+    bindings: [rollups]
+  - match: "function index(values, ...keys) { return nest(values, identity, unique, keys); }"
+    bindings: [index]
+  - match: "function indexes(values, ...keys) { return nest(values, Array.from, unique, keys); }"
+    bindings: [indexes]
+  - match: |
+      function unique(values) {
+        if (EXPR) throw new Error("duplicate key");
+        STMT_LIST;
+      }
+    bindings: [unique]
+  - match: |
+      function nest(values, transform, reducer, keys) {
+        return AST_CONTAINS_BINDING(InternMap)(values, 0);
+      }
+    bindings: [nest]

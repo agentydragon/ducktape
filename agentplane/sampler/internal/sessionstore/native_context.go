@@ -9,8 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore/internal/contentdb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
 
 type contextCheckpoint struct {
@@ -41,16 +39,11 @@ func (r storedContextRecord) validate() error {
 }
 
 func newNativeContext(api protocol.APIStyle) (protocol.Context, error) {
-	switch api {
-	case protocol.APIStyleResponses:
-		return &responses.Context{}, nil
-	case protocol.APIStyleAnthropicMessages:
-		return &anthropic.Context{}, nil
-	case protocol.APIStyleChatCompletions:
-		return &chatcompletions.Context{}, nil
-	default:
-		return nil, protocol.ErrInvalid
+	native, err := providerrequest.For(api)
+	if err != nil {
+		return nil, err
 	}
+	return native.NewContext(), nil
 }
 
 func (conversation *Conversation) storeContext(store *contentdb.Store, native protocol.Context, writeSources bool) (string, error) {

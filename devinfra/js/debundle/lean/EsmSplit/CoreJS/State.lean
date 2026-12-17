@@ -18,6 +18,25 @@ structure Host (W : World) where
   state : W.σ
   handed : Array Addr
 
+/-- The kind of a PromiseReaction Record (ECMA-262 § 27.2.1.2). -/
+inductive ReactionType where
+  | fulfill
+  | reject
+  deriving DecidableEq
+
+/-- The microtask queue interleaves host callbacks with ECMAScript jobs (§ 27.2.2).
+An `await` continuation is a `reaction` whose handler resumes the async function,
+as in Await (§ 27.7.5.3). -/
+inductive Job where
+  /-- NewPromiseReactionJob (§ 27.2.2.1). `handler` is `none` for an empty handler, which passes `argument`
+  through. Without a capability the job only calls the handler. -/
+  | reaction (type : ReactionType) (capability : Option PromiseCapability) (handler : Option Val) (argument : Val)
+  /-- NewPromiseResolveThenableJob (§ 27.2.2.2): call `then_` on `thenable` with resolving functions for the
+  promise `promise`. -/
+  | resolveThenable (promise : Addr) (thenable then_ : Val)
+  | microtask (callback : Val)
+  deriving DecidableEq
+
 structure State (W : World) where
   heap : Array (Array Obj)
   cells : Array (Array Binding)
@@ -25,17 +44,14 @@ structure State (W : World) where
   region : Nat
   /-- One entry for each `console.log`. -/
   out : Array String
+  /-- The realm's job queue, oldest first. A synchronous run only enqueues: nothing here runs a job. -/
+  jobs : Array Job := #[]
+  /-- Uncaught host callback exceptions, in report order. -/
+  microtaskErrors : Array Val := #[]
   /-- The state of the world. -/
   world : Host W
   /-- How binding-derived names read, fixed when the run starts (`initialState`). Nothing writes it. -/
   display : Display
-
-/-- Which side of the model boundary stopped evaluation. -/
-inductive UnknownReason where
-  | model (message : String)
-  | world (message : String)
-  | unansweredHostRef (ref : HostRef)
-  deriving BEq
 
 def UnknownReason.message : UnknownReason → String
   | .model message | .world message => message
@@ -83,6 +99,14 @@ theorem M.bind_apply {α β : Type} (m : M W α) (f : α → M W β) (s : State 
       | .violated promise => .violated promise :=
   rfl
 
+/-- What a sequence ended well with, step by step. -/
+theorem bind_ok {α β : Type} {m : M W α} {f : α → M W β} {s s' : State W} {b : β}
+    (h : (m >>= f) s = .ok b s') : ∃ a t, m s = .ok a t ∧ f a t = .ok b s' := by
+  rw [M.bind_apply] at h
+  cases run : m s with
+  | ok a t => rw [run] at h; exact ⟨a, t, rfl, h⟩
+  | _ => rw [run] at h; cases h
+
 instance : LawfulMonad (M W) := LawfulMonad.mk' (M W)
   (id_map := by
     intro α m
@@ -102,6 +126,20 @@ def getState : M W (State W) := fun s => .ok s s
 def modifyState (f : State W → State W) : M W Unit := fun s => .ok () (f s)
 
 def throwVal {α : Type} (v : Val) : M W α := fun s => .throw v s
+
+/-- HostEnqueuePromiseJob (§ 9.5.5): the job runs after every earlier one. -/
+def enqueueJob (job : Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs.push job }
+
+/-- HostEnqueuePromiseJob for each of `jobs`, in order. -/
+def enqueueJobs (jobs : List Job) : M W Unit := fun s => .ok () { s with jobs := s.jobs ++ jobs.toArray }
+
+/-- The NewPromiseReactionJob (§ 27.2.2.1) for the `type` side of `reaction`. -/
+def PromiseReaction.job (reaction : PromiseReaction) (type : ReactionType) (argument : Val) : Job :=
+  .reaction type reaction.capability
+    (match type with
+      | .fulfill => reaction.onFulfilled
+      | .reject => reaction.onRejected)
+    argument
 
 def throwErr {α : Type} (kind : ErrorKind) (msg : String) : M W α :=
   throwVal (.error kind msg)
@@ -190,6 +228,100 @@ def alloc (o : Obj) : M W Addr := fun s =>
   match s.heap[s.region]? with
   | some objs => .ok ⟨s.region, objs.size⟩ { s with heap := s.heap.set! s.region (objs.push o) }
   | none => .unknown (.model "model: no such region") s
+
+theorem alloc_region {o : Obj} {s s' : State W} {a : Addr} (h : alloc o s = .ok a s') :
+    a.region = s.region := by
+  unfold alloc at h
+  split at h
+  · cases h; rfl
+  · cases h
+
+theorem alloc_objAt {s t : State W} {o : Obj} {a : Addr} (h : alloc o s = .ok a t) :
+    t.objAt a = some o := by
+  unfold alloc at h
+  split at h
+  · rename_i objs hobjs
+    cases h
+    have inside : s.region < s.heap.size := by
+      rcases Nat.lt_or_ge s.region s.heap.size with lt | ge
+      · exact lt
+      · rw [Array.getElem?_eq_none ge] at hobjs; cases hobjs
+    simp [State.objAt, inside]
+  · cases h
+
+namespace Error
+
+/-- Resolve the same live prototype that the selected constructor exposes.
+Without a snapshot only the default Error prototype is available. -/
+def prototype? : Option ErrorRealmSnapshot → Option NativeErrorKind → Option Addr
+  | none, none => some errorProto
+  | none, some _ => none
+  | some .chromium, none => some chromiumErrorProto
+  | some .chromium, some k => some (nativeErrorProto k)
+  | some .node, kind => some (errorFamilyProto true kind)
+  | some .standard, kind => some (errorFamilyProto false kind)
+
+/-- CreateNonEnumerableDataPropertyOrThrow on a fresh object cannot call
+user code. Keep the original UTF-16 units. An omitted message is inherited.
+A stack observation requires host evidence even for an empty Error. -/
+def object (proto : Addr) (message : Option JSString) : Obj :=
+  { proto := some proto, props := ("stack", .unobserved) ::
+      message.toList.map fun text => ("message", .data (.str text) true false true) }
+
+theorem prototype_region {snapshot kind proto} (found : prototype? snapshot kind = some proto) :
+    proto.region = 0 := by
+  cases snapshot with
+  | none => cases kind <;> cases found <;> rfl
+  | some realm => cases realm <;> cases kind <;> cases found <;> rfl
+
+/-- An internal diagnostic need not be the engine's actual message. In that
+case an own read must stop, not fall through to the inherited empty string. -/
+inductive NativeMessage where
+  | known (text : String)
+  | unobserved (diagnostic : String)
+
+instance : Coe String NativeMessage := ⟨.known⟩
+
+def NativeMessage.diagnostic : NativeMessage → String
+  | .known text | .unobserved text => text
+
+def failureObject (proto : Addr) : NativeMessage → Obj
+  | .known message => object proto (some (.text message))
+  | .unobserved _ =>
+    let err := object proto none
+    { err with props := ("message", .unobserved) :: err.props }
+
+/-- Engine failures use the realm's intrinsic prototype, independent of
+the current lexical or global binding. A world without native prototypes
+retains the opaque value. Failed allocation propagates a model stop. -/
+def raiseNative {α : Type} (kind : NativeErrorKind) (message : NativeMessage) : M W α :=
+  match prototype? W.errorRealm (some kind) with
+  | none => throwErr kind.opaqueKind message.diagnostic
+  | some proto => do
+    let address ← alloc (failureObject proto message)
+    throwVal (.obj address)
+
+abbrev raiseType {α : Type} (message : String) : M W α :=
+  raiseNative .type message
+
+abbrev raiseTypeUnobserved {α : Type} (diagnostic : String) : M W α :=
+  raiseNative .type (.unobserved diagnostic)
+
+abbrev nullishToObject {α : Type} : M W α :=
+  raiseTypeUnobserved "cannot convert undefined or null to object"
+
+@[simp] theorem raiseNative_ne_ok {α : Type} (kind : NativeErrorKind) (message : NativeMessage)
+    (s t : State W) (v : α) : raiseNative kind message s ≠ .ok v t := by
+  cases hp : prototype? W.errorRealm (some kind) <;> cases row : s.heap[s.region]? <;>
+    simp [raiseNative, hp, throwErr, throwVal, M.bind_apply, alloc, row]
+
+theorem raiseNative_bind {α β : Type} (kind : NativeErrorKind) (message : NativeMessage)
+    (f : α → M W β) : (raiseNative kind message >>= f) = raiseNative kind message := by
+  funext s
+  cases hp : prototype? W.errorRealm (some kind) <;> cases row : s.heap[s.region]? <;>
+    simp [raiseNative, hp, throwErr, throwVal, M.bind_apply, alloc, row]
+
+end Error
 
 def modifyObj (a : Addr) (f : Obj → Obj) : M W Unit := fun s =>
   .ok () { s with heap := s.heap.modify a.region (·.modify a.index f) }
@@ -295,8 +427,13 @@ def readVar (env : Env) (x : Name) : M W Val := do
     match (← getState).cellAt a with
     | some { value := some v, .. } =>
       pure v
-    | _ =>
-      throwErr .reference s!"cannot access '{x}' before initialization"
+    | some { value := none, .. } =>
+      Error.raiseNative .reference s!"cannot access '{x}' before initialization"
+    | none =>
+      -- A dangling address is not a TDZ. Preserve the old diagnostic in opaque worlds.
+      match W.errorRealm with
+      | none => throwErr .reference s!"cannot access '{x}' before initialization"
+      | some _ => unknown "model: missing binding cell"
 
 /-- An assignment to a name. In strict code one that does not resolve throws. -/
 def writeVar (env : Env) (x : Name) (v : Val) : M W Unit := do

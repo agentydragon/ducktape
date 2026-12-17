@@ -24,10 +24,10 @@ const (
 
 // Profile configures APB encoding in both History YAML and Sampler JSON.
 type Profile struct {
-	TargetBytes   int    `json:"target_bytes,omitempty" mapstructure:"target_bytes"`
-	TargetEntries int    `json:"target_entries,omitempty" mapstructure:"target_entries"`
-	Codec         string `json:"codec,omitempty" mapstructure:"codec"`
-	Level         int    `json:"level,omitempty" mapstructure:"level"`
+	TargetBytes   int    `json:"target_bytes,omitempty"`
+	TargetEntries int    `json:"target_entries,omitempty"`
+	Codec         string `json:"codec,omitempty"`
+	Level         int    `json:"level,omitempty"`
 }
 
 func DefaultProfile(entries int) Profile {

@@ -11,7 +11,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/genproto/googleapis/rpc/code"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -57,14 +56,14 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
-		response, err := peers.Environment.ResumeEnvironment(ctx, &environmentpb.ResumeEnvironmentRequest{
-			Target: &identitypb.EnvironmentTarget{
-				Namespace: args.Target.Namespace,
-				Name:      args.Target.Name,
-				Uid:       args.Target.UID,
-			},
-			ResumeToken: args.ResumeToken,
-		})
+		resume := &environmentpb.ResumeEnvironmentRequest{ResumeToken: args.ResumeToken}
+		if args.Target.Name != "" {
+			if _, err := Descriptor(ctx, peers, args.Target); err != nil {
+				return nil, err
+			}
+		}
+		resume.EnvironmentUid = args.Target.UID
+		response, err := peers.Environment.ResumeEnvironment(ctx, resume)
 		if err != nil {
 			return nil, resumeWriteFailure(err)
 		}
@@ -77,18 +76,15 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 }
 
 func Descriptor(ctx context.Context, p serviceexec.SelectedPeers, target contract.TargetRef) (*environmentpb.EnvironmentDescriptor, error) {
-	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: &identitypb.EnvironmentTarget{
-		Namespace: target.Namespace, Name: target.Name, Uid: target.UID,
-	}})
+	response, err := p.Environment.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: target.UID})
 	if status.Code(err) == codes.NotFound {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the exact environment incarnation is no longer available")
 	}
 	if err != nil {
 		return nil, serviceexec.ReadFailure("Environment Service", err)
 	}
-	if p.Service {
-		confirmed := response.GetTarget()
-		if confirmed.GetNamespace() != target.Namespace || confirmed.GetName() != target.Name || confirmed.GetUid() != target.UID {
+	if p.Service || target.Name != "" {
+		if response.GetName() == "" || target.Name != "" && response.GetName() != target.Name || response.GetUid() != target.UID {
 			return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_TARGET_NOT_FOUND, "the Environment Service did not confirm the exact target incarnation")
 		}
 	}

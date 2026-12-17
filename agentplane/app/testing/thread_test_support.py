@@ -45,7 +45,7 @@ class ThreadHTTP:
                 if summary.status_code == httpx.codes.NOT_FOUND:
                     continue
                 summary.raise_for_status()
-                history_sandbox = (summary.json().get("sandbox") or {}).get("name")
+                history_sandbox = summary.json().get("environmentName")
                 if sandbox is None or history_sandbox == sandbox:
                     threads.append(metadata)
             page_token = page.get("nextPageToken")

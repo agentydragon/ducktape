@@ -31,7 +31,8 @@ func TestOperatorStreamsAndProxyRoutesRejectWorkloadTokens(t *testing.T) {
 	ids := uuid.NewString()
 	for _, path := range []string{
 		"/upstream/notifications/v1/sessions/" + ids + "/subscriptions:watch",
-		"/sandboxes/demo/console/stream",
+		"/upstream/notifications/v1/providerSubscriptions:watch?subscription_ids=" + ids,
+		"/environment-uids/demo/console/stream",
 		"/upstream/dispatcher/v1/items",
 		"/upstream/actions/v1/items",
 		"/upstream/connections/v1/items",
@@ -128,7 +129,7 @@ func TestHistoryEntityGeneratedFacade(t *testing.T) {
 	}
 	authentication := testauth.New(t)
 	app := newHTTPServer(authentication.Auth)
-	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated)})
 	const id = "9b6d568a-2253-43d7-a7d4-190e98359594"
 	body, err := protojson.Marshal(&historypb.ReadThreadEntitiesRequest{Window: &historypb.ReadThreadEntitiesRequest_Range{
 		Range: &historypb.EntityRange{StartEntityIndex: 2, Limit: 1},
@@ -250,12 +251,12 @@ func TestEnvironmentFacadeRequiresAppCallerAndForwardsManagementAndWatch(t *test
 	}
 	for _, methodPath := range []struct{ method, path, wantPath, wantQuery string }{
 		{http.MethodGet, "/upstream/environments/v1/environment-templates", "v1/environment-templates", ""},
-		{http.MethodGet, "/upstream/environments/v1/environments/test-envs/workspace:identity-record?target.uid=selected-uid", "v1/environments/test-envs/workspace:identity-record", "target.uid=selected-uid"},
-		{http.MethodGet, "/upstream/environments/v1/environments/test-envs/workspace:runtime-diagnostics?target.uid=selected-uid", "v1/environments/test-envs/workspace:runtime-diagnostics", "target.uid=selected-uid"},
+		{http.MethodGet, "/upstream/environments/v1/environment-uids/selected-uid:identity-record", "v1/environment-uids/selected-uid:identity-record", ""},
+		{http.MethodGet, "/upstream/environments/v1/environment-uids/selected-uid:runtime-diagnostics", "v1/environment-uids/selected-uid:runtime-diagnostics", ""},
 		{http.MethodPost, "/upstream/environments/v1/environments", "v1/environments", ""},
-		{http.MethodDelete, "/upstream/environments/v1/environments/test-envs/workspace?target.uid=selected-uid", "v1/environments/test-envs/workspace", "target.uid=selected-uid"},
-		{http.MethodPatch, "/upstream/environments/v1/environments/test-envs/workspace:idle-suspend", "v1/environments/test-envs/workspace:idle-suspend", ""},
-		{http.MethodPatch, "/upstream/environments/v1/environments/test-envs/workspace:identity", "v1/environments/test-envs/workspace:identity", ""},
+		{http.MethodDelete, "/upstream/environments/v1/environment-uids/selected-uid", "v1/environment-uids/selected-uid", ""},
+		{http.MethodPatch, "/upstream/environments/v1/environment-uids/selected-uid:idle-suspend", "v1/environment-uids/selected-uid:idle-suspend", ""},
+		{http.MethodPatch, "/upstream/environments/v1/environment-uids/selected-uid:identity", "v1/environment-uids/selected-uid:identity", ""},
 	} {
 		request := httptest.NewRequest(methodPath.method, methodPath.path, nil)
 		authentication.Authorize(request)
@@ -282,7 +283,7 @@ func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
 		return nil
 	}}
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstream})
-	path := "/upstream/environments/v1/environments/team-a/sandbox-1?target.uid=22222222-2222-4222-8222-222222222222"
+	path := "/upstream/environments/v1/environment-uids/22222222-2222-4222-8222-222222222222"
 	unauthenticated := httptest.NewRecorder()
 	server.Handler(authentication.Auth).ServeHTTP(unauthenticated, httptest.NewRequest(http.MethodGet, path, nil))
 	if unauthenticated.Code != http.StatusUnauthorized || calls != 0 {
@@ -296,8 +297,8 @@ func TestEnvironmentGetRequiresAppCallerAndForwardsOnlyTarget(t *testing.T) {
 	if response.Code != http.StatusOK || calls != 1 {
 		t.Fatalf("authenticated get = %d, upstream calls = %d", response.Code, calls)
 	}
-	if gotMethod != http.MethodGet || gotPath != "v1/environments/team-a/sandbox-1" ||
-		gotQuery != "target.uid=22222222-2222-4222-8222-222222222222" {
+	if gotMethod != http.MethodGet || gotPath != "v1/environment-uids/22222222-2222-4222-8222-222222222222" ||
+		gotQuery != "" {
 		t.Fatalf("forwarded get = %s %s?%s", gotMethod, gotPath, gotQuery)
 	}
 }
@@ -320,7 +321,9 @@ func TestGeneratedFacadeChecksBeforeForwarding(t *testing.T) {
 		{http.MethodGet, "/upstream/history/v1/session-summaries:watch", http.StatusServiceUnavailable},
 		{http.MethodGet, "/upstream/environments/internal", http.StatusNotFound},
 		// A valid bearer token can watch Environments, but resource reads require a browser session.
-		{http.MethodGet, "/upstream/environments/v1/environments/team-a/demo:resources", http.StatusForbidden},
+		{http.MethodGet, "/upstream/environments/v1/volumes", http.StatusForbidden},
+		{http.MethodPost, "/upstream/environments/v1/volumes", http.StatusForbidden},
+		{http.MethodGet, "/upstream/environments/v1/environment-uids/selected-uid:resources", http.StatusForbidden},
 		{http.MethodPost, "/upstream/environments/v1/environments:batchGetResourceSummaries", http.StatusForbidden},
 	} {
 		request := httptest.NewRequest(test.method, test.path, nil)
@@ -340,15 +343,15 @@ func TestEnvironmentGeneratedFacadeRejectsUnknownAndDispatcherRoutes(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstreamproxy.NewHandlerUpstream(generated)})
 	handler := server.Handler(authentication.Auth)
 	for _, test := range []struct {
 		method, path string
 		status       int
 	}{
-		{http.MethodGet, "/upstream/environments/v1/environments/team-a/sandbox-1/extra", http.StatusNotFound},
-		{http.MethodPost, "/upstream/environments/v1/environments/team-a/sandbox-1:unknown", http.StatusNotImplemented},
-		{http.MethodPatch, "/upstream/environments/v1/environments/team-a/sandbox-1:resume", http.StatusNotImplemented},
+		{http.MethodGet, "/upstream/environments/v1/environment-uids/22222222-2222-4222-8222-222222222222/extra", http.StatusNotFound},
+		{http.MethodPost, "/upstream/environments/v1/environment-uids/22222222-2222-4222-8222-222222222222:unknown", http.StatusNotImplemented},
+		{http.MethodPatch, "/upstream/environments/v1/environment-uids/22222222-2222-4222-8222-222222222222:resume", http.StatusNotImplemented},
 		{http.MethodGet, "/upstream/environments/v1/dispatches:watch", http.StatusNotFound},
 	} {
 		request := httptest.NewRequest(test.method, test.path, nil)
@@ -374,7 +377,7 @@ func TestEnvironmentGetCancelsUpstreamWithRequest(t *testing.T) {
 	}}
 	streamhttp.RegisterRoutes(server, server.DrainDone(), streamhttp.Dependencies{EnvironmentHTTP: upstream})
 	ctx, cancel := context.WithCancel(context.Background())
-	request := httptest.NewRequest(http.MethodGet, "/upstream/environments/v1/environments/team-a/sandbox-1?target.uid=uid", nil).WithContext(ctx)
+	request := httptest.NewRequest(http.MethodGet, "/upstream/environments/v1/environment-uids/22222222-2222-4222-8222-222222222222", nil).WithContext(ctx)
 	authentication.Authorize(request)
 	response := httptest.NewRecorder()
 	done := make(chan struct{})
@@ -428,7 +431,7 @@ func TestHistorySelectedSummariesGeneratedFacade(t *testing.T) {
 	}
 	authentication := testauth.New(t)
 	app := newHTTPServer(authentication.Auth)
-	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated, "")})
+	streamhttp.RegisterRoutes(app, app.DrainDone(), streamhttp.Dependencies{HistoryHTTP: upstreamproxy.NewHandlerUpstream(generated)})
 	httpServer := httptest.NewServer(app.Handler(authentication.Auth))
 	defer httpServer.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

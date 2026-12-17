@@ -4,12 +4,13 @@ import { type JSX, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, u
 import { create } from "@bufbuild/protobuf";
 
 import { listModels, listSandboxPresets } from "../app_config/client";
-import type { ListModelsResponse, SessionDefaults } from "../../app_service_pb";
-import { harnessOptions, modelsForHarness } from "./model_catalog";
+import type { ListModelsResponse } from "../../app_service_pb";
+import type { ThreadPreset } from "../../public_config_pb";
+import { effortSelectionForModel, harnessOptions, modelsForHarness } from "./model_catalog";
 import { displayableError } from "../transport/client";
 import { Disclosure, DisclosureBody } from "../../../../util/frontend/disclosure";
 import { Harness, SessionSpecSchema, type SessionSpec } from "../../../proto/session_pb";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
+import type { EnvironmentRef } from "../sandboxes/client";
 import { EnvironmentIdentity } from "./environment_identity";
 
 /**
@@ -28,7 +29,7 @@ export function NewThreadForm({
   onClose,
   onError,
 }: {
-  target: EnvironmentTarget | null;
+  target: EnvironmentRef | null;
   identityName: string | null | undefined;
   identityUid: string | null | undefined;
   showIdentity: boolean;
@@ -40,7 +41,8 @@ export function NewThreadForm({
   onClose: () => void;
   onError: (message: string) => void;
 }): JSX.Element {
-  const [effort, setEffort] = useState("low");
+  const [effort, setEffort] = useState("");
+  const [effortSelectionModel, setEffortSelectionModel] = useState<string | null>(null);
   const [instructions, setInstructions] = useState("");
   const [cwdTemplate, setCwdTemplate] = useState("/state/workspaces/{session_id}");
   const [setupScript, setSetupScript] = useState("");
@@ -63,12 +65,13 @@ export function NewThreadForm({
     })();
   }, []);
 
-  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<SessionDefaults>) => {
+  const applyPresetDefaults = useEffectEvent((preset: string | null, defaults: Partial<ThreadPreset>) => {
     appliedPreset.current = preset;
     setInheritsDefaults(preset !== null);
     setHarness(defaults.harness ?? Harness.CLAUDE);
     setModel(defaults.model ?? null);
-    setEffort(defaults.reasoningEffort ?? "low");
+    setEffort(defaults.reasoningEffort ?? "");
+    setEffortSelectionModel(defaults.reasoningEffort ? (defaults.model ?? null) : null);
     setInstructions(defaults.instructions ?? "");
     setCwdTemplate(defaults.cwd ?? "/state/workspaces/{session_id}");
     setSetupScript(defaults.setupScript ?? "");
@@ -87,12 +90,12 @@ export function NewThreadForm({
       try {
         const data = await listSandboxPresets();
         if (cancelled) return;
-        const preset = data.find((candidate) => candidate.name === presetName);
+        const preset = data.presets.find((candidate) => candidate.name === presetName);
         if (!preset) {
           reportError(`Sandbox preset ${presetName} is missing from the app configuration.`);
           return;
         }
-        if (preset.sessionDefaults) applyPresetDefaults(presetName, preset.sessionDefaults);
+        applyPresetDefaults(presetName, data.threadPresets[preset.threadPreset]);
       } catch (failure) {
         if (!cancelled) reportError(displayableError(failure));
       }
@@ -118,9 +121,11 @@ export function NewThreadForm({
     const option = models.find((entry) => entry.model === model);
     // A Sandbox binding can arrive before the model catalog; do not erase its default
     // while the selected model is not yet known to this catalog.
-    const reasoningEfforts = option?.reasoningEfforts ?? [];
-    if (option && !reasoningEfforts.includes(effort)) setEffort(reasoningEfforts[0] ?? "");
-  }, [effort, model, models]);
+    if (!option) return;
+    const selection = effortSelectionForModel(option, effort, effortSelectionModel, option.model);
+    if (effort !== selection.effort) setEffort(selection.effort);
+    if (effortSelectionModel !== selection.selectionModel) setEffortSelectionModel(selection.selectionModel);
+  }, [effort, effortSelectionModel, model, models]);
 
   const efforts = models.find((option) => option.model === model)?.reasoningEfforts ?? [];
   const disabledReason = creating
@@ -153,7 +158,17 @@ export function NewThreadForm({
               onChange={setModel}
             />
             {efforts.length > 0 && (
-              <Select label="Reasoning effort" data={efforts} value={effort} onChange={(v) => v && setEffort(v)} />
+              <Select
+                label="Reasoning effort"
+                data={efforts}
+                value={effort}
+                onChange={(value) => {
+                  if (value) {
+                    setEffort(value);
+                    setEffortSelectionModel(model);
+                  }
+                }}
+              />
             )}
           </Group>
           <Disclosure summary="Standing instructions" keepMounted>

@@ -1,5 +1,5 @@
 """The Agentplane services runners call over the egress sidecar's shared platform listener
-(agentplane/egress/platform_routes.py). From this one list come:
+(`PlatformRoutes` in agentplane/egress/sidecar/config.proto). From this one list come:
 - the sidecar's routes and the runner's endpoint flags in the runner templates;
 - the network rules on both ends.
 
@@ -14,14 +14,8 @@ from dataclasses import dataclass
 from cdk8s import ApiObjectMetadata
 from constructs import Construct
 
-from agentplane.egress.platform_routes import (
-    PLATFORM_ROUTES_PORT,
-    PlaintextRouteTransport,
-    PlatformRoute,
-    PlatformRoutes,
-    PlatformRouteTransport,
-    TLSConnectRouteTransport,
-)
+from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
+from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
 from agentplane.net.peertls.config import (
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
@@ -39,7 +33,7 @@ from cluster.cdk8s.service_ref import Pods, ServiceRef
 class Route:
     name: str
     service: ServiceRef
-    transport: PlatformRouteTransport
+    transport: RouteTransport
     service_prefixes: tuple[str, ...]
 
 
@@ -47,7 +41,7 @@ def egress_rules(namespace: str) -> Route:
     return Route(
         "egress-rules",
         egress.admin(namespace),
-        TLSConnectRouteTransport(server_uri=EGRESS_PROXY_URI),
+        RouteTransport(mode="tls_connect", server_uri=EGRESS_PROXY_URI),
         ("/agentplane.egress.EgressRules/",),
     )
 
@@ -56,7 +50,7 @@ def model_config(namespace: str) -> Route:
     return Route(
         "model-config",
         llm_ingress.service(namespace),
-        TLSConnectRouteTransport(server_uri=LLM_INGRESS_URI),
+        RouteTransport(mode="tls_connect", server_uri=LLM_INGRESS_URI),
         ("/agentplane.llm_ingress.v1.ModelConfigService/",),
     )
 
@@ -65,7 +59,7 @@ def notifications_grpc(namespace: str) -> Route:
     return Route(
         "notifications",
         notifications.service(namespace),
-        TLSConnectRouteTransport(server_uri=NOTIFICATIONS_URI),
+        RouteTransport(mode="tls_connect", server_uri=NOTIFICATIONS_URI),
         ("/agentplane.notification_service.Notifications/",),
     )
 
@@ -74,7 +68,7 @@ def history_grpc(namespace: str) -> Route:
     return Route(
         "history",
         history_service.service(namespace),
-        TLSConnectRouteTransport(server_uri=HISTORY_SERVICE_URI),
+        RouteTransport(mode="tls_connect", server_uri=HISTORY_SERVICE_URI),
         ("/agentplane.history_service.HistoryService/",),
     )
 
@@ -83,7 +77,7 @@ def environments_grpc(namespace: str) -> Route:
     return Route(
         "environments",
         environment_service.environments_service(namespace),
-        TLSConnectRouteTransport(server_uri=SANDBOX_CONTROLLER_URI),
+        RouteTransport(mode="tls_connect", server_uri=SANDBOX_CONTROLLER_URI),
         ("/agentplane.environments.v1.EnvironmentService/",),
     )
 
@@ -93,7 +87,7 @@ def telemetry_route() -> Route:
     return Route(
         "telemetry",
         alloy_endpoints.OTLP_GRPC,
-        PlaintextRouteTransport(),
+        RouteTransport(mode="plaintext"),
         (
             "/opentelemetry.proto.collector.trace.v1.TraceService/",
             "/opentelemetry.proto.collector.metrics.v1.MetricsService/",

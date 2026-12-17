@@ -43,16 +43,8 @@ async def _exercise_case(
         offered = catalog.harnesses[Harness(session_pb2.Harness.Name(harness))]
         assert route in offered, f"route absent from offered models for {case_id}"
         view = await sandbox("systest-tabbyapi-smoke")
-        evidence["sandbox"] = view.target.name
-        agent = await Agent.create(
-            client,
-            dispatcher,
-            sandbox=view.target.name,
-            sandbox_uid=view.target.uid,
-            identity_name=view.identity_name,
-            harness=harness,
-            model=route,
-        )
+        evidence["sandbox"] = view.name
+        agent = await Agent.create(client, dispatcher, sandbox=view, harness=harness, model=route)
         evidence["thread_id"] = str(agent.thread_id)
         async with asyncio.timeout(300):
             turn = await agent.run(

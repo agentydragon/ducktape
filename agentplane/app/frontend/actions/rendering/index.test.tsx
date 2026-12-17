@@ -192,20 +192,36 @@ describe("Action presentation slots", () => {
     expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, namespace: "" })).toBe(false);
   });
 
-  it("keeps Kubernetes list scope visible and folds narrowing selectors", async () => {
-    const listArgs = { apiVersion: "v1", kind: "Pod", namespace: "apps", labelSelector: "app=web" };
-    const listAction = identity("kubernetes_admin", "resources_list");
-    const listLabel = await mount(appActionRendering.renderActionLabel(listAction, listArgs));
-    const listCollapsed = await mount(appActionRendering.renderPaneCollapsed(listAction, listArgs));
-    const listPane = await mount(appActionRendering.renderPaneOpened(listAction, listArgs));
-    expect(listLabel.textContent).toContain("List Pod resources in namespace apps");
-    expect(listCollapsed.textContent).not.toContain("label selector app=web");
-    expect(listCollapsed.textContent).toContain("Using API version v1");
-    expect(listCollapsed.textContent).not.toContain("apps");
-    expect(listPane.textContent).toContain("label selector app=web");
-    expect(listPane.textContent).toContain("Using API version v1");
-    expect(listPane.textContent).not.toContain("apps");
+  it.each([
+    [{ apiVersion: "v1", kind: "Secret", limit: 0 }, "across all namespaces", "No selectors · No page limit"],
+    [{ apiVersion: "v1", kind: "Node", namespace: "apps" }, "cluster-wide (namespace apps ignored)", "No selectors"],
+    [
+      {
+        apiVersion: "inventory.example.com/v1",
+        kind: "Pod",
+        namespace: "apps",
+        labelSelector: "app in (web, api)",
+        fieldSelector: "status.phase=Pending",
+        limit: 50,
+        continue: "opaque-token",
+      },
+      "requested namespace: apps",
+      "Label: app in (web, api) · Field: status.phase=Pending · Up to 50 per page · Continued page",
+    ],
+    [{ apiVersion: "example.com/v1", kind: "Widget" }, "no namespace specified", "No page limit"],
+  ] as const)("shows list scope and filters before approval", async (args, scope, options) => {
+    const action = identity("kubernetes_admin", "resources_list");
+    const label = await mount(appActionRendering.renderActionLabel(action, args));
+    expect(label.textContent).toContain(`List ${args.kind} · ${args.apiVersion} · ${scope}`);
+    const collapsed = await mount(appActionRendering.renderPaneCollapsed(action, args));
+    expect(collapsed.textContent).toContain(options);
+    expect(collapsed.textContent).not.toContain("opaque-token");
+    expect(appActionRendering.actionCompactCardExpands(action, args)).toBe(false);
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, args)).toBe(true);
+    expect(appActionRendering.actionOffersCardDecisionButtons(action, { ...args, limit: -1 })).toBe(false);
+  });
 
+  it("keeps Kubernetes event scope visible and folds narrowing selectors", async () => {
     const eventsArgs = { namespace: "apps", fieldSelector: "type=Warning" };
     const eventsAction = identity("kubernetes_admin", "events_list");
     const eventsLabel = await mount(appActionRendering.renderActionLabel(eventsAction, eventsArgs));
@@ -567,6 +583,30 @@ describe("Action presentation slots", () => {
     expect(rendered.querySelector('a[href="https://grocy-sf.allegedly.works/product/2"]')?.textContent).toBe(
       "Rolled oats"
     );
+  });
+
+  it("only reports Grocy failures that match the tool's result shape", () => {
+    const outcome = (name: string, structuredContent: unknown) =>
+      appActionRendering.renderActionOutcome(identity("grocy_sf", name), {
+        content: [],
+        isError: false,
+        structuredContent,
+      });
+    const error = { kind: "error", error: "Unknown product" };
+    const failed = { label: "All items failed", failed: true };
+    expect(outcome("stock_transfer", error)).toEqual(failed);
+    expect(outcome("stock_transfer", [error])).toBeUndefined();
+    expect(outcome("product_delete", error)).toEqual({ label: "Delete failed", failed: true });
+
+    for (const name of ["locations_create", "shopping_lists_create", "entities_create"]) {
+      expect(outcome(name, [error])).toEqual(failed);
+      expect(outcome(name, [error, { kind: "ok", created_object_id: null }])).toEqual({
+        label: "Partially completed",
+        failed: true,
+      });
+      expect(outcome(name, [error, { kind: "ok", object_id: 17 }])).toBeUndefined();
+      expect(outcome(name, error)).toBeUndefined();
+    }
   });
 
   it("names removed Grocy items only when the recorded successful result matches the requested ID", async () => {
@@ -1458,7 +1498,7 @@ const cardDecisionButtonCases: Array<{
     group: "kubernetes_admin",
     name: "resources_list",
     args: { apiVersion: "v1", kind: "Pod", fieldSelector: "status.phase=Running", labelSelector: "app=web" },
-    visible: ["Using API version v1", "status.phase=Running", "app=web"],
+    visible: ["List Pod · v1 · across all namespaces", "status.phase=Running", "app=web"],
   },
   {
     group: "kubernetes_admin",
@@ -1721,7 +1761,7 @@ describe("card decision buttons capability", () => {
 
   it.each([
     ["environments", "list", { limit: 10 }],
-    ["environments", "get", { target: { namespace: "test", name: "box", uid: "uid-1" } }],
+    ["environments", "get", { target: { name: "box", uid: "uid-1" } }],
     ["sessions", "get_session", { session_id: "session-1" }],
     ["sessions", "list_sessions", { limit: 0 }],
     ["history", "read_session_events", { session_id: "session-1", after_cursor: "9007199254740993", limit: 50 }],

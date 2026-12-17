@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { getFrontendConfig } from "./client";
-import type { FrontendConfig } from "../../app_service_pb";
+import type { FrontendConfig } from "../../public_config_pb";
 
 /** Load browser-safe app settings once per page. An unavailable endpoint hides optional features. */
 export function useFrontendConfig(): FrontendConfig | null {

@@ -1,5 +1,4 @@
 import { Badge, Group, Paper, Progress, Stack, Table, Text, Title } from "@mantine/core";
-import { create } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { createContext, type JSX, type ReactNode, useContext, useCallback, useEffect, useState } from "react";
 
@@ -11,8 +10,7 @@ import {
   type ResourceReading,
   type EnvironmentResourceWarning,
 } from "../../../environments/v1/environment_service_pb";
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
-import { getEnvironmentResources, getResourceSummaries } from "./client";
+import { type EnvironmentRef, getEnvironmentResources, getResourceSummaries } from "./client";
 import { IconAlertTriangle, IconHardDrive, IconMemory } from "../ui/icons";
 import { TimeAgo } from "../ui/time_ago";
 
@@ -67,15 +65,15 @@ export function ResourceWarningsProvider({
   targets,
   children,
 }: {
-  targets: EnvironmentTarget[];
+  targets: EnvironmentRef[];
   children: ReactNode;
 }): JSX.Element {
-  const key = JSON.stringify(targets.map(({ namespace, name, uid }) => [namespace, name, uid]));
+  const key = JSON.stringify(targets.map(({ name, uid }) => [name, uid]));
   const read = useCallback(
     (signal: AbortSignal) => {
-      const handles: [string, string, string][] = JSON.parse(key);
+      const handles: [string, string][] = JSON.parse(key);
       return getResourceSummaries(
-        handles.map(([namespace, name, uid]) => create(EnvironmentTargetSchema, { namespace, name, uid })),
+        handles.map(([name, uid]) => ({ name, uid })),
         signal
       );
     },
@@ -84,22 +82,10 @@ export function ResourceWarningsProvider({
   const [warnings, setWarnings] = useState(new Map<string, WarningObservation[]>());
   const receive = useCallback(
     (items: EnvironmentResourceSummary[] | null) => {
-      const handles: [string, string, string][] = JSON.parse(key);
-      const byUid = new Map(items?.map((item) => [item.target?.uid, item]));
+      const handles: [string, string][] = JSON.parse(key);
+      const byUid = new Map(items?.map((item) => [item.environmentUid, item]));
       setWarnings(
-        (previous) =>
-          new Map(
-            handles.map(([namespace, name, uid]) => {
-              const item = byUid.get(uid);
-              return [
-                uid,
-                nextWarnings(
-                  previous.get(uid) ?? [],
-                  item?.target?.namespace === namespace && item.target.name === name ? item : undefined
-                ),
-              ];
-            })
-          )
+        (previous) => new Map(handles.map(([, uid]) => [uid, nextWarnings(previous.get(uid) ?? [], byUid.get(uid))]))
       );
     },
     [key]
@@ -235,7 +221,7 @@ function Reading({ reading }: { reading: ResourceReading }): JSX.Element {
   );
 }
 
-function useSandboxResources(target: EnvironmentTarget, active: boolean) {
+function useSandboxResources(target: EnvironmentRef, active: boolean) {
   const read = useCallback((signal: AbortSignal) => getEnvironmentResources(target, signal), [target]);
   const [state, setState] = useState<{ uid: string; resources: EnvironmentResources | null; stale: Set<string> }>();
   const receive = useCallback(
@@ -273,7 +259,7 @@ export function ResourcePreview({
   target,
   warnings,
 }: {
-  target: EnvironmentTarget;
+  target: EnvironmentRef;
   warnings: WarningObservation[];
 }): JSX.Element | null {
   const observation = useSandboxResources(target, true);
@@ -376,7 +362,7 @@ export function ResourcePreview({
   );
 }
 
-export function SandboxResources({ target, active }: { target: EnvironmentTarget; active: boolean }): JSX.Element {
+export function SandboxResources({ target, active }: { target: EnvironmentRef; active: boolean }): JSX.Element {
   const observation = useSandboxResources(target, active);
   const resources = observation?.resources;
   return (

@@ -232,6 +232,36 @@ func TestSyncDropsAClaimWhoseCommitNeverHappenedAndRestoresAMissingOne(t *testin
 	requireClaimKeys(t, fake, open)
 }
 
+func TestDetachedInputRetainsClaimThroughSyncUntilClose(t *testing.T) {
+	fake := claimstesting.New()
+	identity := fake.CreateIdentity("claimed-identity")
+	f := newClaimsFixture(t, fake, identity)
+	id := uuid.NewString()
+	ctx := t.Context()
+	if err := f.create(t, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.DB.ExecContext(ctx, "UPDATE session SET environment_deleted_at=now(), retain_detached_input=true WHERE session_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	worker := &DeliveryWorker{Store: f.store, Claims: f.claims}
+	if err := worker.endSandbox(ctx, f.sandbox.UID); err != nil {
+		t.Fatal(err)
+	}
+	requireClaimKeys(t, fake, id)
+	if err := f.claims.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requireClaimKeys(t, fake, id)
+	if _, err := f.store.CloseSession(ctx, id, testStoreCaller()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.claims.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requireClaimKeys(t, fake)
+}
+
 func TestEndingTheSandboxReleasesItsSessionsClaims(t *testing.T) {
 	fake := claimstesting.New()
 	identity := fake.CreateIdentity("claimed-identity")

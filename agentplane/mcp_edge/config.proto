@@ -1,0 +1,214 @@
+// The standalone MCP edge's settings file. The database URL comes from a Secret-backed environment variable.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.mcp_edge;
+
+import "agentplane/identity/operator/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/mcp_edge/mcpedgeconfig";
+
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.operator_services_need_client_ca"
+    message: "operator_services and rpc_tls.client_ca_file require each other"
+    expression: "(size(this.operator_services) > 0) == has(this.rpc_tls.client_ca_file)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the MCP edge's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/mcp-edge'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.oauth_action_caller"
+    message: "OAuth needs actions_tls with the MCP edge's SVID"
+    expression: "!has(this.oauth_file) && !has(this.oauth) || this.actions_tls.client_uri == 'spiffe://agentplane/mcp-edge'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.distinct_listeners"
+    message: "rpc_tls.listen must differ from http_port"
+    expression: "this.rpc_tls.listen != this.host + ':' + string(this.http_port)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.docs_timeout.required"
+    message: "docs_timeout or docs_timeout_seconds is required"
+    expression: "has(this.docs_timeout) || has(this.docs_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.docs_timeout.one_form"
+    message: "set docs_timeout or docs_timeout_seconds, not both"
+    expression: "!(has(this.docs_timeout) && has(this.docs_timeout_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.max_wait.one_form"
+    message: "set max_wait or max_wait_seconds, not both"
+    expression: "!(has(this.max_wait) && has(this.max_wait_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.direct_wait.one_form"
+    message: "set direct_wait or direct_wait_seconds, not both"
+    expression: "!(has(this.direct_wait) && has(this.direct_wait_seconds))"
+  };
+
+  agentplane.net.peertls.ClientTLS actions_tls = 1;
+  // The gRPC listener using the edge's workload SVID.
+  agentplane.net.peertls.ServerTLSListener rpc_tls = 2 [(buf.validate.field).required = true];
+  // Exact service SVIDs allowed on rpc_tls.
+  repeated string operator_services = 3 [(buf.validate.field).repeated.unique = true];
+  string actions_target = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string docs_url = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Deprecated: use docs_timeout. CLEANUP(added 2026-12-16): remove after producers write docs_timeout (contract PRs).
+  double docs_timeout_seconds = 6 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration docs_timeout = 17 [(buf.validate.field).duration.gt = {}];
+  // Where Identities come from: PolicyService.WatchIdentities.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  reserved 8;
+  reserved actions_token_file;
+  // Absent disables the OAuth facade.
+  oneof oauth_source {
+    // Provider-owned OAuth settings projected from its Secret; decoded as an `OAuth` message.
+    string oauth_file = 9;
+    OAuth oauth = 14;
+  }
+  string host = 10 [
+    default = "0.0.0.0",
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The HTTP listener's port: the facade, /mcp, OAuth, health and metrics.
+  int32 http_port = 11 [
+    default = 8081,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 65535
+    }
+  ];
+  agentplane.identity.operator.OperatorOidc operator_oidc = 12 [(buf.validate.field).required = true];
+  IdentityClaims identity_claims = 13 [(buf.validate.field).required = true];
+  // Deprecated: use max_wait. CLEANUP(added 2026-12-16): remove after producers write max_wait (contract PRs).
+  double max_wait_seconds = 15 [
+    default = 30,
+    deprecated = true,
+    (buf.validate.field).double = {
+      gte: 0
+      finite: true
+    }
+  ];
+  // Bounds wait.wait_seconds.
+  google.protobuf.Duration max_wait = 18 [(buf.validate.field).duration.gte = {}];
+  // Deprecated: use direct_wait. CLEANUP(added 2026-12-16): remove after producers write direct_wait (contract PRs).
+  double direct_wait_seconds = 16 [
+    default = 30,
+    deprecated = true,
+    (buf.validate.field).double = {
+      gte: 0
+      finite: true
+    }
+  ];
+  // How long a direct tool call waits for its Action to finish before answering with the request to wait on; at most
+  // max_wait.
+  google.protobuf.Duration direct_wait = 19 [(buf.validate.field).duration.gte = {}];
+}
+
+// Whether Connections claim the Identity incarnation they are bound to with PolicyService, so it refuses to delete
+// that Identity. Every field is required, whatever the mode.
+message IdentityClaims {
+  option (buf.validate.message).cel = {
+    id: "identity_claims.call_timeout.required"
+    message: "call_timeout or call_timeout_seconds is required"
+    expression: "has(this.call_timeout) || has(this.call_timeout_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "identity_claims.call_timeout.one_form"
+    message: "set call_timeout or call_timeout_seconds, not both"
+    expression: "!(has(this.call_timeout) && has(this.call_timeout_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "identity_claims.sync_period.required"
+    message: "sync_period or sync_period_seconds is required"
+    expression: "has(this.sync_period) || has(this.sync_period_seconds)"
+  };
+  option (buf.validate.message).cel = {
+    id: "identity_claims.sync_period.one_form"
+    message: "set sync_period or sync_period_seconds, not both"
+    expression: "!(has(this.sync_period) && has(this.sync_period_seconds))"
+  };
+
+  // `off` makes no claim call; `on` registers a claim before each bind and refuses the bind when it cannot.
+  string mode = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "off",
+        "on"
+      ]
+    }
+  ];
+  // Deprecated: use call_timeout. CLEANUP(added 2026-12-16): remove after producers write call_timeout (contract PRs).
+  double call_timeout_seconds = 2 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Deprecated: use sync_period. CLEANUP(added 2026-12-16): remove after producers write sync_period (contract PRs).
+  double sync_period_seconds = 3 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Ends each claim call, and a whole sync, so an unresponsive PolicyService fails a bind closed.
+  google.protobuf.Duration call_timeout = 4 [(buf.validate.field).duration.gt = {}];
+  // Time between syncs that repair a stray or missing claim.
+  google.protobuf.Duration sync_period = 5 [(buf.validate.field).duration.gt = {}];
+}
+
+// Explicit deployment pins for the external OAuth server; no default issuer, operator mapping, or ephemeral keys.
+// URL rules (https, or http on loopback; base_url an origin) live in the edge's Go validation.
+message OAuth {
+  string upstream_client_id = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string upstream_client_secret_file = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string base_url = 3 [(buf.validate.field).required = true];
+  string integration_app_url = 4 [(buf.validate.field).required = true];
+  string upstream_issuer = 5 [(buf.validate.field).required = true];
+  string upstream_subject = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The operator whose upstream sign-in may approve an external Connection.
+  OperatorPrincipal approving_operator = 7 [(buf.validate.field).required = true];
+}
+
+message OperatorPrincipal {
+  string issuer = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  string subject = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}

@@ -29,8 +29,7 @@ pub(crate) use swc_ecma_ast::*;
 pub(crate) use swc_ecma_visit::{Visit, VisitWith};
 
 // Syntactic-hole keyword vocabulary lives in `source_match_holes` so the
-// fact matcher, the `selector_codemod` minimizer, and `selector_candidate_index`
-// share one spelling. See that module's docs for the hole language.
+// fact matcher and `selector_candidate_index` share one spelling. See that module's docs for the hole language.
 pub(crate) use source_match_holes::{
     ANYTHING_HOLE_KEYWORD, STMT_LIST_HOLE_KEYWORD, STRING_LITERAL_REGEX_PREDICATE,
     anything_hole_name, hole_name_for,

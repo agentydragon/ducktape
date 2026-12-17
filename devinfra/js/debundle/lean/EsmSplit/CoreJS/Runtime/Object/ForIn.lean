@@ -26,7 +26,7 @@ def startForInWatch (watch : Bool) (addr : Addr) (o : Obj) : M W Unit :=
 def forInLevels (watch : Bool) : Nat → Addr → M W (List ForInLevel)
   | 0, _ => unknown "for-in prototype chain exceeds the supported depth"
   | n + 1, a => do
-    let obj ← getNonProxyObj a
+    let obj ← getForKeyOrder a (forInLoop := true)
     if !ordinaryForIn obj then
       unknown "for-in requires an ordinary object and prototype chain"
     else

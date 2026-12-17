@@ -18,6 +18,7 @@ from opentelemetry import trace
 
 from agentplane.app.testing.client import Client
 from agentplane.crd_group import GROUP
+from agentplane.environments.testing.environment_ref import EnvironmentRef
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import identity_pb2
 from agentplane.sandbox_resource import SANDBOX_UID_LABEL
@@ -129,7 +130,7 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                 # The baseline sets a preset grants, beside the scenario's own: these launches use no preset.
                 sets = sorted({*LAUNCH_DEFAULT_POLICY_SETS, *(policies or [])})
                 identity = await create_scenario_identity(cluster, name, sets)
-                request.identity = identity["name"]
+                request.acting_identity_uid = identity["uid"]
                 try:
                     created = await client.create_sandbox(request)
                 except httpx.HTTPStatusError as error:
@@ -160,9 +161,8 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
                     error.add_note(f"Sandbox readiness diagnostics failed: {diagnostic_error!r}")
                 if (
                     failed_view is not None
-                    and failed_view.target.namespace == created.namespace
-                    and failed_view.target.name == created.name
-                    and failed_view.target.uid == created.uid
+                    and failed_view.name == created.name
+                    and failed_view.uid == created.uid
                     and runner_credential_kind(failed_view) is RunnerCredentialKind.VM
                 ):
                     failed_vm_readiness[created.uid] = (failed_view, error)
@@ -170,18 +170,16 @@ async def sandbox_scope(cluster: Cluster, client: Client, phase_tracer: trace.Tr
             kind = runner_credential_kind(view)
             if kind is None:
                 raise SandboxNotReadyError(
-                    f"Sandbox {view.target.name} ({view.target.uid}) reached Ready without a runner credential binding",
+                    f"Sandbox {view.name} ({view.uid}) reached Ready without a runner credential binding",
                     last_view=view,
                 )
             if kind is RunnerCredentialKind.VM:
                 if not view.kubernetes_diagnostics.HasField("pod"):
                     raise SandboxNotReadyError(
-                        f"VM Sandbox {view.target.name} ({view.target.uid}) reached Ready without a launcher Pod identity",
+                        f"VM Sandbox {view.name} ({view.uid}) reached Ready without a launcher Pod identity",
                         last_view=view,
                     )
-                await assert_admitted_launcher_topology(
-                    cluster, view.target.name, view.target.uid, view.kubernetes_diagnostics.pod
-                )
+                await assert_admitted_launcher_topology(cluster, view.name, view.uid, view.kubernetes_diagnostics.pod)
             return view
 
         yield create
@@ -194,12 +192,12 @@ def record_launch_transitions(span: trace.Span, view: environment_service_pb2.En
         if view.kubernetes_diagnostics.HasField("pod") and view.kubernetes_diagnostics.pod.HasField("status")
         else None
     )
-    sandbox_status = (
-        MessageToDict(view.kubernetes_diagnostics.sandbox_status)
-        if view.kubernetes_diagnostics.HasField("sandbox_status")
+    record_status = (
+        MessageToDict(view.kubernetes_diagnostics.record_status)
+        if view.kubernetes_diagnostics.HasField("record_status")
         else None
     )
-    for source, status in (("sandbox", sandbox_status), ("pod", pod_status)):
+    for source, status in (("sandbox", record_status), ("pod", pod_status)):
         for condition in _dicts((status or {}).get("conditions")):
             at = condition.get("lastTransitionTime")
             if condition.get("status") == "True" and isinstance(at, str):
@@ -230,15 +228,11 @@ class SandboxNotReadyError(Exception):
         self.last_view = last_view
 
 
-async def wait_until_running(
-    client: Client, target: identity_pb2.EnvironmentTarget
-) -> environment_service_pb2.EnvironmentDescriptor:
+async def wait_until_running(client: Client, target: EnvironmentRef) -> environment_service_pb2.EnvironmentDescriptor:
     """Wait for the named Sandbox incarnation to report its own Ready condition."""
-    if not target.namespace or not target.name or not target.uid:
-        raise ValueError("complete EnvironmentService target handle is required")
-    requested_target = identity_pb2.EnvironmentTarget()
-    requested_target.CopyFrom(target)
-    name, expected_uid = requested_target.name, requested_target.uid
+    if not target.name or not target.uid:
+        raise ValueError("an Environment name and UID are required")
+    name, expected_uid = target.name, target.uid
     with tracer.start_as_current_span(
         "system_test.sandbox.ready", attributes={"sandbox.name": name, "sandbox.uid": expected_uid}
     ) as ready_span:
@@ -248,25 +242,21 @@ async def wait_until_running(
         try:
             async with deadline, aclosing(client.sandbox_snapshots()) as snapshots:
                 async for snapshot in snapshots:
-                    candidates = [
-                        row
-                        for row in snapshot
-                        if row.target.name == name and row.target.namespace == requested_target.namespace
-                    ]
-                    observed = next((row for row in candidates if row.target.uid == expected_uid), None)
+                    candidates = [row for row in snapshot if row.name == name]
+                    observed = next((row for row in candidates if row.uid == expected_uid), None)
                     if observed is None:
                         if candidates:
                             raise SandboxNotReadyError(
                                 f"{name} has been replaced: expected {expected_uid}, "
-                                f"observed {', '.join(row.target.uid for row in candidates)}",
+                                f"observed {', '.join(row.uid for row in candidates)}",
                                 last_view=last_view,
                             )
                         continue
                     view = observed
                     last_view = view
                     last_status = (
-                        MessageToDict(view.kubernetes_diagnostics.sandbox_status)
-                        if view.kubernetes_diagnostics.HasField("sandbox_status")
+                        MessageToDict(view.kubernetes_diagnostics.record_status)
+                        if view.kubernetes_diagnostics.HasField("record_status")
                         else {}
                     )
                     if (
@@ -291,7 +281,7 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
     with tracer.start_as_current_span(
         "system_test.sandbox.cleanup", attributes={"sandbox.name": name, "sandbox.uid": uid}
     ) as cleanup:
-        target = identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name=name, uid=uid)
+        target = identity_pb2.EnvironmentTarget(name=name, uid=uid)
         await client.suspend_sandbox(target)
         cleanup.add_event("suspend.accepted")
         # Deletion admission reads effective mode, which the controller publishes after the spec write.
@@ -301,14 +291,7 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
             async with asyncio.timeout(SANDBOX_READY_SECONDS), aclosing(client.sandbox_snapshots()) as snapshots:
                 async for snapshot in snapshots:
                     last_snapshot = snapshot
-                    view = next(
-                        (
-                            view
-                            for view in snapshot
-                            if view.target.namespace == target.namespace and view.target.name == name
-                        ),
-                        None,
-                    )
+                    view = next((view for view in snapshot if view.name == name), None)
                     if view is None:
                         if delete_requested:
                             # A removed watch item may also mean the caller lost visibility. Verify
@@ -317,10 +300,8 @@ async def suspend_and_delete(cluster: Cluster, client: Client, name: str, uid: s
                             cleanup.add_event("deleted")
                             return
                         continue
-                    if view.target.uid != uid:
-                        raise SandboxNotReadyError(
-                            f"{name} has been replaced: expected {uid}, observed {view.target.uid}"
-                        )
+                    if view.uid != uid:
+                        raise SandboxNotReadyError(f"{name} has been replaced: expected {uid}, observed {view.uid}")
                     if (
                         not delete_requested
                         and view.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_SUSPENDED
@@ -373,24 +354,15 @@ async def _write_sandbox_diagnostics(
         except Exception as error:
             diagnostic[f"{key}_error"] = repr(error)
 
-    observed = next(
-        (
-            row
-            for row in last_snapshot or []
-            if row.target.namespace == cluster.namespace and row.target.name == name and row.target.uid == uid
-        ),
-        None,
-    )
+    observed = next((row for row in last_snapshot or [] if row.name == name and row.uid == uid), None)
     state_operations = [
         app_state(
             "runtime_diagnostics",
-            lambda: client.runtime_diagnostics(
-                identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name=name, uid=uid)
-            ),
+            lambda: client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name=name, uid=uid)),
         )
     ]
     if observed is not None:
-        state_operations.append(app_state("app_sandbox", lambda: client.get_environment(observed.target)))
+        state_operations.append(app_state("app_sandbox", lambda: client.get_environment(observed)))
     await asyncio.gather(*state_operations)
 
     async def kubectl(*args: str) -> dict[str, Any]:

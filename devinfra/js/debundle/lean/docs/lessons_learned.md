@@ -41,16 +41,17 @@ diffs, keeping the checker independent of the recorded answers.
 
 - **No wrong accept came from the proved step.** `Valid B S P` implies `Correct B P` for every bundle, and nothing we found contradicts it. Every wrong accept came from an input the checker trusts.
 - **The model lacked rules that only real code showed.** Each was found by running accepted output in Node, never by reading the model:
-  - an `export` statement outside the entry module, found by the split experiment ([`../experiments/README.md`](../experiments/README.md) § 7);
+  - an `export` statement outside the entry module, found by the split experiment ([`../x/experiments/README.md`](../x/experiments/README.md) § 7);
   - a glue export that repeats a name the entry already publishes, found by debundle's corpus (§ 11), whose first run accepted two splits that fail to load;
   - code that assigns a name in a module that only imports it, found by a probe where Node threw on an accepted split (now `AssignsHome`);
   - a pure read moving across a write, and `import.meta`, both found by the translation fuzzer.
 - **So an accepted plan needs Node, not only Lean.** A test that ends with a verdict misses this class. Every fixture should end with Node running the output and comparing it with the bundle.
 - **Acceptance is not one observation.** A diagnostic acceptance, an independently assembled execution, a refusal receipt, and an emitted artifact answer different questions; record each separately instead of letting the strongest-sounding one stand in for the rest.
+- **A small certificate can exceed the kernel's memory budget.** One initializer combining nullish methods, a throwing getter, a noncallable method and a null receiver produced a whole-plan certificate that crossed a 2,450 MiB RSS guard under `lean -j1`. It did so with `rfl` or `cbv` first, on each obligation alone, and at the smallest workable fuel; focused tests of each condition passed. [Investigation, before `lowersplit` was retired](https://github.com/agentydragon/ducktape/tree/c0a0206f1d/debug/optional_callee_proof_memory)
 
 ## The footprint analysis is the weak input
 
-The checker reads one footprint per unit: what it declares, reads, may write, and whether it touches the world. [`Effects.lean`](../EsmSplit/Effects.lean) computes them by abstract interpretation. It is about 2,150 lines, tested and not proved.
+The checker reads one footprint per unit: what it declares, reads, may write, and whether it touches the world. [`Effects.lean`](../x/translation_validation/Effects.lean) computes them by abstract interpretation. It is about 2,150 lines, tested and not proved.
 
 - **Every independent attack found dozens of wrong rules.** Three attempts of about half an hour each found 24 wrong accepts (patches of standard objects), then 63 (the table of standard functions), then 29 (the core language). Each looked at a different area and each batch was fixed, so the counts do not show a trend; they show that no area we looked at was clean.
 - **Most units only allocate.** 7,123 of the large bundle's 9,707 top-level units are built from literals, object and array literals, function expressions and plain classes, with no call and no property read. The analysis calls none of them an effect. A rule for this one shape, proved against a model, would cover 73% of the units.
@@ -61,7 +62,7 @@ The checker reads one footprint per unit: what it declares, reads, may write, an
 
 ## The first slice of a model
 
-[`CoreJS`](../EsmSplit/CoreJS/) is an executable model of a core of JavaScript, with one footprint rule proved in it ([`../experiments/README.md`](../experiments/README.md) § 14).
+[`CoreJS`](../EsmSplit/CoreJS/) is an executable model of a core of JavaScript, with one footprint rule proved in it ([`../x/experiments/README.md`](../x/experiments/README.md) § 14).
 
 - **An interpreter can be tested, and the test found the one error.** Model and Node agree on every program both run. The one disagreement on the way was the last bit of `**`, which the specification leaves to the implementation; the operator is refused now.
 - **The program generator barely reaches the model.** No whole generated program is in the fragment, because nearly every one calls the standard library. Cut down to the units the model accepts, about 9% of the units are left. Hand-written cases carry the object model. A few methods of strings and arrays would let whole programs through.

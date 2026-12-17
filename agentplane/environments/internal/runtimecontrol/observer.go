@@ -9,14 +9,13 @@ import (
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
-	"github.com/agentydragon/ducktape/agentplane/grpc/rpcerrors"
+	sandboxcontroller "github.com/agentydragon/ducktape/agentplane/environments/internal/controller"
 	"github.com/agentydragon/ducktape/agentplane/grpc/streaming"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc"
-	corev1 "k8s.io/api/core/v1"
 )
 
 const runtimeWatchHeartbeatTimeout = 30 * time.Second
@@ -27,27 +26,22 @@ type RuntimeWatcher struct {
 	Security peertls.Security
 }
 
-// Watch follows one current Pod incarnation until the stream ends, becomes unhealthy,
+// Watch follows one current Runtime incarnation until the stream ends, becomes unhealthy,
 // or its context is cancelled. The Controller binds the Runtime incarnation without
 // owning Gateway admission or executor lifetimes.
 func (w RuntimeWatcher) Watch(
 	ctx context.Context,
-	sandbox *sandboxapi.Sandbox,
-	pod *corev1.Pod,
-	credentialID string,
+	pin sandboxcontroller.RuntimeTarget,
 	receive func(*environmentruntimepb.WatchStateResponse) error,
 ) error {
-	if sandbox == nil || pod == nil {
-		return errors.New("Sandbox and Environment Runtime Pod are required")
-	}
 	if receive == nil {
 		return errors.New("state response receiver is required")
 	}
-	if sandbox.UID == "" || pod.UID == "" || pod.Status.PodIP == "" {
-		return errors.New("Sandbox UID, Environment Runtime Pod UID, and Pod IP are required")
+	if pin.EnvironmentUID == "" || pin.IncarnationUID == "" || pin.Address == "" {
+		return errors.New("Environment UID, incarnation UID, and address are required")
 	}
 	peerURI, err := (workloadid.ID{
-		Namespace: sandbox.Namespace, Name: sandbox.Name, CredentialID: credentialID,
+		Namespace: pin.Namespace, Name: pin.Name, CredentialID: pin.CredentialID,
 	}).URI()
 	if err != nil {
 		return fmt.Errorf("derive Environment Runtime peer identity: %w", err)
@@ -56,14 +50,11 @@ func (w RuntimeWatcher) Watch(
 	if err != nil {
 		return fmt.Errorf("configure Environment Runtime transport: %w", err)
 	}
-	target := net.JoinHostPort(pod.Status.PodIP, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
-	conn, err := grpc.NewClient(
-		target,
-		grpc.WithTransportCredentials(credentials),
+	target := net.JoinHostPort(pin.Address, strconv.Itoa(sandboxapi.EnvironmentRuntimeServicePort))
+	conn, err := grpc.NewClient(target, observability.GRPCClientOptions(credentials,
 		grpc.WithNoProxy(),
 		grpc.WithDisableRetry(),
-		observability.GRPCClientOption(), rpcerrors.UnaryOption(), rpcerrors.StreamOption(),
-	)
+	)...)
 	if err != nil {
 		return fmt.Errorf("create Environment Runtime connection: %w", err)
 	}
@@ -72,7 +63,7 @@ func (w RuntimeWatcher) Watch(
 	watchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	watch, err := environmentruntimepb.NewEnvironmentRuntimeClient(conn).WatchState(watchCtx, &environmentruntimepb.WatchStateRequest{
-		SandboxUid: string(sandbox.UID), IncarnationUid: string(pod.UID), ObserveOnly: true,
+		SandboxUid: pin.EnvironmentUID, IncarnationUid: pin.IncarnationUID, ObserveOnly: true,
 	})
 	if err != nil {
 		return fmt.Errorf("start observe-only Runtime state watch: %w", err)
@@ -90,8 +81,8 @@ func (w RuntimeWatcher) Watch(
 			if err := w.Security.AuthorizePeer(watch.Context(), peerURI); err != nil {
 				return fmt.Errorf("authenticate Runtime peer: %w", err)
 			}
-			if response == nil || response.GetSandboxUid() != string(sandbox.UID) ||
-				response.GetIncarnationUid() != string(pod.UID) || response.GetFacts() == nil {
+			if response == nil || response.GetSandboxUid() != pin.EnvironmentUID ||
+				response.GetIncarnationUid() != pin.IncarnationUID || response.GetFacts() == nil {
 				return errors.New("Environment Runtime state has invalid identity or facts")
 			}
 			return receive(response)

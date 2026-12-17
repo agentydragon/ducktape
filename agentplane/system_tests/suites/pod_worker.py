@@ -79,12 +79,12 @@ class Worker:
                         )
                     )
                     self._sandbox = await create(f"systest-protocol-{uuid4().hex[:8]}")
-                current = await client.get_environment(self._sandbox.target)
-                assert current.target.uid == self._sandbox.target.uid
+                current = await client.get_environment(self._sandbox)
+                assert current.uid == self._sandbox.uid
                 assert current.kubernetes_diagnostics.HasField("pod")
                 assert self._sandbox.kubernetes_diagnostics.HasField("pod")
                 assert current.kubernetes_diagnostics.pod.uid == self._sandbox.kubernetes_diagnostics.pod.uid, (
-                    f"shared runner was replaced: {self._sandbox.target.name}"
+                    f"shared runner was replaced: {self._sandbox.name}"
                 )
                 yield SandboxCase(client, self._sandbox)
         except BaseException as error:

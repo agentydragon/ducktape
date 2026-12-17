@@ -10,7 +10,7 @@
 }:
 let
   # Import SSOTs
-  inspection = import ../lib/inspection-commands.nix { inherit lib; };
+  inspection = import ../lib/inspection-commands.nix;
   allowed = import ./allowed-commands.nix;
   mcpServers = import ./mcp-servers.nix;
 

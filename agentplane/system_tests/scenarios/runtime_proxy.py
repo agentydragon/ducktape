@@ -11,14 +11,7 @@ from agentplane.environments.v1 import environment_service_pb2, environment_serv
 from agentplane.grpc.calls import dial
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.proto import session_pb2
-from agentplane.session_dispatcher.api import (
-    INCARNATION_UID_HEADER,
-    SANDBOX_HEADER,
-    SANDBOX_NAMESPACE_HEADER,
-    SANDBOX_OWNER_NAME_HEADER,
-    SANDBOX_OWNER_NAMESPACE_HEADER,
-    SANDBOX_UID_HEADER,
-)
+from agentplane.session_dispatcher.api import ENVIRONMENT_UID_HEADER, INCARNATION_UID_HEADER
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.dispatcher_transport import forward
 from agentplane.system_tests.driver.native_auth import RUNTIME_PROXY_TEST_READER_SECRET
@@ -30,16 +23,10 @@ from agentplane.system_tests.driver.tls import service_svid_credentials
 async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
     cluster: Cluster, client: Client, sandbox: environment_service_pb2.EnvironmentDescriptor
 ) -> None:
-    target = sandbox.target
+    target = sandbox
     assert sandbox.kubernetes_diagnostics.HasField("pod")
     incarnation = sandbox.kubernetes_diagnostics.pod.uid
-    metadata = (
-        (SANDBOX_HEADER, target.name),
-        (SANDBOX_NAMESPACE_HEADER, target.namespace),
-        (SANDBOX_UID_HEADER, target.uid),
-        (SANDBOX_OWNER_NAMESPACE_HEADER, target.namespace),
-        (SANDBOX_OWNER_NAME_HEADER, target.name),
-    )
+    metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
     async with (
         forward(cluster, "service/environments", remote_port=8082) as address,
         dial(
@@ -61,11 +48,11 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
                 server_name=f"environments.{cluster.namespace}.svc.cluster.local",
             ) as watch_channel:
                 watch = environment_service_pb2_grpc.EnvironmentServiceStub(watch_channel).WatchEnvironment(
-                    environment_service_pb2.WatchEnvironmentRequest(target=target), timeout=15
+                    environment_service_pb2.WatchEnvironmentRequest(environment_uid=target.uid), timeout=15
                 )
                 observation = await watch.read()
                 assert isinstance(observation, environment_service_pb2.WatchEnvironmentResponse)
-                assert observation.environment.target == target
+                assert (observation.environment.name, observation.environment.uid) == (target.name, target.uid)
         runtime: environment_runtime_pb2_grpc.EnvironmentRuntimeAsyncStub = (
             environment_runtime_pb2_grpc.EnvironmentRuntimeStub(runtime_channel)
         )
@@ -101,9 +88,9 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
         assert stale_host.value.code() == grpc.StatusCode.ABORTED
         environments = environment_service_pb2_grpc.EnvironmentServiceStub(channel)
         diagnostics = await environments.GetRuntimeDiagnostics(
-            environment_service_pb2.GetRuntimeDiagnosticsRequest(target=target), timeout=5
+            environment_service_pb2.GetRuntimeDiagnosticsRequest(environment_uid=target.uid), timeout=5
         )
-        assert diagnostics.target == target
+        assert diagnostics.environment_uid == target.uid
         assert diagnostics.incarnation_uid == incarnation
         assert diagnostics.HasField("observed_at")
         assert diagnostics.status.environment_runtime_boot_id == status.environment_runtime_boot_id

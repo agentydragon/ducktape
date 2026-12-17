@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.ECMAScript.SpecRealm.Heap
 public import EsmSplit.CoreJS.Runtime.Host.Properties
 public import EsmSplit.CoreJS.Runtime.Object.Properties
 
@@ -18,12 +19,7 @@ abbrev protoPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W �
   | .str k =>
     if names.contains k then pure (.host (IntrinsicName.prototypeMethod owner k))
     else getFromWith sync call objectProto base (.str k)
-  | .wellKnownSymbol sym =>
-    if sym == .iterator && owner == "String.prototype" then
-      sync (unknown "String.prototype[Symbol.iterator] is a host method")
-    else getFromWith sync call objectProto base (.wellKnownSymbol sym)
-  | .symbol identity => getFromWith sync call objectProto base (.symbol identity)
-  | .registeredSymbol key => getFromWith sync call objectProto base (.registeredSymbol key)
+  | .symbol sym => getFromWith sync call objectProto base (.symbol sym)
 
 def protoProp (call : Call W) (owner : String) (names : List String) (base : Val)
     (key : PropertyKey) : M W Val :=
@@ -44,12 +40,20 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     | some v =>
       sync (lift v)
     | none =>
-      protoPropWith sync call "String.prototype" stringProtoNames base k
+      -- String exotic own properties win. Inherited getters receive the primitive.
+      let value ← getFromWith sync call SpecRealm.stringPrototype base k
+      -- Ambient String can still be an opaque host identity. Exposing the
+      -- heap constructor here would let one intrinsic compare unequal to
+      -- itself, or let an alias bypass a promised static member read.
+      if k == .str "constructor" && value == .obj (SpecRealm.addr "%String%") then
+        sync (unknown "primitive String constructor identity is not unified with ambient String")
+      else pure value
+  | .bigint _ => sync (unknown "BigInt prototype lookup")
   | .num _ =>
     protoPropWith sync call "Number.prototype" numberProtoNames base (← sync (toKey key))
   | .bool _ =>
     protoPropWith sync call "Boolean.prototype" booleanProtoNames base (← sync (toKey key))
-  | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .symbol _ =>
     sync (unknown "a property of a symbol primitive")
   | .error .. =>
     sync (unknown "a property of an engine error")
@@ -57,8 +61,12 @@ abbrev getPropWith {m : Type → Type} [Monad m] (sync : {α : Type} → M W α 
     match ← sync (toKey key) with
     | .str k =>
       sync (hostMember name k)
-    | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
-      sync (unknown s!"a symbol property of host value {name}")
+    | .symbol sym =>
+      if sym == .wellKnown .toStringTag && name == CollectionKind.weakMap.identity then
+        let absent ← sync (functionTagAbsent name)
+        if absent then getFromWith sync call functionProto base (.symbol sym)
+        else sync (unknown s!"a symbol property of host value {name}")
+      else sync (unknown s!"a symbol property of host value {name}")
 
 /-- State-only instantiation for existing callers. -/
 def getProp (call : Call W) (base key : Val) : M W Val :=
@@ -78,8 +86,8 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       match o.integerView, integerIndex k with
       | some view, some index =>
         let n ← lift (toNumber v)
-        if let some i := index.filter (· < view.length) then
-          discard (writeHostProperty view.backing (toString i) (.num n))
+        if let some i := view.validIntegerIndex? index then
+          discard (writeHostProperty view.backing (toString i) (.prim (.num n)))
       | _, _ => setFromWith call a base k v
   | .str s =>
     let k ← toKey key
@@ -87,7 +95,7 @@ def setProp (call : Call W) (base key v : Val) : M W Unit := do
       throwErr .type s!"cannot assign to read only property {k}"
     else
       unknown "a property is set on a primitive"
-  | .num _ | .bool _ | .wellKnownSymbol _ | .symbol _ | .registeredSymbol _ =>
+  | .bigint _ | .num _ | .bool _ | .symbol _ =>
     unknown "a property is set on a primitive"
   | .error .. =>
     unknown "a property of an engine error"
@@ -106,7 +114,7 @@ def hasProp (key base : Val) : M W Val := do
   | .host name =>
     match ← toKey key with
     | .str k => observeHostIn name k
-    | _ => unknown s!"a symbol property of host value {name}"
+    | k => hasHostSymbol name k
   | _ =>
     throwErr .type "cannot use 'in' to search in a primitive"
 

@@ -1,0 +1,502 @@
+// The app's settings file. The database URL and the OIDC client and session secrets come from Secret-backed
+// environment variables. URL shapes, catalog references and OIDC key pins are checked in Go (settings.Load).
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+package agentplane.app.config;
+
+import "agentplane/app/public_config.proto";
+import "agentplane/identity/operator/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "agentplane/proto/log_level.proto";
+import "agentplane/sandboxes/runtimeconfig/catalog.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/app/appconfig";
+
+message Settings {
+  option (buf.validate.message).oneof = {fields: ["log_level", "log_levels"]};
+  option (buf.validate.message).cel = {
+    id: "settings.native_harnesses"
+    message: "models.harnesses must configure both native harnesses: HARNESS_CLAUDE and HARNESS_CODEX"
+    expression: "'HARNESS_CLAUDE' in this.models.harnesses && 'HARNESS_CODEX' in this.models.harnesses"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.notifications_request_timeout.one_form"
+    message: "set notifications_request_timeout or notifications_request_timeout_s, not both"
+    expression: "!(has(this.notifications_request_timeout) && has(this.notifications_request_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.session_dispatcher_request_timeout.one_form"
+    message: "set session_dispatcher_request_timeout or session_dispatcher_request_timeout_s, not both"
+    expression: "!(has(this.session_dispatcher_request_timeout) && has(this.session_dispatcher_request_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_service_request_timeout.one_form"
+    message: "set history_service_request_timeout or history_service_request_timeout_s, not both"
+    expression: "!(has(this.history_service_request_timeout) && has(this.history_service_request_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.system_status_timeout.one_form"
+    message: "set system_status_timeout or system_status_timeout_s, not both"
+    expression: "!(has(this.system_status_timeout) && has(this.system_status_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.http_read_header_timeout.one_form"
+    message: "set http_read_header_timeout or http_read_header_timeout_s, not both"
+    expression: "!(has(this.http_read_header_timeout) && has(this.http_read_header_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.egress_admin_request_timeout.one_form"
+    message: "set egress_admin_request_timeout or egress_admin_timeout, not both"
+    expression: "!(has(this.egress_admin_request_timeout) && has(this.egress_admin_timeout))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.shutdown_drain_timeout.one_form"
+    message: "set shutdown_drain_timeout or shutdown_timeout, not both"
+    expression: "!(has(this.shutdown_drain_timeout) && has(this.shutdown_timeout))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_thread"
+    message: "every Sandbox preset names a configured ThreadPreset"
+    expression: "this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.sandbox_preset_names"
+    message: "every sandbox_preset_list entry has a unique non-empty name"
+    expression: "this.sandbox_preset_list.all(preset, preset.name != '') && this.sandbox_preset_list.map(preset, preset.name).unique()"
+  };
+  // Each caller presents the app SVID to the service its TLS block names.
+  option (buf.validate.message).cel = {
+    id: "settings.session_dispatcher_caller"
+    message: "session_dispatcher_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.session_dispatcher_tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.session_dispatcher_server"
+    message: "session_dispatcher_tls.server_uri must be spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.session_dispatcher_tls) || this.session_dispatcher_tls.server_uri == 'spiffe://agentplane/session-dispatcher'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_service_caller"
+    message: "history_service_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.history_service_tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_service_server"
+    message: "history_service_tls.server_uri must be spiffe://agentplane/history-ingress"
+    expression: "!has(this.history_service_tls) || this.history_service_tls.server_uri == 'spiffe://agentplane/history-ingress'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.policy_service_tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_server"
+    message: "policy_service_tls.server_uri must be spiffe://agentplane/policy-controller"
+    expression: "this.policy_service_tls.server_uri == 'spiffe://agentplane/policy-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.egress_admin_caller"
+    message: "egress_admin_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.egress_admin_tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.egress_admin_server"
+    message: "egress_admin_tls.server_uri must be spiffe://agentplane/egress-proxy"
+    expression: "!has(this.egress_admin_tls) || this.egress_admin_tls.server_uri == 'spiffe://agentplane/egress-proxy'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.notifications_caller"
+    message: "notifications_tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.notifications_tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.notifications_server"
+    message: "notifications_tls.server_uri must be spiffe://agentplane/notifications"
+    expression: "!has(this.notifications_tls) || this.notifications_tls.server_uri == 'spiffe://agentplane/notifications'"
+  };
+  // These facades carry the operator's own bearer token; an app SVID may add transport identity but not replace it.
+  option (buf.validate.message).cel = {
+    id: "settings.actions_peer"
+    message: "actions_tls must verify spiffe://agentplane/actions and present only the app SVID"
+    expression: "!has(this.actions_tls) || this.actions_tls.server_uri == 'spiffe://agentplane/actions' && (!has(this.actions_tls.client_uri) || this.actions_tls.client_uri == 'spiffe://agentplane/app')"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.connection_service_peer"
+    message: "connection_service_tls must verify spiffe://agentplane/mcp-edge and present only the app SVID"
+    expression: "!has(this.connection_service_tls) || this.connection_service_tls.server_uri == 'spiffe://agentplane/mcp-edge' && (!has(this.connection_service_tls.client_uri) || this.connection_service_tls.client_uri == 'spiffe://agentplane/app')"
+  };
+
+  // Deployment-authored model choices and the harnesses that accept each model.
+  agentplane.sandboxes.runtimeconfig.ModelCatalog models = 1 [(buf.validate.field).required = true];
+  // App-owned ThreadPreset definitions keyed by stable name.
+  map<string, ThreadPreset> thread_presets = 2;
+  // App-owned Sandbox launch-form presets, in the order the form lists them.
+  repeated SandboxPreset sandbox_preset_list = 40;
+  // Initial wake and idle suspension values of the new-Sandbox form, whatever the preset.
+  NewSandboxDefaults new_sandbox_defaults = 4;
+  // The egress proxy's admin endpoint; its host and port serve gRPC.
+  string egress_admin_url = 5 [(buf.validate.field).required = true];
+  // The Connection Service's generated HTTP/JSON facade; its host and port also serve gRPC health.
+  string connection_service_url = 6 [(buf.validate.field).required = true];
+  // Optional verified TLS for MCP edge ConnectionService gRPC calls.
+  agentplane.net.peertls.ClientTLS connection_service_tls = 7;
+  ActionFederation action_federation = 8 [(buf.validate.field).required = true];
+  // Browser-safe settings the AppService frontend-config route serves.
+  FrontendConfig frontend_config = 9;
+  agentplane.net.peertls.ClientTLS egress_admin_tls = 10;
+  agentplane.net.peertls.ClientTLS session_dispatcher_tls = 11;
+  // The Central Sampler's journal statistics and health; omit when the environment runs none.
+  SamplerStatsPeer sampler_stats = 12;
+  agentplane.net.peertls.ClientTLS history_service_tls = 13;
+  agentplane.net.peertls.ClientTLS notifications_tls = 14;
+  agentplane.net.peertls.ClientTLS actions_tls = 15;
+  // Verify the Policy Controller server SVID for PolicyService gRPC calls.
+  agentplane.net.peertls.ClientTLS policy_service_tls = 16 [(buf.validate.field).required = true];
+  // Namespace whose Sandbox inventory the app observes. Separate from the app's own namespace.
+  string sandbox_namespace = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Session Dispatcher gRPC host:port for commands and app-brokered resume requests.
+  string session_dispatcher_target = 18 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Sandbox Controller EnvironmentService endpoint for Sandbox lifecycle, identity and diagnostics.
+  EnvironmentServicePeer environment_service = 19 [(buf.validate.field).required = true];
+  string policy_service_target = 20 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  string history_service_target = 22 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // The Notification Service's endpoint; its host and port serve the operator gRPC API.
+  string notifications_url = 23 [(buf.validate.field).required = true];
+  // Deprecated: use notifications_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
+  // notifications_request_timeout (contract PRs).
+  double notifications_request_timeout_s = 25 [
+    deprecated = true,
+    default = 5,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration notifications_request_timeout = 41 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use session_dispatcher_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
+  // session_dispatcher_request_timeout (contract PRs).
+  double session_dispatcher_request_timeout_s = 27 [
+    deprecated = true,
+    default = 20,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration session_dispatcher_request_timeout = 42 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use history_service_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
+  // history_service_request_timeout (contract PRs).
+  double history_service_request_timeout_s = 29 [
+    deprecated = true,
+    default = 20,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration history_service_request_timeout = 43 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use system_status_timeout. CLEANUP(added 2026-12-16): remove after producers write system_status_timeout
+  // (contract PRs).
+  int32 system_status_timeout_s = 30 [
+    deprecated = true,
+    default = 5,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 60
+    }
+  ];
+  google.protobuf.Duration system_status_timeout = 44 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 60}
+  }];
+  // Deprecated: use http_read_header_timeout. CLEANUP(added 2026-12-16): remove after producers write
+  // http_read_header_timeout (contract PRs).
+  int32 http_read_header_timeout_s = 31 [
+    deprecated = true,
+    default = 10,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 60
+    }
+  ];
+  google.protobuf.Duration http_read_header_timeout = 45 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 60}
+  }];
+  // Absent means INFO.
+  agentplane.proto.LogLevel log_level = 48 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use log_level. Only the `root` entry is read; other loggers stay at `INFO`.
+  // CLEANUP(added 2026-12-17): reserve once the producers write log_level (step 2 of the LogLevel enum roll).
+  map<string, string> log_levels = 32 [
+    deprecated = true,
+    (buf.validate.field).map.values.string = {
+      in: [
+        "DEBUG",
+        "INFO",
+        "WARNING",
+        "ERROR"
+      ]
+    }
+  ];
+  // HTTP TCP bind address or inherited listening socket fd:N.
+  string listen_address = 33 [
+    default = "127.0.0.1:8080",
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Kubeconfig to use; omit for in-cluster.
+  string kubeconfig = 34;
+  // Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.
+  string electric_url = 35;
+  // Deprecated: use egress_admin_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
+  // egress_admin_request_timeout (contract PRs).
+  double egress_admin_timeout = 37 [
+    deprecated = true,
+    default = 5,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // How long to wait for the proxy's initial decision snapshot.
+  google.protobuf.Duration egress_admin_request_timeout = 46 [(buf.validate.field).duration.gt = {}];
+  // Deprecated: use shutdown_drain_timeout. CLEANUP(added 2026-12-16): remove after producers write
+  // shutdown_drain_timeout (contract PRs).
+  int32 shutdown_timeout = 38 [
+    deprecated = true,
+    default = 5,
+    (buf.validate.field).int32.gte = 0
+  ];
+  // How long the HTTP server waits after SIGTERM for open requests and streams before cancelling them; the rest of the
+  // Deployment's grace period stops Session creation and closes the database.
+  google.protobuf.Duration shutdown_drain_timeout = 47 [(buf.validate.field).duration.gte = {}];
+  // Static OIDC relying-party settings; credentials arrive through Secret inputs.
+  Oidc oidc = 39;
+
+  // Retired; a file still carrying them gets the unknown-key warning. The database URL comes from its Secret.
+  reserved token_subjects, token_audience, database_url;
+  // Retired bearer-token peer callers; every peer call presents the app SVID.
+  reserved 21, 24, 26, 28, 36;
+  reserved policy_service_token_file, notifications_token_file, session_dispatcher_token_file;
+  reserved history_service_token_file, egress_admin_token_file;
+  // Retired map shape of sandbox_preset_list.
+  reserved 3;
+  reserved sandbox_presets;
+}
+
+// Operator-action federation: how a login token becomes an Action Service token.
+message ActionFederation {
+  option (buf.validate.message).oneof = {fields: ["login_profile", "login_token_profile"]};
+  option (buf.validate.message).oneof = {
+    fields: [
+      "mode",
+      "exchange",
+      "direct"
+    ]
+    required: true
+  };
+  option (buf.validate.message).cel = {
+    id: "action_federation.token_endpoint"
+    message: "action_federation.token_endpoint is required with mode exchange and refused otherwise"
+    expression: "(this.mode == 'exchange') == has(this.token_endpoint)"
+  };
+
+  // Exchanges the operator's login token at token_endpoint for a target token.
+  message Exchange {
+    // HTTPS, or HTTP on a loopback host.
+    string token_endpoint = 1 [(buf.validate.field).required = true];
+  }
+  // Presents the operator's login token to the Action Service unchanged.
+  message Direct {}
+
+  string service_url = 1 [(buf.validate.field).required = true];
+  string login_jwks_uri = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // The login issuer's profile. Absent means TOKEN_PROFILE_AUTHENTIK.
+  agentplane.identity.operator.TokenProfile login_profile = 8 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Deprecated: use login_profile.
+  // CLEANUP(added 2026-12-17): reserve once the producers write login_profile (step 2 of the TokenProfile enum roll).
+  string login_token_profile = 3 [
+    deprecated = true,
+    default = "authentik",
+    (buf.validate.field).string = {
+      in: [
+        "authentik",
+        "dex"
+      ]
+    }
+  ];
+  agentplane.identity.operator.OperatorOidc target = 4 [(buf.validate.field).required = true];
+  string scope = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // How the app obtains the Action Service token. Named `flow` because `mode` holds the deprecated string form.
+  oneof flow {
+    Exchange exchange = 9;
+    Direct direct = 10;
+  }
+  // Deprecated: use exchange or direct.
+  // CLEANUP(added 2026-12-17): step 2, producers write exchange/direct once every app runs this release;
+  //   step 3, reserve mode and token_endpoint and drop the action_federation.token_endpoint rule.
+  string mode = 6 [
+    deprecated = true,
+    (buf.validate.field).string = {
+      in: [
+        "exchange",
+        "direct"
+      ]
+    }
+  ];
+  // Deprecated: use exchange.token_endpoint.
+  string token_endpoint = 7 [deprecated = true];
+}
+
+// The Sandbox Controller's EnvironmentService, reached with the app SVID.
+message EnvironmentServicePeer {
+  option (buf.validate.message).cel = {
+    id: "environment_service.server_uri"
+    message: "environment_service.tls.server_uri must be spiffe://agentplane/sandbox-controller"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.caller_svid"
+    message: "environment_service.tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/app'"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
+  option (buf.validate.message).cel = {
+    id: "environment_service.request_timeout.required"
+    message: "request_timeout is required"
+    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
+  };
+
+  // Sandbox Controller gRPC host:port for EnvironmentService.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
+  // PRs).
+  double request_timeout_s = 2 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
+  agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
+}
+
+// The Central Sampler's journal statistics and health, reached with the app SVID.
+message SamplerStatsPeer {
+  option (buf.validate.message).cel = {
+    id: "sampler_stats.server_uri"
+    message: "sampler_stats.tls.server_uri must be spiffe://agentplane/central-sampler"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/central-sampler'"
+  };
+  option (buf.validate.message).cel = {
+    id: "sampler_stats.caller_svid"
+    message: "sampler_stats.tls.client_uri must be spiffe://agentplane/app"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/app'"
+  };
+
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.pattern = "\\S"
+  ];
+  agentplane.net.peertls.ClientTLS tls = 2 [(buf.validate.field).required = true];
+}
+
+// Static OIDC relying-party settings. The issuer may pin keys only under the reserved .test domain (checked in Go).
+message Oidc {
+  option (buf.validate.message).cel = {
+    id: "oidc.session_max.one_form"
+    message: "set session_max or session_max_seconds, not both"
+    expression: "!(has(this.session_max) && has(this.session_max_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "oidc.session_idle.one_form"
+    message: "set session_idle or session_idle_seconds, not both"
+    expression: "!(has(this.session_idle) && has(this.session_idle_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "oidc.session_activity_step.one_form"
+    message: "set session_activity_step or session_activity_step_seconds, not both"
+    expression: "!(has(this.session_activity_step) && has(this.session_activity_step_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "oidc.token_renew_before.one_form"
+    message: "set token_renew_before or token_renew_before_seconds, not both"
+    expression: "!(has(this.token_renew_before) && has(this.token_renew_before_seconds))"
+  };
+  // The provider's exact HTTPS issuer identifier; compared unnormalized.
+  string issuer = 1 [(buf.validate.field).required = true];
+  // The app's public origin used to build the redirect URI.
+  string public_base_url = 2 [(buf.validate.field).required = true];
+  // Deprecated: use session_max. CLEANUP(added 2026-12-16): remove after producers write session_max (contract PRs).
+  int32 session_max_seconds = 3 [
+    deprecated = true,
+    default = 604800,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // How long a login lasts at most, however it is used.
+  google.protobuf.Duration session_max = 8 [(buf.validate.field).duration.gte = {seconds: 1}];
+  // Deprecated: use session_idle. CLEANUP(added 2026-12-16): remove after producers write session_idle (contract PRs).
+  int32 session_idle_seconds = 4 [
+    deprecated = true,
+    default = 86400,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // How long a login lasts without an authenticated request.
+  google.protobuf.Duration session_idle = 9 [(buf.validate.field).duration.gte = {seconds: 1}];
+  // Deprecated: use session_activity_step. CLEANUP(added 2026-12-16): remove after producers write session_activity_step
+  // (contract PRs).
+  int32 session_activity_step_seconds = 5 [
+    deprecated = true,
+    default = 300,
+    (buf.validate.field).int32.gt = 0
+  ];
+  // Activity moves the idle deadline only once it would move by more than this.
+  google.protobuf.Duration session_activity_step = 10 [(buf.validate.field).duration.gte = {seconds: 1}];
+  // Deprecated: use token_renew_before. CLEANUP(added 2026-12-16): remove after producers write token_renew_before
+  // (contract PRs).
+  int32 token_renew_before_seconds = 6 [
+    deprecated = true,
+    default = 30,
+    (buf.validate.field).int32.gte = 0
+  ];
+  // Renew the login access token once it is this close to expiry.
+  google.protobuf.Duration token_renew_before = 11 [(buf.validate.field).duration.gte = {}];
+  // Unpadded base64url Ed25519 public keys verifying bearer ID tokens in place of the issuer's discovered keys; empty
+  // uses discovery.
+  repeated string static_ed25519_keys = 7 [(buf.validate.field).repeated.unique = true];
+}

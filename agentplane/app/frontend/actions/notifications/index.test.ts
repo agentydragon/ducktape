@@ -31,11 +31,17 @@ const kubernetesNotificationCases: [string, { [key: string]: JsonValue }, string
     { apiVersion: "v1", kind: "PersistentVolume", name: "test-volume" },
     "⚠ Delete PersistentVolume test-volume",
   ],
-  ["resources_list", { apiVersion: "v1", kind: "Node" }, "List Node resources"],
+  [
+    "resources_list",
+    { apiVersion: "v1", kind: "Node" },
+    "List Node · v1 · cluster-wide",
+    "No selectors · No page limit",
+  ],
   [
     "resources_list",
     { apiVersion: "v1", kind: "PersistentVolumeClaim", namespace: "apps", labelSelector: "app=api" },
-    "List PersistentVolumeClaim resources in namespace apps",
+    "List PersistentVolumeClaim · v1 · in namespace apps",
+    "Label: app=api · No page limit",
   ],
   ["events_list", { namespace: "apps", fieldSelector: "type=Warning" }, "List events in namespace apps"],
   ["pods_delete", { name: "api-0", namespace: "apps" }, "⚠ Delete Pod apps/api-0"],
@@ -109,6 +115,19 @@ describe("action notification formatting", () => {
         })
       )
     ).toEqual({ title, text: "Check the reviewed request." });
+  });
+
+  it("keeps automation targets and configuration out of the push notification", () => {
+    expect(
+      formatActionNotification(
+        actionRequest({
+          action: { group: "home_assistant", name: "ha_config_set_automation" },
+          arguments: { identifier: "automation.study", config: { alias: "Private schedule" } },
+          title: "",
+          description: "Check the schedule.",
+        })
+      )
+    ).toEqual({ title: "Review automation configuration change", text: "Check the schedule." });
   });
 
   it.each([

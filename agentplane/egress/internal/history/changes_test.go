@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/database"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -52,7 +53,7 @@ func TestInvalidDatabaseURLNeverEchoesThePassword(t *testing.T) {
 }
 
 func TestFollowFailsWithoutSubscribingWhenTheDatabaseIsDown(t *testing.T) {
-	changes, err := NewChanges("postgresql://test-user:test-password@127.0.0.1:1/history?sslmode=disable", time.Hour)
+	changes, err := NewChanges("postgresql://test-user:test-password@"+listenertest.RefusingAddress(t)+"/history?sslmode=disable", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

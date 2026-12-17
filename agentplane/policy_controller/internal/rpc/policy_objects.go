@@ -8,10 +8,10 @@ import (
 
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/internal/identitystore"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -59,11 +59,7 @@ func newPolicyMeta(namespace, name string) metav1.ObjectMeta {
 }
 
 func decodeSpec(wire proto.Message, out any) error {
-	data, err := protojson.Marshal(wire)
-	if err == nil {
-		err = json.Unmarshal(data, out)
-	}
-	if err != nil {
+	if err := resourceproto.Decode(wire, out); err != nil {
 		return status.Errorf(codes.InvalidArgument, "invalid policy: %v", err)
 	}
 	return nil

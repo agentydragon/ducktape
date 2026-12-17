@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.MoveLocal
+public import EsmSplit.CoreJS.ReadOnceWorld
 
 @[expose] public section
 
@@ -65,6 +66,30 @@ def Res.Preserves (result : Res W α) (r : Nat) (R : Addr → Prop) (s : State W
   | .fuel => True
   | .violated _ => True
 
+/-- An outcome that does not enter a successful continuation. -/
+def Res.Abrupt {α : Type} : Res W α → Prop
+  | .ok _ _ => False
+  | .throw _ _ | .unknown _ _ | .fuel | .violated _ => True
+
+/-- Re-express an abrupt outcome at another result type. The successful case is an unreachable
+placeholder, justified by `Res.Abrupt`. -/
+def Res.abruptAs {α β : Type} : Res W α → Res W β
+  | .ok _ _ => .fuel
+  | .throw v s => .throw v s
+  | .unknown why s => .unknown why s
+  | .fuel => .fuel
+  | .violated promise => .violated promise
+
+/-- Binding carries an abrupt result through unchanged apart from its result type. -/
+theorem M.bind_abrupt {α β : Type} {m : M W α} {f : α → M W β} {s : State W}
+    (abrupt : (m s).Abrupt) : (m >>= f) s = Res.abruptAs (m s) := by
+  cases h : m s with
+  | ok a t => simp [h, Res.Abrupt] at abrupt
+  | throw v t => simp [M.bind_apply, h, Res.abruptAs]
+  | unknown why t => simp [M.bind_apply, h, Res.abruptAs]
+  | fuel => simp [M.bind_apply, h, Res.abruptAs]
+  | violated promise => simp [M.bind_apply, h, Res.abruptAs]
+
 /-- A computation outside region `r` ignores replacements of that region and preserves the cells `R`.
 The allocation guard is needed because requests can allocate objects in the current region. -/
 structure Frames (r : Nat) (R : Addr → Prop) (m : M W α) : Prop where
@@ -116,13 +141,36 @@ theorem Res.Preserves.bind {r : Nat} {R : Addr → Prop} {m : M W α} {f : α �
     (hm : (m s).Preserves r R s)
     (hf : ∀ a t, m s = .ok a t → CoreJS.Preserves r R s t → (f a t).Preserves r R t) :
     ((m >>= f) s).Preserves r R s := by
-  rw [M.bind_apply]
   cases h : m s with
   | ok a t =>
+    rw [M.bind_apply, h]
     simp only [h, Res.Preserves] at hm
     exact Res.Preserves.trans hm (hf a t h hm)
-  | throw _ _ | unknown _ _ => simpa only [h, Res.Preserves] using hm
-  | fuel | violated _ => trivial
+  | throw v t =>
+    have abrupt : (m s).Abrupt := by simp [h, Res.Abrupt]
+    have preserved : CoreJS.Preserves r R s t := by simpa [h, Res.Preserves] using hm
+    rw [M.bind_abrupt abrupt]
+    simpa [h, Res.abruptAs, Res.Preserves] using preserved
+  | unknown why t =>
+    have abrupt : (m s).Abrupt := by simp [h, Res.Abrupt]
+    have preserved : CoreJS.Preserves r R s t := by simpa [h, Res.Preserves] using hm
+    rw [M.bind_abrupt abrupt]
+    simpa [h, Res.abruptAs, Res.Preserves] using preserved
+  | fuel | violated _ =>
+    have abrupt : (m s).Abrupt := by simp [h, Res.Abrupt]
+    rw [M.bind_abrupt abrupt]
+    simp [h, Res.abruptAs, Res.Preserves]
+
+/-- Catching a throw changes the value outcome, but preserves the same state guarantee. -/
+theorem Res.Preserves.attempt {r : Nat} {R : Addr → Prop} {m : M W α} {s : State W}
+    (hm : (m s).Preserves r R s) : (CoreJS.attempt m s).Preserves r R s := by
+  unfold CoreJS.attempt
+  cases h : m s with
+  | ok a t => simpa only [h, Res.Preserves] using hm
+  | throw v t => simpa only [h, Res.Preserves] using hm
+  | unknown why t => simpa only [h, Res.Preserves] using hm
+  | fuel => trivial
+  | violated promise => trivial
 
 theorem frames_pure (r : Nat) (R : Addr → Prop) (a : α) : Frames r R (pure a : M W α) :=
   ⟨fun _ _ _ _ => rfl, fun s _ => Preserves.refl r R s⟩
@@ -165,21 +213,21 @@ theorem Frames.bind' {r : Nat} {R : Addr → Prop} {m : M W α} {f : α → M W 
   hm.bind fun a _ => hf a
 
 theorem Frames.attempt {r : Nat} {R : Addr → Prop} {m : M W α} (hm : Frames r R m) :
-    Frames r R (attempt m) := by
+    Frames r R (CoreJS.attempt m) := by
   constructor
   · intro s H C hr
     unfold CoreJS.attempt
     rw [hm.replace s H C hr]
     cases m s <;> rfl
   · intro s hr
-    have hp := hm.preserves s hr
-    unfold CoreJS.attempt
-    cases h : m s with
-    | ok a t => simpa only [h, Res.Preserves] using hp
-    | throw v t => simpa only [h, Res.Preserves] using hp
-    | unknown why t => simpa only [h, Res.Preserves] using hp
-    | fuel => trivial
-    | violated _ => trivial
+    exact Res.Preserves.attempt (hm.preserves s hr)
+
+/-- Frame a request that reports either its normal result or its caught throw to the conversation. -/
+theorem Frames.request {r : Nat} {R : Addr → Prop} {α β : Type} {m : M W α}
+    {resume : Except Val α → M W β} (hm : Frames r R m)
+    (hf : ∀ result, Frames r R (resume result)) :
+    Frames r R (CoreJS.attempt m >>= resume) :=
+  hm.attempt.bind' hf
 
 theorem frames_talk (r : Nat) (R : Addr → Prop) (told : Told) :
     Frames r R (talk told : M W Request) :=
@@ -192,6 +240,7 @@ theorem frames_toW (r : Nat) (R : Addr → Prop) (v : Val) : Frames r R (toW v :
       first
       | exact frames_pure r R _
       | exact frames_unknown r R _
+  case symbol id => cases id <;> exact frames_unknown r R _
   case obj a =>
     constructor
     · intro s H C hr
@@ -269,10 +318,9 @@ theorem converse_frames (r : Nat) (R : Addr → Prop) (code : Nat) (cells : List
     | throw v => exact (frames_fromW r R v).bind' fun v => frames_throwVal r R v
     | unknown why => exact frames_worldUnknown r R why
     | _ =>
-      exact
-        (hrequests n (by omega) _ possible).attempt.bind' fun result =>
-          (frames_toldOf r R result).bind' fun next =>
-            ih (fun k hk req hp => hrequests k (by omega) req hp) next
+      exact Frames.request (hrequests n (by omega) _ possible) fun result =>
+        (frames_toldOf r R result).bind' fun next =>
+          ih (fun k hk req hp => hrequests k (by omega) req hp) next
 
 /-- A whole `.world` statement inherits the request premise of its conversation. -/
 theorem opaque_world_frames (r : Nat) (R : Addr → Prop) (n : Nat) (env : Env) (code : Nat)
@@ -316,17 +364,6 @@ theorem State.put_congr_view {s t : State W} {r : Nat} {H H' : Array Obj} {C C' 
   have hC := set!_congr_view hc (congrArg State.cells he)
   simp only [State.put]
   rw [hH, hC]
-
-theorem inRegion_result (id : Nat) (m : M W α) (s : State W) :
-    inRegion id m s =
-      match m { s with region := id + 1 } with
-      | .ok a t => .ok a { t with region := 0 }
-      | .throw v t => .throw v t
-      | .unknown why t => .unknown why t
-      | .fuel => .fuel
-      | .violated promise => .violated promise := by
-  simp only [inRegion, M.bind_apply, modifyState]
-  cases m { s with region := id + 1 } <;> rfl
 
 /-- The two observations needed for a swap, required only at its starting state. -/
 structure FramesAt (r : Nat) (R : Addr → Prop) (m : M W α) (s : State W) : Prop where
@@ -443,13 +480,6 @@ theorem decl_opaque_world_commute {n i j : Nat} {env : Env} {e : Expr} {R : Addr
   have hl := decl_local (W := W) he n env kind x hw hx
   have hf := opaque_world_frames (i + 1) R n env code decls funs free hrequests
   exact ⟨local_frame_units_commute hij hl hf, frame_local_units_commute hij hl hf⟩
-
-/-- A concrete conversation that reads the first supplied binding once, then finishes. Its private state changes. -/
-def readOnceWorld : World where
-  σ := Bool
-  init := false
-  step := fun _ _ _ state => (.ret .undef, state)
-  talk := fun _ seen => (if seen then .done (.prim .undef) else .readVar 0, true)
 
 /-- Every request this world can issue frames a different region, even when the read throws. -/
 theorem readOnceWorld_request_frames (r : Nat) (R : Addr → Prop) (a : Addr) (ha : a.region ≠ r)

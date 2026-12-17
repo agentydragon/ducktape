@@ -84,7 +84,7 @@ func (o JournalCompactionOptions) Validate() error {
 type JournalCompactionResult struct {
 	Events, Blocks, StoredBytes, PackedBytes int64
 	OutputBytes                              int64
-	OpeningCursor                            uint64
+	OpeningCursor, ReclaimedThrough          uint64
 	Batches                                  int64
 	Completed                                bool
 	LockHoldTotal, LockHoldMax               time.Duration
@@ -142,11 +142,12 @@ func (s *Store) CompactJournalWithOptions(ctx context.Context, sessionID string,
 	if err := s.eventBlockProfile.Validate(); err != nil {
 		return result, err
 	}
-	opening, err := s.CurrentCursor(ctx, sessionID)
+	bounds, err := s.journalBounds(ctx, sessionID)
 	if err != nil {
 		return result, err
 	}
-	state := journalRepackState{opening: opening}
+	state := journalRepackState{opening: bounds.tail, through: bounds.floor}
+	result.ReclaimedThrough = bounds.floor
 	result.OpeningCursor = state.opening
 
 	var pending []repackPlan
@@ -298,7 +299,7 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			SELECT first_sequence,last_sequence,
 				CASE WHEN cumulative_bytes<=$4 THEN payload END,is_block,stored_bytes
 			FROM ordered
-			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<$4)
+			WHERE ordinal<=$5 AND (cumulative_bytes<=$4 OR ordinal=1 OR cumulative_bytes-stored_bytes<=$4)
 			ORDER BY first_sequence`, sessionID, state.through, state.opening, eventblock.MaxStoredBytes, eventblock.MaxEntries+1)
 		if err != nil {
 			return err
@@ -318,6 +319,9 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 			if source.first <= state.through && (!source.block || source.last <= state.through) ||
 				source.last < source.first || (previous != 0 && source.first <= previous) {
 				return fmt.Errorf("overlapping or invalid journal storage at cursor %d", source.first)
+			}
+			if source.first > max(previous, state.through)+1 {
+				return fmt.Errorf("missing sampler journal storage at cursor %d", max(previous, state.through)+1)
 			}
 			count := source.last - source.first + 1
 			if count > eventblock.MaxEntries {
@@ -339,6 +343,9 @@ func (s *Store) prepareJournalRepack(ctx context.Context, sessionID string, stat
 		return repackPlan{}, err
 	}
 
+	if !hasMore && state.through < state.opening && (len(sources) == 0 || sources[len(sources)-1].last < state.opening) {
+		return repackPlan{}, fmt.Errorf("incomplete journal through cursor %d", state.opening)
+	}
 	var entries []packingEntry
 	decodedBytes := 0
 	for i, source := range sources {
@@ -516,8 +523,12 @@ func decodeRepackSource(source repackStorage) ([]packingEntry, error) {
 }
 
 func repackJournalEntries(entries []packingEntry, opening uint64, profile eventblock.Profile) ([]repackStorage, error) {
+	packer, err := eventblock.NewPacker(profile)
+	if err != nil {
+		return nil, err
+	}
 	var outputs []repackStorage
-	err := packJournal(entries, profile, opening, true, func(source []packingEntry, block []byte) error {
+	err = packJournal(entries, packer, opening, true, func(source []packingEntry, block []byte) error {
 		// When a candidate includes frames from an existing block, only
 		// the complete page has a comparable stored cost.
 		stored, comparable := standaloneBytes(source)
@@ -751,6 +762,12 @@ func insertRepackOutputs(ctx context.Context, tx *sql.Tx, sessionID string, outp
 }
 
 func (s *Store) withJournalSessionLock(ctx context.Context, sessionID string, budget JournalLockBudget, apply func(context.Context, *sql.Tx, uint64) error) (time.Duration, error) {
+	return s.withJournalLocks(ctx, sessionID, budget, false, apply)
+}
+
+// Reclamation checks conversation work as well as journal storage. Acquire
+// the conversation first, and charge the second lock wait to the hold budget.
+func (s *Store) withJournalLocks(ctx context.Context, sessionID string, budget JournalLockBudget, conversation bool, apply func(context.Context, *sql.Tx, uint64) error) (time.Duration, error) {
 	transactionCtx, cancel := context.WithTimeout(ctx, budget.Wait+budget.Hold)
 	defer cancel()
 	var holdTimer *time.Timer
@@ -760,6 +777,25 @@ func (s *Store) withJournalSessionLock(ctx context.Context, sessionID string, bu
 		if _, err := tx.ExecContext(transactionCtx, `SELECT set_config('lock_timeout',$1,true)`, fmt.Sprintf("%dms", budget.Wait.Milliseconds())); err != nil {
 			return err
 		}
+		startHold := func() {
+			lockStarted = time.Now()
+			holdTimer = time.AfterFunc(budget.Hold, func() {
+				holdExceeded.Store(true)
+				cancel()
+			})
+		}
+		if conversation {
+			var pending bool
+			err := tx.QueryRowContext(transactionCtx, `SELECT pending_intent_id IS NOT NULL FROM sampler_conversation
+				WHERE id=(SELECT conversation_id FROM sampler_session WHERE id=$1) FOR UPDATE`, sessionID).Scan(&pending)
+			if err != nil {
+				return err
+			}
+			startHold()
+			if pending {
+				return ErrJournalBatchChanged
+			}
+		}
 		var cursor int64
 		err := tx.QueryRowContext(transactionCtx, `SELECT cursor FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID).Scan(&cursor)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -768,11 +804,9 @@ func (s *Store) withJournalSessionLock(ctx context.Context, sessionID string, bu
 		if err != nil {
 			return err
 		}
-		lockStarted = time.Now()
-		holdTimer = time.AfterFunc(budget.Hold, func() {
-			holdExceeded.Store(true)
-			cancel()
-		})
+		if !conversation {
+			startHold()
+		}
 		return apply(transactionCtx, tx, uint64(cursor))
 	})
 	if holdTimer != nil {

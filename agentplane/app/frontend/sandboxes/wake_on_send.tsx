@@ -31,7 +31,7 @@ export function WakeOnSendCheckbox({
   async function save(wakeOnSend: boolean): Promise<void> {
     setRequested(wakeOnSend);
     setSaving(true);
-    const failure = await setEnvironmentWakeOnSend(sandbox.target!, wakeOnSend).then(
+    const failure = await setEnvironmentWakeOnSend(sandbox, wakeOnSend).then(
       () => null,
       (reason: unknown) => reason
     );
@@ -43,7 +43,7 @@ export function WakeOnSendCheckbox({
   return (
     <Checkbox
       label={label}
-      aria-label={"Wake on message for " + sandbox.target!.name}
+      aria-label={"Wake on message for " + sandbox.name}
       checked={requested ?? stored}
       disabled={disabled || saving}
       onChange={(event) => void save(event.currentTarget.checked)}

@@ -20,11 +20,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/client"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing"   // Shared fake API server; avoids colliding with Go testing.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func merged(base, extra map[string]any) map[string]any {
@@ -48,19 +49,19 @@ func TestOverlappingSubscriptionsShareOneEntryAndStopWhenAccessIsRevoked(t *test
 	claim := h.claim()
 	h.reconcileAll(claim)
 
-	page := h.page(first.SessionID)
-	if len(page.Entries) != 1 {
-		t.Fatalf("%d entries, want the one comment on pull request 7 after the subscriptions", len(page.Entries))
+	entries := h.entries(first.SessionID)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries, want the one comment on pull request 7 after the subscriptions", len(entries))
 	}
-	requireEqual(t, page.Entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
-	requireEqual(t, payloads(t, page.Entries), []any{asJSON(t, commentNotification(7))})
+	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
+	requireEqual(t, payloads(t, entries), []any{asJSON(t, commentNotification(7))})
 
 	h.ingest("issue_comment", comment(7))
 	h.world.update(func(w *world) { w.revoked = true })
 	h.ingest("installation", installationEvent("suspend"))
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
-	after := h.page(first.SessionID)
-	requireEqual(t, after.Entries, page.Entries)
+	after := h.entries(first.SessionID)
+	requireEqual(t, after, entries)
 }
 
 func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) {
@@ -76,7 +77,7 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if retryAt.Before(before.Add(120*time.Second)) || retryAt.After(time.Now().Add(120*time.Second)) {
 		t.Fatalf("retry at %v, want 120s after the limit", retryAt)
 	}
-	if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, retryAt); err != nil {
+	if err := h.store.SourceDeferred(t.Context(), claim, due, retryAt); err != nil {
 		t.Fatal(err)
 	}
 
@@ -89,8 +90,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if access.Failure == nil || access.Failure.Kind != model.FailureRateLimited || access.RetryAt == nil || !access.RetryAt.Equal(retryAt) {
 		t.Fatalf("access = %+v, want a rate limit retried at %v", access, retryAt)
 	}
-	if page := h.page(subscription.SessionID); len(page.Entries) != 0 {
-		t.Fatalf("page = %+v, want nothing", page)
+	if entries := h.entries(subscription.SessionID); len(entries) != 0 {
+		t.Fatalf("entries = %+v, want nothing", entries)
 	}
 
 	// Ingress wakes the source, and the backoff holds without asking GitHub.
@@ -101,7 +102,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 		t.Fatalf("deferred until %v after %d new requests, want %v after none", waiting.Until, h.fake.Total()-requests, retryAt)
 	}
 
-	// The deadline passes, and a new process recovers from the rows alone.
+	// The deadlines pass, and a new process recovers from the rows alone.
+	postgres.Exec(h.t, h.db, `UPDATE github_pr_api_budget SET blocked_until = now()`)
 	postgres.Exec(h.t, h.db, `UPDATE github_repository_access SET next_attempt = now()`)
 	postgres.Exec(h.t, h.db, `UPDATE subscription SET next_attempt = now()`)
 	h.world.update(func(w *world) { w.limited = false })
@@ -111,8 +113,8 @@ func TestARateLimitIsASharedBackoffThatSurvivesIngressAndARestart(t *testing.T) 
 	if view.Failure != nil || view.LastSuccessAt == nil || !view.SourceStatus.(sourceadapter.GitHubStatus).Status.Access[0].CurrentlyValid {
 		t.Fatalf("subscription = %+v, want it recovered", view)
 	}
-	page := h.page(subscription.SessionID)
-	requireEqual(t, payloads(t, page.Entries), []any{asJSON(t, commentNotification(7)), asJSON(t, commentNotification(7))})
+	entries := h.entries(subscription.SessionID)
+	requireEqual(t, payloads(t, entries), []any{asJSON(t, commentNotification(7)), asJSON(t, commentNotification(7))})
 }
 
 func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
@@ -143,11 +145,11 @@ func TestSharedRefreshesAreMadeOnceAndSurviveARestart(t *testing.T) {
 	if h.fake.Total() != requests {
 		t.Errorf("%d requests after a restart, want none", h.fake.Total()-requests)
 	}
-	page := h.page(first.SessionID)
-	if len(page.Entries) != 1 {
-		t.Fatalf("%d entries, want 1", len(page.Entries))
+	entries := h.entries(first.SessionID)
+	if len(entries) != 1 {
+		t.Fatalf("%d entries, want 1", len(entries))
 	}
-	requireEqual(t, page.Entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
+	requireEqual(t, entries[0].SubscriptionIDs, sortedIDs(first.ID, second.ID))
 }
 
 func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) {
@@ -159,7 +161,7 @@ func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) 
 	claim := h.claim()
 	h.reconcileAll(claim)
 
-	if entries := h.page(subscription.SessionID).Entries; len(entries) != 1 {
+	if entries := h.entries(subscription.SessionID); len(entries) != 1 {
 		t.Fatalf("%d entries with mergeability unknown, want the webhook delivered", len(entries))
 	}
 	subject, err := githubstate.NewSubjectKey(baseRepository, githubmodel.PullRequestSubject{Number: 7})
@@ -175,7 +177,7 @@ func TestUnknownMergeabilityStillDeliversAndSchedulesAFiniteRetry(t *testing.T) 
 	}
 }
 
-func TestUnknownMergeabilityRetriesStopUntilANewWebhook(t *testing.T) {
+func TestUnknownMergeabilitySettlingStopsUntilThePeriodicRepair(t *testing.T) {
 	h := newHarness(t)
 	subscription := h.follow(pullRequestSource(7), "follow")
 	pullRequestPath := "/repos/owner/repo/pulls/7"
@@ -200,8 +202,9 @@ func TestUnknownMergeabilityRetriesStopUntilANewWebhook(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.RetryAt != nil || h.subscription(subscription.ID).NextSourceCheckAt != nil {
-		t.Fatalf("subject state = %+v, subscription = %+v; want UNKNOWN left without a scheduled retry", state, h.subscription(subscription.ID))
+	next := h.subscription(subscription.ID).NextSourceCheckAt
+	if state.RetryAt != nil || next == nil || next.Before(state.LastSuccessAt.Add(h.provider.prRepairInterval)) {
+		t.Fatalf("subject state = %+v, next source check = %v; want only the periodic repair", state, next)
 	}
 	h.reconcileAll(claim)
 	if got := h.fake.Count(pullRequestPath) - authorizationReads; got != 5 {
@@ -226,11 +229,11 @@ func TestAnInitialConflictProducesASyntheticMergeabilityEntry(t *testing.T) {
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":false,"head":{"sha":"`+fixture.SHA+`","repo":{"id":200,"full_name":"fork/repo"}}}`)
 	h.reconcileAll(h.claim())
 
-	entries := h.page(subscription.SessionID).Entries
+	entries := h.entries(subscription.SessionID)
 	if len(entries) != 1 {
 		t.Fatalf("%d entries, want the initial conflict observation", len(entries))
 	}
-	event, ok := entries[0].Event.(sourceadapter.GitHubMergeabilityEvent)
+	event, ok := entries[0].Event.(githubmodel.MergeabilityEvent)
 	if !ok || event.AppID != fixture.AppID || event.RepositoryID != baseRepository || event.PullRequestNumber != 7 || event.Sequence <= 0 {
 		t.Fatalf("event = %#v, want the pull request's synthetic mergeability identity", entries[0].Event)
 	}
@@ -264,11 +267,11 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 		`{"number":7,"state":"open","merged":false,"base":{"ref":"main","sha":"`+fixture.BaseSHA+`"},"mergeable":false,"head":{"sha":"`+fixture.SHA+`","repo":{"id":100,"full_name":"owner/repo"}}}`)
 	claim := h.claim()
 	h.reconcileAll(claim)
-	initialEntries := h.page(subscription.SessionID).Entries
+	initialEntries := h.entries(subscription.SessionID)
 	if len(initialEntries) != 1 {
 		t.Fatalf("%d entries after the initial conflict, want its transition", len(initialEntries))
 	}
-	initialEvent, ok := initialEntries[0].Event.(sourceadapter.GitHubMergeabilityEvent)
+	initialEvent, ok := initialEntries[0].Event.(githubmodel.MergeabilityEvent)
 	if !ok || initialEvent.Sequence <= 0 {
 		t.Fatalf("initial event identity = %#v, want sequenced transition", initialEntries[0].Event)
 	}
@@ -295,7 +298,7 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 	if state.LastSuccessAt == nil || state.RetryAt == nil || !state.RetryAt.After(time.Now()) {
 		t.Fatalf("subject state = %+v, want a successful observation and a durable early retry for UNKNOWN", state)
 	}
-	if entries := h.page(subscription.SessionID).Entries; len(entries) != 1 {
+	if entries := h.entries(subscription.SessionID); len(entries) != 1 {
 		t.Fatalf("%d entries after the unverified positive, want no resolution notice", len(entries))
 	}
 
@@ -320,11 +323,11 @@ func TestUnverifiedMergeabilityStaysUnknownUntilTheTestMergeMatchesCurrentBase(t
 		t.Errorf("current-base ref reads = %d, test-merge reads = %d, want one each",
 			h.fake.Count("/repos/owner/repo/git/ref/heads/main"), h.fake.Count(commitPath))
 	}
-	entries := h.page(subscription.SessionID).Entries
+	entries := h.entries(subscription.SessionID)
 	if len(entries) != 2 {
 		t.Fatalf("%d entries after the matching proof, want conflict and resolution transitions", len(entries))
 	}
-	if event, ok := entries[1].Event.(sourceadapter.GitHubMergeabilityEvent); !ok || event.Sequence <= initialEvent.Sequence {
+	if event, ok := entries[1].Event.(githubmodel.MergeabilityEvent); !ok || event.Sequence <= initialEvent.Sequence {
 		t.Fatalf("resolution event identity = %#v, want sequenced transition", entries[1].Event)
 	}
 	var notice struct {
@@ -353,7 +356,7 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 		claim := h.claim()
 		due := h.next(claim)
 		deferred := fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, due))
-		if err := h.store.SourceDeferred(t.Context(), claim, due.Subscription, deferred.Until); err != nil {
+		if err := h.store.SourceDeferred(t.Context(), claim, due, deferred.Until); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -371,9 +374,9 @@ func TestSharedErrorsAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testing.
 	if rows := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access`); rows != 1 {
 		t.Errorf("%d access rows, want 1", rows)
 	}
-	page := h.page(first.SessionID)
-	if len(page.Entries) != 0 {
-		t.Errorf("page = %+v, want nothing", page)
+	entries := h.entries(first.SessionID)
+	if len(entries) != 0 {
+		t.Errorf("entries = %+v, want nothing", entries)
 	}
 }
 
@@ -556,33 +559,65 @@ func TestAnAccessIsRefreshedByOneWorkerAtATime(t *testing.T) {
 	}
 }
 
-func TestAForkDeliveryIsOwedOnlyUnderTheForksCurrentInstallationAccess(t *testing.T) {
+func TestCrossRepositoryPRUsesOnlyBaseAccessAndCI(t *testing.T) {
 	h := newHarness(t)
 	h.world.update(func(w *world) { w.fork = true })
-	subscription := h.follow(pullRequestSource(7), "follow")
-	inFork := checkInFork(nextSHA, forkInstallation)
-	h.ingest("check_run", inFork)
-	// The same commit under an unrelated installation is never owed.
-	h.ingest("check_run", checkInFork(nextSHA, otherInstallation))
-	h.world.update(func(w *world) { w.head = nextSHA })
-	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
-	claim := h.claim()
-	h.reconcile(claim)
-	if entries := h.page(subscription.SessionID).Entries; len(entries) != 0 {
-		t.Fatalf("%d entries while the App is not installed on the fork, want none", len(entries))
-	}
-
-	// A fork that was not covered is found when the subject's refresh comes due.
-	h.fake.Restore("/repos/fork/repo/installation")
-	postgres.Exec(h.t, h.db, `UPDATE github_subject SET last_success_at = now() - interval '1 hour'`)
+	h.fake.Respond("/repos/fork/repo/installation", http.StatusForbidden, nil, "")
+	sub := h.follow(pullRequestSource(7), "pr")
+	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
+	h.ingest("check_run", check(fixture.SHA))
 	h.ingest("issue_comment", comment(7))
+	claim := h.claim()
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.page(subscription.SessionID).Entries), []any{
-		asJSON(t, checkNotification(nextSHA, forkRepository, "fork/repo")),
+	requireEqual(t, payloads(t, h.entries(sub.SessionID)), []any{
+		asJSON(t, checkNotification(fixture.SHA, baseRepository, baseRepositoryName)),
 		asJSON(t, commentNotification(7)),
 	})
-	if grants := postgres.Count(h.t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 1 {
-		t.Errorf("%d grants on the fork, want 1", grants)
+	if got := h.fake.Count(checkRunsPath); got != 1 || h.fake.Count(commitStatusesPath) != 1 {
+		t.Fatalf("base check reads = %d, status reads = %d, want one each", got, h.fake.Count(commitStatusesPath))
+	}
+	if grants := postgres.Count(t, h.db, `SELECT count(*) FROM github_repository_access WHERE repository_id = $1`, forkRepository); grants != 0 {
+		t.Fatalf("PR created %d fork grants", grants)
+	}
+	for _, path := range []string{"/repos/fork/repo/installation", "/repos/fork/repo", "/repositories/200", "/app/installations/22/access_tokens"} {
+		if n := h.fake.Count(path); n != 0 {
+			t.Errorf("%s called %d times for a PR in the base repository", path, n)
+		}
+	}
+}
+
+func TestExplicitForkCommitSubscriptionGetsOnlyForkChecks(t *testing.T) {
+	h := newHarness(t)
+	h.world.update(func(w *world) { w.fork = true })
+	pr := h.follow(pullRequestSource(7), "pr")
+	fork := h.follow(githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}}, "fork")
+	h.ingest("check_run", checkInFork(fixture.SHA, forkInstallation))
+	h.ingest("check_run", check(fixture.SHA))
+	h.reconcileAll(h.claim())
+	entries := h.entries(pr.SessionID)
+	if len(entries) != 2 {
+		t.Fatalf("entries = %v, want a check for each repository", entries)
+	}
+	for _, entry := range entries {
+		var payload struct {
+			Repository struct {
+				ID int64 `json:"id"`
+			} `json:"repository"`
+		}
+		if err := json.Unmarshal(entry.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+		switch payload.Repository.ID {
+		case baseRepository:
+			requireEqual(t, entry.SubscriptionIDs, sortedIDs(pr.ID))
+		case forkRepository:
+			requireEqual(t, entry.SubscriptionIDs, sortedIDs(fork.ID))
+		default:
+			t.Fatalf("unexpected repository %d", payload.Repository.ID)
+		}
+	}
+	if h.fake.Count("/repos/fork/repo/commits/"+fixture.SHA+"/check-runs") != 0 || h.fake.Count("/repos/fork/repo/commits/"+fixture.SHA+"/status") != 0 {
+		t.Error("PR polled the contributor repository")
 	}
 }
 
@@ -606,7 +641,7 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	claim := h.claim()
 	fixture.AsError[*sources.ProviderDeferred](t, h.provider.Process(t.Context(), claim, h.next(claim)))
 	h.reconcileAll(claim)
-	requireEqual(t, payloads(t, h.page(subscription.SessionID).Entries), []any{
+	requireEqual(t, payloads(t, h.entries(subscription.SessionID)), []any{
 		asJSON(t, checkNotification(nextSHA, baseRepository, baseRepositoryName)),
 		asJSON(t, checkNotification(fixture.SHA, baseRepository, baseRepositoryName)),
 	})
@@ -619,8 +654,8 @@ func TestAWebhookRacingTheBootstrapFencesTheReadAndKeepsBothRevisionAssociations
 	if got := h.fake.Count("/repos/owner/repo/pulls/7") - requests; got != 1 {
 		t.Errorf("%d PR reads, want one after the PR webhook invalidates the subject", got)
 	}
-	if cursor := len(h.page(subscription.SessionID).Entries); cursor != 3 {
-		t.Errorf("last cursor = %d, want 3", cursor)
+	if count := len(h.entries(subscription.SessionID)); count != 3 {
+		t.Errorf("mailbox entries = %d, want 3", count)
 	}
 }
 
@@ -648,7 +683,7 @@ func TestBranchActivityAndAFixedCommit(t *testing.T) {
 				h.ingest("check_run", check(nextSHA))
 			}
 			h.reconcile(h.claim())
-			if entries := h.page(subscription.SessionID).Entries; len(entries) != want {
+			if entries := h.entries(subscription.SessionID); len(entries) != want {
 				t.Errorf("%d entries, want %d", len(entries), want)
 			}
 		})
@@ -672,14 +707,14 @@ func TestAMatchingPageIsNotCappedByTheHistoryOfAssociations(t *testing.T) {
 	}
 	claim := h.claim()
 	h.reconcile(claim)
-	if cursor := len(h.page(subscription.SessionID).Entries); cursor != fanout.DeliveryPageSize {
-		t.Fatalf("last cursor = %d after the first page, want %d", cursor, fanout.DeliveryPageSize)
+	if count := len(h.entries(subscription.SessionID)); count != fanout.DeliveryPageSize {
+		t.Fatalf("mailbox entries = %d after the first page, want %d", count, fanout.DeliveryPageSize)
 	}
 
 	// A full page makes the subscription due again at once.
 	h.reconcile(claim)
-	if page := h.page(subscription.SessionID); len(page.Entries) != 130 {
-		t.Fatalf("%d entries after the second page, want 130", len(page.Entries))
+	if entries := h.entries(subscription.SessionID); len(entries) != 130 {
+		t.Fatalf("%d entries after the second page, want 130", len(entries))
 	}
 	h.requireNoneDue(claim)
 }
@@ -689,9 +724,8 @@ func TestASubscriptionOfAnotherAppIsASourceChange(t *testing.T) {
 	h.follow(pullRequestSource(7), "follow")
 	claim := h.claim()
 	due := h.next(claim)
-	settings := settings.DefaultSettings()
-	settings.AppID = fixture.AppID + 1
-	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state, settings)
+	other, err := NewProvider(h.provider.client, h.provider.fanout, h.provider.state,
+		&notificationconfig.GitHubApp{AppId: proto.Int32(fixture.AppID + 1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -733,43 +767,17 @@ func TestAuthorizeFailsWithTheRateLimitAndItsDelay(t *testing.T) {
 	}
 }
 
-func TestForkAccessFailuresAreNotTreatedAsUninstalled(t *testing.T) {
-	for _, failure := range []struct {
-		path   string
-		status int
-	}{
-		{"/repos/fork/repo/installation", http.StatusUnauthorized},
-		{"/repos/fork/repo/installation", http.StatusForbidden},
-		{"/app/installations/22/access_tokens", http.StatusUnauthorized},
-		{"/app/installations/22/access_tokens", http.StatusForbidden},
-		{"/app/installations/22/access_tokens", http.StatusNotFound},
-		{"/repos/fork/repo", http.StatusNotFound},
-	} {
-		t.Run(fmt.Sprintf("%s %d", failure.path, failure.status), func(t *testing.T) {
-			h := newHarness(t)
-			h.world.update(func(w *world) { w.fork = true })
-			h.fake.Respond(failure.path, failure.status, nil, "")
-			_, err := h.provider.Authorize(t.Context(), pullRequestSource(7))
-			if denied := fixture.AsError[*client.AccessError](t, err); denied.StatusCode != failure.status {
-				t.Errorf("access error = %+v, want status %d", denied, failure.status)
-			}
-			var notInstalled *client.NotInstalledError
-			if errors.As(err, &notInstalled) {
-				t.Error("an access failure was taken for an uninstalled fork")
-			}
-		})
-	}
-}
-
-func TestAnUninstalledForkIsOptionalButASuspendedOneIsAnError(t *testing.T) {
+func TestExplicitForkSubscriptionRequiresItsOwnInstallation(t *testing.T) {
 	h := newHarness(t)
-	h.world.update(func(w *world) { w.fork = true })
-	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
-	if access, err := h.provider.Authorize(t.Context(), pullRequestSource(7)); err != nil || access != baseAccess {
-		t.Fatalf("Authorize with the fork uninstalled = %+v, %v", access, err)
+	source := githubmodel.Source{Repository: "fork/repo", Subject: githubmodel.CommitSubject{SHA: fixture.SHA}}
+	if access, err := h.provider.Authorize(t.Context(), source); err != nil || access != forkAccess {
+		t.Fatalf("Authorize explicit repository = %+v, %v", access, err)
 	}
+	h.fake.Respond("/repos/fork/repo/installation", http.StatusNotFound, nil, "")
+	_, err := h.provider.Authorize(t.Context(), source)
+	fixture.AsError[*client.NotInstalledError](t, err)
 	h.fake.Respond("/repos/fork/repo/installation", http.StatusOK, nil, `{"id": 22, "suspended_at": "2026-01-01T00:00:00Z"}`)
-	_, err := h.provider.Authorize(t.Context(), pullRequestSource(7))
+	_, err = h.provider.Authorize(t.Context(), source)
 	fixture.AsError[*client.SuspendedError](t, err)
 }
 

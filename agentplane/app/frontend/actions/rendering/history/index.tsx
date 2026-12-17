@@ -2,14 +2,17 @@ import { Stack, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
-import { name, sessionId, sourceError, compactSessionRead } from "../session_action_presentation";
-import { SessionLink, TurnDetails, sentence, sessionTurn } from "../session_widgets";
+import { name, sessionId, compactSessionRead } from "../session_action_presentation";
+import { SessionLink, TurnList, sentence, sessionTurn } from "../session_widgets";
 import { definePreview } from "../entry";
 import { defineResultPreview } from "../result_entry";
 import type { ActionPresentation } from "../presentation";
-import { historyReads } from "../../schemas/session_reads/history";
+import { historyReads } from "../../schemas/session_reads";
 
-const coverage = z.object({ gaps: z.array(z.unknown()).nullish(), error: sourceError.optional() });
+const coverage = z.object({
+  gaps: z.array(z.unknown()).nullish(),
+  error: z.object({ message: z.string() }).optional(),
+});
 function Coverage({ value }: { value: z.infer<typeof coverage> }): ReactNode {
   return (
     <>
@@ -25,11 +28,7 @@ const turns = defineResultPreview(
   ({ result }) => (
     <Stack gap="sm">
       <SessionLink id={result.session_id} />
-      {result.turns?.length ? (
-        result.turns.map((item) => <TurnDetails item={item} key={item.turn_id} />)
-      ) : (
-        <Text size="sm">No turns returned.</Text>
-      )}
+      <TurnList turns={result.turns} />
       <Coverage value={result} />
       {result.next_cursor && (
         <Text size="sm" c="dimmed">

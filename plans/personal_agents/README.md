@@ -10,5 +10,6 @@ open:
 - [personal_data_agent.md](personal_data_agent.md) — how we would build the
   personal-data agent today. Designed, not built; verifying its untested
   assumptions is a TODO item.
-- `archive/` — approaches that are closed rather than pending, kept for their
-  future-relevant lessons (currently: the OpenShell revival guide).
+
+The OpenShell revival guide is reference material:
+<../../docs/personal_agents/openshell_revival.md>.

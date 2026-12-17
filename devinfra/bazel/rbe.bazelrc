@@ -25,6 +25,8 @@ build:rbe --modify_execution_info=^(?!TestRunner$).*=-no-remote-exec
 # select local; an RBE execution failure still cannot fall back locally.
 test:rbe --strategy=TestRunner=remote,local
 build:rbe --shell_executable=/bin/bash
+# rules_shell embeds BAZEL_SH in launcher shebangs. Host discovery can pick a Nix store path.
+build:rbe --repo_env="BAZEL_SH=/usr/bin/env bash"
 build:rbe --jobs=100
 build:rbe --remote_download_minimal
 # Deviation: minimal deliberately excludes a test runner action's outputs from

@@ -14,6 +14,7 @@ py_library(
         ":environment_service_endpoint",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/proto:identity_pb2",
         "//agentplane/session_dispatcher:client",
@@ -44,7 +45,6 @@ py_test(
         ":environment_inventory",
         "//:conftest",
         "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/proto:identity_pb2",
         "@pypi//protobuf",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
@@ -56,9 +56,11 @@ py_library(
     srcs = ["environment_service_endpoint.py"],
     deps = [
         "//agentplane/net/peertls:config",
-        "//agentplane/policy_controller:settings",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/policy_controller:config_pb2",
         "//agentplane/testing:tls",
         "//util:net",
+        "@pypi//protobuf",
     ],
 )
 
@@ -69,5 +71,15 @@ py_library(
         "//agentplane:sandbox_resource",
         "//util:db_url",
         "@pypi//asyncpg",
+    ],
+)
+
+py_library(
+    name = "environment_ref",
+    srcs = ["environment_ref.py"],
+    deps = [
+        "//agentplane/environments/v1:environment_service_pb2",
+        "//agentplane/proto:identity_pb2",
+        "@pypi//protobuf",
     ],
 )

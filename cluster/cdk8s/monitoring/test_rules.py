@@ -21,7 +21,17 @@ def rule_files(runfiles: Runfiles) -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.parametrize(
-    "case", ["client_certificate", "github_quota", "disk_usage", "io_pressure", "alloy_roaming", "roaming_node"]
+    "case",
+    [
+        "client_certificate",
+        "github_quota",
+        "disk_usage",
+        "io_pressure",
+        "network",
+        "alloy_roaming",
+        "roaming_node",
+        "seaweedfs",
+    ],
 )
 def test_prometheus_rules(promtool: PromtoolRules, rule_files: dict[str, dict[str, Any]], case: str) -> None:
     promtool(f"ducktape/cluster/cdk8s/monitoring/testdata/{case}_rules.yaml", rule_files)

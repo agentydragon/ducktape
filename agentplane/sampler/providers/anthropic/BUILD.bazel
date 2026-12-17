@@ -25,9 +25,11 @@ go_library(
     ],
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/content",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
+        "@org_golang_x_time//rate",
     ],
 )
 
@@ -36,16 +38,19 @@ go_test(
     size = "small",
     srcs = [
         "anthropic_test.go",
+        "config_test.go",
         "stored_test.go",
     ],
     embed = [":anthropic"],
     race = "on",
     deps = [
         "//agentplane/proto:event_go_proto",
+        "//agentplane/sampler:config_go_proto",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/testing/providertest",
         "//agentplane/sampler/testing/wiretest",
         "//agentplane/testing/jsonassert",
+        "@org_golang_google_protobuf//proto",
     ],
 )

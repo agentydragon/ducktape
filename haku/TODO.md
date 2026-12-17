@@ -66,6 +66,14 @@ from that tool policy.
 - **Haku LiteLLM key** — a key in `cluster/cdk8s/litellm/crossplane_keys.py` → a
   `haku-sandbox` secret for attribution / budget / kill-switch, if routing model calls
   through LiteLLM.
+- **Consider sharing the egress sidecar's image scan with ducktape.** haku-state runs its own
+  `haku-sandbox/haku-egress-sidecar` ImageRepository for the image ducktape already scans as
+  `flux-system/agentplane-egress-sidecar`. The ImagePolicy must stay in `haku-sandbox`, because
+  haku's ImageUpdateAutomation reads only policies in its own namespace. Its `imageRepositoryRef` can
+  point at the ducktape repository once that grants `accessFrom` to `haku-sandbox` (cdk8s
+  `forgejo_registry/image_automation.py`). Then delete haku's copy. Gains: one scan instead of two,
+  and ducktape's GitLab registry Receiver wakes the scan, so haku sees new tags immediately rather
+  than on the next poll. Cost: haku-state depends on that ducktape object's name.
 - **Tighten egress** — narrow the `haku-sandbox` CCNP `toEntities: cluster` to
   only Haku's named in-cluster sources (the gap `claude-sandbox` also accepts).
 - **Haku's agentplane principal is named `claude-ai`.** With haku-console being decommissioned,

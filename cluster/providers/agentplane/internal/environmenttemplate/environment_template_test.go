@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/environments/templatespec"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	"github.com/agentydragon/ducktape/agentplane/proto/resourceproto"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/apis/v1alpha1"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records"
 	"github.com/agentydragon/ducktape/cluster/providers/agentplane/internal/records/recordstest"
@@ -44,7 +45,7 @@ func templateSpec(image string) templatespec.SandboxTemplateSpec {
 
 func message(t *testing.T, image string) *structpb.Struct {
 	t.Helper()
-	spec, err := records.ToProto(templateSpec(image), &structpb.Struct{})
+	spec, err := resourceproto.Encode(templateSpec(image), &structpb.Struct{})
 	if err != nil {
 		t.Fatal(err)
 	}

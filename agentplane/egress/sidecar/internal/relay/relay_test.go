@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,9 +18,12 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/egress/diagnostics"
 
+	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -74,10 +76,7 @@ func startTestCentralProxy(t *testing.T) *testCentralProxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	proxy := &testCentralProxy{
 		listener:   tls.NewListener(listener, security),
 		client:     ca.IssueWithUsage(t, peer, x509.ExtKeyUsageClientAuth),
@@ -255,29 +254,30 @@ func startTestSidecarWithState(t *testing.T, central *testCentralProxy, proxyAdd
 	return s, address
 }
 
-func testSidecarConfig(proxyAddress string, svid peertls.Config) config {
-	return config{
-		Proxy: proxyConfig{
-			Address:                        proxyAddress,
-			SVID:                           svid,
-			ConnectHandshakeTimeoutSeconds: 10,
-			MaxConnectRefusalBodyBytes:     64 * 1024,
+func testSidecarConfig(proxyAddress string, svid peertls.Config) *sidecarconfig.Settings {
+	return &sidecarconfig.Settings{
+		Proxy: &sidecarconfig.Proxy{
+			Address: proto.String(proxyAddress),
+			Transport: &sidecarconfig.ProxyTransport{
+				Mode:   proto.String("tls"),
+				CaFile: proto.String(svid.CAFile),
+				Auth: &sidecarconfig.ProxyAuth{
+					Mode: proto.String("spiffe"), CertFile: proto.String(svid.CertFile), KeyFile: proto.String(svid.KeyFile),
+				},
+			},
+			ConnectHandshakeTimeoutSeconds: proto.Int32(10),
+			MaxConnectRefusalBodyBytes:     proto.Int32(64 * 1024),
 		},
-		PlatformRoutes:           &platformRoutesConfig{Routes: map[string]platformRouteConfig{}},
-		WorkloadRoutes:           map[string]workloadRouteConfig{},
-		ListenAddress:            "127.0.0.1:0",
-		ReadinessListenAddress:   "127.0.0.1:0",
-		ReadHeaderTimeoutSeconds: 30,
-		IdleTimeoutSeconds:       120,
+		ListenAddress:            proto.String("127.0.0.1:0"),
+		ReadinessListenAddress:   proto.String("127.0.0.1:0"),
+		ReadHeaderTimeoutSeconds: proto.Int32(30),
+		IdleTimeoutSeconds:       proto.Int32(120),
 	}
 }
 
 func serveTestSidecar(t *testing.T, s *sidecar, middleware ...func(http.Handler) http.Handler) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	listener := listenertest.Loopback(t)
 	s.proxyListener = listener
 	handler := s.proxyHandler()
 	for _, wrap := range middleware {
@@ -449,11 +449,7 @@ func TestMTLSFailureRefusesWithoutSendingTheRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	clientCredentials := ca.IssueWithUsage(t, runtimeURI, x509.ExtKeyUsageClientAuth)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = listener.Close() })
+	listener := listenertest.Loopback(t)
 	accepted := make(chan []byte, 4)
 	go func() {
 		for {
@@ -536,15 +532,7 @@ func TestNewSidecarFailsClosedWhenMTLSFilesAreUnavailable(t *testing.T) {
 }
 
 func TestSidecarUnreachableCentralProxyRefuses(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	_, address := startTestSidecarWithState(t, startTestCentralProxy(t), net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	_, address := startTestSidecarWithState(t, startTestCentralProxy(t), listenertest.RefusingAddress(t))
 	got := getThroughSidecar(t, address, "/path", nil)
 	if got.status != http.StatusBadGateway || got.refusal != diagnostics.Encode(diagnostics.Refusal{Source: diagnostics.Sidecar, Reason: "proxy-unreachable"}) {
 		t.Fatalf("response = %+v", got)
@@ -768,7 +756,7 @@ func TestSidecarConnectFailureClosesTheTunnel(t *testing.T) {
 				t.Run(protocol, func(t *testing.T) {
 					central := startTestCentralProxy(t)
 					c := testSidecarConfig(central.listener.Addr().String(), central.client)
-					c.Proxy.ConnectHandshakeTimeoutSeconds = 1
+					c.Proxy.ConnectHandshakeTimeoutSeconds = proto.Int32(1)
 					target := tc.host + ":443"
 					if protocol == "postgres" {
 						target = postgresAuthority

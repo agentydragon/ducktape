@@ -1,6 +1,7 @@
 module
 
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 import EsmSplit.CoreJS.Runtime.ECMAScript.Collections.SetForEach
 
 public section
@@ -8,31 +9,54 @@ public section
 open CoreJS
 
 private def newSet (args : List Val) : M World.probe Val :=
-  construct 30 (.host "%Set%") args
+  Machine.construct 30 (.host "%Set%") (.host "%Set%") args
 
 private def has (set key : Val) : M World.probe Bool := do
-  let method ← getProp (callFn 30) set (.str "has")
-  return (← callFn 30 method set [key]) == .bool true
+  let method ← getProp (Machine.call 30) set (.str "has")
+  return (← Machine.call 30 method set [key]) == .bool true
 
 private def size (set : Val) (expected : Nat) : M World.probe Bool := do
-  return (← getProp (callFn 30) set (.str "size")) == .num (Float.ofNat expected)
+  return (← getProp (Machine.call 30) set (.str "size")) == .num (Float.ofNat expected)
 
 private def scenario : M World.probe (List Bool) := do
-  let input ← construct 30 (.host "%Array%") [.str "iframe", .str "embeddable", .str "image"]
+  let input ← Machine.construct 30 (.host "%Array%") (.host "%Array%")
+    [.str "iframe", .str "embeddable", .str "image"]
   let editor ← newSet [input]
-  setProp (callFn 30) input (.str "0") (.str "changed")
+  setProp (Machine.call 30) input (.str "0") (.str "changed")
   let nan := Val.num (0.0 / 0.0)
   let negativeZero := Val.num (Float.ofBits 0x8000000000000000)
-  let items ← construct 30 (.host "%Array%") [nan, nan, negativeZero, .num 0, .bool false,
+  let items ← Machine.construct 30 (.host "%Array%") (.host "%Array%")
+    [nan, nan, negativeZero, .num 0, .bool false,
     .str "0", .undef, .null]
   let mixed ← newSet [items]
+  let unit := fun n => Val.str (JSString.ofUnits [n])
+  let letters ← newSet [.str (JSString.ofUnits (JSString.encode "A😀😀" ++ [0xd800, 65, 0xdc00]))]
+  let blank ← newSet [.str ""]
   let empty ← newSet []
-  let prototype ← prim (callFn 30) .getPrototypeOf [empty]
-  let lookalike ← prim (callFn 30) .create [prototype]
+  let prototype ← prim (Machine.call 30) .getPrototypeOf [empty]
+  let lookalike ← prim (Machine.call 30) .create [prototype]
   let branded ← attempt (has lookalike (.str "image"))
   let badReceiver := match branded with
     | .error (.error .type _) => true
     | _ => false
+  let objects ← newSet []
+  let key ← prim (Machine.call 30) .create [prototype]
+  let twin ← prim (Machine.call 30) .create [prototype]
+  let adder ← getProp (Machine.call 30) objects (.str "add")
+  let first ← Machine.call 30 adder objects [key]
+  let missed ← has objects twin
+  setProp (Machine.call 30) key (.str "changed") (.bool true)
+  let second ← Machine.call 30 adder objects [key]
+  let unchanged ← size objects 1
+  let rejected ← attempt (Machine.call 30 adder lookalike [key])
+  let badAdd := match rejected with
+    | .error (.error .type _) => true
+    | _ => false
+  let replacement ← getProp (Machine.call 30) objects (.str "has")
+  setProp (Machine.call 30) prototype (.str "add") replacement
+  let current ← getProp (Machine.call 30) objects (.str "add")
+  let replaced ← Machine.call 30 current objects [twin]
+  let saved ← Machine.call 30 adder objects [twin]
   let throwing : Obj :=
     { proto := some functionProto, props := [],
       code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "unexpected add lookup")])
@@ -41,14 +65,19 @@ private def scenario : M World.probe (List Bool) := do
   defineOwn (collectionProto .set) (.str "add") { get := some (.obj getter) }
   let nullSet ← newSet [.null]
   let undefinedSet ← newSet [.undef]
-  pure [editor != empty,
-    (← prim (callFn 30) .getPrototypeOf [editor]) == prototype,
-    (← getProp (callFn 30) prototype (.str "constructor")) == .host "%Set%",
+  pure [← size blank 0, ← size letters 4, ← has letters (.str "😀"), ← has letters (unit 0xd800),
+    ← has letters (unit 0xdc00), !(← has letters (unit 0xd83d)), !(← has letters (unit 0xde00)),
+    editor != empty,
+    (← prim (Machine.call 30) .getPrototypeOf [editor]) == prototype,
+    (← getProp (Machine.call 30) prototype (.str "constructor")) == .host "%Set%",
     ← size editor 3, ← has editor (.str "iframe"), ← has editor (.str "image"),
     !(← has editor (.str "changed")), ← size mixed 6, ← has mixed nan, ← has mixed negativeZero,
     ← has mixed (.num 0), ← has mixed (.bool false), ← has mixed (.str "0"),
     ← has mixed .null, ← has mixed .undef, badReceiver,
-    ← size empty 0, ← size nullSet 0, ← size undefinedSet 0]
+    ← size empty 0, ← size nullSet 0, ← size undefinedSet 0,
+    first == objects, !missed, second == objects, unchanged, badAdd,
+    current == replacement, replaced == .bool false, saved == objects,
+    ← has objects key, ← has objects twin, ← size objects 2]
 
 private def setStep (rest : List SetMethods.Pending) (next : SetMethods.Next) :
     Request × List SetMethods.Pending :=
@@ -60,8 +89,8 @@ private def traversalWorld : World where
   step := fun _ _ _ s => (.unknown "unexpected primitive host call", s)
   talk := fun
     | .host "Set.prototype.forEach" receiver args false, s => setStep s (SetMethods.start receiver args)
-    | .host "Set.prototype.add" (.handle _) [.handle _] false, s =>
-      (.unknown "the world received an object-valued Set.add key", s)
+    | .host "Set.prototype.add" (.handle _) [.host "opaque key"] false, s =>
+      (.unknown "the world received an opaque Set.add key", s)
     | .host name _ _ false, s => (.unknown s!"host function {name} is called", s)
     | result, pending :: rest => setStep rest (SetMethods.resume pending result)
     | _, [] => (.unknown "unexpected host result", [])
@@ -80,6 +109,7 @@ private def check (condition : Expr) (message : String) : Stmt :=
 private def checkTraversal : IO Unit := do
   let values := Expr.var "values"
   let receiver := Expr.var "receiver"
+  let inserted := Expr.var "inserted"
   let item := Expr.var "item"
   let duplicate := Expr.var "duplicate"
   let owner := Expr.var "owner"
@@ -95,24 +125,27 @@ private def checkTraversal : IO Unit := do
       (.expr (.callMethod (add owner (.str "during first")) (.str "add") [])) (.block []),
     .ite (.binary .strictEq item (.str "second"))
       (.expr (add (add owner (.str "during second")) (.str "during first"))) (.block []),
-    log item])
+    .ite (.binary .strictEq item inserted) (log (.str "inserted")) (log item)])
   let stop := Expr.func (.mk (.fixed "stop") .normal false ["item"] [log item, .throw (.str "callback")])
   let body : List Stmt := [
     .decl .const "values" (setExpr [.arr [.str "first"]]),
     .decl .const "receiver" (.obj []),
+    .decl .const "inserted" (.obj []),
     log (.binary .strictEq (add (add (add (add (add values negativeZero) nan) (.str "second")) (.num 0)) nan) values),
+    .expr (add (add values inserted) inserted),
     log (forEach values [callback, receiver]),
     log (.get values (.str "size")),
     .tryCatch (.expr (forEach values [stop])) (some "caught") (log (.var "caught")),
     log (forEach (setExpr []) [callback, receiver])]
-  match runProgram traversalWorld [] 1000 (.single body) with
+  match Machine.runProgram traversalWorld [] 1000 (.single body) with
   | .ok _ state => IO.println (String.intercalate "\n" state.out.toList)
   | .unknown why _ => throw (IO.userError why.message)
   | _ => throw (IO.userError "Set traversal did not complete")
 
 private def checkTraversalBoundaries : IO Unit := do
   let state : State traversalWorld := { initialState traversalWorld 1 [] with region := 1 }
-  let run (expr : Expr) : Res traversalWorld Val := evalExpr 100 ⟨[], .undef, none⟩ expr state
+  let run (expr : Expr) : Res traversalWorld Val :=
+    CoreJS.ModelTest.runValue 100 ⟨[], .undef, none⟩ expr state
   let empty := setExpr []
   let callback := Expr.func (.mk (.fixed "visit") .normal false [] [.ret .undef])
   let other := Expr.obj [.init (.str "forEach") (.get empty (.str "forEach"))]
@@ -122,7 +155,7 @@ private def checkTraversalBoundaries : IO Unit := do
     | _ => throw (IO.userError "Set.forEach accepted an incompatible receiver or callback")
   let deleting := Expr.func (.mk (.fixed "remove") .normal false ["item", "duplicate", "set"]
     [.expr (.callMethod (.var "set") (.str "delete") [.var "item"])])
-  let unsupported := [(add empty (.obj []), UnknownReason.world "the world received an object-valued Set.add key"),
+  let unsupported := [(add empty (.host "opaque key"), UnknownReason.world "the world received an opaque Set.add key"),
     (forEach (setExpr [.arr [.num 1]]) [deleting], .world "host function Set.prototype.delete is called"),
     (forEach empty [.host "opaque callback"], .world "Set.forEach requires a modeled callback")]
   for (expr, expected) in unsupported do
@@ -139,16 +172,36 @@ def main : IO Unit := do
   | _ => throw (IO.userError "Set scenario did not complete")
   let replacedAdd : M World.probe Val := do
     discard (deleteProp (.obj (collectionProto .set)) (.str "add"))
-    let array ← construct 30 (.host "%Array%") [.str "a", .str "b"]
+    let array ← Machine.construct 30 (.host "%Array%") (.host "%Array%") [.str "a", .str "b"]
     newSet [array]
   let replacedIterator : M World.probe Val := do
-    let array ← construct 30 (.host "%Array%") [.str "a", .str "b"]
-    setProp (callFn 30) array (.wellKnownSymbol .iterator) .undef
+    let array ← Machine.construct 30 (.host "%Array%") (.host "%Array%") [.str "a", .str "b"]
+    setProp (Machine.call 30) array (.symbol (.wellKnown .iterator)) .undef
     newSet [array]
   match replacedAdd state, replacedIterator state with
   | .unknown (.model "Set constructor requires the intrinsic Set.prototype.add") _,
     .unknown (.model "expected the intrinsic Array iterator") _ => pure ()
   | _, _ => throw (IO.userError "an overridden add or iterator must stop the constructor")
+  -- Even the empty string acquires both methods after reading the adder.
+  let methods : List (Addr × PropertyKey) :=
+    [(collectionProto .set, .str "add"),
+     (SpecRealm.stringPrototype, .symbol (.wellKnown .iterator)),
+     (SpecRealm.stringIteratorPrototype, .str "next")]
+  for (proto, key) in methods do
+    let changed : M World.probe Val := do
+      let alias := Val.obj proto
+      setProp (Machine.call 30) alias key.val .undef
+      newSet [.str ""]
+    let getter : M World.probe Val := do
+      let trap ← alloc
+        { proto := some functionProto, props := [],
+          code := some (.closure (.mk (.fixed "get") .method false [] [.throw (.str "trap")])
+            ⟨[], .undef, none⟩ []) }
+      defineOwn proto key { get := some (.obj trap) }
+      newSet [.str "a"]
+    match changed state, getter state with
+    | .unknown (.model _) _, .unknown (.model _) _ => pure ()
+    | _, _ => throw (IO.userError "string iteration bypassed a changed method or getter")
   checkTraversal
   checkTraversalBoundaries
 

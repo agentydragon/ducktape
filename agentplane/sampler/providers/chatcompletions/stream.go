@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -26,9 +25,19 @@ type Result struct {
 	ContextTokens *int
 }
 
+// FinishReason is a choice's `finish_reason`; empty until the provider sends one.
+type FinishReason string
+
+const (
+	FinishStop          FinishReason = "stop"
+	FinishToolCalls     FinishReason = "tool_calls"
+	FinishLength        FinishReason = "length"
+	FinishContentFilter FinishReason = "content_filter"
+)
+
 type Audit struct {
 	ID           string          `json:"id"`
-	FinishReason string          `json:"finish_reason"`
+	FinishReason FinishReason    `json:"finish_reason"`
 	Usage        json.RawMessage `json:"usage,omitempty"`
 }
 
@@ -37,12 +46,16 @@ type chunk struct {
 	Error   json.RawMessage `json:"error"`
 	Usage   json.RawMessage `json:"usage"`
 	Choices []struct {
-		Index        int    `json:"index"`
-		FinishReason string `json:"finish_reason"`
+		Index        int          `json:"index"`
+		FinishReason FinishReason `json:"finish_reason"`
 		Delta        struct {
-			Role      string          `json:"role"`
-			Content   string          `json:"content"`
+			Role    Role   `json:"role"`
+			Content string `json:"content"`
+			// TODO: Only plain reasoning_content is kept. Support opaque reasoning that some
+			//   Chat Completions-compatible providers return (Gemini thought signatures,
+			//   OpenRouter reasoning_details) if a route ever uses such a provider.
 			Reasoning string          `json:"reasoning_content"`
+			Refusal   string          `json:"refusal"`
 			ToolCalls []toolCallDelta `json:"tool_calls"`
 		} `json:"delta"`
 	} `json:"choices"`
@@ -85,11 +98,7 @@ func Sample(ctx context.Context, client *http.Client, baseURL, authorization str
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		body, err := io.ReadAll(io.LimitReader(response.Body, 1024*1024))
-		if err != nil {
-			return nil, providerio.ProviderTransportError(ctx, err)
-		}
-		return nil, providerio.ProviderStatusError(response, "provider", map[string]any{"http_status": response.StatusCode, "body": string(body)})
+		return nil, providerio.ProviderStatusError(ctx, response, protocol.APIStyleChatCompletions, "x-request-id", 1<<20)
 	}
 	return readStream(ctx, response.Body, evidence, compaction, hooks)
 }
@@ -99,6 +108,7 @@ type stream struct {
 	audit         Audit
 	text          streamedText
 	reasoning     streamedText
+	refusal       strings.Builder
 	calls         []*streamedCall
 	contextTokens *int
 }
@@ -150,7 +160,7 @@ func readStream(ctx context.Context, reader io.Reader, evidence protocol.Evidenc
 	}
 	err := providerio.ReadSSE(ctx, reader, evidence, hooks, protocol.APIStyleChatCompletions, dispatch)
 	if err == io.EOF {
-		return nil, providerio.ProviderTransportError(ctx, errors.New("Chat Completions stream ended before [DONE]"))
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Chat Completions stream ended before [DONE]"}
 	}
 	if err != nil {
 		return nil, err
@@ -166,7 +176,15 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 	var observations []*eventpb.Event
 	if len(c.Error) > 0 && string(c.Error) != "null" {
 		s.record(batch, frame{Data: raw}, false, nil)
-		return &protocol.KnownFailureError{Evidence: map[string]any{"error": c.Error}}
+		message := "The Chat Completions API reported a stream error"
+		if summary := providerio.ErrorSummary(c.Error); summary != "" {
+			message += ": " + summary
+		}
+		kind := providerio.ErrorKind(c.Error)
+		if kind == "" {
+			kind = protocol.ProviderFailureRejected
+		}
+		return &protocol.ProviderFailure{Kind: kind, Message: message}
 	}
 	if !mergeStable(&s.audit.ID, c.ID) {
 		return malformed("response ID changed mid-stream")
@@ -197,18 +215,19 @@ func (s *stream) consume(raw json.RawMessage, batch *providerio.Batch) error {
 		}
 		choice := c.Choices[0]
 		d := choice.Delta
-		if s.audit.ID == "" || (d.Role != "" && d.Role != "assistant") {
+		if s.audit.ID == "" || (d.Role != "" && d.Role != RoleAssistant) {
 			return malformed("missing response ID or invalid role")
 		}
 		observations = s.reasoning.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_REASONING, d.Reasoning)
 		observations = s.text.appendDelta(observations, s.audit.ID, eventpb.ItemKind_ITEM_KIND_ASSISTANT_TEXT, d.Content)
+		s.refusal.WriteString(d.Refusal)
 		for _, fragment := range d.ToolCalls {
 			if err := s.appendToolDelta(fragment); err != nil {
 				return err
 			}
 		}
 		s.audit.FinishReason = choice.FinishReason
-		semanticProgress = d.Content != "" || d.Reasoning != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
+		semanticProgress = d.Content != "" || d.Reasoning != "" || d.Refusal != "" || len(d.ToolCalls) > 0 || choice.FinishReason != ""
 	}
 	s.record(batch, frame{Data: raw}, semanticProgress, observations)
 	return nil
@@ -276,36 +295,36 @@ func mergeStable(dst *string, value string) bool {
 }
 
 func (s *stream) finish(ctx context.Context, batch *providerio.Batch) (*Result, error) {
+	// A refusal arrives in its own delta field, usually with finish_reason "stop".
+	if refusal := strings.TrimSpace(s.refusal.String()); refusal != "" {
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureRefusal, Message: "Chat Completions refused the request: " + providerio.BoundedMessage(refusal)}
+	}
 	switch s.audit.FinishReason {
-	case "tool_calls":
+	case FinishToolCalls:
 		if len(s.calls) == 0 {
 			// TabbyAPI can report this finish reason even when its tool parser yields no calls.
 			slog.WarnContext(ctx, "Chat Completions finished with tool_calls but sent no tool calls", "response_id", s.audit.ID)
-			return nil, &protocol.ProviderTransientError{Cause: errors.New("invalid Chat Completions stream: tool_calls finish without any tool calls")}
+			return nil, malformed("tool_calls finish without any tool calls")
 		}
-	case "length":
-		return nil, &protocol.ProviderTransientError{Cause: errors.New("Chat Completions reached its output token limit before completing the sample")}
-	case "stop":
+	case FinishLength:
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureOutputLimit, Message: "Chat Completions reached its output token limit before completing the sample"}
+	case FinishContentFilter:
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureContentFilter, Message: "Chat Completions stopped the sample with its content filter"}
+	case FinishStop:
 		if len(s.calls) > 0 {
 			return nil, malformed("finish reason does not match tool calls")
 		}
+	case "":
+		return nil, &protocol.ProviderFailure{Kind: protocol.ProviderFailureTruncated, Message: "Chat Completions stream sent [DONE] without a finish_reason"}
 	default:
-		return nil, &protocol.KnownFailureError{
-			Message:  fmt.Sprintf("Chat Completions returned an unsupported finish_reason: %q", s.audit.FinishReason),
-			Evidence: map[string]any{"finish_reason": s.audit.FinishReason},
-		}
+		return nil, malformed(fmt.Sprintf("unsupported finish_reason %q", s.audit.FinishReason))
 	}
-	m := message{Role: "assistant", Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
+	m := message{Role: RoleAssistant, Content: s.text.content.String(), Reasoning: s.reasoning.content.String()}
 	m.ToolCalls = make([]toolCall, len(s.calls))
 	for i, call := range s.calls {
 		m.ToolCalls[i] = toolCall{ID: call.id, Type: call.kind, Function: function{Name: call.name.String(), Arguments: call.arguments.String()}}
 	}
-	if _, _, err := inspect([]message{m}); err != nil {
-		// The model may have reached its limit inside a tool argument even when
-		// the provider reports tool_calls. No call from this sample has run.
-		if errors.Is(err, protocol.ErrInvalid) {
-			return nil, &protocol.ProviderTransientError{Cause: malformed(err.Error())}
-		}
+	if err := inspect(&protocol.CallIndex{}, []message{m}, 0); err != nil {
 		return nil, malformed(err.Error())
 	}
 	record, err := json.Marshal(m)
@@ -342,5 +361,5 @@ func startItem(id string, kind eventpb.ItemKind, toolName string) *eventpb.Event
 }
 
 func malformed(reason string) error {
-	return &protocol.KnownFailureError{Evidence: map[string]any{"reason": reason}, Message: "invalid Chat Completions stream: " + reason}
+	return &protocol.ProviderFailure{Kind: protocol.ProviderFailureMalformedOutput, Message: "invalid Chat Completions stream: " + reason}
 }

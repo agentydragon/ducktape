@@ -1,7 +1,8 @@
 """Langfuse: its namespace, Postgres, S3 bucket, identity and credentials, route, log-reader RBAC,
 queue/cache Valkey and Helm release, and the `langfuse` Flux Kustomization owning them.
 
-Hand-written beside the generated output: `langfuse-secrets.sops.yaml`.
+Hand-written beside the generated output: `langfuse-secrets.sops.yaml`, and `image-pins/`, whose
+image-automation markers override the archiver's placeholder image tag.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from flux_helm.io.fluxcd.toolkit.helm import (
 )
 from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
-from cluster.cdk8s import namespaces, node_scheduling, piraeus_storage
+from cluster.cdk8s import langfuse_archive, namespaces, node_scheduling, piraeus_storage
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.cnpg import backup, cluster
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
@@ -80,6 +81,7 @@ def _storage(scope: Construct) -> s3.PrivateBucket:
         description="Langfuse event, export, and media objects.",
         secret_name="langfuse-seaweedfs-credentials",
         key_fields=s3.SecretKeyFields(access_key="s3-access-key-id", secret_key="s3-secret-access-key"),
+        additional_read_write_identities=[langfuse_archive.IDENTITY],
     )
 
 
@@ -298,6 +300,7 @@ def chart(app: App) -> Chart:
         storage_size=Size.gibibytes(2),
     )
     _helm_release(chart, storage=storage)
+    langfuse_archive.archiver(chart, namespace=_NAMESPACE, bucket=_NAME)
     return chart
 
 
@@ -307,6 +310,8 @@ def langfuse(
     cnpg: Kustomization,
     valkey: Kustomization,
     seaweedfs_operator: Kustomization,
+    external_secrets_operator: Kustomization,
+    forgejo_images: Kustomization,
 ) -> Kustomization:
     return flux_kustomization(
         chart,
@@ -315,5 +320,7 @@ def langfuse(
         suspend=False,
         deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
         timeout="20m",
-        depends_on=flux_kustomization_depends_on_many(cnpg, valkey, seaweedfs_operator),
+        depends_on=flux_kustomization_depends_on_many(
+            cnpg, valkey, seaweedfs_operator, external_secrets_operator, forgejo_images
+        ),
     )

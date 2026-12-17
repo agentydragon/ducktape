@@ -1,19 +1,21 @@
 import { Accordion, Badge, Button, Group, Paper, Stack, Table, Text, Title } from "@mantine/core";
-import { create, toJson } from "@bufbuild/protobuf";
+import { toJson } from "@bufbuild/protobuf";
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { type JSX, type ReactNode, useEffect, useMemo, useState } from "react";
 
-import { EnvironmentTargetSchema, type EnvironmentTarget } from "../../../proto/identity_pb";
 import {
   EnvironmentDescriptorSchema,
   OperatingMode,
   type EnvironmentDescriptor,
-  SandboxPhase,
+  EnvironmentPhase,
 } from "../../../environments/v1/environment_service_pb";
 
+import type { Headlamp } from "../../public_config_pb";
 import { displayableError } from "../transport/client";
+import { HeadlampLink } from "./headlamp_link";
+import { headlampUrls } from "./headlamp_links";
 import { SandboxResources } from "./resources";
-import { getRuntimeDiagnostics } from "./client";
+import { type EnvironmentRef, getRuntimeDiagnostics } from "./client";
 import { harnessLabel } from "../sessions/model_catalog";
 import {
   EnvironmentRuntimeLifecycleBlockerKind,
@@ -184,7 +186,7 @@ function StatusItem({
  * containers. An item starts open when something in it is not as it should be.
  */
 function KubernetesStatus({ sandbox }: { sandbox: EnvironmentDescriptor }): JSX.Element {
-  const sandboxConditions = rawConditions(sandbox.kubernetesDiagnostics?.sandboxStatus);
+  const sandboxConditions = rawConditions(sandbox.kubernetesDiagnostics?.recordStatus);
   const podConditions = rawConditions(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
   const containers = containerStatuses(sandbox.kubernetesDiagnostics?.pod?.status ?? null);
   const unmet = (conditions: RawCondition[]): boolean => conditions.some((condition) => condition.status !== "True");
@@ -243,12 +245,15 @@ function Detail({ label, help, children }: { label: string; help?: string; child
 /** The Sandbox as a whole: where it stands and the settings an operator changes. */
 function SandboxDetails({
   sandbox,
+  headlamp,
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
+  headlamp: Headlamp | null;
   onError: (message: string | null) => void;
 }): JSX.Element {
   const pod = sandbox.kubernetesDiagnostics?.pod;
+  const headlampTargets = headlamp ? headlampUrls(headlamp, sandbox) : null;
   const createdAt = sandbox.observedState?.createdAt;
   const startedAt = rawString(pod?.status?.startTime);
   return (
@@ -271,12 +276,30 @@ function SandboxDetails({
             <>
               {podPhase(sandbox) ?? "phase unknown"}
               {podIp(sandbox) ? ` at ${podIp(sandbox)}` : ""}
-              {pod.nodeName ? ` on ${pod.nodeName}` : ", not placed"}
+              {pod.nodeName ? (
+                <>
+                  {" on "}
+                  {headlampTargets?.node ? (
+                    <HeadlampLink url={headlampTargets.node}>{pod.nodeName}</HeadlampLink>
+                  ) : (
+                    pod.nodeName
+                  )}
+                </>
+              ) : (
+                ", not placed"
+              )}
               {pod.deleting ? " · deleting" : ""}
               {rawString(pod.status?.reason) ? `: ${rawString(pod.status?.reason)}` : ""}
               {rawString(pod.status?.message) ? ` (${rawString(pod.status?.message)})` : ""}
               <Text size="xs" c="dimmed">
-                {pod.namespace}/{pod.name} · UID {pod.uid}
+                {headlampTargets ? (
+                  <HeadlampLink url={headlampTargets.pod}>
+                    {pod.namespace}/{pod.name}
+                  </HeadlampLink>
+                ) : (
+                  `${pod.namespace}/${pod.name}`
+                )}{" "}
+                · UID {pod.uid}
                 {startedAt && (
                   <>
                     {" "}
@@ -285,6 +308,13 @@ function SandboxDetails({
                 )}
                 {rawString(pod.status?.qosClass) ? ` · QoS ${rawString(pod.status?.qosClass)}` : ""}
               </Text>
+              {headlampTargets?.virtualMachine && headlampTargets.virtualMachineInstance && (
+                <Text size="xs" c="dimmed">
+                  <HeadlampLink url={headlampTargets.virtualMachine}>VirtualMachine</HeadlampLink>
+                  {" · "}
+                  <HeadlampLink url={headlampTargets.virtualMachineInstance}>VirtualMachineInstance</HeadlampLink>
+                </Text>
+              )}
             </>
           ) : (
             "None"
@@ -473,21 +503,18 @@ function EnvironmentRuntimeDiagnostics({
   active: boolean;
 }): JSX.Element {
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const { namespace: sandboxNamespace, name: sandboxName, uid: sandboxUID } = sandbox.target!;
-  const target = useMemo(
-    () => create(EnvironmentTargetSchema, { namespace: sandboxNamespace, name: sandboxName, uid: sandboxUID }),
-    [sandboxNamespace, sandboxName, sandboxUID]
-  );
+  const { name: sandboxName, uid: sandboxUID } = sandbox;
+  const target = useMemo<EnvironmentRef>(() => ({ name: sandboxName, uid: sandboxUID }), [sandboxName, sandboxUID]);
   // A re-read leaves the last outcome for this target on screen until its own outcome replaces it.
   const [outcome, setOutcome] = useState<{
-    target: EnvironmentTarget;
+    target: EnvironmentRef;
     state: EnvironmentRuntimeDiagnosticsState;
   } | null>(null);
   const [reading, setReading] = useState(false);
   useEffect(() => {
     if (!active) return;
     if (
-      sandbox.observedState?.phase === SandboxPhase.SUSPENDED ||
+      sandbox.observedState?.phase === EnvironmentPhase.SUSPENDED ||
       sandbox.observedState?.operatingMode === OperatingMode.SUSPENDED
     ) {
       setOutcome({ target, state: { kind: "suspended" } });
@@ -592,10 +619,12 @@ function EnvironmentRuntimeDiagnostics({
 /** The Sandbox's state and settings, what Kubernetes reports of it, and what its runner reports. */
 export function StatusView({
   sandbox,
+  headlamp,
   active,
   onError,
 }: {
   sandbox: EnvironmentDescriptor;
+  headlamp: Headlamp | null;
   active: boolean;
   onError: (message: string | null) => void;
 }): JSX.Element {
@@ -609,8 +638,8 @@ export function StatusView({
         <JsonView value={toJson(EnvironmentDescriptorSchema, sandbox)} />
       ) : (
         <>
-          {sandbox.target && active && <SandboxResources target={sandbox.target} active={active} />}
-          <SandboxDetails sandbox={sandbox} onError={onError} />
+          {active && <SandboxResources target={sandbox} active={active} />}
+          <SandboxDetails sandbox={sandbox} headlamp={headlamp} onError={onError} />
           <KubernetesStatus sandbox={sandbox} />
         </>
       )}

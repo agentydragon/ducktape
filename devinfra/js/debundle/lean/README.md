@@ -25,9 +25,29 @@ Next work: [operations PLAN](operations/PLAN.md). Contract and acceptance: [SPEC
 | [`frontend/`](frontend/README.md)                                           | Node tools for differential tests and standalone ESTree inspection                                        |
 | [`translation/`](translation/README.md)                                     | Translation validator and its experiments                                                                 |
 | [`model/`](model/README.md)                                                 | Differential tests of CoreJS against Node                                                                 |
+| [`intrinsics/`](intrinsics/README.md)                                       | The ECMA-262 realm table, generated from the spec text and checked against Node                           |
 | [`integration/`](integration/)                                              | Excalidraw and public-library splits                                                                      |
 
 ### Modeling an ECMAScript algorithm
+
+Start with the operation that explains the example. Use the spec's names
+for its inputs, records and internal slots. Share the operation and prove
+its laws over those inputs. A built-in name can select an initial binding
+or intrinsic implementation. After lookup, dispatch on the resolved value
+and receiver. A special case needs a specific rule from the standard or
+host contract. Check it through an alias and check a different value
+under the original name.
+
+For example, in `Math.max(1, (Math = other, 4))`, evaluate the reference
+and perform [GetValue](https://tc39.es/ecma262/#sec-getvalue) once.
+[EvaluateCall](https://tc39.es/ecma262/#sec-evaluatecall) uses the function
+already obtained and the original receiver. Evaluating the arguments can
+redirect the _next_ lookup. If an argument throws, its writes persist and
+the call does not happen. [EvaluateNew](https://tc39.es/ecma262/#sec-evaluatenew)
+also obtains the constructor before evaluating arguments. This ordering
+applies to user functions too. Compare the [evaluator](EsmSplit/CoreJS/Eval.lean)
+and the [machine's](EsmSplit/CoreJS/Machine.lean) saved call frames with
+the [standalone controls](operations/standalone_builtins_test.mjs).
 
 Document a semantic shortcut beside the Lean definition that implements it.
 
@@ -40,6 +60,15 @@ For example, CoreJS precomputes the module evaluation order for a synchronous gr
 ### Builtins and Web APIs
 
 [CoreJS Runtime](EsmSplit/CoreJS/Runtime/) holds reusable models of builtins and Web APIs. Put ECMAScript builtin behavior in [`Runtime/ECMAScript/`](EsmSplit/CoreJS/Runtime/ECMAScript/) and Web API behavior in [`Runtime/Web/`](EsmSplit/CoreJS/Runtime/Web/), even when the API is also available outside a browser page. Group related modules by API family once there are several, as with `ECMAScript/Array/` and `ECMAScript/Function/`. Let the directory supply the family name, as in `Array/Push.lean`. The shared value, heap, evaluator, and `World` interfaces live in CoreJS.
+
+[`World.respond`](EsmSplit/CoreJS/World.lean) dispatches each request to a handler with the expected reply type.
+[`worldAnswer`](EsmSplit/CoreJS/Runtime/Host/Interaction.lean) installs the reply's private state before decoding it, including when a handler throws or declines.
+If the handler has no answer, evaluation stops in the state that reached `worldAnswer`, after argument evaluation and handoff. An explicit `undefined` is a value.
+
+- CoreJS keeps heap addresses in `Val`. Primitive calls pass a `Primitive` receiver and ordered arguments and return a `HostResult`.
+- Direct observations return a `HostValue` (a host identity, Number bits or `undefined`). Only a property read can fall back to a represented `WVal`.
+- Conversations pass `WVal` values and can request callbacks. An object crosses as an index into the evaluator's handed-object table. The evaluator checks that index on the way back, including when a callback throws.
+- Property writes carry a `HostWrite`, either a primitive or a handle with its callability. Stored properties return the handle through the same `WVal` lookup.
 
 [Web/EventTarget.lean](EsmSplit/CoreJS/Runtime/Web/EventTarget.lean) registers and removes listeners for a
 synchronous startup, and each page classifies the receivers it exposes so the
@@ -70,7 +99,7 @@ Bazel supplies Lean, Node, Python, and the JavaScript dependencies. For focused 
 | Check translation fixtures and effect cases         | `bbr test "$p/translation:fixtures_test" "$p/effects:effects_cases_test"`             |
 | Run a larger translation fuzz sample                | `bb run "$p/translation:translation_fuzz" -- --count 150 --seed 1 --require-accepted` |
 | Run the broad CoreJS comparison                     | `bbr test "$p/model:corejs_differential_sweep_test"`                                  |
-| Lower public library bundles and check their splits | [Bundle commands](experiments/README.md#6-lower-the-ast-into-lean)                    |
+| Lower public library bundles and check their splits | [Bundle commands](x/experiments/README.md#6-lower-the-ast-into-lean)                  |
 
 The Lake manifest uses `hash-lakefile.toml` to compile the pinned `lean4-hash` dependency with Lean 4.36: upstream's Lake config makes deprecation warnings fatal. After `lake update`, restore the `hash` entry's `configFile` to `../../../hash-lakefile.toml` in `lake-manifest.json` and keep its revision in sync with `MODULE.bazel`. Remove this override when upstream supports our Lean version.
 
@@ -84,8 +113,8 @@ and reparses the staged output in Lean before publication. The CLI needs no Node
 
 - [Proof glossary: source IDs, linked schedules and frames](docs/proof_glossary.md)
 - [Unchanged deferred functions and opaque calls](docs/deferred_call_equivalence.md)
-- [Structural checker commands and Node comparisons](experiments/README.md)
-- [Historical scale measurements](experiments/README.md#5-how-far-does-the-check-scale)
+- [Structural checker commands and Node comparisons](x/experiments/README.md)
+- [Historical scale measurements](x/experiments/README.md#5-how-far-does-the-check-scale)
 - [Lessons from the experiment](docs/lessons_learned.md)
 - [Lean CI speed: where RBE time goes and options](docs/lean_ci_speed.md)
 - [Excalidraw placement and browser experiments](integration/excalidraw/README.md)

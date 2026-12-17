@@ -58,14 +58,7 @@ func nativeFramePhase(direction string) (eventpb.ExecutionProgress_Phase, error)
 }
 
 func (b *storeBindings) CurrentSession(ctx context.Context) (string, bool, error) {
-	conversation, err := b.store.Read(ctx, b.owner)
-	if err != nil {
-		return "", false, err
-	}
-	if conversation.ExecutorSession == nil {
-		return "", false, nil
-	}
-	return *conversation.ExecutorSession, true, nil
+	return b.store.ExecutorSession(ctx, b.owner)
 }
 
 func (b *storeBindings) BindSession(ctx context.Context, sessionID string, shell *string) error {

@@ -5,8 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,14 +17,13 @@ import (
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	operatoractionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/operator_action_servicepb"
 	webpushpb "github.com/agentydragon/ducktape/agentplane/action_service/api/web_push/web_push_servicepb"
+	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	streamhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/streams"
-	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	connectionpb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	notificationpb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
@@ -42,10 +40,10 @@ type generatedEnvironmentService struct {
 	environmentpb.UnimplementedEnvironmentServiceServer
 	authorization       []string
 	created             *environmentpb.CreateEnvironmentRequest
-	deleted             *identitypb.EnvironmentTarget
-	recordTarget        *identitypb.EnvironmentTarget
+	deleted             string
+	recordTarget        string
 	identityChange      *environmentpb.SetEnvironmentIdentityRequest
-	diagnosticsTarget   *identitypb.EnvironmentTarget
+	diagnosticsTarget   string
 	diagnosticsResponse *environmentpb.GetRuntimeDiagnosticsResponse
 	diagnosticsError    error
 	diagnosticsPeer     string
@@ -53,24 +51,24 @@ type generatedEnvironmentService struct {
 	diagnosticsCookie   []string
 }
 
-func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*identitypb.EnvironmentTarget, error) {
+func (s *generatedEnvironmentService) CreateEnvironment(ctx context.Context, request *environmentpb.CreateEnvironmentRequest) (*environmentpb.CreateEnvironmentResponse, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
 	s.created = request
-	return &identitypb.EnvironmentTarget{Namespace: "agentplane", Name: request.GetName(), Uid: "sandbox-uid"}, nil
+	return &environmentpb.CreateEnvironmentResponse{Name: request.GetName(), Uid: "sandbox-uid"}, nil
 }
 
 func (s *generatedEnvironmentService) DeleteEnvironment(ctx context.Context, request *environmentpb.EnvironmentMutationRequest) (*emptypb.Empty, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
-	s.deleted = request.GetTarget()
+	s.deleted = request.GetEnvironmentUid()
 	return &emptypb.Empty{}, nil
 }
 
 func (s *generatedEnvironmentService) GetEnvironmentIdentityRecord(ctx context.Context, request *environmentpb.GetEnvironmentRequest) (*environmentpb.EnvironmentIdentityRecord, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	s.authorization = append(s.authorization, md.Get("authorization")...)
-	s.recordTarget = request.GetTarget()
+	s.recordTarget = request.GetEnvironmentUid()
 	return &environmentpb.EnvironmentIdentityRecord{Identity: &identitypb.Identity{Name: "test-agent", Uid: "identity-uid"}}, nil
 }
 
@@ -86,7 +84,7 @@ func (s *generatedEnvironmentService) GetRuntimeDiagnostics(ctx context.Context,
 	if len(md.Get("authorization")) != 0 || len(md.Get("cookie")) != 0 {
 		return nil, status.Error(codes.Unauthenticated, "browser credentials must not be forwarded")
 	}
-	s.diagnosticsTarget = request.GetTarget()
+	s.diagnosticsTarget = request.GetEnvironmentUid()
 	if s.diagnosticsError != nil {
 		return nil, s.diagnosticsError
 	}
@@ -105,12 +103,12 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeoutS: proto.Float64(10), Tls: tls}}).EnvironmentHTTP
 	for _, operation := range []struct{ method, url, body, path string }{
 		{http.MethodPost, "/upstream/environments/v1/environments", `{"name":"created","template":"pod"}`, "v1/environments"},
-		{http.MethodDelete, "/upstream/environments/v1/environments/agentplane/created?target.uid=sandbox-uid", "", "v1/environments/agentplane/created"},
-		{http.MethodGet, "/upstream/environments/v1/environments/agentplane/created:identity-record?target.uid=sandbox-uid", "", "v1/environments/agentplane/created:identity-record"},
-		{http.MethodPatch, "/upstream/environments/v1/environments/agentplane/created:identity", `{"target":{"namespace":"agentplane","name":"created","uid":"sandbox-uid"},"identityName":"test-agent"}`, "v1/environments/agentplane/created:identity"},
+		{http.MethodDelete, "/upstream/environments/v1/environment-uids/sandbox-uid", "", "v1/environment-uids/sandbox-uid"},
+		{http.MethodGet, "/upstream/environments/v1/environment-uids/sandbox-uid:identity-record", "", "v1/environment-uids/sandbox-uid:identity-record"},
+		{http.MethodPatch, "/upstream/environments/v1/environment-uids/sandbox-uid:identity", `{"actingIdentityUid":"actor-uid"}`, "v1/environment-uids/sandbox-uid:identity"},
 	} {
 		request := httptest.NewRequest(operation.method, operation.url, strings.NewReader(operation.body))
 		request.Header.Set("Content-Type", "application/json")
@@ -123,9 +121,9 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 		}
 	}
 	if service.created.GetName() != "created" || service.created.GetTemplate() != "pod" ||
-		service.deleted.GetNamespace() != "agentplane" || service.deleted.GetName() != "created" || service.deleted.GetUid() != "sandbox-uid" ||
-		service.recordTarget.GetNamespace() != "agentplane" || service.recordTarget.GetName() != "created" || service.recordTarget.GetUid() != "sandbox-uid" ||
-		service.identityChange.GetTarget().GetUid() != "sandbox-uid" || service.identityChange.GetIdentityName() != "test-agent" {
+		service.deleted != "sandbox-uid" ||
+		service.recordTarget != "sandbox-uid" ||
+		service.identityChange.GetEnvironmentUid() != "sandbox-uid" || service.identityChange.GetActingIdentityUid() != "actor-uid" {
 		t.Fatalf("generated facade requests: create=%+v delete=%+v record=%+v change=%+v", service.created, service.deleted, service.recordTarget, service.identityChange)
 	}
 	if len(service.authorization) != 0 {
@@ -135,9 +133,9 @@ func TestGeneratedEnvironmentFacadeRoutesManagementWithAppSVID(t *testing.T) {
 
 func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t *testing.T) {
 	observedAt := time.Date(2026, time.November, 16, 12, 34, 56, 0, time.UTC)
-	target := &identitypb.EnvironmentTarget{Namespace: "team-a", Name: "sandbox-1", Uid: "sandbox-uid"}
+	const environmentUID = "sandbox-uid"
 	service := &generatedEnvironmentService{diagnosticsResponse: &environmentpb.GetRuntimeDiagnosticsResponse{
-		Target: target, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
+		EnvironmentUid: environmentUID, IncarnationUid: "pod-uid", ObservedAt: timestamppb.New(observedAt),
 		Status: &sessionpb.EnvironmentRuntimeStatus{
 			EnvironmentRuntimeBootId: "boot-id",
 			Processes:                []*sessionpb.HarnessProcessStatus{{ProcessId: "process-1", AssignedSessionIds: []string{"session-1"}}},
@@ -146,16 +144,16 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	address, tls := appMTLSPeer(t, peertls.SandboxControllerURI, func(server *grpc.Server) {
 		environmentpb.RegisterEnvironmentServiceServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, settings.Config{EnvironmentService: &settings.EnvironmentServicePeer{Target: address, RequestTimeoutSeconds: 10, TLS: tls}}).EnvironmentHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EnvironmentService: &appconfig.EnvironmentServicePeer{Target: proto.String(address), RequestTimeoutS: proto.Float64(10), Tls: tls}}).EnvironmentHTTP
 	request := httptest.NewRequest(
 		http.MethodGet,
-		"/upstream/environments/v1/environments/team-a/sandbox-1:runtime-diagnostics?target.uid=sandbox-uid",
+		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
 		nil,
 	)
 	request.Header.Set("Authorization", "Bearer browser-token")
 	request.Header.Set("Cookie", "session=browser-cookie")
 	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environments/team-a/sandbox-1:runtime-diagnostics", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environment-uids/sandbox-uid:runtime-diagnostics", ""); err != nil {
 		t.Fatal(err)
 	}
 	if response.Code != http.StatusOK {
@@ -168,8 +166,7 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	if !proto.Equal(got, service.diagnosticsResponse) {
 		t.Fatalf("diagnostics facade response = %v, want full envelope %v", got, service.diagnosticsResponse)
 	}
-	if service.diagnosticsTarget == nil || service.diagnosticsTarget.GetNamespace() != target.GetNamespace() ||
-		service.diagnosticsTarget.GetName() != target.GetName() || service.diagnosticsTarget.GetUid() != target.GetUid() {
+	if service.diagnosticsTarget != environmentUID {
 		t.Fatalf("diagnostics target = %v", service.diagnosticsTarget)
 	}
 	if service.diagnosticsPeer != peertls.AppURI || len(service.diagnosticsAuth) != 0 || len(service.diagnosticsCookie) != 0 {
@@ -179,11 +176,11 @@ func TestGeneratedEnvironmentFacadeReturnsRuntimeDiagnosticsEnvelopeAndErrors(t 
 	service.diagnosticsError = status.Error(codes.NotFound, "environment not found")
 	request = httptest.NewRequest(
 		http.MethodGet,
-		"/upstream/environments/v1/environments/team-a/sandbox-1:runtime-diagnostics?target.uid=sandbox-uid",
+		"/upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics",
 		nil,
 	)
 	response = httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environments/team-a/sandbox-1:runtime-diagnostics", ""); err != nil {
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/environment-uids/sandbox-uid:runtime-diagnostics", ""); err != nil {
 		t.Fatal(err)
 	}
 	var gatewayError struct {
@@ -246,27 +243,34 @@ type generatedMetadataDispatcherService struct {
 
 type generatedNotificationService struct {
 	notificationpb.UnimplementedNotificationsServer
-	sessionID     string
-	authorization []string
+	sessionID       string
+	subscriptionIDs []string
+	authorization   []string
+	clientIdentity  string
 }
 
-func (s *generatedNotificationService) WatchSubscriptions(request *notificationpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
-	s.sessionID = request.GetSessionId()
+func (s *generatedNotificationService) WatchProviderSubscriptionStatus(request *notificationpb.WatchProviderSubscriptionStatusRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
+	s.subscriptionIDs = request.GetSubscriptionIds()
+	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
 	md, _ := metadata.FromIncomingContext(stream.Context())
 	s.authorization = md.Get("authorization")
 	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
 }
 
-func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
+func (s *generatedNotificationService) WatchSubscriptions(request *notificationpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
+	s.sessionID = request.GetSessionId()
+	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
+	md, _ := metadata.FromIncomingContext(stream.Context())
+	s.authorization = md.Get("authorization")
+	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
+}
+
+func TestGeneratedNotificationWatchBindsSessionIDAndAppSVID(t *testing.T) {
 	service := &generatedNotificationService{}
-	server := grpc.NewServer()
-	notificationpb.RegisterNotificationsServer(server, service)
-	address := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "notification-token")
-	if err := os.WriteFile(tokenFile, []byte("service-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, settings.Config{NotificationsTokenFile: tokenFile, NotificationsRequestTimeoutSeconds: 10}).NotificationHTTP
+	address, tls := appMTLSPeer(t, peertls.NotificationsURI, func(server *grpc.Server) {
+		notificationpb.RegisterNotificationsServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTls: tls, NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/subscriptions:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/subscriptions:watch", ""); err != nil {
@@ -278,8 +282,30 @@ func TestGeneratedNotificationWatchBindsSessionIDAndServiceToken(t *testing.T) {
 	if service.sessionID != "a" {
 		t.Fatalf("bound session ID = %v", service.sessionID)
 	}
-	if len(service.authorization) != 1 || service.authorization[0] != "Bearer service-token" {
-		t.Fatalf("notification authorization = %v", service.authorization)
+	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
+		t.Fatalf("notification authorization=%v peer=%q", service.authorization, service.clientIdentity)
+	}
+}
+
+func TestGeneratedProviderStatusWatchBindsSubscriptionIDsAndAppSVID(t *testing.T) {
+	service := &generatedNotificationService{}
+	address, tls := appMTLSPeer(t, peertls.NotificationsURI, func(server *grpc.Server) {
+		notificationpb.RegisterNotificationsServer(server, service)
+	})
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTls: tls, NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
+	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch?subscription_ids=a&subscription_ids=b", nil)
+	response := httptest.NewRecorder()
+	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/providerSubscriptions:watch", ""); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"snapshot"`) {
+		t.Fatalf("provider status watch status=%d body=%s", response.Code, response.Body.String())
+	}
+	if !slices.Equal(service.subscriptionIDs, []string{"a", "b"}) {
+		t.Fatalf("bound subscription IDs = %v", service.subscriptionIDs)
+	}
+	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
+		t.Fatalf("notification authorization=%v peer=%q", service.authorization, service.clientIdentity)
 	}
 }
 
@@ -348,7 +374,7 @@ func newGeneratedActionFacade(t *testing.T, service *generatedActionService) str
 		webpushpb.RegisterWebPushServiceServer(server, &webpushpb.UnimplementedWebPushServiceServer{})
 	}
 	address, tls := appMTLSPeer(t, peertls.ActionsURI, serve)
-	return appFacadesForTest(t, address, settings.Config{ActionsTLS: tls}).ActionHTTP
+	return appFacadesForTest(t, address, &appconfig.Settings{ActionsTls: tls}).ActionHTTP
 }
 
 func TestGeneratedActionFacadeUsesNativeRPCAndRequestBoundBearer(t *testing.T) {
@@ -425,7 +451,7 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.MCPEdgeURI, func(server *grpc.Server) {
 		connectionpb.RegisterConnectionServiceServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, settings.Config{ConnectionServiceTLS: tls}).ConnectionHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{ConnectionServiceTls: tls}).ConnectionHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/connections/v1/operator/connections", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/operator/connections", "connection-token"); err != nil {
@@ -434,34 +460,6 @@ func TestGeneratedConnectionFacadeUsesFederatedBearer(t *testing.T) {
 	if response.Code != http.StatusOK || len(service.authorization) != 1 || service.authorization[0] != "Bearer connection-token" ||
 		len(service.clientIdentity) != 1 || service.clientIdentity[0] != peertls.AppURI {
 		t.Fatalf("Connection facade status=%d authorization=%v peer=%v body=%s", response.Code, service.authorization, service.clientIdentity, response.Body.String())
-	}
-}
-
-func TestGeneratedDispatcherFacadeReadsRotatingServiceToken(t *testing.T) {
-	service := &generatedDispatcherService{}
-	server := grpc.NewServer()
-	dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	address := grpcserver.Serve(t, server)
-	tokenFile := filepath.Join(t.TempDir(), "dispatcher-token")
-	if err := os.WriteFile(tokenFile, []byte("first-token\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	upstream := appFacadesForTest(t, address, settings.Config{SessionDispatcherTokenFile: tokenFile, SessionDispatcherRequestTimeoutSecs: 10}).DispatcherHTTP
-	for _, token := range []string{"first-token", "rotated-token"} {
-		if err := os.WriteFile(tokenFile, []byte(token+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		request := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches/command-a", nil)
-		response := httptest.NewRecorder()
-		if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/dispatches/command-a", ""); err != nil {
-			t.Fatal(err)
-		}
-		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"commandId":"command-a"`) {
-			t.Fatalf("Session Dispatcher facade status=%d body=%s", response.Code, response.Body.String())
-		}
-	}
-	if len(service.authorization) != 2 || service.authorization[0] != "Bearer first-token" || service.authorization[1] != "Bearer rotated-token" {
-		t.Fatalf("Session Dispatcher authorization metadata = %v", service.authorization)
 	}
 }
 
@@ -475,7 +473,7 @@ func TestGeneratedDispatcherFacadeBoundsUnaryButNotWatchStream(t *testing.T) {
 	}
 	server := grpc.NewServer()
 	dispatcherpb.RegisterSessionDispatcherServer(server, service)
-	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), settings.Config{SessionDispatcherRequestTimeoutSecs: unaryTimeout.Seconds()}).DispatcherHTTP
+	upstream := appFacadesForTest(t, grpcserver.Serve(t, server), &appconfig.Settings{SessionDispatcherRequestTimeoutS: proto.Float64(unaryTimeout.Seconds())}).DispatcherHTTP
 
 	unaryRequest := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches/command-a", nil)
 	unaryResponse := httptest.NewRecorder()
@@ -531,7 +529,7 @@ func TestGeneratedDispatcherFacadeFiltersResponseHeadersAndPreservesStreaming(t 
 		t.Fatalf("generated handler did not expose backend metadata for the boundary test: %v", rawResponse.Header())
 	}
 
-	upstream := upstreamproxy.NewHandlerUpstream(handler, "")
+	upstream := upstreamproxy.NewHandlerUpstream(handler)
 	response := httptest.NewRecorder()
 	trackedResponse := &flushCountingResponseWriter{ResponseRecorder: response}
 	request := httptest.NewRequest(http.MethodGet, "/upstream/dispatcher/v1/dispatches:watch", nil)
@@ -585,21 +583,4 @@ func newGeneratedDispatcherHandler(t *testing.T, service dispatcherpb.SessionDis
 		t.Fatal(err)
 	}
 	return handler
-}
-
-func appMTLSPeer(t *testing.T, serverURI string, serve func(*grpc.Server)) (string, *peertls.ClientTLS) {
-	t.Helper()
-	ca := peertlstesting.NewCA(t)
-	serverCredentials, err := ca.Issue(t, serverURI).ServerCredentials(peertls.AppURI)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer(grpc.Creds(serverCredentials))
-	serve(server)
-	address := grpcserver.Serve(t, server)
-	appSVID := ca.Issue(t, peertls.AppURI)
-	return address, &peertls.ClientTLS{
-		CAFile: ca.RootFile, ServerURI: serverURI,
-		CertFile: appSVID.CertFile, KeyFile: appSVID.KeyFile, ClientURI: peertls.AppURI,
-	}
 }

@@ -13,7 +13,7 @@ from typing import Self
 from finance.augur.sim import capture, results
 from finance.augur.sim.actions import Action, DecisionActions
 from finance.augur.sim.agent import EconomicAgent, assemble
-from finance.augur.sim.books import AccountRef, TaxAccrual, TaxPaymentOutcome, TaxSettlementOutcome
+from finance.augur.sim.books import AccountRef
 from finance.augur.sim.ids import AgentId, AssetId
 from finance.augur.sim.observations import Decision, Observation
 from finance.augur.sim.world import Capture, World
@@ -36,7 +36,6 @@ class _Record:
     def __init__(self, world: World, actor: AgentId, mode: Capture) -> None:
         self.world = world
         self.actor = actor
-        self.mode = mode
         self.cash = [
             results.CashSeries(account=account, values=[])
             for account in world.accounting.declared
@@ -52,10 +51,8 @@ class _Record:
         ]
         self.payments: list[results.Payment] = []
         self.receipts: list[results.Receipt] = []
-        self.tax_accruals: list[TaxAccrual] = []
-        self.tax_payments: list[TaxPaymentOutcome] = []
-        self.tax_settlements: list[TaxSettlementOutcome] = []
-        self.financial = capture.FinancialCapture(world, capture=mode) if mode != "summary" else None
+        self.detail = capture.FinancialCapture(world, capture=mode) if mode != "summary" else None
+        self.taxes = self.detail.taxes if self.detail is not None else capture.TaxHistory()
         self._series()
 
     def _series(self) -> None:
@@ -86,13 +83,11 @@ class _Record:
         """Call after the world closed a month and before the next one opens."""
         world = self.world
         self.payments.extend(world.payments)
-        self.tax_accruals.extend(world.accounting.tax_accruals)
-        self.tax_payments.extend(world.accounting.tax_payments)
-        self.tax_settlements.extend(world.accounting.tax_settlements)
-        if self.mode != "summary":
+        if self.detail is None:
+            self.taxes.record(world.accounting)
+        else:
             self.receipts.extend(world.previous_receipts)
-        if self.financial is not None:
-            self.financial.record()
+            self.detail.record()
         self._series()
 
     def rollout(self) -> results.Rollout:
@@ -109,16 +104,16 @@ class _Record:
             bond_principal=self.bonds,
             payments=self.payments,
             unpaid_claims=world.unpaid_claims(self.actor),
-            tax_accruals=self.tax_accruals,
-            tax_payments=self.tax_payments,
-            tax_settlements=self.tax_settlements,
+            tax_accruals=self.taxes.accruals,
+            tax_payments=self.taxes.payments,
+            tax_settlements=self.taxes.settlements,
             ending_book=world.book(),
             ending_mark_month=world.mark_month,
             last_receipts=list(world.previous_receipts),
         )
         trace = None
-        if self.financial is not None:
-            financial = self.financial.financial()
+        if self.detail is not None:
+            financial = self.detail.financial()
             trace = results.Trace(
                 events=capture.event_log(financial),
                 books=financial.months,

@@ -4,10 +4,10 @@ import { type JSX, useEffect, useRef, useState } from "react";
 
 import { consoleText } from "./console_text";
 import { followStream } from "../transport/live_stream";
-import type { EnvironmentTarget } from "../../../proto/identity_pb";
+import type { EnvironmentRef } from "./client";
 
-export function SandboxConsole({ target }: { target: EnvironmentTarget }): JSX.Element {
-  const { namespace, name, uid } = target;
+export function SandboxConsole({ target }: { target: EnvironmentRef }): JSX.Element {
+  const { name, uid } = target;
   const [text, setText] = useState("");
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -16,24 +16,21 @@ export function SandboxConsole({ target }: { target: EnvironmentTarget }): JSX.E
     setUnavailable(null);
     // One decoder per attach: a multi-byte character can straddle two events.
     const decoder = new TextDecoder();
-    const stop = followStream(
-      `/sandboxes/${encodeURIComponent(name)}/console/stream?sandbox_uid=${encodeURIComponent(uid)}`,
-      {
-        events: {
-          output: (message) => {
-            const bytes = Uint8Array.from(atob(message.data.slice(1, -1)), (char) => char.charCodeAt(0));
-            setText((previous) => consoleText(previous, decoder.decode(bytes, { stream: true })));
-          },
-          unavailable: (message) => {
-            setUnavailable(JSON.parse(message.data) as string);
-            stop();
-          },
+    const stop = followStream(`/environment-uids/${encodeURIComponent(uid)}/console/stream`, {
+      events: {
+        output: (message) => {
+          const bytes = Uint8Array.from(atob(message.data.slice(1, -1)), (char) => char.charCodeAt(0));
+          setText((previous) => consoleText(previous, decoder.decode(bytes, { stream: true })));
         },
-        onConnection: () => undefined,
-      }
-    );
+        unavailable: (message) => {
+          setUnavailable(JSON.parse(message.data) as string);
+          stop();
+        },
+      },
+      onConnection: () => undefined,
+    });
     return stop;
-  }, [namespace, name, uid]);
+  }, [name, uid]);
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: "end" });
   }, [text]);

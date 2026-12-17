@@ -8,8 +8,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func runCompactJournal(ctx context.Context, args []string) error {
@@ -48,9 +51,12 @@ func runCompactJournal(ctx context.Context, args []string) error {
 		return err
 	}
 	defer db.Close()
-	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{
-		EventBlockProfile: profile,
-	})
+	store := sessionstore.New(db, 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
+		EventBlockProfile: &historyconfig.EventBlockProfile{
+			TargetBytes: proto.Int32(int32(profile.TargetBytes)), TargetEntries: proto.Int32(int32(profile.TargetEntries)),
+			Compression: historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD.Enum(), Level: proto.Int32(int32(profile.Level)),
+		},
+	}})
 	run := func(id string) error {
 		result, err := store.CompactJournalWithOptions(ctx, id, *apply, options)
 		level := slog.InfoContext
@@ -59,7 +65,7 @@ func runCompactJournal(ctx context.Context, args []string) error {
 		}
 		level(ctx, "sampler journal repack", "session_id", id, "apply", *apply,
 			"profile_target_bytes", profile.TargetBytes, "profile_target_entries", profile.TargetEntries, "profile_level", profile.Level,
-			"lock_wait", options.LockBudget.Wait, "lock_hold", options.LockBudget.Hold, "opening_cursor", result.OpeningCursor, "completed", result.Completed, "batches", result.Batches, "max_blocks_per_txn", options.MaxBlocksPerTxn,
+			"lock_wait", options.LockBudget.Wait, "lock_hold", options.LockBudget.Hold, "opening_cursor", result.OpeningCursor, "reclaimed_through", result.ReclaimedThrough, "completed", result.Completed, "batches", result.Batches, "max_blocks_per_txn", options.MaxBlocksPerTxn,
 			"events", result.Events, "blocks", result.Blocks, "stored_bytes", result.StoredBytes,
 			"output_bytes", result.OutputBytes,
 			"packed_bytes", result.PackedBytes, "lock_hold_total_ms", result.LockHoldTotal.Milliseconds(),

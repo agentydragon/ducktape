@@ -16,12 +16,12 @@ spec:
         app.kubernetes.io/name: rtl-tcp
     spec:
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       nodeSelector:
         kubernetes.io/hostname: wyrm2
       containers:
         - name: rtl-tcp
-          image: git.allegedly.works/ducktape-ci/rtl-tcp:devel-20260930074928-ee46011 # {"$imagepolicy": "flux-system:rtl-tcp"}
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/rtl-tcp:devel-20260930074928-ee46011 # {"$imagepolicy": "flux-system:rtl-tcp"}
           ports:
             - containerPort: 1234
               name: iq-stream

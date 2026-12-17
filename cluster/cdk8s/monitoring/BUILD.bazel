@@ -6,17 +6,6 @@ load("@image_pins//:pins.bzl", "BLACKBOX_EXPORTER_DIGEST", "BLACKBOX_EXPORTER_IM
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
 
 py_library(
-    name = "flux_kustomizations",
-    srcs = ["flux_kustomizations.py"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s/providers/flux:kustomization",
-        "@pypi//cdk8s",
-    ],
-)
-
-py_library(
     name = "alloy_otlp_bearer_token",
     srcs = ["alloy_otlp_bearer_token.py"],
     data = ["//tf/gitops/alloy-otlp-bearer-token:inline_source"],
@@ -116,6 +105,7 @@ py_library(
         ":loki_endpoints",
         ":mimir",
         ":namespace",
+        ":ovh_dns_probes",
         ":tempo",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:helm",
@@ -205,7 +195,14 @@ py_library(
     srcs = ["grafana_instance.py"],
     data = [
         "//cluster/cdk8s/monitoring/dashboards:agentplane.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-environments.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-go-runtime.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-history.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-notifications.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-postgres.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-services.json",
         "//cluster/cdk8s/monitoring/dashboards:authentik.json",
+        "//cluster/cdk8s/monitoring/dashboards:basalt.json",
         "//cluster/cdk8s/monitoring/dashboards:buildbuddy-executor-pool.json",
         "//cluster/cdk8s/monitoring/dashboards:cilium-agent.json",
         "//cluster/cdk8s/monitoring/dashboards:cluster-disk-usage.json",
@@ -218,6 +215,7 @@ py_library(
         "//cluster/cdk8s/monitoring/dashboards:interface-flap-frequency.json",
         "//cluster/cdk8s/monitoring/dashboards:io-pressure.json",
         "//cluster/cdk8s/monitoring/dashboards:node-memory.json",
+        "//cluster/cdk8s/monitoring/dashboards:ovh-network-health.json",
         "//cluster/cdk8s/monitoring/dashboards:piraeus-storage.json",
         "//cluster/cdk8s/monitoring/dashboards:rugged-power.json",
         "//cluster/cdk8s/monitoring/dashboards:s3-operations.json",
@@ -295,6 +293,12 @@ py_library(
 )
 
 py_library(
+    name = "pod_nodes",
+    srcs = ["pod_nodes.py"],
+    visibility = ["//cluster/cdk8s/monitoring/dashboards:__pkg__"],
+)
+
+py_library(
     name = "rules",
     srcs = ["rules.py"],
     data = [
@@ -330,10 +334,24 @@ py_library(
     deps = [
         ":alloy_endpoints",
         ":namespace",
+        ":pod_nodes",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
         "@pypi//cdk8s",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "network_alerts",
+    srcs = ["network_alerts.py"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":namespace",
+        ":pod_nodes",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
+        "@pypi//cdk8s",
     ],
 )
 
@@ -346,7 +364,9 @@ py_test(
         "testdata/disk_usage_rules.yaml",
         "testdata/github_quota_rules.yaml",
         "testdata/io_pressure_rules.yaml",
+        "testdata/network_rules.yaml",
         "testdata/roaming_node_rules.yaml",
+        "testdata/seaweedfs_rules.yaml",
         "//cluster:generated/platform-monitoring/platform-monitoring.k8s.yaml",
         "@multitool//tools/promtool",
         "@nodejs_linux_amd64//:bin/node",
@@ -421,7 +441,6 @@ py_library(
     deps = [
         ":blackbox_exporter",
         ":namespace",
-        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
@@ -437,8 +456,53 @@ py_library(
 )
 
 py_library(
+    name = "ovh_dns_probes",
+    srcs = ["ovh_dns_probes.py"],
+    data = ["dns-probes.alloy"],
+    visibility = ["//cluster/cdk8s:__pkg__"],
+    deps = [
+        ":namespace",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
+        "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",
+        "//cluster/cdk8s/seaweedfs:cluster",
+        "//cluster/cdk8s/seaweedfs:endpoints",
+        "//cluster/scripts:nebula_mesh",
+        "@pypi//cdk8s",
+        "@rules_python//python/runfiles",
+    ],
+)
+
+py_test(
+    name = "test_ovh_dns_probes",
+    srcs = ["test_ovh_dns_probes.py"],
+    data = [
+        "testdata/ovh_dns_probe_rules.yaml",
+        "@multitool//tools/promtool",
+        "@nodejs_linux_amd64//:bin/node",
+    ],
+    env = {
+        "JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)",
+        "PROMTOOL_RLOCATION": "$(rlocationpath @multitool//tools/promtool)",
+    },
+    deps = [
+        ":ovh_dns_probes",
+        "//:conftest",
+        "//cluster/cdk8s:conftest",
+        "//cluster/cdk8s/testing:promtool",
+        "//cluster/scripts:nebula_mesh",
+        "@pypi//cdk8s",
+        "@pypi//more_itertools",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
     name = "blackbox_exporter",
     srcs = ["blackbox_exporter.py"],
+    deps = [
+        "//cluster/cdk8s:container_resources",
+        "@pypi//cdk8s_plus_34",
+    ],
 )
 
 py_library(
@@ -448,7 +512,6 @@ py_library(
     deps = [
         ":blackbox_exporter",
         ":namespace",
-        "//cluster/cdk8s:container_resources",
         "//cluster/cdk8s:flux",
         "//cluster/cdk8s:manifest_roots",
         "//cluster/cdk8s:node_scheduling",
@@ -560,22 +623,18 @@ py_test(
     name = "test_alloy_config",
     size = "medium",
     srcs = ["test_alloy_config.py"],
-    data = [
-        "journal.alloy",
-        "node.alloy",
-        "pod-logs.alloy",
-        "@nodejs_linux_amd64//:bin/node",
-    ],
+    data = ["@nodejs_linux_amd64//:bin/node"],
     env = {"JSII_NODE": "$(rootpath @nodejs_linux_amd64//:bin/node)"},
     requires_docker = True,
     deps = [
+        ":alloy",
         "//:conftest",
         "//cluster/cdk8s:conftest",
         "//devinfra/oci",
         "//third_party/containers:alloy_config",
+        "@pypi//cdk8s",
         "@pypi//docker",
         "@pypi//pytest_bazel",
-        "@rules_python//python/runfiles",
     ],
 )
 

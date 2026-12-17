@@ -1,0 +1,10 @@
+source_matches:
+  - match: |
+      function nice(start, stop, steps) {
+        STMT_LIST;
+        for (;;) {
+          const step = tickIncrement(ARGS);
+          STMT_LIST;
+        }
+      }
+    bindings: [nice]

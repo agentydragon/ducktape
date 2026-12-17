@@ -25,19 +25,32 @@ def Next.withFrame (state : S) (request : Request) (frame : F) : Next S F :=
 def continueWith (tag : P → F) (state : S) (next : Request × Option P) : Next S F :=
   ⟨next.1, state, next.2.map tag⟩
 
+/-- [Call](https://tc39.es/ecma262/#sec-call) supplies the resolved thisArgument.
+For an unanswered call, include only a host identity recognized by the realm.
+Never inspect a program object or render argument values. -/
+def missingCall (receiverName? : String → Option String) (name : String) (receiver : WVal) : String :=
+  let reason := s!"unimplemented host function {name}"
+  match receiver with
+  | .host id =>
+    match receiverName? id with
+    | some known => s!"{reason} (receiver {known})"
+    | none => reason
+  | _ => reason
+
 /-- Start a nested host call without consuming the caller's frame. A reply
 resumes only the top frame; its next request replaces that frame. -/
-def talk (start : Told → S → Option (Next S F)) (resume : F → Told → S → Next S F)
+def talk (receiverName? : String → Option String)
+    (start : Told → S → Option (Next S F)) (resume : F → Told → S → Next S F)
     (getFrames : S → List F) (setFrames : S → List F → S) (message : Told) (state : S) :
     Request × S :=
   let frames := getFrames state
   let reply (next : Next S F) (rest : List F) :=
     (next.request, setFrames next.state (next.pending.toList ++ rest))
   match message with
-  | .host name _ _ construct =>
+  | .host name receiver _ construct =>
     if let some next := start message state then reply next frames
     else (.unknown (if construct then s!"unimplemented host constructor {name}"
-      else s!"unimplemented host function {name}"), state)
+      else missingCall receiverName? name receiver), state)
   | .run .. => (.unknown "opaque code", state)
   | other =>
     match frames with

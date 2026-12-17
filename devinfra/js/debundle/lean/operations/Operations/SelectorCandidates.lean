@@ -56,7 +56,6 @@ structure Identity where
   targets : Array Target
   note : Option String := none
   comment : Option String := none
-  noReentryCall : Option NoReentryCall := none
   deriving Repr, Inhabited
 
 /-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
@@ -112,6 +111,7 @@ structure ChunkProgram where
   sourceSha256 : Option String := none
   importOrder : Array String := #[]
   chunkImports : Option (Array DeclaredImport) := none
+  mode : UnassignedMode := .inlineInEntry
   deriving Inhabited
 
 structure ModuleMetadata where
@@ -132,6 +132,7 @@ structure ChunkCandidates where
   sourceSha256 : Option String
   importOrder : Array String
   chunkImports : Option (Array DeclaredImport)
+  mode : UnassignedMode
   modules : Array ModuleMetadata
   deriving Inhabited
 
@@ -147,11 +148,6 @@ private structure UnitInfo where
   statement : Selector.Source.StatementIndex
   kind : UnitKind
   deriving Repr, BEq, Inhabited
-
-private structure SuccessfulAlignment where
-  state : Selector.Alpha.State
-  positions : Array (Option Nat)
-  replacement : Option (Nat × Nat) := none
 
 /-- Index structural selector features directly; pretty-printing them allocates
 formatting documents for every node in both the source and the pattern. -/
@@ -176,7 +172,7 @@ private partial def addSubjectFeatures (subject : Selector.Match.Subject)
       result := result.insert .stringLiteral
     | .templateQuasi _ => pure ()
     | _ => pure ()
-  | .identifier role name =>
+  | .identifier role name _ =>
     result := result.insert (.role role)
     match role with
     | .reference => result := result.insert (.reference name)
@@ -335,29 +331,21 @@ private def patternParts (pattern : Selector.Match.Pattern) : Except String (Arr
     pure parts
   | _ => throw "projected selector window has an unexpected shape"
 
-private structure NormalizedParts where
-  parts : Array (Selector.Align.Part Selector.Match.Pattern)
-  originalOffset : Nat
-
 private def isGap : Selector.Align.Part α → Bool
   | .gap => true
   | _ => false
 
-private def normalizeParts (parts : Array (Selector.Align.Part Selector.Match.Pattern)) : NormalizedParts := Id.run do
-  let mut out : Array (Selector.Align.Part Selector.Match.Pattern) := #[]
+private def normalizeParts (parts : Array (Selector.Align.Part α)) : Array (Selector.Align.Part α) := Id.run do
+  let mut out : Array (Selector.Align.Part α) := #[.gap]
   for part in parts do
     match part with
     | .gap =>
       if !(out.back?.map isGap |>.getD false) then
         out := out.push .gap
     | _ => out := out.push part
-  let mut offset := 0
-  if out.isEmpty || !(out[0]?.map isGap |>.getD false) then
-    out := #[.gap] ++ out
-    offset := 1
-  if out.isEmpty || !(out.back?.map isGap |>.getD false) then
+  if !(out.back?.map isGap |>.getD false) then
     out := out.push .gap
-  return { parts := out, originalOffset := offset }
+  return out
 
 private def bindingInRoot (state : Selector.Alpha.State) (name : String) : Option String := do
   let frame ← state.frames.reverse.find? fun frame => frame.kind == .function_
@@ -389,12 +377,16 @@ private def targetCombinations (options : Array (Array Selector.Resolution.Place
     rows := next
   return rows
 
-private def claimUnit (context : SourceContext) (statement : Selector.Source.StatementIndex)
-    (replacement : Option (Selector.Source.StatementIndex × Selector.Source.SourceUnitOrdinal)) : Option Selector.Source.SourceUnitOrdinal := do
-  if let some (replacedStatement, unit) := replacement then
-    if replacedStatement == statement then return unit
-  let ordinals ← context.unitsByStatement[Selector.Source.StatementIndex.toNat statement]?
-  ordinals[0]?
+/-- Check the aligned source, since even a bare `STMT` can match a declaration.
+The trailing gap added by normalization has no position of its own. -/
+private def claimUnit (context : SourceContext) (positions : Array (Option Nat)) :
+    Except String Selector.Source.SourceUnitOrdinal := do
+  let some (some statement) := positions.pop.back? | throw "claim_statement alignment omitted its target statement"
+  let invalid := s!"claim_statement requires one anonymous statement at index {statement}. Use bindings for declarations."
+  let some #[unit] := context.unitsByStatement[statement]? | throw invalid
+  let some #[node] := context.index.byStatement[statement]? | throw invalid
+  unless Selector.Source.isAnonymousStatement node do throw invalid
+  return unit
 
 private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.Align.Part Selector.Match.Pattern))
     (targets : Array Target) : Bool := Id.run do
@@ -407,18 +399,11 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
   return true
 
 private def appendRowsForState (context : SourceContext) (targets : Array Target)
-    (claim : Bool) (positions : Array (Option Nat))
-    (replacement : Option (Selector.Source.StatementIndex × Selector.Source.SourceUnitOrdinal))
-    (state : Selector.Alpha.State) (targetPatternIndex : Option Nat)
-    (rows : Array Selector.Resolution.Row) : Except String (Array Selector.Resolution.Row) := do
-  let placeRows ← if claim then do
-    let some patternIndex := targetPatternIndex | throw "claim_statement selector has no fixed top-level statement"
-    let some (some statement) := positions[patternIndex]? | throw "claim_statement alignment omitted its target statement"
-    let some unit := claimUnit context ⟨statement⟩ replacement | throw "claim_statement target has no source unit"
-    pure #[#[{ unit, binding := none }]]
-  else do
-    let placesByTarget := targets.map (targetPlaceOptions context state)
-    pure (targetCombinations placesByTarget)
+    (state : Selector.Alpha.State) (rows : Array Selector.Resolution.Row)
+    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Array Selector.Resolution.Row := Id.run do
+  let placeRows : Array (Array Selector.Resolution.Place) := match claim with
+    | some unit => #[#[{ unit, binding := none }]]
+    | none => targetCombinations (targets.map (targetPlaceOptions context state))
   let mut result := rows
   for placeRow in placeRows do
     let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
@@ -447,10 +432,6 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
     (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
     (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
-  let normalized := normalizeParts patternParts
-  let targetPatternIndex := if claim then
-    (patternParts.toList.zipIdx.reverse.find? fun (part, _) => part matches .item _).map (fun (_, index) => index + normalized.originalOffset)
-  else none
   let mut rows : Array Selector.Resolution.Row := #[]
   let mut initial : Selector.Alpha.State := {}
   initial := { initial with free := freeNames.toList }
@@ -485,33 +466,29 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         work := work + 1
         match ← Selector.Match.matchTree itemPattern context.subjects[statementNat]! mode initial with
         | none => pure ()
-        | some state =>
-          let positions := (Array.replicate normalized.parts.size none).set!
-            normalized.originalOffset (some statementNat)
-          rows ← appendRowsForState context targets false positions none state targetPatternIndex rows
+        | some state => rows := appendRowsForState context targets state rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
           work := work + 1
           match ← Selector.Match.matchTree itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! mode initial with
           | none => pure ()
-          | some state =>
-            let positions := (Array.replicate normalized.parts.size none).set!
-              normalized.originalOffset (some statementNat)
-            rows ← appendRowsForState context targets false positions (some (statement, ordinal))
-              state targetPatternIndex rows
+          | some state => rows := appendRowsForState context targets state rows
   else
+    if claim && !(patternParts.back? matches some (.item _)) then
+      throw "claim_statement requires a fixed final statement"
+    let normalized := normalizeParts patternParts
     let matchItem := fun pattern subject state => Selector.Match.matchTree pattern subject mode state
     let alignments ← if useIndex then
-      Selector.Align.alignAllIndexedM (positionsForParts context.subjectPositions normalized.parts)
-        matchItem normalized.parts context.subjects initial budget
+      Selector.Align.alignAllIndexedM (positionsForParts context.subjectPositions normalized)
+        matchItem normalized context.subjects initial budget
         "selector top-level alignment budget exhausted"
     else
-      Selector.Align.alignAllM matchItem normalized.parts context.subjects initial budget
+      Selector.Align.alignAllM matchItem normalized context.subjects initial budget
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
-      rows ← appendRowsForState context targets claim alignment.positions none
-        alignment.state targetPatternIndex rows
+      let unit ← if claim then some <$> claimUnit context alignment.positions else pure none
+      rows := appendRowsForState context targets alignment.state rows unit
   return rows
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
@@ -585,10 +562,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     note := sourceMatch.note
     comment := match sourceMatch.kind with
       | .bindings _ => none
-      | .claimStatement _ _ comment => comment
-    noReentryCall := match sourceMatch.kind with
-      | .bindings _ => none
-      | .claimStatement _ noReentryCall _ => noReentryCall
+      | .claimStatement _ comment => comment
   }
   let entity : Selector.Resolution.Entity := {
     exports := targets.map (·.exportName)
@@ -686,7 +660,7 @@ private def classifyReferences (drafts : Array Draft)
   return result
 
 private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool) : Except String ChunkCandidates := do
-  if input.modules.isEmpty && input.chunkImports.isNone then
+  if input.modules.isEmpty && input.chunkImports.isNone && input.mode.isInline then
     throw s!"chunk {input.chunk} has no modules"
   let input ← do
     let modules ← input.modules.mapM fun module => do
@@ -725,6 +699,7 @@ private def generateChunk (input : ChunkProgram) (budget : Nat) (useIndex : Bool
     sourceSha256 := input.sourceSha256
     importOrder := input.importOrder
     chunkImports := input.chunkImports
+    mode := input.mode
     modules
   }
 
@@ -742,7 +717,8 @@ def generate (inputs : Array ChunkProgram) (budget := 100000) (useIndex := true)
 /-- Resolve ordinary candidates, then replay guarded candidates as their named
 anchors settle. The source program is retained by `ChunkCandidates`, so replay
 uses the exact AST and selector context from candidate generation. -/
-def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) := do
+def settleWithEntities (chunk : ChunkCandidates) :
+    Except String (Array Selector.Resolution.Entity × Array Selector.Resolution.Result) := do
   let deferred := chunk.entities.zipIdx.filterMap fun (candidate, entityIndex) =>
     candidate.deferred.map fun replay => ⟨entityIndex, replay.anchors⟩
   /- Most chunks have no guarded selector. Their projected rows are already
@@ -798,7 +774,10 @@ def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.R
     let parts ← patternParts boundPattern
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
       data.claim data.useIndex
-  Selector.Deferred.settle (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+  Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
+
+def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=
+  (settleWithEntities chunk).map Prod.snd
 
 /-- Differential audit for the conservative subject index. Compare both the
 candidate rows and the settled results, including deferred anchor replays. This

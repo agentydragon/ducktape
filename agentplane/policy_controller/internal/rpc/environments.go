@@ -5,7 +5,6 @@ import (
 	"log/slog"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -19,6 +18,7 @@ type EnvironmentReader interface {
 
 // liveSandbox is what the Sandbox checks need of one Environment incarnation.
 type liveSandbox struct {
+	name string
 	// identity is the Identity the Environment acts as; empty when it names none.
 	identity string
 	deleting bool
@@ -28,12 +28,12 @@ var errSandboxNotFound = status.Error(codes.NotFound, "Sandbox not found")
 
 // sandbox reads the exact Environment incarnation: errSandboxNotFound when it is gone or replaced, Unavailable when
 // Environments cannot answer, and errSandboxEvidenceUnavailable when this Policy Controller reads no Environments.
-func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liveSandbox, error) {
+func (s *Service) sandbox(ctx context.Context, uid string) (liveSandbox, error) {
 	if s.environments == nil {
 		return liveSandbox{}, errSandboxEvidenceUnavailable
 	}
 	descriptor, err := s.environments.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{
-		Target: &identitypb.EnvironmentTarget{Namespace: namespace, Name: name, Uid: uid},
+		EnvironmentUid: uid,
 	})
 	if status.Code(err) == codes.NotFound {
 		return liveSandbox{}, errSandboxNotFound
@@ -45,7 +45,11 @@ func (s *Service) sandbox(ctx context.Context, namespace, name, uid string) (liv
 		slog.ErrorContext(ctx, "PolicyService Environment read failed", "error", err)
 		return liveSandbox{}, status.Error(codes.Unavailable, "Sandbox is unavailable")
 	}
+	if uid == "" || descriptor.GetUid() != uid {
+		return liveSandbox{}, errSandboxNotFound
+	}
 	return liveSandbox{
+		name:     descriptor.GetName(),
 		identity: descriptor.GetIdentityName(),
 		deleting: descriptor.GetObservedState().GetDeletionRequestedAt() != nil,
 	}, nil

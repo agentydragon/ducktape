@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function scan(values, compare) { const position = leastIndex(ARGS); STMT_LIST; }"
+    bindings: [scan]

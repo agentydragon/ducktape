@@ -1,7 +1,24 @@
 ---
-# TODO: Enhance to only grant sudo access for tools that are actually installed on the system
-# This would prevent cluttering sudoers with entries for non-existent commands
-# Could use ansible.builtin.stat or which to check existence before adding to template
+- name: Load inspection sudo rules from the Nix command list
+  ansible.builtin.set_fact:
+    system_inspection_nopasswd_rules: >-
+      {{ lookup('ansible.builtin.pipe',
+                'nix eval --extra-experimental-features nix-command --json --file '
+                ~ (system_inspection_nopasswd_commands_file | quote) ~ ' exports.sudoRules')
+         | from_json }}
+
+# Sudoers needs absolute paths. Commands not installed on the host get no rule.
+- name: Resolve inspection command paths
+  ansible.builtin.shell:
+    cmd: |
+      for cmd in {{ system_inspection_nopasswd_rules | map(attribute='cmd') | unique | map('quote') | join(' ') }}; do
+        if path=$(type -P "$cmd"); then printf '%s\t%s\n' "$cmd" "$path"; fi
+      done
+    executable: /bin/bash
+  become: true
+  register: system_inspection_nopasswd_paths
+  changed_when: false
+  check_mode: false
 
 - name: Create sudoers.d directory
   ansible.builtin.file:

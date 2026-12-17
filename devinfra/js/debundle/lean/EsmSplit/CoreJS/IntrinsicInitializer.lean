@@ -2,13 +2,14 @@ module
 
 public import EsmSplit.CoreJS.AllocatingInitializer
 public import EsmSplit.CoreJS.ClassInitializer
+public import EsmSplit.CoreJS.EvalLiteralValue
 public import EsmSplit.CoreJS.FreezeInitializer
 public import EsmSplit.CoreJS.FreshEnum
 public import EsmSplit.CoreJS.FreshPropertyWrite
 public import EsmSplit.CoreJS.HostPromise
-public import EsmSplit.CoreJS.LiteralValue
 public import EsmSplit.CoreJS.ReadyCompletion
 public import EsmSplit.CoreJS.RecordInitializer
+public import EsmSplit.CoreJS.StableIntrinsic
 
 public section
 
@@ -41,7 +42,7 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
     evalExpr (W := w) (n + 3) env k.newExpr s =
       (alloc (collectionObject k) >>= fun a => pure (.obj a)) s := by
   have raw : (readHostRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
-    simp only [readHostRef, worldAnswer, World.observeRef, read]; rfl
+    exact readHostRef_direct s read
   have look : (readObservedRef (.binding k.global) : M w Val) s = .ok (.host k.identity) s := by
     unfold readObservedRef
     rw [M.bind_apply, raw]
@@ -49,7 +50,7 @@ theorem evalNewAt {w : World} {k : CollectionKind} (s : State w)
     have noError : errorRealmAddr? (.host k.identity) = none := by cases k <;> decide
     have noFunction : (Val.host k.identity == .host IntrinsicName.functionPrototypeToString) = false :=
       by cases k <;> decide
-    simp only [noInteger, noError, noFunction, Option.elim, ite_self, Bool.false_eq_true, if_false]; rfl
+    simp only [noInteger, noError, noFunction, Option.elim, ite_self, Bool.false_eq_true, ite_false]; rfl
   change
     (readObservedRef (.binding k.global) >>= fun ctor => constructTarget (n + 2) ctor ctor [] : M w Val) s = _
   simp only [M.bind_apply, look]
@@ -72,25 +73,19 @@ theorem runDeclAt (k : CollectionKind) (s : State w)
   cases kind <;> simp only [runUnit, inRegion, execStmt, allocDecl, M.bind_apply, modifyState, eq]
   all_goals rfl
 
-/-- Replay a direct empty collection declaration as a local allocation only if
-the caller can establish the read at this site. Other units run normally.
-A recognized constructor with no witness is an error, not a generic fallback. -/
-@[expose] def replayStep {w : World} (n : Nat)
+/-- Inspect the live host read at this site before executing a direct empty
+collection declaration. A recognized constructor with no witness is an
+error, even when an effectful getter would return the original identity. -/
+@[expose] def checkSite {w : World}
     (native? : (k : CollectionKind) → (t : w.σ) → Option
       (PLift (w.hostRef (.binding k.global) t = some (.identity k.identity, t))))
-    (u : LinkedUnit) (s : State w) : Except String
-      ((r : Res w Flow) ×' Option (Nat × String) × PLift (runUnit (n + 4) u.env u.id u.stmt s = r)) := do
-  match stmt : u.stmt with
-  | .decl kind name (.new (.prim (.globalRef binding) []) []) =>
-    if let some ⟨k, ⟨same⟩⟩ := all.findSome? (fun k =>
-        if h : binding = k.global then some (⟨k, ⟨h⟩⟩ : (k : CollectionKind) ×' PLift (binding = k.global))
-        else none) then
-      let some ⟨read⟩ := native? k s.world.state |
+    (u : LinkedUnit) (s : State w) : Except String (Option (Nat × String)) := do
+  if let .decl _ _ (.new (.prim (.globalRef binding) []) []) := u.stmt then
+    if let some k := all.find? (fun k => binding == k.global) then
+      let some _ := native? k s.world.state |
         throw s!"unit {u.id}: cannot discharge the native {binding} lookup at this site"
-      return ⟨k.allocDecl u.env u.id kind name s, some (u.id, binding), ⟨by
-        rw [stmt, same]; exact k.runDeclAt s read n u.env u.id kind name⟩⟩
-  | _ => pure ()
-  return ⟨_, none, ⟨rfl⟩⟩
+      return some (u.id, binding)
+  return none
 
 theorem evalNew {w : World} {k : CollectionKind}
     (h : w.StableRead (.binding k.global) (.identity k.identity)) (n : Nat) (env : Env) :
@@ -193,7 +188,7 @@ def check (promises : List HostPromise) (e : Expr) :
   match e with
   | .call (.prim (.globalRef "Symbol") []) [.str text] =>
     if h : HostPromise.intrinsic .unreplacedSymbol ∈ HostPromise.closure promises then
-      some ⟨ofAllocation { proto := none, props := [] } Val.symbol
+      some ⟨ofAllocation { proto := none, props := [] } (fun a => Val.symbol (.fresh a))
         (fun _ fuel _ hf => by
           obtain (rfl | rfl | rfl) : fuel = 0 ∨ fuel = 1 ∨ fuel = 2 := by omega
           all_goals rfl)

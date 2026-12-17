@@ -59,12 +59,14 @@ py_library(
     deps = [
         ":browser_certificate",
         ":model_test_data",
+        ":peer_tls",
+        "//agentplane/app:config_pb2",
         "//agentplane/app:oidc",
-        "//agentplane/app:settings",
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/history_service:client",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
@@ -222,6 +224,7 @@ py_library(
         ":models",
         "//agentplane/app:app_service_pb2",
         "//agentplane/environments/testing:environment_inventory",
+        "//agentplane/environments/testing:environment_ref",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/api/history:history_service_pb2",
@@ -381,5 +384,34 @@ py_library(
         "@pypi//pytest",
         "@pypi//sqlalchemy",
         "@rules_python//python/runfiles",
+    ],
+)
+
+py_library(
+    name = "history_requests",
+    srcs = ["history_requests.py"],
+    deps = ["@pypi//playwright"],
+)
+
+py_test(
+    name = "test_history_requests",
+    srcs = ["test_history_requests.py"],
+    deps = [
+        ":history_requests",
+        "//:conftest",
+        "@pypi//playwright",
+        "@pypi//pytest_bazel",
+    ],
+)
+
+py_library(
+    name = "peer_tls",
+    srcs = ["peer_tls.py"],
+    deps = [
+        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
+        "//agentplane/testing:tls",
+        "@pypi//grpcio",
+        "@pypi//protobuf",
     ],
 )

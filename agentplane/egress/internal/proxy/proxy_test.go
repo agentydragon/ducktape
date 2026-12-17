@@ -28,10 +28,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/decision"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/upstream"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -128,7 +128,6 @@ type lab struct {
 	roots          *x509.CertPool
 	proxyClientTLS *tls.Config
 	proxyTLS       *tls.Config
-	authConfig     listener.Config
 	proxyCA        *transporttesting.CA
 	workload       workloadauthtesting.Workload
 	// policy owns the Identity view the proxy's SVID resolver reads; an Identity created after the lab starts goes through it.
@@ -142,7 +141,7 @@ type lab struct {
 }
 
 var keyCredential = resources.Credential{
-	Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
+	UID: policytest.CredentialUID("key"), Name: "key", Source: resources.SecretKey{Name: "keys", Key: "key"},
 	Targets: []resources.Target{resources.WholeValue{Header: "x-api-key"}},
 }
 
@@ -158,7 +157,7 @@ func newLab(t *testing.T) *lab {
 
 func newLabWith(t *testing.T, idleTimeout, readHeaderTimeout time.Duration, wrap func(auth.IdentityUIDReader) auth.IdentityUIDReader) *lab {
 	t.Helper()
-	identityPolicy := policyservice.NewFromConfig(t, kube.Config, policyNamespace, peertls.EgressProxyURI)
+	identityPolicy := policyservice.New(t, policyNamespace, peertls.EgressProxyURI)
 	return newLabWithPolicy(t, identityPolicy, idleTimeout, readHeaderTimeout, wrap)
 }
 
@@ -167,7 +166,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 	intercept, interceptRoot := makeCA(t, "interception")
 	upstreamCA, upstreamRoot := makeCA(t, "upstream")
 	name := "runner-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
-	workload := workloadauthtesting.NewIdentityWorkload(t, kube, identityPolicy, runner.Namespace, name).Workload
+	workload := workloadauthtesting.NewWorkload(t, kube, identityPolicy, runner.Namespace, name)
 	runner = workload.Principal.Account
 	runnerPod = &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
 		Namespace: runner.Namespace, Name: workload.Principal.PodName, UID: types.UID(workload.Principal.PodUID),
@@ -207,12 +206,7 @@ func newLabWithPolicy(t *testing.T, identityPolicy *policyservice.Fixture, idleT
 		lookup:         func(string) []netip.Addr { return []netip.Addr{netip.MustParseAddr("127.0.0.1")} },
 	}
 	l.seedEgress()
-	l.authConfig = listener.Config{
-		ListenAddress: "127.0.0.1:8888",
-		TLS:           &listener.TLS{CertFile: proxyLeaf.CertFile, KeyFile: proxyLeaf.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: proxyCA.RootFile}},
-	}
-	authentication, err := identity.NewAuthenticator(l.authConfig, svids)
+	authentication, err := identity.NewAuthenticator(svids)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +237,7 @@ func (l *lab) seedEgress() {
 	l.index.PutCredential(keyCredential)
 	l.index.PutSecret(resources.NewSecret("keys", map[string]string{"key": "real-secret"}))
 	l.allow(policyapi.Rule{
-		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key"},
+		Type: resources.EgressRuleType, Hosts: []string{fixtureHost}, CredentialRef: &policyapi.CredentialRef{Name: "key", UID: keyCredential.UID},
 		Paths: []string{"/allowed", "/stream", "/sse", "/ws", "/cancel"},
 	})
 }
@@ -277,13 +271,12 @@ func TestProxyTimeoutsApplyToForwardAndInterceptedServers(t *testing.T) {
 
 // allow grants runner exactly rules, replacing what it was granted.
 func (l *lab) allow(rules ...policyapi.Rule) {
-	l.index.Rules.PutPolicySet(&policyapi.PolicySet{
-		ObjectMeta: metav1.ObjectMeta{Name: "egress", Namespace: policyNamespace}, Spec: policyapi.PolicySetSpec{Rules: rules},
-	})
+	l.index.Rules.PutPolicySet(policytest.Set(policyNamespace, "egress", rules...))
 	l.index.Rules.PutBinding(&policyapi.PolicyBinding{
 		ObjectMeta: metav1.ObjectMeta{Name: "runner", Namespace: policyNamespace},
 		Spec: policyapi.PolicyBindingSpec{
-			Subject: policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name}}, PolicySets: []string{"egress"},
+			Subject:       policyapi.Subject{Identity: &policyapi.IdentityRef{Name: l.workload.Identity.Name, UID: string(l.workload.Identity.UID)}},
+			PolicySetRefs: policytest.SetRefs("egress"),
 		},
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
@@ -43,10 +45,13 @@ type Store struct {
 	db                         *sql.DB
 	operationTimeout           time.Duration
 	providerProgressCoalescing time.Duration
-	providerRetryMaxBackoff    time.Duration
+	providerRetry              providerRetryPolicy
 	eventBlockV2Writes         bool
 	eventBlockProfile          eventblock.Profile
+	idleJournalPacker          *atomic.Pointer[eventblock.Packer]
 	contextSourceWrites        bool
+	httpBodyReleaseTarget      string
+	httpBodyDeleteBatch        int
 	// now dates the model-visible environment context.
 	now func() time.Time
 }
@@ -54,30 +59,40 @@ type Store struct {
 // New uses the default provider timing when settings is nil.
 func New(db *sql.DB, operationTimeout time.Duration, settings *samplersettings.Settings) *Store {
 	if settings == nil {
-		settings = &samplersettings.Settings{}
+		settings = &samplersettings.Settings{Settings: &samplerconfig.Settings{}}
 	}
 	return &Store{
 		db: db, operationTimeout: operationTimeout, now: time.Now,
 		providerProgressCoalescing: settings.ProviderProgressLeaseCoalescing(),
-		providerRetryMaxBackoff:    settings.ProviderRetryMaxBackoff(),
-		eventBlockV2Writes:         settings.EventBlockV2Writes,
-		eventBlockProfile:          settings.PackingProfile(),
-		contextSourceWrites:        settings.ContextSourceWrites,
+		providerRetry: providerRetryPolicy{
+			initialBackoff: settings.ProviderRetryInitialBackoff(), maxBackoff: settings.ProviderRetryMaxBackoff(),
+			window: settings.ProviderRetryWindow(),
+		},
+		eventBlockV2Writes:    settings.GetEventBlockV2Writes(),
+		eventBlockProfile:     settings.PackingProfile(),
+		idleJournalPacker:     new(atomic.Pointer[eventblock.Packer]),
+		contextSourceWrites:   settings.GetContextSourceWrites(),
+		httpBodyReleaseTarget: settings.HTTPBodyReleaseTarget(),
+		httpBodyDeleteBatch:   settings.HTTPBodyDeleteBatchSize(),
 	}
 }
 
 func (s *Store) DB() *sql.DB { return s.db }
 
+const sessionColumns = `id, conversation_id, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
+	source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason,
+	awaiting_native_recovery_turn`
+
 func (s *Store) transaction(ctx context.Context, operation string, f func(context.Context, *sql.Tx) error) error {
-	return s.transactionWithTiming(ctx, operation, nil, f)
+	return s.transactionWithTiming(ctx, operation, nil, nil, f)
 }
 
-func (s *Store) transactionWithTiming(ctx context.Context, operation string, flushed *time.Time, f func(context.Context, *sql.Tx) error) error {
+func (s *Store) transactionWithTiming(ctx context.Context, operation string, flushed *time.Time, databaseTiming *postgres.NamedTransactionTiming, f func(context.Context, *sql.Tx) error) error {
 	ctx, cancel := context.WithTimeout(ctx, s.operationTimeout)
 	defer cancel()
 	ctx, finishMetrics := samplermetrics.TrackTransaction(ctx, operation)
 	journalBatch := &transactionJournalBatch{store: s, sessions: make(map[string]*Session)}
-	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, operation, func(tx *sql.Tx) error {
+	transaction := func(tx *sql.Tx) error {
 		ctx := context.WithValue(ctx, transactionJournalBatchKey{}, journalBatch)
 		if err := f(ctx, tx); err != nil {
 			return err
@@ -87,13 +102,14 @@ func (s *Store) transactionWithTiming(ctx context.Context, operation string, flu
 			*flushed = time.Now()
 		}
 		return err
-	})
+	}
+	var observe func(postgres.NamedTransactionTiming)
+	if databaseTiming != nil {
+		observe = func(timing postgres.NamedTransactionTiming) { *databaseTiming = timing }
+	}
+	err := postgres.NamedTransactionWithTiming(ctx, s.db, sql.TxOptions{}, operation, transaction, observe)
 	finishMetrics(err == nil)
 	return err
-}
-
-func notify(ctx context.Context, tx *sql.Tx) error {
-	return postgres.Notify(ctx, tx, OutboxChannel, "")
 }
 
 func notifyWork(ctx context.Context, tx *sql.Tx) error {
@@ -143,9 +159,15 @@ func (cols pendingIntentColumns) value() (*PendingIntent, error) {
 
 func loadConversationItems(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
 	if checkpoint := turnCheckpoint(ctx); checkpoint != nil {
-		if source := checkpoint.Load(); source != nil && conversation.reuseNativeContexts(source) {
-			return nil
+		source := "empty"
+		if snapshot := checkpoint.snapshot.Load(); snapshot != nil {
+			source = snapshot.source
+			if conversation.reuseNativeContexts(snapshot.conversation) {
+				samplermetrics.TurnCheckpointLookup(ctx, source, true)
+				return nil
+			}
 		}
+		samplermetrics.TurnCheckpointLookup(ctx, source, false)
 	}
 	store := newContentDB(ctx, tx)
 	conversation.executionSnapshots = map[protocol.Context]*modelExecutionSnapshot{}
@@ -289,6 +311,19 @@ func lockOwnerWithContextRefs(ctx context.Context, tx *sql.Tx, owner Owner) (*Co
 	return row, nil
 }
 
+// lockOwnerField reads a single conversation column under the lease fence.
+// Host setup runs outside the turn checkpoint and needs no transcript items.
+func lockOwnerField(ctx context.Context, tx *sql.Tx, owner Owner, column string, dest any) error {
+	held, err := owner.lease()
+	if err != nil {
+		return err
+	}
+	if err := ownership.FenceRow(ctx, tx, held, column).Scan(dest); err != nil {
+		return ownerReadError(err)
+	}
+	return nil
+}
+
 // lockOwnerHeader fences an owner while reading the mutable fields needed by header-only paths.
 // Provider and protocol stream events must not decode the retained transcript.
 func lockOwnerHeader(ctx context.Context, tx *sql.Tx, owner Owner) (*Conversation, error) {
@@ -341,8 +376,7 @@ func lockSessionState(ctx context.Context, tx *sql.Tx, sessionID string, loadIte
 			return nil, nil, err
 		}
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id::text, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
-		source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
+	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 		FROM sampler_session WHERE id=$1 FOR UPDATE`, sessionID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, protocol.ErrMissing
@@ -354,8 +388,7 @@ func lockSessionForConversation(ctx context.Context, tx *sql.Tx, sessionID, conv
 	if err := flushPendingJournalBeforeSessionRead(ctx, tx, sessionID); err != nil {
 		return nil, err
 	}
-	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT id, conversation_id::text, COALESCE(service_spiffe_id, account_uid), configuration, model, effort,
-		source_id, cursor, active_turn, active_command, workspace_prepared, setup_state, setup_started, blocked, blocked_reason
+	session, err := scanSession(tx.QueryRowContext(ctx, `SELECT `+sessionColumns+`
 		FROM sampler_session WHERE id=$1 AND conversation_id=$2 FOR UPDATE`, sessionID, conversationID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, protocol.ErrMissing
@@ -370,7 +403,7 @@ func scanSession(row rowScanner) (*Session, error) {
 	var setupState int32
 	err := row.Scan(&session.ID, &session.ConversationID, &session.OwnerKey, &session.Configuration,
 		&session.Model, &session.Effort, &session.SourceID, &cursor, &activeTurn, &activeCommand,
-		&session.WorkspacePrepared, &setupState, &session.SetupStarted, &session.Blocked, &blockedReason)
+		&session.WorkspacePrepared, &setupState, &session.SetupStarted, &session.Blocked, &blockedReason, &session.awaitingNativeRecoveryTurn)
 	if err != nil {
 		return nil, err
 	}
@@ -420,20 +453,31 @@ func (s *Store) appendEvent(ctx context.Context, tx *sql.Tx, session *Session, e
 		}
 		return entry, nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, session.Cursor, wire); err != nil {
-		return nil, err
-	}
-	return entry, s.finishJournal(ctx, tx, session)
+	session.pendingJournal = [][]byte{wire}
+	return entry, s.flushJournal(ctx, tx, session)
 }
 
-// Flush in bounded groups so the tail packer's lookback still includes the
-// previous partial block. The session cursor and wakeup publish only once.
+// Install every event before publishing the cursor and the transactional wakeup.
 func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
-	if err := s.flushJournalRows(ctx, tx, session); err != nil {
-		return err
-	}
-	if err := s.finishJournal(ctx, tx, session); err != nil {
-		return err
+	rows := session.pendingJournal
+	session.pendingJournal = nil
+	if len(rows) > 0 {
+		through := session.Cursor - uint64(len(rows))
+		written := through
+		if s.eventBlockV2Writes {
+			var err error
+			written, err = s.writeLiveJournalBlocks(ctx, tx, session, through, rows)
+			if err != nil {
+				return err
+			}
+		}
+		if written == session.Cursor {
+			if err := publishJournalCursor(ctx, tx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
+				return err
+			}
+		} else if err := insertJournalRows(ctx, tx, session, written, rows[written-through:]); err != nil {
+			return err
+		}
 	}
 	if batch := journalBatchFromContext(ctx); batch != nil {
 		delete(batch.sessions, session.ID)
@@ -441,55 +485,52 @@ func (s *Store) flushJournal(ctx context.Context, tx *sql.Tx, session *Session) 
 	return nil
 }
 
-// flushJournalRows writes pending rows in byte- and entry-bounded groups. The
-// byte cap leaves room for both the live tail's profile-sized lookback and
-// pq.ByteaArray's hexadecimal expansion of bytea parameters.
-func (s *Store) flushJournalRows(ctx context.Context, tx *sql.Tx, session *Session) error {
-	rows := session.pendingJournal
-	session.pendingJournal = nil
-	through := session.Cursor - uint64(len(rows))
+func insertJournalRows(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
 	for len(rows) > 0 {
-		maxEntries := eventblock.MaxEntries
-		if s.eventBlockV2Writes {
-			// Up to TargetEntries-1 older rows can still be waiting for a seal.
-			maxEntries -= s.eventBlockProfile.TargetEntries - 1
-		}
-		maxBytes := s.journalInsertBatchBytes()
-		n := journalBatchPrefix(rows, maxEntries, maxBytes)
-		if n == 1 && len(rows[0]) > maxBytes {
-			// Avoid doubling an individually large row through pq.ByteaArray's
-			// hexadecimal array representation.
-			if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2,$3)`, session.ID, through+1, rows[0]); err != nil {
-				return err
-			}
-		} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_event(session_id,sequence,entry)
-			SELECT $1,$2::bigint+ordinal,entry FROM unnest($3::bytea[]) WITH ORDINALITY AS batch(entry,ordinal)`, session.ID, through, pq.ByteaArray(rows[:n])); err != nil {
+		n := journalBatchPrefix(rows, eventblock.MaxEntries, journalInsertParameterBytes)
+		if err := insertJournalRowBatch(ctx, tx, session, through, rows[:n]); err != nil {
 			return err
 		}
 		through += uint64(n)
 		rows = rows[n:]
-		if len(rows) > 0 {
-			if err := s.sealTail(ctx, tx, session.ID, through); err != nil {
-				return err
-			}
-		}
+	}
+	return nil
+}
+
+func insertJournalRowBatch(ctx context.Context, tx *sql.Tx, session *Session, through uint64, rows [][]byte) error {
+	// Avoid pq.ByteaArray's hexadecimal expansion for a single large row.
+	insert := `INSERT INTO sampler_event(session_id,sequence,entry) VALUES($1,$2::bigint+1,$3)`
+	var entries any = rows[0]
+	if len(rows) > 1 {
+		insert = `INSERT INTO sampler_event(session_id,sequence,entry)
+			SELECT $1,$2::bigint+ordinal,entry FROM unnest($3::bytea[]) WITH ORDINALITY AS batch(entry,ordinal)`
+		entries = pq.ByteaArray(rows)
+	}
+	if through+uint64(len(rows)) != session.Cursor {
+		_, err := tx.ExecContext(ctx, insert, session.ID, through, entries)
+		return err
+	}
+	query := `WITH appended AS (` + insert + `) UPDATE sampler_session SET cursor=$4 WHERE id=$1`
+	return publishJournalCursor(ctx, tx, query, session.ID, through, entries, session.Cursor)
+}
+
+// The final standalone insert can share the cursor update statement.
+// PostgreSQL delivers the wakeup only when the entire transaction commits.
+func publishJournalCursor(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	batch := journalBatchFromContext(ctx)
+	if batch == nil || !batch.notified {
+		query += ` RETURNING pg_notify('` + OutboxChannel + `', '')`
+	}
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		return err
+	}
+	if batch != nil {
+		batch.notified = true
 	}
 	return nil
 }
 
 const journalInsertParameterBytes = eventblock.MaxBytes / 2
-
-func (s *Store) journalInsertBatchBytes() int {
-	maxBytes := journalInsertParameterBytes
-	if !s.eventBlockV2Writes {
-		return maxBytes
-	}
-	// The live tail query admits at most eventblock.MaxStoredBytes of
-	// stored rows. A pending partial block can consume up to TargetBytes of that
-	// budget before the new rows are considered.
-	priorTailBytes := min(max(s.eventBlockProfile.TargetBytes, 0), eventblock.MaxBytes)
-	return max(1, min(maxBytes, eventblock.MaxStoredBytes-priorTailBytes))
-}
 
 func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
 	if maxEntries < 1 {
@@ -512,34 +553,4 @@ func journalBatchPrefix(rows [][]byte, maxEntries, maxBytes int) int {
 		}
 	}
 	return n
-}
-
-func (s *Store) sealTail(ctx context.Context, tx *sql.Tx, id string, through uint64) error {
-	if !s.eventBlockV2Writes {
-		return nil
-	}
-	start := time.Now()
-	err := sealJournalTail(ctx, tx, id, through, s.eventBlockProfile)
-	samplermetrics.Phase(ctx, "journal_seal", start)
-	return err
-}
-
-func (s *Store) finishJournal(ctx context.Context, tx *sql.Tx, session *Session) error {
-	if err := s.sealTail(ctx, tx, session.ID, session.Cursor); err != nil {
-		return err
-	}
-	if err := s.updateJournalCursor(ctx, tx, session); err != nil {
-		return err
-	}
-	if batch := journalBatchFromContext(ctx); batch != nil {
-		return batch.notify(ctx, tx)
-	}
-	return notify(ctx, tx)
-}
-
-func (s *Store) updateJournalCursor(ctx context.Context, tx *sql.Tx, session *Session) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE sampler_session SET cursor=$2 WHERE id=$1`, session.ID, session.Cursor); err != nil {
-		return err
-	}
-	return nil
 }

@@ -7,9 +7,10 @@ Environments database, sets exactly one of `pod`, `vm`, or `firecracker`.
 
 ## Deployment settings
 
-The controller reads strict YAML settings from the read-only file named by
-`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`. Unknown keys, missing required values or invalid configuration
-fail startup. Metrics and health bind addresses default to `:8080` and `:8081`. Reloader restarts the
+The controller reads YAML settings from the read-only file named by
+`AGENTPLANE_ENVIRONMENTS_CONFIG_FILE`, checked against [`config.proto`](config.proto). Missing required values or
+invalid configuration fail startup; unknown keys are logged and ignored, so a pod on the previous release can read a
+file written for the next. Metrics and health bind addresses default to `:8080` and `:8081`. Reloader restarts the
 Deployment when the cdk8s-authored settings ConfigMap changes.
 
 ## EnvironmentService listener
@@ -47,7 +48,7 @@ restoring it for rollback requires its accepting image before callers are retarg
 `EnvironmentService.GetRuntimeDiagnostics` is a native gRPC read for the exact App service SVID
 (`spiffe://agentplane/app`), which enforces operator authorization at its browser boundary. The App
 exposes its generated HTTP mapping through its authenticated facade at
-`GET /upstream/environments/v1/environments/{namespace}/{name}:runtime-diagnostics?target.uid={uid}`.
+`GET /upstream/environments/v1/environment-uids/{uid}:runtime-diagnostics`.
 That facade uses the App's existing EnvironmentService connection; the Controller does not add an
 HTTP listener. The route ships with the App's generated gateway; the EnvironmentService RPC is
 already served by the backend. Other service roles, workload Identities, bearer credentials and
@@ -124,7 +125,14 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 ## State PVC
 
-- Every Sandbox gets one PVC, `<sandbox>-state`, created from its template's claim when
+- A manager can [attach independent Volumes](internal/service/SPEC.md#independent-volumes)
+  at creation. These keep their own names and UIDs, survive Sandbox deletion and never
+  receive Sandbox ownership labels. The controller checks their recorded layout, claim
+  UID and volume mode before startup. A pending PVC can wait for its first consumer.
+  Set `environment_service.independent_volume_defaults` after upgrading all replicas
+  to allocate retained Volumes for omitted slots on new Environments.
+  The default creation and cleanup rules below apply to template-owned storage.
+- By default a Sandbox gets one PVC, `<sandbox>-state`, created from its template's claim when
   the Sandbox is created, whether or not it is running.
 - `stateVolume.layout` is required and accepts `DirectoryTree` for Pod and VM templates, or
   `RawDiskImage` with `ext4` for Firecracker; both use a `Filesystem` claim.
@@ -331,6 +339,10 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
 
 - A Sandbox's acting Identity is an exact name and UID in its policy namespace. Admission lets
   the binding change before the controller's first status report or at `status.stopStage: Stopped`.
+- A missing or stale UID is never recovered from the current name, a claim, or a `WorkloadCredential`.
+  It blocks new starts, and claim sync drops any claim that is not backed by an exact live pin. An
+  operator can explicitly rebind a stopped Sandbox; authoring resolves the selected name to a live UID
+  and checks a supplied UID before writing it.
 - The controller and Session admission require the bound UID to match the live Identity. Reusing a
   name leaves the earlier binding unavailable until the operator explicitly rebinds it. The controller creates no
   ServiceAccount and no `PolicyBinding` for it; what it may do comes from the Identity's bindings,
@@ -364,13 +376,14 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   when the binding is absent or unavailable, and releases after the Sandbox is gone, i.e. after its
   teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
   running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
-  no claim call is made. `identity_claims` is required and stays `disabled` until the cutover.
+  no claim call is made. `identity_claims` is required; deployment configuration controls whether claims
+  are enabled.
 
 ## Runtime lifecycle calls
 
 The controller uses the historically named `runner_gateway_target` to call the stable
 `environments:8082` Service while sealing a Sandbox with `EnvironmentRuntime.Quiesce` or performing suspend
-admission. It supplies the Sandbox identity and incarnation UID; the receiving Environments replica
+admission. It supplies the environment UID and incarnation UID; the receiving Environments replica
 routes the request to its own Runtime connection. No per-Sandbox control Service is created.
 Every Environments replica maintains an independent Runtime watch, fenced by Sandbox UID, the
 Controller-bound workload UID and Runtime boot ID. This observer is separate from the Environments
@@ -400,7 +413,8 @@ proxy's per-replica Runtime observation and callable connection.
   are gone, the PVCs and the launch ConfigMap carrying that label are deleted, and once they are gone
   the controller revokes the Sandbox's WorkloadCredential, whose Certificates and Secrets go with it,
   and removes the Sandbox's row. An object another controller owns, such as a virt-launcher Pod, is waited for,
-  not deleted.
+  not deleted. A PVC with the name of a pinned state or workspace claim but a different UID
+  is a replacement, even if it copied the Sandbox UID label. Teardown neither deletes it nor waits for it.
 - A Sandbox without a state PVC of its own never had a runner, so nothing is sealed.
 - Nothing forces a seal: a Sandbox whose seal cannot complete stays recorded.
 - No child has an owner reference, so no deletion propagation removes the Pod or VM before the seal

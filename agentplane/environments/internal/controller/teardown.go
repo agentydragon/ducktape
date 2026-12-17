@@ -25,8 +25,9 @@ type labelled struct {
 // teardown deletes what the Sandbox's workload left: its Pod and VM, and every Pod, VM, PVC and ConfigMap carrying
 // its UID label, found by that label rather than by owner reference, so it works without the Sandbox CR. PVCs and
 // the launch ConfigMap go only once no such Pod or VM is left, nor its VM's VMI, so no guest still writes to the
-// state PVC. It returns what is still being deleted, or nil once nothing is left.
-func (r *Reconciler) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
+// state PVC. A replacement for a pinned claim is foreign even if it copied the label.
+// It returns what is still being deleted, or nil once nothing is left.
+func (r *KubernetesBackend) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, w workload) (*unready, error) {
 	var blocked *unready
 	if w.pod != nil {
 		if err := r.deleteIfLive(ctx, w.pod); err != nil {
@@ -42,7 +43,7 @@ func (r *Reconciler) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 		blocked = cmp.Or(blocked, deleting("VM", w.vm.Name))
 	}
 	workloads := []labelled{{kind: "Pod", list: &corev1.PodList{}}}
-	if r.KubeVirt {
+	if r.kubeVirt {
 		workloads = append(workloads, labelled{kind: "VM", list: &kubevirtv1.VirtualMachineList{}})
 	}
 	left, err := r.deleteLabelled(ctx, sandbox, workloads)
@@ -65,14 +66,17 @@ func (r *Reconciler) teardown(ctx context.Context, sandbox *sandboxapi.Sandbox, 
 // deleteLabelled deletes the objects of these kinds that carry the Sandbox's UID label and returns the first still
 // present, or nil when there are none. An object another controller owns, such as a VMI or its virt-launcher Pod,
 // goes with its owner, so it is waited for, not deleted.
-func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.Sandbox, kinds []labelled) (*unready, error) {
+func (r *KubernetesBackend) deleteLabelled(ctx context.Context, sandbox *sandboxapi.Sandbox, kinds []labelled) (*unready, error) {
 	var blocked *unready
 	for _, kind := range kinds {
-		if err := r.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
+		if err := r.client.List(ctx, kind.list, client.InNamespace(sandbox.Namespace), client.MatchingLabels{reference.SandboxUIDLabel: string(sandbox.UID)}); err != nil {
 			return nil, err
 		}
 		if err := meta.EachListItem(kind.list, func(item runtime.Object) error {
 			child := item.(client.Object)
+			if pvc, ok := child.(*corev1.PersistentVolumeClaim); ok && skipClaim(sandbox, pvc) {
+				return nil
+			}
 			if blocked == nil {
 				blocked = deleting(kind.kind, child.GetName())
 			}
@@ -85,6 +89,20 @@ func (r *Reconciler) deleteLabelled(ctx context.Context, sandbox *sandboxapi.San
 		}
 	}
 	return blocked, nil
+}
+
+// The UID precondition on Delete only protects against replacement after the list.
+// Check the durable binding too, in case the original was already gone.
+func skipClaim(sb *sandboxapi.Sandbox, pvc *corev1.PersistentVolumeClaim) bool {
+	volumes := sb.Status.Volumes
+	if volumes == nil {
+		return false
+	}
+	if state := volumes.State; state != nil && state.Name == pvc.Name {
+		return sb.Spec.HarnessStoreUID != "" || state.UID != string(pvc.UID)
+	}
+	workspace := volumes.Workspace
+	return workspace != nil && workspace.Name == pvc.Name && (sb.Spec.WorkspaceVolumeUID != "" || workspace.UID != string(pvc.UID))
 }
 
 func deleting(kind, name string) *unready {

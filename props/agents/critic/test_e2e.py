@@ -25,6 +25,7 @@ def run_critic(e2e_stack, test_snapshot, all_files_scope, critic_image, synced_t
                 image=stack.resolved_images["critic"],
                 example=all_files_scope,
                 model=stack.model,
+                wait_for_exit=True,
                 timeout_seconds=120,
                 parent_run_id=None,
                 budget_usd=5.0,
@@ -39,7 +40,7 @@ def run_critic(e2e_stack, test_snapshot, all_files_scope, critic_image, synced_t
 
 
 async def test_critic_zero_issues(run_critic):
-    @CriticMock.mock()
+    @CriticMock
     def mock(m: CriticMock) -> PlayGen:
         yield None
         yield m.submit(issues_count=0, summary="Reviewed code, no issues found")
@@ -49,7 +50,7 @@ async def test_critic_zero_issues(run_critic):
 
 
 async def test_critic_submit_with_issues(run_critic):
-    @CriticMock.mock()
+    @CriticMock
     def mock(m: CriticMock) -> PlayGen:
         yield None
         yield m.insert_issue("dead-import", "Unused import detected in subtract.py")
@@ -68,7 +69,7 @@ async def test_critic_submit_with_issues(run_critic):
 async def test_python3_can_import_and_inspect_props(run_critic):
     """Agents must be able to read bundled source with Python introspection."""
 
-    @CriticMock.mock()
+    @CriticMock
     def mock(m: CriticMock) -> PlayGen:
         yield None
 

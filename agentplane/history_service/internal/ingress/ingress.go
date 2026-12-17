@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	session_ingresspb "github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/session_ingresspb"
@@ -26,19 +27,14 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-const (
-	// frameQueueLimit bounds the decoded frames held while a commit or acknowledgement holds up the receiver;
-	// gRPC's default receive limit is 4 MiB per frame.
-	frameQueueLimit  = 16
-	commitEntryLimit = 128
-	commitByteLimit  = 1024 * 1024
-)
-
 // Service is the SessionJournalIngress server. Each call uses the subject admitted by the RPC method, and the
 // Session it announces is bound to the ServiceAccount or Identity that first pushed it.
 type Service struct {
 	session_ingresspb.UnimplementedSessionJournalIngressServer
-	History *storage.Store
+	History          *storage.Store
+	CommitEntryLimit int
+	CommitByteLimit  int
+	FrameQueueLimit  int
 	// SilenceLimit is how long a call may go without a frame before the ingress ends it. Journal writers
 	// heartbeat on an idle call, so it exceeds the heartbeat interval the protocol names.
 	SilenceLimit        time.Duration
@@ -50,11 +46,11 @@ type pushStream = grpc.BidiStreamingServer[session_ingresspb.PushFrame, session_
 // pusher is a Push caller: a Sandbox Identity or an exact service actor.
 type pusher interface{ isPusher() }
 
-// identityPusher is a runner authenticated as an Identity, with the Sandbox owning its workload
+// identityPusher is a runner authenticated as an Identity, with the environment owning its workload
 // credential.
 type identityPusher struct {
-	writer  storage.IdentityWriter
-	sandbox storage.Sandbox
+	writer      storage.IdentityWriter
+	environment storage.Environment
 }
 
 type serviceSamplerPusher struct{ actor storage.ServiceWriter }
@@ -96,7 +92,7 @@ func (s *Service) Push(stream pushStream) error {
 	default:
 		return status.Error(codes.PermissionDenied, "caller cannot write a Session journal")
 	}
-	frames := readFrames(stream)
+	frames := readFrames(stream, s.FrameQueueLimit)
 	defer frames.stop()
 	c := &pushCall{history: s.History, silenceLimit: s.SilenceLimit, stream: stream, frames: frames, log: slog.Default(), service: s}
 	return c.failure(c.run(ctx, caller))
@@ -121,8 +117,8 @@ func newIdentityPusher(caller auth.IdentityPrincipal) (identityPusher, error) {
 		return identityPusher{}, status.Error(codes.PermissionDenied, "the workload credential is not a Sandbox's")
 	}
 	return identityPusher{
-		writer:  storage.IdentityWriter{Identity: storage.Identity{Name: caller.Identity.Name, UID: caller.Identity.UID}},
-		sandbox: storage.Sandbox{Namespace: caller.Workload.Namespace, Name: owner.Name, UID: owner.UID},
+		writer:      storage.IdentityWriter{Identity: storage.Identity{Name: caller.Identity.Name, UID: caller.Identity.UID}},
+		environment: storage.Environment{Name: owner.Name, UID: owner.UID},
 	}, nil
 }
 
@@ -188,7 +184,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 		case delegatingServiceSamplerPusher, serviceSamplerPusher:
 			return status.Error(codes.PermissionDenied, "a delegating sampler announces a central Session")
 		case identityPusher:
-			sandboxUID = caller.sandbox.UID
+			sandboxUID = caller.environment.UID
 		}
 	}
 	// The Dispatcher records the Identity a Session executes as; only a writer that can vouch for it
@@ -216,13 +212,13 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	} else if _, delegating := caller.(delegatingServiceSamplerPusher); delegating {
 		return status.Error(codes.PermissionDenied, "the delegated Identity is not the session execution identity")
 	}
-	sessionID, err := uuid.Parse(announce.GetSessionId())
+	// The feed snapshot is stored under the canonical spelling, so only that one is accepted.
+	sessionID, err := canonicaluuid.ParseCanonical(announce.GetSessionId())
+	if errors.Is(err, canonicaluuid.ErrNonCanonical) {
+		return status.Error(codes.InvalidArgument, "the Session ID is not a canonical UUID")
+	}
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "the Session ID is not a UUID")
-	}
-	// The feed snapshot is stored under the canonical spelling, so only that one is accepted.
-	if sessionID.String() != announce.GetSessionId() {
-		return status.Error(codes.InvalidArgument, "the Session ID is not a canonical UUID")
 	}
 	if delegating, ok := caller.(delegatingServiceSamplerPusher); ok && delegating.sessionID != announce.GetSessionId() {
 		return status.Error(codes.PermissionDenied, "the announced Session is not the one the delegation names")
@@ -234,16 +230,17 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	switch caller := caller.(type) {
 	case identityPusher:
-		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.sandbox, executionIdentity)
+		checkpoint, err = c.history.BindIdentityWriter(ctx, sessionID, caller.writer, caller.environment, executionIdentity)
+		c.history = c.history.ForNativeStream(sessionID, caller.writer, caller.environment)
 	case serviceSamplerPusher:
 		executor := sampler.GetExecutor()
-		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Sandbox{
-			Namespace: executor.GetTarget().GetNamespace(), Name: executor.GetTarget().GetName(), UID: sandboxUID,
+		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
+			Name: executor.GetTarget().GetName(), UID: sandboxUID,
 		}, executionIdentity)
 	case delegatingServiceSamplerPusher:
 		executor := sampler.GetExecutor()
-		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Sandbox{
-			Namespace: executor.GetTarget().GetNamespace(), Name: executor.GetTarget().GetName(), UID: sandboxUID,
+		checkpoint, err = c.history.BindServiceWriter(ctx, sessionID, caller.actor, storage.Environment{
+			Name: executor.GetTarget().GetName(), UID: sandboxUID,
 		}, executionIdentity)
 	}
 	if err != nil {
@@ -258,17 +255,37 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 			return err
 		}
 	}
-	if err := c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil}); err != nil {
+	isSampler := sampler != nil
+	initial := &session_ingresspb.Acknowledgement{
+		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: isSampler,
+	}
+	if isSampler {
+		initial.BatchLimits = c.service.batchLimits()
+	}
+	if err := c.stream.Send(initial); err != nil {
 		return err
 	}
 	if checkpoint.Seal != nil {
 		return nil
 	}
-	j := &journal{history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor, last: checkpoint.Cursor, revalidate: c.revalidateStream}
-	if err := j.commit(ctx); err != nil {
+	j := &journal{
+		history: c.history, sessionID: sessionID, announce: announce, committed: checkpoint.Cursor,
+		last: checkpoint.Cursor, revalidate: c.revalidateStream, sampler: isSampler,
+	}
+	if err := j.commit(ctx, storage.AppendTriggerUnknown); err != nil {
 		return err
 	}
 	return c.receive(ctx, j)
+}
+
+// Reserve a field tag and up to four length bytes for each nested entry
+// and the enclosing batch inside the default 4 MiB gRPC receive limit.
+func (s *Service) batchLimits() *session_ingresspb.BatchLimits {
+	maxPayload := (4 << 20) - 5*(s.CommitEntryLimit+1)
+	return &session_ingresspb.BatchLimits{
+		MaxEntries:    uint32(s.CommitEntryLimit),
+		MaxEntryBytes: uint32(min(s.CommitByteLimit, maxPayload)),
+	}
 }
 
 func (c *pushCall) receive(ctx context.Context, j *journal) error {
@@ -277,7 +294,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 		switch {
 		case errors.Is(err, io.EOF):
 			// The writer reconnects and resumes after the last acknowledgement; keep what arrived.
-			return j.commit(ctx)
+			return j.commit(ctx, storage.AppendTriggerEOF)
 		case err != nil:
 			return err
 		case timedOut:
@@ -287,27 +304,56 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 		case *session_ingresspb.PushFrame_Heartbeat:
 			// An idle writer counts the call alive only while acknowledgements arrive, so every heartbeat gets one.
 			if len(j.batch) > 0 {
-				if err := c.commitAndAcknowledge(ctx, j); err != nil {
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerHeartbeat); err != nil {
 					return err
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
 				return err
-			} else if err := c.acknowledge(j.committed, false); err != nil {
+			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
+				return err
+			}
+		case *session_ingresspb.PushFrame_Batch:
+			limits := c.service.batchLimits()
+			entries := body.Batch.GetEntries()
+			if !j.sampler || len(j.batch) != 0 || len(entries) == 0 || len(entries) > int(limits.MaxEntries) {
+				return status.Error(codes.InvalidArgument, "expected a bounded Sampler batch at a commit boundary")
+			}
+			for _, entry := range entries {
+				size := proto.Size(entry)
+				if j.batchBytes+size > int(limits.MaxEntryBytes) {
+					return status.Error(codes.InvalidArgument, "Sampler batch exceeds the byte limit")
+				}
+				if err := j.take(entry, size); err != nil {
+					return err
+				}
+			}
+			if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerSamplerBatch); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Entry:
 			size := proto.Size(body.Entry)
-			if len(j.batch) > 0 && j.batchBytes+size > commitByteLimit {
-				if err := j.commit(ctx); err != nil {
+			if len(j.batch) > 0 && j.batchBytes+size > c.service.CommitByteLimit {
+				if err := j.commit(ctx, storage.AppendTriggerByteLimit); err != nil {
 					return err
 				}
 			}
 			if err := j.take(body.Entry, size); err != nil {
 				return err
 			}
-			// Keep transactions bounded even if the sender never pauses.
-			if len(j.batch) >= commitEntryLimit || !c.frames.ready() {
-				if err := c.commitAndAcknowledge(ctx, j); err != nil {
+			// Legacy Sampler streams end each page with a heartbeat.
+			// An empty receive queue mid-page is just a scheduling gap. Runners
+			// can wait for an ACK before sending more, so drain them immediately.
+			switch {
+			case len(j.batch) >= c.service.CommitEntryLimit:
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerEntryLimit); err != nil {
+					return err
+				}
+			case j.batchBytes >= c.service.CommitByteLimit:
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerByteLimit); err != nil {
+					return err
+				}
+			case !j.sampler && !c.frames.ready():
+				if err := c.commitAndAcknowledge(ctx, j, storage.AppendTriggerRunnerDrain); err != nil {
 					return err
 				}
 			}
@@ -315,22 +361,22 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
-			return c.acknowledge(j.committed, true)
+			return c.acknowledge(j.committed, true, j.sampler)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected frame")
 		}
 	}
 }
 
-func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal) error {
-	if err := j.commit(ctx); err != nil {
+func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger storage.AppendTrigger) error {
+	if err := j.commit(ctx, trigger); err != nil {
 		return err
 	}
-	return c.acknowledge(j.committed, false)
+	return c.acknowledge(j.committed, false, j.sampler)
 }
 
-func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
+func (c *pushCall) acknowledge(cursor uint64, sealed, httpBodyHandoff bool) error {
+	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed, HttpBodyHandoff: httpBodyHandoff})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry
@@ -342,9 +388,9 @@ func (c *pushCall) failure(err error) error {
 	case errors.Is(err, storage.ErrWriterMismatch):
 		c.log.Warn("push refused: the Session belongs to another writer", "error", err)
 		return status.Error(codes.PermissionDenied, "the Session belongs to another writer")
-	case errors.Is(err, storage.ErrSandboxMismatch):
-		c.log.Warn("push refused: the Session belongs to another Sandbox", "error", err)
-		return status.Error(codes.PermissionDenied, "the Session belongs to another Sandbox")
+	case errors.Is(err, storage.ErrEnvironmentMismatch):
+		c.log.Warn("push refused: the Session belongs to another environment", "error", err)
+		return status.Error(codes.PermissionDenied, "the Session belongs to another environment")
 	case errors.Is(err, storage.ErrExecutionIdentityMismatch):
 		c.log.Warn("push refused: the Session execution principal differs from retained identity", "error", err)
 		return status.Error(codes.PermissionDenied, "the Session execution principal differs from retained identity")
@@ -364,6 +410,7 @@ type journal struct {
 	history    *storage.Store
 	sessionID  uuid.UUID
 	announce   *sessionpb.Attached
+	sampler    bool
 	revalidate func(context.Context) error
 	committed  uint64
 	// last is the cursor of the last entry this call carried, or the committed cursor before it carried any.
@@ -389,12 +436,12 @@ func (j *journal) take(entry *eventlogpb.EventEntry, size int) error {
 	return nil
 }
 
-func (j *journal) commit(ctx context.Context) error {
+func (j *journal) commit(ctx context.Context, trigger storage.AppendTrigger) error {
 	if len(j.batch) > 0 {
 		if err := j.revalidate(ctx); err != nil {
 			return err
 		}
-		committed, err := j.history.Append(ctx, j.sessionID, j.batch)
+		committed, err := j.history.AppendWithTrigger(ctx, j.sessionID, j.batch, trigger)
 		if err != nil {
 			return err
 		}
@@ -417,7 +464,7 @@ func (j *journal) seal(ctx context.Context, sealed *sessionpb.Sealed) error {
 	if sealed.GetCursor() != j.last {
 		return status.Error(codes.InvalidArgument, "the seal does not follow the last entry")
 	}
-	if err := j.commit(ctx); err != nil {
+	if err := j.commit(ctx, storage.AppendTriggerSeal); err != nil {
 		return err
 	}
 	if err := j.revalidate(ctx); err != nil {
@@ -437,7 +484,7 @@ type frameReader struct {
 	done  chan struct{}
 }
 
-func readFrames(stream pushStream) *frameReader {
+func readFrames(stream pushStream, frameQueueLimit int) *frameReader {
 	f := &frameReader{queue: make(chan received, frameQueueLimit), done: make(chan struct{})}
 	go func() {
 		for {

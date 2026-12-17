@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::annotations::{
-    AnonymousStatement, BindingAnnotation, NoReentryCall, SourceMatchBinding, SourceMatchClaim,
+    AnonymousStatement, BindingAnnotation, SourceMatchBinding, SourceMatchClaim,
 };
 use crate::member_selectors::Member;
 use crate::{LogicalModule, ModuleImport};
@@ -49,11 +49,9 @@ struct SourceMatchEntry {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     claim_statement: bool,
     /// Identifiers must equal the chunk's instead of alpha-renaming: a
-    /// minified-name pin, which `selector-debt` lists.
+    /// minified-name pin (selector debt).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     exact: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    no_reentry_call: Option<NoReentryCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,7 +106,6 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
                 bindings,
                 claim_statement,
                 exact,
-                no_reentry_call,
                 note,
                 comment,
             } = entry;
@@ -123,17 +120,12 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
                     } else {
                         SourceMatchIdentifierMode::AlphaAll
                     },
-                    no_reentry_call,
                     note,
                     comment,
                 });
                 continue;
             }
-            for (field, set) in [
-                ("exact", exact),
-                ("no_reentry_call", no_reentry_call.is_some()),
-                ("comment", comment.is_some()),
-            ] {
+            for (field, set) in [("exact", exact), ("comment", comment.is_some())] {
                 if set {
                     return Err(ModuleYamlError::StatementFieldWithoutClaim { field });
                 }
@@ -175,7 +167,6 @@ impl From<LogicalModule> for LogicalModuleYaml {
                 bindings: claim.bindings,
                 claim_statement: false,
                 exact: false,
-                no_reentry_call: None,
                 note: claim.note,
                 comment: None,
             })
@@ -184,7 +175,6 @@ impl From<LogicalModule> for LogicalModuleYaml {
             let AnonymousStatement {
                 match_source,
                 identifiers,
-                no_reentry_call,
                 note,
                 comment,
             } = statement;
@@ -193,7 +183,6 @@ impl From<LogicalModule> for LogicalModuleYaml {
                 bindings: Vec::new(),
                 claim_statement: true,
                 exact: identifiers == SourceMatchIdentifierMode::Exact,
-                no_reentry_call,
                 note,
                 comment,
             }
@@ -229,7 +218,6 @@ mod tests {
              \x20   bindings: [a]\n\
              \x20 - match: 'setup(); register(b);'\n\
              \x20   claim_statement: true\n\
-             \x20   no_reentry_call: {callback_arguments: [0]}\n\
              \x20   note: alpha\n",
         )
         .unwrap();

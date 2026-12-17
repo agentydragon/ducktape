@@ -15,6 +15,7 @@ import httpx
 from dbus_fast.aio import MessageBus
 from dbus_fast.constants import PropertyAccess
 from dbus_fast.service import ServiceInterface, dbus_property, method, signal as dbus_signal
+from httpx_sse import aconnect_sse
 from platformdirs import user_cache_dir
 
 from util.network_monitor import NetworkMonitor
@@ -96,7 +97,7 @@ class PlaidSpendBusInterface(ServiceInterface):
 
     @method(name="GetView")
     def get_view(self) -> DBusString:
-        return json.dumps(self.owner.view, separators=(",", ":"))
+        return self.owner.view_json
 
     @method(name="GetPaceHistory")
     async def get_pace_history(self) -> DBusString:
@@ -125,25 +126,6 @@ class PlaidSpendBusInterface(ServiceInterface):
     @dbus_signal(name="ViewChanged")
     def view_changed(self, view: DBusString) -> DBusString:
         return view
-
-    def update_properties(
-        self,
-        status: str | None = None,
-        error: str | None = None,
-        last_attempt_at: float | None = None,
-        next_retry_at: float | None = None,
-    ) -> None:
-        changed: dict[str, Any] = {}
-        if status is not None:
-            changed["Status"] = status
-        if error is not None:
-            changed["LastError"] = error
-        if last_attempt_at is not None:
-            changed["LastAttemptAt"] = last_attempt_at
-        if next_retry_at is not None:
-            changed["NextRetryAt"] = next_retry_at
-        if changed:
-            self.emit_properties_changed(changed)
 
 
 class PlaidSpendDaemon:
@@ -224,31 +206,37 @@ class PlaidSpendDaemon:
         self._network_wake.set()
 
     def _set_status(self, status: str, error: str) -> None:
-        status_changed = status != self.status
-        error_changed = error != self.error
-        self.status = status
-        self.error = error
+        changed: dict[str, str] = {}
+        if status != self.status:
+            self.status = status
+            changed["Status"] = status
+        if error != self.error:
+            self.error = error
+            changed["LastError"] = error
         if status in ("error", "authentication-required") and error:
             self._last_error_at = time.time()
             self._persist_cache()
         if status in ("authentication-required", "authorizing"):
             self._set_next_retry_at(0.0)
-        self.bus_interface.update_properties(
-            status=status if status_changed else None, error=error if error_changed else None
-        )
+        if changed:
+            self.bus_interface.emit_properties_changed(changed)
 
     def _set_last_attempt_at(self, timestamp: float) -> None:
         if timestamp == self.last_attempt_at:
             return
         self.last_attempt_at = timestamp
         self._persist_cache()
-        self.bus_interface.update_properties(last_attempt_at=timestamp)
+        self.bus_interface.emit_properties_changed({"LastAttemptAt": timestamp})
 
     def _set_next_retry_at(self, timestamp: float) -> None:
         if timestamp == self.next_retry_at:
             return
         self.next_retry_at = timestamp
-        self.bus_interface.update_properties(next_retry_at=timestamp)
+        self.bus_interface.emit_properties_changed({"NextRetryAt": timestamp})
+
+    @property
+    def view_json(self) -> str:
+        return json.dumps(self.view, separators=(",", ":"))
 
     def _set_view(self, view: dict[str, Any]) -> None:
         self.view = view
@@ -256,7 +244,7 @@ class PlaidSpendDaemon:
         self._last_error_at = 0.0
         self._persist_cache()
         self._retry_delay = 2.0
-        self.bus_interface.view_changed(json.dumps(view, separators=(",", ":")))
+        self.bus_interface.view_changed(self.view_json)
 
     def _persist_cache(self) -> None:
         _write_cached_snapshot(
@@ -353,55 +341,30 @@ class PlaidSpendDaemon:
     async def _consume_events(self) -> bool:
         """Consume one stream; return true when a refreshed token should reconnect immediately."""
         token = await self.auth.access_token_for_api()
-        response_context = self.http.stream(
-            "GET",
-            f"{API_URL}/api/v2/events",
-            headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
-        )
-        async with response_context as response:
-            if response.status_code == 401:
+        # A concurrent pace-history request can refresh the token while this connection opens.
+        deadline = self.auth.access_token_expires_at - 30
+        async with aconnect_sse(
+            self.http, "GET", f"{API_URL}/api/v2/events", headers={"Authorization": f"Bearer {token}"}
+        ) as source:
+            if source.response.status_code == 401:
                 await self.auth.access_token_for_api(force_refresh=True)
                 return True
-            response.raise_for_status()
-            if "text/event-stream" not in response.headers.get("content-type", ""):
-                raise RuntimeError("Plaid Spend event endpoint did not return text/event-stream")
-
-            event_name = "message"
-            data_lines: list[str] = []
-            iterator = response.aiter_lines().__aiter__()
-            deadline = self.auth.access_token_expires_at - 30
-            while not self.shutting_down:
-                timeout = max(1.0, deadline - time.monotonic())
-                try:
-                    line = await asyncio.wait_for(iterator.__anext__(), timeout=timeout)
-                except TimeoutError:
-                    # Reconnect before the bearer expires; the next connection obtains
-                    # a fresh access token, including via a rotated refresh token.
-                    return True
-                except StopAsyncIteration:
-                    return False
-
-                if not line:
-                    if data_lines and event_name in ("view", "message"):
-                        payload = json.loads("\n".join(data_lines))
+            source.response.raise_for_status()
+            # Keepalives and view updates must not postpone renewal of this connection's bearer.
+            try:
+                async with asyncio.timeout(max(1.0, deadline - time.monotonic())):
+                    async for event in source.aiter_sse():
+                        if self.shutting_down:
+                            return False
+                        if event.event not in ("view", "message") or not event.data:
+                            continue
+                        payload = event.json()
                         if not _valid_view(payload):
                             raise RuntimeError("Plaid Spend sent an invalid view event")
                         self._set_view(payload)
                         self._set_status("ready", "")
-                    event_name = "message"
-                    data_lines = []
-                    continue
-                if line.startswith(":"):
-                    continue
-                field, separator, value = line.partition(":")
-                if not separator:
-                    value = ""
-                elif value.startswith(" "):
-                    value = value[1:]
-                if field == "event":
-                    event_name = value
-                elif field == "data":
-                    data_lines.append(value)
+            except TimeoutError:
+                return True
         return False
 
     async def close(self) -> None:

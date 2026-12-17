@@ -6,7 +6,7 @@ Wyrm2's current PipeWire settings are in its NixOS host configuration.
 > **Status (2026-07-02)**: Fix options 2 and 3 applied — VM 110 switched to
 > `vga: virtio-gl` and the `nvidia-drm.modeset` conflict fixed in the wyrm2
 > NixOS config. Both pending a wyrm2 reboot. See
-> `../../../../../debug/atlas/gpu_strategy.md` (Current State + post-reboot checklist).
+> the [GPU strategy note](https://github.com/agentydragon/ducktape/blob/c0a0206f1d/debug/atlas/gpu_strategy.md) (Current State + post-reboot checklist).
 
 ## Problem
 

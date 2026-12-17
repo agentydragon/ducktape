@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
@@ -19,14 +20,15 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	eventlogpb "github.com/agentydragon/ducktape/agentplane/proto/event_log"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
+// Sampler holds the dependencies shared by HarnessHost and SamplerAdmin.
 type Sampler struct {
 	Store    *sessionstore.Store
 	Runtime  *residentruntime.Runtime
@@ -35,12 +37,12 @@ type Sampler struct {
 }
 
 // admitted returns the exact service SPIFFE ID used as the Session owner key.
-func (s *Sampler) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
-	return admitted(ctx, s.Settings.RPCTimeoutSeconds, s.Settings.ServiceCallers)
+func (s *HarnessHost) admitted(ctx context.Context) (context.Context, context.CancelFunc, string, error) {
+	return admitted(ctx, s.Settings.RPCTimeout(), s.Settings.GetServiceCallers())
 }
 
-func admitted(ctx context.Context, timeoutSeconds int, serviceCallers []string) (context.Context, context.CancelFunc, string, error) {
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(timeoutSeconds)*time.Second)
+func admitted(ctx context.Context, timeout time.Duration, serviceCallers []string) (context.Context, context.CancelFunc, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	rule, err := auth.Services(serviceCallers)
 	if err != nil {
 		return ctx, cancel, "", samplerError(ctx, err)
@@ -124,31 +126,34 @@ func samplerError(ctx context.Context, err error) error {
 	}
 }
 
-func (s *Sampler) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
+func (s *HarnessHost) CreateSession(ctx context.Context, request *harnesshostpb.CreateSessionRequest) (*harnesshostpb.CreateSessionResponse, error) {
 	ctx, cancel, principal, err := s.admitted(ctx)
 	defer cancel()
 	if err != nil {
 		return nil, err
 	}
 	spec := request.GetSpec()
-	id, parseErr := uuid.Parse(request.GetSessionId())
-	if parseErr != nil || id.String() != request.GetSessionId() ||
+	if !canonicaluuid.Valid(request.GetSessionId()) ||
 		len(spec.GetInstructions()) > 1024*1024 || len(spec.GetCwd()) > 4096 || len(request.GetSetupScript()) > 65536 ||
 		!strings.HasPrefix(spec.GetCwd(), "/") {
 		return nil, status.Error(codes.InvalidArgument, "invalid sampler request")
+	}
+	request, err = s.Store.ResolveRetryNames(ctx, request, principal)
+	if err != nil {
+		return nil, samplerError(ctx, err)
 	}
 	configuration, err := s.sessionConfiguration(request)
 	if err != nil {
 		return nil, err
 	}
-	modelConfig, modelConfigured := s.Settings.Models[spec.GetModel()]
+	modelConfig, modelConfigured := s.Settings.GetModels()[spec.GetModel()]
 	if !modelConfigured {
 		return nil, status.Error(codes.InvalidArgument, "model is not configured for the central sampler")
 	}
-	if !slices.Contains(modelConfig.ReasoningEfforts, spec.GetReasoningEffort()) {
+	if !slices.Contains(modelConfig.GetReasoningEfforts(), spec.GetReasoningEffort()) {
 		return nil, samplerError(ctx, errEffortUnsupported)
 	}
-	session, err := s.Store.CreateSession(ctx, configuration, principal, modelConfig.API, s.Settings.PlatformInstructions)
+	session, err := s.Store.CreateSession(ctx, configuration, principal, samplersettings.API(modelConfig), s.Settings.PlatformInstructions)
 	if err != nil {
 		return nil, samplerError(ctx, err)
 	}
@@ -162,21 +167,15 @@ func (s *Sampler) CreateSession(ctx context.Context, request *harnesshostpb.Crea
 	return &harnesshostpb.CreateSessionResponse{Attached: description.GetAttached()}, nil
 }
 
-func (s *Sampler) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
-	configuration, err := sessionstore.NewConfiguration(request, s.Settings.EnvironmentNamespace)
+func (s *HarnessHost) sessionConfiguration(request *harnesshostpb.CreateSessionRequest) (*sessionconfig.Configuration, error) {
+	configuration, err := sessionstore.NewConfiguration(request, s.Settings.GetEnvironmentNamespace())
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "central_sampler_v1.executor_environment name and UID are required")
-	}
-	if s.Settings.GatewayTarget != "" {
-		target := configuration.GetExecutor().GetTarget()
-		if _, err := s.Settings.GatewayAddress(target.GetNamespace(), target.GetName()); err != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid executor destination")
-		}
 	}
 	return configuration, nil
 }
 
-func (s *Sampler) command(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
+func (s *HarnessHost) command(ctx context.Context, sessionID string, command *commandpb.Command) (*eventlogpb.EventEntry, error) {
 	return s.commandUsing(ctx, sessionID, command, s.admitted)
 }
 
@@ -202,19 +201,23 @@ func (s *Sampler) commandUsing(
 		if model := command.GetChangeModel(); model != nil {
 			return s.validateModelChange(state, model.GetModel())
 		}
-		currentConfig, currentConfigured := s.Settings.Models[session.Model]
+		currentConfig, currentConfigured := s.Settings.GetModels()[session.Model]
 		if !currentConfigured {
 			return errModelUnavailable
 		}
 		if effort := command.GetChangeReasoningEffort(); effort != nil {
-			if !slices.Contains(currentConfig.ReasoningEfforts, effort.GetEffort()) {
+			if !slices.Contains(currentConfig.GetReasoningEfforts(), effort.GetEffort()) {
 				return errEffortUnsupported
 			}
-			if currentConfig.API == protocol.APIStyleAnthropicMessages && !currentConfig.AnthropicMessages.PerMessageEffort {
+			native, err := providerrequest.For(samplersettings.API(currentConfig))
+			if err != nil {
+				return err
+			}
+			if !native.EffortChangeable(currentConfig) {
 				return errEffortFixed
 			}
 		}
-		if command.GetCompact() != nil && !currentConfig.SupportsCompaction() {
+		if command.GetCompact() != nil && !providerrequest.SupportsCompaction(currentConfig) {
 			return errCompactionUnavailable
 		}
 		return nil
@@ -228,37 +231,35 @@ func (s *Sampler) commandUsing(
 }
 
 func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetID string) error {
-	target, ok := s.Settings.Models[targetID]
-	if !ok || !slices.Contains(target.ReasoningEfforts, state.Session.Effort) {
+	target, ok := s.Settings.GetModels()[targetID]
+	if !ok || !slices.Contains(target.GetReasoningEfforts(), state.Session.Effort) {
 		return errTargetModelUnavailable
 	}
 	currentID := state.Session.Model
-	current, currentConfigured := s.Settings.Models[currentID]
+	current, currentConfigured := s.Settings.GetModels()[currentID]
 	conversation := state.Conversation
-	if target.API != conversation.API {
+	targetAPI := samplersettings.API(target)
+	if targetAPI != conversation.API {
 		return errModelIncompatible
 	}
-	if currentConfigured && current.Compatible(target, false) {
+	if currentConfigured && providerrequest.Compatible(current, target, false) {
 		return nil
-	}
-	// A removed Chat Completions route can be replaced without reconstructing its wire
-	// contract because the adapter retains ordinary messages and JSON tool calls.
-	if !currentConfigured && target.API == protocol.APIStyleChatCompletions {
-		return checkModelChangeSettled(state)
 	}
 	refusal := errModelIncompatible
 	if !currentConfigured {
 		refusal = errModelChangeUnavailable
 	}
-	connection := s.Settings.Connections[target.Connection]
+	connection := s.Settings.GetConnections()[target.GetConnection()]
 	// ChatGPT subscription Lite routes also have an established continuation policy for
 	// older catalogs and removed routes whose provider request history identifies the account.
-	subscription := target.API == protocol.APIStyleResponses && target.Responses.Dialect == responses.DialectLite &&
-		connection.Auth.Type == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.ProviderModel) &&
-		(!currentConfigured || isChatGPTResponsesRoute(current.ProviderModel))
+	subscription := samplersettings.Dialect(target) == responses.DialectLite &&
+		samplersettings.AuthType(connection.GetAuth()) == samplersettings.AuthTypeAgentplaneIngress && isChatGPTResponsesRoute(target.GetProviderModel()) &&
+		(!currentConfigured || isChatGPTResponsesRoute(current.GetProviderModel()))
 	members := s.Settings.ContextCompatibleRoutes(targetID)
-	grouped := currentConfigured && slices.Contains(members, currentID)
-	if (!grouped && !subscription) || (currentConfigured && !current.Compatible(target, true)) {
+	// A removed route has no catalog ID, so only its recorded requests (checked below) can tie it
+	// to the target's group.
+	grouped := len(members) > 0 && (!currentConfigured || slices.Contains(members, currentID))
+	if (!grouped && !subscription) || (currentConfigured && !providerrequest.Compatible(current, target, true)) {
 		return refusal
 	}
 	if err := checkModelChangeSettled(state); err != nil {
@@ -268,9 +269,6 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	// queued after this change sees the projected replacement model at admission.
 	if state.HasQueuedCommands {
 		return errModelChangeUnsettled
-	}
-	if target.API == protocol.APIStyleChatCompletions {
-		return nil
 	}
 	// Check all distinct recorded request contracts. A shared ingress alone does not
 	// establish which upstream account and wire produced the retained items.
@@ -286,9 +284,9 @@ func (s *Sampler) validateModelChange(state sessionstore.AdmissionState, targetI
 	groupModels := make(map[string]bool)
 	if grouped {
 		for _, id := range members {
-			member := s.Settings.Models[id]
-			if member.Compatible(target, true) {
-				groupModels[member.ProviderModel] = true
+			member := s.Settings.GetModels()[id]
+			if providerrequest.Compatible(member, target, true) {
+				groupModels[member.GetProviderModel()] = true
 			}
 		}
 	}
@@ -328,22 +326,22 @@ func isChatGPTResponsesRoute(model string) bool {
 	return ok && id != "" && !strings.Contains(id, "/")
 }
 
-func (s *Sampler) SubmitInput(ctx context.Context, r *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
+func (s *HarnessHost) SubmitInput(ctx context.Context, r *harnesshostpb.SubmitInputRequest) (*harnesshostpb.SubmitInputResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: r.GetText()}}})
 	return &harnesshostpb.SubmitInputResponse{Admission: entry}, err
 }
 
-func (s *Sampler) ChangeModel(ctx context.Context, r *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
+func (s *HarnessHost) ChangeModel(ctx context.Context, r *harnesshostpb.ChangeModelRequest) (*harnesshostpb.ChangeModelResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeModel{ChangeModel: &commandpb.ChangeModel{Model: r.GetModel()}}})
 	return &harnesshostpb.ChangeModelResponse{Admission: entry}, err
 }
 
-func (s *Sampler) ChangeReasoningEffort(ctx context.Context, r *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
+func (s *HarnessHost) ChangeReasoningEffort(ctx context.Context, r *harnesshostpb.ChangeReasoningEffortRequest) (*harnesshostpb.ChangeReasoningEffortResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_ChangeReasoningEffort{ChangeReasoningEffort: &commandpb.ChangeReasoningEffort{Effort: r.GetEffort()}}})
 	return &harnesshostpb.ChangeReasoningEffortResponse{Admission: entry}, err
 }
 
-func (s *Sampler) InterruptTurn(ctx context.Context, r *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
+func (s *HarnessHost) InterruptTurn(ctx context.Context, r *harnesshostpb.InterruptTurnRequest) (*harnesshostpb.InterruptTurnResponse, error) {
 	entry, err := s.command(ctx, r.GetSessionId(), &commandpb.Command{CommandId: r.GetCommandId(), Operation: &commandpb.Command_InterruptTurn{InterruptTurn: &commandpb.InterruptTurn{TurnId: r.GetTurnId()}}})
 	return &harnesshostpb.InterruptTurnResponse{Admission: entry}, err
 }

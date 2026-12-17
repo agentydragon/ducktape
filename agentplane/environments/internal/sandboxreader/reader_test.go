@@ -71,7 +71,7 @@ func newFixture(t *testing.T) fixture {
 	t.Helper()
 	f := fixture{t: t, namespace: fmt.Sprintf("test-%d", namespaces.Add(1))}
 	f.create(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: f.namespace}})
-	f.policy = policyservicetesting.New(t, apiClient, f.namespace, peertls.SandboxControllerURI)
+	f.policy = policyservicetesting.New(t, f.namespace, peertls.SandboxControllerURI)
 	f.rows, f.db = recordstoretesting.Listening(t)
 	return f
 }
@@ -273,12 +273,6 @@ func TestExecutionAccountPropagatesKubernetesReadErrorsWithoutIdentity(t *testin
 	}
 }
 
-func destination(sandbox string, uid types.UID, targetNamespace, ownerNamespace, ownerName string) *identitypb.SandboxDestination {
-	return &identitypb.SandboxDestination{
-		Target: &identitypb.EnvironmentTarget{Namespace: targetNamespace, Name: sandbox, Uid: string(uid)}, Owner: &identitypb.ServiceAccount{Namespace: ownerNamespace, Name: ownerName},
-	}
-}
-
 func TestGetReadsTheSandboxAndItsIdentity(t *testing.T) {
 	f := newFixture(t)
 	resource := f.sandbox("sandbox-a")
@@ -318,26 +312,21 @@ func TestIncarnationHoldsARequestToTheSandboxItNames(t *testing.T) {
 	f := newFixture(t)
 	a, b := f.sandbox("sandbox-a"), f.sandbox("sandbox-b")
 	reader := f.reader()
-	ns := f.namespace
 	cases := []struct {
-		name        string
-		destination *identitypb.SandboxDestination
-		want        codes.Code
+		name, sandbox string
+		uid           types.UID
+		want          codes.Code
 	}{
-		{"named incarnation", destination("sandbox-a", a.UID, ns, ns, "sandbox-a"), codes.OK},
-		{"no destination", nil, codes.InvalidArgument},
-		{"no UID", destination("sandbox-a", "", ns, ns, "sandbox-a"), codes.InvalidArgument},
-		{"no owner", &identitypb.SandboxDestination{Target: f.target("sandbox-a", a.UID)}, codes.InvalidArgument},
-		{"target namespace differs from owner", destination("sandbox-a", a.UID, "elsewhere", ns, "sandbox-a"), codes.NotFound},
-		{"replaced incarnation", destination("sandbox-a", "uid-old", ns, ns, "sandbox-a"), codes.NotFound},
-		{"another Sandbox's UID", destination("sandbox-a", b.UID, ns, ns, "sandbox-a"), codes.NotFound},
-		{"owner is another Sandbox's account", destination("sandbox-a", a.UID, ns, ns, "sandbox-b"), codes.NotFound},
-		{"owner is in another namespace", destination("sandbox-a", a.UID, "elsewhere", "elsewhere", "sandbox-a"), codes.NotFound},
-		{"no such Sandbox", destination("sandbox-c", "uid-c", ns, ns, "sandbox-c"), codes.NotFound},
+		{"named incarnation", "sandbox-a", a.UID, codes.OK},
+		{"no name", "", a.UID, codes.InvalidArgument},
+		{"no UID", "sandbox-a", "", codes.InvalidArgument},
+		{"replaced incarnation", "sandbox-a", "uid-old", codes.NotFound},
+		{"another Sandbox's UID", "sandbox-a", b.UID, codes.NotFound},
+		{"no such Sandbox", "sandbox-c", "uid-c", codes.NotFound},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			view, err := reader.Incarnation(context.Background(), c.destination)
+			view, err := reader.Incarnation(context.Background(), c.sandbox, string(c.uid))
 			if status.Code(err) != c.want {
 				t.Fatalf("code = %v (%v), want %v", status.Code(err), err, c.want)
 			}
@@ -367,13 +356,17 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-identity"},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
 	}
+	nameOnly := &sandboxapi.Sandbox{
+		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "name-only-identity"},
+		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "present-identity"}},
+	}
 	dangling := &sandboxapi.Sandbox{
 		ObjectMeta: metav1.ObjectMeta{Namespace: f.namespace, Name: "names-missing-identity"},
 		Spec:       sandboxapi.SandboxSpec{Template: "test-template", Identity: &sandboxapi.IdentityRef{Name: "missing-identity"}},
 	}
 	identity := f.policy.CreateIdentityAndWait(f.t, "present-identity")
 	named.Spec.Identity.UID = identity.UID
-	for _, sandbox := range []*sandboxapi.Sandbox{named, dangling} {
+	for _, sandbox := range []*sandboxapi.Sandbox{named, nameOnly, dangling} {
 		recordstoretesting.Record(f.t, f.db, sandbox)
 	}
 	unnamed := f.sandbox("names-no-identity")
@@ -385,6 +378,7 @@ func TestExecutionIdentityReadsTheNamedIdentityOfTheExactLiveSandbox(t *testing.
 		found   bool
 	}{
 		{"named Identity", f.target("names-identity", named.UID), &identitypb.Identity{Name: "present-identity", Uid: identity.UID}, true},
+		{"name only is not resolved", f.target("name-only-identity", nameOnly.UID), nil, false},
 		{"names none", f.target("names-no-identity", unnamed.UID), nil, true},
 		{"named Identity absent", f.target("names-missing-identity", dangling.UID), nil, false},
 		{"replaced Sandbox", f.target("names-identity", "uid-replaced"), nil, false},

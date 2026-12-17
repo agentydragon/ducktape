@@ -24,16 +24,11 @@ from agentplane.system_tests.driver.runtime_kind import RunnerCredentialKind
 
 
 def _environment(
-    name: str,
-    uid: str,
-    *,
-    ready: bool,
-    operating_mode: str = "OPERATING_MODE_RUNNING",
-    namespace: str = "test",
-    pod_uid: str | None = None,
+    name: str, uid: str, *, ready: bool, operating_mode: str = "OPERATING_MODE_RUNNING", pod_uid: str | None = None
 ) -> environment_service_pb2.EnvironmentDescriptor:
     view = environment_service_pb2.EnvironmentDescriptor(
-        target=identity_pb2.EnvironmentTarget(namespace=namespace, name=name, uid=uid),
+        name=name,
+        uid=uid,
         execution_account=identity_pb2.ServiceAccountIdentity(
             account=identity_pb2.ServiceAccount(namespace="test", name="runner")
         ),
@@ -48,7 +43,7 @@ def _environment(
     )
     if pod_uid is not None:
         view.kubernetes_diagnostics.pod.CopyFrom(
-            environment_service_pb2.SandboxPod(name=f"virt-launcher-{name}", namespace=namespace, uid=pod_uid)
+            environment_service_pb2.EnvironmentPod(name=f"virt-launcher-{name}", namespace="test", uid=pod_uid)
         )
     return view
 
@@ -61,11 +56,11 @@ async def _inventory(
 
 
 def _bind_runner_kind(view: environment_service_pb2.EnvironmentDescriptor, kind: RunnerCredentialKind) -> None:
-    view.kubernetes_diagnostics.sandbox_status.update({"runnerCredential": {"kind": str(kind)}})
+    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": str(kind)}})
 
 
 def _target(name: str, uid: str) -> identity_pb2.EnvironmentTarget:
-    return identity_pb2.EnvironmentTarget(namespace="test", name=name, uid=uid)
+    return identity_pb2.EnvironmentTarget(name=name, uid=uid)
 
 
 def _create_targets(client: Client, *names: str) -> list[identity_pb2.EnvironmentTarget]:
@@ -93,7 +88,6 @@ def cluster() -> Cluster:
     access = create_autospec(Cluster, instance=True)
     access.namespace = "test"
     access.kubectl.side_effect = RuntimeError("test diagnostics unavailable")
-    access.exec.side_effect = RuntimeError("test diagnostics unavailable")
     return cast(Cluster, access)
 
 
@@ -123,7 +117,7 @@ async def test_readiness_accepts_an_already_ready_sandbox_from_initial_inventory
 
     client.sandbox_snapshots.return_value = snapshots()
 
-    assert await app_sandbox.wait_until_running(client, view.target) is view
+    assert await app_sandbox.wait_until_running(client, view) is view
 
     client.sandbox_snapshots.assert_called_once_with()
     assert closed
@@ -138,14 +132,9 @@ async def test_readiness_waits_for_a_later_ready_snapshot() -> None:
         "readiness-test", uid, ready=True, operating_mode="OPERATING_MODE_SUSPENDED"
     )
 
-    client.sandbox_snapshots.return_value = _inventory(
-        [_environment("readiness-test", uid, ready=True, namespace="other-test-namespace")],
-        [suspended_ready_condition],
-        [not_ready],
-        [ready],
-    )
+    client.sandbox_snapshots.return_value = _inventory([suspended_ready_condition], [not_ready], [ready])
 
-    assert await app_sandbox.wait_until_running(client, ready.target) is ready
+    assert await app_sandbox.wait_until_running(client, ready) is ready
 
 
 async def test_readiness_propagates_a_lost_inventory_source() -> None:
@@ -164,7 +153,7 @@ async def test_readiness_rejects_a_replaced_sandbox_incarnation() -> None:
     client = create_autospec(Client, instance=True)
     expected_uid = str(uuid4())
     replacement = _environment("readiness-test", str(uuid4()), ready=True)
-    expected = identity_pb2.EnvironmentTarget(namespace="test", name="readiness-test", uid=expected_uid)
+    expected = identity_pb2.EnvironmentTarget(name="readiness-test", uid=expected_uid)
 
     client.sandbox_snapshots.return_value = _inventory([replacement])
 
@@ -189,7 +178,7 @@ async def test_readiness_timeout_closes_the_watch(monkeypatch: pytest.MonkeyPatc
     client.sandbox_snapshots.return_value = snapshots()
 
     with pytest.raises(SandboxNotReadyError) as raised:
-        await app_sandbox.wait_until_running(client, view.target)
+        await app_sandbox.wait_until_running(client, view)
 
     assert isinstance(raised.value.__cause__, TimeoutError)
     assert raised.value.last_view is view
@@ -202,7 +191,7 @@ async def test_readiness_reports_last_view_when_inventory_ends_before_ready() ->
     client.sandbox_snapshots.return_value = _inventory([], [view])
 
     with pytest.raises(SandboxNotReadyError, match="inventory stream ended") as raised:
-        await app_sandbox.wait_until_running(client, view.target)
+        await app_sandbox.wait_until_running(client, view)
 
     assert raised.value.last_view is view
 
@@ -216,15 +205,14 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
     async def snapshots() -> AsyncIterator[list[environment_service_pb2.EnvironmentDescriptor]]:
         nonlocal closed, deletion_observed
         try:
-            for name, namespace, mode in [
-                ("owned-test-sandbox", "test", "OPERATING_MODE_RUNNING"),
-                ("owned-test-sandbox", "other-test-namespace", "OPERATING_MODE_SUSPENDED"),
-                ("owned-test-sandbox", "test", "OPERATING_MODE_SUSPENDED"),
+            for name, mode in [
+                ("owned-test-sandbox", "OPERATING_MODE_RUNNING"),
+                ("owned-test-sandbox", "OPERATING_MODE_SUSPENDED"),
             ]:
                 client.delete_sandbox.assert_not_awaited()
-                yield [_environment(name, uid, ready=False, operating_mode=mode, namespace=namespace)]
+                yield [_environment(name, uid, ready=False, operating_mode=mode)]
             client.delete_sandbox.assert_awaited_once_with(
-                identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name="owned-test-sandbox", uid=uid)
+                identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)
             )
             deletion_observed = True
             yield []
@@ -233,22 +221,18 @@ async def test_cleanup_waits_for_effective_suspension_and_actual_deletion(cluste
 
     client.sandbox_snapshots.return_value = snapshots()
     # The caller-scoped Environment watch can remove an item before the controller removes its record.
-    cast(AsyncMock, cluster.exec).side_effect = [
+    cast(AsyncMock, cluster.kubectl).side_effect = [
         json.dumps([{"object": {"metadata": {"uid": uid}}, "resourceVersion": "1"}]),
         "[]",
     ]
 
     await suspend_and_delete(cluster, client, "owned-test-sandbox", uid)
-    assert cast(AsyncMock, cluster.exec).await_count == 2
+    assert cast(AsyncMock, cluster.kubectl).await_count == 2
 
     assert client.mock_calls == [
-        call.suspend_sandbox(
-            identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name="owned-test-sandbox", uid=uid)
-        ),
+        call.suspend_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
         call.sandbox_snapshots(),
-        call.delete_sandbox(
-            identity_pb2.EnvironmentTarget(namespace=cluster.namespace, name="owned-test-sandbox", uid=uid)
-        ),
+        call.delete_sandbox(identity_pb2.EnvironmentTarget(name="owned-test-sandbox", uid=uid)),
     ]
     assert closed
     assert deletion_observed
@@ -261,7 +245,7 @@ async def test_cleanup_fences_replacement_after_inventory_removal(cluster: Clust
     client.sandbox_snapshots.return_value = _inventory(
         [_environment("owned-test-sandbox", uid, ready=False, operating_mode="OPERATING_MODE_SUSPENDED")], []
     )
-    cast(AsyncMock, cluster.exec).side_effect = [
+    cast(AsyncMock, cluster.kubectl).side_effect = [
         json.dumps([{"object": {"metadata": {"uid": str(uuid4())}}, "resourceVersion": "1"}])
     ]
     with pytest.raises(SandboxNotReadyError, match="has been replaced"):
@@ -558,7 +542,7 @@ async def test_scope_rejects_malformed_ready_runner_binding(cluster: Cluster, mo
     client = create_autospec(Client, instance=True)
     [created] = _create_targets(client, "malformed-ready")
     view = _environment(created.name, created.uid, ready=True)
-    view.kubernetes_diagnostics.sandbox_status.update({"runnerCredential": {"kind": 42}})
+    view.kubernetes_diagnostics.record_status.update({"runnerCredential": {"kind": 42}})
     monkeypatch.setattr(app_sandbox, "wait_until_running", AsyncMock(return_value=view))
     monkeypatch.setattr(app_sandbox, "suspend_and_delete", AsyncMock())
 
@@ -612,7 +596,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
     captures: list[str] = []
 
     def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
-        captures.append(view.target.uid)
+        captures.append(view.uid)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
         return
@@ -628,7 +612,7 @@ async def test_scope_skips_capture_when_readiness_view_has_a_replacement_uid(
 
     readiness.assert_awaited_once_with(client, created)
     assert raised.value is readiness_error
-    assert replacement.target.uid != created.uid
+    assert replacement.uid != created.uid
     assert captures == []
 
 
@@ -652,7 +636,7 @@ async def test_scope_skips_capture_for_pod_failure_and_ready_vm(
         return ready_vm
 
     def capture(view: environment_service_pb2.EnvironmentDescriptor, _artifact_root: object) -> None:
-        captures.append(view.target.name)
+        captures.append(view.name)
 
     async def delete(_cluster: Cluster, _client: Client, _name: str, _uid: str) -> None:
         return

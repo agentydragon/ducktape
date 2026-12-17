@@ -4,14 +4,24 @@ import { z } from "zod";
 
 import { Line } from "../../ui/line";
 import { defineCallPreview, definePreview } from "./entry";
-import { batchError, batchOutcome, displayRef, GrocyReview, grocyRequest, objectLink, reference } from "./grocy_shared";
+import {
+  type GrocyRenderer,
+  batchError,
+  batchOutcome,
+  createResult,
+  displayRef,
+  GrocyReview,
+  grocyRequest,
+  listArguments,
+  objectLink,
+  reference,
+} from "./grocy_shared";
 import { type ActionPresentation, expandsForRejectedArguments } from "./presentation";
 import { defineResultPreview } from "./result_entry";
 
 const id = z.number().int();
 const text = z.string().nullish();
 const named = z.strictObject({ name: z.string(), description: text });
-const listArgs = z.strictObject({ detail: z.enum(["brief", "full"]).optional() });
 const entryRow = z.object({
   id,
   name: z.string(),
@@ -31,15 +41,11 @@ const product = named.extend({
 });
 const location = named.extend({ is_freezer: z.boolean().optional() });
 const quantityUnit = named.extend({ name_plural: z.string(), plural_forms: text });
-const createResult = z.array(
-  z.union([z.strictObject({ kind: z.literal("ok"), created_object_id: id.nullish() }), batchError])
-);
 
-function lists(label: string, plural: string, path: string): ActionPresentation {
+function lists(plural: string, path: string): ActionPresentation {
   return {
     ...grocyRequest(
-      label,
-      listArgs,
+      listArguments,
       () => null,
       defineResultPreview(z.array(entryRow), ({ result }) => (
         <Stack gap={4}>
@@ -54,12 +60,11 @@ function lists(label: string, plural: string, path: string): ActionPresentation 
         </Stack>
       ))
     ),
-    compactCardExpands: expandsForRejectedArguments(listArgs),
+    compactCardExpands: expandsForRejectedArguments(listArguments),
   };
 }
 
 function createView<S extends z.ZodType<{ name: string; description?: string | null }>>(
-  label: string,
   schema: S,
   path: string,
   details?: (item: z.infer<S>) => ReactNode,
@@ -116,7 +121,6 @@ function createView<S extends z.ZodType<{ name: string; description?: string | n
   );
   return {
     ...grocyRequest(
-      label,
       argsSchema,
       request,
       defineResultPreview(createResult, ({ result }) => receipt(result)),
@@ -131,10 +135,7 @@ function createView<S extends z.ZodType<{ name: string; description?: string | n
           receipt(result, result.length === args.items.length ? args.items.map((item) => item.name) : undefined)}
       </Stack>
     )),
-    outcome: (value) => {
-      const parsed = createResult.safeParse(value);
-      return parsed.success ? batchOutcome(parsed.data) : undefined;
-    },
+    outcome: batchOutcome(createResult),
   };
 }
 
@@ -162,10 +163,10 @@ const mergeReview = definePreview(merge, ({ args, requestId }) => (
   </GrocyReview>
 ));
 
-export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = new Map([
+export const grocyCatalogRenderers: readonly GrocyRenderer[] = [
   [
     "products_create",
-    createView("Create Grocy products", product, "product", (item) => (
+    createView(product, "product", (item) => (
       <>
         <Line>Default location · {displayRef(item.location, "locations")}</Line>
         <Line>Stock unit · {displayRef(item.stock_qu, "quantity_units")}</Line>
@@ -195,7 +196,6 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
     "product_delete",
     {
       ...grocyRequest(
-        "Delete Grocy product",
         removeProduct,
         deletionRequest,
         defineResultPreview(deletion, ({ result }) => deletionReceipt(result)),
@@ -218,7 +218,6 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
   [
     "products_merge",
     {
-      fallbackLabel: "Merge Grocy products",
       pane: { collapsed: mergeReview, opened: mergeReview },
       details: {
         arguments: mergeReview,
@@ -231,7 +230,6 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
   [
     "locations_create",
     createView(
-      "Create Grocy locations",
       location,
       "location",
       (item) =>
@@ -243,13 +241,12 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
       true
     ),
   ],
-  ["locations_list", lists("List Grocy storage locations", "storage locations", "location")],
-  ["product_groups_create", createView("Create Grocy product groups", named, "productgroup", undefined, true)],
-  ["product_groups_list", lists("List Grocy product groups", "product groups", "productgroup")],
+  ["locations_list", lists("storage locations", "location")],
+  ["product_groups_create", createView(named, "productgroup", undefined, true)],
+  ["product_groups_list", lists("product groups", "productgroup")],
   [
     "quantity_units_create",
     createView(
-      "Create Grocy quantity units",
       quantityUnit,
       "quantityunit",
       (item) => (
@@ -261,4 +258,4 @@ export const grocyCatalogRenderers: ReadonlyMap<string, ActionPresentation> = ne
       true
     ),
   ],
-]);
+];

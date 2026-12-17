@@ -99,7 +99,12 @@ export function resolveIdentifiers({ scopes }, isExternal) {
 }
 
 export function literalKey(node) {
-  if (node.regex) return `r:${node.regex.pattern}/${node.regex.flags}`;
+  if (node.regex) {
+    // Both the key and pattern would lose the same surrogate in Lean's JSON
+    // decoder, so comparing them after decoding cannot protect .source.
+    if (!node.regex.pattern.isWellFormed()) throw new Error("RegExp pattern contains an isolated UTF-16 surrogate");
+    return `r:${node.regex.pattern}/${node.regex.flags}`;
+  }
   if (node.bigint !== undefined) return `bi:${node.bigint}`;
   if (node.value === null) return "null";
   // Lean's JSON decoder replaces isolated surrogates with U+FFFD. Keep a

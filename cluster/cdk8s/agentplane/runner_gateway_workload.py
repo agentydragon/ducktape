@@ -22,19 +22,20 @@ from cdk8s_plus_34 import (
 )
 from constructs import Construct
 
-from agentplane.identity.auth.delegation import ServiceDelegation, ServiceDelegator
+from agentplane.identity.auth import delegation_pb2
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
     GATEWAY_SESSIONS_URI,
+    HISTORY_SERVICE_URI,
     NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
-    PolicyServicePeer,
 )
-from agentplane.session_dispatcher.settings import CentralSamplerTarget, IdentityClaims, Settings
+from agentplane.session_dispatcher import config_pb2
 from agentplane.subjects import ServiceAccountRef
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
@@ -44,6 +45,7 @@ from cluster.cdk8s.agentplane import (
     database,
     egress,
     environment_service,
+    history_service,
     notifications,
     policy_controller,
     runner_gateway,
@@ -53,12 +55,16 @@ from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_database import Database
 from cluster.cdk8s.agentplane.service_workload import ServiceWorkload, add_service_workload
 from cluster.cdk8s.config_format import yaml_config
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
-_SESSIONS_IMAGE = "git.allegedly.works/ducktape-ci/agentplane-sessions:unset"
+_SESSIONS_IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-sessions:unset"
+
+CONFIG_FILE_ENV = "AGENTPLANE_SESSIONS_CONFIG_FILE"
+DATABASE_URL_ENV = "AGENTPLANE_SESSIONS_DISPATCHER_DATABASE_URL"
 
 _DEFAULT_MEMORY_REQUEST = Size.mebibytes(256)
 _DEFAULT_MEMORY_LIMIT = Size.gibibytes(1)
@@ -118,10 +124,12 @@ def _add_dispatcher_workload(
         ),
         create_service=False,
         telemetry_enabled=True,
+        metrics_enabled=True,
         service_account=service_account,
         automount_service_account_token=False,
         registry_secret_name=registry_secret_name,
         placement=placement,
+        go_memory_limit=True,
     )
     # Preserve the OpenTelemetry service identity across the deployment rename.
     workload.container.env.add_variable("OTEL_SERVICE_NAME", EnvValue.from_value("runner-gateway"))
@@ -142,10 +150,11 @@ class RunnerGateway(Construct):
         dispatcher_callers: Mapping[ServiceAccountRef, Pods],
         orchestration_callers: Mapping[ServiceAccountRef, Pods],
         delegation_actor: ServiceAccountRef | None,
-        registry_secret_name: str | None = "forgejo-images-creds",
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         container_env: Mapping[str, EnvValue] | None = None,
         memory_request: Size = _DEFAULT_MEMORY_REQUEST,
+        handoff_history_target: str | None = None,
         memory_limit: Size | None = _DEFAULT_MEMORY_LIMIT,
     ) -> None:
         super().__init__(scope, id)
@@ -192,7 +201,7 @@ class RunnerGateway(Construct):
             env,
             endpoint=endpoint,
             image=sessions_image,
-            database_env=Settings.dispatcher_database_url_env,
+            database_env=DATABASE_URL_ENV,
             database_url=database_url,
             container_env=container_env,
             registry_secret_name=registry_secret_name,
@@ -206,7 +215,7 @@ class RunnerGateway(Construct):
         )
         client = workload_tls.mount_client_certificate(sessions, container=sessions_workload.container, name="sessions")
         central_sampler_target = (
-            CentralSamplerTarget(
+            config_pb2.CentralSampler(
                 target=central_sampler.service(namespace).authority,
                 tls=client.client_tls(CENTRAL_SAMPLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             )
@@ -215,14 +224,19 @@ class RunnerGateway(Construct):
         )
         dispatcher_service_delegation = None
         if delegation_actor is not None:
-            dispatcher_service_delegation = ServiceDelegation(
-                actors=(ServiceDelegator(spiffe_id=ACTIONS_URI, connection_provenance=False),),
+            dispatcher_service_delegation = delegation_pb2.ServiceDelegation(
+                actors=(delegation_pb2.ServiceDelegator(spiffe_id=ACTIONS_URI),),
                 methods=(
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/SubmitInput",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeModel",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ChangeReasoningEffort",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/InterruptTurn",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CreateSession",
+                    *(
+                        ("/agentplane.runner_gateway.dispatcher.SessionDispatcher/AttachSession",)
+                        if handoff_history_target
+                        else ()
+                    ),
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetSession",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/ListSessions",
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/GetDispatch",
@@ -231,23 +245,40 @@ class RunnerGateway(Construct):
                     "/agentplane.runner_gateway.dispatcher.SessionDispatcher/CancelDispatch",
                 ),
             )
-        sessions_settings = Settings(
+        sessions_settings = config_pb2.Settings(
+            subscription_limits=config_pb2.SubscriptionLimits(active_per_session=64, sessions_per_identity=64)
+            if env.subscription_rollout != "legacy"
+            else None,
             sandbox_namespace=namespace,
             policy_namespace=namespace,
             # The gateway Sessions SVID maps to the `session` claim kind in claim_owners (policy_controller.py).
-            identity_claims=IdentityClaims.ENABLED,
+            identity_claims="enabled",
             identity_claim_sync_interval_seconds=60,
             identity_claim_timeout_seconds=5,
-            policy_service=PolicyServicePeer(
+            policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             ),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
             runner_control_target_template=environment_service.environments_service(namespace).authority,
-            dispatcher_service_callers=dispatcher_service_callers,
+            dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,
+            # The defaults the file has always spelled out.
+            max_queued_per_session=1000,
+            dispatcher_watch_lease_seconds=300,
+            mailbox_message_body_limit_bytes=32 * 1024,
+            mailbox_notice_quiet_seconds=2,
+            mailbox_notice_max_wait_seconds=10,
+            unacknowledged_mailbox_messages_per_sender=128,
+            runner_request_timeout_seconds=10,
             central_sampler=central_sampler_target,
+            handoff_history=config_pb2.HandoffHistory(
+                target=handoff_history_target,
+                tls=client.client_tls(HISTORY_SERVICE_URI, client_uri=GATEWAY_SESSIONS_URI),
+            )
+            if handoff_history_target
+            else None,
         )
         SettingsFile(
             sessions,
@@ -255,7 +286,7 @@ class RunnerGateway(Construct):
             metadata=ApiObjectMetadata(name="sessions-settings", namespace=namespace),
             content=yaml_config(sessions_settings),
             path="/etc/agentplane-sessions/settings/settings.yaml",
-        ).mount_into(sessions_workload.container, env=Settings.config_file_env)
+        ).mount_into(sessions_workload.container, env=CONFIG_FILE_ENV)
 
     def add_platform_resources(self) -> None:
         """Add the fleet Cilium fences around the shared Gateway listeners."""
@@ -270,6 +301,7 @@ class RunnerGateway(Construct):
             database.egress(self.env),
             policy_controller.tls_service(namespace).egress(),
             environment_service.environments_service(namespace).egress(),
+            *([history_service.service(namespace).egress()] if self.env.native_session_handoff else []),
             *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
         ]
         NetworkPolicy(
@@ -321,6 +353,7 @@ def serving_chart(app: App, *, env: Environment) -> Chart:
         env,
         database_url=Database.SESSION_DISPATCHER.url(chart, namespace=env.namespace),
         sessions_image=_SESSIONS_IMAGE,
+        handoff_history_target=history_service.service(env.namespace).authority if env.native_session_handoff else None,
         dispatcher_callers=callers | orchestration | dispatcher_delegation,
         orchestration_callers=orchestration,
         delegation_actor=delegation_actor,

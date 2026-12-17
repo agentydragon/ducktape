@@ -5,35 +5,134 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/testing/wiretest"
+	"google.golang.org/protobuf/proto"
 )
 
 type observationSink struct {
 	batches  []int
 	events   []*eventpb.Event
 	progress []bool
+	head     bool
+	wire     []byte
+	payloads []protocol.ProviderEvidence
 }
 
-func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord) error {
+func (s *observationSink) RecordBatch(_ context.Context, records []protocol.EvidenceRecord, next protocol.ReadyWire) error {
+	records = next.AppendTo(records)
 	s.batches = append(s.batches, len(records))
 	for _, r := range records {
 		s.events = append(s.events, r.Observations...)
 		s.progress = append(s.progress, r.SemanticProgress)
+		s.payloads = append(s.payloads, r.Payload)
+		switch payload := r.Payload.(type) {
+		case protocol.HTTPResponseHead:
+			s.head = true
+		case protocol.WireBytes:
+			s.wire = append(s.wire, payload.Bytes...)
+		}
 	}
 	return nil
 }
 
+func TestProviderCanOmitRawHTTPBodyCapture(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("content-type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"id\":\"chat_fixture\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"parsed\"},\"finish_reason\":\"stop\"}]}\n\n")
+		_, _ = io.WriteString(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+
+	sink := &observationSink{}
+	result, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	if err != nil || result == nil {
+		t.Fatalf("result=%+v error=%v", result, err)
+	}
+	if !sink.head || len(sink.wire) != 0 {
+		t.Fatalf("head=%t raw wire=%q", sink.head, sink.wire)
+	}
+	if len(sink.events) == 0 || !slices.ContainsFunc(sink.events, func(event *eventpb.Event) bool { return event.GetTextDelta().GetText() == "parsed" }) {
+		t.Fatalf("parsed observations were lost with raw capture omitted: %v", sink.events)
+	}
+	for _, payload := range sink.payloads {
+		if _, ok := payload.(protocol.WireBytes); ok {
+			t.Fatal("raw provider bytes were persisted despite OmitHTTPBodyCapture")
+		}
+	}
+}
+
+func TestProviderHTTPErrorEvidenceDoesNotDuplicateBody(t *testing.T) {
+	const body = "malformed private provider diagnostic"
+	for _, omitCapture := range []bool{false, true} {
+		t.Run(map[bool]string{false: "capture", true: "omit_capture"}[omitCapture], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("x-request-id", "req_chat_fixture")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, body)
+			}))
+			defer server.Close()
+
+			sink := &observationSink{}
+			_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), sink, nil, false,
+				protocol.ProviderHooks{OmitHTTPBodyCapture: omitCapture})
+			var failure *protocol.ProviderFailure
+			if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRejected {
+				t.Fatalf("HTTP 400 error=%v, want a provider rejection", err)
+			}
+			if reason := err.Error(); !strings.Contains(reason, "HTTP 400") || !strings.Contains(reason, "req_chat_fixture") || strings.Contains(reason, body) {
+				t.Fatalf("failure reason %q, want status and request ID without the non-JSON body", reason)
+			}
+			wantWire := body
+			if omitCapture {
+				wantWire = ""
+			}
+			if string(sink.wire) != wantWire || !sink.head {
+				t.Fatalf("raw wire=%q head=%t, want wire=%q and a durable response head", sink.wire, sink.head, wantWire)
+			}
+		})
+	}
+}
+
+func TestProviderRetryAfterSurvivesHTTPBodyCaptureOptOut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = io.WriteString(w, "private rate limit details")
+	}))
+	defer server.Close()
+
+	_, err := Sample(t.Context(), server.Client(), server.URL, "Bearer fixture", []byte(`{}`), &observationSink{}, nil, false,
+		protocol.ProviderHooks{OmitHTTPBodyCapture: true})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureRateLimited || failure.RetryAfter != 5*time.Second {
+		t.Fatalf("HTTP 429 error=%v, want rate-limited failure with Retry-After 5s", err)
+	}
+}
+
 const compactionTestPrompt = "Write a handoff."
 
-var compactionTestReplacement = CompactionReplacement{
-	Role: "assistant", Template: "Summary of earlier conversation:\n{{.Summary}}",
+var compactionTestReplacement = &samplerconfig.ChatCompactionReplacement{
+	Role: proto.String("assistant"), Template: proto.String("Summary of earlier conversation:\n{{.Summary}}"),
+}
+
+func compactionConfig(maxTokens, keepRecentTokens int, prompt string, replacement *samplerconfig.ChatCompactionReplacement) *samplerconfig.ChatCompaction {
+	return &samplerconfig.ChatCompaction{
+		MaxTokens: proto.Int32(int32(maxTokens)), KeepRecentTokens: proto.Int32(int32(keepRecentTokens)),
+		SummaryPromptTemplate: proto.String(prompt), Replacement: replacement,
+	}
 }
 
 func TestStreamingReasoningObservations(t *testing.T) {
@@ -175,29 +274,34 @@ func TestStreamCompletion(t *testing.T) {
 	const reasoning = `{"id":"chat","choices":[{"delta":{"reasoning_content":"checking"}}]}`
 	const stop = `{"id":"chat","choices":[{"delta":{"content":"Done"},"finish_reason":"stop"}]}`
 	for _, tc := range []struct {
-		name      string
-		frames    []string
-		transient bool
-		fails     bool
+		name   string
+		frames []string
+		// failure is the expected ProviderFailure kind; empty means the stream completes.
+		failure protocol.ProviderFailureKind
 	}{
 		{name: "clean stop", frames: []string{stop, "[DONE]"}},
-		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, fails: true},
-		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, fails: true},
-		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, fails: true},
-		{name: "truncated after tool delta", frames: []string{tool}, transient: true, fails: true},
-		{name: "truncated after finish reason", frames: []string{tool, callFinish}, transient: true, fails: true},
-		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, transient: true, fails: true},
-		{name: "contradictory finish reason", frames: []string{tool, stop, "[DONE]"}, fails: true},
-		{name: "output limit", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"length"}]}`, "[DONE]"}, transient: true, fails: true},
-		{name: "unfinished function arguments", frames: []string{strings.Replace(tool, `"arguments":"{}"`, `"arguments":"{"`, 1), callFinish, "[DONE]"}, transient: true, fails: true},
-		{name: "provider error", frames: []string{`{"error":{"message":"completion aborted"}}`}, fails: true},
+		{name: "changing response identity", frames: []string{reasoning, strings.Replace(stop, `"id":"chat"`, `"id":"other"`, 1), "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "changing call identity", frames: []string{tool, strings.Replace(tool, `"id":"a"`, `"id":"b"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "skipped tool index", frames: []string{strings.Replace(tool, `"index":0`, `"index":1`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "truncated after tool delta", frames: []string{tool}, failure: protocol.ProviderFailureTruncated},
+		{name: "truncated after finish reason", frames: []string{tool, callFinish}, failure: protocol.ProviderFailureTruncated},
+		{name: "done without finish reason", frames: []string{reasoning, "[DONE]"}, failure: protocol.ProviderFailureTruncated},
+		{name: "tool calls finish without tool deltas", frames: []string{reasoning, callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "contradictory finish reason", frames: []string{tool, stop, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "unsupported finish reason", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"partial"},"finish_reason":"vendor_future_stop"}]}`, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "output limit", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"length"}]}`, "[DONE]"}, failure: protocol.ProviderFailureOutputLimit},
+		{name: "content filter", frames: []string{`{"id":"chat","choices":[{"delta":{"content":"Partial"},"finish_reason":"content_filter"}]}`, "[DONE]"}, failure: protocol.ProviderFailureContentFilter},
+		{name: "refusal", frames: []string{`{"id":"chat","choices":[{"delta":{"role":"assistant","refusal":"I can't help"}}]}`, `{"id":"chat","choices":[{"delta":{"refusal":" with that."},"finish_reason":"stop"}]}`, "[DONE]"}, failure: protocol.ProviderFailureRefusal},
+		{name: "unfinished function arguments", frames: []string{strings.Replace(tool, `"arguments":"{}"`, `"arguments":"{"`, 1), callFinish, "[DONE]"}, failure: protocol.ProviderFailureMalformedOutput},
+		{name: "provider error without code", frames: []string{`{"error":{"message":"completion aborted"}}`}, failure: protocol.ProviderFailureRejected},
+		{name: "provider server error", frames: []string{reasoning, `{"error":{"code":"server_error","message":"upstream failed"}}`}, failure: protocol.ProviderFailureServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := readStream(t.Context(), sse(tc.frames...), nil, false, protocol.ProviderHooks{})
-			if tc.fails {
-				var transient *protocol.ProviderTransientError
-				if result != nil || err == nil || errors.As(err, &transient) != tc.transient {
-					t.Fatalf("result=%+v error=%v", result, err)
+			if tc.failure != "" {
+				var failure *protocol.ProviderFailure
+				if result != nil || !errors.As(err, &failure) || failure.Kind != tc.failure {
+					t.Fatalf("result=%+v error=%v, want failure kind %q", result, err, tc.failure)
 				}
 				return
 			}
@@ -209,15 +313,6 @@ func TestStreamCompletion(t *testing.T) {
 				t.Fatalf("clean stop should complete the turn: %v", err)
 			}
 		})
-	}
-}
-
-func TestUnsupportedFinishReason(t *testing.T) {
-	const frame = `{"id":"chat","choices":[{"delta":{"content":"partial"},"finish_reason":"vendor_future_stop"}]}`
-	result, err := readStream(t.Context(), sse(frame, "[DONE]"), nil, false, protocol.ProviderHooks{})
-	var failure *protocol.KnownFailureError
-	if result != nil || !errors.As(err, &failure) || failure.Error() != `Chat Completions returned an unsupported finish_reason: "vendor_future_stop"` {
-		t.Fatalf("result=%v error=%v", result, err)
 	}
 }
 
@@ -279,7 +374,7 @@ func TestCompactionKeepsOnlyRecentUsers(t *testing.T) {
 		t.Fatal("assistant and tool messages are compactable even when all users fit")
 	}
 	budget := userMessageTokens(recent)
-	plan, err := c.PrepareCompaction(CompactionConfig{KeepRecentTokens: &budget, Replacement: compactionTestReplacement})
+	plan, err := c.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +383,7 @@ func TestCompactionKeepsOnlyRecentUsers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []struct {
-		finish  string
+		finish  FinishReason
 		content string
 	}{
 		{finish: "tool_calls", content: "stray call"},
@@ -338,10 +433,7 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	config := CompactionConfig{
-		MaxTokens: 100, KeepRecentTokens: new(16),
-		Replacement: CompactionReplacement{Role: "user", Template: "Handoff: {{.Summary}}"},
-	}
+	config := compactionConfig(100, 16, "", &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Handoff: {{.Summary}}")})
 	plan, err := state.PrepareCompaction(config)
 	if err != nil {
 		t.Fatal(err)
@@ -360,7 +452,7 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	if err := restored.AppendContextRecords(items); err != nil {
 		t.Fatal(err)
 	}
-	if restored.CanCompact(config.RecentTokenBudget()) {
+	if restored.CanCompact(int(config.GetKeepRecentTokens())) {
 		t.Fatal("reloaded user summary triggered compaction by itself")
 	}
 	if err := restored.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: strings.Repeat("new work ", 100)}}, protocol.RecordOrigin{}); err != nil {
@@ -428,7 +520,7 @@ func TestCompactionPreservesAuthorshipAcrossRestore(t *testing.T) {
 	if err := restored.AppendRecords([]json.RawMessage{json.RawMessage(`{"role":"assistant","content":"` + strings.Repeat("old answer ", 100) + `"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	plan, err := restored.PrepareCompaction(CompactionConfig{KeepRecentTokens: &budget, Replacement: compactionTestReplacement})
+	plan, err := restored.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,11 +554,8 @@ func TestCompactionTruncatesOversizeUserWithinBudget(t *testing.T) {
 		if err := context.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: user}}, protocol.RecordOrigin{}); err != nil {
 			t.Fatal(err)
 		}
-		config := CompactionConfig{
-			MaxTokens: 64, KeepRecentTokens: &budget,
-			SummaryPromptTemplate: compactionTestPrompt, Replacement: compactionTestReplacement,
-		}
-		if err := config.Validate(); err != nil {
+		config := compactionConfig(64, budget, compactionTestPrompt, compactionTestReplacement)
+		if err := ValidateCompaction(config); err != nil {
 			t.Fatal(err)
 		}
 		plan, err := context.PrepareCompaction(config)
@@ -491,52 +580,22 @@ func TestCompactionTruncatesOversizeUserWithinBudget(t *testing.T) {
 	}
 }
 
-func TestCompactionBudgetSettings(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		tokens *int
-		want   int
-	}{
-		{name: "explicit token budget", tokens: new(200), want: 200},
-		{name: "missing budget"},
-		{name: "zero token budget", tokens: new(0)},
-		{name: "below truncation framing", tokens: new(8)},
-		{name: "minimum budget", tokens: new(9), want: 9},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			config := CompactionConfig{
-				MaxTokens: 100, KeepRecentTokens: tc.tokens,
-				SummaryPromptTemplate: compactionTestPrompt, Replacement: compactionTestReplacement,
-			}
-			err := config.Validate()
-			if tc.want == 0 && err == nil || tc.want > 0 && (err != nil || config.RecentTokenBudget() != tc.want) {
-				t.Fatalf("configured budget = %d, err = %v; want valid budget of %d", config.RecentTokenBudget(), err, tc.want)
-			}
-		})
-	}
-}
-
 func TestCompactionRejectsInvalidTemplates(t *testing.T) {
 	for _, tc := range []struct {
-		name        string
-		prompt      string
-		replacement CompactionReplacement
-		wantError   string
+		name      string
+		prompt    string
+		template  string
+		wantError string
 	}{
-		{"missing prompt", "", compactionTestReplacement, "summary_prompt_template"},
-		{"bad prompt field", "{{.Unknown}}", compactionTestReplacement, "summary_prompt_template"},
-		{"missing replacement", compactionTestPrompt, CompactionReplacement{}, "replacement role"},
-		{"missing replacement template", compactionTestPrompt, CompactionReplacement{Role: "user"}, "replacement.template"},
-		{"bad replacement syntax", compactionTestPrompt, CompactionReplacement{Role: "user", Template: "{{"}, "replacement.template"},
-		{"summary omitted", compactionTestPrompt, CompactionReplacement{Role: "user", Template: "No handoff"}, "include the summary"},
-		{"system message", compactionTestPrompt, CompactionReplacement{Role: "system", Template: "{{.Summary}}"}, "replacement role"},
+		{"blank prompt", " ", compactionTestReplacement.GetTemplate(), "summary_prompt_template"},
+		{"bad prompt field", "{{.Unknown}}", compactionTestReplacement.GetTemplate(), "summary_prompt_template"},
+		{"blank replacement template", compactionTestPrompt, " ", "replacement.template"},
+		{"bad replacement syntax", compactionTestPrompt, "{{", "replacement.template"},
+		{"summary omitted", compactionTestPrompt, "No handoff", "include the summary"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			config := CompactionConfig{
-				MaxTokens: 100, KeepRecentTokens: new(32),
-				SummaryPromptTemplate: tc.prompt, Replacement: tc.replacement,
-			}
-			if err := config.Validate(); err == nil || !strings.Contains(err.Error(), tc.wantError) {
+			replacement := &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String(tc.template)}
+			if err := ValidateCompaction(compactionConfig(100, 32, tc.prompt, replacement)); err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("config validation = %v; want %q", err, tc.wantError)
 			}
 		})
@@ -557,7 +616,7 @@ func TestCompactionCarriesOriginsWithRetainedMessages(t *testing.T) {
 		{Role: "user", Content: newest, Origin: recentSource},
 	}}
 	budget := userMessageTokens(newest) + userMessageTokens(legacy) + 16
-	plan, err := state.PrepareCompaction(CompactionConfig{KeepRecentTokens: &budget, Replacement: compactionTestReplacement})
+	plan, err := state.PrepareCompaction(compactionConfig(0, budget, "", compactionTestReplacement))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,5 +640,15 @@ func TestCompactionCarriesOriginsWithRetainedMessages(t *testing.T) {
 	}
 	if state.OriginAt(0) != userSource || state.messages[0].Content != strings.Repeat("🧪", 200) {
 		t.Fatal("compaction changed the original data")
+	}
+}
+
+func TestStreamErrorChunkReasonIsBoundedProviderError(t *testing.T) {
+	long := "provider-diagnostic " + strings.Repeat("x", 2000)
+	_, err := readStream(t.Context(), sse(`{"id":"chat","choices":[{"delta":{"content":"private-sentinel"}}]}`,
+		`{"error":{"code":"context_length_exceeded","message":"`+long+`"}}`), nil, false, protocol.ProviderHooks{})
+	var failure *protocol.ProviderFailure
+	if !errors.As(err, &failure) || failure.Kind != protocol.ProviderFailureContextOverflow || !strings.Contains(err.Error(), "context_length_exceeded: provider-diagnostic") || len(err.Error()) > 500 || strings.Contains(err.Error(), "private-sentinel") {
+		t.Fatalf("stream error chunk failure=%q, want a context overflow failure with a bounded provider error and no stream output", err)
 	}
 }

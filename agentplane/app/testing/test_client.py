@@ -301,19 +301,18 @@ async def test_create_session_preserves_override_presence(
 
     async with _app(opened, requests=observed) as (client, _):
         await client.create_session(
-            "demo",
             session_id,
             sandbox_uid=sandbox_uid,
-            identity_name="demo-identity",
+            identity_uid="demo-identity-uid",
             overrides=overrides,
             setup_script=setup_script,
         )
 
+    assert observed[0].startswith(f"POST /environment-uids/{sandbox_uid}/sessions ")
     body = json.loads(observed[0].split("\r\n\r\n", 1)[1])
     assert body == {
         "session_id": str(session_id),
-        "sandbox_uid": str(sandbox_uid),
-        "identity_name": "demo-identity",
+        "identity_uid": "demo-identity-uid",
         "spec": overrides or {},
         **({"setup_script": setup_script} if setup_script is not None else {}),
     }
@@ -346,16 +345,21 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
                             "template": "linux",
                             "policySets": [],
                             "inboxTags": [],
-                            "sessionDefaults": {
-                                "harness": "HARNESS_CODEX",
-                                "model": "model-a",
-                                "cwd": "/workspace",
-                                "instructions": "",
-                                "setupScript": "",
-                            },
-                            "bootstrap": "",
+                            "threadPreset": "default",
+                            "bootstrap": None,
                         }
-                    ]
+                    ],
+                    "threadPresets": {
+                        "default": {
+                            "title": "Default",
+                            "harness": "HARNESS_CODEX",
+                            "model": "model-a",
+                            "cwd": "/workspace",
+                            "reasoningEffort": None,
+                            "instructions": "",
+                            "setupScript": "",
+                        }
+                    },
                 }
             ).encode(),
             "application/json",
@@ -368,8 +372,9 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
     assert catalog.models[0].display_name == "Model A"
     assert catalog.harnesses == {"HARNESS_CODEX": ["model-a"]}
     (preset,) = presets_response.presets
-    assert preset.session_defaults.harness == session_pb2.HARNESS_CODEX
-    assert not preset.session_defaults.HasField("reasoning_effort")
+    thread = presets_response.thread_presets[preset.thread_preset]
+    assert thread.harness == session_pb2.HARNESS_CODEX
+    assert not thread.HasField("reasoning_effort")
 
 
 async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and_64_bit_fields() -> None:
@@ -379,7 +384,7 @@ async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and
             "200 OK",
             json.dumps(
                 {
-                    "target": {"namespace": "test-envs", "name": "test-sandbox", "uid": "sandbox-uid"},
+                    "environmentUid": "sandbox-uid",
                     "incarnationUid": "fixture-incarnation",
                     "observedAt": "2026-01-01T00:00:00Z",
                     "status": {
@@ -410,13 +415,10 @@ async def test_runtime_diagnostics_decodes_proto_json_and_preserves_optional_and
     observed: list[str] = []
     async with _app(status, requests=observed) as (client, _):
         result = await client.runtime_diagnostics(
-            identity_pb2.EnvironmentTarget(namespace="test-envs", name="test-sandbox", uid="sandbox-uid")
+            identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid")
         )
 
-    assert (
-        "GET /upstream/environments/v1/environments/test-envs/test-sandbox:runtime-diagnostics?target.uid=sandbox-uid HTTP/1.1"
-        in observed[0]
-    )
+    assert "GET /upstream/environments/v1/environment-uids/sandbox-uid:runtime-diagnostics HTTP/1.1" in observed[0]
     (process,) = result.processes
     assert process.pid == 9223372036854775807
     assert process.harness == session_pb2.HARNESS_CODEX
@@ -438,23 +440,19 @@ async def test_runtime_diagnostics_rejects_unknown_proto_json_fields() -> None:
 
     async with _app(status) as (client, _):
         with pytest.raises(ParseError, match="new_field"):
-            await client.runtime_diagnostics(
-                identity_pb2.EnvironmentTarget(namespace="test-envs", name="test-sandbox", uid="sandbox-uid")
-            )
+            await client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid"))
 
 
 @pytest.mark.parametrize(
     "invalid",
     [
-        {"target": {"namespace": "other", "name": "test-sandbox", "uid": "sandbox-uid"}},
-        {"target": {"namespace": "test-envs", "name": "other", "uid": "sandbox-uid"}},
-        {"target": {"namespace": "test-envs", "name": "test-sandbox", "uid": "replacement-uid"}},
-        {"target": None},
+        {"environmentUid": "replacement-uid"},
+        {"environmentUid": None},
         {"incarnationUid": ""},
         {"observedAt": None},
         {"status": {}},
     ],
-    ids=["namespace", "name", "uid", "missing-target", "missing-incarnation", "missing-observation", "missing-boot"],
+    ids=["uid", "missing-uid", "missing-incarnation", "missing-observation", "missing-boot"],
 )
 async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(invalid: dict[str, object]) -> None:
     async def status(_after: int, writer: asyncio.StreamWriter) -> None:
@@ -463,7 +461,7 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
             "200 OK",
             json.dumps(
                 {
-                    "target": {"namespace": "test-envs", "name": "test-sandbox", "uid": "sandbox-uid"},
+                    "environmentUid": "sandbox-uid",
                     "incarnationUid": "fixture-incarnation",
                     "observedAt": "2026-01-01T00:00:00Z",
                     "status": {"environmentRuntimeBootId": "boot-1"},
@@ -475,9 +473,7 @@ async def test_runtime_diagnostics_refuses_mismatched_or_incomplete_evidence(inv
 
     async with _app(status) as (client, _):
         with pytest.raises(RuntimeError, match="Runtime evidence"):
-            await client.runtime_diagnostics(
-                identity_pb2.EnvironmentTarget(namespace="test-envs", name="test-sandbox", uid="sandbox-uid")
-            )
+            await client.runtime_diagnostics(identity_pb2.EnvironmentTarget(name="test-sandbox", uid="sandbox-uid"))
 
 
 def _entry(cursor: int) -> event_log_pb2.EventEntry:
@@ -765,8 +761,8 @@ async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
     async def snapshots(after: int, writer: asyncio.StreamWriter) -> None:
         del after
         body = (
-            b'{"result":{"snapshot":{"environments":[{"target":{"namespace":"ns","name":"one","uid":"u1"}}]}}}\n'
-            b'{"result":{"snapshot":{"environments":[{"target":{"namespace":"ns","name":"two","uid":"u2"}}]}}}\n'
+            b'{"result":{"snapshot":{"environments":[{"name":"one","uid":"u1"}]}}}\n'
+            b'{"result":{"snapshot":{"environments":[{"name":"two","uid":"u2"}]}}}\n'
             b'{"result":{"snapshotComplete":{}}}\n'
         )
         await _respond(writer, "200 OK", body, "application/x-ndjson")
@@ -774,31 +770,33 @@ async def test_sandbox_subscription_assembles_proto_snapshot_chunks() -> None:
     async with _app(snapshots) as (client, _):
         updates = client.sandbox_snapshots()
         snapshot = await anext(updates)
-        assert [(row.target.name, row.target.uid) for row in snapshot] == [("one", "u1"), ("two", "u2")]
+        assert [(row.name, row.uid) for row in snapshot] == [("one", "u1"), ("two", "u2")]
         with pytest.raises(RuntimeError, match="inventory stream ended"):
             await anext(updates)
 
 
-async def test_sandbox_subscription_applies_upserts_and_uid_fenced_removals() -> None:
+async def test_sandbox_subscription_applies_upserts_and_removals_by_uid() -> None:
     async def updates(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"target":{"namespace":"ns","name":"box","uid":"old"}}]}}}\n'
+            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"old"}]}}}\n'
             b'{"result":{"snapshotComplete":{}}}\n'
-            b'{"result":{"upsert":{"target":{"namespace":"ns","name":"box","uid":"new"}}}}\n'
-            b'{"result":{"removed":{"namespace":"ns","name":"box","uid":"old"}}}\n'
-            b'{"result":{"upsert":{"target":{"namespace":"ns","name":"other","uid":"u2"}}}}\n'
-            b'{"result":{"removed":{"namespace":"ns","name":"box","uid":"new"}}}\n',
+            b'{"result":{"removed":{"uid":"old"}}}\n'
+            b'{"result":{"upsert":{"name":"box","uid":"new"}}}\n'
+            b'{"result":{"removed":{"uid":"old"}}}\n'
+            b'{"result":{"upsert":{"name":"other","uid":"u2"}}}\n'
+            b'{"result":{"removed":{"uid":"new"}}}\n',
             "application/x-ndjson",
         )
 
     async with _app(updates) as (client, _):
         stream = client.sandbox_snapshots()
-        assert [(row.target.name, row.target.uid) for row in await anext(stream)] == [("box", "old")]
-        assert [(row.target.name, row.target.uid) for row in await anext(stream)] == [("box", "new")]
-        assert [(row.target.name, row.target.uid) for row in await anext(stream)] == [("box", "new"), ("other", "u2")]
-        assert [(row.target.name, row.target.uid) for row in await anext(stream)] == [("other", "u2")]
+        assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "old")]
+        assert [(row.name, row.uid) for row in await anext(stream)] == []
+        assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "new")]
+        assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "new"), ("other", "u2")]
+        assert [(row.name, row.uid) for row in await anext(stream)] == [("other", "u2")]
         await stream.aclose()
 
 
@@ -807,7 +805,7 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"target":{"namespace":"ns","name":"box","uid":"old"}}]}}}\n'
+            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"old"}]}}}\n'
             b'{"result":{"snapshotComplete":{}}}\n'
             b'{"error":{"code":14,"message":"reconnect for a current snapshot"}}\n',
             "application/x-ndjson",
@@ -817,15 +815,15 @@ async def test_sandbox_subscription_reconnects_with_a_fresh_complete_snapshot() 
         await _respond(
             writer,
             "200 OK",
-            b'{"result":{"snapshot":{"environments":[{"target":{"namespace":"ns","name":"box","uid":"new"}}]}}}\n'
+            b'{"result":{"snapshot":{"environments":[{"name":"box","uid":"new"}]}}}\n'
             b'{"result":{"snapshotComplete":{}}}\n',
             "application/x-ndjson",
         )
 
     async with _app(interrupted, restarted) as (client, _):
         stream = client.sandbox_snapshots()
-        assert [(row.target.name, row.target.uid) for row in await anext(stream)] == [("box", "old")]
-        assert [(row.target.name, row.target.uid) for row in await anext(stream)] == [("box", "new")]
+        assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "old")]
+        assert [(row.name, row.uid) for row in await anext(stream)] == [("box", "new")]
         await stream.aclose()
 
 
@@ -843,10 +841,7 @@ async def test_sandbox_subscription_does_not_reconnect_after_grpc_denial() -> No
 async def test_sandbox_subscription_rejects_an_update_before_initial_snapshot() -> None:
     async def early(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(
-            writer,
-            "200 OK",
-            b'{"result":{"upsert":{"target":{"namespace":"ns","name":"too-early","uid":"u"}}}}\n',
-            "application/x-ndjson",
+            writer, "200 OK", b'{"result":{"upsert":{"name":"too-early","uid":"u"}}}\n', "application/x-ndjson"
         )
 
     async with _app(early) as (client, _):
@@ -877,20 +872,19 @@ async def test_get_environment_uses_the_exact_generated_route_and_uid_query() ->
         await _respond(
             writer,
             "200 OK",
-            b'{"target":{"namespace":"test-ns","name":"box","uid":"target-uid"},'
+            b'{"name":"box","uid":"target-uid",'
             b'"observedState":{"operatingMode":"OPERATING_MODE_RUNNING",'
             b'"readiness":{"state":"READINESS_STATE_READY"}}}',
             "application/json",
         )
 
     async with _app(descriptor, requests=observed) as (client, _):
-        target = identity_pb2.EnvironmentTarget(namespace="test-ns", name="box", uid="target-uid")
-        environment = await client.get_environment(target)
+        environment = await client.get_environment(identity_pb2.EnvironmentTarget(name="box", uid="target-uid"))
 
-    assert environment.target == target
+    assert (environment.name, environment.uid) == ("box", "target-uid")
     assert environment.observed_state.operating_mode == environment_service_pb2.OPERATING_MODE_RUNNING
     assert environment.observed_state.readiness.state == environment_service_pb2.READINESS_STATE_READY
-    assert "GET /upstream/environments/v1/environments/test-ns/box?target.uid=target-uid HTTP/1.1" in observed[0]
+    assert "GET /upstream/environments/v1/environment-uids/target-uid HTTP/1.1" in observed[0]
 
 
 async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying() -> None:
@@ -898,19 +892,14 @@ async def test_create_sandbox_captures_the_exact_complete_ack_without_retrying()
     uid = "opaque-sandbox-uid"
 
     async def created(_after: int, writer: asyncio.StreamWriter) -> None:
-        await _respond(
-            writer,
-            "201 Created",
-            json.dumps({"namespace": "test-ns", "name": "box", "uid": str(uid)}).encode(),
-            "application/json",
-        )
+        await _respond(writer, "201 Created", json.dumps({"name": "box", "uid": str(uid)}).encode(), "application/json")
 
     async with _app(created, requests=observed) as (client, _):
         target = await client.create_sandbox(
             environment_service_pb2.CreateEnvironmentRequest(name="box", template="test-template")
         )
 
-    assert target == identity_pb2.EnvironmentTarget(namespace="test-ns", name="box", uid=str(uid))
+    assert target == identity_pb2.EnvironmentTarget(name="box", uid=str(uid))
     assert client.opened_sandbox_uids == {uid}
     assert len(observed) == 1
     assert "POST /upstream/environments/v1/environments HTTP/1.1" in observed[0]
@@ -927,7 +916,7 @@ async def test_create_session_rejects_a_different_sandbox_uid() -> None:
 
     async with _app(opened) as (client, _):
         with pytest.raises(RuntimeError, match="different Environment identity"):
-            await client.create_session("box", uuid4(), sandbox_uid="expected-uid", identity_name="box-identity")
+            await client.create_session(uuid4(), sandbox_uid="expected-uid", identity_uid="box-identity")
         assert not client.opened_sandbox_uids
 
 
@@ -935,17 +924,13 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
     observed: list[str] = []
     uid = str(uuid4())
 
-    target = identity_pb2.EnvironmentTarget(namespace="test-ns", name="box", uid=uid)
+    target = identity_pb2.EnvironmentTarget(name="box", uid=uid)
 
     async def accepted(_after: int, writer: asyncio.StreamWriter) -> None:
         await _respond(writer, "200 OK", b"{}", "application/json")
 
     async def resumed(_after: int, writer: asyncio.StreamWriter) -> None:
-        body = {
-            "target": {"namespace": "test-ns", "name": "box", "uid": uid},
-            "outcome": "RESUME_OUTCOME_REQUESTED",
-            "wakeGeneration": "8",
-        }
+        body = {"environmentUid": uid, "outcome": "RESUME_OUTCOME_REQUESTED", "wakeGeneration": "8"}
         await _respond(writer, "200 OK", json.dumps(body).encode(), "application/json")
 
     async with _app(accepted, resumed, accepted, requests=observed) as (client, _):
@@ -953,20 +938,18 @@ async def test_sandbox_mutations_carry_the_expected_uid() -> None:
         response = await client.resume_sandbox(target)
         await client.delete_sandbox(target)
 
-    assert response.target == target
+    assert response.environment_uid == uid
     assert response.outcome == environment_service_pb2.RESUME_OUTCOME_REQUESTED
     assert response.HasField("wake_generation")
     assert response.wake_generation == 8
 
     paths_and_methods = [request.split("\r\n", 1)[0] for request in observed]
     assert paths_and_methods == [
-        "POST /upstream/environments/v1/environments/test-ns/box:suspend HTTP/1.1",
-        "POST /upstream/environments/v1/environments/test-ns/box:resume HTTP/1.1",
-        f"DELETE /upstream/environments/v1/environments/test-ns/box?target.uid={uid} HTTP/1.1",
+        f"POST /upstream/environments/v1/environment-uids/{uid}:suspend HTTP/1.1",
+        f"POST /upstream/environments/v1/environment-uids/{uid}:resume HTTP/1.1",
+        f"DELETE /upstream/environments/v1/environment-uids/{uid} HTTP/1.1",
     ]
-    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed[:2]] == [
-        {"target": {"namespace": "test-ns", "name": "box", "uid": uid}}
-    ] * 2
+    assert [json.loads(request.split("\r\n\r\n", 1)[1]) for request in observed[:2]] == [{}, {}]
 
 
 if __name__ == "__main__":

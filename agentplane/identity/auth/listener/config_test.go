@@ -1,88 +1,64 @@
 package listener
 
 import (
-	"fmt"
-	"strings"
+	"slices"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/configfile"
+	"buf.build/go/protovalidate"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 )
 
-func TestDecodeListenerAuthentication(t *testing.T) {
-	const valid = "{mode: spiffe, ca_file: /roots.pem}"
-	for _, enclosing := range []struct {
-		key     string
-		options configfile.MapstructureOptions
-	}{
-		{key: "rpc", options: configfile.MapstructureOptions{ExactFieldNames: true}},
-		{key: "RPC", options: configfile.MapstructureOptions{WeaklyTypedInput: true}},
-	} {
-		for name, test := range map[string]struct {
-			auth, errorText string
-		}{
-			"valid":               {auth: "[" + valid + "]"},
-			"unknown field":       {auth: "[{mode: spiffe, ca_file: /roots.pem, ignored: true}]", errorText: "invalid keys"},
-			"retired field":       {auth: "[{mode: spiffe, ca_file: /roots.pem, audience: ''}]", errorText: "invalid keys"},
-			"wrong mode key":      {auth: "[{Mode: spiffe, ca_file: /roots.pem}]", errorText: "authentication mode is required"},
-			"wrong case":          {auth: "[{mode: spiffe, CA_FILE: /roots.pem}]", errorText: "invalid keys"},
-			"unknown mode":        {auth: "[{mode: kubernetes_bearer}]", errorText: "unknown authentication mode"},
-			"missing mode":        {auth: "[{ca_file: /roots.pem}]", errorText: "authentication mode is required"},
-			"non-string mode":     {auth: "[{mode: true, ca_file: /roots.pem}]", errorText: "authentication mode must be a string"},
-			"empty trust roots":   {auth: "[{mode: spiffe, ca_file: ''}]", errorText: "must be a non-empty string"},
-			"missing trust roots": {auth: "[{mode: spiffe}]", errorText: "must be a non-empty string"},
-			"non-string roots":    {auth: "[{mode: spiffe, ca_file: 42}]", errorText: "ca_file"},
-		} {
-			t.Run(enclosing.key+"/"+name, func(t *testing.T) {
-				var cfg struct {
-					RPC Config `mapstructure:"rpc"`
-				}
-				yaml := fmt.Sprintf("%s:\n  listen_address: :443\n  tls: {cert_file: /cert, key_file: /key}\n  auth: %s\n",
-					enclosing.key, test.auth)
-				_, err := configfile.DecodeMapstructureYAML([]byte(yaml), &cfg, enclosing.options)
-				if test.errorText != "" {
-					if err == nil || !strings.Contains(err.Error(), test.errorText) {
-						t.Fatalf("error = %v, want %q", err, test.errorText)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := cfg.RPC.Validate(); err != nil {
-					t.Fatal(err)
-				}
-				if got := cfg.RPC.Auth[0].CAFile; got != "/roots.pem" {
-					t.Fatalf("ca_file = %q, want /roots.pem", got)
-				}
-			})
+func testListener() *listenerconfig.Listener {
+	return &listenerconfig.Listener{
+		ListenAddress: new("127.0.0.1:8443"),
+		Tls:           &listenerconfig.TLS{CertFile: new("/test/tls.crt"), KeyFile: new("/test/tls.key")},
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the legacy form once Listener.auth is reserved.
+func TestSPIFFEAuthReadsEitherForm(t *testing.T) {
+	legacy, current := testListener(), testListener()
+	legacy.Auth = []*listenerconfig.Auth{{Mode: new(SPIFFE), CaFile: new("/test/ca.crt")}}
+	current.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
+	want := peertls.Config{CertFile: "/test/tls.crt", KeyFile: "/test/tls.key", CAFile: "/test/ca.crt"}
+	for name, settings := range map[string]*listenerconfig.Listener{"auth": legacy, "spiffe": current} {
+		if err := protovalidate.Validate(settings); err != nil {
+			t.Fatalf("%s form invalid: %v", name, err)
+		}
+		if got := listenerFiles(settings); got != want {
+			t.Errorf("%s form read as %+v, want %+v", name, got, want)
 		}
 	}
 }
 
-func TestNullAuthenticationEntryFailsValidation(t *testing.T) {
-	const yaml = "listen_address: :443\ntls: {cert_file: /cert, key_file: /key}\nauth: [null]\n"
-	var cfg Config
-	if _, err := configfile.DecodeMapstructureYAML([]byte(yaml), &cfg, configfile.MapstructureOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "authentication mode is required") {
-		t.Fatalf("auth: [null] validation error = %v", err)
-	}
-}
-
-func TestInvalidAuthenticationConfigurationIsRefused(t *testing.T) {
-	for name, config := range map[string]Config{
-		"empty":                 {},
-		"no auth":               {ListenAddress: ":443"},
-		"nil auth":              {ListenAddress: ":443", Auth: []*SPIFFEAuth{nil}},
-		"duplicate":             {ListenAddress: ":443", Auth: []*SPIFFEAuth{{CAFile: "/roots.pem"}, {CAFile: "/roots.pem"}}},
-		"spiffe without tls":    {ListenAddress: ":443", Auth: []*SPIFFEAuth{{CAFile: "/roots"}}},
-		"spiffe relative roots": {ListenAddress: ":443", TLS: &TLS{CertFile: "/cert", KeyFile: "/key"}, Auth: []*SPIFFEAuth{{CAFile: "roots"}}},
-		"relative serving key":  {ListenAddress: ":443", TLS: &TLS{CertFile: "/cert", KeyFile: "key"}, Auth: []*SPIFFEAuth{{CAFile: "/roots.pem"}}},
+func TestSPIFFEAuthRefusesMixedMissingOrIncompleteForms(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*listenerconfig.Listener)
+		rules  []string
+	}{
+		"neither form": {func(*listenerconfig.Listener) {}, []string{"listener.auth_one_form"}},
+		"both forms": {func(l *listenerconfig.Listener) {
+			l.Auth = []*listenerconfig.Auth{{Mode: new(SPIFFE), CaFile: new("/test/ca.crt")}}
+			l.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
+		}, []string{"listener.auth_one_form"}},
+		"spiffe without tls": {func(l *listenerconfig.Listener) {
+			l.Tls = nil
+			l.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
+		}, []string{"listener.spiffe_requires_tls"}},
+		"spiffe without CA": {func(l *listenerconfig.Listener) {
+			l.Spiffe = &listenerconfig.SpiffeAuth{}
+		}, []string{"required"}},
+		"relative CA": {func(l *listenerconfig.Listener) {
+			l.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("test/ca.crt")}
+		}, []string{"string.prefix"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if cfg, err := config.TLSConfig("spiffe://agentplane/test"); err == nil || cfg != nil {
-				t.Fatalf("invalid configuration allowed TLS setup: config = %v, error = %v", cfg, err)
+			settings := testListener()
+			tc.change(settings)
+			if rules := settingstest.RuleIDs(t, protovalidate.Validate(settings)); !slices.Equal(rules, tc.rules) {
+				t.Errorf("violated rules %v, want %v", rules, tc.rules)
 			}
 		})
 	}

@@ -64,7 +64,7 @@ inductive ChromiumRealmSlot where
   | nativeErrorConstructor (kind : NativeErrorKind)
   deriving DecidableEq, BEq, Repr
 
-/-- Slots reserved after the existing prototype objects. The global object is host-owned. -/
+/-- Slots reserved after the existing prototype objects. -/
 inductive RealmSlot where
   | errorPrototype
   | errorConstructor
@@ -72,6 +72,8 @@ inductive RealmSlot where
   | promisePrototype
   | collectionPrototype (k : CollectionKind)
   | chromium (slot : ChromiumRealmSlot)
+  | errorFamilyProto (node : Bool) (kind : Option NativeErrorKind)
+  | errorFamilyCtor (node : Bool) (kind : Option NativeErrorKind)
   | integerViewBase
   | integerViewBaseConstructor
   | integerViewPrototype (kind : IntegerViewKind)
@@ -82,6 +84,8 @@ inductive RealmSlot where
   | domExceptionConstructorLink
   | domExceptionHostPrototype
   | functionToString
+  | mapConstructorLink
+  | setConstructorLink
   deriving DecidableEq, BEq, Repr
 
 /-- The same ordered list determines addresses and materializes the corresponding objects. -/
@@ -94,7 +98,11 @@ def realmSlots : List RealmSlot :=
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorPrototype kind)) ++
     NativeErrorKind.all.map (fun kind => .chromium (.nativeErrorConstructor kind)) ++
     [.mapIteratorPrototype, .objectConstructorLink, .functionToString, .errorConstructorLink,
-      .domExceptionConstructorLink, .domExceptionHostPrototype]
+      .domExceptionConstructorLink, .domExceptionHostPrototype] ++
+    ([false, true].flatMap fun node =>
+      (none :: NativeErrorKind.all.map some).flatMap fun kind =>
+        [.errorFamilyProto node kind, .errorFamilyCtor node kind]) ++
+    [.mapConstructorLink, .setConstructorLink]
 
 def realmSlotAddr (slot : RealmSlot) (_present : realmSlots.contains slot = true) : Addr :=
   ⟨0, arrayIteratorProto.index + 1 + realmSlots.idxOf slot⟩
@@ -115,7 +123,7 @@ def errorProto : Addr :=
 def errorConstructor : Addr :=
   realmSlotAddr .errorConstructor (by decide)
 
-/-- An empty synthetic global object. Hosts must supply a complete snapshot before use. -/
+/-- The realm's global object, with the properties ECMA-262 gives it (`SpecRealm.globalObjectObj`). -/
 def globalObject : Addr :=
   realmSlotAddr .globalObject (by decide)
 
@@ -124,6 +132,16 @@ def promiseProto : Addr :=
 
 def collectionProto (k : CollectionKind) : Addr :=
   realmSlotAddr (.collectionPrototype k) (by cases k <;> decide)
+
+/-- Both non-browser families are reserved in the same initial heap. This
+keeps linking independent of which world will read the Error binding. -/
+def errorFamilyProto (node : Bool) (kind : Option NativeErrorKind) : Addr :=
+  realmSlotAddr (.errorFamilyProto node kind) (by
+    cases node <;> cases kind <;> first | decide | rename_i k; cases k <;> decide)
+
+def errorFamilyCtor (node : Bool) (kind : Option NativeErrorKind) : Addr :=
+  realmSlotAddr (.errorFamilyCtor node kind) (by
+    cases node <;> cases kind <;> first | decide | rename_i k; cases k <;> decide)
 
 def chromiumErrorProto : Addr :=
   realmSlotAddr (.chromium .errorPrototype) (by decide)
@@ -158,11 +176,18 @@ def domExceptionHostProto : Addr := realmSlotAddr .domExceptionHostPrototype (by
 /-- A prototype-chain link to the host-owned %Error% constructor. -/
 def errorConstructorLink : Addr := realmSlotAddr .errorConstructorLink (by decide)
 
+/-- Links for the host-owned collection constructors. Their instance
+prototypes are separate mutable objects (`collectionProto`). -/
+def mapConstructorLink : Addr := realmSlotAddr .mapConstructorLink (by decide)
+def setConstructorLink : Addr := realmSlotAddr .setConstructorLink (by decide)
+
 /-- Decode a prototype link when JavaScript observes the parent value. -/
 def prototypeValue (parent : Addr) : Val :=
   if parent == objectConstructorLink then .host IntrinsicName.object
   else if parent == domExceptionConstructorLink then .host DOMException.identity
   else if parent == errorConstructorLink then .host Error.identity
+  else if parent == mapConstructorLink then .host (IntrinsicName.ofPath "Map")
+  else if parent == setConstructorLink then .host (IntrinsicName.ofPath "Set")
   else .obj parent
 
 def mapIteratorProto : Addr := realmSlotAddr .mapIteratorPrototype (by decide)

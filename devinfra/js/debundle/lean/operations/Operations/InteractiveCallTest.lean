@@ -1,0 +1,112 @@
+module
+
+import Operations.InteractiveCall
+import Operations.StartupTransfer
+import Operations.GraphRealization
+import NativeJs.Input
+
+open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
+open EsmSplit.Approaches.Operations.InteractiveCall
+
+private abbrev host : World where
+  σ := Unit
+  init := ()
+  step := fun _ _ _ s => (.unknown "unexpected primitive", s)
+  hostRef := fun
+    | .binding "choose", s => some (.identity "choose", s)
+    | _, _ => none
+  talk := fun
+    | .host "choose" (.prim .undef) [.prim (.num n)] false, s =>
+      if n == 2 then (.done (.prim (.bool true)), s) else (.unknown "wrong argument", s)
+    | _, s => (.unknown "unexpected interaction", s)
+
+private def yes : Answer := .ok (.bool true)
+private def both : Protocol := ⟨"choose", [yes, .error (.str "offline"), .ok (.bool false)]⟩
+
+private def graph (arg denial : String) : IO (GraphInput × GraphState) := do
+  let text := "const f = choose; const answer = f(" ++ arg ++ "); " ++
+    "export let value = 0; if (answer) { value = 1; } else { " ++ denial ++ " }"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource text)
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" parsed.program (some parsed.writtenImports.toList))
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  return (input, ← IO.ofExcept (GraphState.init [] "entry.mjs" input))
+
+private def comparePrograms : IO Unit := do
+  let (_, a) ← graph "2" "value = 2;"
+  let compareWith (arg denial : String) (spec : Protocol) : IO (Except String Unit) := do
+    let (_, b) ← graph arg denial
+    return (check a.installed b.installed host [] 98 1 1 spec).map fun _ => ()
+  let (_, b) ← graph "1 + 1" "value = 2;"
+  let accepted ← IO.ofExcept (check a.installed b.installed host [] 98 1 1 both)
+  let _forward := accepted.equivalent
+  let _reverse := accepted.equivalent.symm
+  let .ok () _ := Machine.runProgram host [] 100 a.installed | throw (IO.userError "ordinary startup stopped")
+  let .throw (.str "offline") _ := accepted.source.finish (.error (.str "offline"))
+    | throw (IO.userError "host throw did not skip the suffix")
+  let missed := "value = 3;"
+  -- Approval alone hides the export mutation. The full domain must reject it.
+  let _ ← IO.ofExcept (← compareWith "1 + 1" missed {both with answers := [yes]})
+  unless (← compareWith "1 + 1" missed both) matches .error "normal state changed" do
+    throw (IO.userError "missed the denial-only write")
+  unless (← compareWith "2" "throw 1;" both) matches .error "incomplete or different endings" do
+    throw (IO.userError "accepted an unexpected throw on denial")
+  let (_, firstThrow) ← graph "2" "throw 1;"
+  let (_, secondThrow) ← graph "2" "throw 2;"
+  unless check firstThrow.installed secondThrow.installed host [] 98 1 1 both matches
+      .error "exception changed" do
+    throw (IO.userError "ignored a change in thrown value")
+  unless (← compareWith "3" "value = 2;" both) matches .error "request changed" do
+    throw (IO.userError "missed a changed argument")
+  unless (← compareWith "2" "value = 2;" {both with answers := []}) matches .error "empty protocol" do
+    throw (IO.userError "closed a request with no replies")
+  let (_, stopped) ← graph "2" "unmodeled();"
+  unless check stopped.installed stopped.installed host [] 98 1 1 both matches
+      .error "incomplete or different endings" do
+    throw (IO.userError "two missing host answers counted as equivalence")
+  if (check a.installed a.installed host [] 0 1 1 both).isOk then
+    throw (IO.userError "budget exhaustion counted as equivalence")
+
+private def readback : IO Unit := do
+  let (input, initial) ← graph "1 + 1" "value = 2;"
+  let move := Operation.move ⟨"entry.mjs", "choice.mjs", [0], .exact []⟩
+  let state ← IO.ofExcept ((applyAll (·.apply · []) initial [move]).mapError toString)
+  let cert ← IO.ofExcept (check state.installed state.layout.installed host state.startupDisplay 98 1 1 both)
+  let .isTrue strength := (inferInstance : Decidable (state.layout.strength = .allOutcomes))
+    | throw (IO.userError "lost exact placement")
+  let .isTrue empty := (inferInstance : Decidable (state.promises = []))
+    | throw (IO.userError "unexpected promises")
+  have allowed : HostPromise.Worlds state.promises host := by
+    rw [empty]
+    simp [HostPromise.Worlds]
+  let (_, ⟨startup⟩) ← IO.ofExcept (state.checkSavedStartup allowed strength)
+  let checked := state.checked
+  let mut parts : List EsmSplit.ModuleFiles.OutputPart := []
+  for part in checked.parts do
+    let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
+      checked.nodes part.file.source (some part.file.name) part.renames.display)
+    parts := parts ++ [{
+      programs
+      source := part.file.source
+      sourceNodes := part.file.nodes
+      constructorOffsets := part.file.constructorOffsets
+      writtenImports := part.file.writtenImports
+      standIn := part.standIn
+      renames := part.renames
+    }]
+  IO.FS.withTempDir fun root => do
+    let result ← EsmSplit.ModuleFiles.certifyOutput (α := Unit) parts (root / "out") (root / "work")
+      fun printed => do
+        unless (printed.files.get? "choice.mjs").isSome do
+          throw (IO.userError "missing moved file")
+        IO.ofExcept (ConstructedOutput.checkNoWrittenImports printed.writtenImports)
+        let actual := GraphRealization.decode input state printed
+        let ⟨decoded⟩ ← IO.ofExcept (ConstructedOutput.checkDecodedOutput actual checked.program)
+        let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+        have files := state.readback (placementOnly := false) decoded installed (fun _ => startup)
+        have _matched := cert.installed files.certified
+        pure (.ok ())
+    IO.ofExcept result
+
+public def main : IO Unit := do
+  comparePrograms
+  readback

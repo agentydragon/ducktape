@@ -11,19 +11,23 @@ from typing import Any, Self, override
 from uuid import uuid4
 
 import grpc
-from pydantic import SecretStr
+from google.protobuf import json_format
+from google.protobuf.message import Message
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
-from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI, ClientTLS, ServerTLSListener
+from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
+from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
-from agentplane.sampler.api import sampler_admin_pb2, sampler_admin_pb2_grpc, sampler_pb2
-from agentplane.sampler.settings import AuthConfig, ConnectionConfig, ModelConfig, ResponsesConfig, Settings
+from agentplane.sampler import config_pb2
+from agentplane.sampler.api import sampler_admin_pb2_grpc, sampler_pb2
+from agentplane.sampler.testing_store import CommandSnapshot, Store
 from agentplane.testing.go_process import GrpcHealth, go_process
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import issue_workload_leaf, make_ca
+from testing.sqlalchemy_engines import postgres_async_engine
 from util.net import listen_tcp
 
 # The Session `create_request` creates.
@@ -40,11 +44,9 @@ class Request:
 class SamplerTestClient:
     harness_host: harness_host_pb2_grpc.HarnessHostStub
     admin: sampler_admin_pb2_grpc.SamplerAdminAsyncStub
+    store: Store
     target: str
-    client_tls: ClientTLS
-
-    def __getattr__(self, method: str) -> Any:
-        return getattr(self.harness_host, method)
+    client_tls: peertls_config_pb2.ClientTLS
 
 
 class Endpoint(ModelEndpoint[Request]):
@@ -76,48 +78,31 @@ def settings(
     logs: Path,
     *,
     gateway_target: str | None = None,
-    gateway_tls: ClientTLS | None = None,
+    gateway_tls: peertls_config_pb2.ClientTLS | None = None,
     history_target: str | None = None,
-    history_tls: ClientTLS | None = None,
-) -> Settings:
-    return Settings(
+    history_tls: peertls_config_pb2.ClientTLS | None = None,
+) -> config_pb2.Settings:
+    return config_pb2.Settings(
         environment_namespace="test",
         database_url=database_url,
-        listen_tls=ServerTLSListener(
+        listen_tls=peertls_config_pb2.ServerTLSListener(
             listen="127.0.0.1:0",
-            cert_file=Path("/fixture/tls.crt"),
-            key_file=Path("/fixture/tls.key"),
-            client_ca_file=Path("/fixture/ca.crt"),
+            cert_file="/fixture/tls.crt",
+            key_file="/fixture/tls.key",
+            client_ca_file="/fixture/ca.crt",
         ),
         connections={
-            "provider": ConnectionConfig(
-                base_url=endpoint, auth=AuthConfig(type="bearer", credential=SecretStr("test-key"))
+            "provider": config_pb2.Connection(
+                base_url=endpoint, auth=config_pb2.Auth(type="bearer", credential="test-key")
             )
         },
-        models={
-            "test-model": ModelConfig(
-                connection="provider",
-                provider_model="test-model",
-                reasoning_efforts={"", "high"},
-                api="responses",
-                responses=ResponsesConfig(dialect="lite"),
-                exec_encoding="freeform",
-            ),
-            "second-model": ModelConfig(
-                connection="provider",
-                provider_model="second-model",
-                reasoning_efforts={"", "high"},
-                api="responses",
-                responses=ResponsesConfig(dialect="lite"),
-                exec_encoding="freeform",
-            ),
-        },
+        models={"test-model": responses_model("test-model"), "second-model": responses_model("second-model")},
         platform_instructions="Fixture Agentplane guidance.",
         service_callers=[GATEWAY_SESSIONS_URI],
         admin_service_callers=[GATEWAY_SESSIONS_URI],
-        code_mode_host=Path(host),
+        code_mode_host=host,
         executor_codex=codex_binary,
-        logs=logs,
+        logs=str(logs),
         history_target=history_target,
         history_tls=history_tls,
         gateway_target=gateway_target,
@@ -127,6 +112,28 @@ def settings(
         max_live_sessions=2,
         rpc_timeout_seconds=10,
         lease_seconds=60,
+    )
+
+
+def with_fields[M: Message](message: M, **fields: Any) -> M:
+    """A copy of `message` whose `fields` replace its own; repeated and map fields are replaced whole."""
+    updated = type(message)()
+    updated.CopyFrom(message)
+    for name in fields:
+        updated.ClearField(name)
+    updated.MergeFrom(type(message)(**fields))
+    return updated
+
+
+def responses_model(provider_model: str) -> config_pb2.Model:
+    """A Responses Lite route on the fixture `provider` connection with freeform exec."""
+    return config_pb2.Model(
+        connection="provider",
+        provider_model=provider_model,
+        reasoning_efforts=["", "high"],
+        api="responses",
+        responses=config_pb2.Responses(dialect="lite"),
+        exec_encoding="freeform",
     )
 
 
@@ -147,11 +154,11 @@ def create_request(cwd: Path) -> harness_host_pb2.CreateSessionRequest:
 
 
 @asynccontextmanager
-async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[SamplerTestClient]:
+async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncIterator[SamplerTestClient]:
     """Run the Go binary with a verified service-SVID application listener."""
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/sampler/cmd/main_bin_/main_bin"
-    if config.database_url is None:
+    if not config.database_url:
         raise ValueError("system-test sampler settings require database_url")
     with (
         listen_tcp() as health_listener,
@@ -176,7 +183,7 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
             certificate_chain=client_cert.read_bytes(),
         )
         fd = bound.socket.fileno()
-        values = config.model_dump(mode="json", exclude_none=True)
+        values = json_format.MessageToDict(config, preserving_proto_field_name=True)
         values["database_url"] = go_postgres_url(config.database_url)
         values["health_listen"] = f"fd:{health_fd}"
         values["listen_tls"] = {
@@ -187,26 +194,28 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
         }
         values["service_callers"] = [GATEWAY_SESSIONS_URI]
         for index, (connection, connection_config) in enumerate(config.connections.items()):
-            credential = connection_config.auth.credential
-            if credential is not None:
+            if connection_config.auth.HasField("credential"):
                 # Configs are undeclared test outputs; credential contents must never be uploaded.
                 token_path = Path(credentials_directory) / f"provider-{index}.token"
-                token_path.write_text(credential.get_secret_value())
+                token_path.write_text(connection_config.auth.credential)
                 token_path.chmod(0o600)
                 auth = values["connections"][connection]["auth"]
                 auth.pop("credential", None)
                 auth["credential_file"] = str(token_path)
         config_path = directory / "sampler-config.json"
         config_path.write_text(json.dumps(values))
-        async with go_process(
-            binary,
-            env={"AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path)},
-            stderr=directory / "sampler.log",
-            readiness=GrpcHealth(port=health_port),
-            # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
-            # within shutdown_budget_seconds; a shorter grace reports that drain as a hang.
-            grace_s=config.shutdown_budget_seconds,
-            pass_fds=(fd, health_fd),
+        async with (
+            postgres_async_engine(config.database_url) as engine,
+            go_process(
+                binary,
+                env={"AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path)},
+                stderr=directory / "sampler.log",
+                readiness=GrpcHealth(port=health_port),
+                # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
+                # within shutdown_budget_seconds; a shorter grace reports that drain as a hang.
+                grace_s=config.shutdown_budget_seconds,
+                pass_fds=(fd, health_fd),
+            ),
         ):
             target = f"localhost:{bound.port}"
             channel = grpc.aio.secure_channel(target, client_credentials)
@@ -214,38 +223,62 @@ async def go_sampler(config: Settings, directory: Path) -> AsyncIterator[Sampler
                 yield SamplerTestClient(
                     harness_host=harness_host_pb2_grpc.HarnessHostStub(channel),
                     admin=sampler_admin_pb2_grpc.SamplerAdminStub(channel),
+                    store=Store(engine),
                     target=target,
-                    client_tls=ClientTLS(
-                        ca_file=ca_file,
+                    client_tls=peertls_config_pb2.ClientTLS(
+                        ca_file=str(ca_file),
                         server_uri=CENTRAL_SAMPLER_URI,
-                        cert_file=client_cert,
-                        key_file=client_key,
+                        cert_file=str(client_cert),
+                        key_file=str(client_key),
                         client_uri=GATEWAY_SESSIONS_URI,
                     ),
                 )
 
 
 @asynccontextmanager
-async def service(config: Settings) -> AsyncIterator[SamplerTestClient]:
-    async with go_sampler(config, config.logs / ("go-sampler-" + uuid4().hex)) as stub:
+async def service(config: config_pb2.Settings) -> AsyncIterator[SamplerTestClient]:
+    async with go_sampler(config, Path(config.logs) / ("go-sampler-" + uuid4().hex)) as stub:
         yield stub
 
 
 async def follow_until(
     stub: SamplerTestClient, session_id: str, matches: Callable[[event_pb2.Event], bool], *, timeout_s: float
 ) -> list[event_pb2.Event]:
-    """Follow the Session's events through the first one `matches` accepts; return every event seen."""
+    """Poll the local journal through the first event `matches` accepts; return every event seen."""
     events: list[event_pb2.Event] = []
-    stream = stub.admin.FollowEvents(sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True))
-    try:
-        async with asyncio.timeout(timeout_s):
-            async for frame in stream:
-                events.append(frame.entry.event)
-                if matches(frame.entry.event):
-                    return events
-    finally:
-        stream.cancel()
+    async with asyncio.timeout(timeout_s):
+        async for event in _journal_events(stub, session_id):
+            events.append(event)
+            if matches(event):
+                return events
     raise AssertionError("event stream ended before a matching event")
+
+
+async def _journal_events(
+    stub: SamplerTestClient, session_id: str, *, through: int | None = None
+) -> AsyncIterator[event_pb2.Event]:
+    """Read a contiguous prefix, polling for more entries only when following a live turn."""
+    cursor = 0
+    while through is None or cursor < through:
+        limit = 256 if through is None else min(256, through - cursor)
+        entries = await stub.store.events(session_id, cursor, limit=limit)
+        if not entries:
+            if through is not None:
+                raise AssertionError(f"local journal ended at cursor {cursor} before snapshot cursor {through}")
+            await asyncio.sleep(0.05)
+            continue
+        for entry in entries:
+            if entry.cursor != cursor + 1:
+                raise AssertionError(f"local journal cursor gap: expected {cursor + 1}, got {entry.cursor}")
+            cursor = entry.cursor
+            yield entry.event
+
+
+async def recorded_events(stub: SamplerTestClient, session_id: str) -> list[event_pb2.Event]:
+    """Read only events committed when the snapshot started."""
+    async with asyncio.timeout(10):
+        through = (await stub.store.get_session(session_id)).cursor
+        return [event async for event in _journal_events(stub, session_id, through=through)]
 
 
 async def turn_completed(
@@ -262,19 +295,12 @@ async def turn_completed(
 
 
 async def wait_for_command(
-    stub: SamplerTestClient,
-    session_id: str,
-    command_id: str,
-    outcome: sampler_pb2.CommandOutcome,
-    *,
-    timeout_s: float = 10,
-) -> sampler_admin_pb2.GetCommandResponse:
+    store: Store, session_id: str, command_id: str, outcome: sampler_pb2.CommandOutcome, *, timeout_s: float = 10
+) -> CommandSnapshot:
     """Poll the command until it records `outcome`."""
 
-    async def read_command() -> sampler_admin_pb2.GetCommandResponse:
-        command = await stub.admin.GetCommand(
-            sampler_admin_pb2.GetCommandRequest(session_id=session_id, command_id=command_id), timeout=10
-        )
+    async def read_command() -> CommandSnapshot:
+        command = await store.get_command(session_id, command_id)
         assert command.outcome == outcome, f"{command_id=} {outcome=} {command=}"
         return command
 
@@ -297,31 +323,40 @@ async def follow_turn(stub: SamplerTestClient, session_id: str, turn_id: str, *,
     texts: dict[str, str] = {}
     assistant_items: set[str] = set()
     active = False
-    stream = stub.admin.FollowEvents(sampler_admin_pb2.FollowEventsRequest(session_id=session_id, follow=True))
-    try:
-        async with asyncio.timeout(timeout_s):
-            async for frame in stream:
-                event = frame.entry.event
-                if event.HasField("turn_started"):
-                    active = event.turn_started.turn_id == turn_id
-                if not active:
-                    continue
-                if event.HasField("item_started") and event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
-                    assistant_items.add(event.item_started.item_id)
-                elif event.HasField("item_completed") and event.item_completed.HasField("text"):
-                    texts[event.item_completed.item_id] = event.item_completed.text
-                elif event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
-                    return Turn(
-                        completed=event.turn_completed,
-                        assistant_text=[text for item, text in texts.items() if item in assistant_items],
-                    )
-    finally:
-        stream.cancel()
+    async with asyncio.timeout(timeout_s):
+        async for event in _journal_events(stub, session_id):
+            if event.HasField("turn_started"):
+                active = event.turn_started.turn_id == turn_id
+            if not active:
+                continue
+            if event.HasField("item_started") and event.item_started.kind == event_pb2.ITEM_KIND_ASSISTANT_TEXT:
+                assistant_items.add(event.item_started.item_id)
+            elif event.HasField("item_completed") and event.item_completed.HasField("text"):
+                texts[event.item_completed.item_id] = event.item_completed.text
+            elif event.HasField("turn_completed") and event.turn_completed.turn_id == turn_id:
+                return Turn(
+                    completed=event.turn_completed,
+                    assistant_text=[text for item, text in texts.items() if item in assistant_items],
+                )
     raise AssertionError(f"event stream ended before {turn_id=} completed")
 
 
+async def change_model(
+    stub: SamplerTestClient, session_id: str, *, command_id: str, model: str, timeout_s: float | None = 10
+) -> harness_host_pb2.ChangeModelResponse:
+    request = harness_host_pb2.ChangeModelRequest(session_id=session_id, command_id=command_id, model=model)
+    return await stub.harness_host.ChangeModel(request, timeout=timeout_s)
+
+
+async def change_reasoning_effort(
+    stub: SamplerTestClient, session_id: str, *, command_id: str, effort: str
+) -> harness_host_pb2.ChangeReasoningEffortResponse:
+    request = harness_host_pb2.ChangeReasoningEffortRequest(session_id=session_id, command_id=command_id, effort=effort)
+    return await stub.harness_host.ChangeReasoningEffort(request, timeout=10)
+
+
 async def submit_input(
-    stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float | None
+    stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float | None = 10
 ) -> harness_host_pb2.SubmitInputResponse:
     """Admit one input and return its receipt without following the resulting turn."""
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text=text)
@@ -330,7 +365,7 @@ async def submit_input(
 
 async def submit(stub: SamplerTestClient, session_id: str, command_id: str, text: str, *, timeout_s: float) -> Turn:
     """Submit one input and follow the turn it starts, which takes the command's ID."""
-    await submit_input(stub, session_id=session_id, command_id=command_id, text=text, timeout_s=10)
+    await submit_input(stub, session_id, command_id, text)
     return await follow_turn(stub, session_id, command_id, timeout_s=timeout_s)
 
 

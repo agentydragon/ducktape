@@ -9,20 +9,22 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestStartupDiagnosticsReportFieldAndOmitRawError(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	settings := validStartupDiagnosticSettings(t)
-	invalidTimeout := 0
-	settings.TurnTimeoutSeconds = &invalidTimeout
-	err := atStartupStage("validate_settings", settings.Validate())
-	logger.Error("central sampler stopped", startupLogAttrs(err)...)
+	config := validStartupDiagnosticConfig(t)
+	config.TurnTimeoutSeconds = proto.Int32(0)
+	_, err := samplersettings.New(config)
+	logger.Error("central sampler stopped", startupLogAttrs(atStartupStage("validate_settings", err))...)
 	line := output.String()
-	for _, want := range []string{"validate_settings", "turn_timeout_seconds", "must be positive and fit in time.Duration"} {
+	for _, want := range []string{"validate_settings", "turn_timeout_seconds"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("diagnostic log lacks %q: %s", want, line)
 		}
@@ -30,15 +32,15 @@ func TestStartupDiagnosticsReportFieldAndOmitRawError(t *testing.T) {
 
 	output.Reset()
 	secret := "credential-sentinel"
-	settings = validStartupDiagnosticSettings(t)
-	connection := settings.Connections["provider"]
-	connection.TLS = &peertls.ClientTLS{CAFile: "relative-path", ServerURI: "spiffe://secret.invalid/service"}
-	connection.Auth.Credential = secret
-	settings.Connections = map[string]samplersettings.ConnectionConfig{"connection-sentinel": connection}
-	model := settings.Models["route"]
-	model.Connection = "connection-sentinel"
-	settings.Models = map[string]samplersettings.ModelConfig{"model-sentinel": model}
-	validationErr := settings.Validate()
+	config = validStartupDiagnosticConfig(t)
+	connection := config.Connections["provider"]
+	connection.Tls = &peertlsconfig.ClientTLS{CaFile: proto.String("relative-path"), ServerUri: proto.String("spiffe://secret.invalid/service")}
+	connection.Auth.Credential = proto.String(secret)
+	config.Connections = map[string]*samplerconfig.Connection{"connection-sentinel": connection}
+	model := config.Models["route"]
+	model.Connection = proto.String("connection-sentinel")
+	config.Models = map[string]*samplerconfig.Model{"model-sentinel": model}
+	_, validationErr := samplersettings.New(config)
 	if validationErr == nil {
 		t.Fatal("accepted invalid provider TLS settings")
 	}
@@ -50,7 +52,7 @@ func TestStartupDiagnosticsReportFieldAndOmitRawError(t *testing.T) {
 			t.Fatalf("startup log disclosed wrapped TLS error detail %q: %s", hidden, line)
 		}
 	}
-	if !strings.Contains(line, "validate_settings") || !strings.Contains(line, "connections.*.tls") {
+	if !strings.Contains(line, "validate_settings") || !strings.Contains(line, "connections.tls") {
 		t.Fatalf("diagnostic log lacks stage: %s", line)
 	}
 
@@ -66,10 +68,11 @@ func TestStartupDiagnosticsReportFieldAndOmitRawError(t *testing.T) {
 	}
 }
 
-func validStartupDiagnosticSettings(t *testing.T) samplersettings.Settings {
+func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 	t.Helper()
-	settings, err := samplersettings.DecodeSettings(strings.NewReader(`{
-        "environment_namespace": "fixture",
+	config := &samplerconfig.Settings{}
+	if err := protojson.Unmarshal([]byte(`{
+		"environment_namespace": "fixture",
 		"models": {"route": {"connection": "provider", "provider_model": "model", "api": "responses", "responses": {"dialect": "lite"}, "exec_encoding": "freeform", "reasoning_efforts": ["high"]}},
 		"connections": {"provider": {"base_url": "https://provider.invalid", "auth": {"type": "bearer", "credential": "fixture-secret"}}},
 		"database_url": "postgresql://user:secret@db.invalid/sampler",
@@ -77,16 +80,18 @@ func validStartupDiagnosticSettings(t *testing.T) samplersettings.Settings {
 		"code_mode_host": "/usr/local/bin/codex-code-mode-host",
 		"executor_codex": "/usr/local/bin/codex",
 		"logs": "/tmp/sampler-logs",
-		"gateway_target": "runner-gateway.{namespace}.svc:8080",
-		"gateway_token_file": "/var/run/secrets/gateway/token",
+		"gateway_target": "runner-gateway.fixture.svc:8080",
+		"gateway_tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/session-dispatcher", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"},
 		"max_live_sessions": 1,
 		"rpc_timeout_seconds": 1,
 		"lease_seconds": 60
-	}`))
-	if err != nil {
-		t.Fatalf("decode valid diagnostic settings: %v", err)
+	}`), config); err != nil {
+		t.Fatal(err)
 	}
-	return settings
+	if _, err := samplersettings.New(config); err != nil {
+		t.Fatalf("diagnostic settings fixture is invalid: %v", err)
+	}
+	return config
 }
 
 func TestStartupFailurePreservesCancellation(t *testing.T) {

@@ -11,10 +11,6 @@ const arrMethods = {
   flatMap: "(x) => [x]",
 };
 
-// Assignment leaves these six implicit calls unreported. Descriptor installation and assignment followed by filter
-// already get a conflict, so their reorders are strict regressions.
-const speciesAssignmentGaps = new Set(["map", "slice", "splice", "concat", "flat", "flatMap"]);
-
 const regexpConsumers = {
   exec: (pattern, text) => `${pattern}.exec(${text})`,
   test: (pattern, text) => `${pattern}.test(${text})`,
@@ -96,7 +92,7 @@ function intrinsicPatches(pick, score) {
       program(
         `computed ${namespace} mutator of ${target}`,
         "computed_intrinsic",
-        "P1",
+        undefined,
         ['const method = "defineProperty";'],
         `${namespace}[method](${target}, ${key}, ${descriptor});`,
         read
@@ -104,7 +100,7 @@ function intrinsicPatches(pick, score) {
       program(
         `spread forwarding of ${namespace} mutator to ${target}`,
         "spread_intrinsic",
-        "P1",
+        undefined,
         ["const apply = (fn, ...args) => fn(...args);"],
         `apply(${namespace}.defineProperty, ${target}, ${key}, ${descriptor});`,
         read
@@ -112,7 +108,7 @@ function intrinsicPatches(pick, score) {
       program(
         `generator patches ${target} through an alias`,
         "intrinsic_alias",
-        "P1",
+        undefined,
         [`function* install() { ${aliasedAssignment} yield 1; }`],
         "install().next();",
         read
@@ -125,7 +121,7 @@ function intrinsicPatches(pick, score) {
     return program(
       `global descriptor for ${name}`,
       "global_descriptor",
-      "P1",
+      undefined,
       [],
       `Object.defineProperty(globalThis, ${JSON.stringify(name)}, { value: ${replacement}, configurable: true });`,
       `const seen = ${query}(${args});`
@@ -146,11 +142,10 @@ export function generateCases(seed) {
   const species = Object.entries(arrMethods).flatMap(([method, args]) =>
     Object.entries(speciesInstallation).map(([kind, store]) => {
       const init = pick(["[1, 2]", "Array.of(1, 2)"]);
-      const gap = kind === "assignment" && speciesAssignmentGaps.has(method) ? "intrinsic summaries" : undefined;
       return program(
         `species via ${method} after ${kind}`,
         "species",
-        gap,
+        undefined,
         [meter, `const array = ${init};`, `function make() { meter.n += ${score()}; return {}; }`, store],
         `array.${method}(${args});`
       );
@@ -164,7 +159,7 @@ export function generateCases(seed) {
     program(
       `Array.${method} with a subclass and ${kind}`,
       "array_factory",
-      "intrinsic summaries",
+      undefined,
       [meter, `class Derived extends Array { constructor(...args) { super(...args); meter.n += ${score()}; } }`],
       `Derived.${method}(${args});`
     )
@@ -188,7 +183,7 @@ export function generateCases(seed) {
     return program(
       `RegExp.$${capture} via ${method}`,
       "regexp",
-      "P1",
+      undefined,
       [],
       `${make(`/(${a})(${b})/`, JSON.stringify(a + b))};`,
       `const seen = RegExp.$${capture};`
@@ -202,15 +197,18 @@ export function generateCases(seed) {
       generator: [`function* install() { ${direct} yield 1; }`, "install().next();"],
       apply: [`Reflect.apply(${fn}, null, [${argumentsText}]);`],
     };
-    return Object.entries(forms).map(([dispatch, installation]) =>
-      program(
+    return Object.entries(forms).flatMap(([dispatch, installation]) => {
+      const strict = dispatch === "apply";
+      const test = program(
         `install ${kind} via ${dispatch}`,
         "installed_hook",
-        "P3",
+        strict ? undefined : "P3",
         [meter, "const box = {};", ...installation],
         observe
-      )
-    );
+      );
+      if (!strict) return [test];
+      return [test, { ...test, name: `${test.name} (P3)`, premises: { noWorldHooks: true } }];
+    });
   });
   return [...species, ...factories, ...inspect, ...regexp, ...intrinsicPatches(pick, score), ...hooks].map((test) => ({
     ...test,

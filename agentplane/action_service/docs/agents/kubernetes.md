@@ -24,7 +24,9 @@ A named ServiceAccount TokenRequest can have its own RBAC grant; check its exact
 task calls for one. A preset or selectable grant catalog does not prove current access.
 
 For user-authorized work, use standing access when it safely suffices. Otherwise check an
-appropriate auto-approved Action before submitting an Action requiring manual approval.
+appropriate auto-approved Action before submitting an Action requiring manual approval. When the
+task needs a missing verb repeatedly, request a temporary binding to another Kubernetes account
+(below) instead of one approval per call.
 
 ## Kubernetes admin Actions
 
@@ -76,10 +78,17 @@ spec:
 
 `spec.forProvider.subject` names a ServiceAccount as `{namespace, name}` instead, and only when the
 sets hold Kubernetes rules: Kubernetes rules selected for an Identity subject report
-`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)). Your preset's
-kubectl access comes from a preset account in a namespace the controller does not watch as a subject
-namespace, and its verbs come from that account's role set, which only GitOps can widen. Ask for a
-missing Kubernetes verb through a `kubernetes_admin` Action instead of a new binding.
+`SubjectNotServiceAccount` ([Policy Controller](https://github.com/agentydragon/ducktape/blob/devel/agentplane/policy_controller/SPEC.md)).
+
+Your kubectl access is an egress grant: a PolicySet whose egress rule names a credential that acts as
+a Kubernetes account. Other accounts with other roles may each have such a set. Find them among the
+policy namespace's PolicySets, by an egress rule whose credential's description names a Kubernetes
+account and its purpose; set names are deployment-specific, so do not guess them. To act as another
+account, request an expiring binding of its set to your Identity. `agentplane egress rules` then
+lists that credential with its own placeholder; pass it as `--token` on the commands that need the
+account, and keep your preset account for the rest. Choose the account whose roles cover the missing
+verb most narrowly. Only GitOps changes an account's roles. If no account fits, use a
+`kubernetes_admin` Action for a one-off operation, or tell the operator which recurring verb is missing.
 
 Use a binding name distinct from your standing binding: replacing that binding would replace its
 existing grants. State the requested set and duration in the Action title; durations are usually

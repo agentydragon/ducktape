@@ -2,7 +2,6 @@ package runtimeproxy
 
 import (
 	"context"
-	"net"
 	"testing"
 	"time"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcmethods"
+	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -61,7 +61,7 @@ func (queueCatalog) WaitSynced(context.Context) bool { return true }
 
 type queueWake struct{}
 
-func (queueWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest) (*environmentlifecyclepb.WakeAssessment, error) {
+func (queueWake) RequestWake(context.Context, *environmentpb.WakeEnvironmentRequest, string) (*environmentlifecyclepb.WakeAssessment, error) {
 	return &environmentlifecyclepb.WakeAssessment{State: environmentlifecyclepb.WakeState_WAKE_STATE_NOT_NEEDED}, nil
 }
 
@@ -151,7 +151,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	if _, err := client.CreateSession(ctx, &dispatcherpb.CreateSessionRequest{SessionId: sessionID, Spec: spec, Identity: &identitypb.Identity{Name: queueIdentityName, Uid: queueIdentityUID}}); err != nil {
 		t.Fatal(err)
 	}
-	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input", ExpectedSandboxUid: sandboxUID})
+	queued, err := client.SubmitInput(ctx, &dispatcherpb.SubmitInputRequest{SessionId: sessionID, CommandId: commandID, Text: "persisted input"})
 	if err != nil || queued.GetDispatch().GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || queued.GetDispatch().GetAdmission() != nil {
 		t.Fatalf("queue receipt: %+v %v", queued, err)
 	}
@@ -161,10 +161,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtimeListener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	runtimeListener := listenertest.Loopback(t)
 	runtimeCredentials, err := f.runtimeTLS.ServerCredentials(peertls.RuntimeProxyURI)
 	if err != nil {
 		t.Fatal(err)
@@ -181,11 +178,6 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone)
 
 	proxy := serveServer(t, server, server.RegisterProxy)
-	sessionsCertificate := proxy.ca.Issue(t, peertls.SessionsURI)
-	serverTLS := &peertls.ClientTLS{
-		CAFile: proxy.ca.RootFile, ServerURI: peertls.SessionDispatcherURI,
-		CertFile: sessionsCertificate.CertFile, KeyFile: sessionsCertificate.KeyFile, ClientURI: peertls.SessionsURI,
-	}
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -193,8 +185,8 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	worker.Catalog = catalog
 	worker.Wake = queueWake{}
 	worker.Delivery = &dispatcher.HarnessHostClient{
-		Namespace: f.namespace, GatewayTLS: serverTLS, Timeout: 5 * time.Second,
-		TargetTemplate: proxy.target,
+		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.Address,
+		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
 	}
 	workerDone := make(chan error, 1)
 	go func() { workerDone <- worker.Run(ctx) }()

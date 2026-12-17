@@ -9,6 +9,7 @@ metadata:
       See cluster/docs/piraeus.md.
   labels:
     goldilocks.fairwinds.com/enabled: "false"
+    rbac.ducktape.io/agent-readable-logs: "true"
   name: seaweedfs
 spec: {}
 ---

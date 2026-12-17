@@ -63,6 +63,11 @@ an old receiver must precede caller enablement or explicitly assess pending serv
 
 ## Session binding
 
+For native Sessions, the durable deletion timestamp marks detachment. The snapshot
+retains the last exact Environment and generation for provenance. While detached,
+no live harness, delivery blocker or wake assessment from that host is authoritative.
+Detachment alone does not prove that execution has stopped or storage can be resumed.
+
 ### Historical Threads
 
 The App can record an archive decision for a canonical UUID with no Dispatcher Session.
@@ -82,9 +87,9 @@ The Dispatcher owns a durable admission state per Session (`session.closed_at`; 
 independent of materialization and Sandbox availability. `OPEN` permits commands to enter the durable
 queue. It does not imply an active turn, an attached harness, or a running Sandbox.
 
-`CloseSession` and `ReopenSession` are served to the app's service identity alone (an explicit rule at
-the server, not the shared Dispatcher caller list); every other caller, including other services, is
-refused `PERMISSION_DENIED`. Both are idempotent.
+The app's service identity may close, reopen, archive and unarchive a Session. An Identity may
+also call `CloseSession` on its own Sessions and those it has `control` access to. Other Dispatcher
+services receive `PERMISSION_DENIED` on all four operations. Each operation is idempotent.
 
 `CLOSED`:
 
@@ -105,8 +110,7 @@ refused `PERMISSION_DENIED`. Both are idempotent.
 
 `ArchiveSession` atomically closes admission and marks the Session archived. `UnarchiveSession`
 clears the archive mark without reopening. Reopening an archived Session fails with
-`FAILED_PRECONDITION`; the database also enforces that archived Sessions are closed. Archive and
-unarchive are restricted to the App's service identity, like close and reopen.
+`FAILED_PRECONDITION`. The database also enforces that archived Sessions are closed.
 
 `ReopenSession` refuses a Session whose required Environment was deleted. Otherwise it clears the
 close and the `SESSION_CLOSED` blockers. Held commands resume in their original order and notices
@@ -125,9 +129,16 @@ Session creation creates one mailbox record in the Dispatcher transaction. Dispa
 admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
 Notification Service owns provider subscriptions and source-specific authorization and retry state.
 
-`AppendInboxEvent` is the provider-ingestion path. It accepts a source identity, provider event key,
-matched subscription identifiers, and immutable payload. Dispatcher deduplicates the provider key
-and assigns the mailbox cursor. `AppendInboxMessage` is the direct-message path. It accepts sender
+[`AppendMailboxEvent`](api/session/session_dispatcher.proto) accepts a provider, event key,
+matched subscription identifiers, and immutable payload. Within a Session, the provider and event key
+identify one entry. Replaying the same payload adds any new subscription IDs at the original cursor.
+The Dispatcher rejects different payload bytes under the same key.
+
+Acknowledging an entry advances the acknowledgement cursor and keeps the payload. Mailbox entries have no
+time-based expiry or total entry cap. Expiring a provider's source data leaves the mailbox copy intact.
+See [mailbox limits and retention](../../plans/task_dag.md#dispatcher_mailbox_limits--consider-mailbox-entry-limits-and-retention).
+
+`AppendMailboxMessage` is the direct-message path. It accepts sender
 identity, sender idempotency key, and message body, then applies sender access policy and the
 per-sender unacknowledged-message quota. Both paths use the mailbox admission check and append to
 the same cursor sequence.
@@ -135,14 +146,12 @@ the same cursor sequence.
 Closing a Session freezes the mailbox: appends and acknowledgements are refused until reopening, and
 the Notification Service's sources retry their appends. Reads stay available.
 
-- The committed Session is Dispatcher's live Session reservation and placement authority. Its
-  immutable `SessionSpec.placement` is a shared `SessionPlacement` message whose oneof is the
-  single source of backend and placement. The
-  `environment_hosted` variant contains one exact environment and the native Claude/Codex harness
-  selection. The `central_sampler_v1` variant contains one exact `executor_environment`. Dispatcher
-  validates and routes from the stored spec; `Session.placement` projects that same message under
-  retained-owner policy without exposing the full spec or instructions. Native harness store identity and harness-native ID
-  are not represented by this cutover and remain future work.
+- Dispatcher retains `SessionSpec.placement` as the initial target and backend for idempotent
+  creation. The `session_placement` row records the current Environment name, UID and generation.
+  Existing and new Sessions start at generation one, including retained deleted hosts. Until
+  reassignment is supported, readers require the placement to match the exact creation target.
+  `Session.placement` and `Session.placement_generation` expose this snapshot without instructions.
+  Older servers omit the generation. Runtime restarts do not change the placement generation.
 - Central sampler V1 keeps today's Sandbox-backed identity, admission, notification and wake
   semantics. Its executor environment is required and fixed for the Session. This is not an optional
   attachment API, and it does not permit a central Session to open without an environment.
@@ -198,20 +207,20 @@ the Notification Service's sources retry their appends. Reads stay available.
 
 With `identity_claims: enabled`, the Dispatcher claims the exact Identity incarnation every open Session executes as at
 PolicyService, keyed by Session ID, so PolicyService refuses to delete that Identity while the Session is open
-([ownership plan](../../plans/identity_ownership.md), decision 4). With `disabled` it makes no claim call. The setting is
+([PolicyService identity claims](../../policy_controller/SPEC.md#identity-claims)). With `disabled` it makes no claim call. The setting is
 required, with `identity_claim_sync_interval_seconds` and `identity_claim_timeout_seconds` required exactly when enabled.
 PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps `spiffe://agentplane/sessions` to `session`).
 
-- **Open.** A Session is open until its Sandbox is deleted (`environment_deleted_at`, set by `EndSandbox` from the delivery
-  worker's reconcile). The Dispatcher has no stop, close, delete or rebind operation for a Session yet
-  (`SessionAdmissionState` above is not stored); those paths must release their claim when they land, and
-  `store.ListOpenSessionClaims` must exclude the Session.
+- **Open.** Live placements hold claims. A detached Session that retains input keeps its claim
+  until closed or archived. Closing a detached Session is irreversible. Older deletions do not
+  regain claims. Roll out this claim reader to all replicas before enabling retained input;
+  an older sync would release a detached Session's claim.
 - **Create.** `CreateSession` registers the claim on the Identity the Sandbox runs as (the one the request names, verified
   equal) before the Session commits, under the same `session_id` key. A failed commit releases the claim unless the Session
   exists. A dead incarnation fails `FAILED_PRECONDITION`; an unavailable PolicyService fails `UNAVAILABLE`; no Session is
   recorded either way. An exact retry of a committed create is a read and registers nothing; a retry that races the original
   registers the same claim again, which is idempotent.
-- **Release.** After `EndSandbox` commits, the claims of the Sandbox's Sessions are released. A failed release is logged and
+- **Release.** After `EndSandbox` commits, release only the claims no longer needed. A failed release is logged and
   left to the sync.
 - **Sync.** At startup and every interval, a sync replaces the Dispatcher's claims with the open Sessions in the database,
   repairing a crash between register and commit and a missed release. Within one process, syncs and binds are serialized
@@ -240,9 +249,7 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
 - WatchDispatches applies the retained Session read scope to live rows and deletion receipts, authorizes
   every request, and resumes from an opaque filter-bound version token. The token carries no caller identity;
   a filter mismatch returns `INVALID_ARGUMENT`, and a cursor behind retained coverage returns `OUT_OF_RANGE`.
-- Commands name the Session. Dispatcher resolves the exact placement from its Session record. A broker
-  whose grant is scoped to an incarnation supplies `expected_sandbox_uid`; a mismatch is denied before
-  admission or forwarding. The UID is a constraint on authority, not a placement chosen by the caller.
+- Commands name the Session. Dispatcher resolves the exact placement from its Session record.
 - Queued-command admissions recheck caller, Session existence and target Sandbox binding in the same
   PostgreSQL transaction that appends work, including internal admissions and privileged backends. A row lock
   prevents Session deletion or owner changes from committing between that check and admission. Exact command
@@ -270,7 +277,6 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   another command's wake authority. Requested and uncertain wake outcomes, and an unexpired rate limit,
   block other downstream wake attempts while the opening remains queued, including after cancellation or
   process restart. A wake call's uncertainty is persisted before calling lifecycle; cancellation retains it.
-  A later observed generation permits reassessing an uncertain wake under the existing generation rule.
 - `Dispatch` and `Session` keep materialization state separate from wake state. `Session.status.materialization`
   maps queued, delivering, admitted, failed and unknown outcomes to
   `SESSION_MATERIALIZATION_WAITING`, `SESSION_MATERIALIZATION_IN_PROGRESS`,
@@ -280,8 +286,8 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owners` maps
   that leave delivery state and reason unchanged. Disabled, denied, rate-limited, failed and uncertain wake outcomes
   remain queued; only the existing post-request readiness deadline can terminally fail work. The assessment records
   its observation time, observed generation, optional retry time and structured status details. The shared lifecycle
-  budget charges caller namespace/name/UID plus Sandbox UID and generation. An uncertain patch result is not retried
-  during the same observed generation; a later generation triggers a fresh assessment.
+  budget charges caller namespace/name/UID plus Sandbox UID and generation. After an uncertain patch result,
+  only a strictly newer observed generation permits retrying that wake.
 - Both placements use one HarnessHost client for creation and the four commands. Central delivery
   selects the configured sampler target; hosted delivery selects Environments and sends the exact
   Sandbox routing metadata. Both present the Sessions service SVID.
@@ -380,7 +386,9 @@ the existing same-ID journal reconciliation; other unproven terminal RPC errors 
 An actual returned Runtime admission remains admission evidence. An admitted input can have an
 unknown later execution/effect outcome on deletion; its terminal snapshot retains the admission
 entry and cursor. `UNKNOWN` does not negate that proven journal acceptance. An unmarked command, including a claimed row still before the forwarding marker, can fail
-as known-unsent; a requeued possibly-forwarded command becomes `UNKNOWN` on environment deletion.
+as known-unsent. For open, materialized native Sessions, unmarked input instead stays queued
+in position. Their owners can submit or cancel input while detached. Deletion does not wait
+for a turn or prove it has stopped. A requeued possibly-forwarded command becomes `UNKNOWN` on environment deletion.
 
 The [managed deletion fence](../../environments/runtimeproxy/SPEC.md#managed-environment-deletion)
 cuts off admission at the Runtime. Dispatcher cleanup commits the Session status and delivery
@@ -446,7 +454,8 @@ global pruned-through version.
 notification carries the Session ID; a Session-scoped watch wakes only for its own Session, a Sandbox-scoped
 watch for every Session. A fresh snapshot includes matching current Dispatch rows and retained tombstones, ordered by version.
 Incremental reads return records with a version greater than the cursor. Both apply the existing Session
-read scope; a tombstone has no Sandbox name or UID to filter on directly. Token encoding and decoding use
+read scope. Sandbox filters match the retained Session’s Sandbox UID, including for tombstones
+that lack a Sandbox UID of their own. Token encoding and decoding use
 the shared `dispatcher/internal/resumetoken` package; wakeups use `postgres/wakeups.Hub`.
 When `postgres/wakeups.Hub.Generation()` changes after a listener reconnect, the receiver rescans from its current
 durable cursor so commits made during the disconnect are covered.

@@ -5,6 +5,8 @@ public import Operations.Graph
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
+import Operations.ImportProviders
+import Selector.Source
 
 public section
 
@@ -81,22 +83,23 @@ def renames (moves : List Move) : List Rename :=
     else some { chunk := move.chunk, owner := move.owner,
                 operation := { module := move.operation.target, binding, to := readable } }
 
-/-- The source bindings claiming each readable name in a chunk, in reverse rename order. -/
-abbrev RenameClaims := Std.HashMap (String × String) (List String)
+/-- Keep the requests for each readable name in reverse order so a refusal can name every owner. -/
+abbrev RenameClaims := Std.HashMap (String × String) (List Rename)
 
 def renameClaims (renames : List Rename) : RenameClaims :=
   renames.foldl (init := ∅) fun claims r =>
-    claims.alter (r.chunk, r.operation.to) fun names => some (r.operation.binding :: names.getD [])
+    claims.alter (r.chunk, r.operation.to) fun requests => some (r :: requests.getD [])
 
 /-- Refuse every rename whose readable name another rename also claims in the
 same chunk. A chunk is one original module, which has one display table, so
 accepting the first claim would make the outcome depend on order. -/
 def distinct (claims : RenameClaims) (r : Rename) : Except RenameRefusal Unit := do
-  let names := claims.getD (r.chunk, r.operation.to) []
-  if names.length > 1 then
+  let requests := claims.getD (r.chunk, r.operation.to) []
+  if requests.length > 1 then
+    let sources := requests.reverse.map fun req => s!"`{req.operation.binding}` in `{req.owner}`"
     throw { category := .duplicateName
-            reason := s!"`{r.operation.to}` is the readable name of {names.length} bindings of chunk {r.chunk}: " ++
-              ", ".intercalate (names.reverse.map (s!"`{·}`")) }
+            reason := s!"`{r.operation.to}` is the readable name of {requests.length} bindings of chunk {r.chunk}: " ++
+              ", ".intercalate sources ++ ". Choose distinct readable names across all owners in this chunk." }
 
 structure ChunkPlacement where
   chunk : String
@@ -139,9 +142,8 @@ private def importPath (chunk file : String) (chunkModules : List ChunkModule) (
     return module
 
 /-- Convert each `(chunk ID, graph module path, export)` in order and pass
-each step to `accept`, which returns its refusal, or `none` once applied. The
-second argument, when given, is the step's refusal already known: `accept`
-records it without checking. `excluded` lists
+each step to `accept`, which returns its refusal, or `none` once applied. Even when a cycle fails on its first
+move, retry each singleton to obtain its own refusal evidence. `excluded` lists
 `(chunk ID, owner)` pairs whose units stay in their chunk. A step that `accept`
 does not apply leaves its owners' units in the chunk too, so the rest of the
 chunk converts exactly as with those owners in `excluded`. Targets are
@@ -157,7 +159,7 @@ Each target declares an import list (README § Import order): the spec's
   its last owner first, so each step's owners evaluate in `import_order`. -/
 def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     (chunkModules : List ChunkModule) (excluded : List ChunkOwner)
-    (accept : Step → Option Refusal → StateT σ (Except String) (Option Refusal)) :
+    (accept : Step → StateT σ (Except String) (Option Refusal)) :
     StateT σ (Except String) Unit := do
   for excludedOwner in excluded do
     unless chunks.any fun chunkPlacement =>
@@ -180,12 +182,19 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
-    let declared := EsmSplit.Bundle.declIdx summaries.toList
+    let declared := EsmSplit.UnitSummaries.declIdx summaries.toList
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
+          let imported := match module.nodes[i]!.item with
+            | .import_ decl => decl.specifiers.any (fun spec => Selector.Source.importName spec == source)
+            | _ => false
+          let reason := if imported then
+              s!"cannot move import binding `{source}`; select the declaration that uses it instead"
+            else
+              s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`"
           (field "units" <| EsmSplit.PlacementError.index i <| field "members" <| key source <|
-            invalid s!"the resolver and the operations CLI disagree on source unit {i}: it does not declare `{source}`")
+            invalid reason)
             |>.mapError EsmSplit.PlacementError.display
       return names
     let authored := placement.imports
@@ -195,11 +204,9 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       entries.mapM (importPath chunk file chunkModules)
     if order.isEmpty then
       if let some requests := chunkImports then
-        let _ ← accept { moves := [], imports := [(file, requests)] } none
+        let _ ← accept { moves := [], imports := [(file, requests)] }
     let selectedOf (owner : String) : List Nat :=
-      ((spec.modules.lookup (owner ++ ".mjs")).getD []).filterMap fun
-        | .stmt i => some i
-        | .name _ => none
+      (spec.modules.lookup (owner ++ ".mjs")).getD []
     let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
       order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
     let target (k : Nat) := moduleTarget file chunk order[k]!
@@ -212,8 +219,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let providersOf (selected : List Nat) : List String :=
       let free := selected.flatMap fun i =>
         (rows[FileUnitOrdinal.ofNat i]?.map (·.free)).getD []
-      (original.imports.map (·.source)).eraseDups.filter fun provider =>
-        original.imports.any fun req => req.source == provider && req.names.any (free.contains ·.2)
+      (ImportProviders.usedBy original.imports free.contains).map (·.source)
     -- Owners in the checked layout, by step, and the list each unauthored one declares.
     let mut moved : Array (List Nat) := #[]
     let mut chains : Std.HashMap Nat (List String) := {}
@@ -222,10 +228,6 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       -- A refused step of several owners is retried one owner at a time, in `import_order`:
       -- an owner may still read a later one through a name the chunk already exports.
       let mut whole := false
-      -- The group's first move refused while planning: its owner, planned alone from the
-      -- same state, is refused the same way. Owners that read it still need a check: the
-      -- chunk may export what they read.
-      let mut known : Option Refusal := none
       for (attempt, i) in (group :: if group.length > 1 then group.map ([·]) else []).zipIdx do
         if whole then break
         let present (k : Nat) := attempt.contains k || moved.any (·.contains k)
@@ -260,11 +262,10 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
           | some last => (last :: step.dropLast).map target
           | none => []
         let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkImports.getD chunkList)]
-        let refusal ← accept { moves := moves.toList, imports } (if i == 1 then known else none)
+        let refusal ← accept { moves := moves.toList, imports }
         let accepted := refusal.isNone
         if i == 0 then
           whole := accepted
-          known := refusal.filter fun r => r.planned && r.implicated == some [1]
         if accepted then
           moved := steps
           for (k, chain, derived) in declared do
@@ -347,7 +348,7 @@ def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
 /-- Every converted step, each as if all earlier ones were applied. -/
 def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
     (excluded : List ChunkOwner) : Except String (List Step) := do
-  let ((), result) ← (convert input chunks chunkModules excluded fun step _ => do
+  let ((), result) ← (convert input chunks chunkModules excluded fun step => do
     modify (·.push step)
     return none).run #[]
   return result.toList
@@ -363,6 +364,28 @@ def Step.batch (steps : List Step) : Operation :=
     | none => move.operation
   let targets := moves.map (·.target)
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
+
+/-- Ask the batch planner for a source-order proposal using the existing physical
+owners. In particular, never split an owner, move an unclaimed interval, or
+drop a selected unit to make a schedule fit. Only import lists are inferred.
+The caller checks the resulting batch again, including its selector readback. -/
+def sourceOrder? (initial : GraphState) (existing : List String) (chunks : List ChunkPlacement)
+    (steps : List Step) : Option Step := do
+  guard (chunks.all fun c => c.placement.imports.isEmpty && c.placement.chunkImports.isNone)
+  let moves := steps.flatMap (·.moves)
+  guard (!moves.isEmpty)
+  -- Discard only derived lists. The proposal is optional and owns no
+  -- placement decisions; the final check runs on the original owner order.
+  guard (moves.all (!·.authored))
+  let requests := moves.map fun move => { move.operation with importOrder := .exact [] }
+  let lists ← (initial.inferredImports existing requests).toOption
+  let orders := Std.HashMap.ofList lists
+  let targets := Std.HashSet.ofList (moves.map (·.operation.target))
+  let planned ← moves.mapM fun move => do
+    let order ← orders[move.operation.target]?
+    return { move with derived := order, operation := { move.operation with importOrder := .declared order } }
+  let imports := lists.filter fun (name, _) => !targets.contains name
+  return { moves := planned, imports }
 
 end EsmSplit.Approaches.Operations.Resolved
 

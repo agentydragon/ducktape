@@ -42,12 +42,23 @@ const result = vm.runInContext(
   let completion = "returned";
   try { install = next; } catch (err) { completion = String(err); }
   const after = service;
+  const parent = { inherited: "parent" };
+  Object.setPrototypeOf(globalThis, parent);
+  const fromParent = inherited;
+  inherited = "own";
+  const untouched = parent.inherited;
+  parent.inherited = "changed";
+  const shadow = inherited;
+  delete globalThis.inherited;
+  const revealed = inherited;
   [a,b,c,d,e,f,g,h,i,present,j,String(del),k,l,
     String(saved === original), String(saved === fresh), String(fresh === replacement),
+    fromParent, untouched, shadow, revealed,
     completion, String(fresh === after), String(after === next)];
 `,
   context
 );
 const model = execFileSync(process.env.GLOBAL_ENV_TEST, { encoding: "utf8" }).trimEnd().split("\n");
+assert.deepEqual(Array.from(result).slice(-7, -3), ["parent", "parent", "own", "changed"]);
 assert.deepEqual(Array.from(result).slice(-3), ["changed", "false", "true"]);
 assert.deepEqual(model, Array.from(result));

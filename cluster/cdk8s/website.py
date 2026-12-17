@@ -12,6 +12,7 @@ from cdk8s_plus_34 import (
     LabelSelector,
     MemoryResources,
     Pods as PodSelector,
+    Secret,
     Service,
 )
 from gateway_api_crds.io.k8s.networking.gateway import (
@@ -26,10 +27,7 @@ from gateway_api_crds.io.k8s.networking.gateway import (
 )
 
 from cluster.cdk8s import disruption_budget, namespaces, node_scheduling, pod_policy, probes
-from cluster.cdk8s.forgejo_registry.pull_credentials import (
-    forgejo_images_creds_external_secret,
-    forgejo_images_creds_secret_ref,
-)
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import cluster_gateway_parent_ref, https_route
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -55,13 +53,12 @@ _SHORT_LINKS = {
 _SERVICE = ServiceRef.for_app(namespace=_NAMESPACE, name=_NAME, port=Port(name="http", number=80), target_port=8080)
 
 # The PINS_DIR Component sets the real tag.
-_IMAGE = "git.allegedly.works/ducktape-ci/website:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/website:unset"
 
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
     namespaces.namespace(chart, "namespace", name=_NAMESPACE, vpa=Vpa.AUTO)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=_NAMESPACE)
     deployment = Deployment(
         chart,
         "deployment",
@@ -70,7 +67,7 @@ def chart(app: App) -> Chart:
         replicas=2,
         select=False,
         enable_service_links=True,
-        docker_registry_auth=forgejo_images_creds_secret_ref(chart, "forgejo-images-creds-ref"),
+        docker_registry_auth=Secret.from_secret_name(chart, "gitlab-pull-secret", image_automation.GITLAB_PULL_SECRET),
     )
     # Deployment selectors are immutable, so keep the existing labels.
     deployment.select(LabelSelector.of(labels=_SERVICE.pods.selector))

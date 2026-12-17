@@ -1,6 +1,6 @@
 module
 
-public import EsmSplit.CoreJS.LinkedBehavior
+public import EsmSplit.CoreJS.ProgramLink
 public import EsmSplit.CoreJS.StructuralRefusal
 
 public section
@@ -15,6 +15,8 @@ open CoreJS CoreJS.LinkedBehavior
 structure ScheduleLocation where
   module : String
   position : Option Nat
+  /-- Half-open UTF-16 offsets when the original source node is available. -/
+  range : Option (Nat × Nat) := none
   deriving Repr, BEq
 
 /-- One unit named by the schedule checker, with its locations before and after. -/
@@ -31,19 +33,49 @@ def locateScheduleUnit (source candidate : Program) (before after : List LinkedU
       position := units.findIdx? (·.id == id) }
   { id, source := locate source before, candidate := locate candidate after }
 
+/-- One module on the first-visit route to a named unit. Positions count all
+candidate modules. Request indices count even imports outside these routes. -/
+structure CandidateVisit where
+  module : String
+  position : Nat
+  firstImporter : Option String
+  requests : List (Nat × String)
+  deriving Repr, BEq
+
+/-- Recover the active stack for each owner from the two lists returned by
+`Program.visit` for synchronous [InnerModuleEvaluation](https://tc39.es/ecma262/#sec-innermoduleevaluation).
+`entered` is reverse discovery order. Of the modules entered before an owner,
+exactly its ancestors finish after it. A later direct import cannot replace
+the importer that first entered a cycle. Keep each shared ancestor once. -/
+private def candidateVisits (candidate : Program) (entered evaluated owners : List String) :
+    List CandidateVisit := Id.run do
+  let positions : Std.HashMap String Nat := .ofList evaluated.zipIdx
+  let mut parents : Std.HashMap String (Option String) := {}
+  for owner in owners.eraseDups do
+    let some finish := positions[owner]? | continue
+    let mut parent := none
+    for name in (entered.dropWhile (· != owner)).reverse do
+      if positions[name]?.any (· ≥ finish) then
+        parents := parents.insert name parent
+        parent := some name
+  return evaluated.zipIdx.filterMap fun (name, position) => do
+    let firstImporter ← parents[name]?
+    let m ← candidate.find name
+    let requests := m.imports.zipIdx.filterMap fun (req, i) =>
+      if parents.contains req.source then some (i, req.source) else none
+    return { module := name, position, firstImporter, requests }
+
 /-- Each named unit's location, followed by both module evaluation orders. -/
-def describeUnits (source candidate : Program) (before after : List LinkedUnit) (ids : List Nat) :
-    String :=
+private def describeUnits (source candidate : List String) (units : List ScheduleUnit) : String :=
   let moduleName (name : String) :=
     if name == templateProviderName then "synthetic template objects" else s!"`{name}`"
   let position (location : ScheduleLocation) := (location.position.map toString).getD "absent"
-  let unit (id : Nat) :=
-    let { source := a, candidate := b, .. } := locateScheduleUnit source candidate before after id
+  let unit (u : ScheduleUnit) :=
     let owner (location : ScheduleLocation) :=
       if location.module == "no module" then location.module else moduleName location.module
-    s!"unit {id} in {owner a} at {position a}, then in {owner b} at {position b}"
-  let order (p : Program) := ", ".intercalate (p.evalOrder.map moduleName)
-  s!"{"; ".intercalate (ids.eraseDups.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
+    s!"unit {u.id} in {owner u.source} at {position u.source}, then in {owner u.candidate} at {position u.candidate}"
+  let order (modules : List String) := ", ".intercalate (modules.map moduleName)
+  s!"{"; ".intercalate (units.map unit)}; module evaluation order [{order source}], then [{order candidate}]"
 
 /-- Refused steps in the exchange script, in replay order. For each step
 after the first refusal, its prefix assumes the earlier requested exchanges. -/
@@ -65,16 +97,18 @@ structure ScheduleFailure where
   namedUnits : List ScheduleUnit
   movedUnits : List ScheduleUnit
   crossedUnits : List ScheduleUnit
+  candidateOrder : List CandidateVisit
   regionWitness : Option RegionWitness := none
   obligationCode : Option StructuralRefusalCode := none
   scheduleDifference : Option LinkedScheduleDifference := none
   deriving Repr, BEq
 
-/-- Build refusal diagnostics from one pass over each linked program and schedule. -/
-def scheduleFailure (source candidate : Program) (before after : List LinkedUnit)
-    (ids : List Nat) (obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
+/-- Share the indexed unit locations and the candidate's module walk between
+the refusal text and the structured evidence. -/
+def explainScheduleFailure (source candidate : Program) (before after : List LinkedUnit)
+    (ids : List Nat) (reason obligation exactExchange : String) (obligationCode : Option StructuralRefusalCode)
     (regionWitness : Option RegionWitness)
-    (scheduleDifference : Option LinkedScheduleDifference := none) : ScheduleFailure := Id.run do
+    (scheduleDifference : Option LinkedScheduleDifference := none) : String × ScheduleFailure := Id.run do
   let positions (units : List LinkedUnit) : Std.HashMap Nat Nat :=
     units.zipIdx.foldl (fun index (unit, position) => index.insert unit.id position) {}
   let modules (program : Program) : Std.HashMap Nat String :=
@@ -96,6 +130,11 @@ def scheduleFailure (source candidate : Program) (before after : List LinkedUnit
     [witness.subject.pivot] ++ (regionOwner? witness.subject.region).toList ++
       witness.windowUnit?.toList.map (·.id)
   let namedUnits := (ids ++ witnessIds).eraseDups.map unit
+  let (reason, candidateOrder) := if namedUnits.isEmpty then (reason, []) else
+    let (entered, evaluated) := candidate.visit (candidate.modules.length + 1) candidate.entry ([], [])
+    let message := if ids.isEmpty then reason else
+      s!"{reason} ({describeUnits source.evalOrder evaluated (ids.eraseDups.map unit)})"
+    (message, candidateVisits candidate entered evaluated (namedUnits.map (·.candidate.module)))
   let scheduleIds := before.map (·.id)
   let advances := scheduleIds.filter fun id =>
     match sourcePositions[id]?, candidatePositions[id]? with
@@ -113,11 +152,11 @@ def scheduleFailure (source candidate : Program) (before after : List LinkedUnit
           | some position => min position candidatePosition
           | none => candidatePosition
     | _, _ => pure ()
-  return {
-    obligation, exactExchange, namedUnits,
+  return (reason, {
+    obligation, exactExchange, namedUnits, candidateOrder,
     movedUnits := advances.map unit,
     crossedUnits := crossed.map unit,
-    regionWitness, obligationCode, scheduleDifference }
+    regionWitness, obligationCode, scheduleDifference })
 
 end EsmSplit.Approaches.Operations
 

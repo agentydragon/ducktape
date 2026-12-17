@@ -1,7 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.DeploymentPlacement
-public import EsmSplit.CoreJS.Split
+public import EsmSplit.CoreJS.SplitProgram
 public import EsmSplit.Split
 
 @[expose] public section
@@ -12,7 +12,7 @@ inspecting or running a candidate program. -/
 namespace CoreJS.PlanPlacement
 
 /-- The executable unit IDs and owners requested by the plan. -/
-def assignments (P : EsmSplit.Plan) : List UnitPlacement :=
+def assignments (P : EsmSplit.ModulePlan) : List UnitPlacement :=
   P.mods.flatMap fun m => m.stmts.map fun id => (id, m.name)
 
 private theorem numberedPlacements (ss : List Stmt) (owner : String) (ids : List Nat)
@@ -26,8 +26,8 @@ private theorem numberedPlacements (ss : List Stmt) (owner : String) (ids : List
     have hrest : ∀ id ∈ rest, id < ss.length := fun id hi => bounded id (by simp [hi])
     simp [h, ih hrest]
 
-private theorem collectModules (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan)
-    (mods : List EsmSplit.Module) (safe : ∀ m ∈ mods, EsmSplit.safeModulePath m.name = true)
+private theorem collectModules (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
+    (mods : List EsmSplit.PlannedModule) (safe : ∀ m ∈ mods, EsmSplit.safeModulePath m.name = true)
     (bounded : ∀ m ∈ mods, ∀ id ∈ m.stmts, id < ss.length) :
     ((mods.map (moduleOf ss B P)).filter (fun m => EsmSplit.safeModulePath m.name)).flatMap
         Module.unitPlacements =
@@ -49,16 +49,16 @@ private theorem collectModules (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSp
 
 /-- The actual planner output contains precisely the plan's labeled units,
 provided every planned ID is in the source and every owner is a file path. -/
-theorem output_assignments (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan)
+theorem output_assignments (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan)
     (safe : ∀ m ∈ P.mods, EsmSplit.safeModulePath m.name = true)
     (bounded : ∀ m ∈ P.mods, ∀ id ∈ m.stmts, id < ss.length) :
     (splitProgram ss B P).fileUnitPlacements = assignments P := by
   exact collectModules ss B P P.mods safe bounded
 
 /-- A faithful plan labels each unit with its unique authored claimant. -/
-theorem authored_owner {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.Plan}
+theorem authored_owner {B : EsmSplit.UnitSummaries} {S : EsmSplit.ModuleAssignment} {P : EsmSplit.ModulePlan}
     (faithful : EsmSplit.Faithful B S P) {id : Nat} {owner : String}
-    (member : (id, owner) ∈ assignments P) : S.claimants B id = [owner] := by
+    (member : (id, owner) ∈ assignments P) : S.claimants id = [owner] := by
   unfold assignments at member
   obtain ⟨m, hm, hrow⟩ := List.mem_flatMap.mp member
   obtain ⟨i, hi, eq⟩ := List.mem_map.mp hrow
@@ -68,7 +68,7 @@ theorem authored_owner {B : EsmSplit.Bundle} {S : EsmSplit.Spec} {P : EsmSplit.P
 
 /-- If a source/plan check establishes exact coverage, the actual split
 satisfies the ordinary `Places` predicate for the plan assignment. -/
-theorem planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan) (name : String)
+theorem planned_places (ss : List Stmt) (B : EsmSplit.UnitSummaries) (P : EsmSplit.ModulePlan) (name : String)
     (exports : List (Name × Name)) (sourceSafe : EsmSplit.safeModulePath name = true)
     (safe : ∀ m ∈ P.mods, EsmSplit.safeModulePath m.name = true)
     (coverage : ((assignments P).map Prod.fst).Perm (List.range ss.length)) :
@@ -94,7 +94,7 @@ theorem planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (P : EsmSplit.Plan
 /-- On the actual authored plan, every source unit is placed once and its
 owner is the unique module claimed by the specification. The coverage and
 path checks inspect only the source length and the plan. -/
-theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmSplit.Spec)
+theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.UnitSummaries) (S : EsmSplit.ModuleAssignment)
     (name : String) (exports : List (Name × Name))
     (sourceSafe : EsmSplit.safeModulePath name = true)
     (safe : ∀ m ∈ (EsmSplit.mkPlan B S).mods, EsmSplit.safeModulePath m.name = true)
@@ -103,7 +103,7 @@ theorem faithful_planned_places (ss : List Stmt) (B : EsmSplit.Bundle) (S : EsmS
     Places (assignments (EsmSplit.mkPlan B S))
         ⟨name, [⟨name, [], (List.range ss.length).zip ss, exports⟩]⟩
         (splitProgram ss B (EsmSplit.mkPlan B S)) ∧
-      ∀ id owner, (id, owner) ∈ assignments (EsmSplit.mkPlan B S) → S.claimants B id = [owner] := by
+      ∀ id owner, (id, owner) ∈ assignments (EsmSplit.mkPlan B S) → S.claimants id = [owner] := by
   exact
     ⟨planned_places ss B (EsmSplit.mkPlan B S) name exports sourceSafe safe coverage,
       fun _ _ member => authored_owner faithful member⟩

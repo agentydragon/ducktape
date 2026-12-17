@@ -240,10 +240,10 @@ So placement is an ordinary engineering choice, and both options are live:
   reference), no GPU contention, no extra moving part.
 - **Ollama on the operator's GPUs** — cheaper per call, lower latency, and no dependency on a
   provider being reachable to decide whether another provider may be spoken to. Its cost is real:
-  a small model is the weakest link guarding the strongest secrets, and GPU model residency is a
-  known constraint — <../x/dispatch/local_dispatch_zone.md> reached for a scheduler because
-  running agents across several models thrashes it. A synchronous classifier in the send path is
-  one more resident model, and one that must answer **now** rather than when a slot frees.
+  a small model would guard the strongest secrets. The
+  [retired dispatch plan](https://github.com/agentydragon/ducktape/blob/67b01f12849a23931715ab58c48bfe726a4e78c6/haku/x/dispatch/local_dispatch_zone.md)
+  proposed scheduling work to avoid repeatedly swapping models on the GPU. A synchronous
+  classifier would need a resident model available whenever an agent sends a message.
 
 **The one condition that would make local structural**, worth writing down before it is
 forgotten: a tier whose corpus Anthropic must not see. Nothing in the current design has one, and

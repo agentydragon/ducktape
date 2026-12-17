@@ -12,8 +12,9 @@ py_library(
     name = "config",
     srcs = ["config.py"],
     deps = [
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/sandboxes/testing:identity",
+        "@pypi//protobuf",
     ],
 )
 
@@ -95,7 +96,7 @@ py_library(
     srcs = ["launches.py"],
     deps = [
         ":config",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/native/claude/testing:model",
         "//agentplane/native/codex/testing:model",
         "//agentplane/proto:session_pb2",
@@ -133,12 +134,12 @@ py_library(
     name = "gateway",
     srcs = ["gateway.py"],
     deps = [
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/env/runtime/control:environment_runtime_pb2",
         "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
-        "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/proto:environment_runtime_state_pb2",
         "//agentplane/proto:identity_pb2",
         "//agentplane/sandboxes/testing:kubernetes",
@@ -181,7 +182,7 @@ py_library(
         ":launches",
         ":model_config",
         ":process_fixtures",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
         "//agentplane/grpc:calls",
         "//agentplane/history_service:client",
@@ -222,14 +223,16 @@ py_library(
         ":gateway",
         ":history_ingress",
         ":process",
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/environments/testing:environment_service_process",
         "//agentplane/history_service/testing:go_service",
         "//agentplane/net/peertls:config",
+        "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
         "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:kubernetes_apiserver",
+        "@pypi//protobuf",
     ],
 )
 
@@ -237,7 +240,9 @@ py_library(
     name = "history_ingress",
     srcs = ["history_ingress.py"],
     deps = [
-        "//agentplane/env:config",
+        "//agentplane/env:config_pb2",
         "//agentplane/net/peertls:config",
+        "//agentplane/testing:connect_proxy",
+        "@pypi//protobuf",
     ],
 )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import Iterator
 from typing import Any
 
 from playwright.async_api import Route
@@ -27,12 +28,12 @@ def _expression_pattern(expression: str, *, capture_variable: str | None = None)
     return re.compile("".join(parts), re.DOTALL)
 
 
-def _panels(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    panels = []
-    for panel in items:
-        panels.append(panel)
-        panels.extend(_panels(panel.get("panels", [])))
-    return panels
+def _visible_targets(panels: list[dict[str, Any]]) -> Iterator[tuple[str, dict[str, Any]]]:
+    for panel in panels:
+        for target in panel.get("targets", []):
+            if not target.get("hide"):
+                yield str(panel.get("id")), target
+        yield from _visible_targets(panel.get("panels", []))
 
 
 def validate_fixture(dashboard: dict[str, Any], fixture: dict[str, Any]) -> None:
@@ -42,24 +43,20 @@ def validate_fixture(dashboard: dict[str, Any], fixture: dict[str, Any]) -> None
     for variable in dashboard.get("templating", {}).get("list", []):
         if variable.get("type") == "query" and variable["name"] not in variables:
             raise ValueError(f"missing recorded choices for dashboard variable {variable['name']}")
-    for panel in _panels(dashboard.get("panels", [])):
-        panel_id = str(panel.get("id"))
-        for target in panel.get("targets", []):
-            if target.get("hide"):
-                continue
-            ref = target.get("refId")
-            if panel_id not in panels or ref not in panels[panel_id]:
-                raise ValueError(f"missing recorded result for panel {panel_id}, query {ref}")
-            result = panels[panel_id][ref]
-            if "variants" in result:
-                variable = result["variant_variable"]
-                if variable not in variables or set(variables[variable]) - result["variants"].keys():
-                    raise ValueError(f"missing recorded variants for panel {panel_id}, query {ref}")
-                results = result["variants"].values()
-            else:
-                results = [result]
-            if any(not isinstance(item.get("frames"), list) for item in results):
-                raise ValueError(f"missing recorded frames for panel {panel_id}, query {ref}")
+    for panel_id, target in _visible_targets(dashboard.get("panels", [])):
+        ref = target.get("refId")
+        if panel_id not in panels or ref not in panels[panel_id]:
+            raise ValueError(f"missing recorded result for panel {panel_id}, query {ref}")
+        result = panels[panel_id][ref]
+        if "variants" in result:
+            variable = result["variant_variable"]
+            if variable not in variables or set(variables[variable]) - result["variants"].keys():
+                raise ValueError(f"missing recorded variants for panel {panel_id}, query {ref}")
+            results = result["variants"].values()
+        else:
+            results = [result]
+        if any(not isinstance(item.get("frames"), list) for item in results):
+            raise ValueError(f"missing recorded frames for panel {panel_id}, query {ref}")
 
 
 def prepare_recorded_dashboard_fixture(dashboard: dict[str, Any], variables: dict[str, list[str]]) -> None:
@@ -93,6 +90,11 @@ def prepare_recorded_dashboard_fixture(dashboard: dict[str, Any], variables: dic
         variable.update(type="custom", query=",".join(values), options=[], current={})
 
 
+def _query_shape(target: dict[str, Any]) -> tuple[str, bool, bool]:
+    instant = target.get("instant", False)
+    return target.get("format", "time_series"), instant, target.get("range", not instant)
+
+
 def recorded_result(query: dict[str, Any], fixture: dict[str, Any], dashboard: dict[str, Any]) -> dict[str, Any]:
     ref = query["refId"]
     panel_id = query.get("requestId", "").removesuffix(ref)
@@ -109,34 +111,22 @@ def recorded_result(query: dict[str, Any], fixture: dict[str, Any], dashboard: d
             return selected
         raise KeyError(f"no recorded repeated-panel variant for panel {panel_id}, query {ref}")
 
-    source_panels = _panels(dashboard.get("panels", []))
-    if panel_id in panels and ref in panels[panel_id]:
-        original = next(
-            (
-                target.get("expr", "")
-                for panel in source_panels
-                if str(panel.get("id")) == panel_id
-                for target in panel.get("targets", [])
-                if target.get("refId") == ref
-            ),
-            "",
-        )
-        return select(panels[panel_id][ref], original)
-
-    # Repeated Grafana rows generate new panel IDs for each variable value.
-    # Match their expanded query against the original panel's expression.
-    expression = query.get("expr", "")
-    matches: list[tuple[str, dict[str, Any]]] = []
-    for panel in source_panels:
-        key = str(panel.get("id"))
-        if key not in panels or ref not in panels[key]:
+    # Grafana assigns fresh IDs to repeated rows. An expression alone can
+    # identify a fleet table, a per-node gauge and a history chart equally well.
+    matches = []
+    for key, target in _visible_targets(dashboard.get("panels", [])):
+        if target.get("refId") != ref or ref not in panels.get(key, {}):
             continue
-        for target in panel.get("targets", []):
-            original = target.get("expr")
-            if target.get("refId") == ref and original and _expression_pattern(original).fullmatch(expression):
-                matches.append((original, panels[key][ref]))
-    if matches and all(original == matches[0][0] for original, _ in matches):
-        return select(matches[0][1], matches[0][0])
+        original = target.get("expr", "")
+        if key == panel_id:
+            return select(panels[key][ref], original)
+        if panel_id in panels or not original or _query_shape(target) != _query_shape(query):
+            continue
+        if _expression_pattern(original).fullmatch(query.get("expr", "")):
+            matches.append((panels[key][ref], original))
+    # Two Piraeus charts share the same recorded capacity series.
+    if matches and all(match == matches[0] for match in matches[1:]):
+        return select(*matches[0])
     raise KeyError(f"no unambiguous recorded result for panel {panel_id}, query {ref}")
 
 

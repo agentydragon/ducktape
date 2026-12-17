@@ -1,5 +1,3 @@
-load("@aspect_rules_py//py:defs.bzl", aspect_py_binary = "py_binary")
-load("@rules_oci//oci:defs.bzl", "oci_load")
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_binary", "py_library", "py_test")
@@ -100,12 +98,15 @@ py_library(
 py_test(
     name = "test_desktop",
     srcs = ["test_desktop.py"],
+    data = ["//aiquota/gnome:aiquota_zip"],
+    env = {"GNOME_EXTENSION_ZIP": "$(rlocationpath //aiquota/gnome:aiquota_zip)"},
     deps = [
         ":cache",
         ":config",
         ":desktop_lib",
         ":models",
         "//:conftest",
+        "//gnome/testing:view_daemon",
         "//util:net",
         "@pypi//dbus_fast",
         "@pypi//httpx",
@@ -113,6 +114,7 @@ py_test(
         "@pypi//pydantic",
         "@pypi//pytest",
         "@pypi//pytest_bazel",
+        "@rules_python//python/runfiles",
     ],
 )
 
@@ -186,12 +188,6 @@ py_binary(
     deps = [":server_main"],
 )
 
-aspect_py_binary(
-    name = "server_bin",
-    main = "server_main.py",
-    deps = [":server_main"],
-)
-
 # Prints the OpenAPI schema artifact consumed by the frontend's file-input converter.
 py_binary(
     name = "export_schema_bin",
@@ -212,13 +208,9 @@ py_oci_image(
     name = "api_image",
     binary_name = "server_bin",
     layer_name = "server_layers",
-    visibility = ["//visibility:public"],
-)
-
-oci_load(
-    name = "api_load",
-    image = ":api_image",
-    repo_tags = ["aiquota-api:latest"],
+    load_visibility = ["//visibility:public"],
+    local_repo = "aiquota-api",
+    module = "server_main",
     visibility = ["//visibility:public"],
 )
 
@@ -261,13 +253,9 @@ py_test(
     srcs = ["test_cache.py"],
     deps = [
         ":cache",
-        ":config",
         ":models",
         "//:conftest",
         "//aiquota/providers:base",
-        "//aiquota/providers:cli_proxy_lib",
-        "//aiquota/providers:client",
-        "//aiquota/providers:codex_lib",
         "//aiquota/render:view_model_lib",
         "@pypi//httpx",
         "@pypi//pytest",
@@ -312,6 +300,7 @@ py_test(
         ":settings",
         "//:conftest",
         "//aiquota/providers:claude_lib",
+        "//aiquota/providers:codex_lib",
         "//aiquota/render:view_model_lib",
         "//testing:asgi",
         "@pypi//httpx",

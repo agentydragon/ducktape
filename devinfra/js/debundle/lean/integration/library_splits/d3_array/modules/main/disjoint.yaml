@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      function disjoint(left, right) {
+        const iterator = right[Symbol.iterator](), seen = new InternSet();
+        STMT_LIST;
+      }
+    bindings: [disjoint]

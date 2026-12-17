@@ -1,0 +1,9 @@
+source_matches:
+  - match: |
+      function bisector(compare) {
+        STMT_LIST;
+        return SEQ_EXPRS, {left: EXPR, center: EXPR, right: EXPR};
+      }
+    bindings: [bisector]
+  - match: "function alwaysEqual() { return 0; }"
+    bindings: [alwaysEqual]

@@ -8,6 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	environmentlifecyclepb "github.com/agentydragon/ducktape/agentplane/proto/environmentlifecyclepb"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,6 +27,10 @@ func NewManager(options lifecycle.Options) (*Manager, error) {
 	return &Manager{policy: policy}, nil
 }
 
+func (s *Manager) CanRead(ctx context.Context, target *lifecycle.Target, caller, bound *identitypb.Identity) (bool, error) {
+	return s.policy.IdentityCanReadTarget(ctx, target, caller, bound)
+}
+
 func (s *Manager) Eligibility(ctx context.Context, target *lifecycle.Target) (*environmentlifecyclepb.ResumeEligibility, int64, error) {
 	return s.policy.Eligibility(ctx, target)
 }
@@ -36,12 +41,12 @@ func (s *Manager) AssessAutomaticWake(ctx context.Context, target *lifecycle.Tar
 
 func (s *Manager) ResumeEnvironment(
 	ctx context.Context,
-	request *environmentpb.ResumeEnvironmentRequest,
+	target *identitypb.EnvironmentTarget, token string,
 ) (*environmentpb.ResumeEnvironmentResponse, error) {
-	if request == nil || request.Target == nil {
+	if target == nil {
 		return nil, status.Error(codes.InvalidArgument, "target is required")
 	}
-	target := request.Target
+
 	if !lifecycle.ValidTarget(target) {
 		return nil, status.Error(codes.InvalidArgument, "target namespace, name and UID are required")
 	}
@@ -60,14 +65,14 @@ func (s *Manager) ResumeEnvironment(
 	if eligibility.GetState() != environmentlifecyclepb.ResumeEligibilityState_RESUME_ELIGIBILITY_STATE_AVAILABLE {
 		return nil, s.policy.ResumeDenial(ctx, target, caller, eligibility)
 	}
-	if request.GetResumeToken() == "" && !operator {
+	if token == "" && !operator {
 		return nil, status.Error(codes.InvalidArgument, "resume_token is required")
 	}
-	if token := request.GetResumeToken(); token != "" && token != lifecycle.NewResumeToken(target, view.Spec.WakeGeneration) {
+	if token != "" && token != lifecycle.NewResumeToken(target, view.Spec.WakeGeneration) {
 		return stateChangedResponse(target, view, eligibility, environmentlifecyclepb.WakeReason_WAKE_REASON_TARGET_CHANGED), nil
 	}
 
-	resumeToken := request.GetResumeToken()
+	resumeToken := token
 	if resumeToken == "" {
 		// A direct operator may start a fresh intent without a Discovery token. Capture the
 		// observed generation anyway so conflict retries cannot silently advance a later one.
@@ -116,18 +121,9 @@ func (s *Manager) ResumeEnvironment(
 // denial and an unknown patch outcome, is a typed assessment rather than an RPC error.
 func (s *Manager) WakeEnvironment(
 	ctx context.Context,
-	request *environmentpb.WakeEnvironmentRequest,
+	target *identitypb.EnvironmentTarget, requester lifecycle.WakeCaller, generation int64,
 ) (*environmentpb.WakeEnvironmentResponse, error) {
-	var requester lifecycle.WakeCaller
-	switch named := request.GetRequester().(type) {
-	case *environmentpb.WakeEnvironmentRequest_Identity:
-		requester = lifecycle.IdentityWakeCaller{Identity: named.Identity}
-	case *environmentpb.WakeEnvironmentRequest_ServiceSpiffeId:
-		requester = lifecycle.ServiceWakeCaller{SPIFFEID: named.ServiceSpiffeId}
-	default:
-		return nil, status.Error(codes.InvalidArgument, "requester is required")
-	}
-	wake, err := s.policy.ApplyReservedWake(ctx, request.GetTarget(), requester, request.GetExpectedWakeGeneration())
+	wake, err := s.policy.ApplyReservedWake(ctx, target, requester, generation)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
@@ -161,7 +157,7 @@ func resumeResponse(
 	wake *environmentlifecyclepb.WakeAssessment,
 ) *environmentpb.ResumeEnvironmentResponse {
 	return &environmentpb.ResumeEnvironmentResponse{
-		Target: target, Outcome: outcome, WakeGeneration: proto.Int64(generation), Eligibility: eligibility, Wake: wake,
+		EnvironmentUid: target.GetUid(), Outcome: outcome, WakeGeneration: proto.Int64(generation), Eligibility: eligibility, Wake: wake,
 	}
 }
 
@@ -173,4 +169,10 @@ func stateChangedResponse(
 ) *environmentpb.ResumeEnvironmentResponse {
 	wake := lifecycle.AssessmentFor(environmentlifecyclepb.WakeState_WAKE_STATE_NOT_EVALUATED, reason, view.Spec.WakeGeneration)
 	return resumeResponse(target, view.Spec.WakeGeneration, environmentpb.ResumeOutcome_RESUME_OUTCOME_STATE_CHANGED, eligibility, wake)
+}
+
+// CheckResumeCaller gates UID lookup before reading any target record.
+func (s *Manager) CheckResumeCaller(ctx context.Context) error {
+	_, _, err := s.policy.AdmittedResumeCaller(ctx)
+	return err
 }

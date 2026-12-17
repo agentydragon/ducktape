@@ -6,21 +6,33 @@ package(default_visibility = [
 ])
 
 py_library(
+    name = "model",
+    srcs = ["model.py"],
+    deps = ["@pypi//pydantic"],
+)
+
+py_library(
     name = "labels",
     srcs = ["labels.py"],
-    deps = ["@pypi//pydantic"],
+    deps = [":model"],
 )
 
 py_library(
     name = "messages",
     srcs = ["messages.py"],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        ":model",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(
     name = "filters",
     srcs = ["filters.py"],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        ":model",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(

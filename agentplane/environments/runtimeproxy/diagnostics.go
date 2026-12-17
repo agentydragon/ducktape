@@ -8,7 +8,6 @@ import (
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 // RuntimeStatus is Environments' internal diagnostic read on its replica-local transport.
@@ -18,8 +17,7 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if target.GetNamespace() == "" || target.GetName() == "" || target.GetUid() == "" || incarnationUID == "" {
 		return nil, status.Error(codes.InvalidArgument, "exact environment and incarnation are required")
 	}
-	destination := &identitypb.SandboxDestination{Target: target, Owner: &identitypb.ServiceAccount{Namespace: target.Namespace, Name: target.Name}}
-	view, err := g.sandboxes.destination(ctx, destination, false, false)
+	view, err := g.sandboxes.destination(ctx, target.Uid, false, false)
 	if err != nil {
 		return nil, unavailable(err)
 	}
@@ -30,7 +28,7 @@ func (g *Server) RuntimeStatus(ctx context.Context, target *identitypb.Environme
 	if err != nil {
 		return nil, err
 	}
-	if !proto.Equal(connection.identity, target) || connection.podUID != incarnationUID {
+	if !connection.matches(target, incarnationUID) {
 		return nil, status.Error(codes.Unavailable, "Runtime connection belongs to another incarnation")
 	}
 	snapshot, err := connection.runtime.GetStatus(ctx, &sessionpb.GetStatusRequest{})
@@ -66,7 +64,7 @@ func runtimeDiagnostics(snapshot *sessionpb.EnvironmentRuntimeStatus) *sessionpb
 // ResourceSample returns the most recent authenticated observation on this replica.
 func (g *Server) ResourceSample(target *identitypb.EnvironmentTarget, incarnationUID string) (*environmentruntimepb.RuntimeResources, string) {
 	connection, err := g.connections.holder(target.GetUid())
-	if err != nil || connection.podUID != incarnationUID || !proto.Equal(connection.identity, target) {
+	if err != nil || !connection.matches(target, incarnationUID) {
 		return nil, ""
 	}
 	return connection.resources.Load(), connection.bootID

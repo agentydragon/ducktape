@@ -2,14 +2,12 @@ package sessionstore
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 
-	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
-	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -41,11 +39,11 @@ func TestCommandAdmissionRowServesCurrentResponseWithoutJournal(t *testing.T) {
 	postgres.Exec(t, store.DB(), `ALTER TABLE sampler_event_block RENAME TO sampler_event_block_unavailable`)
 
 	got, err := store.GetCommand(t.Context(), session.ID, command.GetCommandId())
-	if err != nil || !proto.Equal(got.GetAdmission(), wantAdmission) {
+	if err != nil || !proto.Equal(got.Admission, wantAdmission) {
 		t.Fatalf("indexed GetCommand admission=%v err=%v", got, err)
 	}
-	if got.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED || got.GetFailureReason() != failureReason {
-		t.Fatalf("GetCommand outcome=%v failure=%q", got.GetOutcome(), got.GetFailureReason())
+	if got.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED || got.FailureReason != failureReason {
+		t.Fatalf("GetCommand outcome=%v failure=%q", got.Outcome, got.FailureReason)
 	}
 
 	gotAdmission, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil)
@@ -64,48 +62,35 @@ func TestCommandAdmissionRowServesCurrentResponseWithoutJournal(t *testing.T) {
 	}
 }
 
-func TestCommandAdmissionReadsPackedRowsWithoutMetadata(t *testing.T) {
-	store, session, owner := claimedSession(t)
+func TestCommandAdmissionConstraints(t *testing.T) {
+	store, session, _ := claimedSession(t)
 	command := &commandpb.Command{
-		CommandId: "packed-legacy-admission",
-		Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "packed legacy input"}},
+		CommandId: "required-admission",
+		Operation: &commandpb.Command_SubmitInput{SubmitInput: &commandpb.SubmitInput{Text: "input"}},
 	}
-	wantAdmission, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil)
-	if err != nil {
+	if _, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil); err != nil {
 		t.Fatal(err)
 	}
-	for i := range 20 {
-		if err := store.ProtocolEvent(t.Context(), owner, fmt.Sprintf("migration-fixture-%d", i),
-			eventpb.ExecutionProgress_KIND_EXECUTOR, eventpb.ExecutionProgress_PHASE_RECEIVED, map[string]any{"index": i}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := store.CompactJournal(t.Context(), session.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	var packed bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT EXISTS(
-		SELECT 1 FROM sampler_event_block WHERE session_id=$1 AND first_sequence<=$2 AND last_sequence>=$2
-	)`, session.ID, wantAdmission.GetCursor()).Scan(&packed); err != nil {
-		t.Fatal(err)
-	}
-	if !packed {
-		t.Fatalf("admission cursor %d was not packed", wantAdmission.GetCursor())
-	}
-
-	// Retained commands can predate admission metadata.
-	postgres.Exec(t, store.DB(), `UPDATE sampler_command SET admission_origin_source_id=NULL,
-		admission_event_at_seconds=NULL, admission_event_at_nanos=NULL WHERE session_id=$1 AND id=$2`, session.ID, command.GetCommandId())
-
-	got, err := store.GetCommand(t.Context(), session.ID, command.GetCommandId())
-	if err != nil || !proto.Equal(got.GetAdmission(), wantAdmission) {
-		t.Fatalf("packed legacy GetCommand admission=%v err=%v", got, err)
-	}
-	if got.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_ACCEPTED || got.GetFailureReason() != "" {
-		t.Fatalf("packed legacy outcome=%v failure=%q", got.GetOutcome(), got.GetFailureReason())
-	}
-	gotAdmission, err := store.Admit(t.Context(), session.ID, command, session.OwnerKey, nil)
-	if err != nil || !proto.Equal(gotAdmission, wantAdmission) {
-		t.Fatalf("packed legacy admission replay=%v err=%v", gotAdmission, err)
+	for _, tc := range []struct {
+		set  string
+		code pq.ErrorCode
+	}{
+		{"admission_origin_source_id=NULL", "23502"},
+		{"admission_event_at_seconds=NULL", "23502"},
+		{"admission_event_at_nanos=NULL", "23502"},
+		{"admission=0", "23514"},
+		{"admission_origin_source_id=''", "23514"},
+		{"admission_event_at_seconds=-62135596801", "23514"},
+		{"admission_event_at_seconds=253402300800", "23514"},
+		{"admission_event_at_nanos=-1", "23514"},
+		{"admission_event_at_nanos=1000000000", "23514"},
+	} {
+		t.Run(tc.set, func(t *testing.T) {
+			_, err := store.DB().ExecContext(t.Context(), "UPDATE sampler_command SET "+tc.set+" WHERE session_id=$1 AND id=$2", session.ID, command.CommandId)
+			var constraint *pq.Error
+			if !errors.As(err, &constraint) || constraint.Code != tc.code {
+				t.Fatalf("update error = %v, want SQLSTATE %s", err, tc.code)
+			}
+		})
 	}
 }

@@ -1,0 +1,537 @@
+// The Action Service settings file. The database URL and the Web Push private key come from Secret-backed environment
+// variables.
+// Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
+edition = "2023";
+
+// Not agentplane.action_service: the API (api/contracts/action_service.proto) holds that package and shares message names.
+package agentplane.action_service.config;
+
+import "agentplane/action_service/api/contracts/action_service.proto";
+import "agentplane/identity/auth/listener.proto";
+import "agentplane/identity/operator/config.proto";
+import "agentplane/net/peertls/config.proto";
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/actionconfig";
+
+// SPIFFE caller lists, URL shapes, `executor.config.server_id`, unique `presentation_binding_id`s and the peers each
+// profiled Action needs live in the service's Go validation.
+message Settings {
+  option (buf.validate.message).cel = {
+    id: "settings.direct_wait.one_form"
+    message: "set direct_wait or direct_wait_seconds, not both"
+    expression: "!(has(this.direct_wait) && has(this.direct_wait_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.argument_pattern_budget.one_form"
+    message: "set argument_pattern_budget or argument_pattern_budget_seconds, not both"
+    expression: "!(has(this.argument_pattern_budget) && has(this.argument_pattern_budget_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.policy_service_caller"
+    message: "policy_service.tls.client_uri must be the Action Service's"
+    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/actions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.session_dispatcher"
+    message: "configure session_dispatcher exactly when an orchestration_v1 group calls it"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1') == has(this.session_dispatcher)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.history_service"
+    message: "configure history_service exactly when an orchestration_v1 group calls it"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1') == has(this.history_service)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.orchestration_namespace"
+    message: "an orchestration_v1 group launches in policy_namespace, where its launcher grants are read"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.kind != 'orchestration_v1' || this.action_groups[k].executor.namespace == this.policy_namespace)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.service_group"
+    message: "an environments, session_dispatcher or history executor serves only the environments, sessions or history group"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.kind == 'environments' ? k == 'environments' : this.action_groups[k].executor.kind == 'session_dispatcher' ? k == 'sessions' : this.action_groups[k].executor.kind != 'history' || k == 'history')"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.direct_tool_separator"
+    message: "a group offering direct tools has no '__' in its key: a direct tool's name is split at the first one"
+    expression: "this.action_groups.all(k, size(this.action_groups[k].direct_tools) == 0 || !k.contains('__'))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.allowed_profiles"
+    message: "allowed_profiles names only configured execution_profiles"
+    expression: "this.action_groups.all(g, this.action_groups[g].actions.all(a, this.action_groups[g].actions[a].allowed_profiles.all(p, p in this.execution_profiles)))"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.mcp_client_metadata"
+    message: "configure mcp_client_metadata exactly when an MCP server uses the shared CIMD"
+    expression: "this.mcp_servers.exists(k, this.mcp_servers[k].use_shared_cimd) == has(this.mcp_client_metadata)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.mcp_server_id"
+    message: "each mcp_servers entry's server_id is its key"
+    expression: "this.mcp_servers.all(k, this.mcp_servers[k].server_id == k)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.environment_service"
+    message: "environment_service must present the Actions SVID to spiffe://agentplane/sandbox-controller"
+    expression: "!has(this.environment_service) || this.environment_service.tls.server_uri == 'spiffe://agentplane/sandbox-controller' && has(this.environment_service.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.session_service_dispatcher"
+    message: "session_service_dispatcher must present the Actions SVID to spiffe://agentplane/session-dispatcher"
+    expression: "!has(this.session_service_dispatcher) || this.session_service_dispatcher.tls.server_uri == 'spiffe://agentplane/session-dispatcher' && has(this.session_service_dispatcher.tls.client_uri)"
+  };
+  option (buf.validate.message).cel = {
+    id: "settings.session_service_history"
+    message: "session_service_history must present the Actions SVID to spiffe://agentplane/history-ingress"
+    expression: "!has(this.session_service_history) || this.session_service_history.tls.server_uri == 'spiffe://agentplane/history-ingress' && has(this.session_service_history.tls.client_uri)"
+  };
+
+  // The single gRPC listener; its spiffe auth admits service and workload SVIDs.
+  agentplane.identity.auth.listener.Listener rpc = 1 [(buf.validate.field).required = true];
+  // Exact service SPIFFE IDs granted read-only request access.
+  repeated string service_readers = 2 [(buf.validate.field).repeated.unique = true];
+  // Exact service SPIFFE IDs allowed to carry separately verified operator ID tokens.
+  repeated string operator_services = 3 [(buf.validate.field).repeated.unique = true];
+  // Exact MCP edge service SPIFFE ID allowed to delegate Connection operations.
+  string connection_delegation_service = 4;
+  // The Central Sampler, allowed to delegate Session operations.
+  string session_delegation_service = 5 [(buf.validate.field).string = {
+    in: ["spiffe://agentplane/central-sampler"]
+  }];
+  // Namespace whose PolicySets and PolicyBindings this service watches for Action admission.
+  string policy_namespace = 6 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // PolicyService, the one source of every Identity this service reads, and orchestration_v1 writes.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
+  // Namespaces whose workload SVIDs may be resolved through PolicyService; empty accepts only service SVIDs and
+  // delegated service calls. It grants no Action approval.
+  repeated string caller_service_account_namespaces = 8 [(buf.validate.field).repeated.unique = true];
+  // Deprecated: use direct_wait. CLEANUP(added 2026-12-16): remove after producers write direct_wait (contract PRs).
+  double direct_wait_seconds = 9 [
+    deprecated = true,
+    default = 30,
+    (buf.validate.field).double = {
+      gte: 0
+      finite: true
+    }
+  ];
+  // Bounds orchestration_v1 Session operations; 30s when neither form is set.
+  google.protobuf.Duration direct_wait = 31 [(buf.validate.field).duration.gte = {}];
+  // Deprecated: use argument_pattern_budget. CLEANUP(added 2026-12-16): remove after producers write
+  // argument_pattern_budget (contract PRs).
+  double argument_pattern_budget_seconds = 10 [
+    deprecated = true,
+    default = 1,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
+  // schema is not counted. 1s when neither form is set.
+  google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
+  // Absent, no operator is admitted.
+  agentplane.identity.operator.OperatorOidc operator_oidc = 11;
+  // The reviewed ActionGroups, by stable group key.
+  map<string, ActionGroup> action_groups = 12 [(buf.validate.field).map.keys.string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
+  // Service-configured authority contexts, by the stable IDs Actions reference.
+  map<string, ExecutionProfile> execution_profiles = 13 [(buf.validate.field).map.keys.string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
+  // The MCP servers an operator links an account to, by server ID.
+  map<string, McpServer> mcp_servers = 14 [(buf.validate.field).map.keys.string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
+  // The client identity of the servers that use the shared Client ID Metadata Document.
+  McpClientMetadata mcp_client_metadata = 15;
+  // Absent, no push is sent and no subscription is accepted.
+  WebPush web_push = 16;
+  // Where orchestration_v1 groups send Session commands.
+  ServicePeer session_dispatcher = 17;
+  // Where orchestration_v1 groups read Sessions.
+  ServicePeer history_service = 18;
+  // Session Dispatcher peer carrying a forwarded caller Identity, for the environments and sessions groups or
+  // orchestration caller_identity profiles.
+  ServicePeer session_delegation_dispatcher = 19;
+  // Session Dispatcher peer called with the Actions SVID for action_service profiles.
+  ServicePeer session_service_dispatcher = 20;
+  // History peer called with the Actions SVID for action_service profiles.
+  ServicePeer session_service_history = 21;
+  // The Sandbox Controller's EnvironmentService; absent, Environment calls go through the Dispatcher peer.
+  ServicePeer environment_service = 22;
+  // History peer carrying a forwarded caller Identity, for the history group or orchestration caller_identity
+  // profiles.
+  ServicePeer session_delegation_history = 23;
+
+  // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
+  reserved database_url, resolve_workloads_via_policy_service;
+}
+
+// A gRPC service this one calls as its workload.
+message ServicePeer {
+  option (buf.validate.message).cel = {
+    id: "service_peer.caller"
+    message: "a service peer's tls.client_uri must be spiffe://agentplane/actions"
+    expression: "this.tls.client_uri == 'spiffe://agentplane/actions'"
+  };
+  option (buf.validate.message).cel = {
+    id: "service_peer.request_timeout.required"
+    message: "request_timeout or request_timeout_s is required"
+    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
+  };
+  option (buf.validate.message).cel = {
+    id: "service_peer.request_timeout.one_form"
+    message: "set request_timeout or request_timeout_s, not both"
+    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
+  };
+
+  // gRPC host:port.
+  string target = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
+  // PRs).
+  double request_timeout_s = 3 [
+    deprecated = true,
+    (buf.validate.field).double = {
+      gt: 0
+      finite: true
+    }
+  ];
+  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
+  // Verifies the peer's SVID and presents the Action Service's.
+  agentplane.net.peertls.ClientTLS tls = 4 [(buf.validate.field).required = true];
+
+  // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
+  reserved 2;
+  reserved token_file;
+}
+
+// The discovery and ownership unit: one executor binding, many Actions.
+message ActionGroup {
+  // Compared with '' rather than has(): protovalidate-py's has() reads a map value's unset field as set.
+  option (buf.validate.message).cel = {
+    id: "action_group.direct_tool_profile"
+    message: "direct_tool_profile_id must select an allowed profile of a direct tool"
+    expression: "this.actions.all(name, this.actions[name].direct_tool_profile_id == '' || name in this.direct_tools && this.actions[name].direct_tool_profile_id in this.actions[name].allowed_profiles)"
+  };
+  option (buf.validate.message).cel = {
+    id: "action_group.direct_tool_profile_required"
+    message: "a direct tool with more than one allowed profile selects a direct_tool_profile_id"
+    expression: "this.direct_tools.all(tool, !(tool in this.actions) || size(this.actions[tool].allowed_profiles) <= 1 || this.actions[tool].direct_tool_profile_id != '')"
+  };
+  option (buf.validate.message).cel = {
+    id: "action_group.hidden_direct_tool"
+    message: "direct_tools names a hidden Action"
+    expression: "this.direct_tools.all(tool, !(tool in this.hidden_actions))"
+  };
+
+  string title = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 200
+    }
+  ];
+  string description = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 2000
+    }
+  ];
+  Executor executor = 3 [(buf.validate.field).required = true];
+  // Whether the group is offered now.
+  bool available = 4 [default = true];
+  map<string, Action> actions = 5 [(buf.validate.field).map.keys.string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
+  // The Actions external Connections also see as MCP tools of their own, named `<group>__<action>`. Only these: a new
+  // upstream tool is never exposed unreviewed.
+  repeated string direct_tools = 6 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {
+        pattern: "^[a-z][a-z0-9_-]*$"
+        max_len: 200
+      }
+    }
+  }];
+  // Previously offered Actions kept only so admitted requests can finish; hidden from discovery and submission.
+  repeated string hidden_actions = 7 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {
+        pattern: "^[a-z][a-z0-9_-]*$"
+        max_len: 200
+      }
+    }
+  }];
+}
+
+// Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` and
+// `orchestration_v1` run in this service, as the caller; `environments`, `session_dispatcher` and `history` forward
+// the admitted caller to their owning Session APIs.
+message Executor {
+  option (buf.validate.message).cel = {
+    id: "executor.mcp_fields"
+    message: "config, presentation_binding_id and presentation_contracts are for an mcp executor"
+    expression: "this.kind == 'mcp' || !has(this.config) && !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.presentation"
+    message: "presentation_binding_id and presentation_contracts must be set together"
+    expression: "has(this.presentation_binding_id) == (size(this.presentation_contracts) > 0)"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.pod_fields"
+    message: "templates, max_timeout, max_timeout_seconds and max_output_bytes are for a pod executor, which needs a template"
+    expression: "this.kind == 'pod' ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_timeout_seconds) && !has(this.max_output_bytes)"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.max_timeout.one_form"
+    message: "set max_timeout or max_timeout_seconds, not both"
+    expression: "!(has(this.max_timeout) && has(this.max_timeout_seconds))"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.max_timeout.whole_seconds"
+    message: "max_timeout must be whole seconds: callers' timeouts are"
+    expression: "!has(this.max_timeout) || duration(string(this.max_timeout.getSeconds()) + 's') == this.max_timeout"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.namespace"
+    message: "pod and orchestration_v1 executors, and only they, need a namespace"
+    expression: "(this.kind == 'pod' || this.kind == 'orchestration_v1') == has(this.namespace)"
+  };
+  option (buf.validate.message).cel = {
+    id: "executor.presets"
+    message: "presets are for an orchestration_v1 executor"
+    expression: "this.kind == 'orchestration_v1' || !has(this.presets)"
+  };
+
+  string kind = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      in: [
+        "mcp",
+        "pod",
+        "orchestration_v1",
+        "environments",
+        "session_dispatcher",
+        "history"
+      ]
+    }
+  ];
+  // The executor as a caller sees it, such as whose account it acts as.
+  string description = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 2000
+    }
+  ];
+  // mcp: the MCP executor's backend configuration. Never shown to a caller.
+  google.protobuf.Struct config = 3;
+  // mcp: unique among the groups.
+  string presentation_binding_id = 4 [(buf.validate.field).string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
+  // mcp: the reviewed presentation contract of each tool, as family.operation.
+  map<string, string> presentation_contracts = 5 [
+    (buf.validate.field).map.keys.string = {
+      pattern: "^[a-z][a-z0-9_-]*$"
+      max_len: 200
+    },
+    (buf.validate.field).map.values.string = {
+      pattern: "^[a-z][a-z0-9_]*\\.[a-z][a-z0-9_]*$"
+      max_len: 200
+    }
+  ];
+  // pod: where boxes run and are exec'd. orchestration_v1: where Sandboxes launch, the service's policy_namespace.
+  string namespace = 6 [(buf.validate.field).string.min_len = 1];
+  // pod: the boxes a caller may create: each names a PodTemplate in the namespace and says what a box made from it
+  // holds. Only these: a caller free to name any would start whatever Pod the namespace holds a template for.
+  map<string, string> templates = 7;
+  // Deprecated: use max_timeout. CLEANUP(added 2026-12-16): remove after producers write max_timeout (contract PRs).
+  int32 max_timeout_seconds = 8 [
+    deprecated = true,
+    default = 1800,
+    (buf.validate.field).int32 = {
+      gte: 1
+      lte: 3600
+    }
+  ];
+  // pod: the longest timeout a caller may ask for; 30m when neither form is set.
+  google.protobuf.Duration max_timeout = 11 [(buf.validate.field).duration = {
+    gte: {seconds: 1}
+    lte: {seconds: 3600}
+  }];
+  // pod.
+  int32 max_output_bytes = 9 [
+    default = 200000,
+    (buf.validate.field).int32 = {
+      gte: 0
+      lte: 1000000
+    }
+  ];
+  // orchestration_v1: the reviewed launch presets the executor reads (orchestration_v1/presets.go).
+  google.protobuf.Struct presets = 10;
+}
+
+// One Action's description and parameter contract, or, without a description, an allowed_profiles override of an
+// executor-offered Action.
+message Action {
+  option (buf.validate.message).cel = {
+    id: "action.profile_override"
+    message: "omit description only for an allowed_profiles-only Action override"
+    expression: "has(this.description) || size(this.allowed_profiles) > 0 && !has(this.input_schema) && !has(this.title) && !has(this.annotations)"
+  };
+
+  // Some MCP servers write long ones.
+  string description = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 20000
+  }];
+  // The JSON Schema a submission's arguments are validated against; execution re-checks the backend's current one.
+  google.protobuf.Struct input_schema = 2;
+  // Display name, as MCP tools carry one.
+  string title = 3;
+  // Advisory: they shape how a client presents the Action as a direct tool, never what the service allows.
+  ToolAnnotations annotations = 4;
+  // Execution profiles this Action accepts; empty keeps its executor's behavior.
+  repeated string allowed_profiles = 5 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      string: {
+        pattern: "^[a-z][a-z0-9_-]*$"
+        max_len: 200
+      }
+    }
+  }];
+  // The allowed profile this Action's direct MCP tool uses.
+  string direct_tool_profile_id = 6 [(buf.validate.field).string = {
+    pattern: "^[a-z][a-z0-9_-]*$"
+    max_len: 200
+  }];
+}
+
+// MCP tool behavior hints. A file may spell each by its MCP protocol name (`readOnlyHint`, this field's JSON name) or
+// by its field name.
+message ToolAnnotations {
+  string title = 1;
+  bool read_only_hint = 2;
+  bool destructive_hint = 3;
+  bool idempotent_hint = 4;
+  bool open_world_hint = 5;
+}
+
+// A service-configured authority context that Agents may select on profile-aware Actions.
+message ExecutionProfile {
+  option (buf.validate.message).oneof = {
+    fields: ["mode", "execution_mode"]
+    required: true
+  };
+
+  // Deprecated: use execution_mode. CLEANUP(added 2026-12-17): once producers write execution_mode, reserve this field.
+  string mode = 1 [(buf.validate.field).string = {
+    in: [
+      "caller_identity",
+      "action_service"
+    ]
+  }];
+  string description = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string = {
+      min_len: 1
+      max_len: 2000
+    }
+  ];
+  // Named apart from mode, which keeps the string form until producers move.
+  agentplane.action_service.ExecutionProfileMode execution_mode = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+// An MCP server an operator can link an account to. URL rules live in the service's Go validation.
+message McpServer {
+  option (buf.validate.message).cel = {
+    id: "mcp_server.client"
+    message: "configure exactly one of client_id, client_id_file or use_shared_cimd"
+    expression: "(has(this.client_id) ? 1 : 0) + (has(this.client_id_file) ? 1 : 0) + (this.use_shared_cimd ? 1 : 0) == 1"
+  };
+  option (buf.validate.message).cel = {
+    id: "mcp_server.shared_cimd_secret"
+    message: "a shared CIMD client authenticates publicly and has no client secret"
+    expression: "!(this.use_shared_cimd && has(this.client_secret_file))"
+  };
+
+  string server_id = 1 [(buf.validate.field).required = true];
+  string server_url = 2 [(buf.validate.field).required = true];
+  // Used where discovery finds no authorization server metadata.
+  string authorization_endpoint = 3;
+  string token_endpoint = 4;
+  // The client registered with the server's authorization server.
+  string client_id = 5 [(buf.validate.field).string.min_len = 1];
+  // A projected Secret holding client_id, read at startup.
+  string client_id_file = 6;
+  // Use the shared Client ID Metadata Document (mcp_client_metadata) instead of a registered client.
+  bool use_shared_cimd = 7;
+  // The registered client's secret, read at each token request; absent for a public client.
+  string client_secret_file = 8;
+  string redirect_uri = 9 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Those a link may request; empty takes them from the server's metadata.
+  repeated string scopes = 10;
+  // The RFC 8707 resource requested where the server's protected resource metadata names none that covers the
+  // server; absent requests the server's URL.
+  string resource = 11;
+}
+
+// The one public OAuth client identity the MCP linkages of this deployment share. The URL must be the canonical
+// https://<host>/oauth/client-metadata.json, checked in Go.
+message McpClientMetadata {
+  string url = 1 [(buf.validate.field).required = true];
+  string client_name = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+}
+
+// Web Push delivery identity. The VAPID private key comes from its Secret.
+message WebPush {
+  // The VAPID contact, a `mailto:` or `https:` URI.
+  string subject = 1 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // The integration app's address, which a notification links into.
+  string public_base_url = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).string.min_len = 1
+  ];
+  // Exact reviewed browser push-service hostnames; no subscription names another.
+  repeated string allowed_push_hosts = 3 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+  }];
+
+  // The private key comes from its Secret; vapid_claims is retired.
+  reserved private_key_pem, vapid_claims;
+}

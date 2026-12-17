@@ -27,10 +27,10 @@ object is:
 ```
 
 `attribution` maps literal output keys to verified caller fields: `namespace`, `service_account`,
-`pod_name`, `pod_uid`, `identity` or `identity_uid`. Identity callers have no `namespace` or
-`service_account` claims. A field the caller lacks is omitted, never sent empty. The default sends all six as `agentplane.*` JSON members in
+`pod_name`, `pod_uid`, `identity`, `identity_uid`, `session_id`, `step_id`, `attempt_id` or `attempt_no`. Identity callers have no `namespace` or
+`service_account` claims; only a delegated central-sampler call has a `session_id`, `step_id`, `attempt_id` or `attempt_no`. A field the caller lacks is omitted, never sent empty. The default sends all seven as `agentplane.*` JSON members in
 `x-litellm-spend-logs-metadata`. Staging also configures
-four `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
+the `litellm.metadata.spend_logs_metadata.agentplane.*` W3C baggage members, which
 LiteLLM places on its normal request span before the upstream call. For example, a custom
 JSON field can be configured as:
 
@@ -45,6 +45,17 @@ attribution:
     - key: litellm.metadata.spend_logs_metadata.agentplane.pod_name
       source: pod_name
 ```
+
+`attribution.headers` entries set one plain `x-` header per verified claim, for headers LiteLLM reads
+directly. For example, `{key: x-litellm-session-id, source: session_id}` makes the Langfuse exporter report the
+Session on each trace (it writes `session.id` from that header; the JSON and baggage members only become
+`litellm.metadata.*` span attributes). The ingress removes a caller's copy of each configured plain or JSON header, logs a warning naming it, and counts it in `agentplane_llm_ingress_caller_attribution_headers_stripped_total{header}`.
+
+`attribution.strip_headers` lists further caller headers to remove from every request, as lowercase tokens, such as
+`x-litellm-trace-id`. LiteLLM reads that header before `x-litellm-session-id` to choose a request's trace and Session,
+and its other session headers (`x-<vendor>-session-id`, Codex `session-id` and `thread-id`, `x-session-id`) too. It
+is warned about and counted like the configured headers. It covers headers only: a request body's `metadata.session_id`
+reaches LiteLLM untouched. Known open paths: [agentplane/TODO.md](../TODO.md).
 
 Keys are literal, including dots and case. The ingress removes caller copies of configured
 JSON headers and all caller baggage, then constructs the configured values from its
@@ -65,11 +76,11 @@ with `spiffe` roots. `spiffe` is the only mode the schema declares, so a bearer 
 decoding instead of starting an unauthenticated receiver.
 
 The complete non-secret service settings, including `log_levels`, come from the required YAML file
-named by `AGENTPLANE_LLM_INGRESS_CONFIG_FILE`. Static settings have no per-setting environment or
-CLI overrides, and unknown keys or additional YAML documents fail startup. The server-held LiteLLM
-virtual key is supplied separately through the Secret-backed `AGENTPLANE_LLM_INGRESS_LITELLM_KEY`
-environment input; it is not part of the settings file or ConfigMap. The PolicyService-only settings
-contract rejects the retired `resolve_workloads_via_policy_service` and `kubeconfig` keys.
+named by `AGENTPLANE_LLM_INGRESS_CONFIG_FILE` and checked against [`config.proto`](config.proto). Static
+settings have no per-setting environment or CLI overrides; unknown keys, including the retired
+`resolve_workloads_via_policy_service` and `kubeconfig`, are logged and ignored, and additional YAML documents
+fail startup. The server-held LiteLLM virtual key is supplied separately through the Secret-backed
+`AGENTPLANE_LLM_INGRESS_LITELLM_KEY` environment input; a `litellm_key` in the settings file is ignored.
 
 The required `policy_service` block (mutual TLS to the Policy Controller) supplies live Identities through
 `WatchIdentities`, with a read-through `GetIdentity` on a miss. An SVID whose
@@ -164,16 +175,23 @@ bbr test //agentplane/llm_ingress/...
 ## Trusted central Session attribution
 
 `central_sampler_services` grants exact service SPIFFE IDs typed Identity-and-Session delegation on
-inference and requires `central_sampler_identity_callers: true`. The sampler proves its actor with
+inference; an empty list grants none. The deprecated `central_sampler_identity_callers` is not read and,
+when set, must agree with the list. The sampler proves its actor with
 its service certificate. The `agentplane-delegation-bin` envelope names the effective Identity's
 name and UID and the Session it serves. A fresh Identity lookup refuses stale or missing
 incarnations. The actor contributes no effective-caller grant and no fabricated Pod claims.
 
-Attribution contains that Identity and `agentplane.session_id` from the envelope. The ingress strips
+Attribution carries that Identity and, through the `session_id` source, the Session from the envelope. The ingress strips
 the envelope and all caller-provided attribution before forwarding. Duplicate, malformed, stale or
 absent delegation proof, unlisted actors, Action provenance and combined bearer credentials fail
 closed. `x-agentplane-session-id` is refused, including beside a valid envelope. Central Sessions do
 not need an environment attachment; the typed proof names the execution Identity independently.
+
+The sampler also names the provider call in `x-agentplane-step-id` (the logical request, shared by its retries),
+`x-agentplane-attempt-id` and `x-agentplane-attempt-no` (one attempt). The ingress accepts them only on a delegated
+call, as canonical UUIDs and a positive integer up to 32767, each once. Any other caller sending one is refused
+(403), and a malformed value is a 400. They feed the `VERIFIED_CLAIM_STEP_ID`, `_ATTEMPT_ID` and `_ATTEMPT_NO` claims (enum `claim` only; the
+deprecated `source` strings do not name them) and are never forwarded. The mTLS-authenticated sampler asserts them, so they are audit correlation, not proof.
 
 `model_config_service_callers` separately grants exact service SPIFFE IDs access to ModelConfig
 RPCs. Both service allowlists require listener SPIFFE client trust and default empty.

@@ -207,7 +207,7 @@ The PostgreSQL driver reads `PGUSER` and `PGPASSWORD` directly from the CNPG-gen
 
 The Attic image is busybox-based (no bash on PATH for runc startup, no
 default `/tmp`); the bootstrap Job runs the rotator image
-(`git.allegedly.works/ducktape-ci/attic-jwt-rotation`) instead, kubectl-execing into
+(`registry-gitlab.allegedly.works/agentydragon/ducktape/attic-jwt-rotation`) instead, kubectl-execing into
 the live attic pod to mint JWTs and curling the REST API for cache CRUD.
 
 The previous incarnation of this repo had a plaintext private signing key

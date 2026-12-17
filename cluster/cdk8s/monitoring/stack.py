@@ -274,6 +274,14 @@ def _values() -> dict[str, object]:
             # group read access only to root-owned Intel RAPL energy_uj files; the
             # exporter remains UID 65534 and has no added capabilities.
             "securityContext": {"fsGroup": 45321, "runAsGroup": 45321, "runAsNonRoot": True, "runAsUser": 65534},
+            # Expose only the physical NIC counters needed to distinguish receive
+            # misses from per-queue imbalance. The collector's read-only ethtool
+            # requests work with the existing unprivileged security context.
+            "extraArgs": [
+                "--collector.ethtool",
+                "--collector.ethtool.device-include=^eno1$",
+                "--collector.ethtool.metrics-include=^(rx_packets|rx_bytes|rx_missed_errors|rx_no_buffer_count|rx_fifo_errors|rx_queue_[0-9]+_(packets|bytes|drops))$",
+            ],
         },
         "nodeExporter": {"enabled": True},
         "kube-state-metrics": {
@@ -281,12 +289,18 @@ def _values() -> dict[str, object]:
             # Rules join on its series (kube_node_info), so it must keep reporting while home is
             # offline; on a home node it would go dark with the home WAN.
             "nodeSelector": node_scheduling.HIL_OVH_NODE_SELECTOR,
-            # Export the node media tier used by the local-path storage classes. The
-            # default kube-state-metrics configuration intentionally omits arbitrary
-            # Kubernetes labels; this narrow allowlist lets dashboards join node
-            # device/cAdvisor metrics to the authoritative hdd/ssd classification
-            # without maintaining a node-name regex.
-            "metricLabelsAllowlist": ["nodes=[storage.allegedly.works/tier]"],
+            # Export the node media tier used by the local-path storage classes and the
+            # Sandbox label naming each agentplane sandbox Pod. The default
+            # kube-state-metrics configuration intentionally omits arbitrary Kubernetes
+            # labels; this narrow allowlist lets dashboards join node device/cAdvisor
+            # metrics to the authoritative hdd/ssd classification, and cAdvisor container
+            # metrics to their sandbox Pod, without maintaining name regexes. The Sandbox
+            # label value is the controller-assigned sandbox name, one per Pod, so it adds
+            # no series cardinality beyond the Pod it labels.
+            "metricLabelsAllowlist": [
+                "nodes=[storage.allegedly.works/tier]",
+                "pods=[agentplane.allegedly.works/sandbox]",
+            ],
             "rbac": {
                 "extraRules": [
                     {"apiGroups": [group], "resources": [resource], "verbs": ["list", "watch"]}

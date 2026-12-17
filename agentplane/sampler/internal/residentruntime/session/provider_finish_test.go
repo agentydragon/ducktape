@@ -6,31 +6,32 @@ import (
 	"errors"
 	"testing"
 
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
-
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerrequest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.T) {
 	for _, committed := range []bool{false, true} {
 		t.Run(map[bool]string{false: "retry_persistence", true: "commit_reply_lost"}[committed], func(t *testing.T) {
-			store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+			store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 			admitProviderCommand(t, store, owner, session.ID, "ambiguous-finish", false)
-			config := samplersettings.ModelConfig{
-				Connection: "fixture-connection", ProviderModel: "fixture-provider-model", API: protocol.APIStyleResponses,
-				ExecEncoding: protocol.ExecEncodingFreeform, Responses: responses.Config{Dialect: responses.DialectLite},
+			config := &samplerconfig.Model{
+				Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"), Api: proto.String("responses"),
+				ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
 			}
-			request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, samplersettings.ConnectionConfig{BaseURL: "https://provider.example.test"}, config)
+			request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}, config)
 			preparation := &providerrequest.Preparation{
-				ModelConfig: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
+				Model: config, SessionEffort: session.Effort, SessionConfiguration: append([]byte(nil), session.Configuration...),
 			}
-			intentID, _, err := store.Begin(t.Context(), owner, request, preparation, providerAttemptTestPolicyPointer())
+			intentID, _, err := store.Begin(t.Context(), owner, request, preparation, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -42,7 +43,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			writes := 0
-			runtime := &Driver{store: store, settings: samplersettings.Settings{RPCTimeoutSeconds: 5}}
+			runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{RpcTimeoutSeconds: proto.Int32(5)}}}
 			err = runtime.finishProvider(ctx, owner, intentID, func(writeCtx context.Context) error {
 				writes++
 				if writes == 1 {
@@ -85,7 +86,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 			if count != 1 || conversation.Pending != nil {
 				t.Fatalf("result count=%d pending=%v", count, conversation.Pending)
 			}
-			if _, _, err := store.BeginSamplingRetry(t.Context(), owner, intentID, providerAttemptTestPolicy()); !errors.Is(err, protocol.ErrPrecondition) {
+			if _, _, err := store.BeginSamplingRetry(t.Context(), owner, intentID, *storetest.AttemptPolicy()); !errors.Is(err, protocol.ErrPrecondition) {
 				t.Fatalf("committed result became retryable: %v", err)
 			}
 
@@ -104,7 +105,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 				t.Fatalf("expired completed provider turn settled=%v, err=%v", settled, err)
 			}
 			command, err := store.GetCommand(t.Context(), session.ID, "ambiguous-finish")
-			if err != nil || command.GetOutcome() != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
+			if err != nil || command.Outcome != samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED {
 				t.Fatalf("completed provider command=%v, err=%v", command, err)
 			}
 			state, err := store.GetSession(t.Context(), session.ID, "")
@@ -115,7 +116,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 			if settled, err := runtime.settleExpiredProviderCommand(t.Context(), owner, session.ID, "next-input"); err != nil || settled {
 				t.Fatalf("unfinished next input inherited prior completion: settled=%v err=%v", settled, err)
 			}
-			toolIntent, _, err := store.Begin(t.Context(), owner, request, preparation, providerAttemptTestPolicyPointer())
+			toolIntent, _, err := store.Begin(t.Context(), owner, request, preparation, storetest.AttemptPolicy())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -145,13 +146,13 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 }
 
 func TestRemovedRouteFailsWithoutBlockingSession(t *testing.T) {
-	store, session, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
+	store, session, owner := storetest.ClaimedSession(t, integrationDatabase)
 	admitProviderCommand(t, store, owner, session.ID, "input-with-removed-route", false)
 	current, err := store.GetSession(t.Context(), session.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime := &Driver{store: store, settings: samplersettings.Settings{RPCTimeoutSeconds: 5}}
+	runtime := &Driver{store: store, settings: samplersettings.Settings{Settings: &samplerconfig.Settings{RpcTimeoutSeconds: proto.Int32(5)}}}
 	_, err = advanceFixture(t, runtime, owner, nil, current)
 	var known *protocol.KnownFailureError
 	if !errors.As(err, &known) {

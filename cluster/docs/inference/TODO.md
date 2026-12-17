@@ -9,6 +9,25 @@ freely as we run things and learn what surprises us.
 > queue and September model refresh; this backlog does not set execution order.
 > Keep measurements in <results.md> and source-linked run records.
 
+## Wyrm2 serving follow-up
+
+### Does Qwen4 NVFP4 stay on track on the original Agentplane failure?
+
+Replay [prefix B](runs/2026-12-14_qwen_sampling/README.md#live-qwen4-exl3-replay)
+on Basalt with the same high effort, sampling settings, 1,536-token cap per
+draw and two-minute budget. Keep tool calls inert and retain only aggregates.
+Report drift among nonempty reasoning samples, empty samples, distinct draws
+and finish reasons alongside the EXL3 baseline. This tests one failure case.
+
+### Would more slots help independent agents while the desktop is busy?
+
+The [slot comparison](runs/2026-12-15_basalt_slots/README.md) used unrelated
+tasks only on 2×6. Repeat the same bursts on 2×4, 2×6 and 2×8 with distinct
+prompt openings. Verify cached input counts and per-GPU placement. Compare
+throughput, queueing and worst time to first token at equal concurrency.
+Repeat with a controlled display workload on GPU 0 and record desktop frame
+times, minimum free VRAM per card and peak host RAM.
+
 ## P0 — high signal, low cost, hits the main use case
 
 ### 1. Less-saturated coding benchmark for the `gpt-oss:20b` baseline — _HumanEval done_
@@ -169,7 +188,6 @@ some operational workflow.
 
 ## How to claim an item
 
-Follow <PLAN.md>. A new run gets a `runs/<run-id>/` directory holding the
-manifests/scripts that ran and a `README.md` with the numbers; add a row to
-<results.md> (with a source/trust mark), not to <benchmarks.md>. Link the run
-here when the item is complete.
+Record the run per [Experiment records](README.md#experiment-records); add its
+<results.md> row there, not to <benchmarks.md>. Link the run here when the item
+is complete.

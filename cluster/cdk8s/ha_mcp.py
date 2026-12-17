@@ -29,6 +29,7 @@ from cdk8s_plus_34 import (
     EnvValue,
     ImagePullPolicy,
     MemoryResources,
+    Secret,
     Service,
     ServiceAccount,
     Volume,
@@ -40,10 +41,7 @@ from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from cluster.cdk8s import cilium, namespaces, pod_policy, public_web_pki
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
 from cluster.cdk8s.external_secrets.single_secret_store import single_secret_store
-from cluster.cdk8s.forgejo_registry.pull_credentials import (
-    forgejo_images_creds_external_secret,
-    forgejo_images_creds_secret_ref,
-)
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.home_assistant import app as home_assistant  # a bare `app.SERVICE` would not say whose
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.namespaces import Vpa
@@ -67,7 +65,7 @@ BEARER = SecretRef(namespace=_NAMESPACE, name="ha-mcp-bearer").key("bearer-token
 _PLACEHOLDER_TAG = "unset"
 
 _APP_NAME = "ha-mcp"
-_APP_FACADE_IMAGE_NAME = "git.allegedly.works/ducktape-ci/mcp-oauth-facade"
+_APP_FACADE_IMAGE_NAME = f"{image_automation.GITLAB_REGISTRY}/mcp-oauth-facade"
 _APP_CONFIG_MAP_NAME = "config"
 # The ha-mcp server, which the facade reaches over the Pod's loopback.
 _UPSTREAM = Port(name="upstream", number=8086)
@@ -111,7 +109,6 @@ class HaMcpApp(Construct):
 
     def __init__(self, scope: Construct, id: str) -> None:
         super().__init__(scope, id)
-        forgejo_images_creds_external_secret(self, "forgejo-images-creds", namespace=_NAMESPACE)
         # The facade's static bearer token: ducktape mints it itself, so ESO's Password
         # generator creates it directly -- no hand-written SOPS ciphertext to keep in sync
         # with cluster recipients.
@@ -184,7 +181,9 @@ class HaMcpApp(Construct):
             ),
             pod_metadata=ApiObjectMetadata(labels=FACADE.pods.selector),
             replicas=1,
-            docker_registry_auth=forgejo_images_creds_secret_ref(self, "forgejo-images-creds-ref"),
+            docker_registry_auth=Secret.from_secret_name(
+                self, "gitlab-pull-secret-ref", image_automation.GITLAB_PULL_SECRET
+            ),
             automount_service_account_token=False,
         )
 

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/google/uuid"
 )
@@ -49,22 +50,11 @@ func (r *Reader) sessionPredicate(alias string, firstArgument int) (string, []an
 func invalid(detail string) error { return fmt.Errorf("%w: %s", storage.ErrInvalidArgument, detail) }
 
 func parseSessionID(sessionID string) (uuid.UUID, error) {
-	parsed, err := uuid.Parse(sessionID)
+	parsed, err := canonicaluuid.Parse(sessionID)
 	if err != nil {
 		return uuid.Nil, invalid("session id")
 	}
 	return parsed, nil
-}
-
-// snapshot runs f on one read-only snapshot, so what it reads agrees: the fold commits a Session's checkpoint
-// with the rows it covers.
-func snapshot(ctx context.Context, db *sql.DB, f func(*sql.Tx) error) error {
-	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	return f(tx)
 }
 
 func (r *Reader) requireSession(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) error {

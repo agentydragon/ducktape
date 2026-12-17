@@ -68,13 +68,9 @@ structure SourceBindings where
 def SourceBindings.toArray (bindings : SourceBindings) : Array SourceBinding :=
   #[bindings.first] ++ bindings.rest
 
-structure NoReentryCall where
-  callbackArguments : Array Nat
-  deriving Repr, Inhabited, BEq
-
 inductive SourceMatchKind where
   | bindings (bindings : SourceBindings)
-  | claimStatement (exact : Bool) (noReentryCall : Option NoReentryCall) (comment : Option String)
+  | claimStatement (exact : Bool) (comment : Option String)
   deriving Repr, Inhabited, BEq
 
 structure SourceMatch where
@@ -93,6 +89,8 @@ structure Module where
   members : Array Member := #[]
   sourceMatches : Array SourceMatch := #[]
   annotations : Yaml := .mapping #[]
+  /-- `annotations[].comment`, keyed by the annotated member's export name. -/
+  bindingComments : Array (String × String) := #[]
   imports : Option (Array DeclaredImport) := none
   comment : Option String := none
   note : Option String := none
@@ -114,36 +112,15 @@ private def optionalBool (value : Yaml) (key : String) (default : Bool) : Except
   | some (.scalar "false") => pure false
   | some _ => throw s!"{key}: expected `true` or `false`"
 
-private def validateOptionalEnum (value : Yaml) (key : String) (allowed : List String) : Except String Unit := do
-  match ← Yaml.find? value key with
-  | none => pure ()
-  | some raw =>
-    let spelling ← Yaml.string raw
-    unless allowed.contains spelling do
-      throw s!"{key}: unsupported value {reprStr spelling}"
-
-private def validateAnnotations (value : Yaml) : Except String Unit := do
-  for (_, annotation) in (← Yaml.entries value) do
-    knownKeys annotation "annotations[]"
-      ["retained_record_factory", "purity", "initializer_purity", "initializer_binding_effects",
-        "initializer_external_effects", "effect", "pure_members", "no_sync_callback_members",
-        "comment", "note"]
-    let _retainedRecordFactory ← optionalBool annotation "retained_record_factory" false
-    validateOptionalEnum annotation "purity" ["default", "pure", "pure_new"]
-    validateOptionalEnum annotation "initializer_purity" ["default", "pure"]
-    validateOptionalEnum annotation "initializer_binding_effects" ["source_only"]
-    validateOptionalEnum annotation "initializer_external_effects" ["isolated", "private_metadata"]
-    validateOptionalEnum annotation "effect"
-      ["default", "typescript_decorate_helper", "typescript_metadata_decorate_helper",
-        "typescript_metadata_decorate_helper_with_member_decorators",
-        "typescript_metadata_decorate_helper_three_args"]
-    for key in ["pure_members", "no_sync_callback_members"] do
-      match ← Yaml.find? annotation key with
-      | none => pure ()
-      | some names =>
-        let _members ← (← Yaml.valuesOrEmpty names).mapM Yaml.string
-    let _comment ← optionalString annotation "comment"
+/-- Annotation comments, by the member export name each entry is keyed by. `note` stays in the YAML. -/
+private def annotationComments (value : Yaml) : Except String (Array (String × String)) := do
+  let mut comments := #[]
+  for (name, annotation) in (← Yaml.entries value) do
+    knownKeys annotation "annotations[]" ["comment", "note"]
     let _note ← optionalString annotation "note"
+    if let some comment ← optionalString annotation "comment" then
+      comments := comments.push (name, comment)
+  return comments
 
 private def parseMember (value : Yaml) : Except String Member := do
   knownKeys value "members[]" ["name", "selector"]
@@ -171,23 +148,9 @@ private def parseSourceBinding (value : Yaml) : Except String SourceBinding := d
     pure (.detailed localName name)
   | _ => throw "source_matches[].bindings[]: expected a string or mapping"
 
-private def parseNoReentry (value : Yaml) : Except String NoReentryCall := do
-  knownKeys value "no_reentry_call" ["callback_arguments"]
-  let raw ← Yaml.find value "callback_arguments"
-  let args ← Yaml.values raw
-  if args.isEmpty then throw "no_reentry_call.callback_arguments must be nonempty"
-  let args ← args.mapM fun arg => do
-    let .scalar text := arg | throw "no_reentry_call.callback_arguments must contain integers"
-    let some position := text.toNat? | throw "no_reentry_call.callback_arguments must contain natural numbers"
-    pure position
-  for arg in args do
-    if (args.toList.filter (· == arg)).length > 1 then
-      throw s!"no_reentry_call.callback_arguments contains duplicate position {arg}"
-  pure { callbackArguments := args }
-
 private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
   knownKeys value "source_matches[]"
-    ["match", "bindings", "claim_statement", "exact", "no_reentry_call", "note", "comment"]
+    ["match", "bindings", "claim_statement", "exact", "note", "comment"]
   let matchSource ← Yaml.getString value "match"
   let bindings ← match ← Yaml.find? value "bindings" with
     | none => pure #[]
@@ -201,14 +164,9 @@ private def parseSourceMatch (value : Yaml) : Except String SourceMatch := do
     throw "source_matches[]: claim_statement cannot be combined with bindings"
   if claimStatement then
     let exact ← optionalBool value "exact" false
-    let noReentryCall ← match ← Yaml.find? value "no_reentry_call" with
-      | none => pure none
-      | some raw => some <$> parseNoReentry raw
-    pure { matchSource, kind := .claimStatement exact noReentryCall comment, note }
+    pure { matchSource, kind := .claimStatement exact comment, note }
   else if (← optionalBool value "exact" false) then
     throw "source_matches[].exact requires claim_statement: true"
-  else if (← Yaml.find? value "no_reentry_call").isSome then
-    throw "source_matches[].no_reentry_call requires claim_statement: true"
   else if comment.isSome then
     throw "source_matches[].comment requires claim_statement: true"
   else if let some first := bindings[0]? then
@@ -251,8 +209,7 @@ def parseModule (source : String) : Except String Module := do
   let annotations := (← Yaml.find? raw "annotations").getD (.mapping #[])
   let annotations := if annotations == .scalar "" || annotations == .scalar "null" || annotations == .scalar "~"
     then .mapping #[] else annotations
-  let _annotationEntries ← Yaml.entries annotations
-  validateAnnotations annotations
+  let bindingComments ← annotationComments annotations
   let imports ← match ← Yaml.find? raw "imports" with
     | none => pure none
     | some rows =>
@@ -261,7 +218,22 @@ def parseModule (source : String) : Except String Module := do
       pure (some imports)
   let comment ← optionalString raw "comment"
   let note ← optionalString raw "note"
-  pure { members, sourceMatches, annotations, imports, comment, note }
+  pure { members, sourceMatches, annotations, bindingComments, imports, comment, note }
+
+inductive UnassignedMode where
+  | inlineInEntry
+  | catchallFile (target : String)
+  | perAtomicGroup
+  | coarseAtomicGroups (complete : Array String)
+  deriving Repr, Inhabited, BEq
+
+@[expose] def UnassignedMode.isInline : UnassignedMode → Bool
+  | .inlineInEntry => true
+  | _ => false
+
+@[expose] def UnassignedMode.catchall : UnassignedMode → Option String
+  | .catchallFile owner => some owner
+  | _ => none
 
 structure AuthoringConfig where
   mainChunkId : String
@@ -269,9 +241,14 @@ structure AuthoringConfig where
   importOrder : Array (String × Array String)
   chunkImports : Array (String × Array DeclaredImport) := #[]
   inputs : Yaml
-  unassignedMode : Yaml
+  unassignedMode : Array (String × UnassignedMode)
   metadata : Array (String × Yaml) := #[]
   deriving Repr, Inhabited, BEq
+
+/-- Non-inline policies need the source even when the chunk has no selectors. -/
+def AuthoringConfig.routingChunks (config : AuthoringConfig) : Array String :=
+  config.unassignedMode.filterMap fun (chunk, mode) =>
+    if mode.isInline then none else some chunk
 
 private def parseStringMap (value : Yaml) : Except String (Array (String × String)) := do
   (← Yaml.entries value).mapM fun (key, item) => return (key, ← Yaml.string item)
@@ -281,29 +258,31 @@ private def parseStringListMap (value : Yaml) : Except String (Array (String × 
     let paths ← Yaml.strings item
     return (key, ← paths.mapM canonicalModulePath)
 
-private def validateUnassignedModes (value : Yaml) : Except String Unit := do
-  for (_, mode) in (← Yaml.entries value) do
+private def parseUnassignedModes (value : Yaml) : Except String (Array (String × UnassignedMode)) := do
+  (← Yaml.entries value).mapM fun (chunk, mode) => do
     let kind ← Yaml.getString mode "kind"
     match kind with
     | "inline_in_entry" | "per_atomic_group" =>
       knownKeys mode "unassigned_mode[]" ["kind"]
+      return (chunk, if kind == "inline_in_entry" then .inlineInEntry else .perAtomicGroup)
     | "catchall_file" =>
       knownKeys mode "unassigned_mode[]" ["kind", "target"]
-      let _target ← optionalString mode "target"
+      let target := (← optionalString mode "target").getD "residual/unhandled"
+      let owner ← (canonicalModulePath target).mapError fun why => s!"{chunk}: catchall_file target: {why}"
+      return (chunk, .catchallFile owner)
     | "coarse_atomic_groups" =>
       knownKeys mode "unassigned_mode[]" ["kind", "complete_partial_atomic_groups_for"]
-      match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
-      | none => pure ()
-      | some owners =>
-        let _owners ← (← Yaml.valuesOrEmpty owners).mapM Yaml.string
+      let complete ← match ← Yaml.find? mode "complete_partial_atomic_groups_for" with
+        | none => pure #[]
+        | some owners => (← Yaml.valuesOrEmpty owners).mapM Yaml.string
+      return (chunk, .coarseAtomicGroups (← complete.mapM canonicalModulePath))
     | _ => throw s!"unassigned_mode[]: unsupported kind {reprStr kind}"
 
 def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let raw ← Yaml.parse source
   knownKeys raw "authoring config"
-    ["main_chunk_id", "module_roots", "inputs", "host_behavior", "program_premises",
-      "browser_harness", "write_js_tree", "unassigned_mode", "chunk_analysis_options",
-      "chunk_export_purity", "chunk_renames", "import_order", "chunk_imports"]
+    ["main_chunk_id", "module_roots", "inputs", "unassigned_mode", "chunk_renames", "import_order",
+      "chunk_imports"]
   let mainChunkId ← Yaml.getString raw "main_chunk_id"
   let moduleRoots ← match ← Yaml.find? raw "module_roots" with
     | none => pure #[("", mainChunkId)]
@@ -326,9 +305,7 @@ def parseAuthoringConfig (source : String) : Except String AuthoringConfig := do
   let _root ← Yaml.getString inputs "root"
   let _jsListPath ← Yaml.getString inputs "js_list_path"
   let _embeddedLoadersPath ← optionalString inputs "embedded_loaders_path"
-  let unassignedMode ← Yaml.find raw "unassigned_mode"
-  let _unassignedModeEntries ← Yaml.entries unassignedMode
-  validateUnassignedModes unassignedMode
+  let unassignedMode ← parseUnassignedModes (← Yaml.find raw "unassigned_mode")
   let metadata := (← Yaml.entries raw).filter fun (key, _) =>
     !["main_chunk_id", "module_roots", "import_order", "chunk_imports", "inputs", "unassigned_mode"].contains key
   pure { mainChunkId, moduleRoots, importOrder, chunkImports, inputs, unassignedMode, metadata }

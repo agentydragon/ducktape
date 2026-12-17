@@ -1,8 +1,9 @@
 module
 
 public import Operations.Graph
+public import Operations.Reference
 public import Operations.UnitTrace
-public import EsmSplit.CoreJS.ThrowEquivalent
+import EsmSplit.CoreJS.SyntaxMatch
 public import EsmSplit.Lower
 
 public section
@@ -16,49 +17,146 @@ namespace EsmSplit.Approaches.Operations
 
 open CoreJS CoreJS.LinkedBehavior
 
-/-- The evaluator schedule of a checked graph link, with its source identities. -/
-def linkedUnitsOf {p w display} (link : CheckedLink p w display) : List LinkedUnit :=
-  unitsOf link.linked
+/-- Use the same declaration keys as the source lowering, including its
+least-ordinal rule for repeated declarations. Imported aliases have no
+declaration key of their own. Only final, accepted renames are printed. -/
+def Renames.startupDisplay (renames : Renames) (nodes : Array ESTree.TopLevel) (base : Nat) : Display :=
+  if renames.isEmpty then [] else
+    let keys := LinkedInput.declaringUnits nodes base none
+    renames.filterMap fun (name, _) =>
+      keys[name]?.map fun unit => (⟨unit, name⟩, renames.display name)
 
-/-- A checked replay may use a specialized step at the current site, but it
-must produce the evaluator's exact result, including its complete state.
-Receipts are carried separately; the trace remains usable by the certificate. -/
-def replayUnits {α : Type} (fuel : Nat)
-    (step : (u : LinkedUnit) → (s : State w) → Except String
-      ((r : Res w Flow) ×' Option α × PLift (runUnit fuel u.env u.id u.stmt s = r)))
-    (count : Nat) (units : List LinkedUnit) (s : State w) (sites : Array (Nat × α)) :
-    Except String ((r : GraphTrace w) ×' Array (Nat × α) × PLift (traceUnits fuel count units s = r)) := do
-  match us : units with
-  | [] => return ⟨.normal count s, sites, ⟨by simp [us, traceUnits]⟩⟩
-  | u :: rest =>
-    let ⟨r, site, ⟨eq⟩⟩ ← step u s
-    let sites := site.elim sites (fun a => sites.push (count, a))
-    match result : r with
-    | .ok _ t =>
-      let ⟨out, receipts, ⟨done⟩⟩ ← replayUnits fuel step (count + 1) rest t sites
-      return ⟨out, receipts, ⟨by simpa only [us, traceUnits, eq, result] using done⟩⟩
-    | .unknown why t => return ⟨.stopped count t u (.unknown why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-    | .throw v t => return ⟨.stopped count t u (.threw v), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-    | .fuel => return ⟨.stopped count s u .fuel, sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
-    | .violated why => return ⟨.stopped count s u (.violated why), sites, ⟨by simp [us, traceUnits, eq, result]⟩⟩
+/-- A graph part keeps the original declaration IDs across moves. -/
+def GraphState.startupDisplay (state : GraphState) : Display :=
+  state.parts.toList.flatMap fun part =>
+    part.renames.startupDisplay part.file.nodes part.base.toNat
 
-/-- A completed baseline trace supplies the termination premise for the Operations
-certificate, including at up-to-stop strength. Its certified candidate reaches the
-same full normal state and cannot stop unknown at any evaluator bound. -/
-theorem certified_normal_of_trace {worlds : World → Prop} {strength : Strength}
-    {baseline candidate w display fuel count final}
-    (accepted : strength.Holds worlds baseline candidate) (hw : worlds w)
-    (link : CheckedLink baseline w display)
-    (trace : traceUnits fuel 0 (unitsOf link.linked) link.ready = .normal count final) :
-    Ends w display candidate (.ok () final) ∧
-      ∀ n why s, runProgram w display n candidate ≠ .unknown why s := by
-  have hn : Ends w display baseline (.ok () final) :=
-    ⟨fuel, traceProgram_normal link trace, by intro h; cases h⟩
-  have hc := (accepted.preserves.1 w hw display final).mp hn
-  refine ⟨hc, ?_⟩
-  intro n why s stopped
-  have hu : Ends w display candidate (.unknown why s) := ⟨n, stopped, by intro h; cases h⟩
-  cases hc.unique hu
+/-- Preserve the schedule check at the same world and bound as the
+normal startup. A common final state alone cannot recover pending jobs. -/
+structure StartupAt (ps : List HostPromise) (before after : Program) (display : Display)
+    (w : World) (fuel : Nat) : Prop where
+  admitted : HostPromise.Worlds ps w
+  checkpoint : beforeJobs w display fuel before = beforeJobs w display fuel after
+  normal : ∃ final, Machine.runProgram w display fuel before = .ok () final ∧
+    Machine.runProgram w display fuel after = .ok () final
+
+/-- The CLI hides the chosen world and bound after checking both programs. -/
+@[expose]
+def MatchedStartup (ps : List HostPromise) (before after : Program) (display : Display) : Prop :=
+  ∃ w fuel, StartupAt ps before after display w fuel
+
+theorem StartupCompletes.transfer {ps before after display w fuel}
+    (completed : StartupCompletes ps before display w fuel)
+    (same : beforeJobs w display fuel before = beforeJobs w display fuel after) :
+    StartupAt ps before after display w fuel := by
+  obtain ⟨admitted, final, normal⟩ := completed
+  exact ⟨admitted, same, final, normal, (MachineCheckpoint.transfer same).symm.trans normal⟩
+
+/-- The file graph has no model-only template provider. Recreate it with the
+checked registry and compare the result to the actual target of the proof. -/
+def GraphState.checkInstallation (state : GraphState) (actual : Except String Program) :
+    Except String (PLift (reinstall actual state.templates = .ok state.layout.installed)) := do
+  match installed : reinstall actual state.templates with
+  | .error why => throw why
+  | .ok candidate =>
+    let some ⟨same⟩ := SyntaxMatch.programEq candidate state.layout.installed |
+      throw "reread graph with templates differs from the certified installation"
+    return ⟨installed.trans (congrArg Except.ok same)⟩
+
+/-- The independently decoded files realize the checked graph. In certified
+mode its reinstallation also carries the original startup witness. -/
+structure GraphState.Readback (state : GraphState) (placementOnly : Bool)
+    (actual : Except String Program) : Prop where
+  decoded : actual = .ok state.checked.program
+  installed : reinstall actual state.templates = .ok state.layout.installed
+  startup : placementOnly = false → ∀ candidate,
+    reinstall actual state.templates = .ok candidate →
+      MatchedStartup state.promises state.installed candidate state.startupDisplay
+
+/-- Transfer the witness through the installation equality, including for
+exact exchanges that don't preserve executable order. -/
+theorem GraphState.readback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
+    (read : actual = .ok state.checked.program)
+    (installed : reinstall actual state.templates = .ok state.layout.installed)
+    (matched : placementOnly = false → MatchedStartup state.promises state.installed state.layout.installed state.startupDisplay) :
+    state.Readback placementOnly actual := by
+  refine ⟨read, installed, ?_⟩
+  intro certified candidate output
+  rw [Except.ok.inj (output.symm.trans installed)]
+  exact matched certified
+
+/-- For paths without full selector evidence, check the installation
+on the actual decoder result before transferring the report. -/
+def GraphState.checkReadback (state : GraphState) {placementOnly : Bool} {actual : Except String Program}
+    (read : actual = .ok state.checked.program)
+    (matched : placementOnly = false → MatchedStartup state.promises state.installed
+      state.layout.installed state.startupDisplay) :
+    Except String (PLift (state.Readback placementOnly actual)) := do
+  let ⟨installed⟩ ← state.checkInstallation actual
+  return ⟨state.readback read installed matched⟩
+
+/-- The program obtained by reinstalling a strict readback. Keep the
+decoder result and the candidate together, even when the caller computed
+the candidate independently. A placement-only readback cannot supply this. -/
+structure GraphState.CertifiedOutput (state : GraphState) (actual : Except String Program)
+    (output : Program) : Prop where
+  files : state.Readback false actual
+  installed : reinstall actual state.templates = .ok output
+
+theorem GraphState.Readback.certified {state : GraphState} {actual}
+    (files : state.Readback false actual) : state.CertifiedOutput actual state.layout.installed :=
+  ⟨files, files.installed⟩
+
+theorem GraphState.CertifiedOutput.target {state : GraphState} {actual output}
+    (checked : state.CertifiedOutput actual output) : output = state.layout.installed :=
+  Except.ok.inj (checked.installed.symm.trans checked.files.installed)
+
+/-- A client may use any public name, including aliases, and inspect the
+actual state just before draining jobs. Export list order is immaterial. -/
+@[expose]
+def CheckpointObservation {p : Program} {w : World} {d : Display}
+    (link : CheckedLink p w d) (owner : String) (fuel : Nat) (paused : State w)
+    (client : (Name → Option Addr) → State w → Prop) : Prop :=
+  beforeJobs w d fuel p = .ok () paused ∧
+    ∃ rows, EntryExports.resolve owner link.linked = .ok rows ∧ (rows.map Prod.fst).Nodup ∧
+      client (fun name => rows.lookup name) paused
+
+/-- Strict readback retains the checked checkpoint for this installation.
+The selected world and fuel stay scoped to that startup witness. -/
+theorem GraphState.CertifiedOutput.startup {state : GraphState} {actual output}
+    (files : state.CertifiedOutput actual output) :
+    ∃ w fuel, StartupAt state.promises state.installed output state.startupDisplay w fuel :=
+  files.files.startup rfl _ files.installed
+
+/-- Transport a source observation through strict readback without
+rechecking the schedule or executing the candidate. The original module
+must expose an unambiguous namespace for lookup to respect permutation. -/
+theorem GraphState.CertifiedOutput.observe {state : GraphState} {actual output w fuel}
+    (files : state.CertifiedOutput actual output)
+    (startup : StartupAt state.promises state.installed output state.startupDisplay w fuel)
+    (source : CheckedLink state.installed w state.startupDisplay)
+    (target : CheckedLink output w state.startupDisplay)
+    {original : CoreJS.Module} (member : original ∈ state.before.modules)
+    {paused client} (h : CheckpointObservation source original.name fuel paused client) :
+    CheckpointObservation target original.name fuel paused client := by
+  obtain rfl := files.target
+  obtain ⟨hit, rows, resolved, unique, seen⟩ := h
+  obtain ⟨published, found, perm⟩ :=
+    state.preservesPublicExports source target original member rows resolved
+  have keys := (perm.map Prod.fst).nodup_iff.mp unique
+  refine ⟨startup.checkpoint.symm.trans hit, published, found, keys, ?_⟩
+  have same : (fun name => published.lookup name) = (fun name => rows.lookup name) := by
+    funext name
+    change published.lookup name = rows.lookup name
+    cases lookup : rows.lookup name with
+    | none =>
+      exact lookup_none_iff_not_mem_keys.mpr fun mem =>
+        lookup_none_iff_not_mem_keys.mp lookup ((perm.map Prod.fst).mem_iff.mpr mem)
+    | some a =>
+      have mem := perm.mem_iff.mp (lookup_mem lookup)
+      exact lookup_of_mem mem fun _ other => nodup_keys keys other mem
+  rw [same]
+  exact seen
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable

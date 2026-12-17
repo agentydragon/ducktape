@@ -3,12 +3,10 @@ package session
 import (
 	"os"
 	"testing"
-	"time"
-
-	runtimetesting "github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime/testing"
 
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 )
@@ -19,15 +17,6 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
 }
 
-func claimedExecutorStore(t *testing.T) (*sessionstore.Store, sessionstore.Owner) {
-	t.Helper()
-	store, _, owner := runtimetesting.ClaimedSession(t, integrationDatabase)
-	if err := store.SetExecutorSession(t.Context(), owner, "retained-executor", nil); err != nil {
-		t.Fatal(err)
-	}
-	return store, owner
-}
-
 func admitProviderCommand(t *testing.T, store *sessionstore.Store, owner sessionstore.Owner, sessionID, commandID string, compact bool) {
 	t.Helper()
 	if compact {
@@ -35,7 +24,7 @@ func admitProviderCommand(t *testing.T, store *sessionstore.Store, owner session
 			t.Fatal(err)
 		}
 	} else {
-		runtimetesting.AdmitInput(t, store, sessionID, commandID, "provider retry fixture")
+		storetest.AdmitInput(t, store, sessionID, commandID, "provider retry fixture")
 	}
 	command, err := store.NextCommand(t.Context(), owner, sessionID)
 	if err != nil || command == nil || command.ID != commandID {
@@ -44,15 +33,6 @@ func admitProviderCommand(t *testing.T, store *sessionstore.Store, owner session
 	if _, err := store.PrepareSamplingContext(t.Context(), owner); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func providerAttemptTestPolicy() sessionstore.ProviderAttemptPolicy {
-	return sessionstore.ProviderAttemptPolicy{Budget: 3, Lease: time.Minute}
-}
-
-func providerAttemptTestPolicyPointer() *sessionstore.ProviderAttemptPolicy {
-	policy := providerAttemptTestPolicy()
-	return &policy
 }
 
 func advanceFixture(t *testing.T, runtime *Driver, owner sessionstore.Owner, live *liveHost, session *sessionstore.Session) (sessionstore.TurnResult, error) {

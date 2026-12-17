@@ -3,85 +3,177 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net"
 	"net/url"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/configfile"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-const settingPrefix = "AGENTPLANE_NOTIFICATIONS_"
+const (
+	settingPrefix        = "AGENTPLANE_NOTIFICATIONS_"
+	databaseURLSecretEnv = settingPrefix + "DATABASE_URL"
+)
 
-// config is the Notification Service's deployment contract. Static settings come only from the YAML file named by
-// AGENTPLANE_NOTIFICATIONS_CONFIG_FILE. The database URL, GitHub private key and webhook secret are narrow runtime
-// Secret inputs read explicitly from their existing environment keys after static settings are decoded.
+// config is the settings file (config.proto) plus the Secrets the file never holds, each read from its own
+// environment variable: the database URL and the GitHub App's private key and webhook secret.
 type config struct {
-	DatabaseURL string `mapstructure:"-"`
-	// Namespace is the workload credential, Identity and destination Sandbox namespace.
-	Namespace string `mapstructure:"namespace"`
-	// OperatorReaderServices are exact service SVIDs admitted to the same read-only diagnostic methods.
-	OperatorReaderServices []string                 `mapstructure:"operator_reader_services"`
-	Quotas                 subscriptionstore.Quotas `mapstructure:"quotas"`
-	Actions                actionPeer               `mapstructure:"actions"`
-	SessionDispatcher      peer                     `mapstructure:"session_dispatcher"`
-	// Retention can be configured even when the source is disabled.
-	GitHub githubConfig `mapstructure:"github"`
-	// RequestTimeoutSeconds bounds a call's backend work and each write to a watch stream.
-	RequestTimeoutSeconds float64 `mapstructure:"request_timeout_s"`
-	Host                  string  `mapstructure:"host"`
-	// HTTPPort is reserved for the signed GitHub webhook.
-	HTTPPort int             `mapstructure:"http_port"`
-	RPC      listener.Config `mapstructure:"rpc"`
-	// PolicyService is where every Identity reader learns the live Identities.
-	PolicyService identitycache.Peer `mapstructure:"policy_service"`
+	settings *notificationconfig.Settings
+	// githubApp is the GitHub App the settings configure; nil disables the source.
+	githubApp           *notificationconfig.GitHubApp
+	databaseURL         string
+	githubPrivateKey    string
+	githubWebhookSecret string
 }
 
-// peer is another Agentplane service the service calls over gRPC as a workload.
-type peer struct {
-	TLS *peertls.ClientTLS `mapstructure:"tls"`
-	// Target is the gRPC `host:port`.
-	Target string `mapstructure:"target"`
-	// TokenFile is the projected token used when TLS does not present a client SVID.
-	TokenFile             string  `mapstructure:"token_file"`
-	RequestTimeoutSeconds float64 `mapstructure:"request_timeout_s"`
+func loadConfig() (config, error) {
+	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
+	if path == "" {
+		return config{}, errors.New("Notification Service settings file path is required")
+	}
+	var settings notificationconfig.Settings
+	if err := protosettings.Load(path, &settings); err != nil {
+		return config{}, protosettings.Redact("Notification Service", err)
+	}
+	c := config{
+		settings:            &settings,
+		githubApp:           githubApp(settings.GetGithub()),
+		databaseURL:         os.Getenv(databaseURLSecretEnv),
+		githubPrivateKey:    os.Getenv(settingPrefix + "GITHUB__PRIVATE_KEY"),
+		githubWebhookSecret: os.Getenv(settingPrefix + "GITHUB__WEBHOOK_SECRET"),
+	}
+	if err := c.validate(); err != nil {
+		return config{}, err
+	}
+	return c, nil
 }
 
-// actionPeer retains the deployment's HTTP(S) URL key while composing the Action Service's gRPC transport.
-type actionPeer struct {
-	TLS *peertls.ClientTLS `mapstructure:"tls"`
-	URL string             `mapstructure:"url"`
-	// TokenFile is the projected token used when TLS does not present a client SVID.
-	TokenFile             string  `mapstructure:"token_file"`
-	RequestTimeoutSeconds float64 `mapstructure:"request_timeout_s"`
+// githubEnabled is whether the settings configure the GitHub App; a github block holding only retention does not.
+func (c config) githubEnabled() bool {
+	return c.githubApp != nil
 }
 
-type actionGRPCEndpoint struct {
-	target        string
-	tlsServerName string
+// githubApp is github.app, else one built from the deprecated flat App fields when github.app_id is set, with their
+// defaults made explicit; nil when neither configures the App.
+// CLEANUP(added 2026-12-17): return github.app alone once the flat App fields are reserved.
+func githubApp(github *notificationconfig.GitHub) *notificationconfig.GitHubApp {
+	if app := github.GetApp(); app != nil {
+		return app
+	}
+	if github == nil || github.AppId == nil {
+		return nil
+	}
+	return &notificationconfig.GitHubApp{
+		AppId:                github.AppId,
+		AsyncReceipts:        proto.Bool(github.GetAsyncReceipts()),
+		WakePolicy:           legacyWakePolicy(github).Enum(),
+		ApiUrl:               proto.String(github.GetApiUrl()),
+		RequestTimeout:       durationpb.New(durations.GitHubRequestTimeout(github)),
+		ApiVersion:           proto.String(github.GetApiVersion()),
+		Freshness:            durationpb.New(durations.Freshness(github)),
+		PrRepairInterval:     durationpb.New(durations.PRRepairInterval(github)),
+		PrApiRequestsPerHour: proto.Int32(github.GetPrApiRequestsPerHour()),
+		PrApiRequestBurst:    proto.Int32(github.GetPrApiRequestBurst()),
+		MaxBodyBytes:         proto.Int32(github.GetMaxBodyBytes()),
+		WebhookConcurrency:   proto.Int32(github.GetWebhookConcurrency()),
+		WebhookQueueSize:     proto.Int32(github.GetWebhookQueueSize()),
+		WebhookQueueWait:     durationpb.New(durations.WebhookQueueWait(github)),
+		WebhookTimeout:       durationpb.New(durations.WebhookTimeout(github)),
+	}
 }
 
-func (p actionPeer) grpcEndpoint() (actionGRPCEndpoint, error) {
-	parsed, err := url.Parse(p.URL)
+var legacyWakePolicies = map[string]notificationconfig.WakeMode{
+	"app":      notificationconfig.WakeMode_WAKE_MODE_APP,
+	"shadow":   notificationconfig.WakeMode_WAKE_MODE_SHADOW,
+	"targeted": notificationconfig.WakeMode_WAKE_MODE_TARGETED,
+}
+
+// legacyWakePolicy is the flat wake_policy, else the deprecated wake_mode string.
+func legacyWakePolicy(github *notificationconfig.GitHub) notificationconfig.WakeMode {
+	if github.WakePolicy != nil {
+		return github.GetWakePolicy()
+	}
+	return legacyWakePolicies[github.GetWakeMode()]
+}
+
+func (c config) policyService() identitycache.Peer {
+	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
+}
+
+func (c config) quotas() subscriptionstore.Quotas {
+	q := c.settings.GetQuotas()
+	return subscriptionstore.Quotas{
+		SessionsPerAccount:            int(q.GetSessionsPerAccount()),
+		ActiveSubscriptionsPerSession: int(q.GetActiveSubscriptionsPerSession()),
+	}
+}
+
+// validate holds the rules config.proto can't state: URL and date shapes, SPIFFE identities and the Secrets. Its
+// errors name the setting, never its value.
+func (c config) validate() error {
+	s := c.settings
+	if c.databaseURL == "" {
+		return errors.New("database_url is required")
+	}
+	if _, err := actionsEndpoint(s.GetActions().GetUrl()); err != nil {
+		return err
+	}
+	if err := c.policyService().Validate(peertls.NotificationsURI); err != nil {
+		return err
+	}
+	if err := auth.ValidateServiceCallers(s.GetOperatorReaderServices()); err != nil {
+		return fmt.Errorf("invalid operator_reader_services: %w", err)
+	}
+	if !c.githubEnabled() {
+		if c.githubPrivateKey != "" || c.githubWebhookSecret != "" {
+			return errors.New("the GitHub App's Secrets require github.app_id")
+		}
+		return nil
+	}
+	app := c.githubApp
+	apiURL := app.GetApiUrl()
+	parsed, err := url.Parse(apiURL)
+	// A query or fragment, even an empty one, would be dropped when paths are appended.
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" ||
+		parsed.User != nil || strings.ContainsAny(apiURL, "?#") {
+		return errors.New("github.api_url must be an http or https URL without credentials, query or fragment")
+	}
+	if version, err := time.Parse(time.DateOnly, app.GetApiVersion()); err != nil || version.Format(time.DateOnly) != app.GetApiVersion() {
+		return errors.New("github.api_version must be a YYYY-MM-DD date")
+	}
+	if c.githubPrivateKey == "" {
+		return errors.New("github.private_key is required")
+	}
+	if utf8.RuneCountInString(c.githubWebhookSecret) < 16 {
+		return errors.New("github.webhook_secret must be at least 16 characters")
+	}
+	return nil
+}
+
+// actionsEndpoint is the gRPC target for the Action Service's http(s) origin; the peer's tls block sets the transport.
+func actionsEndpoint(raw string) (string, error) {
+	parsed, err := url.Parse(raw)
 	if err != nil {
-		return actionGRPCEndpoint{}, errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
+		return "", errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
 	}
 	scheme := strings.ToLower(parsed.Scheme)
 	if (scheme != "http" && scheme != "https") || parsed.Hostname() == "" ||
 		parsed.User != nil || parsed.Opaque != "" || (parsed.Path != "" && parsed.Path != "/") || parsed.RawPath != "" ||
 		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || parsed.RawFragment != "" ||
-		strings.ContainsAny(p.URL, "?#") || strings.HasSuffix(parsed.Host, ":") {
-		return actionGRPCEndpoint{}, errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
+		strings.ContainsAny(raw, "?#") || strings.HasSuffix(parsed.Host, ":") {
+		return "", errors.New("actions.url must be an http or https origin without credentials, path, query or fragment")
 	}
 	port := parsed.Port()
 	if port == "" {
@@ -93,151 +185,21 @@ func (p actionPeer) grpcEndpoint() (actionGRPCEndpoint, error) {
 	} else {
 		number, err := strconv.Atoi(port)
 		if err != nil || number < 1 || number > 65535 {
-			return actionGRPCEndpoint{}, errors.New("actions.url has an invalid port")
+			return "", errors.New("actions.url has an invalid port")
 		}
 		port = strconv.Itoa(number)
 	}
-	endpoint := actionGRPCEndpoint{target: net.JoinHostPort(parsed.Hostname(), port)}
-	if scheme == "https" {
-		endpoint.tlsServerName = parsed.Hostname()
-	}
-	return endpoint, nil
+	return net.JoinHostPort(parsed.Hostname(), port), nil
 }
 
-type githubConfig struct {
-	settings.Settings `mapstructure:",squash"`
-	Retention         settings.Retention `mapstructure:",squash"`
-}
-
-func defaultConfig() config {
-	return config{
-		Quotas: subscriptionstore.Quotas{
-			SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64,
-		},
-		Actions:               actionPeer{RequestTimeoutSeconds: 5},
-		SessionDispatcher:     peer{RequestTimeoutSeconds: 15},
-		GitHub:                githubConfig{Settings: settings.DefaultSettings(), Retention: settings.DefaultRetention()},
-		RequestTimeoutSeconds: 15,
-		Host:                  "0.0.0.0",
-		RPC:                   listener.Config{ListenAddress: "0.0.0.0:8080"},
-		HTTPPort:              8081,
+// wakeMode is the publication mode of app; an absent App or wake_policy means "app".
+func wakeMode(app *notificationconfig.GitHubApp) string {
+	switch app.GetWakePolicy() {
+	case notificationconfig.WakeMode_WAKE_MODE_SHADOW:
+		return "shadow"
+	case notificationconfig.WakeMode_WAKE_MODE_TARGETED:
+		return "targeted"
+	default:
+		return "app"
 	}
-}
-
-func loadConfig() (config, error) {
-	path := strings.TrimSpace(os.Getenv(settingPrefix + "CONFIG_FILE"))
-	if path == "" {
-		return config{}, errors.New("Notification Service settings file path is required")
-	}
-	c := defaultConfig()
-	raw, err := configfile.DecodeMapstructureFile(path, &c, configfile.MapstructureOptions{IgnoreUnknownFields: true, ForbiddenPaths: []string{"database_url", "github.private_key", "github.webhook_secret", "runner_gateway"}})
-	if err != nil {
-		return config{}, configfile.RedactMapstructureError("Notification Service", err)
-	}
-	if raw == nil {
-		return config{}, errors.New("Notification Service settings file must contain a YAML mapping")
-	}
-
-	// Preserve the default on omission; explicit YAML null retains indefinitely.
-	github, _ := raw["github"].(map[string]any)
-	if value, exists := github["fact_retention_hours"]; exists && value == nil {
-		c.GitHub.Retention.Hours = nil
-	}
-	if value, exists := github["raw_body_retention_hours"]; exists && value == nil {
-		c.GitHub.Retention.PayloadHours = nil
-	}
-	// Only these runtime credentials are read from environment variables; static settings never consult the process environment.
-	c.DatabaseURL = os.Getenv(settingPrefix + "DATABASE_URL")
-	c.GitHub.PrivateKey = os.Getenv(settingPrefix + "GITHUB__PRIVATE_KEY")
-	c.GitHub.WebhookSecret = os.Getenv(settingPrefix + "GITHUB__WEBHOOK_SECRET")
-	if err := c.validate(); err != nil {
-		return config{}, err
-	}
-	return c, nil
-}
-
-// githubEnabled is whether any GitHub provider setting differs from its default. The settings without a default are the
-// App's ID and secrets, so a block that sets nothing else is not one.
-func (c *config) githubEnabled() bool { return c.GitHub.Settings != settings.DefaultSettings() }
-
-func (c *config) validate() error {
-	for _, required := range []struct{ name, value string }{
-		{"database_url", c.DatabaseURL},
-		{"namespace", c.Namespace},
-		{"host", c.Host},
-		{"actions.url", c.Actions.URL},
-		{"session_dispatcher.target", c.SessionDispatcher.Target},
-	} {
-		if required.value == "" {
-			return fmt.Errorf("%s is required", required.name)
-		}
-	}
-	if _, err := c.Actions.grpcEndpoint(); err != nil {
-		return err
-	}
-	callers := []struct {
-		name               string
-		tls                *peertls.ClientTLS
-		tokenFile          string
-		expectedServerURIs []string
-	}{
-		{name: "actions", tls: c.Actions.TLS, tokenFile: c.Actions.TokenFile, expectedServerURIs: []string{peertls.ActionsURI}},
-		{name: "session_dispatcher", tls: c.SessionDispatcher.TLS, tokenFile: c.SessionDispatcher.TokenFile, expectedServerURIs: []string{peertls.SessionDispatcherURI}},
-	}
-	for _, caller := range callers {
-		if err := caller.tls.ValidateCaller(caller.tokenFile, peertls.NotificationsURI); err != nil {
-			return fmt.Errorf("%s caller authentication: %w", caller.name, err)
-		}
-		if caller.tls != nil && !slices.Contains(caller.expectedServerURIs, caller.tls.ServerURI) {
-			return fmt.Errorf("%s tls.server_uri must be one of %q", caller.name, caller.expectedServerURIs)
-		}
-	}
-	if err := c.PolicyService.Validate(peertls.NotificationsURI); err != nil {
-		return err
-	}
-	if c.HTTPPort < 1 || c.HTTPPort > 65535 {
-		return errors.New("http_port must be between 1 and 65535")
-	}
-	if err := c.RPC.Validate(); err != nil {
-		return fmt.Errorf("rpc listener: %w", err)
-	}
-	if err := auth.ValidateServiceCallers(c.OperatorReaderServices); err != nil {
-		return fmt.Errorf("invalid operator_reader_services: %w", err)
-	}
-	for _, quota := range []struct {
-		name  string
-		value int
-	}{
-		{"quotas.sessions_per_account", c.Quotas.SessionsPerAccount},
-		{"quotas.active_subscriptions_per_session", c.Quotas.ActiveSubscriptionsPerSession},
-	} {
-		if quota.value < 1 {
-			return fmt.Errorf("%s must be at least 1", quota.name)
-		}
-	}
-	timeouts := []struct {
-		name  string
-		value float64
-	}{
-		{"actions.request_timeout_s", c.Actions.RequestTimeoutSeconds},
-		{"session_dispatcher.request_timeout_s", c.SessionDispatcher.RequestTimeoutSeconds},
-		{"request_timeout_s", c.RequestTimeoutSeconds},
-	}
-	for _, timeout := range timeouts {
-		if !(timeout.value > 0) || math.IsInf(timeout.value, 0) {
-			return fmt.Errorf("%s must be a finite number above 0", timeout.name)
-		}
-	}
-	if err := c.GitHub.Retention.Validate(); err != nil {
-		return err
-	}
-	if c.githubEnabled() {
-		return c.GitHub.Validate()
-	}
-	return nil
-}
-
-// seconds saturates a huge setting instead of overflowing time.Duration.
-func seconds(value float64) time.Duration {
-	return time.Duration(min(value, math.MaxInt32) * float64(time.Second))
 }

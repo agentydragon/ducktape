@@ -1,0 +1,235 @@
+module
+
+public import Operations.MachineInitializer
+public import EsmSplit.CoreJS.CellsAgree
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.OwnDataRead
+public import EsmSplit.CoreJS.PrimitiveLiteral
+
+public section
+
+namespace EsmSplit.Approaches.Operations.MachineProjection
+
+open CoreJS CoreJS.Machine
+
+variable {w : World} {s : State w} {env : Env} {a b : Expr} {x y v : Val} {i j : Nat}
+
+/-- A projection is relative to the reached store. It consumes exactly the
+expression's own transitions, preserving the state and the saved frames. -/
+@[expose] def Reads (s : State w) (env : Env) (a : Expr) (cost : Nat) (v : Val) : Prop :=
+  ∀ k n, Machine.run (n + cost) (.expr env a, k) s = Machine.run n (.ret (.val v), k) s
+
+private theorem resumeValue {m : M w Val} (hit : m s = .ok v s) (k : List Frame) (n : Nat) :
+    ((Next.over k <$> guarded (do give (.val (← m)))) >>= Machine.run n) s =
+      Machine.run n (.ret (.val v), k) s := by
+  simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, hit]
+  rfl
+
+theorem Reads.literal (hit : a.literalValue? = some v) : Reads s env a 1 v := by
+  intro k n
+  cases a <;> simp only [Expr.literalValue?, Option.some.injEq, reduceCtorEq] at hit <;>
+    subst v <;> rfl
+
+/-- ToString on a String is identity. Entering the operand and resuming its
+frame still consume two transitions. -/
+theorem Reads.toString {text : JSString} (arg : Reads s env a i (.str text)) :
+    Reads s env (.unary .toString a) (i + 2) (.str text) := by
+  intro k n
+  rw [show n + (i + 2) = n + 1 + i + 1 by omega]
+  change Machine.run (n + 1 + i) (.expr env a, .unaryOperand .toString :: k) s = _
+  rw [arg] <;> rfl
+
+theorem Reads.named {name : Name} (live : readVar env name s = .ok v s) : Reads s env (.var name) 1 v :=
+  fun k n => resumeValue live k n
+
+/-- GetValue (#sec-getvalue) for a literal String key. In particular the
+receiver is evaluated before Get (#sec-get-o-p); a getter cannot be
+discarded on the strength of the receiver's spelling. -/
+theorem Reads.member {key : String} (base : Reads s env a i x)
+    (get : ∀ n, getProp (Machine.call n) x (.str key) s = .ok v s) :
+    Reads s env (.get a (.str key)) (i + 4) v := by
+  intro k n
+  rw [show n + (i + 4) = n + 3 + i + 1 by omega]
+  change Machine.run (n + 3 + i) (.expr env a, .getBase env (.str key) :: k) s = _
+  rw [base]
+  exact resumeValue (get n) k n
+
+/-- The direct branch of [ApplyStringOrNumericBinaryOperator](https://tc39.es/ecma262/#sec-applystringornumericbinaryoperator)
+and comparisons. Prove success for any call implementation. An object
+can be compared by identity, but addition can invoke ToPrimitive. -/
+def directBinary? (w : World) (op : BinOp) (x y : Val) :
+    Option {v : Val // ∀ call : Call w, applyBinary call op x y = pure v} :=
+  if direct : objectAddition op x y = false then
+    match hit : binop op x y w.hostObject with
+    | .ok value => some ⟨value, by
+        intro call
+        simp only [applyBinary, direct, Bool.false_eq_true, ↓reduceIte, hit]
+        rfl⟩
+    | .error _ => none
+  else none
+
+/-- Evaluate the left operand before the right. Entering the expression
+and returning through the two operand frames cost three transitions. -/
+theorem Reads.binary {op : BinOp} (left : Reads s env a i x) (right : Reads s env b j y)
+    (operation : ∀ n, applyBinary (Machine.call n) op x y s = .ok v s) :
+    Reads s env (.binary op a b) (i + j + 3) v := by
+  intro k n
+  rw [show n + (i + j + 3) = n + 1 + j + 1 + i + 1 by omega]
+  change Machine.run (n + 1 + j + 1 + i) (.expr env a, .binaryLeft env op b :: k) s = _
+  rw [left]
+  change Machine.run (n + 1 + j) (.expr env b, .binaryRight op x :: k) s = _
+  rw [right]
+  exact resumeValue (operation n) k n
+
+/-- A stable ambient binding supplies its host identity directly only
+when the realm does not represent that identity by a heap object. -/
+theorem Reads.stableBinding {binding identity : String}
+    (read : w.StableRead (.binding binding) (.identity identity))
+    (plain : modeledRealmAddr? (.host identity) = none) :
+    Reads s env (.prim (.globalRef binding) []) 3 (.host identity) :=
+  fun k n => resumeValue (m := readObservedRef (.binding binding))
+    (congrFun (read.readObservedRef_eq_pure plain) s) k n
+
+theorem Reads.intrinsic {d : StableIntrinsic} (hw : d.Satisfied w) (direct : d.DirectRead) :
+    Reads s env d.readExpr 7 d.property.value.val := by
+  obtain ⟨route, owner, value⟩ := direct
+  exact Reads.member (Reads.stableBinding hw.1 owner)
+    fun _ => congrFun (StableIntrinsic.member_ok hw route value) s
+
+theorem Reads.declaration (h : Reads s env a i v) (kind : DeclKind) (name : Name) (n : Nat) :
+    Machine.execStmt (n + 3 + i + 1) env (.decl kind name a) s =
+      ((if kind == .var then writeVar env name v else initVar env name v) >>= fun _ => pure .normal) s := by
+  change (Machine.run (n + 3 + i) (.expr env a, [.declStmt env kind name]) >>= Ret.flow?) s = _
+  rw [M.bind_apply, h, ← M.bind_apply]
+  exact congrFun (SharedPrefix.finish env kind name v n) s
+
+/-- Only selected promises already discharged for this world are usable. -/
+structure Contract (w : World) where
+  constructorRead : ∀ binding identity : String,
+    Option (PLift (w.StableRead (.binding binding) (.identity identity)))
+  entries : List StableIntrinsic
+  holds : StableIntrinsic.Worlds entries w
+
+def Contract.empty : Contract w := ⟨fun _ _ => none, [], by simp [StableIntrinsic.Worlds]⟩
+
+def Contract.admitted {ps : List HostPromise} (hw : HostPromise.Worlds ps w) : Contract w :=
+  let constructorRead (binding identity : String) := ps.attach.findSome? fun
+    | ⟨.observations _ obs, mem⟩ => do
+      let ⟨read⟩ ← HostPromise.readEvidence obs (.binding binding) (.identity identity)
+      return PLift.up (read w (hw _ mem))
+    | _ => none
+  ⟨constructorRead, HostPromise.intrinsics ps, HostPromise.intrinsics_worlds hw⟩
+
+/-- Revalidate at each current prefix. Adjacent cell-only effects preserve
+the heap, but must also leave every read binding unchanged. -/
+structure Projection (s : State w) (env : Env) (e : Expr) where
+  cells : List Addr
+  value : Val
+  cost : Nat
+  replay : ∀ t : State w, CellsAgree (· ∈ cells) t s → t.heap = s.heap → Reads t env e cost value
+
+/-- Four additional transitions per static member: enter the base,
+resume it, evaluate the key and perform the read. The root costs one. -/
+@[expose] def pathExtra : Expr → Nat
+  | .get base _ => pathExtra base + 4
+  | _ => 0
+
+/-- A path depends on its root cell and each ordinary receiver traversed.
+The caller chooses which heap addresses are stable across the peer. -/
+structure Path (stable : Addr → Prop) (s : State w) (env : Env) (e : Expr) where
+  root : Addr
+  value : Val
+  replay : ∀ {v : World} (t : State v), t.cellAt root = s.cellAt root →
+    (∀ a, stable a → t.objAt a = s.objAt a) → Reads t env e (pathExtra e + 1) value
+
+/-- GetValue (#sec-getvalue) at a live binding, followed by OrdinaryGet
+(#sec-ordinaryget) restricted to own data properties. A proxy, accessor,
+inherited property or unstable intermediate receiver rejects the path. -/
+def path? (stable : Addr → Prop) [DecidablePred stable] (s : State w) (env : Env) :
+    (e : Expr) → Option (Path stable s env e)
+  | .var name => do
+    match linked : env.vars.lookup name with
+    | none => none
+    | some src =>
+      match live : s.cellAt src with
+      | some ⟨some v, _⟩ =>
+        return ⟨src, v, fun t same _ => Reads.named (by
+          simp only [readVar, linked, M.bind_apply, getState, same.trans live]
+          rfl)⟩
+      | _ => none
+  | .get base (.str (.text key)) => do
+    let parent ← path? stable s env base
+    match address : parent.value with
+    | .obj addr =>
+      if safe : stable addr then
+        match found : s.objAt addr with
+        | some obj =>
+          match plain : obj.proxy, field : obj.props.lookup (.str key) with
+          | none, some (.data value _ _ _) =>
+            return ⟨parent.root, value, by
+              intro _ t same heap
+              have read := parent.replay t same heap
+              rw [address] at read
+              exact Reads.member read fun _ => getProp_ownData _ ((heap addr safe).trans found) plain field⟩
+          | _, _ => none
+        | none => none
+      else none
+    | _ => none
+  | _ => none
+
+private def projectPath (s : State w) (env : Env) (e : Expr) : Option (Projection s env e) := do
+  let path ← path? (fun _ => True) s env e
+  return ⟨[path.root], path.value, pathExtra e + 1, fun t agree heap =>
+    path.replay t (agree path.root (by simp)) fun _ _ => by simp only [State.objAt, heap]⟩
+
+private def binary? (op : BinOp) (left : Projection s env a) (right : Projection s env b) :
+    Option (Projection s env (.binary op a b)) := do
+  let ⟨value, ok⟩ ← directBinary? w op left.value right.value
+  return ⟨left.cells ++ right.cells, value, left.cost + right.cost + 3, by
+    intro t agree heap
+    exact Reads.binary (left.replay t (agree.mono fun _ h => List.mem_append_left _ h) heap)
+      (right.replay t (agree.mono fun _ h => List.mem_append_right _ h) heap)
+      fun n => congrFun (ok (Machine.call n)) t⟩
+
+/-- Besides atomic operands, recognize the nested String additions and
+ToString operations used by untagged templates. -/
+private def operand (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+  | .var name => projectPath s env (.var name)
+  | .unary .toString arg => do
+    let p ← operand s env arg
+    match h : p.value with
+    | .str text => return ⟨p.cells, .str text, p.cost + 2, fun t agree heap =>
+        Reads.toString (h ▸ p.replay t agree heap)⟩
+    | _ => none
+  | .binary .add a b => do
+    let left ← operand s env a
+    let right ← operand s env b
+    guard (left.value matches .str _)
+    guard (right.value matches .str _)
+    binary? .add left right
+  | e => do
+    let ⟨v, hit⟩ ← e.literalValue?.attach
+    return ⟨[], v, 1, fun _ _ _ => Reads.literal hit⟩
+
+private def host (contract : Contract w) (s : State w) (env : Env) (e : Expr) :
+    Option (Projection s env e) :=
+  contract.entries.attach.findSome? fun ⟨d, mem⟩ => do
+    let ⟨same⟩ ← d.readMatch e
+    let ⟨direct⟩ ← d.directRead?
+    return ⟨[], d.property.value.val, 7, by
+      intro t _ _
+      rw [same]
+      exact Reads.intrinsic (contract.holds d mem) direct⟩
+
+def project (contract : Contract w) (s : State w) (env : Env) : (e : Expr) → Option (Projection s env e)
+  | .get (.prim (.globalRef name) []) (.str key) =>
+    host contract s env (.get (.prim (.globalRef name) []) (.str key))
+  | .get base key => projectPath s env (.get base key)
+  | .unary .toString arg => operand s env (.unary .toString arg)
+  | .binary op left right => do
+    binary? op (← operand s env left) (← operand s env right)
+  | _ => none
+
+end EsmSplit.Approaches.Operations.MachineProjection
+
+end

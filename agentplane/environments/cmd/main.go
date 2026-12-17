@@ -26,6 +26,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/runtimecontrol"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/serving"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/requester"
+	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -53,6 +54,7 @@ func main() {
 }
 
 func run(c config) error {
+	s := c.settings
 	ctx := ctrl.SetupSignalHandler()
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -82,30 +84,31 @@ func run(c config) error {
 	}
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme:                 scheme,
-		Metrics:                metricsserver.Options{BindAddress: c.MetricsBindAddress},
-		HealthProbeBindAddress: c.HealthProbeBindAddress,
+		Metrics:                metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},
+		HealthProbeBindAddress: s.GetHealthProbeBindAddress(),
 		// Replicas take turns: only the Lease holder reconciles.
 		LeaderElection:          true,
 		LeaderElectionID:        "agentplane-sandbox-controller",
-		LeaderElectionNamespace: c.Namespace,
+		LeaderElectionNamespace: s.GetNamespace(),
 		Cache: cache.Options{
-			DefaultNamespaces: map[string]cache.Config{c.Namespace: {}},
+			DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
 			ByObject:          byObject,
 		},
 	})
 	if err != nil {
 		return err
 	}
-	quiescer := runtimecontrol.GatewayQuiescer{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS}
+	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
+	quiescer := runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
 	clientset, err := kubernetes.NewForConfig(restConfig)
 	if err != nil {
 		return err
 	}
-	states := sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{Security: c.RunnerSecurity}, time.Now)
+	states := sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}, time.Now)
 	if err := mgr.Add(states); err != nil {
 		return err
 	}
-	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, c.PolicyService, identitycache.StandardGrace)
+	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(s.GetPolicyService()), identitycache.StandardGrace)
 	if err != nil {
 		return fmt.Errorf("PolicyService Identity view: %w", err)
 	}
@@ -114,14 +117,14 @@ func run(c config) error {
 	if err != nil {
 		return err
 	}
-	claims, err := c.IdentityClaims.owner(func() (identityclaims.Claims, error) {
+	claims, err := identityClaimsOwner(s.GetIdentityClaims(), func() (identityclaims.Claims, error) {
 		return identityclaims.NewClient(policyClient), nil
 	})
 	if err != nil {
 		return err
 	}
 	// Migrations finish before the manager starts.
-	records, err := recordstore.Open(ctx, c.DatabaseURL, c.RecordStore.DatabaseMaxConnections)
+	records, err := recordstore.Open(ctx, c.databaseURL, int(s.GetRecordStore().GetDatabaseMaxConnections()))
 	if err != nil {
 		return err
 	}
@@ -130,10 +133,10 @@ func run(c config) error {
 		return err
 	}
 	reconciler := &sandboxcontroller.Reconciler{
-		Client: mgr.GetClient(), Objects: mgr.GetAPIReader(), Namespace: c.Namespace, KubeVirt: kubeVirt,
+		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
 		Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
 		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         runtimecontrol.GatewaySuspender{Target: c.RunnerGatewayTarget, TokenFile: c.RunnerGatewayTokenFile, TLS: c.RunnerGatewayTLS},
+		Suspender:         runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS},
 		Templates:         records, Rows: records,
 	}
 	if err := reconciler.SetupWithManager(mgr); err != nil {
@@ -143,9 +146,9 @@ func run(c config) error {
 		return err
 	}
 	ready := healthz.Ping
-	if c.EnvironmentService != nil {
+	if s.EnvironmentService != nil {
 		server, err := serving.New(
-			*c.EnvironmentService, c.Namespace, restConfig, scheme, policyClient, identities, claims, credentials, records,
+			s.GetEnvironmentService(), s.GetNamespace(), restConfig, scheme, policyClient, identities, claims, credentials, records,
 		)
 		if err != nil {
 			return err

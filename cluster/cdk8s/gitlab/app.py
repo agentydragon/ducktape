@@ -12,15 +12,26 @@ from flux_helm.io.fluxcd.toolkit.helm import (
     HelmReleaseSpecPostRenderersKustomizePatchesTarget,
     HelmReleaseSpecUpgrade,
     HelmReleaseSpecUpgradeRemediation,
+    HelmReleaseSpecValuesFrom,
+    HelmReleaseSpecValuesFromKind,
+)
+from flux_receiver_crds.io.fluxcd.toolkit.notification import (
+    Receiver,
+    ReceiverSpec,
+    ReceiverSpecSecretRef,
+    ReceiverSpecType,
 )
 
 from cluster.cdk8s import node_scheduling, piraeus_storage
 from cluster.cdk8s.cilium import tcp_listener
 from cluster.cdk8s.cnpg import cluster
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.gateway import https_route
 from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
+from cluster.cdk8s.platform_sessions import remote
+from cluster.cdk8s.providers.flux.notification import ReceiverResource
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 from cluster.cdk8s.vpa_policy import (
@@ -32,8 +43,6 @@ from cluster.cdk8s.vpa_policy import (
 
 NAME = "gitlab"
 NAMESPACE = NAME
-RUNNER_NAMESPACE = "gitlab-ci"
-DEMO_NAMESPACE = "gitlab-demo"
 OUTPUT_DIR = f"{GENERATED_ROOT}/gitlab/app"
 HOSTNAME = "gitlab.allegedly.works"
 REGISTRY_HOSTNAME = "registry-gitlab.allegedly.works"
@@ -44,6 +53,8 @@ GITLAB_DB = cluster.PostgresRef.generated(name="gitlab-db", namespace=NAMESPACE)
 PRAEFECT_PASSWORD = SecretRef(namespace=NAMESPACE, name="praefect-db-credentials")
 GITLAB_DATABASE = "gitlabhq_production"
 PRAEFECT_DATABASE = "praefect"
+REGISTRY_PASSWORD = SecretRef(namespace=NAMESPACE, name="registry-db-credentials")
+REGISTRY_DATABASE = "registry"
 VALKEY = "gitlab-valkey"
 OIDC = SecretRef(namespace=NAMESPACE, name="gitlab-oidc").key("provider")
 ROOT_PASSWORD = SecretRef(namespace=NAMESPACE, name="gitlab-root-password").key("password")
@@ -62,6 +73,11 @@ REGISTRY_BUCKET = "gitlab-registry"
 BACKUP_BUCKET = "gitlab-backups"
 BACKUP_TMP_BUCKET = "gitlab-backup-tmp"
 BACKUP_S3CFG_SECRET = "gitlab-backups-s3cfg"
+# tf/gitops/gitlab writes both Secrets and derives the notification URL's path from this
+# Receiver's token, name and namespace; keep the names in sync with it.
+REGISTRY_RECEIVER = "registry"
+REGISTRY_WEBHOOK_SECRET = "gitlab-registry-webhook"
+REGISTRY_NOTIFICATIONS_SECRET = "gitlab-registry-notifications"
 
 WEB = ServiceRef(
     name=f"{NAME}-webservice-default",
@@ -163,6 +179,17 @@ def _values() -> dict[str, object]:
         "registry": {
             "hpa": {"minReplicas": 1, "maxReplicas": 1},
             "storage": {"secret": f"{REGISTRY_BUCKET}-connection", "key": "config"},
+            # Tags are listed from PostgreSQL instead of the bucket, where SeaweedFS lists deleted tags
+            # for minutes until it cleans up their emptied directories; this also enables online GC.
+            "database": {
+                "enabled": True,
+                "host": GITLAB_DB.rw.host,
+                "port": GITLAB_DB.rw.port.number,
+                "user": REGISTRY_DATABASE,
+                "name": REGISTRY_DATABASE,
+                "password": {"secret": REGISTRY_PASSWORD.name, "key": "password"},
+                "sslmode": "disable",
+            },
             # Spread pods of the same ReplicaSet across eligible hosts.
             "topologySpreadConstraints": [node_scheduling.hostname_spread(REGISTRY.pods.selector, min_domains=None)],
             "deployment": {
@@ -257,6 +284,18 @@ def _values() -> dict[str, object]:
                         "extraArgs": "--maximum-backups 30",
                     },
                     "objectStorage": {"backend": "s3", "config": {"secret": BACKUP_S3CFG_SECRET, "key": "config"}},
+                    # Dumps the registry's tag index beside its blobs; the role owns the database.
+                    "registry": {
+                        "database": {
+                            "backupUser": REGISTRY_DATABASE,
+                            "restoreUser": REGISTRY_DATABASE,
+                            "password": {
+                                "secret": REGISTRY_PASSWORD.name,
+                                "backupPasswordKey": "password",
+                                "restorePasswordKey": "password",
+                            },
+                        }
+                    },
                 },
                 # GitLab renders these with `tpl` as YAML text, not a values list.
                 "extraVolumes": (
@@ -311,7 +350,36 @@ def chart(app: App) -> Chart:
                 )
             )
         ],
+        # The registry's push notification endpoint. Its URL path is the Receiver's only secret,
+        # so it comes from a Secret, not committed values. Optional until OpenTofu first writes it.
+        values_from=[
+            HelmReleaseSpecValuesFrom(
+                kind=HelmReleaseSpecValuesFromKind.SECRET,
+                name=REGISTRY_NOTIFICATIONS_SECRET,
+                values_key="values.yaml",
+                optional=True,
+            )
+        ],
         values=_values(),
+    )
+    # Generic because Flux has no receiver type for registry notifications. No `filter`: Flux
+    # decodes only `application/json` bodies, and the registry sends its own events media type.
+    Receiver(
+        chart,
+        "registry-receiver",
+        metadata=ApiObjectMetadata(name=REGISTRY_RECEIVER, namespace=NAMESPACE),
+        spec=ReceiverSpec(
+            type=ReceiverSpecType.GENERIC,
+            secret_ref=ReceiverSpecSecretRef(name=REGISTRY_WEBHOOK_SECRET),
+            resources=[
+                ReceiverResource.image_repository(name, namespace=image_automation.NAMESPACE)
+                for name in (
+                    *image_automation.GITLAB_IMAGES,
+                    *image_automation.GITLAB_MAIN_IMAGES,
+                    *remote.PROVIDER_IMAGES,
+                )
+            ],
+        ),
     )
     https_route(
         chart,

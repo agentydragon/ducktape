@@ -190,7 +190,11 @@ func (pending PendingIntent) Validate() error {
 // Session stores the immutable launch request plus the event and command cursors.
 type Session struct {
 	// Non-nil only on a transaction-local session during provider evidence writes.
-	pendingJournal    [][]byte
+	pendingJournal [][]byte
+
+	// Coalesces recoveries until a normal turn completes, including across ownership changes.
+	awaitingNativeRecoveryTurn bool
+
 	ID                string
 	ConversationID    string
 	OwnerKey          string
@@ -223,12 +227,15 @@ type IntentPayload struct {
 // ProviderRequest records a provider call before dispatch. Authentication is deliberately absent:
 // it is committed in the same transaction as the pending intent, before any upstream request.
 type ProviderRequest struct {
-	API             protocol.APIStyle `json:"api"`
-	Connection      string            `json:"connection"`
-	ProviderModel   string            `json:"provider_model"`
-	Method          string            `json:"method"`
-	URL             string            `json:"url"`
-	Headers         map[string]string `json:"headers"`
+	API           protocol.APIStyle `json:"api"`
+	Connection    string            `json:"connection"`
+	ProviderModel string            `json:"provider_model"`
+	Method        string            `json:"method"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers"`
+	// Keep optional headers separate so recovery can verify the adapter's protocol
+	// headers and replay the original options across a settings change.
+	ExtraHeaders    map[string]string `json:"extra_headers,omitempty"`
 	ContextID       string            `json:"context_id,omitempty"`
 	ProfileID       content.ContentID `json:"profile_id"`
 	SourceContextID string            `json:"source_context_id,omitempty"`
@@ -242,16 +249,7 @@ type ProviderRequest struct {
 	PrefixIDs     []content.ContentID           `json:"prefix_ids,omitempty"`
 	SuffixIDs     []content.ContentID           `json:"suffix_ids,omitempty"`
 	// CompactionControl pins the local policy used to apply a frozen summary.
-	CompactionControl *CompactionControl `json:"compaction_control,omitempty"`
-}
-
-type CompactionControl struct {
-	KeepRecentTurns      int    `json:"keep_recent_turns"`
-	KeepRecentTokens     int    `json:"keep_recent_tokens,omitempty"`
-	ChatUserMessagesOnly bool   `json:"chat_user_messages_only,omitempty"`
-	PerMessageEffort     bool   `json:"per_message_effort"`
-	ReplacementRole      string `json:"replacement_role,omitempty"`
-	ReplacementTemplate  string `json:"replacement_template,omitempty"`
+	CompactionControl *providerrequest.CompactionControl `json:"compaction_control,omitempty"`
 }
 
 // IntentResultStatus is the "status" of an intent result the sampler itself writes. Nested
@@ -309,11 +307,13 @@ const (
 	ProviderAttemptDraining    ProviderAttemptFailureClass = "draining"
 )
 
+// ProviderAttemptFailure reports why a provider attempt ended. The Store alone applies the retry
+// policy: backoff, the provider's hint, its cap, and the retry window.
 type ProviderAttemptFailure struct {
-	Class       ProviderAttemptFailureClass
-	Reason      string
-	RetryAfter  time.Duration
-	RetryWindow time.Duration
+	Class  ProviderAttemptFailureClass
+	Reason string
+	// RetryHint is the provider's Retry-After for a transient failure; zero means none.
+	RetryHint time.Duration
 }
 
 // ProviderRetrySuppression explains why a terminal provider attempt cannot use its frozen
@@ -449,5 +449,5 @@ func (request IntentPayload) dispatchEvidence(id string) any {
 		return request
 	}
 	body := request.ProviderRequest
-	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": ProviderRequestHeadersWithoutAuthentication(body.Headers)}
+	return map[string]any{"kind": request.Kind, "request_id": id, "api": body.API, "connection": body.Connection, "provider_model": body.ProviderModel, "method": body.Method, "url": body.URL, "headers": providerRequestHeadersWithoutAuthentication(body.allHeaders())}
 }

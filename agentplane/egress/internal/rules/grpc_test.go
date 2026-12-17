@@ -12,9 +12,11 @@ import (
 	egressrulespb "github.com/agentydragon/ducktape/agentplane/egress/api/rules/egress_rulespb"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/identity"
 	"github.com/agentydragon/ducktape/agentplane/egress/internal/policy"
+	"github.com/agentydragon/ducktape/agentplane/egress/internal/policytest"
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -22,6 +24,7 @@ import (
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
+	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -60,7 +63,7 @@ type rulesCaller struct {
 func rulesWorkload(t *testing.T, name string) rulesCaller {
 	t.Helper()
 	namespace := "rules-" + uuid.NewString()[:8]
-	policy := policyservice.NewFromConfig(t, kube.Config, namespace, peertls.SessionsURI)
+	policy := policyservice.New(t, namespace, peertls.SessionsURI)
 	return rulesCaller{Workload: workloadauthtesting.NewWorkload(t, kube, policy, namespace, name), policy: policy}
 }
 
@@ -68,25 +71,25 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 	t.Helper()
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.EgressProxyURI)
-	config := listener.Config{
-		ListenAddress: "127.0.0.1:0",
-		TLS:           &listener.TLS{CertFile: serverFiles.CertFile, KeyFile: serverFiles.KeyFile},
-		Auth:          []*listener.SPIFFEAuth{{CAFile: serverFiles.CAFile}},
+	config := &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:0"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String(serverFiles.CertFile), KeyFile: proto.String(serverFiles.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(serverFiles.CAFile)}},
 	}
 	reader := &rulesReader{Reader: workload.Policy.WorkloadRecords()}
 	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())
 	if err != nil {
 		t.Fatal(err)
 	}
-	authentication, err := identity.NewAuthenticator(config, records)
+	authentication, err := identity.NewAuthenticator(records)
 	if err != nil {
 		t.Fatal(err)
 	}
-	credentials, err := config.ServerCredentials(peertls.EgressProxyURI)
+	credentials, err := listener.ServerCredentials(config, peertls.EgressProxyURI)
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket, err := net.Listen("tcp", config.ListenAddress)
+	socket, err := net.Listen("tcp", config.GetListenAddress())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +109,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 				return &tls.Certificate{}, nil
 			}
 		}
-		connection, err := grpc.NewClient(socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = connection.Close() })
+		connection := grpcserver.NewClient(t, socket.Addr().String(), grpc.WithTransportCredentials(grpccredentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 		return egressrulespb.NewEgressRulesClient(connection)
 	}
 	return rulesFixture{client: dial(true), noCertificate: dial(false), reader: reader}
@@ -133,7 +132,7 @@ func TestGetRulesTellsTheCallerHowToPresentEveryCredential(t *testing.T) {
 				Methods: &egressrulespb.StringList{Values: []string{"GET", "POST"}},
 				Paths:   &egressrulespb.StringList{Values: []string{"/repos/**"}},
 				Credential: &egressrulespb.Credential{
-					Name: "github-pat", Description: description, Placeholder: "agentplane-credential-github-pat",
+					Uid: githubCredential.UID, Name: "github-pat", Description: description, Placeholder: "agentplane-credential-github-pat",
 					Targets: []*egressrulespb.Target{
 						{Method: egressrulespb.Target_METHOD_SCHEME_TOKEN, Header: proto.String("Authorization"), Scheme: proto.String("Bearer")},
 						{Method: egressrulespb.Target_METHOD_BASIC_PASSWORD, Header: proto.String("Authorization")},
@@ -157,14 +156,14 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	workload := rulesWorkload(t, "db-reader")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "database", policyapi.Rule{
-		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-reader"},
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "database", policyapi.Rule{
+		Type: resources.PostgresRuleType, CredentialRef: &policyapi.CredentialRef{Name: "db-reader", UID: "credential-uid"},
 		Postgres: &policyapi.PostgresRule{
 			Host: "postgres.example.test", Port: 6432, Databases: []string{"application", "analytics"},
 			Username: "app-reader", ClusterInternal: true,
 		},
 	}))
-	index.Rules.PutBinding(binding(workload.policy.Namespace(), "db-reader", "b-db", "database"))
+	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b-db", "database"))
 	index.PutCredential(resources.Credential{
 		UID: "credential-uid", Name: "db-reader", Description: "read-only database login",
 		Source:  resources.SecretKey{Name: "private-secret", Key: "private-password"},
@@ -200,14 +199,42 @@ func TestGetRulesDiscoversPostgresTargetWithoutCredentialMaterial(t *testing.T) 
 	}
 }
 
+func TestGetRulesDoesNotAdvertiseUnpinnedCredential(t *testing.T) {
+	for name, uid := range map[string]string{
+		"empty UID":      "",
+		"unresolved UID": policyapi.UnresolvedCredentialUID,
+	} {
+		t.Run(name, func(t *testing.T) {
+			workload := rulesWorkload(t, "sb")
+			index := policy.NewIndex()
+			index.Rules.PutIdentity(workload.Identity)
+			index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "github", policyapi.Rule{
+				Type: resources.EgressRuleType, Hosts: []string{"api.github.com"},
+				CredentialRef: &policyapi.CredentialRef{Name: githubCredential.Name, UID: uid},
+			}))
+			index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "grant", "github"))
+			index.PutCredential(githubCredential)
+			fixture := serveGRPC(t, workload, index)
+
+			got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if rule := got.GetPolicies()[0].GetRules()[0]; rule.GetCredential() != nil {
+				t.Fatalf("rules response advertised unpinned credential: %v", rule.GetCredential())
+			}
+		})
+	}
+}
+
 func TestGetRulesNamesEachTargetByItsOwnFields(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "all-targets", githubRule))
-	index.Rules.PutBinding(binding(workload.policy.Namespace(), "sb", "b", "all-targets"))
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "all-targets", githubRule))
+	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "all-targets"))
 	index.PutCredential(resources.Credential{
-		Name: "github-pat", Description: description, Source: resources.SecretKey{Name: "github", Key: "token"},
+		UID: policytest.CredentialUID("github-pat"), Name: "github-pat", Description: description, Source: resources.SecretKey{Name: "github", Key: "token"},
 		Targets: []resources.Target{
 			resources.WholeValue{Header: "X-Key"},
 			resources.SchemeToken{Header: "Authorization", Scheme: "Bearer"},
@@ -247,10 +274,10 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 	workload := rulesWorkload(t, "sb")
 	index := policy.NewIndex()
 	index.Rules.PutIdentity(workload.Identity)
-	index.Rules.PutPolicySet(policySet(workload.policy.Namespace(), "none", policyapi.Rule{
+	index.Rules.PutPolicySet(policytest.Set(workload.policy.Namespace(), "none", policyapi.Rule{
 		Type: resources.EgressRuleType, Hosts: []string{"a.example.com"}, Methods: []string{}, Paths: []string{},
 	}))
-	index.Rules.PutBinding(binding(workload.policy.Namespace(), "sb", "b", "none"))
+	index.Rules.PutBinding(binding(workload.policy.Namespace(), workload.Identity, "b", "none"))
 	fixture := serveGRPC(t, workload, index)
 
 	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
@@ -266,7 +293,9 @@ func TestGetRulesKeepsAnEmptyListDistinctFromAnAbsentOne(t *testing.T) {
 
 func TestGetRulesAnswersNoEgressWithNoPolicies(t *testing.T) {
 	workload := rulesWorkload(t, "nobody")
-	fixture := serveGRPC(t, workload, githubIndex(workload.Identity, workload.policy.Namespace()))
+	index := policy.NewIndex()
+	index.Rules.PutIdentity(workload.Identity)
+	fixture := serveGRPC(t, workload, index)
 
 	got, err := fixture.client.GetRules(t.Context(), &egressrulespb.GetRulesRequest{})
 	if err != nil {

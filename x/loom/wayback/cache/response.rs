@@ -1,9 +1,8 @@
-use std::time::Duration;
-
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, StatusCode, header};
 
-use crate::types::{Endpoint, StoredMetadata, StoredReplay};
+use crate::RETRY_AFTER_SECONDS;
+use crate::types::{StoredMetadata, StoredReplay};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArchiveResponse {
@@ -26,30 +25,15 @@ impl ArchiveResponse {
         }
     }
 
-    pub(crate) fn retry_after(endpoint: Endpoint) -> Self {
-        Self::retry_after_duration(endpoint, None)
-    }
-
-    pub(crate) fn retry_after_duration(endpoint: Endpoint, duration: Option<Duration>) -> Self {
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/plain; charset=utf-8"),
+    pub(crate) fn fill_timeout() -> Self {
+        let mut response = Self::text(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "archive acquisition is backing off\n",
         );
-        headers.insert(
-            header::RETRY_AFTER,
-            HeaderValue::from_str(
-                &retry_after_seconds(duration)
-                    .unwrap_or_else(|| endpoint.retry_after_seconds())
-                    .to_string(),
-            )
-            .expect("retry-after seconds must be a valid header value"),
-        );
-        Self {
-            status: StatusCode::SERVICE_UNAVAILABLE,
-            headers,
-            body: Bytes::from("archive acquisition is backing off\n"),
-        }
+        response
+            .headers
+            .insert(header::RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECONDS));
+        response
     }
 }
 
@@ -79,8 +63,4 @@ pub(crate) fn stored_metadata_response(metadata: StoredMetadata) -> ArchiveRespo
             format!("archived metadata response is too large: {observed_size} bytes\n"),
         ),
     }
-}
-
-fn retry_after_seconds(duration: Option<Duration>) -> Option<u64> {
-    duration.map(|duration| duration.as_secs() + u64::from(duration.subsec_nanos() > 0))
 }

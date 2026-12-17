@@ -262,6 +262,8 @@ func TestInvalidArgumentsAreRefusedBeforeTheCore(t *testing.T) {
 	request := `{"idempotency_key": "test-key", "title": "test title", "action": {"group": "test-mcp", "name": "alpha"}, ` +
 		`"arguments": {}`
 	for _, tc := range []struct{ name, tool, arguments string }{
+		{"retired policy account", "get_action_policy", `{"target":{"service_account":{"namespace":"agents","name":"old"}}}`},
+		{"unpinned policy identity", "get_action_policy", `{"target":{"identity":{"name":"agent"}}}`},
 		{"forged caller", "request_action", `{"request": ` + request + `, "caller_principal": "test-other"}}`},
 		{"negative wait", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": -1}}`},
 		{"wait above the limit", "request_action", `{"request": ` + request + `}, "wait": {"wait_seconds": 31}}`},

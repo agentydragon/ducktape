@@ -1,6 +1,9 @@
 """The shared guest configuration used by the VM fixture and its assertions."""
 
-from agentplane.env.config import GuestResources, ResourceLimits
+from agentplane.env import config_pb2
+
+# The generated protocol stubs' own stub chain, which the mypy aspect resolves for direct deps only.
+# gazelle:include_dep @pypi//protobuf
 
 SUPERVISION_TEMPLATE = "environment-vm-supervision"
 SUPERVISION_KERNEL_ARG = "agentplane.supervision-checks=1"
@@ -9,7 +12,7 @@ OOM_TEMPLATE = "environment-vm-codex-oom"
 _MIB = 1024 * 1024
 CPU_QUOTA_PERIOD_MICROS = 100_000
 # Test memory budgets stay below staging while each native workload gets two emulated CPUs.
-RESOURCES = GuestResources(
+RESOURCES = config_pb2.GuestResources(
     guest_memory_bytes=1536 * _MIB,
     guest_vcpu_count=2,
     os_reserve_bytes=256 * _MIB,
@@ -17,7 +20,7 @@ RESOURCES = GuestResources(
     service_memory_max_bytes=1280 * _MIB,
     service_cpu_quota_micros=200_000,
     service_pids_max=1024,
-    aggregate=ResourceLimits(
+    aggregate=config_pb2.ResourceLimits(
         cpu_quota_micros=200_000,
         memory_max_bytes=768 * _MIB,
         pids_max=768,
@@ -26,7 +29,7 @@ RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    process=ResourceLimits(
+    process=config_pb2.ResourceLimits(
         cpu_quota_micros=200_000,
         memory_max_bytes=512 * _MIB,
         pids_max=512,
@@ -35,7 +38,7 @@ RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    executor=ResourceLimits(
+    executor=config_pb2.ResourceLimits(
         cpu_quota_micros=200_000,
         memory_max_bytes=128 * _MIB,
         pids_max=128,
@@ -44,7 +47,7 @@ RESOURCES = GuestResources(
         read_iops=1000,
         write_iops=500,
     ),
-    executor_workload=ResourceLimits(
+    executor_workload=config_pb2.ResourceLimits(
         cpu_quota_micros=200_000,
         memory_max_bytes=128 * _MIB,
         pids_max=64,

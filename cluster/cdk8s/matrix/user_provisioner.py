@@ -13,7 +13,7 @@ from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecHealthCh
 
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.matrix.matrix import NAMESPACE, SYNAPSE
 from cluster.cdk8s.secret_ref import SecretRef
@@ -22,12 +22,11 @@ OUTPUT_DIR = f"{GENERATED_ROOT}/matrix/user-provisioner"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/matrix/user-provisioner-image-pins"
 _NAME = "matrix-user-provisioner"
 # Script baked in via Bazel (//cluster/provisioners/matrix_user_provisioner:image).
-_IMAGE = "git.allegedly.works/ducktape-ci/matrix-user-provisioner:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/matrix-user-provisioner:unset"
 
 
 def chart(app: App) -> Chart:
     chart = Chart(app, _NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAMESPACE)
     k8s.KubeJob(
         chart,
         "job",
@@ -45,7 +44,7 @@ def chart(app: App) -> Chart:
                     security_context=k8s.PodSecurityContext(seccomp_profile=k8s.SeccompProfile(type="RuntimeDefault")),
                     automount_service_account_token=False,
                     restart_policy="OnFailure",
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     containers=[
                         k8s.Container(
                             name="provision",

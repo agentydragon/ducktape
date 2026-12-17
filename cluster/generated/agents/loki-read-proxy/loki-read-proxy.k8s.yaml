@@ -1,22 +1,3 @@
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: forgejo-images-creds
-  namespace: loki-read-proxy
-spec:
-  dataFrom:
-    - extract:
-        key: forgejo-images-creds
-  refreshInterval: 1h
-  secretStoreRef:
-    kind: ClusterSecretStore
-    name: kubernetes-forgejo-images-secret-store
-  target:
-    name: forgejo-images-creds
-    template:
-      mergePolicy: Merge
-      type: kubernetes.io/dockerconfigjson
----
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -50,12 +31,12 @@ spec:
       containers:
         - env:
             - name: NAMESPACE_ALLOWLIST
-              value: activitywatch,agentplane-staging,airlock,analytics,authentik,cert-manager,cli-proxy-api,clickhouse,cnpg-system,cpap-sync,csi-proxmox,docker-ci,external-dns,flux-system,forgejo,gatus,grocy-sf,grocy-vallejo,ha-mcp,haku-gitlab-ci,kube-system,kyverno,litellm,loki,monitoring,nix-cache,node-feature-discovery,nvidia-device-plugin,oci-cache,ollama,piraeus-datastore,props,proxmox-proxy,study-casino,tana-mcp
+              value: activitywatch,agentplane-staging,airlock,analytics,authentik,cert-manager,cli-proxy-api,clickhouse,cnpg-system,cpap-sync,csi-proxmox,docker-ci,external-dns,flux-system,forgejo,gatus,grocy-sf,grocy-vallejo,ha-mcp,haku-gitlab-ci,kube-system,kyverno,litellm,loki,monitoring,nix-cache,node-feature-discovery,nvidia-device-plugin,oci-cache,ollama,piraeus-datastore,props,proxmox-proxy,seaweedfs,study-casino,tana-mcp
             - name: UPSTREAM_URL
               value: http://loki-read.loki.svc.cluster.local:3100
             - name: KUBERNETES_CA_FILE
               value: /var/run/kube-root-ca/ca.crt
-          image: git.allegedly.works/ducktape-ci/loki-read-proxy:unset
+          image: registry-gitlab.allegedly.works/agentydragon/ducktape/loki-read-proxy:unset
           imagePullPolicy: Always
           livenessProbe:
             httpGet:
@@ -91,7 +72,7 @@ spec:
               name: kube-root-ca
               readOnly: true
       imagePullSecrets:
-        - name: forgejo-images-creds
+        - name: ducktape-images-gitlab
       securityContext:
         fsGroup: 1000
         runAsGroup: 1000

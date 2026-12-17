@@ -1,20 +1,31 @@
 package sessionstore
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	"go.opentelemetry.io/otel"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 )
 
-var integrationDatabase *postgres.Database
-
-const fixturePlatformInstructions = "Fixture Agentplane platform guidance."
+var (
+	integrationDatabase *postgres.Database
+	integrationMetrics  *sdkmetric.ManualReader
+)
 
 func TestMain(m *testing.M) {
-	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase))
+	integrationMetrics = sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(integrationMetrics))
+	otel.SetMeterProvider(provider)
+	code := postgres.RunIntegrationTests(m.Run, migrations.Up, &integrationDatabase)
+	if err := provider.Shutdown(context.Background()); err != nil {
+		panic(err)
+	}
+	os.Exit(code)
 }
 
 func newTestStoreWithDSN(t testing.TB) (*Store, string) {

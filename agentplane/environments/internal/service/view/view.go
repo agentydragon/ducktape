@@ -5,7 +5,6 @@ import (
 	"fmt"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/observedstate"
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	kubernetespb "github.com/agentydragon/ducktape/agentplane/proto/kubernetes"
 
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
@@ -27,12 +26,12 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 		Running: resource.Spec.Running,
 	}
 	observedState := &environmentpb.EnvironmentObservedState{
-		Phase: sandboxPhase(resource), StopStage: string(resource.Status.StopStage),
+		Phase: environmentPhase(resource), StopStage: string(resource.Status.StopStage),
 		AutosuspendBlockers: make([]*environmentlifecyclepb.AutosuspendBlocker, 0, len(resource.Status.IdleSuspendBlockers)),
 	}
 	diagnostics := &environmentpb.KubernetesDiagnostics{}
 	view := &environmentpb.EnvironmentDescriptor{
-		Target:        &identitypb.EnvironmentTarget{Namespace: resource.Namespace, Name: resource.Name, Uid: string(resource.UID)},
+		Uid: string(resource.UID), Name: resource.Name,
 		Configuration: configuration, ObservedState: observedState, KubernetesDiagnostics: diagnostics,
 	}
 	if ref := resource.Spec.Identity; ref != nil {
@@ -65,7 +64,7 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 		observedState.DeletionRequestedAt = timestamppb.New(resource.DeletionTimestamp.Time)
 	}
 	if resource.Spec.Bootstrap != "" {
-		configuration.Binding = &environmentpb.SandboxBinding{Bootstrap: resource.Spec.Bootstrap}
+		configuration.Binding = &environmentpb.EnvironmentBinding{Bootstrap: resource.Spec.Bootstrap}
 	}
 	if preset, ok := resource.Labels[PresetLabel]; ok {
 		configuration.Preset = &preset
@@ -95,12 +94,12 @@ func sandboxView(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.
 	if _, ok := statusValue["conditions"]; !ok {
 		statusValue["conditions"] = []any{}
 	}
-	diagnostics.SandboxStatus, err = structpb.NewStruct(statusValue)
+	diagnostics.RecordStatus, err = structpb.NewStruct(statusValue)
 	if err != nil {
-		return nil, fmt.Errorf("encode Sandbox status: %w", err)
+		return nil, fmt.Errorf("encode Environment record status: %w", err)
 	}
 	if pod != nil && resource.Status.Incarnation != nil && string(pod.UID) == resource.Status.Incarnation.UID {
-		diagnostics.Pod, err = sandboxPodView(pod)
+		diagnostics.Pod, err = environmentPodView(pod)
 		if err != nil {
 			return nil, err
 		}
@@ -122,8 +121,8 @@ func View(resource *sandboxapi.Sandbox, pod *corev1.Pod) (*environmentpb.Environ
 	return sandboxView(resource, pod)
 }
 
-func sandboxPodView(pod *corev1.Pod) (*environmentpb.SandboxPod, error) {
-	view := &environmentpb.SandboxPod{
+func environmentPodView(pod *corev1.Pod) (*environmentpb.EnvironmentPod, error) {
+	view := &environmentpb.EnvironmentPod{
 		Name: pod.Name, Namespace: pod.Namespace, Uid: string(pod.UID),
 		Deleting: pod.DeletionTimestamp != nil,
 	}
@@ -148,7 +147,7 @@ func sandboxPodView(pod *corev1.Pod) (*environmentpb.SandboxPod, error) {
 	return view, nil
 }
 
-func sandboxPhase(resource *sandboxapi.Sandbox) environmentpb.SandboxPhase {
+func environmentPhase(resource *sandboxapi.Sandbox) environmentpb.EnvironmentPhase {
 	if resource.DeletionTimestamp != nil {
 		sealed := resource.Status.StopStage == observedstate.StopStageDeleting
 		for _, condition := range resource.Status.Conditions {
@@ -157,27 +156,27 @@ func sandboxPhase(resource *sandboxapi.Sandbox) environmentpb.SandboxPhase {
 			}
 		}
 		if sealed {
-			return environmentpb.SandboxPhase_SANDBOX_PHASE_TEARING_DOWN
+			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_TEARING_DOWN
 		}
-		return environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING
+		return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING
 	}
 	incarnated := resource.Status.Incarnation != nil
 	switch resource.Status.OperatingMode {
 	case sandboxapi.OperatingModeRunning:
 		if incarnated {
-			return environmentpb.SandboxPhase_SANDBOX_PHASE_RUNNING
+			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_RUNNING
 		}
-		return environmentpb.SandboxPhase_SANDBOX_PHASE_CREATING
+		return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_CREATING
 	case sandboxapi.OperatingModeSuspended:
 		if !incarnated || resource.Status.StopStage == observedstate.StopStageStopped {
-			return environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDED
+			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDED
 		}
 		if resource.Status.StopStage == observedstate.StopStageQuiescing {
-			return environmentpb.SandboxPhase_SANDBOX_PHASE_QUIESCING
+			return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_QUIESCING
 		}
-		return environmentpb.SandboxPhase_SANDBOX_PHASE_SUSPENDING
+		return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_SUSPENDING
 	default:
-		return environmentpb.SandboxPhase_SANDBOX_PHASE_UNSPECIFIED
+		return environmentpb.EnvironmentPhase_ENVIRONMENT_PHASE_UNSPECIFIED
 	}
 }
 

@@ -68,7 +68,7 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 		return w, nil, r.Credentials.Revoke(ctx, runtimecredentials.Owner(sandbox))
 	case runtimecredentials.RecordStart:
 		if w.vm != nil {
-			if err := r.recordVMStartCredential(ctx, w.vm, outcome.Issued); err != nil {
+			if err := r.Kube.recordVMStartCredential(ctx, w.vm, outcome.Issued); err != nil {
 				return w, nil, err
 			}
 		}
@@ -86,7 +86,7 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 		w.credential, w.runtimeIncarnationPublished = outcome.Issued, true
 		return w, nil, nil
 	case runtimecredentials.AcceptVMI:
-		if err := r.acceptVMICredential(ctx, w.vm, w.vmi); err != nil {
+		if err := r.Kube.acceptVMICredential(ctx, w.vm, w.vmi); err != nil {
 			return w, nil, err
 		}
 		bound := runtimecredentials.Binding(sandbox)
@@ -99,7 +99,7 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 			(w.launcher != nil && w.launcher.Spec.NodeName != "" && (sandboxRunning(sandbox) || !sandbox.DeletionTimestamp.IsZero()))
 		return w, nil, nil
 	case runtimecredentials.RotateVMI:
-		if err := r.rotateVMICredential(ctx, w.vm); err != nil {
+		if err := r.Kube.rotateVMICredential(ctx, w.vm); err != nil {
 			return w, nil, err
 		}
 		// Unbinding revokes the recreated VMI's key only after the VM has been halted.
@@ -112,7 +112,7 @@ func (r *Reconciler) applyRuntimeCredential(ctx context.Context, sandbox *sandbo
 		}
 		return w, &unready{reason: "RunnerCredentialMismatch", message: outcome.Message}, nil
 	case runtimecredentials.HaltMismatch:
-		if err := r.haltVM(ctx, w.vm); err != nil {
+		if err := r.Kube.haltVM(ctx, w.vm); err != nil {
 			return w, nil, err
 		}
 		return w, &unready{reason: "RunnerCredentialMismatch", message: outcome.Message}, nil
@@ -128,7 +128,7 @@ func (r *Reconciler) replaceStalePod(ctx context.Context, w workload, message st
 	if isFirecrackerPod(w.pod) {
 		return w, &unready{reason: "RunnerCredentialMismatch", message: message + "; preserving the Firecracker launcher and its checkpoint"}, nil
 	}
-	if err := r.deleteIfLive(ctx, w.pod); err != nil {
+	if err := r.Kube.deleteIfLive(ctx, w.pod); err != nil {
 		return w, nil, err
 	}
 	return w, &unready{reason: "RunnerCredentialMismatch", message: message + " and is being replaced"}, nil

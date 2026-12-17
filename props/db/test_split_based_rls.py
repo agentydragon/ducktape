@@ -36,10 +36,10 @@ from sqlalchemy.orm import Session
 from props.core.agent_types import CriticDevOptimizeTypeConfig, GraderTypeConfig, TargetMetric
 from props.core.ids import SnapshotSlug
 from props.db.database import Database
-from props.db.examples import Example
 from props.db.models import (
     AgentRun,
     AgentRunStatus,
+    Example,
     FalsePositive,
     LLMRequest,
     ModelMetadata,

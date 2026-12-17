@@ -1,22 +1,32 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
+
+	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
+	"github.com/agentydragon/ducktape/agentplane/llm_ingress/llmingressconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/baggage"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
 
 // delegatedHeaders are a central sampler's headers for one inference call it makes for an Identity.
@@ -44,21 +54,34 @@ func sessionProvenance(sessionID string) *delegationpb.Delegation {
 // A service actor proves only its own service identity. Attribution comes from the
 // live effective Identity and Session envelope; the actor supplies no Pod claims.
 func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
-	backend := newFakeLiteLLM()
-	backendServer := newBackendServer(t, backend)
+	backend := newFakeLiteLLM(t)
 	const policyNamespace = "test-service-ingress-policies"
-	named := workloadauthtesting.NewIdentityWorkload(t, api, policyservice.ForTest(t, api.Config, policyNamespace, peertls.SessionsURI), testNamespace, "service-sampled-owner")
-	identity := auth.Identity{Name: named.Identity.Name, UID: string(named.Identity.UID)}
+	named := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, policyNamespace, peertls.SessionsURI), testNamespace, "service-sampled-owner")
+	identity := named.Identity
 	identities := identityViewOf(t, policyNamespace)
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
-	c := config{LiteLLMURL: backendServer.URL, LiteLLMKey: testBackendKey, Attribution: defaultAttribution(), CentralSamplerIdentityCallers: true, CentralSamplerServices: []string{peertls.CentralSamplerURI}}
+	c := testConfig(backend.URL)
+	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
+	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
+	c.settings.Attribution.Baggage = []*llmingressconfig.Field{
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.identity", verifiedIdentity),
+		claimField("litellm.metadata.spend_logs_metadata.agentplane.session_id", verifiedSessionID),
+		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.step_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID.Enum()},
+		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_id"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID.Enum()},
+		{Key: proto.String("litellm.metadata.spend_logs_metadata.agentplane.attempt_no"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO.Enum()},
+	}
 	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := serveIngressTestHandler(t, handler)
+	const stepID, attemptID = "00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000102"
 	headers := delegatedHeaders(t, identity, sessionProvenance("00000000-0000-4000-8000-000000000077"))
 	headers.Del("Authorization")
+	headers.Set("x-codex-exclude", "tools,usage.attribution")
+	headers.Set("x-agentplane-step-id", stepID)
+	headers.Set("x-agentplane-attempt-id", attemptID)
+	headers.Set("x-agentplane-attempt-no", "2")
 	for _, tc := range []struct {
 		name, actor string
 		bearer      bool
@@ -99,8 +122,8 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 		})
 	}
 	// The same verified service receives no delegated grant when it is not configured.
-	c.CentralSamplerIdentityCallers = false
-	c.CentralSamplerServices = nil
+	c.settings.CentralSamplerIdentityCallers = nil
+	c.settings.CentralSamplerServices = nil
 	ungranted, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
@@ -125,11 +148,181 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	if forwarded[0].headers.Get(auth.DelegationMetadataKey) != "" || forwarded[0].headers.Get("Authorization") != "Bearer "+testBackendKey {
 		t.Fatalf("actor credential or envelope forwarded: %v", forwarded[0].headers)
 	}
+	if got := forwarded[0].headers.Get("x-codex-exclude"); got != "tools,usage.attribution" {
+		t.Fatalf("forwarded x-codex-exclude = %q", got)
+	}
 	verifiedBaggage, err := baggage.Parse(forwarded[0].headers.Get("baggage"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if verifiedBaggage.Member("litellm.metadata.spend_logs_metadata.agentplane.session_id").Value() != want["agentplane.session_id"] || verifiedBaggage.Member("untrusted").Value() != "" {
 		t.Fatalf("unexpected delegated baggage %v", verifiedBaggage)
+	}
+	for key, value := range map[string]string{"step_id": stepID, "attempt_id": attemptID, "attempt_no": "2"} {
+		if got := verifiedBaggage.Member("litellm.metadata.spend_logs_metadata.agentplane." + key).Value(); got != value {
+			t.Fatalf("baggage %s = %q, want %q", key, got, value)
+		}
+	}
+	for name := range forwarded[0].headers {
+		if strings.HasPrefix(strings.ToLower(name), "x-agentplane-") {
+			t.Fatalf("forwarded caller header %s", name)
+		}
+	}
+}
+
+// Only a delegating central sampler may name its provider call, in canonical form, once each.
+func TestDelegatedClaimsProviderCallHeaders(t *testing.T) {
+	const session, step, attempt = "00000000-0000-4000-8000-000000000201", "00000000-0000-4000-8000-00000000020a", "00000000-0000-4000-8000-00000000020b"
+	sampler := verifiedCaller{sessionID: session}
+	workload := verifiedCaller{claims: map[verifiedClaim]string{verifiedPodName: "pod"}}
+	for _, tc := range []struct {
+		name   string
+		caller verifiedCaller
+		header http.Header
+		want   map[verifiedClaim]string
+		status int
+	}{
+		{
+			"sampler names the call", sampler,
+			http.Header{"X-Agentplane-Step-Id": {step}, "X-Agentplane-Attempt-Id": {attempt}, "X-Agentplane-Attempt-No": {"3"}},
+			map[verifiedClaim]string{verifiedSessionID: session, verifiedStepID: step, verifiedAttemptID: attempt, verifiedAttemptNo: "3"},
+			0,
+		},
+		{"sampler without the headers", sampler, http.Header{}, map[verifiedClaim]string{verifiedSessionID: session}, 0},
+		{"workload", workload, http.Header{"X-Agentplane-Step-Id": {step}}, nil, http.StatusForbidden},
+		{"upper-case UUID", sampler, http.Header{"X-Agentplane-Step-Id": {strings.ToUpper(step)}}, nil, http.StatusBadRequest},
+		{"not a UUID", sampler, http.Header{"X-Agentplane-Attempt-Id": {"attempt-1"}}, nil, http.StatusBadRequest},
+		{"duplicate", sampler, http.Header{"X-Agentplane-Step-Id": {step, step}}, nil, http.StatusBadRequest},
+		{"zero attempt", sampler, http.Header{"X-Agentplane-Attempt-No": {"0"}}, nil, http.StatusBadRequest},
+		{"padded attempt", sampler, http.Header{"X-Agentplane-Attempt-No": {"01"}}, nil, http.StatusBadRequest},
+		{"attempt beyond smallint", sampler, http.Header{"X-Agentplane-Attempt-No": {"32768"}}, nil, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, refusal := delegatedClaims(tc.header, tc.caller)
+			if tc.status != 0 {
+				if refusal == nil || refusal.status != tc.status {
+					t.Fatalf("refusal=%v, want status %d", refusal, tc.status)
+				}
+				return
+			}
+			if refusal != nil || !maps.Equal(got, tc.want) {
+				t.Fatalf("claims=%v refusal=%v, want %v", got, refusal, tc.want)
+			}
+		})
+	}
+}
+
+// A configured session_id field names its own key in each destination, and a caller without a Session omits it.
+func TestSessionIDSourceUsesConfiguredKeys(t *testing.T) {
+	attribution := &llmingressconfig.Attribution{
+		JsonHeaders: []*llmingressconfig.JsonHeader{{
+			Name:   proto.String("x-test-verified"),
+			Fields: []*llmingressconfig.Field{claimField("test.session", verifiedSessionID)},
+		}},
+		Baggage: []*llmingressconfig.Field{claimField("test.baggage.session", verifiedSessionID)},
+		Headers: []*llmingressconfig.Field{claimField("x-test-session", verifiedSessionID)},
+	}
+	const sessionID = "00000000-0000-4000-8000-000000000088"
+	withSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, map[verifiedClaim]string{verifiedSessionID: sessionID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withSession.Get("x-test-verified"); got != `{"test.session":"`+sessionID+`"}` {
+		t.Fatalf("JSON header = %q", got)
+	}
+	if got := withSession.Get("x-test-session"); got != sessionID {
+		t.Fatalf("plain header = %q", got)
+	}
+	parsed, err := baggage.Parse(withSession.Get("baggage"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Member("test.baggage.session").Value(); got != sessionID {
+		t.Fatalf("baggage member = %q", got)
+	}
+	withoutSession, err := verifiedRequestHeaders(nil, testBackendKey, attribution, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := withoutSession.Get("x-test-verified"); got != "{}" {
+		t.Fatalf("JSON header without Session = %q", got)
+	}
+	if _, present := withoutSession["X-Test-Session"]; present {
+		t.Fatalf("plain header without Session = %v", withoutSession)
+	}
+	forged := http.Header{"X-Test-Session": {"forged"}, "X-Other": {"kept"}}
+	dropUntrustedRequestHeaders(forged, attribution)
+	if forged.Get("x-test-session") != "" || forged.Get("x-other") != "kept" {
+		t.Fatalf("caller copy of a configured plain header survived: %v", forged)
+	}
+}
+
+// The ingress sets a configured plain header from the Session, and removes, warns about and counts the
+// caller's own copy.
+func TestConfiguredPlainHeaderReplacesCallerCopy(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	backend := newFakeLiteLLM(t)
+	const policyNamespace = "test-plain-header-policies"
+	named := workloadauthtesting.NewWorkload(t, api, policyservice.ForTest(t, policyNamespace, peertls.SessionsURI), testNamespace, "plain-header-owner")
+	identities := identityViewOf(t, policyNamespace)
+	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
+	c := testConfig(backend.URL)
+	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
+	c.settings.Attribution.Headers = []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)}
+	var logs bytes.Buffer
+	handler, err := newIngressHandler(c, callers, identities, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := serveIngressTestHandler(t, handler)
+	const sessionID = "00000000-0000-4000-8000-000000000099"
+	headers := delegatedHeaders(t, named.Identity, sessionProvenance(sessionID))
+	headers.Set("x-litellm-session-id", "forged")
+	response, _ := request(t, server.client(t, peertls.CentralSamplerURI), http.MethodPost, server.URL+"/v1/responses", `{"model":"test"}`, headers)
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("status=%d", response.StatusCode)
+	}
+	forwarded := backend.snapshotRequests()
+	if len(forwarded) != 1 || forwarded[0].headers.Get("x-litellm-session-id") != sessionID {
+		t.Fatalf("forwarded session header: %v", forwarded)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "header=x-litellm-session-id") {
+		t.Fatalf("no warning naming the header: %s", logs.String())
+	}
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &collected); err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	for _, scope := range collected.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "agentplane_llm_ingress_caller_attribution_headers_stripped_total" {
+				continue
+			}
+			for _, point := range m.Data.(metricdata.Sum[int64]).DataPoints {
+				total += point.Value
+			}
+		}
+	}
+	if total != 1 {
+		t.Fatalf("stripped-header count = %d, want 1", total)
+	}
+}
+
+// strip_headers removes the named caller headers whatever their spelling, reports each once, and leaves the rest.
+func TestStripHeadersRemovesNamedCallerHeaders(t *testing.T) {
+	attribution := &llmingressconfig.Attribution{
+		Headers:      []*llmingressconfig.Field{claimField("x-litellm-session-id", verifiedSessionID)},
+		StripHeaders: []string{"x-litellm-trace-id", "session-id"},
+	}
+	headers := http.Header{"X-Litellm-Trace-Id": {"forged"}, "Session-Id": {"forged"}, "X-Litellm-Session-Id": {"forged"}, "X-Other": {"kept"}}
+	headers["x-litellm-trace-id"] = []string{"second spelling"}
+	stripped := dropUntrustedRequestHeaders(headers, attribution)
+	if !slices.Equal(stripped, []string{"session-id", "x-litellm-session-id", "x-litellm-trace-id"}) {
+		t.Fatalf("stripped = %v", stripped)
+	}
+	if len(headers) != 1 || headers.Get("x-other") != "kept" {
+		t.Fatalf("remaining headers = %v", headers)
 	}
 }

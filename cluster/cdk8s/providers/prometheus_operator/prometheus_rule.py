@@ -28,6 +28,7 @@ class Rule:
         expr: str,
         *,
         for_: str | None = None,
+        keep_firing_for: str | None = None,
         labels: Mapping[str, str] | None = None,
         summary: str | None = None,
         description: str | None = None,
@@ -42,6 +43,7 @@ class Rule:
             alert=name,
             expr=PrometheusRuleSpecGroupsRulesExpr.from_string(expr),
             for_=for_,
+            keep_firing_for=keep_firing_for,
             labels=dict(labels) if labels else None,
             annotations=merged_annotations or None,
         )

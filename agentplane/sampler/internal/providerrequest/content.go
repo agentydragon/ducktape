@@ -6,21 +6,15 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
-	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 )
 
 func StoreRecord(s content.ContentWriter, api protocol.APIStyle, record json.RawMessage) (content.ContentID, error) {
-	switch api {
-	case protocol.APIStyleResponses:
-		return responses.StoreRecord(s, record)
-	case protocol.APIStyleAnthropicMessages:
-		return anthropic.StoreRecord(s, record)
-	case protocol.APIStyleChatCompletions:
-		return chatcompletions.StoreRecord(s, record)
-	default:
-		return "", protocol.ErrInvalid
+	native, err := For(api)
+	if err != nil {
+		return "", err
 	}
+	return native.StoreRecord(s, record)
 }
 
 // ContentReferences returns the stored content IDs directly referenced by one row.
@@ -38,20 +32,13 @@ func ContentReferences(kind content.ContentKind, payload json.RawMessage) ([]con
 }
 
 func RestoreRecords(s content.ContentReader, api protocol.APIStyle, ids []content.ContentID) ([]json.RawMessage, error) {
+	native, err := For(api)
+	if err != nil {
+		return nil, err
+	}
 	records := make([]json.RawMessage, 0, len(ids))
 	for _, id := range ids {
-		var record json.RawMessage
-		var err error
-		switch api {
-		case protocol.APIStyleResponses:
-			record, err = responses.RestoreRecord(s, id)
-		case protocol.APIStyleAnthropicMessages:
-			record, err = anthropic.RestoreRecord(s, id)
-		case protocol.APIStyleChatCompletions:
-			record, err = chatcompletions.RestoreRecord(s, id)
-		default:
-			return nil, protocol.ErrInvalid
-		}
+		record, err := native.RestoreRecord(s, id)
 		if err != nil {
 			return nil, err
 		}
@@ -61,18 +48,13 @@ func RestoreRecords(s content.ContentReader, api protocol.APIStyle, ids []conten
 }
 
 func Render(store content.ContentReader, api protocol.APIStyle, profile content.ContentID, ids []content.ContentID) ([]byte, error) {
+	native, err := For(api)
+	if err != nil {
+		return nil, err
+	}
 	records, err := RestoreRecords(store, api, ids)
 	if err != nil {
 		return nil, err
 	}
-	switch api {
-	case protocol.APIStyleResponses:
-		return responses.RestoreRequest(store, profile, records)
-	case protocol.APIStyleAnthropicMessages:
-		return anthropic.RestoreRequest(store, profile, records)
-	case protocol.APIStyleChatCompletions:
-		return chatcompletions.RestoreRequest(store, profile, records)
-	default:
-		return nil, protocol.ErrInvalid
-	}
+	return native.RestoreRequest(store, profile, records)
 }

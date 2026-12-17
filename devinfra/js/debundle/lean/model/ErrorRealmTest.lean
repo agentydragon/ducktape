@@ -2,7 +2,8 @@ module
 
 import EsmSplit.CoreJS.Runtime.ECMAScript.Premises
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
-import EsmSplit.CoreJS.Eval
+import EsmSplit.CoreJS.Machine
+import ModelMachineExpr
 
 public section
 
@@ -55,11 +56,12 @@ private def windowMember (name : String) : Expr := .get (binding "window") (.str
 private def derived (base : Expr) : Expr := .derived (.fixed "Derived") false base [] none
 
 private def runExpr (world : World) (expr : Expr) : Res world Val :=
-  evalExpr 50 ⟨[], .undef, none⟩ expr { initialState world 1 [] with region := 1 }
+  CoreJS.ModelTest.runValue 50 ⟨[], .undef, none⟩ expr
+    { initialState world 1 [] with region := 1 }
 
 private def heritage (expr : Expr) : M realm Bool := do
-  let eval := evalExpr 50 ⟨[], .undef, none⟩
-  let call := callFn 50
+  let eval := CoreJS.ModelTest.runValue 50 ⟨[], .undef, none⟩
+  let call := Machine.call 50
   let base ← eval expr
   let subclass ← eval (derived expr)
   let baseProto ← getProp call base (.str "prototype")
@@ -82,7 +84,7 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
   let codes := domExceptionConstants.map Prod.fst
   unless (← ownKeys dom) == ["length", "name", "prototype"].map .str ++ codes &&
       (← ownKeys domPrototype) == ["code", "name", "message"].map .str ++ codes ++
-        [.str "constructor", .wellKnownSymbol .toStringTag] do
+        [.str "constructor", .symbol (.wellKnown .toStringTag)] do
     unknown "pinned DOMException own keys changed"
   let name ← getOwnPropertyDescriptor domPrototype (.str "name")
   unless (← getProp call name (.str "get")) == .host "get DOMException.prototype.name" &&
@@ -92,8 +94,8 @@ private def checkDescriptors (call : Call realm) (error dom domPrototype : Val) 
     unknown "pinned DOMException.prototype.name descriptor changed"
 
 private def modeledHeritage : M realm (List Bool) := do
-  let eval := evalExpr 50 ⟨[], .undef, none⟩
-  let call := callFn 50
+  let eval := CoreJS.ModelTest.runValue 50 ⟨[], .undef, none⟩
+  let call := Machine.call 50
   let error ← eval (binding "Error")
   let domException ← eval (binding "DOMException")
   let errorPrototype ← getProp call error (.str "prototype")
@@ -103,7 +105,7 @@ private def modeledHeritage : M realm (List Bool) := do
   let domProtoParent ← prim call .getPrototypeOf [domPrototype]
   let abortCode ← getProp call domException (.str "ABORT_ERR")
   let protoCode ← getProp call domPrototype (.str "ABORT_ERR")
-  let tag ← getProp call domPrototype (.wellKnownSymbol .toStringTag)
+  let tag ← getProp call domPrototype (.symbol (.wellKnown .toStringTag))
   let stackTraceLimit ← getProp call error (.str "stackTraceLimit")
   let captureStackTrace ← getProp call error (.str "captureStackTrace")
   checkDescriptors call error domException domPrototype
@@ -157,8 +159,8 @@ private def checkECMAScriptPrototype : IO Unit := do
   let proto := Expr.get error (.str "prototype")
   let create := Expr.get (binding "Object") (.str "create")
   let program : M world Bool := do
-    let eval := evalExpr 50 ⟨[], .undef, none⟩
-    let call := callFn 50
+    let eval := CoreJS.ModelTest.runValue 50 ⟨[], .undef, none⟩
+    let call := Machine.call 50
     let p ← eval proto
     let parent ← prim call .getPrototypeOf [p]
     let child ← eval (.callMethod (binding "Object") (.str "create") [proto])
@@ -193,12 +195,28 @@ private def checkECMAScriptPrototype : IO Unit := do
   | .unknown (.unansweredHostRef (.property "%Error%" "prototype")) _ => pure ()
   | _ => throw (IO.userError "an unobserved Error prototype became an intrinsic")
 
+private def checkMessage (error : Val) (expected : Option JSString) : M errorInstanceWorld Bool := do
+  let call := Machine.call 100
+  let owns ← call (← getProp call error (.str "hasOwnProperty")) error [.str "message"]
+  let descriptor ← getOwnPropertyDescriptor error (.str "message")
+  if owns != .bool expected.isSome then return false
+  match expected, descriptor with
+  | none, .undef => return true
+  | some text, .obj addr =>
+    let obj := (← getState).objAt addr
+    return dataIs obj "value" (.str text) true true true &&
+      dataIs obj "writable" (.bool true) true true true &&
+      dataIs obj "enumerable" (.bool false) true true true &&
+      dataIs obj "configurable" (.bool true) true true true
+  | _, _ => return false
+
 private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let env : Env := ⟨[], .undef, none⟩
-  let eval := evalExpr 100 env
-  let call := callFn 100
-  let original ← eval (.call (binding "Error") [.str "same payload"])
-  let samePayload ← eval (.call (binding "Error") [.str "same payload"])
+  let eval := CoreJS.ModelTest.runValue 100 env
+  let call := Machine.call 100
+  let original ← eval (.new (binding "Error") [.str "same payload"])
+  let called ← eval (.call (binding "Error") [.str "same payload"])
+  let samePayload ← eval (.new (binding "Error") [.str "same payload"])
   let rethrow : Expr := .func (.mk (.fixed "rethrow") .normal false ["value"] [
     .tryCatch (.throw (.var "value")) (some "caught") (.throw (.var "caught"))])
   let rethrowFn ← eval rethrow
@@ -206,10 +224,77 @@ private def errorIdentityScenario : M errorInstanceWorld (List Bool) := do
   let .error escaped := escaped | unknown "rethrow helper returned instead of throwing"
   let sameIdentity ← lift (strictEq escaped original errorInstanceWorld.hostObject)
   let distinctIdentity ← lift (strictEq escaped samePayload errorInstanceWorld.hostObject)
+  let sameAsCall ← lift (strictEq original called errorInstanceWorld.hostObject)
+  let distinctFromCall := !sameAsCall
+  unless distinctFromCall do
+    unknown "new Error and Error call reused an address"
   let escapedMessage ← getProp call escaped (.str "message")
+  let calledMessage ← getProp call called (.str "message")
   let otherMessage ← getProp call samePayload (.str "message")
-  pure [sameIdentity, !distinctIdentity,
-    escapedMessage == .str "same payload", otherMessage == .str "same payload"]
+  let empty ← eval (.new (binding "Error") [])
+  let undefined ← eval (.new (binding "Error") [.undef])
+  let emptyMessage ← getProp call empty (.str "message")
+  let undefinedMessage ← getProp call undefined (.str "message")
+  let distinctDefaults ← lift (strictEq empty undefined errorInstanceWorld.hostObject)
+  let explicit ← eval (.call (binding "Error") [.str ""])
+  let checks ← [empty, undefined, explicit, escaped].zip [none, none, some "", some "same payload"]
+    |>.mapM fun (err, expected) => checkMessage err expected
+  let prototype ← eval (.get (binding "Error") (.str "prototype"))
+  setProp call prototype (.str "message") (.str "inherited")
+  let inherited ← getProp call empty (.str "message")
+  let own ← getProp call explicit (.str "message")
+  pure [sameIdentity, !distinctIdentity, distinctFromCall,
+    escapedMessage == .str "same payload", calledMessage == .str "same payload",
+    otherMessage == .str "same payload", emptyMessage == .str "", undefinedMessage == .str "",
+    !distinctDefaults, checks.all id, inherited == .str "inherited", own == .str ""]
+
+private def checkConstructionBoundaries : IO Unit := do
+  let state := initialState errorInstanceWorld 1 []
+  let .ok (.obj a) next := CoreJS.ModelTest.runValue 100 ⟨[], .undef, none⟩
+      (.new (binding "Error") []) state |
+    throw (IO.userError "Error allocation did not yield a heap address")
+  unless (next.objAt a).any (·.proto == some chromiumErrorProto) &&
+      (state.objAt a).isNone do
+    throw (IO.userError "Error allocation did not extend the heap with the live prototype")
+  let .unknown .. := getOwnPropertyDescriptor (.obj a) (.str "stack") next |
+    throw (IO.userError "unmodeled stack descriptor was decided")
+  let .unknown .. := hasOwnProperty (.host "Error instance 0") (.str "message") next |
+    throw (IO.userError "a string forged an Error handle")
+  for expr in [
+      .new (binding "Error") [.num 1],
+      .call (binding "Error") [.num 1],
+      .new (binding "Error") [.obj []],
+      .new (binding "Error") [.str "same payload", .obj []]] do
+    match runExpr errorInstanceWorld expr with
+    | .unknown _ _ => pure ()
+    | _ => throw (IO.userError "unsupported Error coercion or options crossed its boundary")
+
+private def checkErrorTargets : IO Unit := do
+  let state := { initialState errorInstanceWorld 1 [] with region := 1 }
+  let error := Val.host Error.identity
+  let call := Machine.call (W := errorInstanceWorld) 100
+  let fn := Expr.func (.mk (.fixed "Alternate") .normal true [] [])
+  let trap := Expr.func (.mk (.fixed "") .normal true [] [.throw (.str "lookup")])
+  let proxy := Expr.new (binding "Proxy") [fn, .obj [.init (.str "get") trap]]
+  let prepare : M errorInstanceWorld (Val × Val) := do
+    let eval := CoreJS.ModelTest.runValue 100 ⟨[], .undef, none⟩
+    let alternate ← eval fn
+    let proto ← getProp call alternate (.str "prototype")
+    setProp call proto (.str "message") (.str "alternate")
+    return (alternate, ← eval proxy)
+  let .ok (alternate, throwing) ready := prepare state |
+    throw (IO.userError "could not prepare Error targets")
+  let .throw (.str "lookup") _ := getProp call throwing (.str "prototype") ready |
+    throw (IO.userError "control prototype lookup did not throw")
+  for target in [alternate, throwing, .host IntrinsicName.object] do
+    let .unknown (.world "Error construction requires the intrinsic Error new target") _ :=
+        Machine.construct 100 target error [] ready |
+      throw (IO.userError "alternate Error construction must stop at native dispatch")
+  for run in [call error throwing [], Machine.construct 100 error error []] do
+    let .ok result after := run ready |
+      throw (IO.userError "plain call or ordinary Error construction failed")
+    let .ok (.str "") _ := getProp call result (.str "message") after |
+      throw (IO.userError "expected the intrinsic Error message")
 
 private def checkEngineErrorBoundary : IO Unit := do
   let state : State errorInstanceWorld := initialState errorInstanceWorld 1 []
@@ -219,13 +304,98 @@ private def checkEngineErrorBoundary : IO Unit := do
     unless detail == "two engine errors are compared" do
       throw (IO.userError "engine error equality stopped for the wrong reason")
   | _ => throw (IO.userError "engine error equality inferred identity from its payload")
-  match getProp (callFn 100) engineError (.str "message") state with
+  match getProp (Machine.call 100) engineError (.str "message") state with
   | .unknown (.model detail) _ =>
     unless detail == "a property of an engine error" do
       throw (IO.userError "engine error inspection stopped for the wrong reason")
   | _ => throw (IO.userError "engine error property inspection crossed its boundary")
 
+private def checkTypeErrors (snapshot : ErrorRealmSnapshot) (proto : Addr) : IO Unit := do
+  let w := ECMAScriptStartup.world { errorRealm := some snapshot }
+  let state := { initialState w 1 [] with region := 1 }
+  let env : Env := ⟨[], .undef, none⟩
+  let call := Machine.call (W := w) 100
+  let fail := Expr.call .undef []
+  let .throw (.obj a) first := CoreJS.ModelTest.runValue 100 env fail state |
+    throw (IO.userError "a bad call did not throw an object")
+  unless (first.objAt a).any (·.proto == some proto) &&
+      dataIs (first.objAt a) "message" (.str "not a function") true false true do
+    throw (IO.userError "wrong realm or message descriptor")
+  let .ok (.str "TypeError") _ := getProp call (.obj a) (.str "name") first |
+    throw (IO.userError "missing inherited error name")
+  let .throw (.obj b) second := CoreJS.ModelTest.runValue 100 env fail first |
+    throw (IO.userError "second call did not throw")
+  unless a != b && dataIs (second.objAt a) "message" (.str "not a function") true false true do
+    throw (IO.userError "same payload reused an object")
+  let .ok scope ready := declare env [("saved", ⟨some .undef, true⟩)] state |
+    throw (IO.userError "could not prepare catch")
+  let rethrow := Stmt.tryCatch (.expr fail) (some "caught") (.block [
+    .expr (.assign (.var "saved") (.var "caught")), .throw (.var "caught")])
+  let .throw (.obj escaped) after := Machine.execStmt 100 scope rethrow ready |
+    throw (IO.userError "missing rethrow")
+  let .ok (.obj saved) _ := readVar scope "saved" after |
+    throw (IO.userError "catch did not save its error")
+  unless escaped == saved do throw (IO.userError "catch changed the thrown identity")
+  let .unknown (.model _) _ := getProp call (.obj escaped) (.str "stack") after |
+    throw (IO.userError "stack inspection must stop")
+  for op in [call (.host IntrinsicName.symbolKeyFor) .undef [.num 1],
+      call (.host IntrinsicName.throwTypeError) .undef [], weakSetAdd .null .undef,
+      mapGet .null .undef, setHas .null .undef, integerViewGetter "byteLength" .null,
+      integrityCall (.isExtensible true) .null] do
+    let .throw (.obj addr) t := op state | throw (IO.userError "expected a native TypeError")
+    unless (t.objAt addr).any (·.proto == some proto) do throw (IO.userError "wrong built-in prototype")
+  let .unknown (.model _) _ :=
+      attempt (CoreJS.ModelTest.runValue 100 env fail) { state with region := state.heap.size } |
+    throw (IO.userError "allocation failure became catchable")
+
+private def checkNativeThrow (snapshot : ErrorRealmSnapshot) (kind : NativeErrorKind)
+    (proto : Addr) (body : Stmt) : IO Unit := do
+  let w := ECMAScriptStartup.world { errorRealm := some snapshot }
+  let state := { initialState w 1 [] with region := 1 }
+  let .ok env ready := declare ⟨[], .undef, none⟩
+      [("saved", ⟨some .undef, true⟩), ("side", ⟨some .undef, true⟩),
+       (kind.name, ⟨some .null, true⟩), ("array", ⟨some (.host IntrinsicName.array), true⟩)] state |
+    throw (IO.userError "could not prepare exception test")
+  let code := Stmt.tryCatch (.block [.expr (.assign (.var "side") (.bool true)), body,
+    .expr (.assign (.var "side") (.bool false))]) (some "caught") (.block [
+      .expr (.assign (.var "saved") (.var "caught")), .throw (.var "caught")])
+  let .throw (.obj a) first := Machine.execStmt 100 env code ready |
+    throw (IO.userError s!"expected a caught and rethrown {kind.name}")
+  let .ok (.obj saved) _ := readVar env "saved" first | throw (IO.userError "catch did not run")
+  let .ok (.bool true) _ := readVar env "side" first | throw (IO.userError "wrong write order")
+  let .ok (.str name) _ := getProp (Machine.call 100) (.obj a) (.str "name") first |
+    throw (IO.userError "missing inherited name")
+  let .ok (.str message) _ := getProp (Machine.call 100) (.obj a) (.str "message") first |
+    throw (IO.userError "missing message")
+  let .throw (.obj b) second := Machine.execStmt 100 env code first |
+    throw (IO.userError "second exception was lost")
+  unless a == saved && a != b && a.region == 1 && b.region == 1 && name == .text kind.name &&
+      dataIs (second.objAt a) "message" (.str message) true false true &&
+      [a, b].all (fun addr => (second.objAt addr).any (·.proto == some proto)) do
+    throw (IO.userError s!"wrong {kind.name} identity, realm or descriptor")
+  let .fuel := Machine.execStmt 0 env code ready |
+    throw (IO.userError "fuel became catchable")
+
+private def checkAbruptBoundaries : IO Unit := do
+  let w := ECMAScriptStartup.world { errorRealm := some .node }
+  let state := initialState w 1 []
+  let dangling : Env := ⟨[("late", ⟨state.cells.size, 0⟩)], .undef, none⟩
+  let .unknown (.model "model: missing binding cell") _ := attempt (readVar dangling "late") state |
+    throw (IO.userError "missing cell was treated as a TDZ")
+  let .unknown (.model _) _ := attempt (constructArray [.num (-1)]) { state with region := state.heap.size } |
+    throw (IO.userError "allocation stop became a RangeError")
+  for args in [[Val.num 4294967295], [.num (-0.0)], [.str "-1"], [.num (-1), .num 2]] do
+    let .ok (.obj _) _ := constructArray args state | throw (IO.userError "valid Array arguments rejected")
+  let legacy := initialState World.probe 1 []
+  let .throw (.error .range "invalid array length") _ := constructArray [.num (-1)] legacy |
+    throw (IO.userError "legacy RangeError changed")
+  let .ok env ready := declare ⟨[], .undef, none⟩ [("x", ⟨none, true⟩)] legacy |
+    throw (IO.userError "missing legacy binding")
+  let .throw (.error .reference "cannot access 'x' before initialization") _ := readVar env "x" ready |
+    throw (IO.userError "legacy ReferenceError changed")
+
 def main : IO Unit := do
+  checkAbruptBoundaries
   let s := initialState World.probe 1 []
   let ctor := s.objAt errorConstructor
   let proto := s.objAt errorProto
@@ -242,8 +412,8 @@ def main : IO Unit := do
       dataIs proto "name" (.str "Error") true false true,
       dataIs proto "message" (.str "") true false true, methodAttributes proto "toString"]
   unless
-    isUnknown (callFn 10 (.obj errorConstructor) .undef [] s) &&
-      isUnknown (construct 10 (.obj errorConstructor) [] s) do
+    isUnknown (Machine.call 10 (.obj errorConstructor) .undef [] s) &&
+      isUnknown (Machine.construct 10 (.obj errorConstructor) (.obj errorConstructor) [] s) do
     throw (IO.userError "unmodeled Error behavior must remain unknown")
   IO.println (String.intercalate "\n" (results.map toString))
   let state : State realm := { initialState realm 1 [] with region := 1 }
@@ -254,6 +424,20 @@ def main : IO Unit := do
   checkBoundaries
   checkECMAScriptPrototype
   checkEngineErrorBoundary
+  let tdz := Stmt.block [.expr (.var "late"), .decl .let_ "late" (.num 1)]
+  let invalid := Stmt.expr (.new (.var "array") [.num 4294967296])
+  for realm in [ErrorRealmSnapshot.node, .standard, .chromium] do
+    let proto := fun kind => match realm with
+      | .node => errorFamilyProto true (some kind)
+      | .standard => errorFamilyProto false (some kind)
+      | .chromium => nativeErrorProto kind
+    checkNativeThrow realm .reference (proto .reference) tdz
+    checkNativeThrow realm .range (proto .range) invalid
+  checkTypeErrors .node (errorFamilyProto true (some .type))
+  checkTypeErrors .standard (errorFamilyProto false (some .type))
+  checkTypeErrors .chromium (nativeErrorProto .type)
+  checkErrorTargets
+  checkConstructionBoundaries
   match errorIdentityScenario { initialState errorInstanceWorld 1 [] with region := 1 } with
   | .ok identities _ => IO.println (String.intercalate "\n" (identities.map toString))
   | .unknown why _ => throw (IO.userError s!"Error identity scenario stopped: {why.message}")

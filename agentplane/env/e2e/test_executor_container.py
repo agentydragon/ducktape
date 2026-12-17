@@ -18,7 +18,7 @@ import pytest_bazel
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, Retrying, retry, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.env.config import ExecutionLimits, NativeExecutionLimits
+from agentplane.env import config_pb2
 from agentplane.env.e2e.testing import events, launches
 from agentplane.env.e2e.testing.config import RunnerTestConfig
 from agentplane.env.e2e.testing.driver import RunnerDriver, SessionFollow, SessionSealedError
@@ -32,6 +32,7 @@ from agentplane.env.runtime.execution.testing.executor_companion import (
     ExecutorCompanionStatus,
     inspect_executor_companion,
 )
+from agentplane.env.runtime.execution.testing.process_output import ProcessOutput
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.testing.scripted_model import ScriptedModel, ShellCall, Text
@@ -48,7 +49,7 @@ pytestmark = pytest.mark.parametrize("harness", [session_pb2.HARNESS_CODEX], ids
 
 
 @pytest.fixture
-def executor_limits() -> ExecutionLimits | None:
+def executor_limits() -> config_pb2.ExecutionLimits | None:
     return None
 
 
@@ -60,7 +61,7 @@ def config(
     executor_companion: ExecutorCompanion,
     sandbox: SandboxCluster,
     executor_implementation: Literal["native", "codex"],
-    executor_limits: ExecutionLimits | None,
+    executor_limits: config_pb2.ExecutionLimits | None,
 ) -> RunnerTestConfig:
     runner_config = launches.config(
         harness,
@@ -370,7 +371,11 @@ async def test_executor_exit_does_not_join_escaped_output_readers(harness: sessi
 @pytest.mark.parametrize(
     ("executor_implementation", "executor_limits"),
     [
-        pytest.param("native", ExecutionLimits(native=NativeExecutionLimits(max_processes_per_session=1)), id="native"),
+        pytest.param(
+            "native",
+            config_pb2.ExecutionLimits(native=config_pb2.NativeExecutionLimits(max_processes_per_session=1)),
+            id="native",
+        ),
         pytest.param("codex", None, id="codex"),
     ],
 )
@@ -448,35 +453,27 @@ async def test_process_output_resume_files_and_incarnation_fence(
                 timeout=10,
             )
             assert excess.status.message == "process limit reached"
-        before = bytearray()
-        cursor: int | None = None
+        output = ProcessOutput(scope, session, process, metadata)
         async with asyncio.timeout(10):
-            while bytes(before) != b"first":
-                read = await client.ReadProcess(
-                    executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=session,
-                        request_id=uuid4().hex,
-                        process_id=process,
-                        after_seq=cursor,
-                        max_bytes=1024,
-                        wait_ms=100,
-                    ),
-                    metadata=metadata,
-                    timeout=5,
-                )
-                assert read.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                before.extend(b"".join(chunk.data for chunk in read.chunks))
-                cursor = read.next_seq - 1 if read.next_seq else None
+            await output.expect_prefix(client, b"first")
         # Closing the gRPC stream detaches the native session; resume keeps the
         # process identity and output cursor without starting the command again.
+        # Cancellation reaches the server asynchronously, so retry only the
+        # explicit already-attached rejection while the cancelled stream exits.
         opened.cancel()
-        resumed = client.OpenSession(
-            executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex, resume_session_id=session),
-            metadata=metadata,
-        )
-        resumed_responses = aiter(resumed)
-        response = await anext(resumed_responses)
+        async with asyncio.timeout(10):
+            while True:
+                resumed = client.OpenSession(
+                    executor_pb2.OpenSessionRequest(scope=scope, request_id=uuid4().hex, resume_session_id=session),
+                    metadata=metadata,
+                )
+                resumed_responses = aiter(resumed)
+                response = await anext(resumed_responses)
+                if (
+                    response.status.outcome != executor_pb2.ExecutionStatus.OUTCOME_REJECTED
+                    or response.status.message != "session already attached"
+                ):
+                    break
         assert response.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
         assert response.execution_session_id == session
         written = await client.WriteProcess(
@@ -492,29 +489,8 @@ async def test_process_output_resume_files_and_incarnation_fence(
             timeout=10,
         )
         assert written.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-        output = bytearray()
         async with asyncio.timeout(10):
-            while True:
-                read = await client.ReadProcess(
-                    executor_pb2.ReadProcessRequest(
-                        scope=scope,
-                        execution_session_id=session,
-                        request_id=uuid4().hex,
-                        process_id=process,
-                        after_seq=cursor,
-                        max_bytes=1024,
-                        wait_ms=100,
-                    ),
-                    metadata=metadata,
-                    timeout=5,
-                )
-                assert read.status.outcome == executor_pb2.ExecutionStatus.OUTCOME_COMPLETED
-                output.extend(b"".join(chunk.data for chunk in read.chunks))
-                cursor = read.next_seq - 1 if read.next_seq else None
-                if read.exited:
-                    assert read.exit_code == 0
-                    break
-        assert output == b"second"
+            assert await output.read_to_exit(client) == b"second"
         authored = tmp_path / "authored.txt"
         authored.write_bytes(b"retained authored file")
         handle = uuid4().hex

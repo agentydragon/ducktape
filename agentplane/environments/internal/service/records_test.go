@@ -23,7 +23,7 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 		return sandbox
 	}
 
-	one, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{Target: f.target})
+	one, err := f.rpc.WatchEnvironment(f.ctx, &environmentpb.WatchEnvironmentRequest{EnvironmentUid: f.target.GetUid()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestRowsServeEnvironmentReadsAndWakeWatches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snapshot := receiveCollection(t, all); len(snapshot) != 1 || snapshot[0].GetTarget().GetUid() != f.target.Uid {
+	if snapshot := receiveCollection(t, all); len(snapshot) != 1 || snapshot[0].GetUid() != f.target.Uid {
 		t.Fatalf("snapshot = %v", snapshot)
 	}
 	expectWakeOnSend := func(want bool, after string) {

@@ -13,7 +13,7 @@ from cdk8s_plus_34 import k8s
 
 from cluster.cdk8s import cilium, namespaces
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.forgejo_registry.pull_credentials import SECRET_NAME, forgejo_images_creds_external_secret
+from cluster.cdk8s.forgejo_registry import image_automation
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
 from cluster.cdk8s.monitoring import loki_endpoints
 from cluster.cdk8s.namespaces import Vpa
@@ -24,7 +24,7 @@ from cluster.cdk8s.vpa_policy import ContainerPolicy
 NAME = "loki-read-proxy"
 OUTPUT_DIR = f"{GENERATED_ROOT}/agents/loki-read-proxy"
 PINS_DIR = f"{HAND_WRITTEN_ROOT}/agents/loki-read-proxy-image-pins"
-_IMAGE = "git.allegedly.works/ducktape-ci/loki-read-proxy:unset"
+_IMAGE = f"{image_automation.GITLAB_REGISTRY}/loki-read-proxy:unset"
 SERVICE = ServiceRef.for_app(namespace=NAME, name=NAME, port=Port(name="http", number=80), target_port=8080)
 
 # Namespaces an *anonymous* request may query. A request carrying a Kubernetes bearer token
@@ -67,6 +67,7 @@ NAMESPACE_ALLOWLIST = (
     "piraeus-datastore",
     "props",
     "proxmox-proxy",
+    "seaweedfs",
     "study-casino",
     "tana-mcp",
     # keep-sorted end
@@ -111,7 +112,7 @@ def _deployment(chart: Chart) -> None:
             template=k8s.PodTemplateSpec(
                 metadata=k8s.ObjectMeta(labels=SERVICE.pods.selector),
                 spec=k8s.PodSpec(
-                    image_pull_secrets=[k8s.LocalObjectReference(name=SECRET_NAME)],
+                    image_pull_secrets=[k8s.LocalObjectReference(name=image_automation.GITLAB_PULL_SECRET)],
                     automount_service_account_token=False,
                     security_context=k8s.PodSecurityContext(
                         run_as_non_root=True,
@@ -160,7 +161,6 @@ def _deployment(chart: Chart) -> None:
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    forgejo_images_creds_external_secret(chart, "forgejo-images-creds", namespace=NAME)
     namespaces.namespace(chart, "namespace", name=NAME, vpa=Vpa.RECOMMEND)
     _deployment(chart)
     k8s.KubeService(

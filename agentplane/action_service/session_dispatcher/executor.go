@@ -16,6 +16,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	sessionpb "github.com/agentydragon/ducktape/agentplane/proto/session"
+	"github.com/agentydragon/ducktape/agentplane/proto/sessionplacement"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -36,7 +37,7 @@ func RequiredServicePeers(action string) serviceexec.ServicePeerRequirements {
 	switch action {
 	case contract.ActionCreateSession:
 		return serviceexec.ServicePeerRequirements{Environment: true, Dispatcher: true, Identities: true}
-	case contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
+	case contract.ActionAttachSession, contract.ActionSubmitInput, contract.ActionInterruptTurn, contract.ActionChangeModel, contract.ActionChangeEffort:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
 	case contract.ActionCancelInput, contract.ActionDispatcherSession, contract.ActionGetDispatch, contract.ActionListSessions:
 		return serviceexec.ServicePeerRequirements{Dispatcher: true}
@@ -62,23 +63,32 @@ func (e *executor) dispatch(ctx context.Context, request store.ExecutionRequest,
 		if err != nil {
 			return nil, err
 		}
+		target := &sessionpb.ExactEnvironment{Name: args.Target.Name, Uid: args.Target.UID}
 		request := &dispatcherpb.CreateSessionRequest{
 			SessionId:   args.SessionID.String(),
 			SetupScript: args.SetupScript,
 			Identity:    identity,
 			Spec: &sessionpb.SessionSpec{
+				Placement:       sessionplacement.ForHarness(harness, target),
 				Model:           args.Spec.Model,
 				Cwd:             strings.ReplaceAll(args.Spec.Cwd, "{session_id}", args.SessionID.String()),
 				ReasoningEffort: args.Spec.ReasoningEffort, Instructions: args.AdditionalInstructions,
 			},
 		}
-		target := &sessionpb.ExactEnvironment{Name: args.Target.Name, Uid: args.Target.UID}
-		if harness == sessionpb.Harness_HARNESS_CENTRAL_SAMPLER {
-			request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_CentralSamplerV1{CentralSamplerV1: &sessionpb.CentralSamplerV1Placement{ExecutorEnvironment: target}}}
-		} else {
-			request.Spec.Placement = &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: target, Harness: harness}}}
-		}
 		response, err := peers.Dispatcher.CreateSession(ctx, request)
+		if err != nil {
+			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
+		}
+		return serviceexec.ProtoEnvelope("session", response.GetSession())
+	case contract.ActionAttachSession:
+		args, err := e.inputs.AttachSession.Decode(ctx, request.Arguments)
+		if err != nil {
+			return nil, err
+		}
+		response, err := peers.Dispatcher.AttachSession(ctx, &dispatcherpb.AttachSessionRequest{
+			SessionId: args.SessionID.String(), ExpectedGeneration: args.Generation,
+			Destination: &sessionpb.ExactEnvironment{Name: args.Name, Uid: args.UID.String()},
+		})
 		if err != nil {
 			return nil, serviceexec.WriteFailure("Session Dispatcher", err)
 		}
@@ -216,10 +226,10 @@ func sandboxIdentity(ctx context.Context, p serviceexec.SelectedPeers, request s
 	}
 	identity := response.GetIdentity()
 	record := identity.GetIdentity()
-	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetNamespace() != target.Namespace || record.GetUid() != descriptor.GetIdentityUid() {
+	if identity.GetDeletionTimestamp() != nil || record.GetName() != name || record.GetUid() != descriptor.GetIdentityUid() {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment has no live execution Identity")
 	}
-	if named != nil && (named.Name != name || named.UID.String() != record.GetUid()) {
+	if named != nil && (named.Name != "" && named.Name != name || named.UID.String() != record.GetUid()) {
 		return nil, serviceexec.Refuse(action_servicepb.ExecutionErrorKind_EXECUTION_ERROR_KIND_REJECTED, "the target Environment does not run as the requested Identity")
 	}
 	return &identitypb.Identity{Name: name, Uid: record.GetUid()}, nil

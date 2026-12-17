@@ -1,37 +1,21 @@
 package settings
 
 import (
-	"errors"
 	"fmt"
+	"math"
 	"net/netip"
-	"regexp"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/types/known/structpb"
 )
-
-const (
-	defaultSetupTimeoutSeconds                    = 3600
-	defaultEffectJournalTimeoutSeconds            = 5
-	defaultCodeModeObservationTimeoutSeconds      = 300
-	defaultExecutorInitializeTimeoutSeconds       = 30
-	defaultExecutorReconnectTimeoutSeconds        = 120
-	defaultProviderResponseHeaderTimeoutSeconds   = 120
-	defaultProviderIdleTimeoutSeconds             = 600
-	defaultProviderProgressLeaseCoalescingSeconds = 30
-	defaultProviderRetryInitialBackoffSeconds     = 1
-	defaultProviderRetryMaxBackoffSeconds         = 30
-	defaultProviderAttemptBudget                  = 3
-	defaultShutdownDrainSeconds                   = 40
-	defaultShutdownBudgetSeconds                  = 55
-	maxExecutorInitializeTimeoutSeconds           = int64((1<<63 - 1) / int64(time.Second))
-)
-
-// MaxProviderAttemptBudget is the maximum durable budget for one provider step.
-const MaxProviderAttemptBudget = 16
 
 // ValidationError identifies a setting and a static validation rule through Field and Rule. Its
 // wrapped cause may retain configured values for callers and must not be logged.
@@ -62,34 +46,103 @@ func invalidSettingWithCause(field, cause string, err error) error {
 	return &ValidationError{field: field, cause: cause, err: err}
 }
 
-func prefixValidationError(prefix string, err error) error {
-	var validation *ValidationError
-	if errors.As(err, &validation) {
-		return &ValidationError{field: prefix + "." + validation.Field(), cause: validation.Rule(), err: err}
+// validate checks what config.proto cannot state; New has applied the schema's rules.
+func (s Settings) validate() error {
+	if err := auth.ValidateServiceCallers(s.GetServiceCallers()); err != nil {
+		return invalidSettingWithCause("service_callers", "unsupported or repeated service SPIFFE ID", err)
 	}
-	return &ValidationError{field: prefix, cause: "is invalid", err: err}
+	if err := auth.ValidateServiceCallers(s.GetAdminServiceCallers()); err != nil {
+		return invalidSettingWithCause("admin_service_callers", "unsupported or repeated service SPIFFE ID", err)
+	}
+	if actions := s.GetActions(); actions != nil {
+		if err := ActionsTLS(actions).Validate(); err != nil {
+			return invalidSettingWithCause("actions.tls", "is invalid", err)
+		}
+	}
+	for name, connection := range s.GetConnections() {
+		if err := validateBaseURL(connection.GetBaseUrl()); err != nil {
+			return fmt.Errorf("connection %s: %w", name, err)
+		}
+	}
+	for route, model := range s.GetModels() {
+		if err := ValidateExtraHeaders(model.GetExtraHeaders()); err != nil {
+			return fmt.Errorf("model %s: %w", route, err)
+		}
+		if compaction := model.GetChatCompaction(); compaction != nil {
+			if err := chatcompletions.ValidateCompaction(compaction); err != nil {
+				return invalidSettingWithCause("models.*.chat_compaction", "templates are invalid", fmt.Errorf("model %s: %w", route, err))
+			}
+		}
+	}
+	if err := s.validateContextCompatibilityGroups(); err != nil {
+		return err
+	}
+	if target := s.DirectExecutorAddress(); target != "" {
+		field := "direct_executor_target"
+		if s.GetInsecureLocaltestDirectExecutor() != nil {
+			field = "insecure_localtest_direct_executor.target"
+		}
+		address, err := netip.ParseAddrPort(target)
+		if err != nil || !address.Addr().IsLoopback() {
+			return invalidSetting(field, "must use a loopback IP address")
+		}
+	}
+	// The provider attempt lease sums five positive timeouts; each alone fits a time.Duration (a larger Duration
+	// saturates), the sum need not.
+	lease := s.ProviderResponseHeaderTimeout(nil)
+	for _, model := range s.GetModels() {
+		lease = max(lease, s.ProviderResponseHeaderTimeout(model))
+	}
+	for _, term := range []time.Duration{s.ProviderIdleTimeout(), s.rpcSlack(), s.rpcSlack(), s.rpcSlack()} {
+		if term > math.MaxInt64-lease {
+			return invalidSetting("provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "provider response-header timeout, idle timeout, and three RPC or database slack intervals must fit together in time.Duration")
+		}
+		lease += term
+	}
+	return nil
 }
 
+// validateBaseURL refuses provider URLs that would carry credentials, a query or a fragment.
+func validateBaseURL(baseURL string) error {
+	parsed, err := url.Parse(baseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || strings.HasSuffix(parsed.Host, ":") || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" || strings.ContainsAny(baseURL, "?#") {
+		return invalidSetting("connections.*.base_url", "connection base_url must be a safe http(s) URL without credentials, query, or fragment")
+	}
+	if rawPort := parsed.Port(); rawPort != "" {
+		port, err := strconv.Atoi(rawPort)
+		if err != nil || port < 1 || port > 65535 {
+			return invalidSetting("connections.*.base_url", "connection base_url must use a valid TCP port")
+		}
+	}
+	return nil
+}
+
+// validateContextCompatibilityGroups checks the deprecated context_compatibility_groups; config.proto checks
+// context_compatibility_route_groups. CLEANUP(added 2026-12-17): delete with context_compatibility_groups.
 func (s Settings) validateContextCompatibilityGroups() error {
 	const field = "context_compatibility_groups"
 	membership := make(map[string]string)
-	for group, routes := range s.ContextCompatibilityGroups {
+	for group, list := range s.GetContextCompatibilityGroups() {
 		if group == "" || strings.TrimSpace(group) != group {
 			return invalidSetting(field, "group name must be nonblank and trimmed")
 		}
 		var shape string
-		for _, route := range routes {
-			model, ok := s.Models[route]
+		for _, value := range list.GetValues() {
+			route, ok := value.GetKind().(*structpb.Value_StringValue)
 			if !ok {
-				return invalidSettingWithCause(field, "unknown route", fmt.Errorf("group %q references unknown route %q", group, route))
+				return invalidSettingWithCause(field, "routes must be strings", fmt.Errorf("group %q lists a non-string route", group))
 			}
-			if previous, exists := membership[route]; exists {
-				return invalidSettingWithCause(field, "duplicate route", fmt.Errorf("route %q listed twice across groups %q and %q", route, previous, group))
+			model, ok := s.GetModels()[route.StringValue]
+			if !ok {
+				return invalidSettingWithCause(field, "unknown route", fmt.Errorf("group %q references unknown route %q", group, route.StringValue))
 			}
-			membership[route] = group
-			api := string(model.API)
-			if model.API == protocol.APIStyleResponses {
-				api += "/" + string(model.Responses.Dialect)
+			if previous, exists := membership[route.StringValue]; exists {
+				return invalidSettingWithCause(field, "duplicate route", fmt.Errorf("route %q listed twice across groups %q and %q", route.StringValue, previous, group))
+			}
+			membership[route.StringValue] = group
+			api := model.GetApi()
+			if model.GetResponses() != nil {
+				api += "/" + string(Dialect(model))
 			}
 			if shape != "" && shape != api {
 				return invalidSettingWithCause(field, "members must share one API shape", fmt.Errorf("group %q mixes API shapes %s and %s", group, shape, api))
@@ -100,383 +153,151 @@ func (s Settings) validateContextCompatibilityGroups() error {
 	return nil
 }
 
-// namedSeconds pairs a setting name with its optional seconds override.
-type namedSeconds struct {
-	field   string
-	seconds *int
+// routeNames lists a validated group's routes.
+func routeNames(values []*structpb.Value) []string {
+	names := make([]string, len(values))
+	for index, value := range values {
+		names[index] = value.GetStringValue()
+	}
+	return names
 }
 
-// boundedTimeouts rejects an override whose seconds cannot become a time.Duration, which is the
-// check every lease and timeout arithmetic setting shares.
-func boundedTimeouts(settings []namedSeconds) error {
-	for _, setting := range settings {
-		if seconds := setting.seconds; seconds != nil && (*seconds <= 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
-			return invalidSetting(setting.field, "must be positive and fit in time.Duration")
-		}
+// ActionsTLS is the runtime form of the actions block's certificate source.
+func ActionsTLS(actions *samplerconfig.Actions) peertls.Config {
+	tls := actions.GetTls()
+	return peertls.Config{
+		CertFile: tls.GetCertFile(), KeyFile: tls.GetKeyFile(), CAFile: tls.GetCaFile(),
+		ClientCAFile: tls.GetClientCaFile(), WorkloadAPISocket: tls.GetWorkloadApiSocket(),
 	}
-	return nil
 }
 
-// secondsTimeout returns the duration a setting configures, or fallback's when it configures none.
-func secondsTimeout(seconds *int, fallback int) time.Duration {
-	return time.Duration(valueOr(seconds, fallback)) * time.Second
-}
-
-func (s Settings) Validate() error {
-	if n := s.ProviderBatchEvents; n != nil && (*n < 1 || *n > 4096) {
-		return invalidSetting("provider_batch_events", "must be between 1 and 4096")
-	}
-	if n := s.ProviderReadBufferBytes; n != nil && (*n < 16 || *n > 1<<20) {
-		return invalidSetting("provider_read_buffer_bytes", "must be between 16 and 1048576")
-	}
-	for name, entries := range map[string]int{
-		"history_export_page_entries": s.ExportPageEntries(),
-		"follow_events_page_entries":  s.FollowPageEntries(),
-	} {
-		if entries < 1 || entries > MaxJournalPageEntries {
-			return invalidSetting(name, fmt.Sprintf("must be between 1 and %d", MaxJournalPageEntries))
-		}
-	}
-	if s.ExportPagesPerTurn() < 1 {
-		return invalidSetting("history_export_pages_per_turn", "must be positive")
-	}
-	if err := s.PackingProfile().Validate(); err != nil {
-		return invalidSetting("event_block_profile", err.Error())
-	}
-	if len(s.EnvironmentNamespace) > 63 || !executorDNSLabel.MatchString(s.EnvironmentNamespace) {
-		return invalidSetting("environment_namespace", "must be a nonempty Kubernetes namespace DNS label")
-	}
-	if s.Actions != nil {
-		if strings.TrimSpace(s.Actions.Target) == "" {
-			return invalidSetting("actions.target", "is required when actions is configured")
-		}
-		if err := s.Actions.TLS.Validate(); err != nil {
-			return prefixValidationError("actions.tls", err)
-		}
-	}
-	if err := auth.ValidateServiceCallers(s.ServiceCallers); err != nil {
-		return prefixValidationError("service_callers", err)
-	}
-	if len(s.ServiceCallers) > 0 && (s.ListenTLS == nil || s.ListenTLS.ClientCAFile == "") {
-		return invalidSetting("service_callers", "requires listen_tls.client_ca_file")
-	}
-	if err := auth.ValidateServiceCallers(s.AdminServiceCallers); err != nil {
-		return prefixValidationError("admin_service_callers", err)
-	}
-	if len(s.AdminServiceCallers) > 0 && (s.ListenTLS == nil || s.ListenTLS.ClientCAFile == "") {
-		return invalidSetting("admin_service_callers", "requires listen_tls.client_ca_file")
-	}
-	if s.ListenTLS == nil {
-		return invalidSetting("listen_tls", "is required")
-	}
-	if err := s.ListenTLS.Validate(); err != nil {
-		return prefixValidationError("listen_tls", err)
-	}
-	if s.ListenTLS.Listen == s.HealthListenAddress() {
-		return invalidSetting("listen_tls.listen", "must differ from health_listen")
-	}
-	if s.HealthListen != nil {
-		if strings.TrimSpace(*s.HealthListen) == "" {
-			return invalidSetting("health_listen", "must not be empty when configured")
-		}
-	}
-	if s.PlatformInstructions != nil && strings.TrimSpace(*s.PlatformInstructions) == "" {
-		return invalidSetting("platform_instructions", "must not be empty when configured")
-	}
-	for name, value := range map[string]string{
-		"database_url":   s.DatabaseURL,
-		"code_mode_host": s.CodeModeHost,
-		"executor_codex": s.ExecutorCodex,
-		"logs":           s.Logs,
-	} {
-		if value == "" {
-			return invalidSetting(name, "is required")
-		}
-	}
-	if len(s.Models) == 0 {
-		return invalidSetting("models", "must not be empty")
-	}
-	if len(s.Connections) == 0 {
-		return invalidSetting("connections", "must not be empty")
-	}
-	for name, connection := range s.Connections {
-		if name == "" {
-			return invalidSetting("connections", "connection name must not be empty")
-		}
-		if err := connection.Validate(); err != nil {
-			return fmt.Errorf("connection %s: %w", name, prefixValidationError("connections.*", err))
-		}
-	}
-	for model, config := range s.Models {
-		if model == "" {
-			return invalidSetting("models", "model route must not be empty")
-		}
-		if err := config.Validate(); err != nil {
-			return fmt.Errorf("model %s: %w", model, prefixValidationError("models.*", err))
-		}
-		connection, ok := s.Connections[config.Connection]
-		if !ok {
-			return invalidSettingWithCause("models.*.connection", "references an unknown connection", fmt.Errorf("model %s references unknown connection %s", model, config.Connection))
-		}
-		if (config.API == protocol.APIStyleResponses || config.API == protocol.APIStyleChatCompletions) && connection.Auth.Type != AuthTypeBearer && connection.Auth.Type != AuthTypeAgentplaneIngress {
-			return invalidSettingWithCause("models.*.api", "OpenAI-compatible API requires bearer or agentplane_ingress connection auth", fmt.Errorf("model %s responses API requires bearer or agentplane_ingress connection auth", model))
-		}
-		if config.API == protocol.APIStyleAnthropicMessages && connection.Auth.Type != AuthTypeAnthropicAPIKey {
-			return invalidSettingWithCause("models.*.api", "anthropic_messages API requires anthropic_api_key connection auth", fmt.Errorf("model %s anthropic_messages API requires anthropic_api_key connection auth", model))
-		}
-	}
-
-	if err := s.validateContextCompatibilityGroups(); err != nil {
-		return err
-	}
-
-	history := s.HistoryTarget != ""
-	if !history && (s.HistoryTokenFile != "" || s.HistoryTLS != nil) {
-		return invalidSetting("history_target,history_token_file,history_tls", "History transport settings require history_target")
-	}
-	if history {
-		if s.HistoryTLS != nil && s.HistoryTLS.ServerURI != peertls.HistoryIngressURI {
-			return invalidSetting("history_tls.server_uri", "must name the History ingress service")
-		}
-		if err := s.HistoryTLS.ValidateCaller(s.HistoryTokenFile, peertls.CentralSamplerURI); err != nil {
-			return invalidSettingWithCause("history_target,history_token_file,history_tls", "must configure exactly one bearer token or central sampler service SVID, with verified History TLS", err)
-		}
-	}
-	gateway := s.GatewayTarget != ""
-	if !gateway && (s.GatewayTokenFile != "" || s.GatewayTLS != nil) {
-		return invalidSetting("gateway_target,gateway_token_file,gateway_tls", "Gateway transport settings require gateway_target")
-	}
-	if gateway {
-		if s.GatewayTLS != nil && s.GatewayTLS.ServerURI != peertls.SessionDispatcherURI && s.GatewayTLS.ServerURI != peertls.SandboxControllerURI {
-			return invalidSetting("gateway_tls.server_uri", "must name the Gateway or Environments Runtime proxy listener")
-		}
-		if err := s.GatewayTLS.ValidateCaller(s.GatewayTokenFile, peertls.CentralSamplerURI); err != nil {
-			return invalidSettingWithCause("gateway_target,gateway_token_file,gateway_tls", "must configure exactly one bearer token or central sampler service SVID, with verified Gateway TLS", err)
-		}
-	}
-	direct := s.DirectExecutorTarget != ""
-	if gateway == direct {
-		return invalidSetting("gateway_target,direct_executor_target", "configure exactly one gateway or direct executor target")
-	}
-	if direct != s.DirectExecutorInsecureLocaltest {
-		return invalidSetting("direct_executor_target,direct_executor_insecure_localtest", "must be configured together")
-	}
-	if direct {
-		address, err := netip.ParseAddrPort(s.DirectExecutorTarget)
-		if err != nil || !address.Addr().IsLoopback() {
-			return invalidSetting("direct_executor_target", "must use a loopback IP address")
-		}
-	}
-	remaining := strings.ReplaceAll(strings.ReplaceAll(s.GatewayTarget, "{namespace}", ""), "{sandbox}", "")
-	if strings.ContainsAny(remaining, "{}") {
-		return invalidSetting("gateway_target", "supports only namespace and sandbox placeholders")
-	}
-	if s.MaxLiveSessions <= 0 || s.RPCTimeoutSeconds <= 0 || s.LeaseSeconds <= 30 {
-		return invalidSetting("max_live_sessions,rpc_timeout_seconds,lease_seconds", "must be positive; lease_seconds must exceed 30")
-	}
-	for name, seconds := range map[string]int{
-		"rpc_timeout_seconds": s.RPCTimeoutSeconds,
-		"lease_seconds":       s.LeaseSeconds,
-	} {
-		if int64(seconds) > maxExecutorInitializeTimeoutSeconds {
-			return invalidSetting(name, "must fit in time.Duration")
-		}
-	}
-	observationSeconds := int64(s.CodeModeObservationTimeout() / time.Second)
-	if observationSeconds <= 0 || int64(observationSeconds) > maxExecutorInitializeTimeoutSeconds-int64(s.RPCTimeoutSeconds) {
-		return invalidSetting("code_mode_observation_timeout_seconds", "must be positive and fit with rpc_timeout_seconds in time.Duration")
-	}
-	if err := boundedTimeouts([]namedSeconds{
-		{"setup_timeout_seconds", s.SetupTimeoutSeconds},
-		{"effect_journal_timeout_seconds", s.EffectJournalTimeoutSeconds},
-		{"database_operation_timeout_seconds", s.DatabaseOperationTimeoutSeconds},
-		{"executor_cleanup_timeout_seconds", s.ExecutorCleanupTimeoutSeconds},
-		{"interrupt_cleanup_timeout_seconds", s.InterruptCleanupTimeoutSeconds},
-		{"history_export_timeout_seconds", s.HistoryExportTimeoutSeconds},
-		{"turn_timeout_seconds", s.TurnTimeoutSeconds},
-		{"executor_initialize_timeout_seconds", s.ExecutorInitializeTimeoutSeconds},
-		{"executor_reconnect_timeout_seconds", s.ExecutorReconnectTimeoutSeconds},
-		{"provider_response_header_timeout_seconds", s.ProviderResponseHeaderTimeoutSeconds},
-		{"provider_idle_timeout_seconds", s.ProviderIdleTimeoutSeconds},
-		{"provider_progress_lease_coalescing_seconds", s.ProviderProgressLeaseCoalescingSeconds},
-		{"provider_retry_initial_backoff_seconds", s.ProviderRetryInitialBackoffSeconds},
-		{"provider_retry_max_backoff_seconds", s.ProviderRetryMaxBackoffSeconds},
-	}); err != nil {
-		return err
-	}
-	headerSeconds := int64(s.ProviderResponseHeaderTimeout(ModelConfig{}) / time.Second)
-	for _, model := range s.Models {
-		headerSeconds = max(headerSeconds, int64(s.ProviderResponseHeaderTimeout(model)/time.Second))
-	}
-	idleSeconds := int64(s.ProviderIdleTimeout() / time.Second)
-	rpcSlack := max(int64(s.RPCTimeoutSeconds), int64(s.DatabaseOperationTimeout()/time.Second))
-	if rpcSlack > maxExecutorInitializeTimeoutSeconds/3 ||
-		headerSeconds > maxExecutorInitializeTimeoutSeconds-idleSeconds ||
-		headerSeconds+idleSeconds > maxExecutorInitializeTimeoutSeconds-3*rpcSlack {
-		return invalidSetting("provider_response_header_timeout_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "provider response-header timeout, idle timeout, and three RPC or database slack intervals must fit together in time.Duration")
-	}
-	coalescingSeconds := int64(s.ProviderProgressLeaseCoalescing() / time.Second)
-	if idleSeconds+2*rpcSlack > maxExecutorInitializeTimeoutSeconds-coalescingSeconds {
-		return invalidSetting("provider_progress_lease_coalescing_seconds,provider_idle_timeout_seconds,rpc_timeout_seconds,database_operation_timeout_seconds", "coalescing, idle timeout, and two RPC or database slack intervals must fit together in time.Duration")
-	}
-	if s.ProviderRetryInitialBackoff() > s.ProviderRetryMaxBackoff() {
-		return invalidSetting("provider_retry_initial_backoff_seconds", "must not exceed provider_retry_max_backoff_seconds")
-	}
-	if seconds := s.ProviderCapacityRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
-		return invalidSetting("provider_capacity_retry_window_seconds", "must be nonnegative and fit in time.Duration")
-	}
-	if seconds := s.ProviderRetryWindowSeconds; seconds != nil && (*seconds < 0 || int64(*seconds) > maxExecutorInitializeTimeoutSeconds) {
-		return invalidSetting("provider_retry_window_seconds", "must be nonnegative and fit in time.Duration")
-	}
-	if budget := s.ProviderAttemptLimit(); budget < 1 || budget > MaxProviderAttemptBudget {
-		return invalidSetting("provider_attempt_budget", fmt.Sprintf("must be between 1 and %d", MaxProviderAttemptBudget))
-	}
-	if err := boundedTimeouts([]namedSeconds{
-		{"shutdown_drain_seconds", s.ShutdownDrainSeconds},
-		{"shutdown_budget_seconds", s.ShutdownBudgetSeconds},
-	}); err != nil {
-		return err
-	}
-
-	if s.ShutdownBudgetTimeout()-s.ShutdownDrainTimeout() < 15*time.Second {
-		return invalidSetting("shutdown_budget_seconds,shutdown_drain_seconds", "must leave at least 15 seconds after shutdown_drain_seconds for cleanup")
-	}
-	return nil
-}
-
-func (s Settings) Connection(model string) (ConnectionConfig, error) {
-	config, ok := s.Models[model]
+// Connection is the connection a model route names.
+func (s Settings) Connection(model string) (*samplerconfig.Connection, error) {
+	config, ok := s.GetModels()[model]
 	if !ok {
-		return ConnectionConfig{}, fmt.Errorf("unknown model %s", model)
+		return nil, fmt.Errorf("unknown model %s", model)
 	}
-	connection, ok := s.Connections[config.Connection]
+	connection, ok := s.GetConnections()[config.GetConnection()]
 	if !ok {
-		return ConnectionConfig{}, fmt.Errorf("model %s references unknown connection %s", model, config.Connection)
+		return nil, fmt.Errorf("model %s references unknown connection %s", model, config.GetConnection())
 	}
 	return connection, nil
 }
 
+func (s Settings) RPCTimeout() time.Duration {
+	return protosettings.Duration(s.GetRpcTimeout(), s.GetRpcTimeoutSeconds(), time.Second)
+}
+
+func (s Settings) Lease() time.Duration {
+	return protosettings.Duration(s.GetLease(), s.GetLeaseSeconds(), time.Second)
+}
+
 func (s Settings) SetupTimeout() time.Duration {
-	return secondsTimeout(s.SetupTimeoutSeconds, defaultSetupTimeoutSeconds)
+	return protosettings.Duration(s.GetSetupTimeout(), s.GetSetupTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) EffectJournalTimeout() time.Duration {
-	return secondsTimeout(s.EffectJournalTimeoutSeconds, defaultEffectJournalTimeoutSeconds)
+	return protosettings.Duration(s.GetEffectJournalTimeout(), s.GetEffectJournalTimeoutSeconds(), time.Second)
 }
 
 // DatabaseOperationTimeout retains the existing RPC budget when unset.
 func (s Settings) DatabaseOperationTimeout() time.Duration {
-	return secondsTimeout(s.DatabaseOperationTimeoutSeconds, s.RPCTimeoutSeconds)
+	if timeout, ok := protosettings.OptionalDuration(s.GetDatabaseOperationTimeout(), s.DatabaseOperationTimeoutSeconds, time.Second); ok {
+		return timeout
+	}
+	return s.RPCTimeout()
+}
+
+// rpcSlack is the longer of the RPC and database deadlines, the headroom a provider lease keeps for durable writes.
+func (s Settings) rpcSlack() time.Duration {
+	return max(s.RPCTimeout(), s.DatabaseOperationTimeout())
 }
 
 func (s Settings) ExecutorCleanupTimeout() time.Duration {
-	return secondsTimeout(s.ExecutorCleanupTimeoutSeconds, 5)
+	return protosettings.Duration(s.GetExecutorCleanupTimeout(), s.GetExecutorCleanupTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) InterruptCleanupTimeout() time.Duration {
-	return secondsTimeout(s.InterruptCleanupTimeoutSeconds, 15)
+	return protosettings.Duration(s.GetInterruptCleanupTimeout(), s.GetInterruptCleanupTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) HistoryExportTimeout() time.Duration {
-	return secondsTimeout(s.HistoryExportTimeoutSeconds, 30)
+	return protosettings.Duration(s.GetHistoryExportTimeout(), s.GetHistoryExportTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) CodeModeObservationTimeout() time.Duration {
-	return secondsTimeout(s.CodeModeObservationTimeoutSeconds, defaultCodeModeObservationTimeoutSeconds)
+	return protosettings.Duration(s.GetCodeModeObservationTimeout(), s.GetCodeModeObservationTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) ExecutorInitializeTimeout() time.Duration {
-	return secondsTimeout(s.ExecutorInitializeTimeoutSeconds, defaultExecutorInitializeTimeoutSeconds)
+	return protosettings.Duration(s.GetExecutorInitializeTimeout(), s.GetExecutorInitializeTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) ExecutorReconnectTimeout() time.Duration {
-	return secondsTimeout(s.ExecutorReconnectTimeoutSeconds, defaultExecutorReconnectTimeoutSeconds)
+	return protosettings.Duration(s.GetExecutorReconnectTimeout(), s.GetExecutorReconnectTimeoutSeconds(), time.Second)
 }
 
-func (s Settings) ProviderResponseHeaderTimeout(model ModelConfig) time.Duration {
-	if model.ResponseHeaderTimeoutSeconds != nil {
-		return secondsTimeout(model.ResponseHeaderTimeoutSeconds, defaultProviderResponseHeaderTimeoutSeconds)
+// ProviderResponseHeaderTimeout is the route's override, or the service-wide value; a nil model takes the latter.
+func (s Settings) ProviderResponseHeaderTimeout(model *samplerconfig.Model) time.Duration {
+	if model != nil {
+		if timeout, ok := protosettings.OptionalDuration(model.GetResponseHeaderTimeout(), model.ResponseHeaderTimeoutSeconds, time.Second); ok {
+			return timeout
+		}
 	}
-	return secondsTimeout(s.ProviderResponseHeaderTimeoutSeconds, defaultProviderResponseHeaderTimeoutSeconds)
+	return protosettings.Duration(s.GetProviderResponseHeaderTimeout(), s.GetProviderResponseHeaderTimeoutSeconds(), time.Second)
 }
 
 func (s Settings) ProviderIdleTimeout() time.Duration {
-	return secondsTimeout(s.ProviderIdleTimeoutSeconds, defaultProviderIdleTimeoutSeconds)
+	return protosettings.Duration(s.GetProviderIdleTimeout(), s.GetProviderIdleTimeoutSeconds(), time.Second)
 }
 
 // ProviderAttemptLease covers response-header setup, one full semantic-idle interval, and three
 // RPC or database timeout intervals of headroom for durable writes.
-func (s Settings) ProviderAttemptLease(model ModelConfig) time.Duration {
-	phaseSeconds := int64(s.ProviderResponseHeaderTimeout(model)/time.Second) + int64(s.ProviderIdleTimeout()/time.Second) + 3*max(int64(s.RPCTimeoutSeconds), int64(s.DatabaseOperationTimeout()/time.Second))
-	return time.Duration(phaseSeconds) * time.Second
+func (s Settings) ProviderAttemptLease(model *samplerconfig.Model) time.Duration {
+	return s.ProviderResponseHeaderTimeout(model) + s.ProviderIdleTimeout() + 3*s.rpcSlack()
 }
 
 // ProviderProgressLease preserves two RPC or database timeout intervals of headroom after semantic idle.
 func (s Settings) ProviderProgressLease() time.Duration {
-	return s.ProviderIdleTimeout() + 2*max(time.Duration(s.RPCTimeoutSeconds)*time.Second, s.DatabaseOperationTimeout())
+	return s.ProviderIdleTimeout() + 2*s.rpcSlack()
 }
 
 func (s Settings) ProviderProgressLeaseCoalescing() time.Duration {
-	return secondsTimeout(s.ProviderProgressLeaseCoalescingSeconds, defaultProviderProgressLeaseCoalescingSeconds)
+	return protosettings.Duration(s.GetProviderProgressLeaseCoalescing(), s.GetProviderProgressLeaseCoalescingSeconds(), time.Second)
 }
 
 func (s Settings) ProviderRetryInitialBackoff() time.Duration {
-	return secondsTimeout(s.ProviderRetryInitialBackoffSeconds, defaultProviderRetryInitialBackoffSeconds)
+	return protosettings.Duration(s.GetProviderRetryInitialBackoff(), s.GetProviderRetryInitialBackoffSeconds(), time.Second)
 }
 
 func (s Settings) ProviderRetryMaxBackoff() time.Duration {
-	return secondsTimeout(s.ProviderRetryMaxBackoffSeconds, defaultProviderRetryMaxBackoffSeconds)
-}
-
-// ProviderRetryBackoff doubles the configured delay for each failed attempt, subject to
-// the provider's retry hint and the configured cap.
-func (s Settings) ProviderRetryBackoff(attempt int, hint time.Duration) time.Duration {
-	delay := s.ProviderRetryInitialBackoff()
-	limit := s.ProviderRetryMaxBackoff()
-	for i := 1; i < attempt && delay < limit; i++ {
-		delay += min(delay, limit-delay)
-	}
-	return min(max(delay, hint), limit)
+	return protosettings.Duration(s.GetProviderRetryMaxBackoff(), s.GetProviderRetryMaxBackoffSeconds(), time.Second)
 }
 
 func (s Settings) ProviderRetryWindow() time.Duration {
-	if s.ProviderRetryWindowSeconds != nil {
-		return time.Duration(*s.ProviderRetryWindowSeconds) * time.Second
+	if window, ok := protosettings.OptionalDuration(s.GetProviderRetryWindow(), s.ProviderRetryWindowSeconds, time.Second); ok {
+		return window
 	}
 	// Older deployed configurations use this key until their accepting images roll out.
 	if s.ProviderCapacityRetryWindowSeconds != nil {
-		return time.Duration(*s.ProviderCapacityRetryWindowSeconds) * time.Second
+		return time.Duration(s.GetProviderCapacityRetryWindowSeconds()) * time.Second
 	}
 	return 10 * time.Minute
 }
 
+// TurnTimeout is the optional elapsed turn limit; ok is false when there is no maximum.
+func (s Settings) TurnTimeout() (time.Duration, bool) {
+	return protosettings.OptionalDuration(s.GetTurnTimeout(), s.TurnTimeoutSeconds, time.Second)
+}
+
 func (s Settings) ProviderAttemptLimit() int {
-	if s.ProviderAttemptBudget == nil {
-		return defaultProviderAttemptBudget
-	}
-	return *s.ProviderAttemptBudget
+	return int(s.GetProviderAttemptBudget())
 }
 
 func (s Settings) ShutdownDrainTimeout() time.Duration {
-	return secondsTimeout(s.ShutdownDrainSeconds, defaultShutdownDrainSeconds)
+	return protosettings.Duration(s.GetShutdownDrain(), s.GetShutdownDrainSeconds(), time.Second)
 }
 
 func (s Settings) ShutdownBudgetTimeout() time.Duration {
-	return secondsTimeout(s.ShutdownBudgetSeconds, defaultShutdownBudgetSeconds)
-}
-
-var executorDNSLabel = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$`)
-
-func (s Settings) GatewayAddress(namespace, sandbox string) (string, error) {
-	if s.GatewayTarget == "" {
-		return "", errors.New("gateway transport is not configured")
-	}
-	if strings.Contains(s.GatewayTarget, "{") {
-		for _, name := range []string{namespace, sandbox} {
-			if len(name) > 63 || !executorDNSLabel.MatchString(name) {
-				return "", errors.New("gateway template requires DNS-label executor names")
-			}
-		}
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(s.GatewayTarget, "{namespace}", namespace), "{sandbox}", sandbox), nil
+	return protosettings.Duration(s.GetShutdownBudget(), s.GetShutdownBudgetSeconds(), time.Second)
 }

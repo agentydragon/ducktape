@@ -1,4 +1,4 @@
-"""The WatchEnvironments fold yields complete inventories and ignores stale removals."""
+"""The WatchEnvironments fold yields complete inventories and ignores removals of unknown UIDs."""
 
 import pytest
 import pytest_bazel
@@ -6,18 +6,15 @@ from google.protobuf.empty_pb2 import Empty
 
 from agentplane.environments.testing.environment_inventory import EnvironmentInventory
 from agentplane.environments.v1 import environment_service_pb2
-from agentplane.proto import identity_pb2
 
 
 def _descriptor(name: str, uid: str) -> environment_service_pb2.EnvironmentDescriptor:
-    return environment_service_pb2.EnvironmentDescriptor(
-        target=identity_pb2.EnvironmentTarget(namespace="test", name=name, uid=uid)
-    )
+    return environment_service_pb2.EnvironmentDescriptor(name=name, uid=uid)
 
 
-def _removed(name: str, uid: str) -> environment_service_pb2.WatchEnvironmentsResponse:
+def _removed(uid: str) -> environment_service_pb2.WatchEnvironmentsResponse:
     return environment_service_pb2.WatchEnvironmentsResponse(
-        removed=identity_pb2.EnvironmentTarget(namespace="test", name=name, uid=uid)
+        removed=environment_service_pb2.EnvironmentRemoval(uid=uid)
     )
 
 
@@ -34,19 +31,20 @@ def test_inventory_completes_snapshot_then_applies_changes() -> None:
         first,
         second,
     ]
+    assert inventory.apply(_removed("first-uid")) == [second]
+    assert inventory.apply(_removed("first-uid")) is None
     assert inventory.apply(environment_service_pb2.WatchEnvironmentsResponse(upsert=replacement)) == [
         replacement,
         second,
     ]
-    assert inventory.apply(_removed("first", "first-uid")) is None
-    assert inventory.apply(_removed("first", "replacement-uid")) == [second]
+    assert inventory.apply(_removed("replacement-uid")) == [second]
 
 
 @pytest.mark.parametrize(
     "frame",
     [
         environment_service_pb2.WatchEnvironmentsResponse(upsert=_descriptor("early", "early-uid")),
-        _removed("early", "early-uid"),
+        _removed("early-uid"),
     ],
 )
 def test_changes_before_snapshot_completion_are_rejected(

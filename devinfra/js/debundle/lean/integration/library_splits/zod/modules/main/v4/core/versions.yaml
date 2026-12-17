@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      register(core, {ANYTHING, version: () => version, ANYTHING});
+    bindings: [version]

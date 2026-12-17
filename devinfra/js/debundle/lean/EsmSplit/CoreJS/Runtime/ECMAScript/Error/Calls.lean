@@ -1,35 +1,34 @@
 module
 
-public import EsmSplit.CoreJS.Runtime
+public import EsmSplit.CoreJS.State
 
-public section
+@[expose] public section
 
-/-! Calling the intrinsic Error with a string creates a fresh error with its
-own message. Stack traces and other properties require separate observations. -/
+namespace CoreJS.Error
 
-open CoreJS
+/-- [Error](https://tc39.es/ecma262/#sec-error-message) and
+[NativeError](https://tc39.es/ecma262/#sec-nativeerror) use their own
+fixed prototype on plain calls and direct construction. An alternate
+newTarget may run a getter. Options and message coercion can also reenter. -/
+def start (kind : Option NativeErrorKind) (receiver : WVal) (args : List WVal)
+    (construct : Bool) : Request :=
+  let name := (kind.map NativeErrorKind.name).getD "Error"
+  let ctor := (kind.map NativeErrorKind.identity).getD Error.identity
+  let direct := match receiver with
+    | .host target => target == ctor
+    | _ => false
+  if construct && !direct then
+    .unknown s!"{name} construction requires the intrinsic {name} new target"
+  else match args with
+    | [] | [.prim .undef] => .newError kind none
+    | [.prim (.str text)] => .newError kind (some text)
+    | _ => .unknown s!"unsupported {name} message coercion or options"
 
-namespace CoreJS.HostErrors
+def allocate (kind : Option NativeErrorKind) (message : Option JSString) : M W Addr :=
+  match prototype? W.errorRealm kind with
+  | none => unknown "native Error allocation requires an Error realm"
+  | some proto => alloc (object proto message)
 
-private def instancePrefix := "Error instance "
-
-private def index? (name : String) : Option Nat := do
-  let digits ← name.dropPrefix? instancePrefix
-  let index ← digits.toString.toNat?
-  guard (toString index == digits.toString)
-  return index
-
-def identity? (name : String) : Option HostObjectIdentity := do
-  let _ ← index? name
-  return { identity := name }
-
-def call (messages : Array JSString) (message : JSString) : Request × Array JSString :=
-  (.done (.host s!"{instancePrefix}{messages.size}"), messages.push message)
-
-def read (messages : Array JSString) (owner key : String) : Option WVal := do
-  guard (key == "message")
-  return .prim (.str (← messages[(← index? owner)]?))
-
-end CoreJS.HostErrors
+end CoreJS.Error
 
 end

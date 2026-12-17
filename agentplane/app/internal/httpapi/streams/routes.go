@@ -16,8 +16,6 @@ import (
 	"net/http"
 	"strings"
 
-	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-
 	"github.com/agentydragon/ducktape/agentplane/app/internal/auth"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/federation"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
@@ -25,10 +23,10 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/app/internal/sandboxes"
 	upstreamproxy "github.com/agentydragon/ducktape/agentplane/app/internal/upstream"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
+	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
 type Upstream interface {
@@ -59,7 +57,7 @@ type Dependencies struct {
 	NotificationHTTP Upstream
 	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
 	Electric http.Handler
-	Console  sandboxes.ConsoleSource
+	Console  *sandboxes.ConsoleConnector
 	Logger   *slog.Logger
 }
 
@@ -85,7 +83,7 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	}
 	server.RegisterRawRoute("GET /upstream/egress/{path...}", egress, true)
 	server.RegisterRawRoute("GET /upstream/notifications/{path...}", notifications, true)
-	server.RegisterRawRoute("GET /sandboxes/{name}/console/stream", http.HandlerFunc(routes.console), true)
+	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)
 		server.RegisterRawRoute(method+" /upstream/history/{path...}", history, false)
@@ -162,7 +160,7 @@ func (r *streamingRoutes) operatorLifetime(request *http.Request) (context.Conte
 func (r *streamingRoutes) environmentFacade(w http.ResponseWriter, request *http.Request, upstream Upstream) {
 	path := request.PathValue("path")
 	lifetime := r.callerLifetime
-	if path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
+	if path == "v1/volumes" || strings.HasPrefix(path, "v1/volumes/") || path == "v1/environments:batchGetResourceSummaries" || strings.HasSuffix(path, ":resources") {
 		lifetime = r.operatorLifetime
 	}
 	ctx, cancel, err := lifetime(request)
@@ -295,9 +293,9 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Sandbox console is unavailable")
 		return
 	}
-	uid := request.URL.Query().Get("sandbox_uid")
+	uid := request.PathValue("uid")
 	if uid == "" {
-		httpresponse.WriteDetailError(w, http.StatusBadRequest, "sandbox_uid is required")
+		httpresponse.WriteDetailError(w, http.StatusBadRequest, "environment UID is required")
 		return
 	}
 	ctx, cancel, err := r.operatorLifetime(request)
@@ -306,63 +304,51 @@ func (r *streamingRoutes) console(w http.ResponseWriter, request *http.Request) 
 		return
 	}
 	defer cancel()
-	target := &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: request.PathValue("name"), Uid: uid}
-	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{Target: target})
+	sandbox, err := r.deps.Sandboxes.GetEnvironment(ctx, &environmentpb.GetEnvironmentRequest{EnvironmentUid: uid})
 	if err != nil {
 		sandboxHTTPErrorToRaw(w, err)
 		return
 	}
-	if sandbox == nil || !proto.Equal(sandbox.GetTarget(), target) {
+	if sandbox.GetUid() != uid || sandbox.GetName() == "" {
 		httpresponse.WriteDetailError(w, http.StatusServiceUnavailable, "Environment identity is incomplete or mismatched")
 		return
 	}
 	startSSE(w)
-	console, err := r.deps.Console.Open(ctx, target.GetNamespace(), target.GetName())
+	console, err := r.deps.Console.Open(ctx, &identitypb.EnvironmentTarget{Namespace: r.deps.SandboxNamespace, Name: sandbox.GetName(), Uid: uid})
 	if err != nil {
-		var unavailable *sandboxes.ConsoleUnavailableError
-		if errors.As(err, &unavailable) {
-			_ = writeSSE(w, "unavailable", err.Error())
-		} else {
-			r.logger().WarnContext(ctx, "Sandbox console stream failed", "error", err)
-		}
+		r.consoleError(w, ctx, "Sandbox console stream failed", err)
 		return
 	}
+	defer console.Close()
 	r.relayConsole(w, ctx, console)
 }
 
-func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Context, console io.ReadCloser) {
-	defer console.Close()
+func (r *streamingRoutes) consoleError(w http.ResponseWriter, ctx context.Context, message string, err error) {
+	var unavailable *sandboxes.ConsoleUnavailableError
+	if errors.As(err, &unavailable) {
+		_ = writeSSE(w, "unavailable", err.Error())
+		return
+	}
+	r.logger().WarnContext(ctx, message, "error", err)
+}
+
+func (r *streamingRoutes) relayConsole(w http.ResponseWriter, ctx context.Context, console io.Reader) {
+	// ConsoleConnector closes the connection on cancellation, interrupting Read.
 	buffer := make([]byte, 32*1024)
 	for {
-		read := make(chan struct {
-			count int
-			err   error
-		}, 1)
-		go func() {
-			count, err := console.Read(buffer)
-			read <- struct {
-				count int
-				err   error
-			}{count, err}
-		}()
-		select {
-		case <-ctx.Done():
+		n, err := console.Read(buffer)
+		if ctx.Err() != nil {
 			return
-		case result := <-read:
-			if result.count > 0 && writeSSE(w, "output", base64.StdEncoding.EncodeToString(buffer[:result.count])) != nil {
-				return
+		}
+		// JSON encodes a byte slice as the base64 string the browser expects.
+		if n > 0 && writeSSE(w, "output", buffer[:n]) != nil {
+			return
+		}
+		if err != nil {
+			if err != io.EOF {
+				r.consoleError(w, ctx, "Sandbox console stream ended", err)
 			}
-			if result.err != nil {
-				if result.err != io.EOF && ctx.Err() == nil {
-					var unavailable *sandboxes.ConsoleUnavailableError
-					if errors.As(result.err, &unavailable) {
-						_ = writeSSE(w, "unavailable", result.err.Error())
-					} else {
-						r.logger().WarnContext(ctx, "Sandbox console stream ended", "error", result.err)
-					}
-				}
-				return
-			}
+			return
 		}
 	}
 }
@@ -391,10 +377,7 @@ func writeSSE(w http.ResponseWriter, event string, value any) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "event: %s\n", event); err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, data); err != nil {
 		return err
 	}
 	if flusher, ok := w.(http.Flusher); ok {

@@ -1,4 +1,4 @@
-"""Read-only SQL inspection of the central sampler database in blackbox tests."""
+"""Inspect the sampler database and control retry deadlines in blackbox tests."""
 
 import gzip
 import json
@@ -11,12 +11,20 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentplane.proto import event_log_pb2
+from agentplane.sampler.api import sampler_pb2
 
 
 @dataclass(frozen=True)
 class SessionSnapshot:
     cursor: int
     blocked: bool
+    active_turn_id: str | None
+
+
+@dataclass(frozen=True)
+class CommandSnapshot:
+    outcome: sampler_pb2.CommandOutcome
+    failure_reason: str | None
 
 
 @dataclass(frozen=True)
@@ -80,7 +88,7 @@ def _content_references(kind: str, payload: dict[str, Any]) -> list[str]:
 
 
 class Store:
-    """Read-only queries for assertions; all state changes go through the Go service."""
+    """Read-only queries for sampler assertions."""
 
     def __init__(self, engine: AsyncEngine):
         self.engine = engine
@@ -175,6 +183,9 @@ class Store:
         api = request.get("api")
         if not profile_id or not api:
             return None
+        if api == "chat_completions":
+            profile = self._content(profile_id, "chat_completions_request")
+            return {**profile, "messages": [self._restore_record(api, key) for key in record_ids]}
         profile_kind = "openai_request" if api == "responses" else "anthropic_request"
         profile = self._content(profile_id, profile_kind)
         records = [self._restore_record(api, record_id) for record_id in record_ids]
@@ -208,10 +219,23 @@ class Store:
         async with self.engine.connect() as connection:
             row = (
                 await connection.execute(
-                    text("SELECT cursor, blocked FROM sampler_session WHERE id=:session_id"), {"session_id": session_id}
+                    text("SELECT cursor, blocked, active_turn FROM sampler_session WHERE id=:session_id"),
+                    {"session_id": session_id},
                 )
             ).one()
-        return SessionSnapshot(cursor=row.cursor, blocked=row.blocked)
+        return SessionSnapshot(cursor=row.cursor, blocked=row.blocked, active_turn_id=row.active_turn)
+
+    async def get_command(self, session_id: str, command_id: str) -> CommandSnapshot:
+        async with self.engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT outcome, failure_reason FROM sampler_command WHERE session_id=:session_id AND id=:command_id"
+                    ),
+                    {"session_id": session_id, "command_id": command_id},
+                )
+            ).one()
+        return CommandSnapshot(outcome=row.outcome, failure_reason=row.failure_reason)
 
     async def transcript_items(self, session_id: str) -> list[dict[str, Any]]:
         """Append-only conversation transcript, retained across compaction."""
@@ -281,6 +305,36 @@ class Store:
         assert not (await self.get_session(session_id)).blocked
         return await self.intents()
 
+    async def assert_abandoned_attempts(
+        self, command_id: str, kind: str, intents: list[IntentSnapshot], *, count: int
+    ) -> list[IntentSnapshot]:
+        """One failed provider step accounts for every intent of this kind in the fixture."""
+        async with self.engine.connect() as connection:
+            rows = (
+                await connection.execute(
+                    text(
+                        "SELECT id::text, effect_kind, provider_step_id, provider_attempt_no, provider_attempt_budget, "
+                        "previous_provider_intent_id::text AS previous_id, provider_retry_not_before IS NOT NULL AS scheduled "
+                        "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
+                    ),
+                    {"command_id": command_id},
+                )
+            ).all()
+        attempts = [intent for intent in intents if intent.request.get("kind") == kind]
+        assert len(rows) == len(attempts) == count
+        assert {row.id for row in rows} == {intent.id for intent in attempts}
+        assert all(intent.result is not None and intent.result["status"] == "abandoned" for intent in attempts)
+        previous_id = None
+        for number, row in enumerate(rows, start=1):
+            assert row.effect_kind == kind
+            assert row.provider_step_id == rows[0].provider_step_id
+            assert row.provider_attempt_no == number
+            assert row.provider_attempt_budget == 3
+            assert row.previous_id == previous_id
+            assert row.scheduled == (number < count)
+            previous_id = row.id
+        return attempts
+
     async def intents(self) -> list[IntentSnapshot]:
         async with self.engine.connect() as connection:
             rows = (
@@ -301,13 +355,19 @@ class Store:
                 context_heads.append(request["context_id"])
             if request.get("profile_id"):
                 content_roots.append(request["profile_id"])
+                content_roots.extend(request.get("prefix_ids", []))
+                content_roots.extend(request.get("suffix_ids", []))
         contexts = await self._context_record_ids(context_heads)
         for ids in contexts.values():
             content_roots.extend(ids)
         await self._prefetch_content(content_roots)
         intents = []
         for intent_id, request, result in parsed:
-            record_ids = contexts.get(request.get("context_id", ""), [])
+            record_ids = [
+                *request.get("prefix_ids", []),
+                *contexts.get(request.get("context_id", ""), []),
+                *request.get("suffix_ids", []),
+            ]
             body = self._restore_request(request, record_ids)
             intents.append(IntentSnapshot(id=intent_id, request=request, result=result, body=body))
         return intents
@@ -351,6 +411,21 @@ class Store:
 
     async def events(self, session_id: str, after: int, *, limit: int = 256) -> list[event_log_pb2.EventEntry]:
         async with self.engine.connect() as connection:
+            await connection.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+            bounds = (
+                await connection.execute(
+                    text(
+                        "SELECT COALESCE(p.reclaimed_through, 0), s.cursor FROM sampler_session s "
+                        "LEFT JOIN sampler_journal_protection p ON p.session_id=s.id WHERE s.id=:session_id"
+                    ),
+                    {"session_id": session_id},
+                )
+            ).one_or_none()
+            if bounds is None:
+                return []
+            floor, tail = bounds
+            if after < floor:
+                raise ValueError(f"Requested after {after}, journal reclaimed through {floor}")
             entries = (
                 await connection.execute(
                     text(
@@ -392,7 +467,19 @@ class Store:
                     decoded.append(event_log_pb2.EventEntry.FromString(raw[offset : offset + size]))
                 offset += size
             assert offset == len(raw)
+        assert [entry.cursor for entry in decoded] == list(range(after + 1, min(after + limit, tail) + 1))
         return decoded
+
+
+async def expire_retry_window(store: Store, command_id: str) -> None:
+    async with store.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
+                "WHERE provider_command_id=:command_id AND provider_attempt_no=1"
+            ),
+            {"command_id": command_id},
+        )
 
 
 # The protobuf-generated stubs import google.protobuf directly.

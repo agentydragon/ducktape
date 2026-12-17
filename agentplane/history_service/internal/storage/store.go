@@ -42,8 +42,8 @@ var (
 	ErrNotFound = errors.New("session history not found")
 	// ErrWriterMismatch means the Session is bound to another writer.
 	ErrWriterMismatch = errors.New("session is bound to another writer")
-	// ErrSandboxMismatch means the Session is pinned to another Sandbox incarnation.
-	ErrSandboxMismatch = errors.New("session is bound to another sandbox")
+	// ErrEnvironmentMismatch means the Session is pinned to another environment incarnation.
+	ErrEnvironmentMismatch = errors.New("session is bound to another environment")
 	// ErrExecutionIdentityMismatch means a Session's immutable execution Identity is absent or differs.
 	ErrExecutionIdentityMismatch = errors.New("session execution Identity does not match retained identity")
 	// ErrInvalidArgument means the request names a page the store cannot serve.
@@ -73,9 +73,9 @@ type Identity struct{ Name, UID string }
 
 func (i Identity) valid() bool { return i.Name != "" && i.UID != "" }
 
-// Sandbox is optional attribution to an execution Sandbox. Namespace and Name are stored together;
-// UID may be absent, and a central Session may have no Sandbox attribution.
-type Sandbox struct{ Namespace, Name, UID string }
+// Environment is optional attribution to an execution environment. A UID is recorded with a Name;
+// legacy rows may hold only a Name, and a central Session may have no environment attribution.
+type Environment struct{ Name, UID string }
 
 // ReadScope limits retained reads to exact execution Identities, or
 // explicitly to all Sessions for an existing Pod-bound backend reader. The zero value denies every
@@ -130,6 +130,8 @@ func (scope ReadScope) Predicate(alias string, firstArgument int) (string, []any
 
 type Checkpoint struct {
 	Cursor uint64
+	// SnapshotCursor is the cursor in the last committed Session announcement.
+	SnapshotCursor uint64
 	// Seal is the seal at Cursor, once committed: nothing more is accepted from its own incarnation.
 	Seal *sessionpb.Sealed
 }
@@ -151,18 +153,25 @@ type SequenceReadPage struct {
 }
 
 type Store struct {
-	db        *sql.DB
-	options   Options
-	readScope *ReadScope
+	db           *sql.DB
+	options      Options
+	readScope    *ReadScope
+	nativeWriter *nativeBinding
 }
 
 // Options controls writes and online History repacking. Every reader supports packed entries regardless of these flags.
 type Options struct {
 	EventPackers       map[historypb.EventKind]*eventblock.Packer
+	AppendMetrics      *AppendMetrics
 	RepackBlocksPerTxn int
 	RepackBatchBudget  time.Duration
 	RepackLockWait     time.Duration
 	SettleDeltas       bool
+	// HTTPBodyRetention is nil for the default indefinite retention of digest-bearing events.
+	// Explicit policies may drop bodies or expire them while keeping hash references in the journal.
+	HTTPBodyRetention *HTTPBodyRetentionPolicy
+	// SamplerServiceActor is the exact writer allowed to offload bodies and protect journal entries.
+	SamplerServiceActor string
 }
 
 func NewStore(db *sql.DB, options Options) *Store {
@@ -192,10 +201,6 @@ func (s *Store) sessionPredicate(alias string, firstArgument int) (string, []any
 	return s.readScope.Predicate(alias, firstArgument)
 }
 
-// snapshot is one read-only snapshot: settlement deletes entries and adds their range in one commit,
-// so a page read across that commit could pair entries with the range that removed them.
-var snapshot = sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
-
 // notify keys the wakeup by Session, so a follower wakes only for its own Session's commits.
 func notify(ctx context.Context, tx *sql.Tx, channel string, sessionID uuid.UUID) error {
 	return postgres.Notify(ctx, tx, channel, sessionID.String())
@@ -212,13 +217,44 @@ func marshal(message proto.Message) ([]byte, error) {
 }
 
 type historyRow struct {
-	sourceID   *string
-	lastCursor uint64
-	feedState  []byte
+	sourceID         *string
+	lastCursor       uint64
+	protectedThrough uint64
+	feedState        []byte
 	// writer is nil while no push has bound the Session.
 	writer            Writer
-	sandboxUID        *string
+	environmentUID    *string
 	executionIdentity *Identity
+}
+
+type nativeBinding struct {
+	sessionID      uuid.UUID
+	writer         IdentityWriter
+	environmentUID string
+}
+
+// ForNativeStream scopes subsequent journal mutations to the authenticated
+// binding. A stream can outlive the binding it acquired at announcement.
+func (s Store) ForNativeStream(id uuid.UUID, writer IdentityWriter, environment Environment) *Store {
+	s.nativeWriter = &nativeBinding{id, writer, environment.UID}
+	return &s
+}
+
+// Check under the same row lock as the write. Revalidating workload
+// credentials alone does not prove that this Session is still placed here.
+func (s *Store) lockJournal(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow, error) {
+	row, err := lockRow(ctx, tx, sessionID)
+	if err != nil || s.nativeWriter == nil {
+		return row, err
+	}
+	binding := s.nativeWriter
+	if sessionID != binding.sessionID || row.writer != binding.writer {
+		return nil, ErrWriterMismatch
+	}
+	if row.environmentUID == nil || *row.environmentUID != binding.environmentUID {
+		return nil, ErrEnvironmentMismatch
+	}
+	return row, nil
 }
 
 // lockRow reads and locks the Session's history row.
@@ -227,10 +263,10 @@ func lockRow(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID) (*historyRow,
 	var namespace, name, uid *string
 	var serviceURI *string
 	var identityName, identityUID, executionIdentityName, executionIdentityUID *string
-	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, sandbox_uid,
+	err := tx.QueryRowContext(ctx, `SELECT source_id, last_cursor, protected_through, feed_state, writer_namespace, writer_name, writer_uid, writer_service_uri, environment_uid,
 		writer_identity_name, writer_identity_uid, execution_identity_name, execution_identity_uid
 		FROM session_history WHERE id = $1 FOR UPDATE`, sessionID).
-		Scan(&row.sourceID, &row.lastCursor, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.sandboxUID,
+		Scan(&row.sourceID, &row.lastCursor, &row.protectedThrough, &row.feedState, &namespace, &name, &uid, &serviceURI, &row.environmentUID,
 			&identityName, &identityUID, &executionIdentityName, &executionIdentityUID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, sessionID)
@@ -263,41 +299,42 @@ func (row *historyRow) checkpoint() (Checkpoint, error) {
 		return Checkpoint{}, err
 	}
 	checkpoint.Seal = feed.GetSealed()
+	checkpoint.SnapshotCursor = feed.GetAttached().GetLastCursor()
 	return checkpoint, nil
 }
 
 // BindWriter binds the Session to a ServiceAccount writer if it has no writer yet, creating its row;
 // any other writer is refused. Of two concurrent first writers, the row lock lets one bind and
 // refuses the other. The account is writer provenance and establishes no execution owner.
-func (s *Store) BindWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, sandboxUID string) (Checkpoint, error) {
-	return s.bindWriter(ctx, sessionID, writer, Sandbox{Namespace: writer.Namespace, Name: writer.Name, UID: sandboxUID}, nil)
+func (s *Store) BindWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, environmentUID string) (Checkpoint, error) {
+	return s.bindWriter(ctx, sessionID, writer, Environment{Name: writer.Name, UID: environmentUID}, nil)
 }
 
-// BindIdentityWriter is BindWriter for an Environment Runtime authenticated as an Identity, pinned to the Sandbox
-// that owns its workload credential. identity, the Identity the Dispatcher recorded the Session as
+// BindIdentityWriter is BindWriter for an Environment Runtime authenticated as an Identity, pinned to the
+// environment that owns its workload credential. identity, the Identity the Dispatcher recorded the Session as
 // executing as, is retained independently of writer provenance.
-func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, writer IdentityWriter, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
-	if !writer.valid() || sandbox.Namespace == "" || sandbox.Name == "" || sandbox.UID == "" {
+func (s *Store) BindIdentityWriter(ctx context.Context, sessionID uuid.UUID, writer IdentityWriter, environment Environment, identity *Identity) (Checkpoint, error) {
+	if !writer.valid() || environment.Name == "" || environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	return s.bindWriter(ctx, sessionID, writer, sandbox, identity)
+	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
 // BindSamplerWriter retains the producer identity independently of its fixed execution target.
-func (s *Store) BindSamplerWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
-	if sandbox.Namespace == "" || sandbox.Name == "" || sandbox.UID == "" {
+func (s *Store) BindSamplerWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceAccountWriter, environment Environment, identity *Identity) (Checkpoint, error) {
+	if environment.Name == "" || environment.UID == "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	return s.bindWriter(ctx, sessionID, writer, sandbox, identity)
+	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
 // BindServiceWriter retains a component's exact certificate identity and the separately authenticated
-// execution Identity. Sandbox attribution is optional and never establishes the Session's read scope.
-func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceWriter, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
-	if writer.SPIFFEID == "" || (sandbox.Namespace == "") != (sandbox.Name == "") {
+// execution Identity. Environment attribution is optional and never establishes the Session's read scope.
+func (s *Store) BindServiceWriter(ctx context.Context, sessionID uuid.UUID, writer ServiceWriter, environment Environment, identity *Identity) (Checkpoint, error) {
+	if writer.SPIFFEID == "" || environment.Name == "" && environment.UID != "" {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	return s.bindWriter(ctx, sessionID, writer, sandbox, identity)
+	return s.bindWriter(ctx, sessionID, writer, environment, identity)
 }
 
 // writerColumns are writer_{namespace,name,uid}, writer_identity_{name,uid}, and writer_service_uri.
@@ -314,23 +351,22 @@ func writerColumns(writer Writer) []any {
 	}
 }
 
-func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writer, sandbox Sandbox, identity *Identity) (Checkpoint, error) {
+func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writer, environment Environment, identity *Identity) (Checkpoint, error) {
 	if identity != nil && !identity.valid() {
 		return Checkpoint{}, ErrInvalidArgument
 	}
-	namespace, name, sandboxUID := sandbox.Namespace, sandbox.Name, sandbox.UID
+	name, environmentUID := environment.Name, environment.UID
 	written := writerColumns(writer)
 	var checkpoint Checkpoint
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.bind_writer", func(tx *sql.Tx) error {
 		created := false
 		changed := false
-		var sandboxUIDValue any
-		if sandboxUID != "" {
-			sandboxUIDValue = sandboxUID
+		var environmentUIDValue, environmentNameValue any
+		if environmentUID != "" {
+			environmentUIDValue = environmentUID
 		}
-		var sandboxNamespaceValue, sandboxNameValue any
-		if namespace != "" {
-			sandboxNamespaceValue, sandboxNameValue = namespace, name
+		if name != "" {
+			environmentNameValue = name
 		}
 		var executionIdentityName, executionIdentityUID any
 		if identity != nil {
@@ -346,10 +382,10 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 				return err
 			}
 			result, err := tx.ExecContext(ctx, `INSERT INTO session_history
-				(id, writer_namespace, writer_name, writer_uid, sandbox_namespace, sandbox_name, sandbox_uid,
+				(id, writer_namespace, writer_name, writer_uid, environment_name, environment_uid,
 				writer_identity_name, writer_identity_uid, writer_service_uri, execution_identity_name, execution_identity_uid, source_id, last_cursor)
-				VALUES ($1, $2, $3, $4, $6, $7, $5, $8, $9, $10, $11, $12, NULL, 0) ON CONFLICT DO NOTHING`,
-				sessionID, written[0], written[1], written[2], sandboxUIDValue, sandboxNamespaceValue, sandboxNameValue,
+				VALUES ($1, $2, $3, $4, $6, $5, $7, $8, $9, $10, $11, NULL, 0) ON CONFLICT DO NOTHING`,
+				sessionID, written[0], written[1], written[2], environmentUIDValue, environmentNameValue,
 				written[3], written[4], written[5], executionIdentityName, executionIdentityUID)
 			if err != nil {
 				return err
@@ -371,30 +407,30 @@ func (s *Store) bindWriter(ctx context.Context, sessionID uuid.UUID, writer Writ
 		switch {
 		case row.writer == nil:
 			if _, err := tx.ExecContext(ctx, `UPDATE session_history SET writer_namespace = $2, writer_name = $3, writer_uid = $4,
-				sandbox_namespace = COALESCE(sandbox_namespace, $6), sandbox_name = COALESCE(sandbox_name, $7), sandbox_uid = $5,
-				writer_identity_name = $8, writer_identity_uid = $9, writer_service_uri = $10
-				WHERE id = $1`, sessionID, written[0], written[1], written[2], sandboxUIDValue, sandboxNamespaceValue, sandboxNameValue,
+				environment_name = COALESCE(environment_name, $6), environment_uid = $5,
+				writer_identity_name = $7, writer_identity_uid = $8, writer_service_uri = $9
+				WHERE id = $1`, sessionID, written[0], written[1], written[2], environmentUIDValue, environmentNameValue,
 				written[3], written[4], written[5]); err != nil {
 				return err
 			}
-			row.sandboxUID = optionalString(sandboxUID)
+			row.environmentUID = optionalString(environmentUID)
 			changed = true
 		case row.writer != writer:
 			return fmt.Errorf("%w: %s", ErrWriterMismatch, sessionID)
 		}
 		if row.writer != nil && row.writer == writer {
 			switch {
-			case row.sandboxUID == nil && sandboxUID != "":
-				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET sandbox_uid = $2 WHERE id = $1`, sessionID, sandboxUID); err != nil {
+			case row.environmentUID == nil && environmentUID != "":
+				if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_uid = $2 WHERE id = $1`, sessionID, environmentUID); err != nil {
 					return err
 				}
-				row.sandboxUID = optionalString(sandboxUID)
+				row.environmentUID = optionalString(environmentUID)
 				changed = true
-			case row.sandboxUID != nil && *row.sandboxUID != sandboxUID:
+			case row.environmentUID != nil && *row.environmentUID != environmentUID:
 				// A service writer may reconnect without optional environment attribution.
-				// Existing account and Identity writers retain their exact Sandbox fence.
-				if _, serviceWriter := writer.(ServiceWriter); !serviceWriter || sandboxUID != "" {
-					return fmt.Errorf("%w: %s", ErrSandboxMismatch, sessionID)
+				// Existing account and Identity writers retain their exact environment fence.
+				if _, serviceWriter := writer.(ServiceWriter); !serviceWriter || environmentUID != "" {
+					return fmt.Errorf("%w: %s", ErrEnvironmentMismatch, sessionID)
 				}
 			}
 		}
@@ -459,18 +495,42 @@ func (s *Store) RecordedSessions(ctx context.Context, afterPosition uint64, limi
 	return opened, rows.Err()
 }
 
+// pendingEvent is one validated cursor in the uncommitted suffix. Settlement
+// can clear a slot without changing the cursor offsets of later entries.
+type pendingEvent struct {
+	entry     *eventlogpb.EventEntry
+	payload   []byte
+	kind      historypb.EventKind
+	wireBytes int64
+}
+
 // Append replays exact duplicates or extends the prefix, serializing concurrent writers by Session ID,
 // and returns the Session's last cursor. Validation, settlement of the items the batch completes, and
 // the new checkpoint commit together; on any error the entire batch rolls back. An empty batch is a checkpoint read, not an inferred writer high-water mark.
 func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*eventlogpb.EventEntry) (uint64, error) {
+	return s.AppendWithTrigger(ctx, sessionID, entries, AppendTriggerUnknown)
+}
+
+// AppendWithTrigger is Append with the bounded ingress condition that ended the batch.
+func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entries []*eventlogpb.EventEntry, trigger AppendTrigger) (uint64, error) {
 	var lastCursor uint64
+	var measured *appendMeasurements
+	if s.options.AppendMetrics != nil {
+		measured = &appendMeasurements{}
+	}
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.append", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, sessionID)
+		row, err := s.lockJournal(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
-		var appended []*eventlogpb.EventEntry
-		for _, entry := range entries {
+		if measured != nil {
+			measured.writer = appendWriterMetricLabel(s, row.writer)
+		}
+		opening := row.lastCursor
+		allowHTTPBodyEquivalence := s.isSamplerWriter(row.writer)
+		var appended []pendingEvent
+		var replay []replayEvent
+		for i, entry := range entries {
 			cursor, sourceID := entry.GetCursor(), entry.GetOrigin().GetSourceId()
 			if cursor == 0 || sourceID == "" || entry.GetOrigin().GetSequence() != cursor {
 				return conflict("invalid journal origin at %d", cursor)
@@ -478,8 +538,25 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if row.sourceID != nil && *row.sourceID != sourceID {
 				return conflict("source changed at %d", cursor)
 			}
+			storedEntry, httpBody, err := s.prepareHTTPBody(row.writer, entry)
+			if err != nil {
+				return err
+			}
+			if cursor <= opening {
+				if len(replay) == 0 {
+					replay, err = readReplayPage(ctx, tx, sessionID, entries[i:], opening)
+					if err != nil {
+						return err
+					}
+				}
+				if err := checkReplay(replay[0], storedEntry, allowHTTPBodyEquivalence); err != nil {
+					return err
+				}
+				replay = replay[1:]
+				continue
+			}
 			if cursor <= row.lastCursor {
-				if err := checkReplay(ctx, tx, sessionID, entry); err != nil {
+				if err := compareReplay(appended[cursor-opening-1].entry, storedEntry, allowHTTPBodyEquivalence); err != nil {
 					return err
 				}
 				continue
@@ -487,44 +564,38 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 			if cursor != row.lastCursor+1 {
 				return conflict("expected %d, received %d", row.lastCursor+1, cursor)
 			}
-			payload, err := marshal(entry)
+			payload, err := marshal(storedEntry)
 			if err != nil {
 				return err
 			}
-			kind := observationNumber(entry)
-			compactable := s.options.EventPackers != nil &&
-				s.options.EventPackers[historypb.EventKind(kind)] != nil && len(payload) <= eventblock.MaxBytes-4
-			if _, err := tx.ExecContext(ctx, "INSERT INTO session_event (session_id, cursor, payload, kind, compactable) VALUES ($1, $2, $3, $4, $5)",
-				sessionID, cursor, payload, kind, compactable); err != nil {
+			if err := s.storeHTTPBody(ctx, tx, sessionID, storedEntry, httpBody); err != nil {
 				return err
 			}
-			row.sourceID, row.lastCursor, appended = &sourceID, cursor, append(appended, entry)
-		}
-		if s.options.SettleDeltas {
-			for _, entry := range appended {
-				settled, err := SettlementForCompletion(ctx, tx, sessionID, entry)
-				if err != nil {
-					return err
-				}
-				if settled != nil {
-					if err := RecordSettlement(ctx, tx, sessionID, settled); err != nil {
-						return err
-					}
-				}
-			}
+			row.sourceID, row.lastCursor = &sourceID, cursor
+			appended = append(appended, pendingEvent{
+				entry: storedEntry, payload: payload, kind: historypb.EventKind(observationNumber(storedEntry)),
+				wireBytes: int64(proto.Size(entry)),
+			})
 		}
 		if len(appended) > 0 {
-			if s.options.EventPackers != nil {
-				seen := map[historypb.EventKind]bool{}
-				for _, e := range appended {
-					kind := historypb.EventKind(observationNumber(e))
-					if p := s.options.EventPackers[kind]; p != nil && !seen[kind] {
-						seen[kind] = true
-						if err := sealVersionedTail(ctx, tx, sessionID, kind, p); err != nil {
-							return err
-						}
-					}
+			if measured != nil {
+				measured.entries = int64(len(appended))
+				for _, event := range appended {
+					measured.wireBytes += event.wireBytes
 				}
+			}
+			if s.options.SettleDeltas {
+				if err := settlePending(ctx, tx, sessionID, opening, row.protectedThrough, appended, measured); err != nil {
+					return err
+				}
+			}
+			for _, event := range appended {
+				if event.entry == nil {
+					measured.addStorageEvent(event.kind, storageOperationSettledFresh, 1)
+				}
+			}
+			if err := s.writeEvents(ctx, tx, sessionID, appended, measured); err != nil {
+				return err
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE session_history SET source_id = $2, last_cursor = $3 WHERE id = $1",
 				sessionID, *row.sourceID, row.lastCursor); err != nil {
@@ -537,41 +608,147 @@ func (s *Store) Append(ctx context.Context, sessionID uuid.UUID, entries []*even
 		lastCursor = row.lastCursor
 		return nil
 	})
+	s.options.AppendMetrics.record(ctx, trigger, measured, err == nil)
 	return lastCursor, err
 }
 
-// checkReplay accepts an entry at or below the stored prefix when it equals what is stored, or when its
-// cursor was settled or removed and its exact payload is no longer stored to compare.
-func checkReplay(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, entry *eventlogpb.EventEntry) error {
-	stored, err := ReadEntry(ctx, tx, sessionID, entry.GetCursor())
-	if errors.Is(err, sql.ErrNoRows) {
-		unstored, err := isUnstored(ctx, tx, sessionID, entry.GetCursor())
-		if err != nil {
-			return err
+type replayEvent struct {
+	entry    *eventlogpb.EventEntry
+	unstored bool
+}
+
+// readReplayPage covers a run of consecutive requested cursors in the committed
+// prefix. A jump or repeated cursor starts a new page, so replay never expands
+// a sparse request into a payload read for the intervening cursors.
+func readReplayPage(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, requested []*eventlogpb.EventEntry, opening uint64) ([]replayEvent, error) {
+	first := requested[0].GetCursor()
+	last, sourceID := first, requested[0].GetOrigin().GetSourceId()
+	for _, entry := range requested[1:min(len(requested), eventblock.MaxEntries)] {
+		cursor, origin := entry.GetCursor(), entry.GetOrigin()
+		if cursor != last+1 || cursor > opening || origin.GetSourceId() != sourceID || origin.GetSequence() != cursor {
+			break
 		}
-		if unstored {
-			return nil
-		}
-		return conflict("conflicting entry at %d", entry.GetCursor())
+		last = cursor
 	}
+	references, err := eventReferences(ctx, tx, sessionID, first-1, last, nil, int(last-first+1), false)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !proto.Equal(stored, entry) {
+	// Limit retained payloads using the storage index. Even a small incoming
+	// mismatch can name a large stored event. Always allow the first entry.
+	var size int
+	for i, reference := range references {
+		if i > 0 && size+reference.size > eventblock.MaxBytes {
+			last = reference.cursor - 1
+			references = references[:i]
+			break
+		}
+		size += reference.size
+	}
+	retained, err := loadEntries(ctx, tx, sessionID, references)
+	if err != nil {
+		return nil, err
+	}
+	page := make([]replayEvent, last-first+1)
+	for _, entry := range retained {
+		page[entry.GetCursor()-first].entry = entry
+	}
+	var missing []int64
+	for i, event := range page {
+		if event.entry == nil {
+			missing = append(missing, int64(first)+int64(i))
+		}
+	}
+	if len(missing) == 0 {
+		return page, nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT missing.cursor FROM unnest($2::bigint[]) AS missing(cursor)
+		WHERE EXISTS (
+			SELECT 1 FROM session_event_settled_range
+			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
+		) OR EXISTS (
+			SELECT 1 FROM session_event_removed_range
+			WHERE session_id = $1 AND first_cursor <= missing.cursor AND last_cursor >= missing.cursor
+		)`, sessionID, pq.Array(missing))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cursor uint64
+		if err := rows.Scan(&cursor); err != nil {
+			return nil, err
+		}
+		page[cursor-first].unstored = true
+	}
+	return page, rows.Err()
+}
+
+// checkReplay accepts equality or a cursor whose exact payload was settled or removed.
+func checkReplay(stored replayEvent, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
+	if stored.unstored {
+		return nil
+	}
+	return compareReplay(stored.entry, entry, allowHTTPBodyEquivalence)
+}
+
+func compareReplay(stored, entry *eventlogpb.EventEntry, allowHTTPBodyEquivalence bool) error {
+	if !proto.Equal(stored, entry) && (!allowHTTPBodyEquivalence || !sameHTTPBodyReplay(stored, entry)) {
 		return conflict("conflicting entry at %d", entry.GetCursor())
 	}
 	return nil
 }
 
-// isUnstored reports whether a settlement or a cleanup deleted the entry at cursor.
-func isUnstored(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64) (bool, error) {
-	var unstored bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
-			SELECT 1 FROM session_event_settled_range WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $2
-		) OR EXISTS (
-			SELECT 1 FROM session_event_removed_range WHERE session_id = $1 AND first_cursor <= $2 AND last_cursor >= $2
-		)`, sessionID, cursor).Scan(&unstored)
-	return unstored, err
+// TransferSealedNative changes the writer address without reopening the journal.
+// Only a trusted placement writer may call this after verifying host retirement
+// and the destination volume. A seal alone is not proof of either.
+func (s *Store) TransferSealedNative(ctx context.Context, id uuid.UUID, owner Identity, previousUID string, destination Environment, seal *sessionpb.Sealed) error {
+	if !owner.valid() || previousUID == "" || destination.Name == "" || destination.UID == "" ||
+		destination.UID == previousUID || seal.GetIncarnationUid() == "" {
+		return ErrInvalidArgument
+	}
+	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.transfer_native", func(tx *sql.Tx) error {
+		row, err := lockRow(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if row.executionIdentity == nil || *row.executionIdentity != owner || row.writer != (IdentityWriter{owner}) {
+			return ErrWriterMismatch
+		}
+		if row.environmentUID == nil || (*row.environmentUID != previousUID && *row.environmentUID != destination.UID) {
+			return ErrEnvironmentMismatch
+		}
+		var feed historypb.SessionFeedState
+		if err := proto.Unmarshal(row.feedState, &feed); err != nil {
+			return err
+		}
+		host := feed.GetAttached().GetSpec().GetPlacement().GetEnvironmentHosted().GetEnvironment()
+		if host.GetUid() != *row.environmentUID || !proto.Equal(seal, feed.GetSealed()) || seal.GetCursor() != row.lastCursor {
+			return conflict("native journal does not end at the expected host seal")
+		}
+		// A lost reply can be retried until the successor opens the journal.
+		if *row.environmentUID == destination.UID {
+			if host.GetName() != destination.Name {
+				return ErrEnvironmentMismatch
+			}
+			return nil
+		}
+		// The successor announces at the same cursor. Update only the placement
+		// in the current snapshot; prior events and the seal remain intact.
+		host.Name, host.Uid = destination.Name, destination.UID
+		data, err := marshal(&feed)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE session_history SET environment_name=$2,
+			environment_uid=$3, feed_state=$4 WHERE id=$1`, id, destination.Name, destination.UID, data); err != nil {
+			return err
+		}
+		if err := notify(ctx, tx, ChannelSessions, id); err != nil {
+			return err
+		}
+		return notify(ctx, tx, ChannelHistory, id)
+	})
 }
 
 // ReopenSealed drops the seal of an earlier incarnation so incarnationUID can continue the journal.
@@ -582,7 +759,7 @@ func isUnstored(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uin
 func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnationUID string, announcedCursor uint64) (Checkpoint, error) {
 	var checkpoint Checkpoint
 	err := postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.reopen_sealed", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, sessionID)
+		row, err := s.lockJournal(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -619,7 +796,7 @@ func (s *Store) ReopenSealed(ctx context.Context, sessionID uuid.UUID, incarnati
 // RecordFeedState records only a covered writer snapshot; delayed copiers cannot rewind it or drop a seal.
 func (s *Store) RecordFeedState(ctx context.Context, sessionID uuid.UUID, feed *historypb.SessionFeedState) error {
 	return postgres.NamedTransaction(ctx, s.db, sql.TxOptions{}, "history.record_feed_state", func(tx *sql.Tx) error {
-		row, err := lockRow(ctx, tx, sessionID)
+		row, err := s.lockJournal(ctx, tx, sessionID)
 		if err != nil {
 			return err
 		}
@@ -708,11 +885,22 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 
 // ReadPage reads the prefix watermark and lifecycle from the same history-row snapshot.
 func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, true)
+}
+
+// ReadFoldPage leaves detached diagnostics out of the Thread projection. The fold
+// ignores boundary records and can progress even if a debug copy is corrupt.
+func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, false)
+}
+
+func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, includeHTTPBodies bool) (*historypb.ReadSessionEventsResponse, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
 	}
+	// Settlement replaces entries with their range in one commit. A page must never see both.
 	var page *historypb.ReadSessionEventsResponse
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var lastCursor uint64
 		var feedState []byte
 		predicate, scopeArgs := s.sessionPredicate("h", 2)
@@ -736,6 +924,11 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		}
 		if page.Entries, err = loadEntries(ctx, tx, sessionID, references); err != nil {
 			return err
+		}
+		if includeHTTPBodies {
+			if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, page.Entries); err != nil {
+				return err
+			}
 		}
 		if len(page.Entries) > 0 {
 			through = page.Entries[len(page.Entries)-1].Cursor
@@ -788,7 +981,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 	}
 	var page SequenceReadPage
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
@@ -808,7 +1001,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 		}
 		for start := 0; start < len(retained); start += batchSize {
 			end := min(start+batchSize, len(retained))
-			if err := readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
+			if err := s.readSequenceChunk(ctx, tx, sessionID, page.LastCursor, retained[start:end], retainedIndexes[start:end], page.Reads); err != nil {
 				return err
 			}
 		}
@@ -817,7 +1010,7 @@ func (s *Store) ReadSequences(ctx context.Context, sessionID uuid.UUID, sequence
 	return page, err
 }
 
-func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
+func (s *Store) readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, lastCursor uint64, sequences []int64, readIndexes []int, reads []SequenceRead) error {
 	rows, err := tx.QueryContext(ctx, `SELECT requested.sequence, candidate.cursor, candidate.kind, candidate.size,
 			EXISTS (SELECT FROM session_event_settled_range r
 				WHERE r.session_id=$1 AND r.first_cursor<=requested.sequence AND r.last_cursor>=requested.sequence)
@@ -914,6 +1107,9 @@ func readSequenceChunk(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, las
 	if err != nil {
 		return err
 	}
+	if err := s.rehydrateHTTPBodies(ctx, tx, sessionID, entries); err != nil {
+		return err
+	}
 	for index, entry := range entries {
 		reads[readIndexes[indexes[index]]].NextEntry = entry
 	}
@@ -975,7 +1171,7 @@ func (s *Store) ReadObservations(ctx context.Context, sessionID uuid.UUID, befor
 		return nil, invalid("observation page")
 	}
 	page := &historypb.ReadSessionObservationsResponse{}
-	err := postgres.Transaction(ctx, s.db, snapshot, func(tx *sql.Tx) error {
+	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var err error
 		if page.LastCursor, err = s.visibleLastCursor(ctx, tx, sessionID); err != nil {
 			return err
@@ -1043,9 +1239,38 @@ func observationNumber(entry *eventlogpb.EventEntry) int32 {
 // than read in one transaction.
 const settlementSpanLimit = 20_000
 
+// Settle against the same logical prefix as a reader would see after inserting
+// the batch. Earlier completions can leave gaps in both the stored and pending
+// parts. No new delta needs to hit disk just to be removed in this transaction.
+func settlePending(ctx context.Context, tx *sql.Tx, id uuid.UUID, opening, protectedThrough uint64, pending []pendingEvent, measured *appendMeasurements) error {
+	for i, event := range pending {
+		settled, err := settlementForCompletion(ctx, tx, id, event.entry, pending[:i])
+		if err != nil {
+			return err
+		}
+		if settled == nil || OverlapsProtection(settled, protectedThrough) {
+			continue
+		}
+		if err := recordSettlement(ctx, tx, id, settled, measured); err != nil {
+			return err
+		}
+		for _, r := range settled.Ranges {
+			if r.Last > opening {
+				first := max(r.First, opening+1)
+				clear(pending[first-opening-1 : r.Last-opening])
+			}
+		}
+	}
+	return nil
+}
+
 // SettlementForCompletion checks the stored span ending at completion without changing history.
 // Callers applying its result must serialize with the Session's append path in the same transaction.
 func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry) (*historypb.SettledDeltas, error) {
+	return settlementForCompletion(ctx, tx, sessionID, completion, nil)
+}
+
+func settlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, completion *eventlogpb.EventEntry, pending []pendingEvent) (*historypb.SettledDeltas, error) {
 	item := completionTarget(completion)
 	if item == nil {
 		return nil, nil
@@ -1054,53 +1279,64 @@ func SettlementForCompletion(ctx context.Context, tx *sql.Tx, sessionID uuid.UUI
 	var floor uint64
 	started := false
 	for upper := completion.GetCursor(); !started || upper > floor; {
-		batch, err := entriesBefore(ctx, tx, sessionID, upper, 256)
-		if err != nil {
-			return nil, err
+		// Fill exactly the same reverse pages as the stored-only scan so the
+		// settlement limit does not depend on append batch boundaries.
+		const pageSize = 256
+		var batch []*eventlogpb.EventEntry
+		for len(pending) > 0 && len(batch) < pageSize {
+			last := len(pending) - 1
+			if entry := pending[last].entry; entry != nil {
+				batch = append(batch, entry)
+			}
+			pending = pending[:last]
+		}
+		if len(batch) < pageSize {
+			earlier, err := entriesBefore(ctx, tx, sessionID, upper, pageSize-len(batch))
+			if err != nil {
+				return nil, err
+			}
+			batch = append(batch, earlier...)
 		}
 		if len(batch) == 0 || len(span)+len(batch) > settlementSpanLimit {
 			return nil, nil
 		}
 		for _, stored := range batch {
-			if started && stored.cursor < floor {
+			if started && stored.Cursor < floor {
 				break
 			}
-			span = append(span, stored.entry)
-			if id, isStart := startedItem(stored.entry); !started && isStart && id == item.itemID {
+			span = append(span, stored)
+			if id, isStart := startedItem(stored); !started && isStart && id == item.itemID {
 				// The item's native start frame precedes its derived ItemStarted.
-				floor, started = slices.Min(append([]uint64{stored.cursor}, stored.entry.GetEvent().GetSourceSequences()...)), true
+				floor, started = slices.Min(append([]uint64{stored.Cursor}, stored.GetEvent().GetSourceSequences()...)), true
 			}
 		}
-		upper = batch[len(batch)-1].cursor
+		upper = batch[len(batch)-1].Cursor
 	}
 	slices.Reverse(span)
 	return settle(span), nil
 }
 
-type storedEntry struct {
-	cursor uint64
-	entry  *eventlogpb.EventEntry
-}
-
 // entriesBefore returns up to limit stored entries below cursor, nearest first.
-func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]storedEntry, error) {
+func entriesBefore(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, cursor uint64, limit int) ([]*eventlogpb.EventEntry, error) {
 	references, err := eventReferences(ctx, tx, sessionID, 0, cursor-1, nil, limit, true)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := loadEntries(ctx, tx, sessionID, references)
-	if err != nil {
-		return nil, err
-	}
-	batch := make([]storedEntry, len(entries))
-	for index, entry := range entries {
-		batch[index] = storedEntry{cursor: entry.Cursor, entry: entry}
-	}
-	return batch, nil
+	return loadEntries(ctx, tx, sessionID, references)
+}
+
+// OverlapsProtection keeps the entire item if settlement would remove any
+// protected delta or its linked native frame. Partial settlements are invalid.
+func OverlapsProtection(settled *historypb.SettledDeltas, through uint64) bool {
+	return slices.ContainsFunc(settled.GetRanges(), func(r *historypb.CursorRange) bool { return r.First <= through })
 }
 
 // RecordSettlement stores settled and deletes the entries in its ranges.
 func RecordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas) error {
+	return recordSettlement(ctx, tx, sessionID, settled, nil)
+}
+
+func recordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, settled *historypb.SettledDeltas, measured *appendMeasurements) error {
 	payload, err := marshal(settled)
 	if err != nil {
 		return err
@@ -1115,5 +1351,5 @@ func RecordSettlement(ctx context.Context, tx *sql.Tx, sessionID uuid.UUID, sett
 			return err
 		}
 	}
-	return deleteEventRanges(ctx, tx, sessionID, settled.Ranges)
+	return deleteEventRangesObserved(ctx, tx, sessionID, settled.Ranges, measured)
 }

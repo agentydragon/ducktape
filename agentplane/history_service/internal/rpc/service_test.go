@@ -13,7 +13,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/policy/reader"
 	"github.com/agentydragon/ducktape/agentplane/policy/sessionaccess"
-	"k8s.io/apimachinery/pkg/types"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
@@ -78,7 +78,7 @@ func newServer(t *testing.T, lease time.Duration) testServer {
 // newTestPolicy serves PolicyService for the Identities of testPolicyNamespace.
 func newTestPolicy(t *testing.T) *policyservice.Fixture {
 	t.Helper()
-	return policyservice.NewFromConfig(t, kube.Config, testPolicyNamespace, peertls.SessionsURI)
+	return policyservice.New(t, testPolicyNamespace, peertls.SessionsURI)
 }
 
 // newSVIDResolver admits the workload callers of the test API server, with Identities resolved through policy.
@@ -106,11 +106,7 @@ func newServiceAccessServer(
 ) (testServer, func(*testing.T, string) historypb.HistoryServiceClient) {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
-	hub, err := wakeups.Listen(t.Context(), integrationDatabase.URL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { hub.Close() })
+	hub := testwakeups.NewHub(t, integrationDatabase.URL, storage.ChannelHistory, projection.ChannelSummaries, storage.ChannelSessions)
 	history := storage.NewStore(db, storage.Options{SettleDeltas: true})
 	service := NewService(Options{
 		Reader:  &reads.Reader{DB: db, History: history, NativeFrameReadBatchSize: 200},
@@ -165,7 +161,7 @@ func (s testServer) recordAs(t *testing.T, identity storage.Identity) uuid.UUID 
 	t.Helper()
 	sessionID := uuid.New()
 	if _, err := s.history.BindSamplerWriter(t.Context(), sessionID, testWriter,
-		storage.Sandbox{Namespace: testNamespace, Name: testWriter.Name, UID: uuid.NewString()}, &identity); err != nil {
+		storage.Environment{Name: testWriter.Name, UID: uuid.NewString()}, &identity); err != nil {
 		t.Fatal(err)
 	}
 	return sessionID
@@ -299,7 +295,7 @@ func TestSessionHistoryIsReadOverGRPC(t *testing.T) {
 	if len(batch.GetSummaries()) != 1 || batch.GetSummaries()[0].GetSessionId() != sessionID.String() {
 		t.Errorf("batch %v, want only the recorded Session", batch)
 	}
-	found, err := server.client.FindSessions(ctx, &historypb.FindSessionsRequest{Sandbox: &historypb.FindSessionsRequest_SandboxName{SandboxName: testWriter.Name}})
+	found, err := server.client.FindSessions(ctx, &historypb.FindSessionsRequest{Environment: &historypb.FindSessionsRequest_EnvironmentName{EnvironmentName: testWriter.Name}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +381,7 @@ func TestRevokedHistoryGrantStopsFollow(t *testing.T) {
 	server.service.access = func(caller reader.Identity) sessionaccess.Scope {
 		scope := sessionaccess.Resolve(nil, caller)
 		if caller.Name == parent.Name && !revoked.Load() {
-			scope[reader.Identity{Name: worker.Name, UID: types.UID(worker.UID)}] = sessionaccess.Read
+			scope[reader.Identity(worker)] = sessionaccess.Read
 		}
 		return scope
 	}

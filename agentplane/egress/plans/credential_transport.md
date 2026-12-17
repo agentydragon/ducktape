@@ -38,7 +38,6 @@ choosing transport constraints. Retain existing host, method, path, and identity
 | `ollama`, `litellm-cheap-experiments`                                                                 | HTTP 11435 and 4000 respectively | `egress.py::_egress_policies`, Ollama and LiteLLM Service definitions                      |
 | `home-assistant-readonly`; internal `aiquota-read`                                                    | HTTP 8123 and 8080 respectively  | `home_assistant_read_egress_rules`, `cluster/cdk8s/aiquota.py`                             |
 | `clickhouse-aiquota-history-credentials`, `public-coder-clickhouse`                                   | HTTP 8123                        | `cluster/cdk8s/clickhouse/client.py` and the granting PolicySets                           |
-| `plaid-pgweb`                                                                                         | HTTP 80                          | `cluster/cdk8s/plaid_mcp/pgweb.py` and `cluster/cdk8s/agent_access_profiles.py`            |
 
 ## Alternatives and recommendation
 

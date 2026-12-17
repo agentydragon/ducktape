@@ -76,13 +76,13 @@ func (MailboxEvent) mailboxContent() {}
 // MailboxMessage is a direct message from a verified sender Identity. The sender's idempotency key
 // is unique per sender and mailbox.
 type MailboxMessage struct {
-	ID                 uuid.UUID
-	SenderIdentityName string
-	SenderIdentityUID  string
-	SenderSandbox      string
-	SenderSandboxUID   string
-	IdempotencyKey     string
-	Body               string
+	ID                    uuid.UUID
+	SenderIdentityName    string
+	SenderIdentityUID     string
+	SenderEnvironmentName string
+	SenderEnvironmentUID  string
+	IdempotencyKey        string
+	Body                  string
 	// FromSession is the sender's own unverified label.
 	FromSession *string
 }
@@ -116,7 +116,7 @@ func scanMailboxEntry(row interface{ Scan(...any) error }) (*MailboxEntry, error
 	case mailboxMessageKind:
 		message := MailboxMessage{
 			ID: messageID.UUID, SenderIdentityName: senderName.String, SenderIdentityUID: senderUID.String,
-			SenderSandbox: senderSandbox.String, SenderSandboxUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
+			SenderEnvironmentName: senderSandbox.String, SenderEnvironmentUID: senderSandboxUID.String, IdempotencyKey: idempotencyKey.String, Body: body.String,
 		}
 		if fromSession.Valid {
 			message.FromSession = &fromSession.String
@@ -232,6 +232,12 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if err := requireServiceCaller(caller); err != nil {
 		return nil, err
 	}
+	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
+		return appendMailboxEvent(ctx, tx, mailbox, event)
+	})
+}
+
+func appendMailboxEvent(ctx context.Context, tx *sql.Tx, mailbox *Mailbox, event MailboxEvent) (*MailboxEntry, error) {
 	if event.Provider == "" || event.SourceEventKey == "" {
 		return nil, errors.New("mailbox event requires a provider and source event key")
 	}
@@ -244,36 +250,34 @@ func (s *Store) AppendMailboxEvent(ctx context.Context, sessionID string, event 
 	if payload == nil {
 		payload = []byte{}
 	}
-	return s.appendMailboxEntry(ctx, sessionID, caller, func(ctx context.Context, tx *sql.Tx, mailbox *Mailbox) (*MailboxEntry, error) {
-		existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
+	existing, err := scanMailboxEntry(tx.QueryRowContext(ctx, `SELECT `+mailboxEntryColumns+` FROM mailbox_entry
 			WHERE session_id = $1 AND kind = $2 AND provider = $3 AND source_event_key = $4`,
-			sessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
-		if err == nil {
-			stored := existing.Content.(MailboxEvent)
-			if !bytes.Equal(stored.Payload, payload) {
-				return nil, ErrMailboxEntryConflict
-			}
-			// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
-			merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
-			if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
-				return existing, nil
-			}
-			if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
-				sessionID, existing.Cursor, pq.Array(merged)); err != nil {
-				return nil, err
-			}
-			stored.SubscriptionIDs = merged
-			existing.Content = stored
+		mailbox.SessionID, mailboxEventKind, event.Provider, event.SourceEventKey))
+	if err == nil {
+		stored := existing.Content.(MailboxEvent)
+		if !bytes.Equal(stored.Payload, payload) {
+			return nil, ErrMailboxEntryConflict
+		}
+		// Subscriptions that match one event are recorded one at a time, so a replay adds its own.
+		merged := sortedUnique(stored.SubscriptionIDs, subscriptions)
+		if slices.Equal(merged, sortedUnique(stored.SubscriptionIDs)) {
 			return existing, nil
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
+		if _, err := tx.ExecContext(ctx, `UPDATE mailbox_entry SET subscription_ids = $3 WHERE session_id = $1 AND cursor = $2`,
+			mailbox.SessionID, existing.Cursor, pq.Array(merged)); err != nil {
 			return nil, err
 		}
-		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
+		stored.SubscriptionIDs = merged
+		existing.Content = stored
+		return existing, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
 			(session_id, cursor, kind, provider, source_event_key, subscription_ids, payload)
 			VALUES ($1, $2, `+fmt.Sprint(mailboxEventKind)+`, $3, $4, $5, $6)`,
-			event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
-	})
+		event.Provider, event.SourceEventKey, pq.Array(subscriptions), payload)
 }
 
 // AppendMailboxMessage appends a direct message from a verified sender. A retry under the same
@@ -285,7 +289,7 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 	if err := limits.validate(); err != nil {
 		return nil, err
 	}
-	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderSandbox == "" || message.IdempotencyKey == "" {
+	if message.SenderIdentityName == "" || message.SenderIdentityUID == "" || message.SenderEnvironmentName == "" || message.IdempotencyKey == "" {
 		return nil, errors.New("mailbox message requires a sender Identity, sender Sandbox and idempotency key")
 	}
 	if !utf8.ValidString(message.Body) || len(message.Body) < 1 || len(message.Body) > limits.MessageBodyBytes {
@@ -318,8 +322,8 @@ func (s *Store) AppendMailboxMessage(ctx context.Context, sessionID string, mess
 		return insertMailboxEntry(ctx, tx, mailbox, `INSERT INTO mailbox_entry
 			(session_id, cursor, kind, message_id, sender_identity_name, sender_identity_uid, sender_sandbox, idempotency_key, body, from_session, sender_sandbox_uid)
 			VALUES ($1, $2, `+fmt.Sprint(mailboxMessageKind)+`, $3, $4, $5, $6, $7, $8, $9, NULLIF($10, ''))`,
-			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderSandbox,
-			message.IdempotencyKey, message.Body, message.FromSession, message.SenderSandboxUID)
+			uuid.New(), message.SenderIdentityName, message.SenderIdentityUID, message.SenderEnvironmentName,
+			message.IdempotencyKey, message.Body, message.FromSession, message.SenderEnvironmentUID)
 	})
 }
 

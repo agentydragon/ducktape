@@ -61,6 +61,12 @@ require (
 	go.uber.org/zap v1.28.0
 )
 
+// The sampler shares immutable tool-call indexes between native context snapshots.
+require (
+	github.com/hashicorp/go-immutable-radix/v2 v2.1.0
+	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
+)
+
 // Direct dependency for the central sampler's view_image decoding and resizing
 require golang.org/x/image v0.48.0
 
@@ -75,11 +81,6 @@ require (
 	github.com/jackc/pgx/v5 v5.7.5
 	github.com/xdg-go/scram v1.4.0
 	github.com/xdg-go/stringprep v1.0.4 // indirect
-)
-
-// Direct dependencies for Agentplane service configuration
-require (
-	github.com/go-viper/mapstructure/v2 v2.5.0
 )
 
 // Direct dependencies for the generated HTTP facades of agentplane services
@@ -110,6 +111,9 @@ require (
 	github.com/google/go-github/v88 v88.0.0
 	github.com/google/go-github/v93 v93.0.0
 )
+
+// Direct dependency for rate-limited logging in agentplane/sampler/providers/anthropic
+require golang.org/x/time v0.16.0
 
 // Direct dependency for workspace-gc GitHub API requests.
 require github.com/cli/go-gh/v2 v2.17.0
@@ -151,6 +155,19 @@ require (
 // Direct dependencies for agentplane/action_service/internal/shellpreview, which redraws an
 // Action's recorded shell command for the operator.
 require mvdan.cc/sh/v3 v3.14.1
+
+// Agentplane settings files: protobuf schemas decoded from YAML and checked with protovalidate.
+require (
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
+	buf.build/go/protovalidate v1.4.1
+	buf.build/go/protoyaml v0.8.0
+)
+
+require (
+	cel.dev/cel-go v0.33.2 // indirect
+	cel.dev/expr v0.25.3 // indirect
+	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
+)
 
 // Indirect dependencies (merged from genkit and worthy go.mods)
 require (
@@ -338,7 +355,6 @@ require (
 	github.com/siderolabs/protoenc v0.2.4 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/time v0.16.0 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.4.0 // indirect
 	gopkg.in/evanphx/json-patch.v4 v4.13.0 // indirect
 	k8s.io/apiextensions-apiserver v0.37.3 // indirect
@@ -403,3 +419,8 @@ require (
 	k8s.io/streaming v0.37.3 // indirect
 	kubevirt.io/client-go v1.10.0
 )
+
+// kubevirt.io/client-go v1.10.0 requires k8s.io/kube-openapi v0.31.0, which does not exist (kube-openapi has
+// only pseudo-versions); kubevirt's own replace fixes it, but Go ignores replaces in dependencies. Without this,
+// `go get` and `go mod graph` fail. Drop once kubevirt's go.mod requires a real version.
+replace k8s.io/kube-openapi => k8s.io/kube-openapi v0.0.0-20260721132016-d427ff9ee9ad

@@ -4,7 +4,8 @@ import asyncio
 import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from contextlib import AbstractAsyncContextManager, nullcontext
+from dataclasses import dataclass, replace
 from typing import Any, Protocol, cast
 
 import httpx
@@ -15,6 +16,7 @@ from litellm.utils import custom_llm_setup
 
 from tana.litellm_proxy.config import TANA_PROVIDER, TanaProxyConfig, TanaProxyError
 from tana.litellm_proxy.credentials import (
+    FreshTokens,
     read_refresh_token_from_config,
     refresh_id_token_once,
     refresh_id_token_once_sync,
@@ -69,6 +71,13 @@ class _CredentialAwareChatClient(Protocol):
     ) -> AsyncIterator[GenericStreamingChunk]: ...
 
 
+@dataclass(frozen=True, repr=False)
+class _CachedToken:
+    refresh_token: str | None
+    id_token: str
+    expires_at: float
+
+
 class TanaProxyClient:
     def __init__(
         self,
@@ -84,10 +93,39 @@ class TanaProxyClient:
         self._sync_http_client = sync_http_client
         self._refresh_token_reader = refresh_token_reader
         self._now = now
-        self._id_token: str | None = None
-        self._id_token_expires_at = 0.0
-        self._id_token_refresh_token: str | None = None
-        self._refresh_token: str | None = self._cfg.refresh_token
+        self._cached_token: _CachedToken | None = None
+
+    def _cached_id_token(self, key: str | None) -> str | None:
+        cached = self._cached_token
+        if cached is not None and cached.refresh_token == key and self._now() < cached.expires_at - 60:
+            return cached.id_token
+        return None
+
+    def _remember_token(self, key: str | None, fresh: FreshTokens) -> str:
+        # Keep the original credential as the key. None means reread the configured source on refresh.
+        self._cached_token = _CachedToken(key, fresh.id_token, self._now() + fresh.expires_in)
+        return fresh.id_token
+
+    async def _id_token_for_request(self, http: httpx.AsyncClient, refresh_token: str | None) -> str:
+        key = refresh_token or self._cfg.refresh_token
+        if (cached := self._cached_id_token(key)) is not None:
+            return cached
+        token = key or self._refresh_token_reader(self._cfg)
+        fresh = await refresh_id_token_once(http, self._cfg.firebase_api_key, token)
+        return self._remember_token(key, fresh)
+
+    def _id_token_for_request_sync(self, http: httpx.Client, refresh_token: str | None) -> str:
+        key = refresh_token or self._cfg.refresh_token
+        if (cached := self._cached_id_token(key)) is not None:
+            return cached
+        token = key or self._refresh_token_reader(self._cfg)
+        fresh = refresh_id_token_once_sync(http, self._cfg.firebase_api_key, token)
+        return self._remember_token(key, fresh)
+
+    def _async_http(self) -> AbstractAsyncContextManager[httpx.AsyncClient]:
+        if self._http_client is not None:
+            return nullcontext(self._http_client)
+        return httpx.AsyncClient(timeout=self._cfg.request_timeout_seconds)
 
     async def chat_completion(
         self,
@@ -97,50 +135,22 @@ class TanaProxyClient:
         *,
         refresh_token: str | None = None,
     ) -> TanaChatResult:
-        if self._http_client is not None:
-            return await self._chat_completion(self._http_client, model, messages, optional_params or {}, refresh_token)
-
-        async with httpx.AsyncClient(timeout=self._cfg.request_timeout_seconds) as http:
-            return await self._chat_completion(http, model, messages, optional_params or {}, refresh_token)
-
-    async def _chat_completion(
-        self,
-        http: httpx.AsyncClient,
-        model: str,
-        messages: Sequence[Mapping[str, Any]],
-        optional_params: Mapping[str, Any],
-        refresh_token: str | None,
-    ) -> TanaChatResult:
-        reject_unsupported(optional_params)
-        id_token = await self._id_token_for_request(http, refresh_token)
-        url, endpoint, body = self._build_request(model, messages, optional_params, streaming=False)
-        response = await http.post(
-            url,
-            json=body,
-            headers={
-                "Authorization": f"Bearer {id_token}",
-                "Accept": "application/json",
-                "Content-Type": "application/json",
-            },
-        )
-        raise_for_status(response, endpoint, model)
-        return parse_tana_response(response)
-
-    async def _id_token_for_request(self, http: httpx.AsyncClient, refresh_token: str | None = None) -> str:
-        cache_key = refresh_token or self._refresh_token
-        if (
-            self._id_token is not None
-            and self._id_token_refresh_token == cache_key
-            and self._now() < self._id_token_expires_at - 60
-        ):
-            return self._id_token
-
-        token_to_exchange = cache_key or self._refresh_token_reader(self._cfg)
-        fresh = await refresh_id_token_once(http, self._cfg.firebase_api_key, token_to_exchange)
-        self._id_token = fresh.id_token
-        self._id_token_expires_at = self._now() + fresh.expires_in
-        self._id_token_refresh_token = cache_key
-        return fresh.id_token
+        async with self._async_http() as http:
+            optional_params = optional_params or {}
+            reject_unsupported(optional_params)
+            id_token = await self._id_token_for_request(http, refresh_token)
+            url, endpoint, body = self._build_request(model, messages, optional_params, streaming=False)
+            response = await http.post(
+                url,
+                json=body,
+                headers={
+                    "Authorization": f"Bearer {id_token}",
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                },
+            )
+            raise_for_status(response, endpoint, model)
+            return parse_tana_response(response)
 
     def stream_completion(
         self,
@@ -150,36 +160,21 @@ class TanaProxyClient:
         *,
         refresh_token: str | None = None,
     ) -> Iterator[GenericStreamingChunk]:
-        if self._sync_http_client is not None:
-            yield from self._stream_completion(
-                self._sync_http_client, model, messages, optional_params or {}, refresh_token
-            )
-            return
-
-        with httpx.Client(timeout=self._cfg.request_timeout_seconds) as http:
-            yield from self._stream_completion(http, model, messages, optional_params or {}, refresh_token)
-
-    def _stream_completion(
-        self,
-        http: httpx.Client,
-        model: str,
-        messages: Sequence[Mapping[str, Any]],
-        optional_params: Mapping[str, Any],
-        refresh_token: str | None,
-    ) -> Iterator[GenericStreamingChunk]:
-        reject_unsupported(optional_params)
-        id_token = self._id_token_for_request_sync(http, refresh_token)
-        url, endpoint, body = self._build_request(model, messages, optional_params, streaming=True)
-        headers = {
-            "Authorization": f"Bearer {id_token}",
-            "Accept": "text/event-stream, application/json",
-            "Content-Type": "application/json",
-        }
-        with http.stream("POST", url, json=body, headers=headers) as response:
-            if response.status_code >= 400:
-                response.read()
-                raise_for_status(response, f"{endpoint} streaming", model)
-            yield from parse_tana_stream_lines(response.iter_lines())
+        http_context = (
+            nullcontext(self._sync_http_client)
+            if self._sync_http_client is not None
+            else httpx.Client(timeout=self._cfg.request_timeout_seconds)
+        )
+        with http_context as http:
+            optional_params = optional_params or {}
+            reject_unsupported(optional_params)
+            id_token = self._id_token_for_request_sync(http, refresh_token)
+            url, endpoint, body = self._build_request(model, messages, optional_params, streaming=True)
+            with http.stream("POST", url, json=body, headers=_stream_headers(id_token)) as response:
+                if response.status_code >= 400:
+                    response.read()
+                    raise_for_status(response, f"{endpoint} streaming", model)
+                yield from parse_tana_stream_lines(response.iter_lines())
 
     async def astream_completion(
         self,
@@ -189,39 +184,17 @@ class TanaProxyClient:
         *,
         refresh_token: str | None = None,
     ) -> AsyncIterator[GenericStreamingChunk]:
-        if self._http_client is not None:
-            async for chunk in self._astream_completion(
-                self._http_client, model, messages, optional_params or {}, refresh_token
-            ):
-                yield chunk
-            return
-
-        async with httpx.AsyncClient(timeout=self._cfg.request_timeout_seconds) as http:
-            async for chunk in self._astream_completion(http, model, messages, optional_params or {}, refresh_token):
-                yield chunk
-
-    async def _astream_completion(
-        self,
-        http: httpx.AsyncClient,
-        model: str,
-        messages: Sequence[Mapping[str, Any]],
-        optional_params: Mapping[str, Any],
-        refresh_token: str | None,
-    ) -> AsyncIterator[GenericStreamingChunk]:
-        reject_unsupported(optional_params)
-        id_token = await self._id_token_for_request(http, refresh_token)
-        url, endpoint, body = self._build_request(model, messages, optional_params, streaming=True)
-        headers = {
-            "Authorization": f"Bearer {id_token}",
-            "Accept": "text/event-stream, application/json",
-            "Content-Type": "application/json",
-        }
-        async with http.stream("POST", url, json=body, headers=headers) as response:
-            if response.status_code >= 400:
-                await response.aread()
-                raise_for_status(response, f"{endpoint} streaming", model)
-            async for chunk in parse_tana_stream_lines_async(response.aiter_lines()):
-                yield chunk
+        async with self._async_http() as http:
+            optional_params = optional_params or {}
+            reject_unsupported(optional_params)
+            id_token = await self._id_token_for_request(http, refresh_token)
+            url, endpoint, body = self._build_request(model, messages, optional_params, streaming=True)
+            async with http.stream("POST", url, json=body, headers=_stream_headers(id_token)) as response:
+                if response.status_code >= 400:
+                    await response.aread()
+                    raise_for_status(response, f"{endpoint} streaming", model)
+                async for chunk in parse_tana_stream_lines_async(response.aiter_lines()):
+                    yield chunk
 
     def _build_request(
         self, model: str, messages: Sequence[Mapping[str, Any]], optional_params: Mapping[str, Any], *, streaming: bool
@@ -248,21 +221,13 @@ class TanaProxyClient:
         url = f"{self._cfg.functions_base_url.rstrip('/')}/{endpoint}"
         return url, endpoint, body
 
-    def _id_token_for_request_sync(self, http: httpx.Client, refresh_token: str | None = None) -> str:
-        cache_key = refresh_token or self._refresh_token
-        if (
-            self._id_token is not None
-            and self._id_token_refresh_token == cache_key
-            and self._now() < self._id_token_expires_at - 60
-        ):
-            return self._id_token
 
-        token_to_exchange = cache_key or self._refresh_token_reader(self._cfg)
-        fresh = refresh_id_token_once_sync(http, self._cfg.firebase_api_key, token_to_exchange)
-        self._id_token = fresh.id_token
-        self._id_token_expires_at = self._now() + fresh.expires_in
-        self._id_token_refresh_token = cache_key
-        return fresh.id_token
+def _stream_headers(id_token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {id_token}",
+        "Accept": "text/event-stream, application/json",
+        "Content-Type": "application/json",
+    }
 
 
 class TanaLiteLLM(CustomLLM):

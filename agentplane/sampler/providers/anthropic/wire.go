@@ -38,6 +38,24 @@ const (
 	StopEndTurn    StopReason = "end_turn"
 	StopToolUse    StopReason = "tool_use"
 	StopCompaction StopReason = "compaction"
+	StopMaxTokens  StopReason = "max_tokens"
+	StopRefusal    StopReason = "refusal"
+	// StopModelContextWindowExceeded is generation stopping at the model's context window.
+	StopModelContextWindowExceeded StopReason = "model_context_window_exceeded"
+)
+
+// EventType is a stream event's `type`.
+type EventType string
+
+const (
+	EventMessageStart      EventType = "message_start"
+	EventContentBlockStart EventType = "content_block_start"
+	EventContentBlockDelta EventType = "content_block_delta"
+	EventContentBlockStop  EventType = "content_block_stop"
+	EventMessageDelta      EventType = "message_delta"
+	EventMessageStop       EventType = "message_stop"
+	EventPing              EventType = "ping"
+	EventError             EventType = "error"
 )
 
 type DeltaType string
@@ -133,8 +151,8 @@ type Request struct {
 }
 
 type CacheControl struct {
-	TTL  PromptCacheTTL `json:"ttl"`
-	Type string         `json:"type"`
+	TTL  string `json:"ttl"`
+	Type string `json:"type"`
 }
 
 type CompactionDirective struct {

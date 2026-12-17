@@ -20,8 +20,10 @@ import (
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/settings"
 	fixture "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/testing" // Shared fake API server; avoids colliding with Go testing.
+	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const installationID = 11
@@ -30,7 +32,7 @@ func TestRequestsUseTheConfiguredEndpointAndVersion(t *testing.T) {
 	fake := fixture.NewFake(t)
 	fake.Prefix = "/api/v3"
 	fake.APIVersion = "2026-01-01"
-	client := newTestClient(t, fake, func(s *settings.Settings) { s.APIVersion = "2026-01-01" })
+	client := newTestClient(t, fake, func(s *notificationconfig.GitHubApp) { s.ApiVersion = proto.String("2026-01-01") })
 
 	// The fake fails the test unless every request, including the token request, carries the version and
 	// credentials, so each kind of request has to be made.
@@ -62,8 +64,7 @@ func TestReadsReturnTheirResources(t *testing.T) {
 		}
 	}
 	pullRequest, err := client.PullRequest(ctx, "owner/repo", 7, installationID)
-	if err != nil || pullRequest.HeadSHA != fixture.SHA || pullRequest.HeadRepository == nil ||
-		*pullRequest.HeadRepository != (githubmodel.Repository{ID: 200, Name: "fork/repo"}) || pullRequest.BaseRef != "main" ||
+	if err != nil || pullRequest.HeadSHA != fixture.SHA || pullRequest.BaseRef != "main" ||
 		pullRequest.BaseSHA != fixture.BaseSHA || pullRequest.State != githubmodel.PullRequestOpen ||
 		pullRequest.Mergeability != githubmodel.Mergeable || pullRequest.MergeCommit == nil ||
 		*pullRequest.MergeCommit != (githubmodel.MergeCommit{SHA: fixture.MergeCommitSHA, BaseSHA: fixture.BaseSHA, HeadSHA: fixture.SHA}) {
@@ -123,7 +124,7 @@ func TestPullRequestReportsLifecycleAndMergeabilityStates(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observation.HeadSHA != fixture.SHA || observation.HeadRepository != nil || observation.BaseRef != "main" ||
+			if observation.HeadSHA != fixture.SHA || observation.BaseRef != "main" ||
 				observation.State != test.wantState || observation.Mergeability != test.wantMergeable {
 				t.Errorf("PullRequest = %+v", observation)
 			}
@@ -350,7 +351,7 @@ func TestErrorsReadingTheTestMergeStillReachTheCaller(t *testing.T) {
 			} else {
 				fake.Respond(commitPath, test.status, nil, "")
 			}
-			client := newTestClient(t, fake, func(s *settings.Settings) { s.RequestTimeoutSeconds = 0.2 })
+			client := newTestClient(t, fake, func(s *notificationconfig.GitHubApp) { s.RequestTimeout = durationpb.New(200 * time.Millisecond) })
 			_, err := client.PullRequest(t.Context(), "owner/repo", 7, installationID)
 			switch test.want.(type) {
 			case *AccessError:
@@ -710,7 +711,7 @@ func TestATokenResponseTheClientCannotUseIsInvalid(t *testing.T) {
 func TestAnUnreachableGitHubIsATransportError(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	server.Close()
-	client, err := New(fixture.Settings(server.URL))
+	client, err := New(fixture.Settings(server.URL), fixture.KeyPEM())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -727,7 +728,7 @@ func TestAStalledRequestIsATransportErrorAtTheRequestTimeout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fake := fixture.NewFake(t)
 			fake.Stall = stalled
-			client := newTestClient(t, fake, func(s *settings.Settings) { s.RequestTimeoutSeconds = 0.2 })
+			client := newTestClient(t, fake, func(s *notificationconfig.GitHubApp) { s.RequestTimeout = durationpb.New(200 * time.Millisecond) })
 			var err error
 			if stalled == "/repos/owner/repo/installation" {
 				_, err = client.Installation(t.Context(), "owner/repo")
@@ -783,9 +784,7 @@ func TestNewRejectsAnUnusablePrivateKeyWithoutEchoingIt(t *testing.T) {
 		"not an RSA": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})),
 	} {
 		t.Run(name, func(t *testing.T) {
-			settings := fixture.Settings("https://github.test")
-			settings.PrivateKey = key
-			_, err := New(settings)
+			_, err := New(fixture.Settings("https://github.test"), key)
 			// The second line of a PEM is key material; a one-line key is itself the material.
 			material := strings.Split(key, "\n")[len(strings.Split(key, "\n"))/2]
 			if err == nil || strings.Contains(err.Error(), material) {

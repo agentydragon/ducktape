@@ -1,5 +1,4 @@
-// The worker must observe both module var cells before their declarations run.
-console.log(value, saved);
+const initial = [value, saved];
 saved = 7;
 var saved;
 var value = [saved],
@@ -7,4 +6,4 @@ var value = [saved],
 function bump() {
   value.push(++saved);
 }
-export { alias, bump, saved, value };
+export { alias, bump, initial, saved, value };

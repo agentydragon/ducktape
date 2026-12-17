@@ -16,14 +16,20 @@ namespace CoreJS
 /-- NativeError constructors observed in the startup realm.
 [NativeError object structure](https://tc39.es/ecma262/#sec-nativeerror-object-structure). -/
 inductive NativeErrorKind where
-  | range | type
+  | range | type | reference
   deriving DecidableEq, BEq, Repr
 
-def NativeErrorKind.all : List NativeErrorKind := [.range, .type]
+def NativeErrorKind.all : List NativeErrorKind := [.range, .type, .reference]
 
 def NativeErrorKind.name : NativeErrorKind → String
   | .range => "RangeError"
   | .type => "TypeError"
+  | .reference => "ReferenceError"
+
+def NativeErrorKind.opaqueKind : NativeErrorKind → ErrorKind
+  | .range => .range
+  | .type => .type
+  | .reference => .reference
 
 def NativeErrorKind.identity (kind : NativeErrorKind) : String := IntrinsicName.ofPath kind.name
 
@@ -38,7 +44,7 @@ def errorPrototypeFor (objectPrototype : Addr) (constructor : Val) : Obj :=
         intrinsicLink "toString" ⟨Error.prototypeToStringHandle⟩] }
 
 /-- The standard own properties of %Error%, with its realm-specific parent and
-prototype supplied by the caller. Calling or constructing it remains opaque. -/
+prototype supplied by the caller. The startup world handles calls. -/
 def errorConstructorFor (functionPrototype prototype : Addr) : Obj :=
   { proto := some functionPrototype, code := some (.host Error.identity),
     props :=

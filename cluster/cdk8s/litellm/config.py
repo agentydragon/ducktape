@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from cluster.cdk8s.litellm.upstreams import UPSTREAM_BINDINGS
 from model_catalog.catalog import (
+    BASALT_CHAT,
     HIDDEN_ALIASES,
     SERVED_ROUTES,
     TABBYAPI_CHAT,
@@ -30,22 +31,24 @@ def model_entry(entry: Route | RouteAlias) -> dict:
         params["timeout"] = route.timeout
     if route.stream_timeout is not None:
         params["stream_timeout"] = route.stream_timeout
-    if route.default_reasoning_effort is not None:
+    if route.default_reasoning_effort is not None and upstream not in (TABBYAPI_CHAT, BASALT_CHAT):
         # Local OpenAI-compatible model IDs are not in LiteLLM's OpenAI model
         # capability catalog, so drop_params=True would strip a top-level
         # reasoning_effort. extra_body preserves the default at the HTTP boundary.
+        # Tabby's and Basalt's Qwen4 backends default to high. An extra_body default
+        # there would overwrite the caller's explicit reasoning effort.
         extra_body = params.setdefault("extra_body", {})
         extra_body["reasoning_effort"] = route.default_reasoning_effort
     if upstream.shape == ApiShape.OLM_EMBED:
         # Fail instead of silently embedding a truncated prefix, including Ollama's
         # retry at num_batch after a runner rejects a longer input.
         params["truncate"] = False
-    if upstream == TABBYAPI_CHAT:
-        # Use the openai adapter: hosted_vllm strips assistant reasoning_content before
-        # Tabby can render it. See README.md#tabbyapi-reasoning-replay for the probe.
+    if upstream in (TABBYAPI_CHAT, BASALT_CHAT):
+        # Route these local model IDs through Chat Completions and keep reasoning_effort.
+        # For the Tabby reasoning_content case, see README.md#tabbyapi-reasoning-replay.
         params.update(
             allowed_openai_params=["reasoning_effort"],
-            # TabbyAPI implements Chat Completions; let LiteLLM translate Responses.
+            # Both providers implement Chat Completions; let LiteLLM translate Responses.
             use_chat_completions_api=True,
         )
     elif route.num_ctx is not None:
@@ -114,6 +117,9 @@ def main_proxy_config() -> dict:
                     "spend_logs_metadata.agentplane.identity",
                     "spend_logs_metadata.agentplane.identity_uid",
                     "spend_logs_metadata.agentplane.session_id",
+                    "spend_logs_metadata.agentplane.step_id",
+                    "spend_logs_metadata.agentplane.attempt_id",
+                    "spend_logs_metadata.agentplane.attempt_no",
                 ],
             }
         },

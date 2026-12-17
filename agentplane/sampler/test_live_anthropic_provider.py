@@ -14,30 +14,19 @@ from uuid import uuid4
 
 import pytest
 import pytest_bazel
-from pydantic import SecretStr
 
-from agentplane.harness_host import harness_host_pb2
 from agentplane.proto import event_pb2
+from agentplane.sampler import config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
-from agentplane.sampler.settings import (
-    AnthropicBlockBindingConfig,
-    AnthropicCompactionConfig,
-    AnthropicMessagesConfig,
-    AnthropicPromptCacheConfig,
-    AnthropicThinkingConfig,
-    AuthConfig,
-    ConnectionConfig,
-    ModelConfig,
-    Settings,
-)
 from agentplane.sampler.testing import (
-    SamplerTestClient,
+    change_reasoning_effort,
     create_request,
     follow_turn,
     service,
     settings,
     submit,
     submit_input,
+    with_fields,
 )
 from agentplane.sampler.testing_store import IntentSnapshot, Store
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
@@ -53,12 +42,10 @@ DEFAULT_MODEL = "claude-haiku-5-5"
 BASE_URL = "https://api.anthropic.com"
 
 
-async def wait_applied(stub: SamplerTestClient, session_id: str, command_id: str) -> None:
+async def wait_applied(store: Store, session_id: str, command_id: str) -> None:
     async with asyncio.timeout(TURN_TIMEOUT_SECONDS):
         while True:
-            result = await stub.admin.GetCommand(
-                sampler_admin_pb2.GetCommandRequest(session_id=session_id, command_id=command_id), timeout=10
-            )
+            result = await store.get_command(session_id, command_id)
             if result.outcome == sampler_pb2.COMMAND_OUTCOME_APPLIED:
                 return
             if result.outcome in {sampler_pb2.COMMAND_OUTCOME_FAILED, sampler_pb2.COMMAND_OUTCOME_UNKNOWN}:
@@ -67,48 +54,47 @@ async def wait_applied(stub: SamplerTestClient, session_id: str, command_id: str
 
 
 def anthropic_settings(
-    base: Settings,
+    base: config_pb2.Settings,
     model: str,
     *,
     max_tokens: int,
-    compaction: AnthropicCompactionConfig | None = None,
+    compaction: config_pb2.AnthropicCompaction | None = None,
     auto_compact_tokens: int | None = None,
     prompt_cache: bool = False,
     per_message_effort: bool = False,
     cache_diagnostics: bool = False,
-) -> Settings:
-    provider_config = AnthropicMessagesConfig(
+) -> config_pb2.Settings:
+    provider_config = config_pb2.AnthropicMessages(
         max_tokens=max_tokens,
-        thinking=AnthropicThinkingConfig(
-            type="adaptive", block_binding=AnthropicBlockBindingConfig(prefix_mismatch_behavior="error")
+        thinking=config_pb2.AnthropicThinking(
+            type="adaptive", block_binding=config_pb2.AnthropicBlockBinding(prefix_mismatch_behavior="error")
         ),
-        prompt_cache=AnthropicPromptCacheConfig(ttl="5m") if prompt_cache else None,
+        prompt_cache=config_pb2.AnthropicPromptCache(ttl="5m") if prompt_cache else None,
         cache_diagnostics=prompt_cache or cache_diagnostics,
         per_message_effort=per_message_effort,
         strict_tool_input=True,
         eager_input_streaming=True,
         compaction=compaction,
     )
-    return base.model_copy(
-        update={
-            "connections": {
-                "anthropic": ConnectionConfig(
-                    base_url=BASE_URL,
-                    auth=AuthConfig(type="anthropic_api_key", credential=SecretStr(os.environ["ANTHROPIC_API_KEY"])),
-                )
-            },
-            "models": {
-                ROUTE: ModelConfig(
-                    connection="anthropic",
-                    provider_model=model,
-                    api="anthropic_messages",
-                    exec_encoding="json",
-                    reasoning_efforts={"low", "high"},
-                    anthropic_messages=provider_config,
-                    auto_compact_tokens=auto_compact_tokens,
-                )
-            },
-        }
+    return with_fields(
+        base,
+        connections={
+            "anthropic": config_pb2.Connection(
+                base_url=BASE_URL,
+                auth=config_pb2.Auth(type="anthropic_api_key", credential=os.environ["ANTHROPIC_API_KEY"]),
+            )
+        },
+        models={
+            ROUTE: config_pb2.Model(
+                connection="anthropic",
+                provider_model=model,
+                api="anthropic_messages",
+                exec_encoding="json",
+                reasoning_efforts=["high", "low"],
+                anthropic_messages=provider_config,
+                auto_compact_tokens=auto_compact_tokens,
+            )
+        },
     )
 
 
@@ -194,7 +180,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         base,
         model,
         max_tokens=4096,
-        compaction=AnthropicCompactionConfig(max_tokens=2048, keep_recent_turns=1),
+        compaction=config_pb2.AnthropicCompaction(max_tokens=2048, keep_recent_turns=1),
         per_message_effort=True,
         cache_diagnostics=True,
     )
@@ -210,7 +196,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
     resumed_marker = f"ANTHROPIC_RESUMED_{uuid4().hex}"
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,
@@ -221,13 +207,10 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         )
         assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
         assert any(token in text for text in first.assistant_text), first.assistant_text
-        await stub.ChangeReasoningEffort(
-            harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=request.session_id, command_id="anthropic-effort-change", effort="high"
-            ),
-            timeout=10,
+        await change_reasoning_effort(
+            stub, session_id=request.session_id, command_id="anthropic-effort-change", effort="high"
         )
-        await wait_applied(stub, request.session_id, "anthropic-effort-change")
+        await wait_applied(store, request.session_id, "anthropic-effort-change")
         second = await submit(
             stub,
             request.session_id,
@@ -326,7 +309,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         await stub.admin.Compact(
             sampler_admin_pb2.CompactRequest(session_id=request.session_id, command_id="anthropic-compact"), timeout=10
         )
-        await wait_applied(stub, request.session_id, "anthropic-compact")
+        await wait_applied(store, request.session_id, "anthropic-compact")
         compacted_intents = await store.unblocked_intents(request.session_id)
         compact_intents = [intent for intent in compacted_intents if intent.request.get("kind") == "compaction"]
         assert compact_intents, "manual compaction did not retain its provider request/result"
@@ -355,7 +338,6 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
             command_id="anthropic-resume",
             text=f"{resumed_marker}: what was the exact vault word I asked you to retain? Then use exec exactly "
             f"once to run exec_command and print {token} again.",
-            timeout_s=10,
         )
         resumed = await follow_turn(stub, request.session_id, "anthropic-resume", timeout_s=FOLLOW_SECONDS)
         intents = await store.unblocked_intents(request.session_id)
@@ -431,7 +413,7 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
     markers = [f"ANTHROPIC_CACHE_TURN_{index}_{uuid4().hex}" for index in range(1, 4)]
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub, request.session_id, "cache-first", f"{markers[0]}: reply READY.", timeout_s=FOLLOW_SECONDS
         )
@@ -441,13 +423,10 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
         assert first.completed.status == event_pb2.TURN_STATUS_COMPLETED, first.completed.error
         assert second.completed.status == event_pb2.TURN_STATUS_COMPLETED, second.completed.error
 
-        await stub.ChangeReasoningEffort(
-            harness_host_pb2.ChangeReasoningEffortRequest(
-                session_id=request.session_id, command_id="cache-effort-change", effort="high"
-            ),
-            timeout=10,
+        await change_reasoning_effort(
+            stub, session_id=request.session_id, command_id="cache-effort-change", effort="high"
         )
-        await wait_applied(stub, request.session_id, "cache-effort-change")
+        await wait_applied(store, request.session_id, "cache-effort-change")
         third = await submit(
             stub, request.session_id, "cache-third", f"{markers[2]}: reply READY once more.", timeout_s=FOLLOW_SECONDS
         )
@@ -503,7 +482,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
         base,
         model,
         max_tokens=1200,
-        compaction=AnthropicCompactionConfig(max_tokens=1200, keep_recent_turns=0),
+        compaction=config_pb2.AnthropicCompaction(max_tokens=1200, keep_recent_turns=0),
         auto_compact_tokens=1,
     )
     request = create_request(tmp_path)
@@ -515,7 +494,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
     stable_filler = "stable maple reference " * 2048
 
     async with service(config) as stub:
-        await stub.CreateSession(request, timeout=10)
+        await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
             request.session_id,

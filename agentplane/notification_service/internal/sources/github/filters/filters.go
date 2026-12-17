@@ -1,58 +1,65 @@
 package githubfilters
 
 import (
+	"strconv"
 	"strings"
 
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model"
 )
 
-func CommitObservationClause(alias string, selection githubmodel.CommitObservationSelection, add func(any) string) string {
+// Args binds values in the order their PostgreSQL placeholders are allocated.
+// Callers supply literal SQL aliases and column expressions.
+type Args []any
+
+func (a *Args) Add(value any) string {
+	*a = append(*a, value)
+	return "$" + strconv.Itoa(len(*a))
+}
+
+// EventClause matches an event and its optional action set in raw or generated activity.
+func (a *Args) EventClause(filter githubmodel.EventFilter, event, action string) string {
+	part := event + " = " + a.Add(string(filter.Event))
+	if filter.Actions != nil {
+		actions := make([]string, len(filter.Actions))
+		for i, value := range filter.Actions {
+			actions[i] = a.Add(value)
+		}
+		part += " AND " + action + " IN (" + strings.Join(actions, ", ") + ")"
+	}
+	return part
+}
+
+// CommitObservationClause returns an empty string when no generated commit facts are selected.
+func (a *Args) CommitObservationClause(alias string, selection githubmodel.CommitObservationSelection) string {
 	var selected []string
 	if selection.CheckRuns {
-		part := alias + ".event = " + add(string(githubmodel.EventCheckRun))
+		part := alias + ".event = " + a.Add(string(githubmodel.EventCheckRun))
 		if selection.CompletedCheckRunsOnly {
-			part += " AND " + alias + ".payload->>'status' = " + add(string(githubmodel.CheckRunCompleted))
+			part += " AND " + alias + ".check_status = " + a.Add(string(githubmodel.CheckRunCompleted))
 		}
 		selected = append(selected, "("+part+")")
 	}
 	if selection.CommitStatuses {
-		selected = append(selected, "("+alias+".event = "+add(string(githubmodel.EventStatus))+")")
+		selected = append(selected, "("+alias+".event = "+a.Add(string(githubmodel.EventStatus))+")")
 	}
-	if len(selected) == 0 {
-		return "FALSE"
-	}
-	return "(" + strings.Join(selected, " OR ") + ")"
+	return anySelected(selected)
 }
 
-func PRStateFilterClause(alias string, filters []githubmodel.EventFilter, add func(any) string) string {
-	selected := make([]string, 0, len(filters))
-	for _, filter := range filters {
-		if filter.Event != githubmodel.EventPullRequest && filter.Event != githubmodel.EventPullRequestReview {
-			continue
-		}
-		part := alias + ".event = " + add(string(filter.Event))
-		if filter.Actions != nil {
-			actions := make([]string, len(filter.Actions))
-			for i, action := range filter.Actions {
-				actions[i] = add(action)
-			}
-			part += " AND " + alias + ".payload->>'action' IN (" + strings.Join(actions, ", ") + ")"
-		}
-		selected = append(selected, "("+part+")")
-	}
-	if len(selected) == 0 {
-		return "FALSE"
-	}
-	return "(" + strings.Join(selected, " OR ") + ")"
-}
-
-func PRStateFilters(source githubmodel.Source) []githubmodel.EventFilter {
-	filters := source.Filters()
-	selected := make([]githubmodel.EventFilter, 0, len(filters))
-	for _, filter := range filters {
+// PRStateClause returns an empty string when there are no lifecycle or review events to read.
+func (a *Args) PRStateClause(alias string, source githubmodel.Source) string {
+	var selected []string
+	for _, filter := range source.Filters() {
 		if filter.Event == githubmodel.EventPullRequest || filter.Event == githubmodel.EventPullRequestReview {
-			selected = append(selected, filter)
+			part := a.EventClause(filter, alias+".event", alias+".action")
+			selected = append(selected, "("+part+")")
 		}
 	}
-	return selected
+	return anySelected(selected)
+}
+
+func anySelected(selected []string) string {
+	if len(selected) == 0 {
+		return ""
+	}
+	return "(" + strings.Join(selected, " OR ") + ")"
 }

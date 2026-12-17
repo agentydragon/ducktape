@@ -7,9 +7,10 @@ go_library(
     srcs = ["handler.go"],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/webhook",
     deps = [
+        "//agentplane/notification_service:config_go_proto",
+        "//agentplane/notification_service/internal/durations",
         "//agentplane/notification_service/internal/sources/github",
         "//agentplane/notification_service/internal/sources/github/publication/fanout",
-        "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",
         "@com_github_google_go_github_v93//github",
         "@com_github_google_uuid//:uuid",
@@ -29,16 +30,34 @@ go_test(
     embed = [":webhook"],
     tags = ["requires_docker"],
     deps = [
+        "//agentplane/notification_service:config_go_proto",
         "//agentplane/notification_service/internal/mailbox/testing",
+        "//agentplane/notification_service/internal/sources/github/publication",
         "//agentplane/notification_service/internal/sources/github/publication/fanout",
-        "//agentplane/notification_service/internal/sources/github/settings",
         "//agentplane/notification_service/internal/sources/github/state",
         "//agentplane/notification_service/internal/subscriptionstore",
+        "//agentplane/notification_service/internal/testlog",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/migrations",
+        "//agentplane/testing/jsonassert",
+        "//agentplane/testing/listenertest",
         "//agentplane/testing/postgres",
         "//agentplane/testing/wakeups",
         "@com_github_google_uuid//:uuid",
+        "@org_golang_google_protobuf//proto",
+    ],
+)
+
+go_test(
+    name = "metrics_test",
+    srcs = ["metrics_test.go"],
+    embed = [":webhook"],
+    deps = [
+        "//agentplane/notification_service:config_go_proto",
+        "//agentplane/testing/metrics",
+        "@io_opentelemetry_go_otel_sdk_metric//metricdata",
+        "@org_golang_google_protobuf//proto",
+        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )

@@ -6,7 +6,7 @@ import {
 
 // The same keys determine what the client requests, reads and accepts in updates.
 const groups = {
-  common: ["lastTurnStatus", "projectionEpoch", "sandbox", "attached"],
+  common: ["lastTurnStatus", "projectionEpoch", "environmentName", "environmentUid", "attached"],
   detailed: ["lastEventAt"],
   open: ["lastModelActivityAt", "idleSince"],
 } as const;

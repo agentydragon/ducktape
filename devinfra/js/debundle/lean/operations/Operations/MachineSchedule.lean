@@ -1,0 +1,224 @@
+module
+
+public import Operations.MachineCheckpoint
+public import Operations.MachinePrefix
+public import Operations.MachineSegments
+public import Operations.OrderedExecution
+public import EsmSplit.CoreJS.HostPromise
+public import EsmSplit.CoreJS.StateMatch
+
+@[expose] public section
+
+namespace EsmSplit.Approaches.Operations.MachineFamily
+
+open CoreJS CoreJS.LinkedBehavior OrderedMachine
+
+variable {p q : Program}
+
+abbrev EqualPrefix (ready : State World.probe) (n : Nat) (us vs : List LinkedUnit) :=
+  ∀ w d, Machine.runUnits (n+8) us (linkState w d ready) =
+    Machine.runUnits (n+8) vs (linkState w d ready)
+
+/-- Cut after the last displaced executable unit. Unmatched units are
+still checked by the suffix proof. -/
+def exchangeCount (us vs : List LinkedUnit) : Nat :=
+  go us vs 0 0
+where
+  go : List LinkedUnit → List LinkedUnit → Nat → Nat → Nat
+    | a :: as, b :: bs, i, cut => go as bs (i+1) (if a.id == b.id then cut else i+1)
+    | _, _, _, cut => cut
+
+/-- The reusable part of an exchange. The caller proves the prefix
+either statically for every bound or just at the requested bound. -/
+structure Schedule (pair : CheckedProbePair p q) (count : Nat) : Prop where
+  ready : pair.before.ready = pair.after.ready
+  root : pair.before.ready.region = 0
+  changed : ((active pair.before).take count).map LinkedUnit.id ≠
+    ((active pair.after).take count).map LinkedUnit.id
+  tail : MachineExchange.Ordered ((active pair.before).drop count) ((active pair.after).drop count)
+
+def schedule (pair : CheckedProbePair p q) (count : Nat)
+    (rows : ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
+      StateMatch.probe pair.before.ready pair.after.ready) :
+    Except String (PLift (Schedule pair count)) := do
+  let some ⟨ready⟩ := initial
+    | throw "changed link state"
+  let .isTrue root := (inferInstance : Decidable (pair.before.ready.region = 0))
+    | throw "non-root region"
+  let us := rows.before.units
+  let vs := rows.after.units
+  let .isFalse changed := (inferInstance : Decidable
+      ((us.take count).map LinkedUnit.id = (vs.take count).map LinkedUnit.id))
+    | throw "expected an exchange"
+  let ⟨tail⟩ ← MachineExchange.checkOrdered (us.drop count) (vs.drop count)
+  return ⟨ready, root, by rwa [rows.before.active_eq, rows.after.active_eq],
+    by rwa [rows.before.active_eq, rows.after.active_eq]⟩
+
+/-- Keep the linked rows and the last displacement with a deferred suffix
+check. Placement and startup may use different prefix rules, but neither
+the suffix nor the initial heap comparison depends on the startup world. -/
+structure Prepared (p q : Program) where
+  pair : CheckedProbePair p q
+  rows : ScheduleRows pair
+  count : Nat
+  initial : Option (PLift (pair.before.ready = pair.after.ready))
+  suffix : Thunk (Except String (PLift (Schedule pair count)))
+
+def prepare (pair : CheckedProbePair p q) (rows : ScheduleRows pair)
+    (initial : Option (PLift (pair.before.ready = pair.after.ready)) :=
+      StateMatch.probe pair.before.ready pair.after.ready) : Prepared p q :=
+  let count := exchangeCount rows.before.units rows.after.units
+  ⟨pair, rows, count, initial, Thunk.mk fun _ => schedule pair count rows initial⟩
+
+theorem Schedule.activeBefore {pair : CheckedProbePair p q} {count n : Nat}
+    (c : Schedule pair count)
+    (w : World) (d : Display)
+    (exchanged : Machine.runUnits (n+2)
+      ((active pair.before).take count) (linkState w d pair.before.ready) =
+      Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready)) :
+    beforeJobs w d (n+2) p = beforeJobs w d (n+2) q := by
+  have initial : (linkState w d pair.before.ready).region = 0 := c.root
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d,
+    ← c.ready]
+  rw [filter_inert n (unitsOf pair.before.linked) _ initial,
+    filter_inert n (unitsOf pair.after.linked) _ initial]
+  let us := active pair.before
+  let vs := active pair.after
+  change Machine.runUnits (n+2) us _ = Machine.runUnits (n+2) vs _
+  rw [← List.take_append_drop count us, ← List.take_append_drop count vs,
+    MachineExchange.append, MachineExchange.append, c.tail.runs w n,
+    M.bind_apply, M.bind_apply, exchanged]
+
+theorem Schedule.before {pair : CheckedProbePair p q} {count n : Nat}
+    (c : Schedule pair count)
+    (exchanged : EqualPrefix pair.before.ready n
+      ((active pair.before).take count) ((active pair.after).take count)) (w : World) (d : Display) :
+    beforeJobs w d (n+8) p = beforeJobs w d (n+8) q :=
+  c.activeBefore (n := n+6) w d (exchanged w d)
+
+/-- Below the cost of an inert row, compare the original schedules.
+Only then can an exchange proof on the active prefixes take over. -/
+theorem Schedule.beforeAllAt {pair : CheckedProbePair p q} {count : Nat}
+    (c : Schedule pair count)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true)
+    (w : World) (d : Display)
+    (exchanged : ∀ n,
+      Machine.runUnits (n+2) ((active pair.before).take count) (linkState w d pair.before.ready) =
+      Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready))
+    (fuel : Nat) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  have higher := fun n => c.activeBefore (n := n) w d (exchanged n)
+  simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d,
+    link_from_probe pair.after w d, ← c.ready] at higher ⊢
+  exact runUnits_from_two empty higher fuel (fun _ => start)
+
+theorem Schedule.beforeAll {pair : CheckedProbePair p q} {count : Nat}
+    (c : Schedule pair count)
+    (empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty)
+    (start : sameStart (unitsOf pair.before.linked) (unitsOf pair.after.linked) = true)
+    (exchanged : ∀ w d n,
+      Machine.runUnits (n+2) ((active pair.before).take count) (linkState w d pair.before.ready) =
+      Machine.runUnits (n+2) ((active pair.after).take count) (linkState w d pair.before.ready))
+    (w : World) (d : Display) (fuel : Nat) :
+    beforeJobs w d fuel p = beforeJobs w d fuel q := by
+  exact c.beforeAllAt empty start w d (exchanged w d) fuel
+
+structure Checked (p q : Program) : Type where
+  sameExports : SameExports p q
+  before : SameScheduleFrom 0 p q
+
+theorem Checked.run (c : Checked p q) (w : World) (d : Display) (fuel : Nat) :
+    Machine.runProgram w d fuel p = Machine.runProgram w d fuel q :=
+  MachineCheckpoint.transfer (c.before w d fuel)
+
+/-- Exact placement has already checked the public cells and both full
+schedules. These facts say nothing about the one-tick transition. -/
+structure Boundary (pair : CheckedProbePair p q) : Prop where
+  exported : SameExports p q
+  empty : (unitsOf pair.before.linked).isEmpty = (unitsOf pair.after.linked).isEmpty
+
+/-- Check the suffix in both paths. Without placement evidence, preserve
+the standalone order: public cells, suffix, then full-schedule emptiness. -/
+def checkedSuffix (work : Prepared p q) (saved : Option (PLift (Boundary work.pair))) :
+    Except String (PLift (Schedule work.pair work.count ∧ Boundary work.pair)) := do
+  let pair := work.pair
+  let rows := work.rows
+  if let some ⟨boundary⟩ := saved then
+    let ⟨checked⟩ ← work.suffix.get
+    return ⟨checked, boundary⟩
+  let .isTrue publicNames := (inferInstance : Decidable (exportsMatchFrom pair.before pair.after = true))
+    | throw "changed public cells"
+  let ⟨checked⟩ ← work.suffix.get
+  let .isTrue empty := (inferInstance : Decidable (rows.before.full.isEmpty = rows.after.full.isEmpty))
+    | throw "different empty schedules"
+  return ⟨checked, pair.sameExports publicNames, by rwa [rows.before.all_eq, rows.after.all_eq]⟩
+
+/-- The layout may rely on a deployment condition. Export identity is
+unconditional; the job checkpoint requires evidence for this world. -/
+structure CheckedFor (worlds : World → Prop) (p q : Program) : Prop where
+  sameExports : SameExports p q
+  before : ∀ w, worlds w → ∀ d fuel, beforeJobs w d fuel p = beforeJobs w d fuel q
+
+abbrev PrefixRuns (worlds : World → Prop) (ready : State World.probe) (us vs : List LinkedUnit) :=
+  ∀ w, worlds w → ∀ d n, Machine.runUnits (n+2) us (linkState w d ready) =
+    Machine.runUnits (n+2) vs (linkState w d ready)
+
+/-- Check the link, original first tick and ordered suffix once. The caller
+can try several rules on the same slices; lifting a successful comparison
+preserves exactly the world condition under which it was proved. -/
+def checkWithFor {α : Type} (work : Prepared p q)
+    (verify : ∀ us vs : List LinkedUnit,
+      (∀ worlds, PrefixRuns worlds work.pair.before.ready us vs → CheckedFor worlds p q) →
+        Except String α)
+    (saved : Option (PLift (Boundary work.pair)) := none) :
+    Except String α := do
+  let rows := work.rows
+  let count := work.count
+  let evidence ← checkedSuffix work saved
+  let checked := evidence.down.left
+  let boundary := evidence.down.right
+  let left := rows.before.full
+  let right := rows.after.full
+  let .isTrue start := (inferInstance : Decidable (sameStart left right = true))
+    | throw "unsupported initial machine transition"
+  verify (rows.before.units.take count) (rows.after.units.take count) fun _ runs =>
+    ⟨boundary.exported, fun w hw d => checked.beforeAllAt boundary.empty
+      (by rwa [rows.before.all_eq, rows.after.all_eq]) w d
+      (by rw [rows.before.active_eq, rows.after.active_eq]; exact runs w hw d)⟩
+
+def CheckedFor.unconditional (checked : CheckedFor (fun _ => True) p q) : Checked p q :=
+  ⟨checked.sameExports, fun w => checked.before w trivial⟩
+
+def checkWith (work : Prepared p q)
+    (verify : ∀ us vs : List LinkedUnit, Except String (PLift (∀ w d n,
+      Machine.runUnits (n+2) us (linkState w d work.pair.before.ready) =
+      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready))))
+    (saved : Option (PLift (Boundary work.pair)) := none) :
+    Except String (Checked p q) := do
+  checkWithFor work (saved := saved) fun us vs lift => do
+    let ⟨runs⟩ ← verify us vs
+    return (lift (fun _ => True) (fun w _ => runs w)).unconditional
+
+/-- Only spreads need native iteration. The prefix check itself
+validates each lexical read and allocation in the reached state. -/
+def comparePrefix (work : Prepared p q) (ps : List HostPromise) (us vs : List LinkedUnit) :
+    Except String (PLift (∀ w d n,
+      Machine.runUnits (n+2) us (linkState w d work.pair.before.ready) =
+      Machine.runUnits (n+2) vs (linkState w d work.pair.before.ready))) := do
+  let rows := work.rows
+  let nativeSpread := ps.contains .nativeArrayIteration &&
+    MachineDenseSpread.closedSpread rows.before.units && MachineDenseSpread.closedSpread rows.after.units
+  let some ⟨same⟩ := MachinePrefix.compare? work.pair.before.ready us vs nativeSpread
+    | throw "incompatible machine prefix budgets"
+  return ⟨fun w d n => same w d (n+2)⟩
+
+def checkPair (work : Prepared p q) (ps : List HostPromise)
+    (saved : Option (PLift (Boundary work.pair)) := none) :
+    Except String (Checked p q) :=
+  checkWith work (comparePrefix work ps) saved
+
+end EsmSplit.Approaches.Operations.MachineFamily
+
+end

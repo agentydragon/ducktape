@@ -82,6 +82,14 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 	ctx := grpc.NewContextWithServerTransportStream(sessionCallContext(r, callCtx), transport)
 
 	request := openLifecycleSession("harness-host", filepath.Join(workspace, "project"))
+	pinned := &harnesshostpb.DeliveryGuard{PlacementGeneration: 1, EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), Continuation: &harnesshostpb.NativeContinuation{
+		HarnessStoreUid: "c806968a-ece4-4cad-a891-62f0ad175de9", NativeSessionId: "original", Harness: request.Spec.GetPlacement().GetEnvironmentHosted().GetHarness(),
+	}}
+	if _, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
+		Guard: pinned, SessionId: request.SessionId, Spec: request.Spec, ExecutionIdentity: request.ExecutionIdentity,
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("missing original store: %v", err)
+	}
 	created, err := host.CreateSession(ctx, &harnesshostpb.CreateSessionRequest{
 		SessionId: request.SessionId, Spec: request.Spec, SetupScript: request.SetupScript,
 		ExecutionIdentity: request.ExecutionIdentity,
@@ -137,6 +145,11 @@ func TestHarnessHostCommandsAndCurrentStateWatch(t *testing.T) {
 		break
 	}
 
+	if _, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
+		Guard: pinned, SessionId: request.SessionId, CommandId: "host-input", Text: "wrong store",
+	}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong continuation: %v", err)
+	}
 	input, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{
 		SessionId: request.SessionId, CommandId: "host-input", Text: "hello",
 	})
@@ -250,10 +263,10 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 	}
 	releaseBatch()
 	// Quiesce closes the Session fence before the waiting command reaches its durable write.
-	if err := <-firstDone; status.Code(err) != codes.Aborted {
+	if err := waitResult(t, firstDone, "in-flight HarnessHost admission"); status.Code(err) != codes.Aborted {
 		t.Fatalf("in-flight HarnessHost admission = %v, want Aborted after draining", err)
 	}
-	if err := <-lateDone; status.Code(err) != codes.Aborted {
+	if err := waitResult(t, lateDone, "late HarnessHost admission"); status.Code(err) != codes.Aborted {
 		t.Fatalf("HarnessHost SubmitInput after Quiesce = %v, want Aborted", err)
 	}
 	if record, err := s.EventJournal().GetCommand(ctx, "after-quiesce"); err != nil || record != nil {
@@ -268,4 +281,39 @@ func TestHarnessHostQuiesceDrainsInFlightCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitLifecycle(t, r, func() bool { return currentSessionLifecycleStatus(r).Stage == lifecycle.Quiesced }, "Quiesce to finish after the exact seal acknowledgement")
+}
+
+func TestFenceRetiresOnlyTheExpectedPlacement(t *testing.T) {
+	r, s := lifecycleTestSession(t)
+	host := &harnessHost{runtime: r}
+	ctx := sessionCallContext(r, t.Context())
+	guard := &harnesshostpb.DeliveryGuard{EnvironmentUid: r.config.Launch.GetSandbox().GetUid(), PlacementGeneration: 1}
+	stale := &harnesshostpb.DeliveryGuard{EnvironmentUid: guard.EnvironmentUid, PlacementGeneration: 2}
+	fence := func(g *harnesshostpb.DeliveryGuard) error {
+		_, err := host.FenceSession(ctx, &harnesshostpb.FenceSessionRequest{SessionId: s.ID(), Guard: g})
+		return err
+	}
+	submit := func(g *harnesshostpb.DeliveryGuard) error {
+		_, err := host.SubmitInput(ctx, &harnesshostpb.SubmitInputRequest{SessionId: s.ID(), CommandId: "late", Text: "late", Guard: g})
+		return err
+	}
+	if err := fence(stale); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong fence: %v", err)
+	}
+	if err := submit(stale); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("wrong generation: %v", err)
+	}
+	for range 2 {
+		if err := fence(guard); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, g := range []*harnesshostpb.DeliveryGuard{guard, nil} {
+		if err := submit(g); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("retired placement: %v", err)
+		}
+	}
+	if cmd, err := s.EventJournal().GetCommand(ctx, "late"); err != nil || cmd != nil {
+		t.Fatalf("late command reached journal: %v, %v", cmd, err)
+	}
 }

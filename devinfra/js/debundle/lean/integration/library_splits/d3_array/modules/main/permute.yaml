@@ -1,0 +1,3 @@
+source_matches:
+  - match: "function permute(values, indices) { return Array.from(indices, position => values[position]); }"
+    bindings: [permute]

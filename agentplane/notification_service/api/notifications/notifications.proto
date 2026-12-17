@@ -63,6 +63,18 @@ service Notifications {
     option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
   }
 
+  // Follow this provider's source status for Session Dispatcher subscriptions, by Dispatcher subscription ID.
+  // The first frame is a snapshot and subsequent frames are deltas. Only a Dispatcher watch this provider
+  // follows is shown; legacy subscriptions never are, and an ID not followed yet is absent. A shown
+  // subscription has no `session_id`, `idempotency_key`, `version` or `expires_at`: the provider does not
+  // know the destination Session. `cancelled` and `expired` describe the provider's short scheduling lease,
+  // which lapses once the Dispatcher stops listing the watch; take the lifecycle from the Dispatcher.
+  //
+  // Only the configured `operator_reader_services` SVIDs may call this. Workload Identities are refused: proving
+  // a Dispatcher subscription's ownership needs the Dispatcher, which this service does not ask here.
+  rpc WatchProviderSubscriptionStatus(WatchProviderSubscriptionStatusRequest) returns (stream WatchSubscriptionsResponse) {
+    option (google.api.http) = {get: "/v1/providerSubscriptions:watch"};
+  }
 }
 
 message CreateSubscriptionRequest {
@@ -124,6 +136,10 @@ message CancelSubscriptionResponse {
 }
 
 message WatchSubscriptionsRequest { string session_id = 1; }
+message WatchProviderSubscriptionStatusRequest {
+  // 1 to 64 distinct Session Dispatcher subscription IDs (UUIDs).
+  repeated string subscription_ids = 1;
+}
 message SubscriptionSnapshot { repeated Subscription subscriptions = 1; }
 message SubscriptionDelta {
   repeated Subscription upserted = 1;
@@ -150,9 +166,9 @@ message Source {
 message ActionsSource {
   // UUID of an Action request the caller owns.
   string request_id = 1;
-  // Replay starts after this event sequence, 0 to 2147483647; 0 replays from the first. It is the request's own
-  // sequence, not a mailbox cursor.
-  int32 after_sequence = 2;
+  // Replay starts after this event sequence, from 0; 0 replays from the first. It is the request's own sequence,
+  // not a mailbox cursor.
+  int64 after_sequence = 2;
 }
 
 // Activity on one GitHub subject. Webhook events are delivered from the service's GitHub App; generated
@@ -160,7 +176,8 @@ message ActionsSource {
 // subscription was created are not delivered. A subscriber joining an already-conflicted pull request may receive
 // a snapshot of a cached current observation made before creation; this is not replay of transition history.
 message GitHubSource {
-  // `owner/name`, at most 200 characters.
+  // `owner/name`, at most 200 characters. All events and repairs stay in this repository.
+  // For a PR this is the base repository, even when the head comes from another repository.
   string repository = 1;
   GitHubSubject subject = 2;
   // Which events and actions to deliver, at most 32 filters. Empty selects the subject's defaults: an issue's
@@ -293,7 +310,7 @@ enum SourceFailureKind {
 // belongs here once, not copied into each subscription. A cancelled subscription can still show observations
 // kept for another subscriber.
 message GitHubStatus {
-  // The App, installation and repository grants that cover the subscription.
+  // The access observation for the subscription's bound App, installation and repository.
   repeated GitHubAccessStatus access = 1;
   GitHubSubjectStatus subject = 2;
   // Independent current check-run and commit-status refresh states for this subject and installation.
@@ -301,6 +318,9 @@ message GitHubStatus {
   GitHubRefreshStatus commit_statuses = 4;
   // Current review refresh state for this pull request and installation.
   GitHubRefreshStatus reviews = 5;
+  // Conversation comments and inline review comments have separate API reads and backoff.
+  GitHubRefreshStatus issue_comments = 6;
+  GitHubRefreshStatus review_comments = 7;
 }
 
 // The refresh state of one category of current GitHub observations.

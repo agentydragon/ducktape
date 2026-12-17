@@ -1,11 +1,14 @@
 module
 
 public import EditorInit.Page
-public import EsmSplit.CoreJS.Run
+import EsmSplit.CoreJS.Machine
 
 public section
 
 open CoreJS
+
+private def machineExpr (expression : Expr) : M (EditorInit.page "https://example.test" {}) Val :=
+  Machine.run 200 (.expr ⟨[], .undef, none⟩ expression, []) >>= Machine.Ret.val?
 
 private def listener : Expr :=
   .func (.mk (.fixed "listener") .normal false ["type", "flags", "target", "event"] [
@@ -49,20 +52,18 @@ private def program : Program :=
     .expr (.callMethod (.host "window") (.str "addEventListener") [.str "click", .var "bound"])]
 
 private def boundApply : M (EditorInit.page "https://example.test" {}) Val := do
-  let eval := evalExpr 200 ⟨[], .undef, none⟩
-  let function ← eval (.func (.mk (.fixed "add") .normal false ["first", "second"]
+  let function ← machineExpr (.func (.mk (.fixed "add") .normal false ["first", "second"]
     [.ret (.binary .add (.var "first") (.var "second"))]))
-  let bound ← callFn 200 (.host "Function.prototype.bind") function [.null, .num 4]
-  let arguments ← eval (.arr [.num 3])
-  callFn 200 (.host "Function.prototype.apply") bound [.undef, arguments]
+  let bound ← Machine.call 200 (.host "Function.prototype.bind") function [.null, .num 4]
+  let arguments ← machineExpr (.arr [.num 3])
+  Machine.call 200 (.host "Function.prototype.apply") bound [.undef, arguments]
 
 private def bindSetPrototypeOf : M (EditorInit.page "https://example.test" {}) (List Val) := do
-  let eval := evalExpr 200 ⟨[], .undef, none⟩
-  let call := callFn 200
+  let call := Machine.call 200
   let object := Expr.get (.host "window") (.str "Object")
-  let target ← eval (.logical .or (.get object (.str "setPrototypeOf")) .null)
-  let receiver ← eval (.obj [])
-  let parent ← eval (.obj [.init (.str "inherited") (.str "from prototype")])
+  let target ← machineExpr (.logical .or (.get object (.str "setPrototypeOf")) .null)
+  let receiver ← machineExpr (.obj [])
+  let parent ← machineExpr (.obj [.init (.str "inherited") (.str "from prototype")])
   let bind ← getProp call target (.str "bind")
   let bound ← call bind target [.undef, receiver]
   let name ← getProp call bound (.str "name")
@@ -74,14 +75,13 @@ private def bindSetPrototypeOf : M (EditorInit.page "https://example.test" {}) (
   return [name, length, inherited]
 
 private def readReplacedNativeBind : M (EditorInit.page "https://example.test" {}) Val := do
-  let eval := evalExpr 200 ⟨[], .undef, none⟩
-  let call := callFn 200
-  let prototype ← eval (.prim .getPrototypeOf [listener])
+  let call := Machine.call 200
+  let prototype ← machineExpr (.prim .getPrototypeOf [listener])
   setProp call prototype (.str "bind") (.num 42)
   let replaced ← getProp call prototype (.str "bind")
   unless replaced == .num 42 do unknown "could not replace Function.prototype.bind"
   let object := Expr.get (.host "window") (.str "Object")
-  eval (.get (.get object (.str "setPrototypeOf")) (.str "bind"))
+  machineExpr (.get (.get object (.str "setPrototypeOf")) (.str "bind"))
 
 def main : IO Unit := do
   let state := {initialState (EditorInit.page "https://example.test" {}) 1 [] with region := 1}
@@ -104,7 +104,7 @@ def main : IO Unit := do
       throw (IO.userError reason.message)
   | _ => throw (IO.userError "native bind lookup ignored the replacement on Function.prototype")
 
-  match runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
+  match Machine.runProgram (EditorInit.page "https://example.test" {}) [] 1000 program with
   | .ok _ state =>
     unless state.world.state.events.calls.size == 1 do
       throw (IO.userError "bound listener was not retained")

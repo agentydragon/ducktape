@@ -1,0 +1,11 @@
+source_matches:
+  - match: "CardinalClosed.prototype = { areaStart: noop, ANYTHING, point: AST_CONTAINS_BINDING(cardinalPoint) };"
+    bindings: [CardinalClosed]
+  - match: "CardinalClosed.prototype = EXPR;"
+    claim_statement: true
+  - match: |
+      var curveCardinalClosed = (function custom(tension) {
+        AST_CONTAINS_BINDING(CardinalClosed);
+        return curve.tension = EXPR, curve;
+      })(ARGS);
+    bindings: [curveCardinalClosed]

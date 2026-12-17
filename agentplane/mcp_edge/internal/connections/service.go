@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
@@ -73,7 +74,7 @@ func (s *Service) operator(ctx context.Context) Operator {
 }
 
 func parseConnectionID(value string) (uuid.UUID, error) {
-	id, err := uuid.Parse(value)
+	id, err := canonicaluuid.Parse(value)
 	if err != nil {
 		return uuid.Nil, invalid("connection_id must be a UUID")
 	}
@@ -97,19 +98,15 @@ func displayName(name string) (string, error) {
 	return trimmed, nil
 }
 
-func parseIdentity(field string, identity *identitypb.Identity) (auth.Identity, error) {
-	if identity.GetName() == "" || identity.GetUid() == "" {
-		return auth.Identity{}, invalid("%s must set both name and UID", field)
+func parseIdentity(field, uid string) (auth.Identity, error) {
+	if uid == "" {
+		return auth.Identity{}, invalid("%s must set a UID", field)
 	}
-	return auth.Identity{Name: identity.GetName(), UID: identity.GetUid()}, nil
+	return auth.Identity{UID: uid}, nil
 }
 
 func identityRef(identity auth.Identity) *identitypb.Identity {
 	return &identitypb.Identity{Name: identity.Name, Uid: identity.UID}
-}
-
-func serviceAccount(account auth.Account) *identitypb.ServiceAccount {
-	return &identitypb.ServiceAccount{Namespace: account.Namespace, Name: account.Name}
 }
 
 func timestamp(t *time.Time) *timestamppb.Timestamp {
@@ -148,9 +145,6 @@ func connectionView(c connection) (*pb.Connection, error) {
 			Issuer: g.issuer, ClientId: g.clientID, Status: grantStatus,
 			CreatedAt:   timestamppb.New(g.createdAt),
 			ActivatedAt: timestamp(g.activatedAt), RevokedAt: timestamp(g.revokedAt),
-		}
-		if g.caller != nil {
-			apiGrant.Caller = serviceAccount(*g.caller)
 		}
 		if g.identity != nil {
 			apiGrant.Identity = identityRef(*g.identity)
@@ -243,7 +237,7 @@ func (s *Service) RebindConnection(ctx context.Context, request *pb.RebindConnec
 	if err := checkVersion("expected_version", request.GetExpectedVersion()); err != nil {
 		return nil, err
 	}
-	identity, err := parseIdentity("identity", request.GetIdentity())
+	identity, err := parseIdentity("identity_uid", request.GetIdentityUid())
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +284,10 @@ func parseDecision(request *pb.DecideConnectionEnrollmentRequest) (decision, err
 	case *pb.DecideConnectionEnrollmentRequest_Deny:
 		return d, nil
 	case *pb.DecideConnectionEnrollmentRequest_Allow:
-		identity, err := parseIdentity("allow.identity", choice.Allow.GetIdentity())
+		if choice.Allow == nil {
+			return d, invalid("allow is required")
+		}
+		identity, err := parseIdentity("allow.identity_uid", choice.Allow.GetIdentityUid())
 		if err != nil {
 			return decision{}, err
 		}

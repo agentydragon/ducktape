@@ -221,19 +221,19 @@ test("refuse to initialize a binding whose hoisted observers a crossed unit hand
 });
 
 test("report the direct schedule obligation and the units it would move across", () => {
-  const verdict = rejectMove(
-    'import "./empty.mjs"; function peek() { return table; } console.log(peek()); const table = 2; export { table };',
-    [3],
-    /the linked state already exposes the region of unit 3/,
-    { "empty.mjs": "" },
-    ["entry.mjs"]
-  );
+  const code =
+    'import "./empty.mjs"; function peek() { return table; } console.log(peek()); const table = 2; export { table };';
+  const verdict = rejectMove(code, [3], /the linked state already exposes the region of unit 3/, { "empty.mjs": "" }, [
+    "entry.mjs",
+  ]);
   assert.equal(verdict.refusal.primaryCause, "direct");
   const { obligation, namedUnits, movedUnits, crossedUnits, regionWitness } = verdict.refusal.scheduleFailure;
   assert.match(obligation, /the linked state already exposes the region of unit 3/);
   assert.ok(namedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
   assert.ok(movedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
   assert.ok(crossedUnits.length > 0, JSON.stringify(verdict.refusal.scheduleFailure));
+  const pivot = namedUnits.find(({ id }) => id === regionWitness.pivotUnit);
+  assert.equal(code.slice(...pivot.source.range), "table = 2");
   assert.equal(regionWitness.unit, 3);
   assert.equal(regionWitness.region, 4);
   assert.equal(regionWitness.pivotUnit, 3);

@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/grpcserver"
@@ -59,11 +60,7 @@ func TestSVIDListenerRefusesAdversarialLeavesBeforeHandler(t *testing.T) {
 			// Only the certificate presented to the server changes. Destination
 			// verification stays enabled with the transport's pinned service URI.
 			clientTLS.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return &pair, nil }
-			connection, err := grpc.NewClient(address, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = connection.Close() })
+			connection := grpcserver.NewClient(t, address, grpc.WithTransportCredentials(credentials.NewTLS(clientTLS)), grpc.WithNoProxy())
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			ctx = metadata.NewOutgoingContext(ctx, metadata.Pairs("x-agentplane-subject", "test/attacker"))
@@ -118,10 +115,12 @@ func TestSharedListenerKeepsWorkloadAndServiceGrantsSeparate(t *testing.T) {
 	}
 	ca := transporttesting.NewCA(t)
 	serverFiles := ca.Issue(t, peertls.HistoryIngressURI)
-	config := authlistener.Config{ListenAddress: ":443", TLS: &authlistener.TLS{CertFile: serverFiles.CertFile, KeyFile: serverFiles.KeyFile}, Auth: []*authlistener.SPIFFEAuth{
-		{CAFile: serverFiles.CAFile},
-	}}
-	serverCredentials, err := config.ServerCredentialsWithServices(peertls.HistoryIngressURI)
+	config := &listenerconfig.Listener{
+		ListenAddress: new(":443"),
+		Tls:           &listenerconfig.TLS{CertFile: new(serverFiles.CertFile), KeyFile: new(serverFiles.KeyFile)},
+		Auth:          []*listenerconfig.Auth{{Mode: new(authlistener.SPIFFE), CaFile: new(serverFiles.CAFile)}},
+	}
+	serverCredentials, err := authlistener.ServerCredentialsWithServices(config, peertls.HistoryIngressURI)
 	if err != nil {
 		t.Fatal(err)
 	}

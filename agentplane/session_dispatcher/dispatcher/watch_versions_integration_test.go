@@ -15,6 +15,7 @@ import (
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
+	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"k8s.io/apimachinery/pkg/util/sets"
@@ -73,14 +74,14 @@ func testSessionDispatchFilter(session string, ids ...string) *dispatcherpb.Disp
 
 func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 5)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-resume-session")
 	for _, id := range []string{"test-resume-a", "test-resume-b", "test-resume-c"} {
 		if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-resume-sandbox", sandboxUID, input(id, "test-input")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	watch := startVersionWatch(t, ctx, queueStore, hub, filter, "")
 	first := watch.next(t)
 	if first.GetDispatch().GetCommandId() != "test-resume-a" {
@@ -89,7 +90,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 	// Disconnect after a receipt, before acknowledging the snapshot checkpoint. A new
 	// process must resume from this frame without skipping the rest of the snapshot.
 	watch.stop(t)
-	resumed := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testWatchHub(t, queueStore), filter, first.GetResumeToken())
+	resumed := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, first.GetResumeToken())
 	for _, id := range []string{"test-resume-b", "test-resume-c"} {
 		if got := resumed.next(t).GetDispatch().GetCommandId(); got != id {
 			t.Fatalf("resumed receipt = %s, want %s", got, id)
@@ -107,7 +108,7 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The replacement service reads terminal changes from the retained Session.
-	restarted := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testWatchHub(t, queueStore), filter, checkpoint.GetResumeToken())
+	restarted := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, checkpoint.GetResumeToken())
 	var ids []string
 	var deletionToken string
 	for {
@@ -118,15 +119,15 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		}
 		row := frame.GetDispatch()
 		ids = append(ids, row.GetCommandId())
-		if row.GetSandbox() != "test-resume-sandbox" || row.GetSandboxUid() != sandboxUID {
+		if row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("retained receipt lost its exact Sandbox: %v", row)
 		}
-		want := dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED
+		want := dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER
 		if row.GetCommandId() == "test-resume-b" {
 			want = dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER
 		}
 		if row.GetState() != want {
-			t.Fatalf("retained terminal receipt: %v", row)
+			t.Fatalf("retained receipt: %v", row)
 		}
 	}
 	slices.Sort(ids)
@@ -140,10 +141,24 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 		t.Fatal("deletions replayed after their checkpoint")
 	}
 	empty.stop(t)
-	// A fresh legacy caller still sees retained deletion outcomes without sending a token.
-	fresh := startVersionWatch(t, ctx, queueStore, hub, &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_Sandbox{Sandbox: "test-resume-sandbox"}}, "")
+	// A same-name replacement must not enter the original Sandbox's list or watch.
+	const replacementUID = "00000000-0000-4000-8000-000000000002"
+	if _, err := enqueueWithSession(t, queueStore, ctx, "test-replacement", "test-resume-sandbox", replacementUID, input("test-replacement-command", "test-input")); err != nil {
+		t.Fatal(err)
+	}
+	original := &dispatcherpb.DispatchFilter{Scope: &dispatcherpb.DispatchFilter_EnvironmentUid{EnvironmentUid: sandboxUID}}
+	rows, err := queueStore.ListDispatchesForCaller(ctx, original, testStoreCaller())
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("original Sandbox list: %v, %v", rows, err)
+	}
+	for _, row := range rows {
+		if row.GetEnvironmentUid() != sandboxUID {
+			t.Fatalf("unexpected Sandbox in original list: %v", row)
+		}
+	}
+	fresh := startVersionWatch(t, ctx, queueStore, hub, original, "")
 	for range 3 {
-		if row := fresh.next(t).GetDispatch(); row == nil || row.GetSandboxUid() != sandboxUID {
+		if row := fresh.next(t).GetDispatch(); row == nil || row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("fresh Sandbox snapshot omitted retained deletion: %v", row)
 		}
 	}
@@ -155,13 +170,13 @@ func TestVersionWatchResumesAfterDisconnectAndServiceRestart(t *testing.T) {
 
 func TestWatchRequestedCommandAndLegacyDeletionReceipt(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 5)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
 	cmd := input("test-filtered-command", "stored before delivery")
 	filter := testSessionDispatchFilter("test-filtered-session", cmd.GetCommandId())
 	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-filtered-sandbox", sandboxUID, cmd); err != nil {
 		t.Fatal(err)
 	}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	summary := startVersionWatch(t, ctx, queueStore, hub, filter, "")
 	if got := summary.next(t).GetDispatch(); got.GetCommandId() != cmd.GetCommandId() || got.GetCommand() != nil {
 		t.Fatalf("summary watch: %v", got)
@@ -181,14 +196,14 @@ func TestWatchRequestedCommandAndLegacyDeletionReceipt(t *testing.T) {
 
 func TestVersionWatchResumesOnlyChangedRowsAndRejectsDifferentFilter(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 5)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-delta-session", "test-delta-a", "test-delta-b")
 	for _, id := range filter.GetCommandIds() {
 		if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-delta-sandbox", sandboxUID, input(id, "test-input")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	hub := testWatchHub(t, queueStore)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	watch := startVersionWatch(t, ctx, queueStore, hub, filter, "")
 	watch.next(t)
 	watch.next(t)
@@ -249,11 +264,7 @@ func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *test
 		t.Fatal(err)
 	}
 	listenerURL := postgres.URLWithApplicationName(t, databaseURL, "test-dispatch-retention-reconnect")
-	hub, err := wakeups.Listen(t.Context(), listenerURL.String(), store.NotifyChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hub.Close() })
+	hub := testwakeups.NewHub(t, listenerURL.String(), store.NotifyChannel)
 	watchCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream := &pausedCheckpointWatch{channelWatch: &channelWatch{ctx: watchCtx, frames: make(chan *dispatcherpb.WatchDispatchesResponse, 8)}, release: make(chan struct{})}
@@ -292,7 +303,7 @@ func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *test
 	if len(stream.frames) != 0 {
 		t.Fatal("expired stream sent a checkpoint covering the missing deletion")
 	}
-	err = service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: filter, ResumeToken: token}, &collectedWatch{ctx: ctx})
+	err := service.WatchDispatches(&dispatcherpb.WatchDispatchesRequest{Filter: filter, ResumeToken: token}, &collectedWatch{ctx: ctx})
 	if status.Code(err) != codes.OutOfRange || !strings.Contains(status.Convert(err).Message(), "resync") {
 		t.Fatalf("expired resumed stream: %v", err)
 	}
@@ -311,16 +322,16 @@ func TestVersionWatchReportsExpiredCoverageOnResumeAndReconnectingStream(t *test
 	fresh.stop(t)
 }
 
-func TestVersionWatchReplicasReadTerminalReceiptsFromHubWakeup(t *testing.T) {
+func TestVersionWatchReplicasReadHeldReceiptsFromHubWakeup(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 5)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
 	filter := testSessionDispatchFilter("test-replicas-session")
 	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-replicas-sandbox", sandboxUID, input("test-replicas-command", "test-input")); err != nil {
 		t.Fatal(err)
 	}
 	var replicas []*versionWatch
 	for range 2 {
-		watch := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testWatchHub(t, queueStore), filter, "")
+		watch := startVersionWatch(t, ctx, store.NewStore(queueStore.DB, 5), testwakeups.NewHub(t, databaseURL, store.NotifyChannel), filter, "")
 		if watch.next(t).GetDispatch() == nil || watch.next(t).GetCaughtUp() == nil {
 			t.Fatal("replica did not finish its snapshot")
 		}
@@ -332,7 +343,7 @@ func TestVersionWatchReplicasReadTerminalReceiptsFromHubWakeup(t *testing.T) {
 	}
 	for replica, watch := range replicas {
 		row := watch.next(t).GetDispatch()
-		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED || row.GetReason() != "sandbox_deleted" || row.GetSandboxUid() != sandboxUID {
+		if row.GetCommandId() != "test-replicas-command" || row.GetState() != dispatcherpb.DeliveryState_DELIVERY_STATE_QUEUED_IN_DISPATCHER || row.GetReason() != "" || row.GetEnvironmentUid() != sandboxUID {
 			t.Fatalf("replica %d missed deletion: %v", replica, row)
 		}
 		if watch.next(t).GetCaughtUp() == nil {
@@ -344,8 +355,8 @@ func TestVersionWatchReplicasReadTerminalReceiptsFromHubWakeup(t *testing.T) {
 
 func TestVersionWatchIgnoresUnrelatedChangesUntilResumed(t *testing.T) {
 	ctx := admitted(t)
-	queueStore := testStore(t, 5)
-	hub := testWatchHub(t, queueStore)
+	queueStore, databaseURL := testStoreWithURL(t, 5)
+	hub := testwakeups.NewHub(t, databaseURL, store.NotifyChannel)
 	filter := testSessionDispatchFilter("test-own-scope")
 	// Opening the Session notifies its key, so it exists before the watch starts.
 	if _, err := enqueueWithSession(t, queueStore, ctx, filter.GetSessionId(), "test-own-sandbox", sandboxUID, input("test-own-first", "test-input")); err != nil {
