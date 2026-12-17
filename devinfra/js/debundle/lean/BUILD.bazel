@@ -3102,6 +3102,7 @@ lean_library(
         ":corejs_linked_pivot_check",
         ":corejs_linked_pivot_init",
         ":corejs_linked_pivot_reads",
+        ":corejs_linked_schedule_difference",
         ":corejs_literal_array",
         ":corejs_prefix_projection",
         ":corejs_ready_completion",

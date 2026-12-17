@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineFamily
 public import Operations.MachinePrefix
+public import Operations.OrderedPlacement
 
 @[expose] public section
 
