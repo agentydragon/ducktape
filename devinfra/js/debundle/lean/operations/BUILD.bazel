@@ -3890,6 +3890,16 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "operations_string_append_fallback_test",
+    src = "Operations/StringAppendFallbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_machine_string_append_placement",
+        "//devinfra/js/debundle/lean:corejs_exact_projected_swap",
+    ],
+)
+
+executable_test(
     name = "operations_string_append_placement_test",
     src = "Operations/StringAppendPlacementTest.lean",
     module_system = True,
