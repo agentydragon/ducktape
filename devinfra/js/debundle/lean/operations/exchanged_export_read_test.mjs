@@ -336,6 +336,7 @@ for (const [layout, prefix, operand, move] of [
     "tag`x`",
     { source: "entry.mjs", target: "tag.mjs", units: [0], importOrder: [] },
   ],
+  ["alias", "", "7", { ...graphReadbackTraceMove, units: [0, 1, 2, 3, 4, 6] }],
   ["exchange", "const left = 5; const right = 2;", "left + right", graphReadbackTraceMove],
   [
     "call",
@@ -367,13 +368,14 @@ for (const [layout, prefix, operand, move] of [
       }
       async function other() { return ${expected + 1}; }
       export const result = start();
-      export const late = 40;
+      ${layout === "alias" ? "export var seed = 40; export const spare = 5; export const late = seed;" : "export const late = 40;"}
       export const twin = ${expected};
       export const decoy = other();`
       );
+      const owner = layout === "alias" ? move.target : "entry.mjs";
       writeFileSync(
         operations,
-        JSON.stringify([move, { op: "rename", module: "entry.mjs", binding: "start", to: "renamedStart" }])
+        JSON.stringify([move, { op: "rename", module: owner, binding: "start", to: "renamedStart" }])
       );
       const run = spawnSync(process.env.OPERATIONS, ["--host-promise", "ecmascript", entry, operations, out], {
         encoding: "utf8",
@@ -398,6 +400,10 @@ for (const [layout, prefix, operand, move] of [
       assert.equal(emitted.status, 0, emitted.stdout + emitted.stderr);
       for (const file of [entry, path.join(out, "entry.mjs")]) {
         const api = await import(pathToFileURL(file));
+        if (layout === "alias") {
+          assert.equal(api.late, 40);
+          assert.equal(api.spare, 5);
+        }
         if (layout === "call") {
           assert.equal(api.alias, api.make);
           assert.equal(api.alias(), 7);
