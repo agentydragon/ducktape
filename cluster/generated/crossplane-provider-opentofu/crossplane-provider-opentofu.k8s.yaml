@@ -156,25 +156,6 @@ data:
           cluster: cluster
           user: opentofu-gitlab
     current-context: root
-  opentofu-haku-state: |
-    apiVersion: v1
-    kind: Config
-    clusters:
-      - name: cluster
-        cluster:
-          server: https://kubernetes.default.svc
-          certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-    users:
-      - name: opentofu-haku-state
-        user:
-          tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
-          as: system:serviceaccount:crossplane-system:opentofu-haku-state
-    contexts:
-      - name: root
-        context:
-          cluster: cluster
-          user: opentofu-haku-state
-    current-context: root
   opentofu-sso-providers: |
     apiVersion: v1
     kind: Config
