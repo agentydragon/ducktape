@@ -77,6 +77,9 @@ def archiver(scope: Construct, *, namespace: str, bucket: str) -> None:
         "repository": str(_DATA / "repository"),
         "live_window_days": "90",
         "delete_source": "true",
+        # SeaweedFS's HDDs are ~100% busy (llm_archive/docs/design.md § Operation); uncapped, the
+        # archiver reads ~6 MB/s.
+        "max_read_bytes_per_second": str(4_000_000),
     }
     job = k8s.KubeCronJob(
         scope,

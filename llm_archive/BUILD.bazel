@@ -78,6 +78,17 @@ py_test(
     ],
 )
 
+py_test(
+    name = "test_object_store",
+    srcs = ["test_object_store.py"],
+    deps = [
+        ":object_store",
+        "//:conftest",
+        "@pypi//pytest",
+        "@pypi//pytest_bazel",
+    ],
+)
+
 py_library(
     name = "demo_restore_drill",
     srcs = ["demo_restore_drill.py"],

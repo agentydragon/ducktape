@@ -95,7 +95,7 @@ def archive_objects(
 ) -> None:
     manifest = _manifest(objects)
     with borg.import_tar(name) as stream, tarfile.open(fileobj=stream, mode="w|", format=tarfile.PAX_FORMAT) as tar:
-        for obj, body in zip(objects, store.read_in_order([obj.key for obj in objects]), strict=True):
+        for obj, body in zip(objects, store.read_in_order(objects), strict=True):
             # tarfile copies exactly the declared size, so a longer body would be cut silently.
             if len(body) != obj.size:
                 raise SourceChangedError(f"{obj.key=} read {len(body)} bytes, listed {obj.size}")
