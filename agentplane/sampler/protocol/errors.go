@@ -77,6 +77,9 @@ type ProviderFailure struct {
 	Message string
 	// RetryAfter is the provider's hint; zero means none.
 	RetryAfter time.Duration
+	// HTTPStatus is the status of a response the provider refused before streaming; zero for failures in a stream
+	// or the transport.
+	HTTPStatus int
 	Cause      error
 }
 

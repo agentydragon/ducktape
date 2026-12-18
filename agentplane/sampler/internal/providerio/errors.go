@@ -76,7 +76,7 @@ func ProviderStatusError(ctx context.Context, response *http.Response, api proto
 	}
 	return &protocol.ProviderFailure{
 		Kind: statusFailureKind(status, envelope.Error), Message: message,
-		RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After")),
+		RetryAfter: ParseProviderRetryAfter(response.Header.Get("Retry-After")), HTTPStatus: status,
 	}
 }
 

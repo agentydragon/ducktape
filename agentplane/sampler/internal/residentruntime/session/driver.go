@@ -17,6 +17,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -31,6 +32,10 @@ type Driver struct {
 
 	codeHost *CodeModeHost
 	slot     Slot
+
+	// continuation is the Session's last completed response that a Responses request may continue. Only one
+	// provider call runs at a time per Driver.
+	continuation *responses.Continuation
 }
 
 type Dependencies struct {

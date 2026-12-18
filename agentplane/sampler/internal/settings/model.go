@@ -129,10 +129,6 @@ func withoutDefaults(message proto.Message) proto.Message {
 // CLEANUP(added 2026-12-17): remove once the deprecated strings are reserved.
 func toLegacyForm(message proto.Message) {
 	switch settings := message.(type) {
-	case *samplerconfig.Responses:
-		if settings.GetApiDialect() != samplerconfig.ResponsesDialect_RESPONSES_DIALECT_UNSPECIFIED {
-			settings.Dialect, settings.ApiDialect = proto.String(string(responsesDialect(settings))), nil
-		}
 	case *samplerconfig.ChatCompaction:
 		if replacement := settings.GetReplacement(); replacement.GetMessageRole() != samplerconfig.ChatRole_CHAT_ROLE_UNSPECIFIED {
 			replacement.Role, replacement.MessageRole = proto.String(string(chatcompletions.ReplacementRole(replacement))), nil

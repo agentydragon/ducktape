@@ -373,8 +373,12 @@ verified LLM ingress server and central sampler client SVID; SVID mode carries t
 Identity and Session delegation without an Authorization header. URLs cannot contain credentials,
 query strings or fragments. Callers cannot select connections. Responses settings declare a
 `lite` or `standard` dialect and may set `store: true` to send the Responses `store` field as
-true; requests still carry the full context. Anthropic settings declare native request features
-and require JSON exec. Unknown APIs, mixed API settings and invalid feature combinations are rejected.
+true. Stored routes may set `continuation: RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`: a sampling request then
+sends `previous_response_id` and only the items after the previous request's input and its response's output,
+provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
+move, and any other request carry the full context. A continued request the provider refuses before streaming is
+resent once in full within the same attempt. `store` and `continuation` do not affect model-change eligibility.
+Anthropic settings declare native request features and require JSON exec. Unknown APIs, mixed API settings and invalid feature combinations are rejected.
 
 The top-level startup failure log identifies the failed operation and error type. Settings
 validation also reports the static setting field and rule. Raw parser, filesystem, database and

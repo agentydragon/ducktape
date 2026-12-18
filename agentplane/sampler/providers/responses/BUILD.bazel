@@ -10,6 +10,7 @@ go_library(
     srcs = [
         "compaction.go",
         "config.go",
+        "continuation.go",
         "context.go",
         "observations.go",
         "provider.go",
@@ -36,6 +37,7 @@ go_test(
     name = "responses_test",
     size = "small",
     srcs = [
+        "continuation_test.go",
         "responses_test.go",
         "stored_test.go",
     ],

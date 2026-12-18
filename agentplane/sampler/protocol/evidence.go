@@ -55,6 +55,17 @@ func (HTTPResponseHead) Kind() eventpb.ExecutionProgress_Kind {
 	return eventpb.ExecutionProgress_KIND_PROVIDER_HTTP
 }
 
+// ProviderRequestContinuation records that the next provider request continued an earlier response: it named
+// PreviousResponseID and left out the first OmittedInputItems items of the recorded request's input.
+type ProviderRequestContinuation struct {
+	PreviousResponseID string `json:"previous_response_id"`
+	OmittedInputItems  int    `json:"omitted_input_items"`
+}
+
+func (ProviderRequestContinuation) Kind() eventpb.ExecutionProgress_Kind {
+	return eventpb.ExecutionProgress_KIND_PROVIDER_HTTP
+}
+
 func DisplayText(value string) string {
 	encoded := []byte(value)
 	if len(encoded) <= DisplayBytes {

@@ -517,6 +517,11 @@ message Responses {
     fields: ["api_dialect", "dialect"]
     required: true
   };
+  option (buf.validate.message).cel = {
+    id: "responses.continuation_store"
+    message: "continuation RESPONSES_CONTINUATION_PREVIOUS_RESPONSE requires store, so the provider keeps the response"
+    expression: "this.continuation != 1 || this.store"
+  };
 
   ResponsesDialect api_dialect = 2 [(buf.validate.field).enum = {
     defined_only: true
@@ -533,15 +538,29 @@ message Responses {
       ]
     }
   ];
-  // Sent as the Responses `store` field: whether the provider retains each response. Requests still carry the full
-  // context. CLIProxyAPI's Codex route overrides it to false.
+  // Sent as the Responses `store` field: whether the provider retains each response. Without `continuation`,
+  // requests still carry the full context. CLIProxyAPI's Codex route overrides it to false.
   bool store = 3;
+  // How a sampling request continues the provider's previous response. Absent: every request carries the full
+  // context. Compaction requests always do.
+  ResponsesContinuation continuation = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
 }
 
 enum ResponsesDialect {
   RESPONSES_DIALECT_UNSPECIFIED = 0;
   RESPONSES_DIALECT_LITE = 1;
   RESPONSES_DIALECT_STANDARD = 2;
+}
+
+enum ResponsesContinuation {
+  RESPONSES_CONTINUATION_UNSPECIFIED = 0;
+  // Send `previous_response_id` and only the items after the previous request's input and its response's output,
+  // when the rest of the request is unchanged. The resident Session keeps the previous response in memory, so the
+  // first request after a restart or lease move is full.
+  RESPONSES_CONTINUATION_PREVIOUS_RESPONSE = 1;
 }
 
 message AnthropicMessages {

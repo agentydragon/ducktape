@@ -258,6 +258,9 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.Models["claude"] = anthropicModel()
 			c.Models["claude"].ReasoningEfforts = []string{""}
 		}, "", "model.anthropic_reasoning_efforts"},
+		{"continuation without store", func(c *samplerconfig.Settings) {
+			c.Models["test-model"].Responses.Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
+		}, "", "responses.continuation_store"},
 		{"automatic compaction on standard Responses", func(c *samplerconfig.Settings) {
 			c.Models["test-model"].Responses.Dialect = proto.String("standard")
 			c.Models["test-model"].AutoCompactTokens = proto.Int32(250)
