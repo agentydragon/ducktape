@@ -270,6 +270,7 @@ py_library(
         ":svid_box",
         "//agentplane:subjects",
         "//agentplane/action_service:config_pb2",
+        "//agentplane/action_service/api/contracts:executor_kind_pb2",
         "//agentplane/app:config_pb2",
         "//agentplane/app:public_config_pb2",
         "//agentplane/env:config_pb2",
@@ -447,6 +448,7 @@ py_library(
     srcs = ["mcp_fixture_servers.py"],
     deps = [
         "//agentplane/action_service:config_pb2",
+        "//agentplane/action_service/api/contracts:executor_kind_pb2",
         "//agentplane/system_tests/k3s:namespaces",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s/agentplane:actions",

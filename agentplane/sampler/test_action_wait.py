@@ -21,6 +21,7 @@ from agentplane.action_service import config_pb2
 from agentplane.action_service.api.contracts import (
     action_service_pb2 as actions_pb,
     action_service_pb2_grpc as actions_rpc,
+    executor_kind_pb2,
     operator_action_service_pb2 as operator_pb,
     operator_action_service_pb2_grpc as operator_rpc,
 )
@@ -164,7 +165,7 @@ async def action_fixture(
                     title="Echo",
                     description="Wait for approval before echoing",
                     executor=config_pb2.Executor(
-                        kind="mcp",
+                        executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
                         description="Echo the supplied text",
                         config={"transport": "streamable-http", "url": f"{echo_origin}/mcp", "auth": "none"},
                     ),

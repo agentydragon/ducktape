@@ -69,6 +69,7 @@ from trust_manager_crds.io.cert_manager.trust import (
 
 # Aliased: several packages name their schema module `config_pb2`.
 from agentplane.action_service import config_pb2 as action_config
+from agentplane.action_service.api.contracts import executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.env import config_pb2 as env_config
 from agentplane.env.runtime.harness import Harness
@@ -403,14 +404,14 @@ def actions_props(
                 title="Sandbox",
                 description="Boxes that run as the calling ServiceAccount, and bounded commands in them.",
                 executor=action_config.Executor(
-                    kind="pod",
+                    executor_kind=executor_kind_pb2.EXECUTOR_KIND_POD,
                     description="Created and exec'd by this service, as the caller, in its own namespace.",
                     namespace=NAMESPACE,
                     templates={
                         **command_sandbox.TEMPLATES,
                         svid_box.TEMPLATE: "The command box on fixture images, with the agentplane CLI.",
                     },
-                    max_timeout_seconds=1800,
+                    max_timeout=duration_pb2.Duration(seconds=1800),
                     max_output_bytes=200_000,
                 ),
                 available=True,
