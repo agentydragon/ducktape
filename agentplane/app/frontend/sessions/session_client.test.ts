@@ -73,7 +73,7 @@ it.each([undefined, null, "", "setup"])(
     });
     expect(session.sessionId).toBe(id);
     expect(session.placementGeneration).toBe(9007199254740993n);
-    expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_WAITING);
+    expect(session.status?.materialization).toBe(SessionStatus_Materialization.WAITING);
   }
 );
 
@@ -97,7 +97,7 @@ it("looks up the same Session identity without repeating an uncertain Create", a
     code: 4,
   });
   const session = await getSession(id);
-  expect(session.status?.materialization).toBe(SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED);
+  expect(session.status?.materialization).toBe(SessionStatus_Materialization.ACCEPTED);
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
     "/environment-uids/uid/sessions",
     `/upstream/dispatcher/v1/sessions/${id}`,

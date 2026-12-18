@@ -56,7 +56,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
             session=session_dispatcher_pb2.Session(
                 session_id=request.session_id,
                 status=session_dispatcher_pb2.SessionStatus(
-                    materialization=session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+                    materialization=session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
                 ),
                 placement=session_pb2.SessionPlacement(
                     environment_hosted=session_pb2.EnvironmentHostedPlacement(

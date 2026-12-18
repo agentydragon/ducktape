@@ -34,11 +34,11 @@ const (
 	FailedState            = dispatcherpb.DeliveryState_DELIVERY_STATE_FAILED
 	CancelledState         = dispatcherpb.DeliveryState_DELIVERY_STATE_CANCELLED_IN_DISPATCHER
 	UnknownState           = dispatcherpb.DeliveryState_DELIVERY_STATE_UNKNOWN
-	SessionWaitingState    = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING
-	SessionInProgressState = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_IN_PROGRESS
-	SessionAcceptedState   = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED
-	SessionFailedState     = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED
-	SessionUnknownState    = dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNKNOWN
+	SessionWaitingState    = dispatcherpb.SessionStatus_MATERIALIZATION_WAITING
+	SessionInProgressState = dispatcherpb.SessionStatus_MATERIALIZATION_IN_PROGRESS
+	SessionAcceptedState   = dispatcherpb.SessionStatus_MATERIALIZATION_ACCEPTED
+	SessionFailedState     = dispatcherpb.SessionStatus_MATERIALIZATION_FAILED
+	SessionUnknownState    = dispatcherpb.SessionStatus_MATERIALIZATION_UNKNOWN
 	WakeLimit              = 10
 	WakeWindow             = time.Minute
 	WakeDeadline           = 10 * time.Minute

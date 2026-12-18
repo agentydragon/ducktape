@@ -1248,8 +1248,8 @@ it("fetches thread metadata when it is absent from the live snapshot", async () 
 });
 
 it.each([
-  ["failed", SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED],
-  ["unknown", SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN],
+  ["failed", SessionStatus_Materialization.FAILED],
+  ["unknown", SessionStatus_Materialization.UNKNOWN],
 ])("shows materialization %s without treating missing History as a deleted Sandbox", async (label, materialization) => {
   sharedThread = {
     summary: { environment: undefined, attached: undefined },
@@ -1278,8 +1278,8 @@ it.each([
 });
 
 it.each([
-  ["failed", SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED],
-  ["unknown", SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN],
+  ["failed", SessionStatus_Materialization.FAILED],
+  ["unknown", SessionStatus_Materialization.UNKNOWN],
 ])("keeps retained History visible and allows drafting after materialization %s", async (label, materialization) => {
   sharedThread = {
     summary: { projectionEpoch: "retained-epoch" },

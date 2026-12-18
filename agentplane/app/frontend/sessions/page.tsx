@@ -113,8 +113,8 @@ function SelectedThreadPage({ threadId, settingsOpen = false }: ThreadPageProps)
   const { commandsRequireReadySandbox } = harnessBehavior(harness);
   const materialization = thread?.session?.status?.materialization;
   const materializationUnconfirmed =
-    materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED ||
-    materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN;
+    materialization === SessionStatus_Materialization.FAILED ||
+    materialization === SessionStatus_Materialization.UNKNOWN;
   const showConversation = !materializationUnconfirmed || Boolean(thread?.summary.projectionEpoch);
   const detached =
     thread?.metadata.threadId === threadId &&

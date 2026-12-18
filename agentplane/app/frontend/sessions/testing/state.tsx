@@ -188,8 +188,7 @@ export function threadView({ metadata = {}, summary = {}, historical, ...init }:
     sessionInit === undefined
       ? undefined
       : create(SessionStatusSchema, {
-          materialization:
-            sessionInit.status?.materialization ?? SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
+          materialization: sessionInit.status?.materialization ?? SessionStatus_Materialization.ACCEPTED,
           requiredEnvironment: sessionInit.status?.requiredEnvironment ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           reason: sessionInit.status?.reason,
           archived: sessionInit.status?.archived ?? metadata.archived ?? false,

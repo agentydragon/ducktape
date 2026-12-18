@@ -28,14 +28,14 @@ type activityCatalog struct {
 func (c *activityCatalog) GetEnvironment(context.Context, SandboxSnapshot) (*environmentpb.EnvironmentDescriptor, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_DELETED {
+	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED {
 		return nil, false, nil
 	}
 	environment := &environmentpb.EnvironmentDescriptor{
 		Name: c.sandbox.Name, Uid: c.sandbox.UID,
 		ObservedState: &environmentpb.EnvironmentObservedState{OperatingMode: environmentpb.OperatingMode_OPERATING_MODE_RUNNING},
 	}
-	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+	if c.down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 		environment.ObservedState.OperatingMode = environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED
 		environment.ObservedState.StopStage = string(observedstate.StopStageStopped)
 	}
@@ -143,7 +143,7 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 	}
 	hub := sessionWatchHub(t, url, "activity-observer-"+uuid.NewString())
 	watch := startSessionWatch(t, sessionWatchService(store, hub), ctx, "")
-	if receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED {
+	if receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED {
 		t.Fatal("new Session is not unknown")
 	}
 	receiveCaughtUp(t, watch)
@@ -181,7 +181,7 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 	default:
 	}
 	close(first.disconnect)
-	if got := receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason(); got != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if got := receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason(); got != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatalf("disconnect reason %s", got)
 	}
 	second := nextActivityCall(t, client)
@@ -197,13 +197,13 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 	if err := first.apply(&harnesshostpb.WatchSessionsResponse{Update: &harnesshostpb.WatchSessionsResponse_CaughtUp{CaughtUp: &harnesshostpb.CaughtUp{}}}); err == nil {
 		t.Fatal("stale callback committed")
 	}
-	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED)
+	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED)
 	for {
 		activity := receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity()
-		if activity.GetEnvironmentDown().GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+		if activity.GetEnvironmentDown().GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 			break
 		}
-		if activity.GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+		if activity.GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 			t.Fatalf("unexpected suspend transition %v", activity)
 		}
 	}
@@ -213,17 +213,17 @@ func TestHostActivityObserverCatchupReconnectAndLifecycle(t *testing.T) {
 	}
 	for {
 		session := receiveSessionWatchFrame(t, watch).GetSession()
-		if session.GetSessionId() == createdWhileSuspended && session.GetStatus().GetActivity().GetEnvironmentDown().GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+		if session.GetSessionId() == createdWhileSuspended && session.GetStatus().GetActivity().GetEnvironmentDown().GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 			break
 		}
 	}
-	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_DELETED)
+	catalog.setDown(dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED)
 	for {
 		activity := receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity()
-		if activity.GetEnvironmentDown().GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_DELETED {
+		if activity.GetEnvironmentDown().GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED {
 			break
 		}
-		if activity.GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+		if activity.GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 			t.Fatalf("unexpected delete transition %v", activity)
 		}
 	}

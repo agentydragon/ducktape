@@ -62,7 +62,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         session = await client.create_session(
             first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
         )
-        assert session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
+        assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
         retried = await client.create_session(
             first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
         )
@@ -120,10 +120,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         suspended_session = await client.create_session(
             suspended_id, sandbox_uid=view.uid, identity_uid=view.identity_uid
         )
-        assert (
-            suspended_session.status.materialization
-            == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
-        )
+        assert suspended_session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
         assert not suspended_session.status.HasField("delivery_blocker")
         assert suspended_session.status.wake_assessment.state == environment_lifecycle_pb2.WAKE_STATE_NOT_EVALUATED
         async for attempt in _polling(RUNNER_ANSWERS_SECONDS):
@@ -131,7 +128,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
                 suspended_session = await dispatcher.get_session(str(suspended_id))
                 if (
                     suspended_session.status.materialization
-                    != session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
+                    != session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
                 ):
                     raise RuntimeError(f"Suspended Session {suspended_id} left WAITING: {suspended_session.status}")
                 status = suspended_session.status

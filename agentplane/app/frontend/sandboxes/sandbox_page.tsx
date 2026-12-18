@@ -45,15 +45,15 @@ type PendingCreate = { threadId: string; state?: SessionStatus_Materialization; 
 
 function sessionStateLabel(state: SessionStatus_Materialization | undefined): string {
   switch (state) {
-    case SessionStatus_Materialization.SESSION_MATERIALIZATION_WAITING:
+    case SessionStatus_Materialization.WAITING:
       return "Waiting for the placement owner";
-    case SessionStatus_Materialization.SESSION_MATERIALIZATION_IN_PROGRESS:
+    case SessionStatus_Materialization.IN_PROGRESS:
       return "Creating the Session";
-    case SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED:
+    case SessionStatus_Materialization.ACCEPTED:
       return "Accepted by the placement owner";
-    case SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED:
+    case SessionStatus_Materialization.FAILED:
       return "Session creation failed";
-    case SessionStatus_Materialization.SESSION_MATERIALIZATION_UNKNOWN:
+    case SessionStatus_Materialization.UNKNOWN:
       return "Session creation outcome unavailable";
     default:
       return "Waiting for Session status";
@@ -261,10 +261,10 @@ export function SandboxPage({
         return;
       }
       rememberCreateAttempt({ threadId, state: session.status?.materialization, reason: session.status?.reason });
-      if (session.status?.materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED)
+      if (session.status?.materialization === SessionStatus_Materialization.FAILED)
         finishSessionCreate(threadId, "failed");
       if (
-        session.status?.materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED &&
+        session.status?.materialization === SessionStatus_Materialization.ACCEPTED &&
         (threadById[threadId] || (await withinSessionCreate(threadId, () => findThread(threadId))))
       ) {
         await openThread(threadId, threadId);
@@ -293,7 +293,7 @@ export function SandboxPage({
         try {
           const session = await withinSessionCreate(threadId, () => getSession(threadId));
           rememberCreateAttempt({ threadId, state: session.status?.materialization, reason: session.status?.reason });
-          if (session.status?.materialization === SessionStatus_Materialization.SESSION_MATERIALIZATION_FAILED)
+          if (session.status?.materialization === SessionStatus_Materialization.FAILED)
             finishSessionCreate(threadId, "failed");
           const state = session.status?.materialization;
           const reason = session.status?.reason;
