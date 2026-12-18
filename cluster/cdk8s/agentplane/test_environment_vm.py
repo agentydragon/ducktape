@@ -56,7 +56,7 @@ def test_executor_selects_native_implementation(runtime: dict[str, Any]) -> None
     executor = environment["executor"]
     assert executor["implementation"] == "native"
     assert executor["shell"] == {"name": "bash", "path": "/run/current-system/sw/bin/bash"}
-    assert executor["owner"] == {"kind": "systemd"}
+    assert executor["owner"] == {"systemd": {}}
     assert executor["placement"] == "systemd"
     assert (
         json_format.ParseDict(environment["resources"]["executor_workload"], config_pb2.ResourceLimits())

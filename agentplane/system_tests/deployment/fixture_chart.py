@@ -475,7 +475,7 @@ def environment(
         vm_executor=env_config.Executor(
             shell=env_config.ExecutorShell(name="bash", path="/run/current-system/sw/bin/bash"),
             url="ws://127.0.0.1:4501",
-            owner=env_config.ExecutorOwner(kind="systemd"),
+            owner=env_config.ExecutorOwner(systemd=env_config.ExecutorOwner.Systemd()),
             placement="systemd",
             implementation="native",
         )

@@ -224,7 +224,9 @@ def command(
                 if config.executor_implementation == "native"
                 else None,
                 url=config.executor_url,
-                owner=config_pb2.ExecutorOwner(kind="companion", socket=str(config.executor_socket)),
+                owner=config_pb2.ExecutorOwner(
+                    companion=config_pb2.ExecutorOwner.Companion(socket=str(config.executor_socket))
+                ),
                 implementation=config.executor_implementation,
                 placement="direct",
                 limits=config.executor_limits,

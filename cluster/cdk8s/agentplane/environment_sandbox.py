@@ -299,7 +299,9 @@ class EnvironmentSandboxTemplate(Construct):
                 executor=config_pb2.Executor(
                     shell=config_pb2.ExecutorShell(name="bash", path="/bin/bash"),
                     url=_EXECUTOR_URL,
-                    owner=config_pb2.ExecutorOwner(kind="companion", socket=_EXECUTOR_SOCKET),
+                    owner=config_pb2.ExecutorOwner(
+                        companion=config_pb2.ExecutorOwner.Companion(socket=_EXECUTOR_SOCKET)
+                    ),
                     implementation="native",
                     placement="direct",
                 )
