@@ -738,5 +738,6 @@ py_library(
         "//agentplane/system_tests/deployment:rendered_fixture",
         "//agentplane/system_tests/deployment:suite_deployment",
         "//agentplane/system_tests/suites/mcp:mcp_deployment",
+        "@pypi//protobuf",
     ],
 )

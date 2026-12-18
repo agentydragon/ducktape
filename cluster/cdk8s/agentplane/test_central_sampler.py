@@ -12,6 +12,7 @@ import pytest
 import pytest_bazel
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, EnvValue
+from google.protobuf import duration_pb2
 from more_itertools import one
 
 from agentplane.env.runtime.harness import Harness
@@ -311,7 +312,12 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
 def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) -> None:
     sampler = staging.ENV.central_sampler
     assert sampler is not None
-    configured = replace(sampler, turn_timeout_seconds=123, provider_batch_events=17, provider_read_buffer_bytes=8192)
+    configured = replace(
+        sampler,
+        turn_timeout=duration_pb2.Duration(seconds=123),
+        provider_batch_events=17,
+        provider_read_buffer_bytes=8192,
+    )
     env = replace(staging.ENV, central_sampler=configured)
     central_sampler_workload.CentralSampler(
         scratch_chart, "sampler", env, database_url=EnvValue.from_value("postgresql://test.invalid/sampler")
@@ -322,7 +328,7 @@ def test_central_sampler_runtime_options_are_configured(scratch_chart: Chart) ->
         if isinstance(construct, ConfigMap) and construct.name == "central-sampler-settings"
     )
     config = json.loads(settings_map.data["settings.json"])
-    assert config["turn_timeout_seconds"] == 123
+    assert config["turn_timeout"] == "123s"
     assert config["provider_batch_events"] == 17
     assert config["provider_read_buffer_bytes"] == 8192
 
@@ -362,7 +368,7 @@ def test_qwen4_chat_picker_and_context() -> None:
     assert option.default_reasoning_effort == route.default_reasoning_effort
     assert set(option.reasoning_efforts) == set(route.reasoning_efforts)
     model = staging.ENV.central_sampler.models[name]
-    assert model.response_header_timeout_seconds == 900
+    assert model.response_header_timeout.seconds == 900
     assert model.auto_compact_tokens == 1_048_576 - 65_536
     assert model.chat_sampling == config_pb2.ChatSampling(top_p=0.95, top_k=20, max_tokens=QWEN4_OUTPUT_TOKENS)
     assert route.model.limits == QWEN4_35B_A3B.model.limits

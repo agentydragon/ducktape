@@ -5905,7 +5905,6 @@ data:
         "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m": {
           "connection": "llm-ingress",
           "provider_model": "basalt/oai-chat/qwen4-35b-a3b-nvfp4-1m",
-          "response_header_timeout_seconds": 900,
           "auto_compact_tokens": 983040,
           "api": "chat_completions",
           "chat_compaction": {
@@ -5926,7 +5925,8 @@ data:
           "reasoning_efforts": [
             "",
             "high"
-          ]
+          ],
+          "response_header_timeout": "900s"
         },
         "chatgpt-sub/oai-responses/gpt-6-luna": {
           "connection": "llm-ingress",
@@ -6151,19 +6151,19 @@ data:
       "event_block_v2_writes": true,
       "history_export_page_entries": 512,
       "history_export_pages_per_turn": 4,
-      "provider_response_header_timeout_seconds": 120,
-      "provider_idle_timeout_seconds": 600,
       "provider_read_buffer_bytes": 524288,
-      "provider_retry_initial_backoff_seconds": 1,
-      "provider_retry_max_backoff_seconds": 30,
       "provider_attempt_budget": 10,
-      "rpc_timeout_seconds": 30,
-      "effect_journal_timeout_seconds": 30,
-      "executor_initialize_timeout_seconds": 30,
-      "shutdown_drain_seconds": 40,
-      "shutdown_budget_seconds": 55,
-      "lease_seconds": 60,
+      "provider_response_header_timeout": "120s",
+      "provider_idle_timeout": "600s",
+      "provider_retry_initial_backoff": "1s",
+      "provider_retry_max_backoff": "30s",
       "provider_retry_window": "600s",
+      "rpc_timeout": "30s",
+      "effect_journal_timeout": "30s",
+      "executor_initialize_timeout": "30s",
+      "shutdown_drain": "40s",
+      "shutdown_budget": "55s",
+      "lease": "60s",
       "gateway": {
         "target": "environments.agentplane-staging.svc.cluster.local:8082",
         "tls": {

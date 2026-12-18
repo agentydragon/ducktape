@@ -50,6 +50,7 @@ from cert_manager_crds.io.cert_manager import (
     CertificateSpecUsages,
 )
 from constructs import Construct
+from google.protobuf import duration_pb2
 from kubevirt_virtualmachine_crds.io.kubevirt import (
     VirtualMachineSpecTemplateSpecDomainFirmware,
     VirtualMachineSpecTemplateSpecDomainFirmwareKernelBoot,
@@ -346,7 +347,7 @@ def app_props(
 
 
 def central_sampler_props(
-    models: Sequence[Route], *, executor_reconnect_timeout_seconds: int | None = None
+    models: Sequence[Route], *, executor_reconnect_timeout: duration_pb2.Duration | None = None
 ) -> CentralSamplerProps:
     return CentralSamplerProps(
         actions=sampler_config.Actions(
@@ -361,7 +362,7 @@ def central_sampler_props(
             model.id: sampler_config.Model(
                 connection="llm-ingress",
                 provider_model=model.id,
-                response_header_timeout_seconds=360,
+                response_header_timeout=duration_pb2.Duration(seconds=360),
                 reasoning_efforts=sorted({"", *model.reasoning_efforts}),
                 api="responses",
                 responses=sampler_config.Responses(dialect="lite"),
@@ -378,10 +379,10 @@ def central_sampler_props(
         },
         max_live_sessions=2,
         # Gateway reconnect has a bounded 120s window; a live turn must outlast it.
-        rpc_timeout_seconds=10,
-        executor_initialize_timeout_seconds=30,
-        executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds,
-        lease_seconds=60,
+        rpc_timeout=duration_pb2.Duration(seconds=10),
+        executor_initialize_timeout=duration_pb2.Duration(seconds=30),
+        executor_reconnect_timeout=executor_reconnect_timeout,
+        lease=duration_pb2.Duration(seconds=60),
     )
 
 

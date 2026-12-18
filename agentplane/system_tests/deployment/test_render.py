@@ -839,7 +839,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
         "omit_http_body_capture",
     }.intersection(json.loads(sampler_settings))
     settings = json_format.Parse(sampler_settings, sampler_config.Settings())
-    assert not settings.HasField("executor_reconnect_timeout_seconds")
+    assert not settings.HasField("executor_reconnect_timeout")
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
     assert settings.HasField("actions")
     assert settings.actions.target == fixture_chart.ACTIONS_SERVICE.authority
