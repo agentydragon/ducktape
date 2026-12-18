@@ -39,21 +39,26 @@ billed as input either way. **The saving is request bytes and latency, not token
 
 ## Routes
 
-| Route                           | Incremental path                                                                                                             |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Direct OpenAI API (via LiteLLM) | HTTP with `store: true` + `previous_response_id`, or WebSocket                                                               |
-| ChatGPT subscription (Codex)    | WebSocket only: CLIProxyAPI's HTTP executor forces `store: false` and drops `previous_response_id` ([storage plan][storage]) |
-| Third-party standard Responses  | None until a provider documents support                                                                                      |
+| Route                           | Incremental path                                                                                                            |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Direct OpenAI API (via LiteLLM) | HTTP with `store: true` + `previous_response_id`, or WebSocket                                                              |
+| ChatGPT subscription (Codex)    | WebSocket only: CLIProxyAPI forces `store: false` on every Codex request and its HTTP executor drops `previous_response_id` |
+| Third-party standard Responses  | None until a provider documents support                                                                                     |
 
-[storage]: ../../plans/storage_representations.md#can-we-send-less-context-on-each-responses-call
+CLIProxyAPI v8.1.27 (our fork's base; its patches leave request bodies alone): the Responses-to-Codex
+translator sets `store: false` as a required field
+(`internal/translator/codex/openai/responses/codex_openai-responses_request.go`), copying the Codex CLI, which
+hardcodes it (`core/src/client.rs`). Neither says whether the backend rejects `true`. The HTTP executor deletes
+`previous_response_id` (`internal/runtime/executor/codex_executor_execute.go`).
 
 ## Proposed setting
 
-`models.<route>.responses.continuation`:
+`models.<route>.responses.continuation`, absent for full requests (today's behavior):
 
-- `FULL` (default): today's behavior.
-- `PREVIOUS_RESPONSE_HTTP`: HTTP POST with `previous_response_id`. Requires `store: true`.
-- `WEBSOCKET`: one provider WebSocket per resident Session, `store` as configured.
+- `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`: HTTP POST with `previous_response_id`. Requires
+  `store: true`.
+- `RESPONSES_CONTINUATION_WEBSOCKET` (later): one provider WebSocket per resident Session, `store`
+  as configured.
 
 Changing the value takes effect at the next request; the next request after a change is full.
 
@@ -71,8 +76,10 @@ unchanged. The attempt records how it was sent: `previous_response_id` and the n
 leading input items omitted, enough to rebuild the exact wire body.
 
 `previous_response_not_found` means the provider did not start generating: resend the full
-request in the same attempt. A transport loss mid-stream follows the existing dispatched-request
-rules; continuation never replays a tool effect.
+request in the same attempt. Through LiteLLM the error's `code` is the HTTP status
+(`litellm/proxy/_types.py` `ProxyException.to_dict`), so the sampler resends on any rejection that
+arrives as an HTTP 4xx before the stream, not on the code. A transport loss mid-stream follows the
+existing dispatched-request rules; continuation never replays a tool effect.
 
 ## WebSocket path
 
@@ -92,18 +99,31 @@ Every hop needs work:
    (`session_id`, spend metadata) comes from the handshake. Its upstream handshake sends only
    provider auth headers, so the Responses Lite flag must travel as Codex's
    `client_metadata` key, not a header. An earlier mock test (LiteLLM 1.112.1) relayed
-   incremental input and dropped the Lite and exclusion headers.
-4. **CLIProxyAPI:** its WebSocket handler can forward incremental input. Unverified: that it
-   forwards `client_metadata` and keeps one upstream socket per client socket.
+   incremental input and dropped the Lite and exclusion headers. Each turn copies the
+   connection's logging object (`responses/streaming_iterator.py` `_start_turn`), so it keeps the
+   handshake's `session_id`, which frames cannot override
+   (`proxy/response_api_endpoints/endpoints.py` `_SOCKET_ATTRIBUTION_METADATA_FIELDS`). Handshake
+   `baggage` would stamp the first frame's step and attempt on every turn; the exporter promotes
+   allowlisted keys from each call's metadata (`integrations/otel/model/baggage.py`
+   `promoted_metadata`), so the ingress writes them into each frame's metadata instead. Unverified:
+   that frame metadata reaches the turn's exported attributes. A turn's logged input is only the
+   user-role text in its frame (`_logged_user_messages`); tool calls, tool results and developer
+   messages do not reach Langfuse over WebSocket.
+4. **CLIProxyAPI:** its WebSocket handler pins one account per client socket and passes a
+   continuation through only to that account's upstream socket
+   (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`),
+   so a continuation never crosses accounts. Unverified: that it forwards `client_metadata`.
 
 ## Langfuse and attribution
 
-LiteLLM exports one Langfuse generation per call, HTTP or WebSocket turn, with the input as
-received. A continued call's generation therefore shows only the new items and the
-`previous_response_id`; the Session's generations in order hold the whole prompt. Session,
-Identity and (over HTTP) step/attempt attribution are unchanged. Showing full prompts would
-need the [sampler-side export](anthropic.md#optional-langfuse-export), storing prompts twice.
-**Open:** which one the operator wants.
+LiteLLM exports one Langfuse generation per call, HTTP or WebSocket turn, with the request's
+`input` as received (`litellm/utils.py` `function_setup`). A continued call's generation therefore
+shows only the new items; the OTel exporter does not export `previous_response_id`
+(`litellm/integrations/otel/`). Generations join the Agentplane Session through
+`x-litellm-session-id` (`integrations/otel/model/metadata.py` `caller_session_id`), so the
+Session's generations in order hold the whole prompt. Session, Identity and (over HTTP)
+step/attempt attribution are unchanged. Decided (operator, 2026-12-18): new items only, grouped by
+Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full prompts.
 
 ## Order
 
