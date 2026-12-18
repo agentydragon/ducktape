@@ -415,6 +415,9 @@ message ExecutionProfile {
 }
 
 // An MCP server an operator can link an account to. URL rules live in the service's Go validation.
+// TODO: pick a shape for the client choice and replace the two CEL rules with it. Candidates: wrap
+// client_id/client_id_file/use_shared_cimd in a `oneof client` (no wire change), or a oneof of a
+// RegisteredClient message (id or id file, plus secret) and an empty SharedCimdClient (renames, needs a roll).
 message McpServer {
   option (buf.validate.message).cel = {
     id: "mcp_server.client"
