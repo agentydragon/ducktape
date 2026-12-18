@@ -1,5 +1,24 @@
 # Public placement ladder
 
+## What the libraries measure
+
+Can a small set of proved transformations recover useful modules and names
+from minified production bundles at practical cost? The libraries are test
+cases for that question. The author supplies the intended split. We need
+neither an automatic placement strategy nor a decision procedure for
+reordering arbitrary JavaScript.
+
+For each full bundle, record the requested split, the implementations
+recovered outside the catchall, the names restored, the certified behavior
+and the time and memory required. Report the first barrier to further
+recovery: a selector that failed to identify its target, an invalid move
+with a counterexample, a missing proof or model operation, or a resource
+limit. A refusal alone does not establish that a move changes behavior.
+
+A successful consumer run tests practical usability and can reveal a
+modeling error. The proof for the composed operations supplies the stated
+guarantee. Report both, including checks that failed.
+
 ## Library standard
 
 Recover the original JavaScript or TypeScript module tree as closely as the
@@ -9,7 +28,7 @@ file's implementations together. A re-export alone does not recover a definition
 Each rung tests the full user workflow: start with the minified bundle and
 checked-in YAML, run the public CLI, load the emitted entry and use the
 library as a consumer. The harness may prepare the input and compare results.
-Leave selector resolution, dependency planning and emission to debundle.
+Leave selector resolution, dependency checks and emission to debundle.
 
 The ladder is for end-to-end tests and evaluations only. Whenever a rung
 reveals a bug or missing feature, give it a separate unit test with a small,
