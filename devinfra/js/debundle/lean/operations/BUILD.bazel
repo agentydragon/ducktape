@@ -1978,6 +1978,7 @@ filegroup(
         "literals",
         "functions",
         "declarations",
+        "arithmetic",
         "captures",
         "aggregates",
         "abrupt",
