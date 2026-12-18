@@ -72,7 +72,7 @@ theorem project_runs {ps : List HostPromise} {w : World} (hw : HostPromise.World
 
 /-- The evaluator has its own bound. Only the recorded cells need to
 agree, so the result also holds after an unrelated declaration. -/
-private theorem derivationRead {ready : State World.probe} {env : Env}
+theorem derivationRead {ready : State World.probe} {env : Env}
     (h : MachineProjection.Derivation entries ready env e v cells cost)
     (hw : StableIntrinsic.Worlds entries w) (n : Nat) :
     (∀ t : State w, MachineProjection.Preserves ready cells t → evalExpr n env e t = .fuel) ∨

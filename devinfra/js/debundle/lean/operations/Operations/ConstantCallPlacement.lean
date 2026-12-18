@@ -23,9 +23,9 @@ inductive Write (s : State World.probe) : LinkedUnit → State World.probe → P
 These facts describe the exchange without choosing an interpreter's fuel bound. -/
 inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
   | call {s : State World.probe} {i j : Nat} {env other : Env} {f x y : Name} {rhs : Expr} {kind : DeclKind} {dst : Addr}
-      (callee : SharedPrefix.ConstantCallee s env f) (target : env.vars.lookup x = some dst)
+      (callee : SharedPrefix.Callee s env f) (target : env.vars.lookup x = some dst)
       (peer : MachineIntrinsicBudget.Capture [] s other y rhs kind)
-      (sep : callee.src ≠ dst ∧ callee.src ≠ peer.dest ∧ dst ≠ peer.dest ∧ dst ∉ peer.source.cells) :
+      (sep : callee.src ≠ dst ∧ peer.dest ∉ callee.src :: callee.summary.cells ∧ dst ≠ peer.dest ∧ dst ∉ peer.source.cells) :
       Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other)]
         [(j, .decl kind y rhs, other), (i, .decl .const x (.call (.var f) []), env)]
   | reverse {s us vs} (step : Exchange s us vs) : Exchange s vs us
@@ -40,18 +40,17 @@ structure Runs (ready : State World.probe) (us vs : List LinkedUnit) : Prop wher
 
 private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs ready [a,b] [b,a]))
   | (i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other) => do
-    let c ← SharedPrefix.constantCallee? ready env f
+    let c ← SharedPrefix.callee? ready env f
     let ⟨dst, target⟩ ← (env.vars.lookup x).attach
     let peer ← MachineIntrinsicBudget.capture? [] ready other y rhs kind
-    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ c.src ≠ peer.dest ∧
+    let .isTrue sep := (inferInstance : Decidable (c.src ≠ dst ∧ peer.dest ∉ c.src :: c.summary.cells ∧
       dst ≠ peer.dest ∧ dst ∉ peer.source.cells)) | none
     return ⟨⟨.call c target peer sep, by
       intro w d n
-      apply MachineExchange.Framed.commute (MachineExchange.Framed.constantCall c target i (linkState w d ready) rfl c.found)
+      apply MachineExchange.Framed.commute (MachineExchange.Framed.constantCall c target i (linkState w d ready) (fun _ _ => rfl) c.found)
         (MachineCapture.frame j peer (w := w) (by simp [HostPromise.Worlds]) d)
       refine ⟨sep.2.2.1, ?_, ?_⟩
-      · change peer.dest ∉ [c.src]
-        simpa using sep.2.1.symm
+      · exact sep.2.1
       · change dst ∉ (if kind == .var then peer.dest :: peer.source.cells else peer.source.cells)
         split <;> simp [sep.2.2.1, sep.2.2.2]⟩⟩
   | _, _ => none

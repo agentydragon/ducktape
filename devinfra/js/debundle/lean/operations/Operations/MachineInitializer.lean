@@ -3,6 +3,8 @@ module
 public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.CellAssignment
 public import EsmSplit.CoreJS.PrimitiveLiteral
+public import EsmSplit.CoreJS.MachineExpression
+import EsmSplit.CoreJS.SuspendingFuel
 import EsmSplit.CoreJS.MachineCall
 
 public section
@@ -23,7 +25,7 @@ theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
 
 /-- A lexical callee resolved in the reached store. Declare its cell and object once,
 so prefix execution and exchange use the very same dispatch check. -/
-structure ConstantCallee (s : State w) (env : Env) (f : Name) where
+structure ReturnCallee (s : State w) (env : Env) (f : Name) where
   src : Addr
   fn : Addr
   obj : Obj
@@ -31,35 +33,63 @@ structure ConstantCallee (s : State w) (env : Env) (f : Name) where
   name : DisplayName
   self : Bool
   site : Option (Nat × Nat)
-  value : Float
+  body : Expr
+  argsFree : (freeStmts [.ret body]).contains "arguments" = false
+  targetFree : (freeStmts [.ret body]).contains newTargetName = false
   closed : Env
   linked : env.vars.lookup f = some src
   cell : s.cellAt src = some ⟨some (.obj fn), writable⟩
   found : s.objAt fn = some obj
   plain : obj.proxy = none
-  code : obj.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed [])
+  code : obj.code = some (.closure (.mk name .normal self [] [.ret body] site) closed [])
 
-def constantCallee? (s : State w) (env : Env) (f : Name) : Option (ConstantCallee s env f) := do
+def returnCallee? (s : State w) (env : Env) (f : Name) : Option (ReturnCallee s env f) := do
   let ⟨src, linked⟩ ← (env.vars.lookup f).attach
   match cell : s.cellAt src with
   | some ⟨some (.obj fn), writable⟩ =>
     let ⟨obj, found⟩ ← (s.objAt fn).attach
     match plain : obj.proxy, code : obj.code with
-    | none, some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []) =>
-      return ⟨src, fn, obj, writable, name, self, site, value, closed, linked, cell, found, plain, code⟩
+    | none, some (.closure (.mk name .normal self [] [.ret body] site) closed []) =>
+      if h : (freeStmts [.ret body]).contains "arguments" = false ∧
+          (freeStmts [.ret body]).contains newTargetName = false then
+        return ⟨src, fn, obj, writable, name, self, site, body, h.1, h.2, closed, linked, cell, found, plain, code⟩
+      else none
     | _, _ => none
   | _ => none
 
-/-- Dispatch through the same closure even after an independent binding write. -/
-theorem ConstantCallee.dispatch {ready : State w₀} {env f} (c : ConstantCallee ready env f)
-    {s : State w} (found : s.objAt c.fn = some c.obj) (fuel : Nat) :
-    Machine.call fuel (.obj c.fn) .undef [] s = if fuel < 7 then .fuel else .ok (.num c.value) s := by
-  cases fuel with
-  | zero => rfl
-  | succ n =>
-    rw [Machine.call_local found c.plain c.code rfl rfl n .undef []]
-    match n with
-    | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
+theorem pureEntry {body : Expr} {name : DisplayName} {self : Bool} {site : Option (Nat × Nat)}
+    (closed : Env) (ha : (freeStmts [.ret body]).contains "arguments" = false)
+    (hn : (freeStmts [.ret body]).contains newTargetName = false) :
+    (enterFunction (.mk name .normal self [] [.ret body] site) closed .undef [] : M w Env) =
+      pure {closed with this := .undef} := by
+  simp only [enterFunction, strictArgumentsBindings, newTargetBindings, Func.kind, Func.body, ha, hn,
+    Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+  rfl
+
+theorem returnCall {s : State w} {a : Addr} {o : Obj} {body : Expr} {name : DisplayName}
+    {self : Bool} {site : Option (Nat × Nat)} {closed : Env} {v : Val} {cost : Nat}
+    (found : s.objAt a = some o) (plain : o.proxy = none)
+    (code : o.code = some (.closure (.mk name .normal self [] [.ret body] site) closed []))
+    (ha : (freeStmts [.ret body]).contains "arguments" = false)
+    (hn : (freeStmts [.ret body]).contains newTargetName = false)
+    (read : Machine.Evaluates s {closed with this := .undef} body cost v s) (fuel : Nat) :
+    Machine.call fuel (.obj a) .undef [] s = if fuel < cost+6 then .fuel else .ok v s := by
+  let env : Env := {closed with this := .undef}
+  have step (n : Nat) : Machine.call (n+cost+3) (.obj a) .undef [] s =
+      (Machine.run n (.ret (.val v), [.retStmt, .stmtsRest env []]) >>= Ret.flow? >>= Flow.functionResult) s := by
+    rw [Machine.call_local found plain code rfl rfl (n+cost+2) .undef []]
+    change (enterFunction (.mk name .normal self [] [.ret body] site) closed .undef [] >>= fun inner =>
+      Machine.run (n+cost+2) (.stmts inner [.ret body], []) >>= Ret.flow? >>= Flow.functionResult) s = _
+    rw [pureEntry closed ha hn, pure_bind]
+    change (Machine.run (n+cost) (.expr env body, [.retStmt, .stmtsRest env []]) >>= Ret.flow? >>= Flow.functionResult) s = _
+    simp only [M.bind_apply]
+    rw [read [.retStmt, .stmtsRest env []] n]
+  by_cases low : fuel < cost+6
+  · rw [ite_eq_left low]
+    have short : Machine.call (2+cost+3) (.obj a) .undef [] s = .fuel := by rw [step]; rfl
+    exact ((Machine.Suspending.mono fuel (2+cost+3) (by omega)).call (.obj a) .undef [] s).elim id (·.trans short)
+  · rw [ite_eq_right low, show fuel = (fuel-(cost+6)+3)+cost+3 by omega, step]
+    rfl
 
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
