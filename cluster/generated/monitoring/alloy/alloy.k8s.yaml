@@ -1968,6 +1968,8 @@ spec:
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   labels:
     app.kubernetes.io/name: alloy-talos
   name: alloy-talos
@@ -2166,6 +2168,8 @@ spec:
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
+  annotations:
+    goldilocks.fairwinds.com/vpa-update-mode: "off"
   labels:
     app.kubernetes.io/name: alloy-nixos
   name: alloy-nixos
