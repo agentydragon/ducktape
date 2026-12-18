@@ -12,7 +12,10 @@ public def main : IO Unit := do
   let p := sample .const [] []
   let some h := ConstWriterEntry.check? p | throw (IO.userError "missing literal writer")
   let .ok () done := Machine.runProgram World.probe [] 20 p | throw (IO.userError "startup failed")
-  let .throw (.error .type _) after := Machine.call 30 (.obj h.fn) .undef [] done
+  let .ok writer _ := readVar h.writerEnv h.label.spelling done | throw (IO.userError "writer missing")
+  let .fuel := Machine.call 10 writer .undef [.num 7] done
+    | throw (IO.userError "writer completed without unwinding both frames")
+  let .throw (.error .type _) after := Machine.call 11 writer .undef [.num 7] done
     | throw (IO.userError "initialized write did not throw TypeError")
   let .ok (.num v) _ := readVar h.closed h.x after | throw (IO.userError "lost capture")
   unless v == 1 do throw (IO.userError "write changed the constant")

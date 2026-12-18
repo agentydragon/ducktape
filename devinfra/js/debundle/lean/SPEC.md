@@ -66,6 +66,14 @@ A refused operation changes nothing. With `--keep-going` the result equals the s
 
 **Publication boundary.** After printing, the CLI reparses the complete staged output tree and checks that it lowers to the constructed CoreJS graph before it renames the tree into place. [Artifact check](EsmSplit/CoreJS/ConstructedOutput.lean)
 
+For the supported split of a nullary writer that assigns a numeric literal to an immutable binding,
+the checker also compares the physical output with the planned program **before** common lowering.
+The parser must report exactly the certified imported assignment. Both exported names must resolve
+to their original live addresses. The source and output proofs start from their own completed startup
+states: a direct call with an undefined receiver and any arguments exhausts fuel below 11;
+otherwise it throws `TypeError` without changing its store. This proof does not cover a callback on
+the right-hand side, other receivers, or intervening client mutations.
+
 ## Trusted and tested
 
 The theorems quantify over CoreJS execution. Applying them to JavaScript relies on the parser, binding annotations, lowering and the CoreJS model. Lean's kernel checks the proofs at build time. The compiled checker, filesystem operations and runtime are part of the implementation boundary. Node and browser tests exercise particular observations. [CoreJS tests](model/README.md) · [Import and deployment guarantees](docs/import_guarantees.md)

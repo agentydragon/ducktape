@@ -2151,19 +2151,31 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_const_writer_lowering",
-    srcs = ["EsmSplit/CoreJS/ConstWriterLowering.lean"],
+    name = "corejs_const_writer_bridge",
+    srcs = ["EsmSplit/CoreJS/ConstWriterBridge.lean"],
     module_system = True,
     deps = [
         ":corejs_const_writer_entry",
-        ":corejs_syntax_match",
+        ":corejs_state_match",
     ],
+)
+
+lean_library(
+    name = "corejs_const_writer_lowering",
+    srcs = ["EsmSplit/CoreJS/ConstWriterLowering.lean"],
+    module_system = True,
+    deps = [":corejs_const_writer_bridge"],
 )
 
 lean_proof_test(
     name = "corejs_const_writer_lowering_axioms_test",
     modules = ["EsmSplit.CoreJS.ConstWriterLowering"],
     required_theorems = [
+        "CoreJS.ConstWriterLowering.Bridge.after_eq",
+        "CoreJS.ConstWriterLowering.Bridge.captured",
+        "CoreJS.ConstWriterLowering.Bridge.initialized",
+        "CoreJS.ConstWriterLowering.Bridge.machine",
+        "CoreJS.ConstWriterLowering.Bridge.sameExports",
         "CoreJS.ConstWriterLowering.Local.assignment",
         "CoreJS.ConstWriterLowering.check?",
         "CoreJS.ConstWriterLowering.lower_changed",
@@ -8335,9 +8347,11 @@ lean_library(
     srcs = ["EsmSplit/CoreJS/ConstWriterEntry.lean"],
     module_system = True,
     deps = [
+        ":corejs_binding_update",
         ":corejs_cell_assignment",
         ":corejs_link_world",
         ":corejs_machine",
+        ":corejs_machine_call",
         ":corejs_syntax_match",
     ],
 )
@@ -8356,11 +8370,13 @@ lean_proof_test(
     name = "corejs_const_writer_entry_axioms_test",
     modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
     required_theorems = [
+        "CoreJS.ConstWriterEntry.Source.dispatch",
         "CoreJS.ConstWriterEntry.Source.entry",
         "CoreJS.ConstWriterEntry.Source.evaluator",
         "CoreJS.ConstWriterEntry.Source.initialized",
         "CoreJS.ConstWriterEntry.Source.machine",
         "CoreJS.ConstWriterEntry.Source.write",
+        "CoreJS.ConstWriterEntry.callWriter",
         "CoreJS.ConstWriterEntry.machineAssignment",
         "CoreJS.ConstWriterEntry.put",
     ],

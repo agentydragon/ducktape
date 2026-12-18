@@ -2833,8 +2833,10 @@ lean_library(
     srcs = ["Operations/LiteralWriterRoute.lean"],
     module_system = True,
     deps = [
+        "//devinfra/js/debundle/lean:corejs_binding_update",
         "//devinfra/js/debundle/lean:corejs_const_writer_lowering",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -2842,6 +2844,10 @@ lean_proof_test(
     name = "literal_writer_route_axioms_test",
     modules = ["Operations.LiteralWriterRoute"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralWriterRoute.Routed.after_eq",
+        "EsmSplit.Approaches.Operations.LiteralWriterRoute.Routed.dispatch",
+        "EsmSplit.Approaches.Operations.LiteralWriterRoute.Routed.initialized",
+        "EsmSplit.Approaches.Operations.LiteralWriterRoute.Routed.machine",
         "EsmSplit.Approaches.Operations.LiteralWriterRoute.account",
         "EsmSplit.Approaches.Operations.LiteralWriterRoute.route?",
     ],

@@ -41,6 +41,12 @@ def originals (input : GraphInput) : LinkedInput.OriginalUnits :=
 def pinned (input : GraphInput) : List String := input.files.toList.map fun (file, _, _) => file.name
 
 @[expose]
+def physical (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
+  ConstructedOutput.decodePhysical (restoredFiles final tree) final.checked.program
+    input.profile (some (originals input)) (pinned input) []
+    input.absentKeys input.emptyMap
+
+@[expose]
 def decode (input : GraphInput) (final : GraphState) (tree : Readback) : Except String Program :=
   ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
@@ -137,7 +143,7 @@ private def scan (initial final : GraphState) (tree : Readback) (m : CoreJS.Modu
 
 structure Checked (input : GraphInput) (initial final : GraphState) (tree : Readback) : Prop where
   decoded : decode input final tree = .ok final.checked.program
-  writes : LiteralWriterRoute.Accounted tree.writtenImports final.checked.program (literalSplit? final.parts)
+  writes : LiteralWriterRoute.Accounted tree.writtenImports (physical input final tree) final.checked.program (literalSplit? final.parts)
   sites : ∀ m ∈ final.checked.program.modules, Scanned initial final tree m
 
 /-- Keep the artifact equality stated in terms of the independent decoder.
@@ -164,10 +170,9 @@ def Checked.literalWriterSite {input initial final tree} (h : Checked input init
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   unless input.standIns.isEmpty do throw "physical placement requires fully decoded modules"
-  let ⟨decoded⟩ ← ConstructedOutput.checkConstructedOutput (restoredFiles final tree) final.checked.program
-    input.profile (some (originals input)) (pinned input) []
-    input.absentKeys input.emptyMap
-  let ⟨writes⟩ ← LiteralWriterRoute.account (literalSplit? final.parts) tree.writtenImports final.checked.program
+  let raw := physical input final tree
+  let ⟨decoded⟩ ← ConstructedOutput.checkDecodedOutput (ConstructedOutput.finish [] raw) final.checked.program
+  let ⟨writes⟩ ← LiteralWriterRoute.account (literalSplit? final.parts) tree.writtenImports raw final.checked.program
   let ⟨sites⟩ ← checkEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules
   return ⟨⟨decoded, writes, sites⟩⟩
 
