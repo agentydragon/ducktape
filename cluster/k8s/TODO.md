@@ -21,9 +21,8 @@ Audit findings deferred for later.
 
 - [ ] Restructure the flat agent token files under `secrets/` into clearer
       ownership folders (for example per-agent or per-rotator). Current
-      rotators write paths like `secrets/*-k8s-jwt.yaml` and
-      `secrets/*-forgejo-tea-token.yaml`; keep `.sops.yaml`, home-manager
-      modules, and rotator configs in sync when moving them.
+      rotators write paths like `secrets/*-k8s-jwt.yaml`; keep `.sops.yaml`,
+      home-manager modules, and rotator configs in sync when moving them.
 
 ## Mobile Nebula phone followups
 
