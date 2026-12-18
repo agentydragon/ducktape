@@ -351,6 +351,11 @@ private structure OutputLayout where
   standIns : List CoreJS.Module := []
   literalWriter : Option LiteralWriterRoute.Request := none
 
+private def OutputLayout.physical (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
+    (files : ESTree.Files) : Except String CoreJS.Program :=
+  CoreJS.ConstructedOutput.decodePhysical files layout.program layout.profile
+    (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+
 private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
@@ -367,7 +372,7 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     (post : Readback → Except String CoreJS.Program → Prop)
     (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) → actual = .ok layout.program →
       Except String (PLift (post tree actual))) :
-    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports layout.program layout.literalWriter ∧ post tree
+    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree
       (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
         (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap))) := do
   let program := layout.program
@@ -378,10 +383,11 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     (collectConstructorOffsets := frameMap.isSome)
     fun readback => do
       let files := layout.restoredFiles readback
-      let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
-        let actual := layout.decode absentKeys emptyMap files
+      let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports (layout.physical absentKeys emptyMap (layout.restoredFiles tree)) layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
+        let raw := layout.physical absentKeys emptyMap files
+        let actual := CoreJS.ConstructedOutput.finish layout.standIns raw
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkDecodedOutput actual program
-        let ⟨writes⟩ ← LiteralWriterRoute.account layout.literalWriter readback.writtenImports program
+        let ⟨writes⟩ ← LiteralWriterRoute.account layout.literalWriter readback.writtenImports raw program
         let ⟨evidence⟩ ← checkReadback readback actual same
         return ⟨readback, writes, evidence⟩
       if verified.isOk then

@@ -56,7 +56,7 @@ Only the `pinned` modules may lower units with nonrelocatable `import()` or `imp
 `emptyMap` applies the same browser deployment premise as source decoding. A module in `standIns` is an opaque stand-in (`CoreJS.StandIn`) whose staged
 bytes the frontend compared with its input, so it rereads as the stand-in
 built from that input. -/
-def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
+def decodePhysical (files : ESTree.Files) (constructed : Program)
     (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
     (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
     Except String Program := do
@@ -72,8 +72,21 @@ def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
       (pinned := pinned.contains m.name) (absentKeys := absentKeys) (emptyMap := emptyMap)
   let modules : List Module ← lowered.mapM Task.get
-  let raw := { entry := constructed.entry, modules : Program }
+  return { entry := constructed.entry, modules }
+
+/-- Apply common lowering once the complete physical graph is available. -/
+def finish (standIns : List Module) (physical : Except String Program) : Except String Program := do
+  let raw ← physical
   return if standIns.isEmpty then ConstWriterLowering.lower raw else raw
+
+/-- Common lowering is a separate step. A moved import must already have
+its frozen target in the physical program, before this step. -/
+@[expose]
+def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
+    (profile : HostProfile := .worldReferences) (sourceNodes : Option LinkedInput.OriginalUnits := none)
+    (pinned : List String := []) (standIns : List Module := []) (absentKeys : List String := []) (emptyMap := false) :
+    Except String Program :=
+  finish standIns (decodePhysical files constructed profile sourceNodes pinned standIns absentKeys emptyMap)
 
 /-- Share the independent decode with clients that also install templates. -/
 def checkDecodedOutput (decoded : Except String Program) (constructed : Program) :

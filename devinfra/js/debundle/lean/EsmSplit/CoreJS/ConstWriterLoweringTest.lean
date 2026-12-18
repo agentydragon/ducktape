@@ -28,13 +28,13 @@ private def decoded : IO Unit := do
     "const initial = 1; function write() { initial = 3; } export { initial, write };")
   let entry := "entry.mjs"
   let stub : Stmt := .expr .undef
-  let raw ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput
+  let raw ← IO.ofExcept (ConstructedOutput.decodePhysical
     (.ofList [(entry, original.program)]) ⟨entry, [⟨entry, [], [(0, stub), (1, stub)], []⟩]⟩)
   let provider ← IO.ofExcept (NativeJs.resolveSource "export const initial = 1;")
   let moved ← IO.ofExcept (NativeJs.resolveSource
     "import { initial } from './entry.mjs'; export function write() { initial = 3; }")
   let file := "writer.mjs"
-  let actual ← IO.ofExcept (ConstructedOutput.decodeConstructedOutput
+  let actual ← IO.ofExcept (ConstructedOutput.decodePhysical
     (.ofList [(entry, provider.program), (file, moved.program)])
     ⟨file, [⟨entry, [], [(0, stub)], []⟩, ⟨file, [], [(1, stub)], []⟩]⟩)
   let [before] := raw.modules | throw (IO.userError "missing original")
@@ -53,6 +53,15 @@ public def main : IO Unit := do
   let canonical := owner (.frozen "initial")
   expect ⟨"owner", [raw]⟩ ⟨"owner", [canonical]⟩ "local writer"
   expect ⟨"entry", [relay [], raw]⟩ ⟨"entry", [relay [], canonical]⟩ "co-moved writer"
+  -- Same executed statements and heap, but the entry now exposes the
+  -- initialized value under the public name of the writer.
+  let some localPair := check? ⟨"entry", [relay [], raw]⟩
+    | throw (IO.userError "missing co-move link")
+  let wrong := {relay [] with exports := [("v", "a"), ("f", "a")]}
+  if (bridge? localPair.source ⟨"entry", [wrong, canonical]⟩).isSome then
+    throw (IO.userError "accepted a relay redirecting the writer export")
+  if (bridge? localPair.source ⟨"entry", [relay [], raw]⟩).isSome then
+    throw (IO.userError "accepted the unchanged local code as frozen")
   let imported : CoreJS.Module :=
     ⟨"writer", [⟨"owner", [("initial", "initial")]⟩], [(7, writer (.frozen "initial"))], [("write", "write")]⟩
   let provider : CoreJS.Module := ⟨"owner", [], [(2, .decl .const "initial" (.num 1))], [("initial", "initial")]⟩
