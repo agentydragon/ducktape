@@ -423,7 +423,7 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         )
 
 
-def test_runtime_gateway_allows_sessions_without_controller_authority(
+def test_runtime_gateway_allows_runtime_clients_without_controller_authority(
     staging_manifests: list[dict[str, Any]], controller_settings: Settings
 ) -> None:
     name = runtime_gateway.NAME
@@ -443,9 +443,8 @@ def test_runtime_gateway_allows_sessions_without_controller_authority(
     container = one(pod["containers"])
     assert sandbox_controller.DATABASE_URL_ENV not in {v["name"] for v in container["env"]}
 
-    # Only Sessions may reach the RPC listener. Executor access rolls out separately.
     gateway = runtime_gateway.service(staging.ENV.namespace)
-    sessions = runner_gateway.sessions_service(staging.ENV.namespace).pods
+    callers = [runner_gateway.sessions_service(staging.ENV.namespace).pods, central_sampler.pods(staging.ENV.namespace)]
     service = find_resource(staging_manifests, "Service", name)
     metrics = one(port for port in service["spec"]["ports"] if port["name"] == "metrics")
     policy = find_resource(staging_manifests, "CiliumNetworkPolicy", name)["spec"]
@@ -458,10 +457,12 @@ def test_runtime_gateway_allows_sessions_without_controller_authority(
         rule
         for rule in policy["ingress"]
         if any(port["port"] == str(gateway.pod_port) for group in rule["toPorts"] for port in group["ports"])
-    ] == [{"fromEndpoints": [{"matchLabels": sessions.cilium}], "toPorts": rpc_ports}]
-    client = find_resource(staging_manifests, "CiliumNetworkPolicy", f"{name}-client-sessions")["spec"]
-    assert client["endpointSelector"]["matchLabels"] == sessions.selector
-    assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
+    ] == [{"fromEndpoints": [{"matchLabels": caller.cilium}], "toPorts": rpc_ports} for caller in callers]
+    for caller in callers:
+        client_name = f"{name}-client-{caller.selector['app.kubernetes.io/name']}"
+        client = find_resource(staging_manifests, "CiliumNetworkPolicy", client_name)["spec"]
+        assert client["endpointSelector"]["matchLabels"] == caller.selector
+        assert client["egress"] == [{"toEndpoints": [{"matchLabels": gateway.pods.cilium}], "toPorts": rpc_ports}]
     assert (
         controller_settings.runner_gateway_target
         == environment_service.environments_service(staging.ENV.namespace).authority

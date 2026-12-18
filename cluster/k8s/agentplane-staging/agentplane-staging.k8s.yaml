@@ -6201,6 +6201,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   annotations:
+    configmaps.exclude.reloader.stakater.com/reload: runtime-gateway-executor-canary
     secrets.exclude.reloader.stakater.com/reload: agentplane-staging-anthropic-api-key
   labels:
     app.kubernetes.io/name: central-sampler
@@ -6306,6 +6307,9 @@ spec:
             - mountPath: /etc/agentplane-central-sampler
               name: configmap-central-sampler-settings
               readOnly: true
+            - mountPath: /etc/agentplane-runtime-canary
+              name: configmap-runtime-gateway-executor-canary
+              readOnly: true
             - mountPath: /var/log/central-sampler
               name: logs
             - mountPath: /run/agentplane/workload-tls
@@ -6343,6 +6347,13 @@ spec:
         - configMap:
             name: central-sampler-settings
           name: configmap-central-sampler-settings
+        - configMap:
+            items:
+              - key: environment-uid
+                path: environment-uid
+            name: runtime-gateway-executor-canary
+            optional: true
+          name: configmap-runtime-gateway-executor-canary
         - emptyDir: {}
           name: logs
         - name: workload-tls
@@ -12454,6 +12465,25 @@ spec:
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
+  name: runtime-gateway-client-central-sampler
+  namespace: agentplane-staging
+spec:
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: runtime-gateway
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: central-sampler
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
   name: runtime-gateway
   namespace: agentplane-staging
 spec:
@@ -12498,6 +12528,14 @@ spec:
     - fromEndpoints:
         - matchLabels:
             app.kubernetes.io/name: sessions
+            k8s:io.kubernetes.pod.namespace: agentplane-staging
+      toPorts:
+        - ports:
+            - port: "8082"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: central-sampler
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
         - ports:
