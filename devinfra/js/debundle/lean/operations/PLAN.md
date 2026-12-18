@@ -8,6 +8,11 @@ handwritten YAML and `--renames=off`. Keep the requested owners and import
 lists fixed. [Placement search](../../SPEC.md#placement-planning-is-out-of-scope)
 and [host features](#deferred-work) are outside this milestone.
 
+**Status.** The [integrated run](ENGINEERING_LOG.md#2026-12-17-strict-splits-and-the-isolated-writer)
+passed 75 targets, including nine complete libraries. A separate review
+still found a safe split the checker refuses: moving only the writer of
+an initialized `const`. The [exit criteria](#exit-criteria) remain open.
+
 1. **Find incorrect acceptances first.** Compare the same public reads, calls,
    writes and exceptions in Node on the original and emitted entries. Check
    that the requested files contain the implementations. Treat a mismatch
@@ -18,14 +23,12 @@ and [host features](#deferred-work) are outside this milestone.
    captures, abrupt exits and [live exports](corpus_exports_test.mjs). Vary one
    placement on the same source. Keep a safe layout and a nearby unsafe one
    wherever changing the order or binding changes behavior.
-3. **Recover safe splits.** Start with the [open safe layouts](FEATURE_LADDER.md#safe-layouts-still-to-certify).
-   For example, a writer may already throw when assigning to an initialized
-   `const`. Prove the missing rule for the linked inputs, keep the unsafe
-   control and rerun the original YAML.
-   Never make refusal of a safe request a passing test.
-4. **Check whole libraries.** Verify [Zod ownership](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin)
-   and try an unseen complete minified library. Measure recovery against
-   the [intended source layout](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
+3. **Recover safe splits.** Prove the missing rule on the linked inputs for
+   each [open layout](FEATURE_LADDER.md#safe-layouts-still-to-certify).
+   Rerun the original YAML. Never make refusal of a safe request a passing test.
+4. **Measure recovery.** Compare each of the nine splits with its
+   [intended source layout](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
+   A consumer can pass even if the entry still owns the implementation.
 5. **Support these checks.** Follow the [verification roadmap](VERIFICATION_ROADMAP.md)
    from authored requests to published files. Simplify [duplicated proofs](PROOF_INVENTORY.md)
    at their production callers. [Measure cost](../integration/library_splits/PLAIN_COST.md)
@@ -41,8 +44,8 @@ or the linked library report.
       The requested files contain the implementations and public observations
       match in Node. The checker rejects every unsafe control for the
       relevant reason and leaves no output tree.
-- [ ] Rerun the [complete workloads](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
-      and the unseen workload. Show a genuine split loaded through each entry,
+- [ ] Rerun the nine [complete workloads](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+      including colord. Show a genuine split loaded through each entry,
       matching public behavior and [recovery against the intended layout](#next-evidence-for-the-browser-free-milestone).
       Report conditional runs separately.
 - [ ] Resolve every unexplained in-scope discrepancy. Document remaining
@@ -87,19 +90,34 @@ would change `undefined` to zero. Both unsafe layouts must refuse.
 
 ### Next evidence for the browser-free milestone
 
-- **Zod.** Work from the [ownership ledger](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin).
-  Check each contributing distribution file against its intended owner.
-  Distinguish private helpers, namespace registrations and bundler glue.
-  Recheck registration order through the entry. The [current certificate](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#verification)
-  assumes a Node error realm and string compilation, among other premises.
-  With the ECMAScript promise alone, reference startup stopped at
-  `Error.captureStackTrace`.
-- **Unseen input.** Pin a complete new library and its build. Write selectors
-  by hand from its public entry and contributing source files. Compare a
-  useful public operation on the original and split entries. Use the
-  [library standard](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard)
-  for pinning, selector authoring and comparison. Leave renaming off for
-  the plain split. Test name recovery separately.
+Track the safe requests separately:
+
+- **Isolated writer.** Move only `write` from `const initial = 1; function write() { initial = 3; }`.
+  After initialization the call must still throw `TypeError` and leave `initial` at 1.
+  [Moving both together](corpus_bindings_test.mjs) does not exercise a write to an import.
+- **Declaration selectors.** In [bindings_owners](fixtures/cli/bindings_owners/),
+  make `structural.yaml` select the two declarators in `entry.mjs` as it
+  does in `unpacked.mjs`. Check both owners and both exports on the entry.
+- **Top-level `try`.** Move the whole block in `bindings_owners/block.mjs`
+  with `one.yaml`. Check that both bindings move. In [bindings_hoist](fixtures/cli/bindings_hoist/),
+  run `entry.mjs` with both `config.yaml` and `together.yaml`. After replacement
+  the lazy reader must see the new value and the eager snapshot must stay fixed.
+
+For the full bundles, distinguish behavior from ownership:
+
+- **Realm assumptions.** Keep the [harness flags](../integration/library_splits/library_split_test.mjs)
+  with each result. In addition to stable ECMAScript intrinsics,
+  [SemVer](../integration/library_splits/entry_graph.mjs) assumes native
+  `Object.freeze` and `typeof process === "undefined"`.
+  [Zod](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#verification)
+  requires the ECMAScript global promise, native freeze, a Node error realm,
+  string compilation, no `navigator` and fresh Zod globals. With only the
+  ECMAScript promise its reference startup stopped at `Error.captureStackTrace`.
+- **Prior measurements.** The [Zod audit](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin)
+  mapped 1,068 units to 95 distribution files and identified two bundler helpers.
+  The [colord split](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+  groups 31 bindings by hand. Those groups do not establish source file boundaries.
+  There is no common recovery percentage across these measurements.
 - **Recovery.** For each pin, report requested versus realized implementations
   and whole source files against the contributing files in this bundle.
   Separate unrequested code, catchall units, generated glue, forwarding exports
@@ -107,6 +125,13 @@ would change `undefined` to zero. Both unsafe layouts must refuse.
   is in the intended owner. Keep measurements separate from consumer assertions.
 
 ### Reducing the cost of the next split
+
+- Reuse `EntryExports.lookup_eq_of_perm` in [certified observations](Operations/GraphTrace.lean)
+  and [selector bindings](Operations/SelectorBindings.lean). Keep the
+  [uniqueness and startup premises](VERIFICATION_ROADMAP.md#what-can-be-removed).
+- Share native parsing and constructor offset selection between `loadModule`
+  and `compareDirectory` in [ModuleFiles](../EsmSplit/ModuleFiles.lean).
+  Preserve import-write checks, byte comparison and a fresh read from disk.
 
 Compare revisions with the same bundle, YAML and premises for each
 accepted or refused case. Compare wall time and peak memory with the
@@ -129,8 +154,8 @@ bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
 
 Record the assumptions for each run. The [shared library harness](../integration/library_splits/library_split_test.mjs)
 and [replay helper](../integration/library_splits/operations_ladder/replay.mjs)
-normally enable renaming. Check each override, including Zod and
-[D3 Polygon](../integration/library_splits/d3_polygon/polygon_test.mjs).
+normally enable renaming. Zod, [colord](../integration/library_splits/colord/colord_test.mjs)
+and [D3 Polygon](../integration/library_splits/d3_polygon/polygon_test.mjs) turn it off.
 Keep these existing workloads unchanged. Distinguish stable
 intrinsic promises from a [standalone realm](README.md#standalone-ecmascript-deployment)
 with writable globals.
