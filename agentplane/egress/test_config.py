@@ -3,6 +3,7 @@
 import protovalidate
 import pytest
 import pytest_bazel
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI, Postgres, Settings
 from agentplane.identity.auth import listener_pb2
@@ -20,8 +21,8 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
             tls=listener_pb2.TLS(cert_file="/svid/tls.crt", key_file="/svid/tls.key"),
             auth=[listener_pb2.Auth(mode="spiffe", ca_file="/svid/ca.crt")],
         ),
-        idle_timeout_seconds=120,
-        read_header_timeout_seconds=30,
+        idle_timeout=Duration(seconds=120),
+        read_header_timeout=Duration(seconds=30),
         ca_cert="/ca.crt",
         ca_key="/ca.key",
         policy_service=config_pb2.PolicyServicePeer(
@@ -41,9 +42,9 @@ def _postgres(*, capacity: int, workers: int) -> Postgres:
     return Postgres(
         cancel_capacity=capacity,
         cancel_workers=workers,
-        cancel_timeout_seconds=5,
-        setup_timeout_seconds=5,
-        drain_grace_seconds=3,
+        cancel_timeout=Duration(seconds=5),
+        setup_timeout=Duration(seconds=5),
+        drain_grace=Duration(seconds=3),
     )
 
 
@@ -59,13 +60,13 @@ def test_policy_service_caller_is_the_proxy() -> None:
     assert _rule_ids(_settings(client_uri=MCP_EDGE_URI)) == {"settings.policy_service_caller"}
 
 
-@pytest.mark.parametrize("field", ["idle_timeout_seconds", "read_header_timeout_seconds"])
+@pytest.mark.parametrize("field", ["idle_timeout", "read_header_timeout"])
 def test_proxy_timeouts_are_required_and_positive(field: str) -> None:
     settings = _settings()
     settings.ClearField(field)
-    assert _rule_ids(settings) == {f"settings.{field.removesuffix('_seconds')}_required"}
-    setattr(settings, field, 0)
-    assert _rule_ids(settings) == {"int32.gt"}
+    assert _rule_ids(settings) == {f"settings.{field}_required"}
+    settings.MergeFrom(Settings(**{field: Duration()}))
+    assert _rule_ids(settings) == {"duration.gt"}
 
 
 def test_github_api_gate_requires_lookup_parallelism() -> None:
