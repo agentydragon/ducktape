@@ -580,20 +580,6 @@ _ROAMING_NODE_WORKLOAD = [
             "Offline nodes are excluded."
         ),
     ),
-    Rule.alert(
-        "AlloyNodeRolloutStalled",
-        dedent(f"""\
-            max by (daemonset) (kube_daemonset_status_desired_number_scheduled{{namespace="{NAMESPACE}",daemonset=~"{alloy_node_collectors.NAMES_PATTERN}"}})
-            > max by (daemonset) (kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset=~"{alloy_node_collectors.NAMES_PATTERN}"}})
-        """).strip(),
-        for_="15m",
-        labels={"severity": "warning"},
-        summary="{{ $labels.daemonset }} rollout has not reached all its nodes",
-        description=(
-            "Fewer {{ $labels.daemonset }} pods have the current template than nodes it should run on. "
-            "Offline roaming laptops leave the desired count."
-        ),
-    ),
 ]
 
 

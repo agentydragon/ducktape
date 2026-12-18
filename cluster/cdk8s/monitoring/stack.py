@@ -134,13 +134,15 @@ def _alertmanager_config() -> dict[str, object]:
                         '|NodeMemoryMajorPagesFaults"'
                     ],
                 },
-                # These alerts lack the `node` label used by RoamingNodeOffline.
+                # One message per namespace for alerts naming a Job or Pod: each failed CronJob
+                # run is a new Job, so per-alert messages would page on every run (KubeJobFailed
+                # fired as 1163 alerts in the 7d ending 2026-12-18, 1062 in one namespace).
+                # A new alert in a firing group re-notifies at most hourly.
                 {
-                    "receiver": "null",
-                    "matchers": [
-                        'alertname =~ "KubePodNotReady|KubePodCrashLooping|KubeJobFailed|KubeDaemonSetRolloutStuck'
-                        '|KubeDeploymentReplicasMismatch|KubeDeploymentRolloutStuck"'
-                    ],
+                    "receiver": "ntfy",
+                    "matchers": ['alertname =~ "KubeJobFailed|KubePodNotReady|KubePodCrashLooping"'],
+                    "group_by": ["alertname", "namespace"],
+                    "group_interval": "1h",
                 },
                 # Delivery-failure alerts cannot report a broken delivery path and add
                 # quota pressure during that outage; the planned external Watchdog
