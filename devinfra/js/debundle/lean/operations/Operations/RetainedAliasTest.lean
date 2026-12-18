@@ -35,35 +35,30 @@ private abbrev host (propagate : Bool) : World where
       (.done (.prim .undef), ["handled", "confirm"])
     | _, s => (.unknown "unexpected interaction", s)
 
-private def checkDelivery (p : Program) (display : Display) (propagate : Bool) : IO Unit := do
-  let w := host propagate
-  let some cells := exports w p | throw (IO.userError "missing exports")
-  let some live := cells.lookup "current" | throw (IO.userError "missing live alias")
-  let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
-  let some result := cells.lookup "result" | throw (IO.userError "missing result")
+-- Observe the two independent calls from the exact exit certified for both layouts.
+private def checkDelivery {p q : Program} {propagate : Bool} {left right : Res (host propagate) Unit}
+    {owner : String} {slot : Nat} {live : Addr} {exit : Except Val Unit} {final : State (host propagate)}
+    (source : RetainedAlias.Continues p left slot owner "current" live exit final)
+    (target : RetainedAlias.Continues q right slot owner "current" live exit final)
+    (callback seen result : Addr) : IO Unit := do
   let expected : Option Val := if propagate then none else some (.bool true)
-  let startup := Machine.runProgram w display 100 p
-  let endState ← match startup with
-    | .ok () t => do
-      unless !propagate && t.world.state == ["handled", "confirm"] do
-        throw (IO.userError "expected confirmation on the original handle")
-      pure t
-    | .throw (.str "delivery") t => do
-      unless propagate && t.world.state == ["propagated"] do
-        throw (IO.userError "propagation did not skip confirmation")
-      pure t
-    | _ => throw (IO.userError "unexpected startup end")
-  unless endState.cellAt result == some ⟨expected, false⟩ &&
-      endState.cellAt seen == some ⟨expected, false⟩ do
+  let events := if propagate then ["propagated"] else ["handled", "confirm"]
+  unless final.world.state == events && final.world.handed[slot]? == some callback do
+    throw (IO.userError "wrong final host state or retained callback")
+  unless final.cellAt result == some ⟨expected, false⟩ && final.cellAt seen == some ⟨expected, false⟩ do
     throw (IO.userError "incorrect registration suffix")
-  let later := RetainedAlias.afterStartup startup (Machine.call 100) 0 live
-  match later [.bool true] with
-  | some (.ok (.bool true, .error (.str "delivery"), .bool true) t) =>
-    unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "throw changed snapshot")
+  let later (args : List Val) := RetainedAlias.deliver (Machine.call 100) slot live args final
+  let observed (args : List Val) : { r : Res (host propagate) (Val × Except Val Val × Val) //
+      RetainedAlias.afterStartup left (Machine.call 100) slot live args = some r ∧
+      RetainedAlias.afterStartup right (Machine.call 100) slot live args = some r } :=
+    ⟨later args, source.2.2 100 args, target.2.2 100 args⟩
+  match (observed [.bool true]).val with
+  | .ok (.bool true, .error (.str "delivery"), .bool true) t =>
+    unless t.cellAt seen == final.cellAt seen do throw (IO.userError "throw changed snapshot")
   | _ => throw (IO.userError "lost throwing delivery")
-  match later [.bool false] with
-  | some (.ok (.bool true, .ok (.bool false), .bool false) t) =>
-    unless t.cellAt seen == endState.cellAt seen do throw (IO.userError "snapshot changed")
+  match (observed [.bool false]).val with
+  | .ok (.bool true, .ok (.bool false), .bool false) t =>
+    unless t.cellAt seen == final.cellAt seen do throw (IO.userError "snapshot changed")
   | _ => throw (IO.userError "lost write or retained delivery")
 
 private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
@@ -104,6 +99,11 @@ private def checkCut (state : GraphState) (exchange : Bool)
     | .error why => throw (IO.userError why)
     | .ok cells =>
       let some live := cells.lookup "current" | throw (IO.userError "missing alias")
+      let some seen := cells.lookup "seen" | throw (IO.userError "missing snapshot")
+      let some result := cells.lookup "result" | throw (IO.userError "missing result")
+      let published ← IO.ofExcept (EntryExports.resolve original.name pair.after.linked)
+      unless published.lookup "seen" == some seen && published.lookup "result" == some result do
+        throw (IO.userError "changed registration suffix bindings")
       let .isTrue binding := (inferInstance : Decidable (("current", live) ∈ cells))
         | throw (IO.userError "incorrect alias")
       let ⟨cut, left, right⟩ ← IO.ofExcept
@@ -130,19 +130,15 @@ private def checkCut (state : GraphState) (exchange : Bool)
         match ran : MachineSites.checkpoint 100 (Machine.runUnits 100 cut.rest (cut.after (.bool true) next)) with
         | .ok () final =>
           have done := (both.1 _ _ reply).2 (.ok ()) final ran
-          have _later := done.1.sameDelivery done.2
-          pure ()
+          checkDelivery done.1 done.2 a seen result
         | _ => throw (IO.userError "the handled reply did not finish confirmation")
       | .ok (.throw (.prim (.str "delivery"))) next =>
         unless propagate do throw (IO.userError "unexpected propagated reply")
         have reply : MachineReply transfer.slot 89 initial transfer.handed (.error (.str "delivery")) next :=
           delivery.prepend (.threw answer rfl)
         have done := both.2 _ _ reply
-        have _later := done.1.sameDelivery done.2
-        pure ()
+        checkDelivery done.1 done.2 a seen result
       | _ => throw (IO.userError "unexpected reply to the reentrant throw")
-      checkDelivery state.installed display propagate
-      checkDelivery state.layout.installed display propagate
 
 -- All edits preserve the thrown delivery. The last two preserve the
 -- startup observations but lose the later false write.
