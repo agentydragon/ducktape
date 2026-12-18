@@ -148,7 +148,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
   - [ ] `central_sampler_identity_callers`: step 2 (stop writing) in progress (#26156), gate `d1767f0b1a`; then reserve.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
-  - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, gate `6fd20062bc`;
+  - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, step 2 in progress (#26254), gate `6fd20062bc`;
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
   - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;
         `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration, gate `891959a90a`.
