@@ -36,7 +36,7 @@ from source_watcher_crds.io.fluxcd.extensions.source import ArtifactGeneratorSpe
 
 # Aliased: the LLM ingress's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.api.contracts import execution_profile_mode_pb2
+from agentplane.action_service.api.contracts import execution_profile_mode_pb2, executor_kind_pb2
 from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
@@ -406,7 +406,7 @@ def _static_bearer_group(
         title=title,
         description=description,
         executor=action_config_pb2.Executor(
-            kind="mcp",
+            executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description=executor_description,
             config={"transport": "streamable-http", "url": url, "auth": "static_bearer", "bearer_file": mount.path},
             presentation_binding_id=presentation_binding_id,
@@ -585,7 +585,7 @@ _ACTION_GROUPS = {
         title="GitHub MCP",
         description="GitHub's operator-linked MCP tools; every Action remains subject to operator approval.",
         executor=action_config_pb2.Executor(
-            kind="mcp",
+            executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description="GitHub MCP executed with the linked operator GitHub account.",
             config={
                 "transport": "streamable-http",
@@ -610,7 +610,7 @@ _ACTION_GROUPS = {
             "Kubernetes identity cannot do; each call waits for the operator's approval."
         ),
         executor=action_config_pb2.Executor(
-            kind="mcp",
+            executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description="kubectl-passthrough-mcp, run as the linked operator's Kubernetes identity.",
             config={
                 "transport": "streamable-http",
@@ -627,7 +627,7 @@ _ACTION_GROUPS = {
         title="Grocy SF MCP",
         description="Grocy SF household MCP tools; every Action remains subject to operator approval.",
         executor=action_config_pb2.Executor(
-            kind="mcp",
+            executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
             description="Grocy SF MCP executed with the linked operator Grocy account.",
             config={"transport": "streamable-http", "url": _GROCY_SF_MCP_URL, "server_id": "grocy_sf", "auth": "oauth"},
             presentation_binding_id="staging-grocy-sf",
@@ -643,11 +643,11 @@ _ACTION_GROUPS = {
             "service as that same caller, so it confers no authority the caller did not hold."
         ),
         executor=action_config_pb2.Executor(
-            kind="pod",
+            executor_kind=executor_kind_pb2.EXECUTOR_KIND_POD,
             description="Created and exec'd by this service, as the caller, in its own namespace.",
             namespace=STAGING_NAMESPACE,
             templates=command_sandbox.TEMPLATES,
-            max_timeout_seconds=1800,
+            max_timeout=duration_pb2.Duration(seconds=1800),
             max_output_bytes=200_000,
         ),
         # claude.ai and Claude Code reach these as MCP tools of their own, where `sandbox-self`

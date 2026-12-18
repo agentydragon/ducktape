@@ -19,7 +19,10 @@ py_library(
         "//agentplane:__subpackages__",
         "//cluster/cdk8s:__subpackages__",
     ],
-    deps = ["@pypi//pydantic"],
+    deps = [
+        "//agentplane/action_service/api/contracts:executor_kind_pb2",
+        "@pypi//pydantic",
+    ],
 )
 
 py_library(

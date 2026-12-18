@@ -285,9 +285,9 @@ def test_staging_session_delegation_tools_and_peer_credentials(
 ) -> None:
     namespace = staging.ENV.namespace
     groups = staging_settings["action_groups"]
-    assert groups["environments"]["executor"]["kind"] == "environments"
+    assert groups["environments"]["executor"]["executor_kind"] == "EXECUTOR_KIND_ENVIRONMENTS"
     assert set(groups["environments"]["direct_tools"]) == {"get", "list", "resume"}
-    assert groups["sessions"]["executor"]["kind"] == "session_dispatcher"
+    assert groups["sessions"]["executor"]["executor_kind"] == "EXECUTOR_KIND_SESSION_DISPATCHER"
     assert set(groups["sessions"]["direct_tools"]) == {
         "change_model",
         "change_reasoning_effort",
@@ -301,7 +301,7 @@ def test_staging_session_delegation_tools_and_peer_credentials(
     }
     # Retained turns and completion status belong to History, so Sessions has no read of them.
     assert not {"get", "observe_input", "read_turns"} & set(groups["sessions"]["direct_tools"])
-    assert groups[actions.HISTORY_GROUP]["executor"]["kind"] == "history"
+    assert groups[actions.HISTORY_GROUP]["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
     assert set(groups[actions.HISTORY_GROUP]["direct_tools"]) == {
         "get_session_summary",
         "read_session_events",
@@ -528,7 +528,7 @@ def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratc
     settings = mounted_settings.actions(docs)
     group = settings["action_groups"][actions.HISTORY_GROUP]
     assert "environment_service" not in settings
-    assert group["executor"]["kind"] == "history"
+    assert group["executor"]["executor_kind"] == "EXECUTOR_KIND_HISTORY"
     assert set(group["actions"]) == set(history_actions)
     assert group["actions"]["read_session_events"]["allowed_profiles"] == ["caller", "service"]
     assert set(group["direct_tools"]) == set(history_actions)
