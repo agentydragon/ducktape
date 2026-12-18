@@ -8,22 +8,29 @@ import NativeJs.Input
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
 private def checkDelivery {p : Program} {w : World} {d : Display}
-    (link : CheckedLink p w d) (answer : Float) : IO Unit := do
+    (link : CheckedLink p w d) (answer : Float) : IO Env := do
   let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
   let some live := cells.lookup "live" | throw (IO.userError "missing live")
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
   let trace := machineTrace 256 0 (unitsOf link.linked) link.ready
   let .normal _ paused := trace
     | throw (IO.userError "startup stopped")
-  let [.reaction _ none (some _) (.num 2)] := paused.jobs.toList
+  let [.reaction _ none (some handler) (.num 2)] := paused.jobs.toList
     | throw (IO.userError "missing the pending await")
   let .ok .undef _ := readCell live paused | throw (IO.userError "the job ran too early")
   let .ok (.obj promise) _ := readCell result paused | throw (IO.userError "missing promise")
+  let .ok (some (frames, target, false)) _ := Machine.continuation? handler paused
+    | throw (IO.userError "missing saved fulfillment handler")
+  let some scope := frames.findSome? (fun f => match f with
+    | .stmtsRest env _ => some env
+    | _ => none) | throw (IO.userError "no suspended body")
+  unless target == promise do throw (IO.userError "wrong continuation promise")
   let .fuel := Machine.drainJobs 256 0 paused
     | throw (IO.userError "a nonempty queue completed with zero job budget")
   let out := trace.finish 256
   unless OrderedMachine.observed cells live result promise (.num answer) (.num answer) out do
     throw (IO.userError "wrong resumed write or promise settlement")
+  return scope
 
 -- The inert module reserves the same region in both programs. Importing it
 -- adds no cells or active statements, but its full row still needs fuel.
@@ -209,8 +216,13 @@ public def main (args : List String) : IO Unit := do
         | throw (IO.userError "short bound completed the asynchronous split")
   let some _ := transferSchedule [.ecmascript] left right 248
     | throw (IO.userError "ordered machine transfer failed")
-  checkDelivery left 42
-  checkDelivery right 42
+  -- The async activation retains its captures, not the wider caller scope.
+  let originalScope ← checkDelivery left 42
+  let splitScope ← checkDelivery right 42
+  unless originalScope == splitScope && originalScope != call.env && splitScope != moved.env do
+    throw (IO.userError "changed caller scope escaped into the saved activation")
+  let some originalAlias := originalScope.vars.lookup "alias" | throw (IO.userError "missing captured alias")
+  unless call.env.vars.lookup "alias" == some originalAlias do throw (IO.userError "wrong alias")
   -- Redirect only one capture. Both bindings start at 40. After the
   -- job writes twin, changing the uncalled reader leaves startup intact.
   let retained := flags == ["retained"]
@@ -220,7 +232,10 @@ public def main (args : List String) : IO Unit := do
       { m with imports := m.imports.map fun i =>
         { i with names := i.names.map fun (src, dst) => (if dst == localName then other else src, dst) } } }
   let redirected := (← IO.ofExcept (checkLink wrong)).forWorld world next.startupDisplay
-  checkDelivery redirected (if retained then 42 else 12)
+  let redirectedScope ← checkDelivery redirected (if retained then 42 else 12)
+  unless (redirectedScope == originalScope) == retained do throw (IO.userError "unexpected changed frame")
+  unless retained || redirectedScope.vars.lookup "alias" == call.env.vars.lookup "twin" do
+    throw (IO.userError "wrong redirected capture")
   if retained then
     let reader := fun (u : LinkedUnit) => u.stmt matches .decl .const "read" (.func _)
     let [u] := (OrderedMachine.active left).filter reader | throw (IO.userError "missing reader")
