@@ -15356,13 +15356,12 @@ data:
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/notifications
       target: sessions.agentplane-staging.svc.cluster.local:8080
-      request_timeout_s: 15
+      request_timeout: 15s
     operator_reader_services:
       - spiffe://agentplane/app
     quotas:
       sessions_per_account: 64
       active_subscriptions_per_session: 64
-    request_timeout_s: 15
     host: 0.0.0.0
     rpc:
       listen_address: 0.0.0.0:8080
@@ -15398,6 +15397,7 @@ data:
         webhook_queue_size: 16
         webhook_queue_wait: 0.500s
         webhook_timeout: 10s
+    request_timeout: 15s
 immutable: false
 ---
 apiVersion: cilium.io/v2

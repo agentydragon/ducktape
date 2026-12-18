@@ -115,10 +115,10 @@ class Notifications(Construct):
             session_dispatcher=config_pb2.SessionDispatcher(
                 target=dispatcher.authority,
                 tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
-                request_timeout_s=15,
+                request_timeout=Duration(seconds=15),
             ),
             quotas=config_pb2.Quotas(sessions_per_account=64, active_subscriptions_per_session=64),
-            request_timeout_s=15,
+            request_timeout=Duration(seconds=15),
             host="0.0.0.0",
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(env.namespace).authority,
