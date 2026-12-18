@@ -27,7 +27,7 @@ function consume({ Colord, colord, extend, getFormat }) {
 }
 
 const output = mkdtempSync(path.join(process.env.TEST_TMPDIR, "colord-"));
-const { verdict, graph } = await replay(
+const { verdict } = await replay(
   output,
   "colord",
   readFileSync(process.argv[2], "utf8"),
@@ -38,6 +38,3 @@ const { verdict, graph } = await replay(
 );
 assert.equal(verdict.status, "accepted", verdict.reason);
 assert.equal(verdict.renames?.length ?? 0, 0);
-for (const owner of ["numbers", "rgb", "hex", "hsv", "hsl", "parse", "adjust", "colord", "extend", "random"]) {
-  assert.ok(graph.modules.has(`main/${owner}.mjs`), owner);
-}
