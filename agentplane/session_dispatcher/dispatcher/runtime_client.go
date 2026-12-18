@@ -27,6 +27,7 @@ type HarnessHostClient struct {
 	// A template of `{namespace}`, defaulting to the stable Environments Service when empty. It can also
 	// be a fixed target for host-process integration tests.
 	TargetTemplate string
+	GatewayDefault bool
 	CanaryUIDs     []string
 }
 
@@ -51,7 +52,7 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	address, tls, err := environmentruntimeclient.SelectProxy(sandbox.UID, r.CanaryUIDs, r.target(), r.GatewayTLS)
+	address, tls, err := environmentruntimeclient.SelectProxy(sandbox.UID, r.GatewayDefault, r.CanaryUIDs, r.target(), r.GatewayTLS)
 	if err != nil {
 		return harnessHostTarget{}, err
 	}

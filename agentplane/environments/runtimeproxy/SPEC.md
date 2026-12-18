@@ -173,7 +173,12 @@ unreadable files select no additional UID. A failed RPC is never retried on the 
    use Environments while existing streams and handles finish on the original transport.
    Keep network access enabled until those transports drain. Never replay a dispatched
    command to test the other route.
-4. Before removing either embedded service, verify every caller, including reconnect
+4. Deploy readers before writing `runtime_gateway_default: true` in each client’s
+   settings. Enable Sessions (HarnessHost) and Central Sampler (Executor) separately.
+   This covers every Environment, including future UIDs. The setting supersedes the
+   canary lists and projected UID. To roll back, remove the setting with both
+   selectors empty and roll the affected client. Keep both servers serving during rollout.
+5. Before removing either embedded service, verify every caller, including reconnect
    paths and newly created Environments, has migrated. An explicit UID list alone cannot
    guarantee this. Confirm every old replica is scraped and all series of
    `agentplane_runtime_proxy_active_calls` for that service are zero through the drain.

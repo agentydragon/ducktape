@@ -110,7 +110,7 @@ func TestLiveCanaryRollback(t *testing.T) {
 	embedded := &peertls.ClientTLS{ServerURI: "original"}
 	checkEmbedded := func() {
 		t.Helper()
-		addr, tls, err := selectProxy("one", nil, "embedded", embedded, path)
+		addr, tls, err := selectProxy("one", false, nil, "embedded", embedded, path)
 		if err != nil || addr != "embedded" || tls != embedded {
 			t.Fatalf("expected embedded route, got %q, %v", addr, err)
 		}
@@ -127,7 +127,7 @@ func TestLiveCanaryRollback(t *testing.T) {
 	write("one\ntwo")
 	checkEmbedded()
 	write("one\n")
-	addr, pinned, err := selectProxy("one", nil, "embedded", embedded, path)
+	addr, pinned, err := selectProxy("one", false, nil, "embedded", embedded, path)
 	if err != nil || addr != "runtime-gateway:8082" || pinned == nil {
 		t.Fatalf("expected live canary, got %q, %v", addr, err)
 	}
@@ -138,7 +138,7 @@ func TestLiveCanaryRollback(t *testing.T) {
 	if pinned.ServerURI != peertls.RuntimeProxyURI || embedded.ServerURI != "original" {
 		t.Fatal("changed a pinned server identity")
 	}
-	if _, _, err := selectProxy("one", []string{"one"}, "embedded", nil, path); err == nil {
+	if _, _, err := selectProxy("one", false, []string{"one"}, "embedded", nil, path); err == nil {
 		t.Fatal("static canary accepted without TLS")
 	}
 }

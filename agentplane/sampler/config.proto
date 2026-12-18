@@ -16,6 +16,8 @@ import "google/protobuf/struct.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
 
 message Settings {
+  // Route all new Executor sessions through the standalone Runtime gateway, including for future Environments.
+  bool runtime_gateway_default = 86;
   // Select the standalone Runtime gateway for new Executor calls to these exact Environment UIDs.
   repeated string runtime_gateway_canary_uids = 85 [(buf.validate.field).repeated = {
     unique: true

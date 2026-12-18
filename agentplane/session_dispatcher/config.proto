@@ -13,6 +13,8 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig";
 
 message Settings {
+  // Route all new HarnessHost calls through the standalone Runtime gateway, including for future Environments.
+  bool runtime_gateway_default = 32;
   // Select the standalone Runtime gateway for new HarnessHost calls to these exact Environment UIDs.
   repeated string runtime_gateway_canary_uids = 31 [(buf.validate.field).repeated = {
     unique: true
