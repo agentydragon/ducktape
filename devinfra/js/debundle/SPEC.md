@@ -20,6 +20,20 @@ semantic intent and do not change the spec unless an author explicitly applies
 an edit. A new upstream snapshot needs its own reviewed spec and exact validation
 against that snapshot.
 
+### Goal: compose proved transformations on real bundles
+
+Given a practical JavaScript bundle and an explicit spec, recover readable
+modules and names by composing operations whose proofs preserve the stated
+observable behavior. Check each operation's premises on the program produced
+by its predecessors. Check the result against the files actually emitted.
+Verbose YAML is an acceptable cost.
+
+Soundness is required. A safe reshuffling that the checker cannot prove
+is a coverage gap. An accepted reshuffling that breaks a promised
+observation is a correctness defect: block that case until the rule is
+fixed. A heuristic, a high success rate or a passing example cannot
+discharge a proof obligation.
+
 ### Placement planning is out of scope
 
 The author decides which source units belong in which JavaScript modules.

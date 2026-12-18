@@ -6,10 +6,20 @@ the intended files, and the emitted program preserves observable behavior
 under the stated host and loader assumptions. Check both on the files we
 actually write. A re-export alone earns no credit for placing an implementation.
 
+Measure progress on [whole bundles](../integration/library_splits/COMPLEXITY_LADDER.md)
+with hand-authored YAML. Record which implementations and names the
+checked output actually recovers, what the proof covers, which requests
+were refused and the time and memory required. Run real consumers against
+the original and the output to test the model and implementation.
+
+When a useful split fails, isolate the first missing proof on a small
+authored example and a nearby unsafe change. Prove a reusable operation,
+compose it with the other moves and renames, then rerun the full split.
+A narrower claim or a different placement does not count as recovery.
+
 ## Algorithm and proof architecture
 
-Use a sound, deliberately incomplete checker. Optimize for useful
-[real splits](../integration/library_splits/COMPLEXITY_LADDER.md).
+Use a [sound, deliberately incomplete checker](../../SPEC.md#goal-compose-proved-transformations-on-real-bundles).
 [Placement planning is out of scope](../../SPEC.md#placement-planning-is-out-of-scope).
 The author supplies the partition. Distinguish a selector error from an
 unsafe move and from a move the checker cannot prove. The [task DAG](#task-dag) and
