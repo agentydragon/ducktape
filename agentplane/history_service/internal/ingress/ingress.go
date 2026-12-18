@@ -257,7 +257,7 @@ func (c *pushCall) run(ctx context.Context, caller pusher) error {
 	}
 	isSampler := sampler != nil
 	initial := &session_ingresspb.Acknowledgement{
-		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil, HttpBodyHandoff: isSampler,
+		Cursor: checkpoint.Cursor, Sealed: checkpoint.Seal != nil,
 	}
 	if isSampler {
 		initial.BatchLimits = c.service.batchLimits()
@@ -309,7 +309,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 				}
 			} else if err := c.revalidateStream(ctx); err != nil {
 				return err
-			} else if err := c.acknowledge(j.committed, false, j.sampler); err != nil {
+			} else if err := c.acknowledge(j.committed, false); err != nil {
 				return err
 			}
 		case *session_ingresspb.PushFrame_Batch:
@@ -361,7 +361,7 @@ func (c *pushCall) receive(ctx context.Context, j *journal) error {
 			if err := j.seal(ctx, body.Sealed); err != nil {
 				return err
 			}
-			return c.acknowledge(j.committed, true, j.sampler)
+			return c.acknowledge(j.committed, true)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected frame")
 		}
@@ -372,11 +372,11 @@ func (c *pushCall) commitAndAcknowledge(ctx context.Context, j *journal, trigger
 	if err := j.commit(ctx, trigger); err != nil {
 		return err
 	}
-	return c.acknowledge(j.committed, false, j.sampler)
+	return c.acknowledge(j.committed, false)
 }
 
-func (c *pushCall) acknowledge(cursor uint64, sealed, httpBodyHandoff bool) error {
-	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed, HttpBodyHandoff: httpBodyHandoff})
+func (c *pushCall) acknowledge(cursor uint64, sealed bool) error {
+	return c.stream.Send(&session_ingresspb.Acknowledgement{Cursor: cursor, Sealed: sealed})
 }
 
 // failure answers a failed call. Refusals are already status errors; the message of any other error can carry

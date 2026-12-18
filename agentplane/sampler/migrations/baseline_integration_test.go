@@ -741,3 +741,23 @@ func TestRecipeRouteBackfillDecodesOpaqueRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestDropHTTPBodiesPreservesJournal(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 68)
+	postgres.Exec(t, db, `WITH c AS (
+		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
+	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,cursor)
+	SELECT 'session',id,'owner','','model','medium','source',1 FROM c`)
+	postgres.Exec(t, db, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES('session',1,'reference')`)
+	postgres.Exec(t, db, `INSERT INTO sampler_http_body(session_id,sequence,destination,payload)
+		VALUES('session',1,'history','diagnostic')`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_event JOIN sampler_session ON sampler_session.id=session_id
+		WHERE session_id='session' AND sequence=1 AND cursor=1 AND entry='reference'
+		AND to_regclass('sampler_http_body') IS NULL`) != 1 {
+		t.Fatal("expected only the detached body table to be removed")
+	}
+}
