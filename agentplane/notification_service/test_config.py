@@ -8,13 +8,7 @@ from google.protobuf.message import Message
 
 from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
-from agentplane.net.peertls.config import (
-    ACTIONS_URI,
-    NOTIFICATIONS_URI,
-    POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
-    SESSION_DISPATCHER_URI,
-)
+from agentplane.net.peertls.config import NOTIFICATIONS_URI, SANDBOX_CONTROLLER_URI, SESSION_DISPATCHER_URI
 from agentplane.notification_service import config_pb2
 
 _CA = "/test/ca.pem"
@@ -40,9 +34,6 @@ def _settings(**overrides: object) -> config_pb2.Settings:
             listen_address="0.0.0.0:8080",
             tls=listener_pb2.TLS(cert_file="/test/tls.crt", key_file="/test/tls.key"),
             auth=[listener_pb2.Auth(mode="spiffe", ca_file=_CA)],
-        ),
-        policy_service=peertls_config_pb2.PolicyServicePeer(
-            target="policy.test:8443", tls=_svid(POLICY_CONTROLLER_URI)
         ),
     )
     for name, value in overrides.items():
@@ -134,15 +125,6 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             ),
             "github_app.webhook_deadlines",
             id="queue wait at the default timeout",
-        ),
-        pytest.param(
-            _settings(
-                policy_service=peertls_config_pb2.PolicyServicePeer(
-                    target="policy.test:8443", tls=_svid(POLICY_CONTROLLER_URI, ACTIONS_URI)
-                )
-            ),
-            "settings.policy_service_caller",
-            id="another PolicyService caller",
         ),
     ],
 )

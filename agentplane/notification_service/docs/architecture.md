@@ -129,8 +129,8 @@ exercise notice submission and mailbox acknowledgement at their owner.
 
 Workers use the Notifications service SVID for Actions and Dispatcher.
 Dispatcher owns Session lookup for notification subscriptions.
-Actions service-reader access does not confer operator or execution rights. The receiver verifies workload
-SVIDs through PolicyService and admits exact service SVID diagnostic grants. It performs no TokenReview
+Actions service-reader access does not confer operator or execution rights. The receiver verifies caller
+SVIDs against the workload CA (`rpc.auth`) and admits exact service SVID diagnostic grants. It performs no TokenReview
 or Kubernetes API reads. The Dispatcher's Session and mailbox checks own Session and message
 authorization. The listener
 schema has no bearer mode, so a settings file naming one fails startup. This Deployment projects only its

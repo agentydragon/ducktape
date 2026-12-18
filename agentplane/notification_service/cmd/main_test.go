@@ -134,7 +134,6 @@ func restart(t *testing.T, tune func(*config)) running {
 		settings: &notificationconfig.Settings{
 			Namespace:         proto.String(testNamespace),
 			SessionDispatcher: dispatcherPeer(t, peers, dispatcherAddress),
-			PolicyService:     policyServiceSettings(policyForTest(t).Peer()),
 		},
 		databaseURL: integrationDatabase.URL,
 	}
