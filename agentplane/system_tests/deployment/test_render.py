@@ -352,7 +352,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert app_container["startupProbe"]["httpGet"]["path"] == "/healthz"
     actions_settings = mounted_settings.actions(docs)
     assert actions_settings["connection_delegation_service"] == MCP_EDGE_URI
-    assert [auth["mode"] for auth in actions_settings["rpc"]["auth"]] == ["spiffe"]
+    assert actions_settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
     for workload in ("actions", "notifications", "history-service", "sessions", "llm-ingress"):
         pod = find_resource(docs, "Deployment", workload)["spec"]["template"]["spec"]
         container = pod["containers"][0]
@@ -458,7 +458,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         "cert_file": "/run/agentplane/workload-tls/tls.crt",
         "key_file": "/run/agentplane/workload-tls/tls.key",
     }
-    assert sessions_config["rpc"]["auth"] == [{"mode": "spiffe", "ca_file": workload_tls.TRUST_BUNDLE_FILE}]
+    assert sessions_config["rpc"]["spiffe"] == {"ca_file": workload_tls.TRUST_BUNDLE_FILE}
     assert "runner_security" not in sessions_config
     app_certificate = find_resource(docs, "Certificate", "app-workload")["spec"]
     environments = mounted_settings.environments(docs)
@@ -868,7 +868,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     llm_config = mounted_settings.llm_ingress(docs)
     assert llm_config["allowed_service_account_namespaces"] == [NAMESPACE]
     assert llm_config["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
-    assert {mode["mode"] for mode in llm_config["rpc"]["auth"]} == {"spiffe"}
+    assert llm_config["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
     assert AnyHttpUrl(llm_config["litellm_url"]) == AnyHttpUrl(_TEST_LOCAL_MODEL.url)
     assert "log_levels" not in llm_config
     assert "litellm_key" not in llm_config

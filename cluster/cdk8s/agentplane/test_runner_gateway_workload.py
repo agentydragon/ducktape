@@ -57,8 +57,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     assert settings["runner_control_target_template"].startswith("runtime-gateway.")
 
     rpc = settings["rpc"]
-    auth = one(rpc["auth"])
-    assert auth["mode"] == "spiffe"
+    auth = rpc["spiffe"]
     gateway = settings["gateway_tls"]
     sampler = settings["central_sampler"]["tls"]
     history = settings["handoff_history"]["tls"]
