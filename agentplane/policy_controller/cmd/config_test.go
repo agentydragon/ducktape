@@ -12,19 +12,31 @@ import (
 	policyrpc "github.com/agentydragon/ducktape/agentplane/policy_controller/internal/rpc"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
-	"google.golang.org/protobuf/proto"
 	"gopkg.in/yaml.v3"
 )
 
 func requiredSettings() map[string]any {
 	return map[string]any{
-		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval": "60s",
+		"policy_namespace": "policies", "database_max_connections": 8, "binding_sweep_interval": "60s",
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
-		"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
+		"kubernetes": map[string]any{
+			"subject_namespaces": []string{"agents", "tools"}, "accounts_namespace": "accounts",
+			"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
+		},
 	}
+}
+
+func kubernetesSettings(settings map[string]any) map[string]any {
+	return settings["kubernetes"].(map[string]any)
+}
+
+// issuing is requiredSettings issuing workload registrations in agents and tools.
+func issuing() map[string]any {
+	settings := requiredSettings()
+	kubernetesSettings(settings)["workload_issuance"] = map[string]any{"issuer": "test-workload-issuer", "namespaces": []string{"agents", "tools"}}
+	return settings
 }
 
 func environmentServicePeer(serverURI, clientURI string, timeoutSeconds float64) map[string]any {
@@ -59,7 +71,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := c.settings; !s.GetKubernetesEnabled() || s.GetPolicyNamespace() != "policies" || !slices.Equal(s.GetSubjectNamespaces(), []string{"agents", "tools"}) || s.GetAccountsNamespace() != "accounts" ||
+	if s, k := c.settings, c.settings.GetKubernetes(); s.GetPolicyNamespace() != "policies" || !slices.Equal(k.GetSubjectNamespaces(), []string{"agents", "tools"}) || k.GetAccountsNamespace() != "accounts" ||
 		s.GetMetricsBindAddress() != ":9090" || s.GetHealthProbeBindAddress() != ":9091" || s.GetGrpcTls().GetListen() != ":9092" {
 		t.Fatalf("settings were not read: %v", s)
 	}
@@ -79,17 +91,17 @@ func TestEnvironmentServiceIsEnvironmentsReachedWithThePolicyControllerSVID(t *t
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
-			settings["environment_service"] = test.peer
+			kubernetesSettings(settings)["environment_service"] = test.peer
 			if test.peer == nil {
-				delete(settings, "environment_service")
+				delete(kubernetesSettings(settings), "environment_service")
 			}
 			writeSettings(t, settings)
 			c, err := loadConfig()
 			if (err == nil) != test.ok {
 				t.Fatalf("loadConfig() error = %v, want accepted %t", err, test.ok)
 			}
-			if test.ok && c.settings.GetEnvironmentService().GetTarget() != "environments.test.invalid:8082" {
-				t.Fatalf("environment_service = %v", c.settings.GetEnvironmentService())
+			if test.ok && c.environmentService().GetTarget() != "environments.test.invalid:8082" {
+				t.Fatalf("environment_service = %v", c.environmentService())
 			}
 		})
 	}
@@ -192,9 +204,7 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 		{"workload URI", "spiffe://agentplane/agents/worker/test-id", []any{"agents"}, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			settings := requiredSettings()
-			settings["workload_issuer"] = "test-issuer"
-			settings["workload_namespaces"] = []string{"agents", "tools"}
+			settings := issuing()
 			settings["workload_reader_namespaces"] = map[string][]any{tc.caller: tc.namespaces}
 			if tc.trust {
 				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
@@ -215,11 +225,9 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 // CLEANUP(added 2026-12-17): drop the workload_reader_namespaces form once the field is reserved.
 func TestWorkloadReaderScopesReadLikeTheListValueForm(t *testing.T) {
 	const scopedCaller = "spiffe://agentplane/llm-ingress"
-	issuing := func(readers map[string]any) map[string]any {
-		settings := requiredSettings()
+	withReaders := func(readers map[string]any) map[string]any {
+		settings := issuing()
 		settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
-		settings["workload_issuer"] = "test-issuer"
-		settings["workload_namespaces"] = []string{"agents", "tools"}
 		maps.Copy(settings, readers)
 		return settings
 	}
@@ -227,7 +235,7 @@ func TestWorkloadReaderScopesReadLikeTheListValueForm(t *testing.T) {
 		{"workload_reader_namespaces": map[string][]string{scopedCaller: {"agents", "tools"}}},
 		{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {"agents", "tools"}}}},
 	} {
-		writeSettings(t, issuing(readers))
+		writeSettings(t, withReaders(readers))
 		c, err := loadConfig()
 		if err != nil || !slices.Equal(c.workloadReaderNamespaces()[scopedCaller], []string{"agents", "tools"}) {
 			t.Errorf("%v read as %v, %v", readers, c.workloadReaderNamespaces(), err)
@@ -245,13 +253,13 @@ func TestWorkloadReaderScopesReadLikeTheListValueForm(t *testing.T) {
 		{map[string]any{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {}}}}, "repeated.min_items"},
 		{map[string]any{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {"agents", "agents"}}}}, "repeated.unique"},
 	} {
-		writeSettings(t, issuing(tc.readers))
+		writeSettings(t, withReaders(tc.readers))
 		_, err := loadConfig()
 		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {
 			t.Errorf("%v violated rules %v, want [%s]", tc.readers, got, tc.rule)
 		}
 	}
-	settings := issuing(map[string]any{"workload_reader_scopes": map[string]any{"spiffe://agentplane/agents/worker/test-id": map[string][]string{"namespaces": {"agents"}}}})
+	settings := withReaders(map[string]any{"workload_reader_scopes": map[string]any{"spiffe://agentplane/agents/worker/test-id": map[string][]string{"namespaces": {"agents"}}}})
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
 		t.Error("accepted a workload SPIFFE ID as a scoped reader")
@@ -327,6 +335,9 @@ func TestClaimOwnerKinds(t *testing.T) {
 
 func TestEachRequiredSettingIsRequired(t *testing.T) {
 	for omitted := range requiredSettings() {
+		if omitted == "kubernetes" {
+			continue // Absent kubernetes means API-only: TestAPIOnlySettings.
+		}
 		t.Run(omitted, func(t *testing.T) {
 			settings := requiredSettings()
 			delete(settings, omitted)
@@ -342,42 +353,12 @@ func TestInvalidNamespaceNamesAreRefused(t *testing.T) {
 	for _, subjects := range [][]string{{"agents", ""}, {"agents", " tools"}, {"Agents"}} {
 		t.Run(strings.Join(subjects, ","), func(t *testing.T) {
 			settings := requiredSettings()
-			settings["subject_namespaces"] = subjects
+			kubernetesSettings(settings)["subject_namespaces"] = subjects
 			writeSettings(t, settings)
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("started with a namespace name that cannot exist")
 			}
 		})
-	}
-}
-
-func TestWorkloadIssuanceIsConfiguredWhole(t *testing.T) {
-	for name, extra := range map[string]map[string]any{
-		"an issuer without namespaces": {"workload_issuer": "test-workload-issuer"},
-		"namespaces without an issuer": {"workload_namespaces": []string{"agents"}},
-		"an invalid namespace":         {"workload_issuer": "test-workload-issuer", "workload_namespaces": []string{"Agents"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			settings := requiredSettings()
-			for key, value := range extra {
-				settings[key] = value
-			}
-			writeSettings(t, settings)
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("started with invalid workload issuance settings")
-			}
-		})
-	}
-	settings := requiredSettings()
-	settings["workload_issuer"] = "test-workload-issuer"
-	settings["workload_namespaces"] = []string{"agents", "tools"}
-	writeSettings(t, settings)
-	c, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.settings.GetWorkloadIssuer() != "test-workload-issuer" || !slices.Equal(c.settings.GetWorkloadNamespaces(), []string{"agents", "tools"}) {
-		t.Fatalf("workload issuance settings were not read: %v", c.settings)
 	}
 }
 
@@ -395,8 +376,8 @@ func TestMissingOrUnreadableFileIsRefused(t *testing.T) {
 func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, content := range map[string]string{
 		"empty":              "",
-		"multiple documents": "policy_namespace: policies\n---\naccounts_namespace: accounts\n",
-		"scalar list":        "policy_namespace: policies\nsubject_namespaces: agents,tools\naccounts_namespace: accounts\n",
+		"multiple documents": "policy_namespace: policies\n---\npolicy_namespace: other\n",
+		"scalar list":        "policy_namespace: policies\nkubernetes:\n  subject_namespaces: agents,tools\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, content))
@@ -455,68 +436,11 @@ func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
 	}
 }
 
-// nestedKubernetes moves requiredSettings' flat Kubernetes fields, plus issuance when issuer is set, under kubernetes.
-// CLEANUP(added 2026-12-17): fold into requiredSettings once the flat fields are reserved.
-func nestedKubernetes(issuer string, namespaces []string) map[string]any {
-	settings := requiredSettings()
-	kubernetes := map[string]any{}
-	for _, key := range []string{"subject_namespaces", "accounts_namespace", "environment_service"} {
-		kubernetes[key] = settings[key]
-		delete(settings, key)
-	}
-	if issuer != "" {
-		kubernetes["workload_issuance"] = map[string]any{"issuer": issuer, "namespaces": namespaces}
-	}
-	settings["kubernetes"] = kubernetes
-	return settings
-}
-
-func TestKubernetesReadsLikeTheFlatFields(t *testing.T) {
-	load := func(settings map[string]any) config {
-		t.Helper()
-		writeSettings(t, settings)
-		c, err := loadConfig()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	flat := requiredSettings()
-	flat["workload_issuer"] = "test-workload-issuer"
-	flat["workload_namespaces"] = []string{"agents", "tools"}
-	for name, pair := range map[string][2]config{
-		"with issuance":    {load(flat), load(nestedKubernetes("test-workload-issuer", []string{"agents", "tools"}))},
-		"without issuance": {load(requiredSettings()), load(nestedKubernetes("", nil))},
-	} {
-		old, nested := pair[0], pair[1]
-		if old.kubernetes == nil || !proto.Equal(old.kubernetes, nested.kubernetes) ||
-			!proto.Equal(old.environmentService(), nested.environmentService()) || !slices.Equal(old.workloadNamespaces(), nested.workloadNamespaces()) {
-			t.Errorf("%s: flat fields read as %v, kubernetes as %v", name, old.kubernetes, nested.kubernetes)
-		}
-	}
-	if c := load(flat); c.kubernetes.GetWorkloadIssuance().GetIssuer() != "test-workload-issuer" || c.environmentService().GetTarget() != "environments.test.invalid:8082" {
-		t.Errorf("flat Kubernetes settings = %v", c.kubernetes)
-	}
-	apiOnly := requiredSettings()
-	apiOnly["kubernetes_enabled"] = false
-	delete(apiOnly, "subject_namespaces")
-	delete(apiOnly, "accounts_namespace")
-	// The flat environment_service may be set without Kubernetes mode.
-	if c := load(apiOnly); c.kubernetes != nil || c.environmentService() == nil {
-		t.Errorf("API-only settings read Kubernetes %v, EnvironmentService %v", c.kubernetes, c.environmentService())
-	}
-}
-
-func TestKubernetesRefusesTheFlatFieldsAndIncompleteSettings(t *testing.T) {
+func TestKubernetesRefusesIncompleteSettings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(map[string]any)
 		rule   string
 	}{
-		"and kubernetes_enabled": {func(s map[string]any) { s["kubernetes_enabled"] = true }, "settings.kubernetes_one_form"},
-		"and subject_namespaces": {func(s map[string]any) { s["subject_namespaces"] = []string{"agents"} }, "settings.kubernetes_one_form"},
-		"and workload_issuer": {func(s map[string]any) {
-			s["workload_issuer"], s["workload_namespaces"] = "test-workload-issuer", []string{"agents"}
-		}, "settings.kubernetes_one_form"},
 		"no subject namespaces": {func(s map[string]any) { delete(s["kubernetes"].(map[string]any), "subject_namespaces") }, "repeated.min_items"},
 		"no accounts namespace": {func(s map[string]any) { delete(s["kubernetes"].(map[string]any), "accounts_namespace") }, "required"},
 		"no EnvironmentService": {func(s map[string]any) { delete(s["kubernetes"].(map[string]any), "environment_service") }, "required"},
@@ -526,6 +450,9 @@ func TestKubernetesRefusesTheFlatFieldsAndIncompleteSettings(t *testing.T) {
 		"issuance without namespaces": {func(s map[string]any) {
 			delete(s["kubernetes"].(map[string]any)["workload_issuance"].(map[string]any), "namespaces")
 		}, "repeated.min_items"},
+		"invalid issuance namespace": {func(s map[string]any) {
+			s["kubernetes"].(map[string]any)["workload_issuance"].(map[string]any)["namespaces"] = []string{"Agents"}
+		}, "string.pattern"},
 		"readers outside issuance": {func(s map[string]any) {
 			s["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			s["workload_reader_scopes"] = map[string]any{peertls.LLMIngressURI: map[string][]string{"namespaces": {"other"}}}
@@ -535,7 +462,7 @@ func TestKubernetesRefusesTheFlatFieldsAndIncompleteSettings(t *testing.T) {
 			s["workload_writer_namespaces"] = map[string]any{"sandbox_controller": []string{"other"}}
 		}, "settings.workload_writer_scope"},
 	} {
-		settings := nestedKubernetes("test-workload-issuer", []string{"agents"})
+		settings := issuing()
 		tc.change(settings)
 		writeSettings(t, settings)
 		_, err := loadConfig()
@@ -543,44 +470,32 @@ func TestKubernetesRefusesTheFlatFieldsAndIncompleteSettings(t *testing.T) {
 			t.Errorf("%s: violated rules %v, want [%s]", name, got, tc.rule)
 		}
 	}
-	settings := nestedKubernetes("test-workload-issuer", []string{"agents"})
+	settings := issuing()
 	settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 	settings["workload_writer_namespaces"] = map[string]any{"sandbox_controller": []string{"agents"}}
 	settings["workload_reader_scopes"] = map[string]any{peertls.LLMIngressURI: map[string][]string{"namespaces": {"agents"}}}
 	writeSettings(t, settings)
-	if c, err := loadConfig(); err != nil || !slices.Equal(c.workloadReaderNamespaces()[peertls.LLMIngressURI], []string{"agents"}) {
-		t.Errorf("writers and readers inside kubernetes.workload_issuance: %v, %v", c.workloadReaderNamespaces(), err)
+	c, err := loadConfig()
+	if err != nil || !slices.Equal(c.workloadReaderNamespaces()[peertls.LLMIngressURI], []string{"agents"}) {
+		t.Fatalf("writers and readers inside kubernetes.workload_issuance: %v, %v", c.workloadReaderNamespaces(), err)
+	}
+	if !slices.Equal(c.workloadNamespaces(), []string{"agents", "tools"}) || c.settings.GetKubernetes().GetWorkloadIssuance().GetIssuer() != "test-workload-issuer" {
+		t.Errorf("workload issuance = %v", c.settings.GetKubernetes().GetWorkloadIssuance())
 	}
 }
 
 func TestAPIOnlySettings(t *testing.T) {
 	settings := requiredSettings()
-	settings["kubernetes_enabled"] = false
-	delete(settings, "subject_namespaces")
-	delete(settings, "accounts_namespace")
-	// Without EnvironmentService its Sandbox checks fail.
-	delete(settings, "environment_service")
+	delete(settings, "kubernetes")
 	writeSettings(t, settings)
-	if c, err := loadConfig(); err != nil || c.settings.GetKubernetesEnabled() {
+	if c, err := loadConfig(); err != nil || c.settings.GetKubernetes() != nil || c.environmentService() != nil {
 		t.Fatalf("API-only settings = %v, error %v", c.settings, err)
 	}
-	for setting, value := range map[string]any{
-		"subject_namespaces":  []string{"agents"},
-		"accounts_namespace":  "accounts",
-		"workload_issuer":     "test-issuer",
-		"workload_namespaces": []string{"agents"},
-	} {
-		t.Run(setting, func(t *testing.T) {
-			withKubernetesSetting := requiredSettings()
-			delete(withKubernetesSetting, "subject_namespaces")
-			delete(withKubernetesSetting, "accounts_namespace")
-			withKubernetesSetting["kubernetes_enabled"] = false
-			withKubernetesSetting[setting] = value
-			writeSettings(t, withKubernetesSetting)
-			if _, err := loadConfig(); err == nil {
-				t.Fatalf("accepted %s with Kubernetes disabled", setting)
-			}
-		})
+	// A file from before the kubernetes message still loads as API-only: the retired flat keys are unknown keys.
+	settings["kubernetes_enabled"] = false
+	writeSettings(t, settings)
+	if c, err := loadConfig(); err != nil || c.settings.GetKubernetes() != nil {
+		t.Fatalf("API-only settings with kubernetes_enabled: false = %v, error %v", c.settings, err)
 	}
 }
 
@@ -595,9 +510,7 @@ func TestWorkloadWriterScopesAreIssuerNamespaces(t *testing.T) {
 		"no Sandbox writers": {map[string]any{"actions": []string{"agents"}}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			settings := requiredSettings()
-			settings["workload_issuer"] = "test-issuer"
-			settings["workload_namespaces"] = []string{"agents", "tools"}
+			settings := issuing()
 			settings["workload_writer_namespaces"] = test.writers
 			settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			writeSettings(t, settings)

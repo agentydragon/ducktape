@@ -72,7 +72,6 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
     ca_file = directory / "ca.pem"
     ca_file.write_bytes(ca.cert_pem)
     policy = config_pb2.Settings(
-        kubernetes_enabled=False,
         policy_namespace=_NAMESPACE,
         grpc_tls=peertls_config_pb2.ServerTLSListener(
             listen=f":{_POLICY_PORT}",

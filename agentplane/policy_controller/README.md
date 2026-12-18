@@ -178,14 +178,13 @@ WHERE (kind = 'PolicyBinding' AND (
 
 ### Running the catalog without Kubernetes
 
-Omit `kubernetes` from the settings above and set `kubernetes_enabled: false`; until the deprecated flat Kubernetes
-fields are retired, a file without either still means Kubernetes mode. Keep `policy_namespace`
+Omit `kubernetes` from the settings above. Keep `policy_namespace`
 as the catalog scope; it need not exist in a cluster. The same binary serves Identity and
 policy CRUD and watches using PostgreSQL and the same TLS and caller allowlists. No kubeconfig,
 Kubernetes API server, manager or leader-election Lease is needed. Timed bindings are still
 withdrawn when they expire.
 
-Kubernetes reconciliation is enabled by default. In API-only mode, the service does not
+In API-only mode, the service does not
 check Kubernetes owners or realize or clean up native effects. Use this mode for a catalog
 that does not rely on those effects or owners. RPCs that must verify a live Sandbox (including
-launcher grants) return `UNAVAILABLE` unless `environment_service` is set.
+launcher grants) return `UNAVAILABLE`: EnvironmentService is configured only in `kubernetes`.

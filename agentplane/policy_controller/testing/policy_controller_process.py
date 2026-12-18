@@ -266,8 +266,6 @@ async def policy_controller(
     with listen_tcp() as probe, listen_tcp() as grpc_listener:
         settings = config_pb2.Settings(
             policy_namespace=policy_namespace,
-            # CLEANUP(added 2026-12-17): drop kubernetes_enabled once absent kubernetes means API-only (step 3).
-            kubernetes_enabled=False if kubeconfig is None else None,
             kubernetes=config_pb2.Kubernetes(
                 subject_namespaces=[policy_namespace],
                 accounts_namespace=f"{policy_namespace}-accounts",

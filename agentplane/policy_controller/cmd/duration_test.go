@@ -22,7 +22,7 @@ func durationSettings(sweep, timeout map[string]any) map[string]any {
 	for key, value := range timeout {
 		peer[key] = value
 	}
-	settings["environment_service"] = peer
+	kubernetesSettings(settings)["environment_service"] = peer
 	return settings
 }
 
@@ -35,7 +35,7 @@ func TestDurationSettingsRead(t *testing.T) {
 	if got := bindingSweepInterval(c.settings); got != 30*time.Second {
 		t.Errorf("sweep interval = %v, want 30s", got)
 	}
-	if got := environmentRequestTimeout(c.settings.GetEnvironmentService()); got != 1500*time.Millisecond {
+	if got := environmentRequestTimeout(c.environmentService()); got != 1500*time.Millisecond {
 		t.Errorf("EnvironmentService timeout = %v, want 1.5s", got)
 	}
 }

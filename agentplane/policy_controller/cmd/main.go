@@ -118,8 +118,8 @@ func run(c config) error {
 		environments = environmentpb.NewEnvironmentServiceClient(connection)
 	}
 	var mgr manager.Manager
-	if c.kubernetes != nil {
-		mgr, err = setupKubernetes(s, c.kubernetes, store, environments, registrationChanges)
+	if k := s.GetKubernetes(); k != nil {
+		mgr, err = setupKubernetes(s, k, store, environments, registrationChanges)
 		if err != nil {
 			return err
 		}
