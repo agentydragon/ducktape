@@ -85,6 +85,15 @@ proto_library(
     srcs = ["execution_profile_mode.proto"],
 )
 
+py_proto_library_with_mypy_stubs(
+    name = "execution_profile_mode_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [":execution_profile_mode_proto"],
+)
+
 ts_proto_library(
     name = "execution_profile_mode_pb",
     copy_files = False,
