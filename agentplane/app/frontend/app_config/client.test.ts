@@ -45,7 +45,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
       if (path.endsWith("/sandbox-form")) {
         return Response.json({
           policySets: ["alpha", "zeta"],
-          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfterSeconds: 900 },
+          newSandboxDefaults: { wakeOnSend: true, idleSuspendAfter: "900s" },
         });
       }
       return Response.json({
@@ -97,7 +97,7 @@ it("decodes the generated AppService ProtoJSON responses", async () => {
   expect(thread?.reasoningEffort).toBe("medium");
   const form = await getSandboxForm();
   expect(form.policySets).toEqual(["alpha", "zeta"]);
-  expect(form.newSandboxDefaults.idleSuspendAfterSeconds).toBe(900);
+  expect(form.newSandboxDefaults.idleSuspendAfter?.seconds).toBe(900n);
   expect(paths).toEqual([
     "/upstream/app-config/v1/models",
     "/upstream/app-config/v1/frontend-config",

@@ -330,27 +330,32 @@ it("lets an operator opt a new Sandbox into wake on message", async () => {
   );
 });
 
-it("starts a new Sandbox with the app's wake and idle suspension defaults whatever the preset", async () => {
-  const { container } = await render(
-    create(NewSandboxDefaultsSchema, { wakeOnSend: true, idleSuspendAfterSeconds: 900 })
-  );
-  const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");
-  expect(wakeCheckbox.checked).toBe(true);
-  expect(input(container, "Suspend when idle (min)").value).toBe("15");
+it.each([
+  ["idle_suspend_after", { idleSuspendAfter: create(DurationSchema, { seconds: 900n }) }],
+  // CLEANUP(added 2026-12-18): drop with the frontend's idle_suspend_after_seconds fallback.
+  ["the older idle_suspend_after_seconds", { idleSuspendAfterSeconds: 900 }],
+])(
+  "starts a new Sandbox with the app's wake and idle suspension defaults (%s) whatever the preset",
+  async (_, idle) => {
+    const { container } = await render(create(NewSandboxDefaultsSchema, { wakeOnSend: true, ...idle }));
+    const wakeCheckbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    if (!wakeCheckbox) throw new Error("Missing Wake on message checkbox");
+    expect(wakeCheckbox.checked).toBe(true);
+    expect(input(container, "Suspend when idle (min)").value).toBe("15");
 
-  const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
-  await type(input(container, "Name"), "defaulted");
-  const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
-  if (!button) throw new Error("Missing New sandbox button");
-  await act(async () => button.click());
+    const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
+    await type(input(container, "Name"), "defaulted");
+    const button = [...container.querySelectorAll("button")].find((node) => node.textContent === "New sandbox");
+    if (!button) throw new Error("Missing New sandbox button");
+    await act(async () => button.click());
 
-  expect(post).toHaveBeenCalledWith(
-    expect.objectContaining({ wakeOnSend: true, idleSuspendAfter: expect.objectContaining({ seconds: 900n }) }),
-    expect.any(String),
-    expect.anything()
-  );
-});
+    expect(post).toHaveBeenCalledWith(
+      expect.objectContaining({ wakeOnSend: true, idleSuspendAfter: expect.objectContaining({ seconds: 900n }) }),
+      expect.any(String),
+      expect.anything()
+    );
+  }
+);
 
 it("shows existing wake policy and updates the displayed Sandbox incarnation", async () => {
   const sandbox = clone(EnvironmentDescriptorSchema, CREATED_INVENTORY);

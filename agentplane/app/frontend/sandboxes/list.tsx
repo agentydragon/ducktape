@@ -73,12 +73,15 @@ const EMPTY_FORM: NewSandboxForm = {
 /** The form fields the app's starting wake and idle suspension values fill; a preset leaves them alone. */
 type DefaultFields = Pick<NewSandboxForm, "wake_on_send" | "idle_suspend_after_seconds">;
 function defaultFields(defaults: NewSandboxDefaults): DefaultFields {
-  return {
-    wake_on_send: defaults.wakeOnSend,
-    idle_suspend_after_seconds: isFieldSet(defaults, NewSandboxDefaultsSchema.field.idleSuspendAfterSeconds)
-      ? defaults.idleSuspendAfterSeconds
-      : null,
-  };
+  return { wake_on_send: defaults.wakeOnSend, idle_suspend_after_seconds: idleSuspendAfterSeconds(defaults) };
+}
+/** The app's starting idle suspension, in whole seconds; null starts it at never. */
+function idleSuspendAfterSeconds(defaults: NewSandboxDefaults): number | null {
+  if (defaults.idleSuspendAfter) return Number(defaults.idleSuspendAfter.seconds);
+  // CLEANUP(added 2026-12-18): drop this fallback once the app stops serving idle_suspend_after_seconds.
+  return isFieldSet(defaults, NewSandboxDefaultsSchema.field.idleSuspendAfterSeconds)
+    ? defaults.idleSuspendAfterSeconds
+    : null;
 }
 // The picked preset, in the URL like the sandbox page's tab, so a launch form can be linked to.
 const PRESET_PARAM = "preset";
