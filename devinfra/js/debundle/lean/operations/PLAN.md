@@ -1,10 +1,24 @@
 # Operations CLI plan
 
-Recover readable ES modules from a bundle and an authored spec. A successful
-split needs two independent results: the requested implementations landed in
-the intended files, and the emitted program preserves observable behavior
-under the stated host and loader assumptions. Check both on the files we
-actually write. A re-export alone earns no credit for placing an implementation.
+**Current scope:** Given one minified JavaScript bundle and a reshuffle
+specified in YAML, does that reshuffle preserve observable effects? The
+author chooses the split. Check that the requested implementations landed
+in the intended files and that the emitted program preserves behavior
+under the [stated contract](../SPEC.md). A re-export alone earns no
+credit for placing an implementation.
+
+Focus on plain libraries such as Acorn and yaml: static imports,
+initialization order, closures, mutable state and public exports. Use
+Node to run tests. Defer browser and Node APIs, debug hooks, dynamic
+loading, `eval` and reflection, including dispatch by function name.
+Minifiers can preserve selected names, so treat [known differences](#adversarial-checks-for-plain-libraries)
+as examples for future work even when they seem unlikely in a bundle.
+
+Extend this scope one behavior at a time. Start with a small bundle
+and a handwritten spec. Run the CLI and check a public result through
+the emitted entry against the original, or check that an unsafe split
+is refused without publication. Keep the test independent of how the
+checker reaches its decision.
 
 Measure progress on [whole bundles](../integration/library_splits/COMPLEXITY_LADDER.md)
 with hand-authored YAML. Record which implementations and names the
