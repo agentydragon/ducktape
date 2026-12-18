@@ -198,6 +198,7 @@ flowchart LR
   T1[T1 Retire direct test runs] --> R4
   T2[T2 Replace indirect runner paths] --> R4
   T3[T3 Preserve finite request plans] --> R4
+  T3 --> H1
   R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
   R9[R9 Establish accepted input domain] --> R6
   R6 --> R4
@@ -215,19 +216,18 @@ flowchart LR
 ### Parallel work
 
 The initial workloads and controls have already guided A3–A5 and F3.
-The wider A1 and A2 audits gate V. T3 can proceed while R2 waits for
-universal call and registration proofs. For R6, investigate the domain
-and the transfer argument in parallel; require both before replacement.
+The wider A1 and A2 audits gate V. Use T3's reached requests for H1
+while R2 waits for universal call and registration proofs. For R6,
+investigate the domain and the transfer argument in parallel; require
+both before replacement.
 
 | Work      | Owners for this pass                                          | Handoff                                                        |
 | --------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
 | A1        | 2 Array, 4 Shape, 11 Marked                                   | Compare actual ownership and startup on alternate builds.      |
-| A2, L3    | 9 CLI controls, 6 declared sort, 16 batch cost                | Diagnose impossible orders and profile both checked plans.     |
-| L10       | 15 routing, 3 realization, 14 readback                        | Check logical ownership against actual files and ordinals.     |
-| T2, T3    | 18 path consumer, 1 source replay, 17 dispatch                | Test full plans separately from the current callers.           |
+| A2, L3    | 9 CLI controls, 6 move validation, 16 selection cost          | Diagnose impossible orders and profile both checked plans.     |
 | R4–R6, R9 | 13 lexical exchange, 3 saved handlers, 7 decoder, 14 readback | Move evidence out of the CLI and preserve public proof claims. |
 | R7, R8    | 10 private calls, 8 registration                              | Test budget counterexamples on accepted inputs.                |
-| H1, H2    | 5 payload safety, 12 retained aliases                         | Trace root provenance and client observations.                 |
+| H1, H2    | 5 payload safety, 12 retained aliases, 18 paths, 17 dispatch  | Connect reached requests to the queue and client observations. |
 
 ### Deletion checklist
 
@@ -384,13 +384,11 @@ other callers of each law.
       checks the reached receiver. [Interactive paths](Operations/InteractivePath.lean)
       now check exported cells and every admitted reply on the machine.
       A [build guard](BUILD.bazel) covers the library and test runner.
-- [ ] **T3** Preserve the [finite plan contract](ENGINEERING_LOG.md#2026-12-17-finite-request-plans)
-      before retiring the recursive interaction proof. Independently
-      chosen offsets now use one [traversal](../EsmSplit/CoreJS/InteractivePath.lean).
-      Both runners prove their production branch before draining jobs,
-      including empty plans and abrupt completion. Determine which clients
-      require the recursive fuel convention before removing its theorem.
-      Equal budgets can give different results even for a literal.
+- [x] **T3** Preserve the [finite plan contract](ENGINEERING_LOG.md#2026-12-17-finite-request-plans).
+      The [machine checker](Operations/InteractivePath.lean) supports independent
+      offsets, empty plans and abrupt completion. Its production branch
+      recovers the linked run before draining jobs. Removed the unused
+      recursive scheduler and its separate fuel convention.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit

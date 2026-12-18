@@ -26,7 +26,7 @@ ID across batches would miss ownership changes after the first move.
 The [interactive path experiment](https://app.buildbuddy.io/invocation/9f9e0cbd-11df-47ec-b597-f0be3a0f5c07)
 reproduces the six existing protocol checks with machine requests at
 the linked sites. A read followed by a call does not cover the plans
-accepted by [the scheduler](../EsmSplit/CoreJS/InteractiveSchedule.lean).
+accepted by [the old scheduler](https://github.com/agentydragon/ducktape/blob/0c4c4725cf89fa675e310ae2ac655f4d40a6a3cc/devinfra/js/debundle/lean/EsmSplit/CoreJS/InteractiveSchedule.lean).
 At budget 100, compare each program with itself:
 
 - An empty program with two empty plans certifies. Searching for an
@@ -42,11 +42,10 @@ succeeds at two ticks. [The machine](Operations/RecordPrefixTest.lean)
 exhausts at three and finishes at four. The [empty plan comparison](https://app.buildbuddy.io/invocation/e6e102ce-a904-4f26-b250-86deb6403041)
 confirms the split at three ticks on a linked declaration.
 
-[Both schedulers](../EsmSplit/CoreJS/InteractivePath.lean) now use one
-traversal over relative row offsets. Each supplies a proof of where
-execution ended or how to resume the reached request. Following production
-replies recovers the original run for that scheduler. The [installed
-path proof](Operations/InteractivePath.lean) uses the machine before
+[Plan traversal](../EsmSplit/CoreJS/InteractivePath.lean) takes relative
+row offsets and a proof of where execution ended or how to resume the
+reached request. Following production replies recovers the original run.
+The [installed path proof](Operations/InteractivePath.lean) uses the machine before
 draining jobs. It checks the same export names and addresses on both sides.
 
 [Machine segments](Operations/RequestSegment.lean) expose direct calls and
@@ -56,6 +55,14 @@ observe dispatch; a returned or thrown value still needs time to unwind.
 The [tests and proof audits](https://app.buildbuddy.io/invocation/dd2af048-f110-4a82-b666-535b8fbf0fdb)
 cover short budgets, independent offsets, user throws between requests
 and refusal on a reported reply even when production succeeds.
+
+After [migrating the path checker](https://github.com/agentydragon/ducktape/pull/26175),
+no Lean module imported `InteractiveSchedule`. Only its own audits built
+it. Retire those recursive fuel claims with the implementation. Audit
+`traverse_runs` and `productionBranch` directly and the linked machine
+theorems through `CheckedPaths`. The generic traversal has no dependency
+on either evaluator. [Eight checks](https://app.buildbuddy.io/invocation/87023f4f-3670-476a-9267-fb88905f73de)
+passed after deletion.
 
 ## 2026-12-17: interleaved private helpers
 
