@@ -106,7 +106,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 		},
 		{
 			path: "/upstream/app-config/v1/sandbox-form",
-			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfterSeconds":900,"idleSuspendAfter":"900s"}}`,
+			want: `{"policySets":["alpha","zeta"],"newSandboxDefaults":{"wakeOnSend":true,"idleSuspendAfter":"900s"}}`,
 		},
 	} {
 		request := httptest.NewRequest(http.MethodGet, test.path, nil)

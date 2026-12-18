@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http"
 	"sort"
-	"time"
 
 	apppb "github.com/agentydragon/ducktape/agentplane/app/appservicepb"
 	"github.com/agentydragon/ducktape/agentplane/app/internal/settings"
@@ -17,7 +16,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -70,9 +68,6 @@ func (h *AppConfigHandler) GetSandboxForm(ctx context.Context, _ *apppb.GetSandb
 	defaults := &publicconfig.NewSandboxDefaults{WakeOnSend: configured.WakeOnSend}
 	if idle, ok := h.config.IdleSuspendAfter(); ok {
 		defaults.IdleSuspendAfter = durationpb.New(idle)
-		// CLEANUP(added 2026-12-18): stop serving the seconds once every frontend in staging reads idle_suspend_after
-		//   and no older tab remains (step 2 of this roll, which also reserves the field).
-		defaults.IdleSuspendAfterSeconds = proto.Int32(int32(idle / time.Second))
 	}
 	return &apppb.GetSandboxFormResponse{
 		PolicySets: sets.GetNames(), NewSandboxDefaults: defaults,

@@ -39,6 +39,9 @@ func (c Config) ShutdownDrainTimeout() time.Duration {
 
 // IdleSuspendAfter is the Sandbox form's initial idle suspension time; false starts it at never.
 func (c Config) IdleSuspendAfter() (time.Duration, bool) {
-	defaults := c.Settings.GetNewSandboxDefaults()
-	return protosettings.OptionalDuration(defaults.GetIdleSuspendAfter(), defaults.IdleSuspendAfterSeconds, time.Second)
+	idle := c.Settings.GetNewSandboxDefaults().GetIdleSuspendAfter()
+	if idle == nil {
+		return 0, false
+	}
+	return idle.AsDuration(), true
 }

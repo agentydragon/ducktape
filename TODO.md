@@ -128,8 +128,6 @@ running image (as above), the live ConfigMap (or other deployed settings) carryi
 on devel writing the old form. Old form never written → step 3 directly on the same gate.
 
 - [ ] **App** (`app/config.proto`, `app/public_config.proto`)
-  - [ ] `NewSandboxDefaults.idle_suspend_after_seconds` → `idle_suspend_after`: step 3 once the frontend reads
-        `idle_suspend_after` from the sandbox-form response (the app still serves the seconds field).
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `9dc17d1075`.
   - [ ] `login_token_profile`, `token_profile` → `login_profile`, `profile` (also `OperatorOidc.token_profile` in
         `identity/operator/config.proto`): step 3, gate step 2 `f09677bde3` (#25605) deployed.

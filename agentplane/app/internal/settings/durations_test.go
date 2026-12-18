@@ -13,13 +13,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// durationField is a Duration setting and, until its step-3 contract PR, the deprecated bare-number field beside it.
+// durationField is a Duration setting.
 type durationField struct {
 	section          string // "" for the top level
 	field            string
-	legacy           string // "" once the bare-number field is retired
 	duration         string
-	legacyValue      any
 	want             time.Duration
 	resolve          func(Config) time.Duration
 	outOfRange, rule string // a Duration the field's range refuses, and the rule refusing it
@@ -30,24 +28,24 @@ func oidcSeconds(get func(Config) int) func(Config) time.Duration {
 }
 
 var durationFields = []durationField{
-	{"", "session_dispatcher_request_timeout", "", "30s", nil, 30 * time.Second, Config.SessionDispatcherRequestTimeout, "-1s", "duration.gt"},
-	{"", "history_service_request_timeout", "", "2.25s", nil, 2250 * time.Millisecond, Config.HistoryServiceRequestTimeout, "0s", "duration.gt"},
-	{"", "system_status_timeout", "", "7s", nil, 7 * time.Second, Config.SystemStatusTimeout, "61s", "duration.gte_lte"},
-	{"", "http_read_header_timeout", "", "11s", nil, 11 * time.Second, Config.HTTPReadHeaderTimeout, "0.5s", "duration.gte_lte"},
-	{"", "egress_admin_request_timeout", "", "2.5s", nil, 2500 * time.Millisecond, Config.EgressAdminRequestTimeout, "0s", "duration.gt"},
-	{"", "shutdown_drain_timeout", "", "9s", nil, 9 * time.Second, Config.ShutdownDrainTimeout, "-1s", "duration.gte"},
-	{"environment_service", "request_timeout", "", "7.5s", nil, 7500 * time.Millisecond, Config.EnvironmentServiceRequestTimeout, "0s", "duration.gt"},
-	{"new_sandbox_defaults", "idle_suspend_after", "idle_suspend_after_seconds", "90s", 90, 90 * time.Second, func(c Config) time.Duration {
+	{"", "session_dispatcher_request_timeout", "30s", 30 * time.Second, Config.SessionDispatcherRequestTimeout, "-1s", "duration.gt"},
+	{"", "history_service_request_timeout", "2.25s", 2250 * time.Millisecond, Config.HistoryServiceRequestTimeout, "0s", "duration.gt"},
+	{"", "system_status_timeout", "7s", 7 * time.Second, Config.SystemStatusTimeout, "61s", "duration.gte_lte"},
+	{"", "http_read_header_timeout", "11s", 11 * time.Second, Config.HTTPReadHeaderTimeout, "0.5s", "duration.gte_lte"},
+	{"", "egress_admin_request_timeout", "2.5s", 2500 * time.Millisecond, Config.EgressAdminRequestTimeout, "0s", "duration.gt"},
+	{"", "shutdown_drain_timeout", "9s", 9 * time.Second, Config.ShutdownDrainTimeout, "-1s", "duration.gte"},
+	{"environment_service", "request_timeout", "7.5s", 7500 * time.Millisecond, Config.EnvironmentServiceRequestTimeout, "0s", "duration.gt"},
+	{"new_sandbox_defaults", "idle_suspend_after", "90s", 90 * time.Second, func(c Config) time.Duration {
 		idle, _ := c.IdleSuspendAfter()
 		return idle
 	}, "59s", "duration.gte"},
-	{"oidc", "session_max", "", "3600s", nil, time.Hour, oidcSeconds(func(c Config) int { return c.OIDC.SessionMaxSeconds }), "0.5s", "duration.gte"},
-	{"oidc", "session_idle", "", "600s", nil, 10 * time.Minute, oidcSeconds(func(c Config) int { return c.OIDC.SessionIdleSeconds }), "0s", "duration.gte"},
-	{"oidc", "session_activity_step", "", "60s", nil, time.Minute, oidcSeconds(func(c Config) int { return c.OIDC.SessionActivityStepSeconds }), "0s", "duration.gte"},
-	{"oidc", "token_renew_before", "", "45s", nil, 45 * time.Second, oidcSeconds(func(c Config) int { return c.OIDC.TokenRenewBeforeSeconds }), "-1s", "duration.gte"},
+	{"oidc", "session_max", "3600s", time.Hour, oidcSeconds(func(c Config) int { return c.OIDC.SessionMaxSeconds }), "0.5s", "duration.gte"},
+	{"oidc", "session_idle", "600s", 10 * time.Minute, oidcSeconds(func(c Config) int { return c.OIDC.SessionIdleSeconds }), "0s", "duration.gte"},
+	{"oidc", "session_activity_step", "60s", time.Minute, oidcSeconds(func(c Config) int { return c.OIDC.SessionActivityStepSeconds }), "0s", "duration.gte"},
+	{"oidc", "token_renew_before", "45s", 45 * time.Second, oidcSeconds(func(c Config) int { return c.OIDC.TokenRenewBeforeSeconds }), "-1s", "duration.gte"},
 }
 
-// durationSettings is requiredSettings with an oidc section and its Secret inputs, and both of f's forms unset.
+// durationSettings is requiredSettings with an oidc section and its Secret inputs, and f unset.
 func durationSettings(t *testing.T, f durationField) (settings, section map[string]any) {
 	t.Helper()
 	t.Setenv("AGENTPLANE_OIDC_CLIENT_ID", "client")
@@ -61,28 +59,21 @@ func durationSettings(t *testing.T, f durationField) (settings, section map[stri
 		section = settings[f.section].(map[string]any)
 	}
 	delete(section, f.field)
-	delete(section, f.legacy)
 	return settings, section
 }
 
-func TestDurationAndLegacyFormsResolveAlike(t *testing.T) {
+func TestDurationFieldsResolve(t *testing.T) {
 	for _, f := range durationFields {
 		t.Run(f.field, func(t *testing.T) {
-			forms := map[string]func(map[string]any){"duration": func(s map[string]any) { s[f.field] = f.duration }}
-			if f.legacy != "" {
-				forms["legacy"] = func(s map[string]any) { s[f.legacy] = f.legacyValue }
+			settings, section := durationSettings(t, f)
+			section[f.field] = f.duration
+			writeSettings(t, settings)
+			c, err := Load()
+			if err != nil {
+				t.Fatal(err)
 			}
-			for form, set := range forms {
-				settings, section := durationSettings(t, f)
-				set(section)
-				writeSettings(t, settings)
-				c, err := Load()
-				if err != nil {
-					t.Fatalf("%s form: %v", form, err)
-				}
-				if got := f.resolve(c); got != f.want {
-					t.Fatalf("%s form resolved to %v, want %v", form, got, f.want)
-				}
+			if got := f.resolve(c); got != f.want {
+				t.Fatalf("resolved to %v, want %v", got, f.want)
 			}
 		})
 	}
@@ -111,20 +102,9 @@ func violations(t *testing.T, settings map[string]any) []string {
 	return rules
 }
 
-func TestDurationFieldsRefuseBothFormsAndOutOfRangeValues(t *testing.T) {
+func TestDurationFieldsRefuseOutOfRangeValues(t *testing.T) {
 	for _, f := range durationFields {
 		t.Run(f.field, func(t *testing.T) {
-			prefix := f.section
-			if prefix == "" {
-				prefix = "settings"
-			}
-			if f.legacy != "" {
-				settings, section := durationSettings(t, f)
-				section[f.field], section[f.legacy] = f.duration, f.legacyValue
-				if want, got := prefix+"."+f.field+".one_form", violations(t, settings); !slices.Contains(got, want) {
-					t.Fatalf("both forms violated %v, want %q", got, want)
-				}
-			}
 			settings, section := durationSettings(t, f)
 			section[f.field] = f.outOfRange
 			if got := violations(t, settings); !slices.Contains(got, f.rule) {

@@ -7,7 +7,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
-// CLEANUP(added 2026-12-16): remove Duration and OptionalDuration once no settings schema keeps a bare-number duration
+// CLEANUP(added 2026-12-16): remove Duration once no settings schema keeps a bare-number duration
 //   field beside its google.protobuf.Duration replacement (the contract PRs drop them).
 
 // DurationOr is value, or fallback when the setting is absent.
@@ -29,16 +29,4 @@ func Duration[N int32 | int64 | float64](value *durationpb.Duration, legacy N, u
 		return time.Duration(math.Round(fractional * float64(unit)))
 	}
 	return time.Duration(legacy) * unit
-}
-
-// OptionalDuration is Duration for a setting without a schema default; ok is false when neither field is set.
-func OptionalDuration[N int32 | int64 | float64](value *durationpb.Duration, legacy *N, unit time.Duration) (time.Duration, bool) {
-	if value == nil && legacy == nil {
-		return 0, false
-	}
-	var units N
-	if legacy != nil {
-		units = *legacy
-	}
-	return Duration(value, units, unit), true
 }
