@@ -1448,6 +1448,7 @@ private def discardNumber? (ready : State World.probe) (pre : List LinkedUnit) :
   | (id, .expr (.num v), env), b@(_, .expr (.num _), _)
   | (id, .expr (.num v), env), b@(_, .decl .const _ _, _) =>
     some ⟨discardNumber pre id v env b (by
+      subst b
       intro w n s low
       match n with | 0 | 1 => rfl | n+2 => omega)⟩
   | _, _ => none
