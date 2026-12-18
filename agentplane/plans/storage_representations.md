@@ -816,10 +816,9 @@ items and a request profile. It [posts](../sampler/providers/responses/provider.
 active context over HTTP. Measure request bytes separately from retained evidence. Asking the
 provider to store a response does not by itself shorten the next request or remove a local copy.
 
-**TODO — provider storage deferred.** Keep sending `store: false`. Revisit the
-[per-route opt-in](https://github.com/agentydragon/ducktape/pull/24504) when the subscription
-route supports stored Responses end to end. Confirm the deployment permits provider retention
-of earlier turns before opting in.
+A route can set [`responses.store`](../sampler/config.proto); none does on staging. Confirm the
+deployment permits provider retention of earlier turns before opting in. Continuation work is
+tracked in the [continuation plan](../sampler/plans/responses_continuation.md).
 
 Compare [Responses WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
 on direct and subscription routes. The pinned CLIProxyAPI Codex
