@@ -26,41 +26,32 @@ func durationSettings(sweep, timeout map[string]any) map[string]any {
 	return settings
 }
 
-func TestDurationSettingsReadEitherForm(t *testing.T) {
-	for name, settings := range map[string]map[string]any{
-		"legacy": durationSettings(map[string]any{"binding_sweep_interval_seconds": 30}, map[string]any{"request_timeout_s": 1.5}),
-		"typed":  durationSettings(map[string]any{"binding_sweep_interval": "30s"}, map[string]any{"request_timeout": "1.5s"}),
-	} {
-		t.Run(name, func(t *testing.T) {
-			writeSettings(t, settings)
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := bindingSweepInterval(c.settings); got != 30*time.Second {
-				t.Errorf("sweep interval = %v, want 30s", got)
-			}
-			if got := environmentRequestTimeout(c.settings.GetEnvironmentService()); got != 1500*time.Millisecond {
-				t.Errorf("EnvironmentService timeout = %v, want 1.5s", got)
-			}
-		})
+func TestDurationSettingsRead(t *testing.T) {
+	writeSettings(t, durationSettings(map[string]any{"binding_sweep_interval": "30s"}, map[string]any{"request_timeout": "1.5s"}))
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bindingSweepInterval(c.settings); got != 30*time.Second {
+		t.Errorf("sweep interval = %v, want 30s", got)
+	}
+	if got := environmentRequestTimeout(c.settings.GetEnvironmentService()); got != 1500*time.Millisecond {
+		t.Errorf("EnvironmentService timeout = %v, want 1.5s", got)
 	}
 }
 
-func TestDurationSettingsRefuseBothFormsAndOutOfRangeValues(t *testing.T) {
-	legacyTimeout := map[string]any{"request_timeout_s": 5}
-	legacySweep := map[string]any{"binding_sweep_interval_seconds": 60}
+func TestDurationSettingsRefuseMissingAndOutOfRangeValues(t *testing.T) {
+	timeout := map[string]any{"request_timeout": "5s"}
+	sweep := map[string]any{"binding_sweep_interval": "60s"}
 	for _, test := range []struct {
 		name     string
 		settings map[string]any
 		rule     string
 	}{
-		{"sweep both forms", durationSettings(map[string]any{"binding_sweep_interval_seconds": 60, "binding_sweep_interval": "60s"}, legacyTimeout), "settings.binding_sweep_interval.one_form"},
-		{"no sweep", durationSettings(nil, legacyTimeout), "settings.binding_sweep_interval.required"},
-		{"sweep over an hour", durationSettings(map[string]any{"binding_sweep_interval": "3601s"}, legacyTimeout), "duration.gte_lte"},
-		{"timeout both forms", durationSettings(legacySweep, map[string]any{"request_timeout_s": 5, "request_timeout": "5s"}), "environment_service.request_timeout.one_form"},
-		{"no timeout", durationSettings(legacySweep, nil), "environment_service.request_timeout.required"},
-		{"zero timeout", durationSettings(legacySweep, map[string]any{"request_timeout": "0s"}), "duration.gt"},
+		{"no sweep", durationSettings(nil, timeout), "required"},
+		{"sweep over an hour", durationSettings(map[string]any{"binding_sweep_interval": "3601s"}, timeout), "duration.gte_lte"},
+		{"no timeout", durationSettings(sweep, nil), "required"},
+		{"zero timeout", durationSettings(sweep, map[string]any{"request_timeout": "0s"}), "duration.gt"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			writeSettings(t, test.settings)

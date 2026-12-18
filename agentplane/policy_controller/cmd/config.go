@@ -102,11 +102,11 @@ func (c config) workloadNamespaces() []string {
 }
 
 func bindingSweepInterval(s *policycontrollerconfig.Settings) time.Duration {
-	return protosettings.Duration(s.GetBindingSweepInterval(), s.GetBindingSweepIntervalSeconds(), time.Second)
+	return s.GetBindingSweepInterval().AsDuration()
 }
 
 func environmentRequestTimeout(p *policycontrollerconfig.EnvironmentServicePeer) time.Duration {
-	return protosettings.Duration(p.GetRequestTimeout(), p.GetRequestTimeoutS(), time.Second)
+	return p.GetRequestTimeout().AsDuration()
 }
 
 var claimOwnerKinds = map[policycontrollerconfig.ClaimOwnerKind]policyrpc.ClaimOwnerKind{
