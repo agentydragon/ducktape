@@ -1,12 +1,13 @@
 # Matrix Authentication Service provisioning plan
 
 Status: proposal. This document does not deploy MAS or change the current
-Synapse-based Matrix setup.
+Synapse-based Matrix setup. Its only bot consumer, the Public Coder OpenClaw agent,
+is retired, and its Synapse bot account is no longer provisioned.
 
 ## Context
 
-The current Matrix bot path provisions users through Synapse's shared-secret
-registration API and obtains bot credentials from Synapse. Enabling Matrix
+The Matrix user provisioner registers users through Synapse's shared-secret
+registration API; a bot would obtain its credentials from Synapse. Enabling Matrix
 Authentication Service (MAS) moves user and session ownership to MAS, so that
 provisioner would no longer be the right control plane.
 

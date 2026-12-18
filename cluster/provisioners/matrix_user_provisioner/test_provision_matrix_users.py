@@ -1,4 +1,4 @@
-"""Tests for provision_matrix_users.py's two-phase Matrix/Synapse provisioning."""
+"""Tests for provision_matrix_users.py's Synapse admin registration."""
 
 import hashlib
 import hmac
@@ -12,13 +12,10 @@ import pytest
 import pytest_bazel
 
 from cluster.provisioners.matrix_user_provisioner.provision_matrix_users import (
-    ADMIN_DEVICE_ID,
     ADMIN_USERNAME,
     SERVER_NAME,
     SYNAPSE_URL,
-    admin_login,
     register_admin,
-    upsert_bot,
 )
 
 NONCE = "test-nonce"
@@ -80,52 +77,6 @@ def test_register_admin_raises_on_unexpected_error():
         pytest.raises(httpx.HTTPStatusError),
     ):
         register_admin(client, "shared-secret", "adminpw")
-
-
-@pytest.mark.parametrize(
-    ("status", "lookup", "password"),
-    [
-        pytest.param(404, {"errcode": "M_NOT_FOUND"}, {"password": "botpw"}, id="missing"),
-        pytest.param(200, {}, {"password": "botpw"}, id="missing-name"),
-        pytest.param(200, {"name": "@test-bot:example.test"}, {}, id="existing-user-keeps-sessions"),
-    ],
-)
-def test_upsert_bot_sets_password_only_when_creating(
-    status: int, lookup: dict[str, str], password: dict[str, str]
-) -> None:
-    with _client(httpx.Response(status, json=lookup), httpx.Response(200, json={})) as (client, calls):
-        upsert_bot(client, "admin-token", "botpw", bot_username="test-bot", bot_displayname="Test Bot")
-
-    get, put = calls
-    assert (get.method, put.method) == ("GET", "PUT")
-    assert get.url == put.url
-    assert put.url.raw_path == f"/_synapse/admin/v2/users/%40test-bot%3A{SERVER_NAME}".encode()
-    assert all(call.headers["Authorization"] == "Bearer admin-token" for call in calls)
-    assert json.loads(put.content) == {"displayname": "Test Bot", "admin": False, **password}
-
-
-def test_upsert_bot_does_not_write_after_lookup_error() -> None:
-    with (
-        _client(httpx.Response(500, json={"errcode": "M_UNKNOWN"})) as (client, calls),
-        pytest.raises(httpx.HTTPStatusError),
-    ):
-        upsert_bot(client, "admin-token", "botpw", bot_username="test-bot", bot_displayname="Test Bot")
-
-    [get] = calls
-    assert get.method == "GET"
-
-
-def test_admin_login_pins_the_device_id():
-    """Unpinned, every reconcile would leave another admin device behind — and
-    clearing those with /logout/all is what revokes the bot's token."""
-    with _client(httpx.Response(200, json={"access_token": "admin-token"})) as (client, calls):
-        assert admin_login(client, "adminpw") == "admin-token"
-
-        [login] = calls
-        body = json.loads(login.content)
-        assert login.method == "POST"
-        assert str(login.url) == f"{SYNAPSE_URL}/_matrix/client/v3/login"
-        assert body["device_id"] == ADMIN_DEVICE_ID
 
 
 if __name__ == "__main__":

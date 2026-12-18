@@ -26,7 +26,6 @@ from cluster.cdk8s.reflector import mirror_annotations
 NAME = "claude-sandbox-secrets"
 OUTPUT_DIR = f"{HAND_WRITTEN_ROOT}/agents/claude-sandbox-secrets"
 SOPS_FILES = ("claude-web-age-key.sops.yaml",)
-_TELEGRAM_BOT_TOKEN = "openclaw-telegram-bot-token"
 _BUILDBUDDY_API_KEY = "buildbuddy-api-key"
 
 
@@ -66,7 +65,6 @@ def chart(app: App) -> Chart:
     k8s.KubeServiceAccount(
         chart, external_creds.READER_NAME, metadata=k8s.ObjectMeta(name=external_creds.READER_NAME, namespace=NAMESPACE)
     )
-    _external_creds_secret(chart, _TELEGRAM_BOT_TOKEN, key="token", deletion_policy=None)
     _external_creds_secret(
         chart, _BUILDBUDDY_API_KEY, key="api-key", deletion_policy=ExternalSecretSpecTargetDeletionPolicy.RETAIN
     )

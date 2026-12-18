@@ -43,8 +43,6 @@ _ROUTES = {
     # The ADS-B ultrafeeder.
     "adsb": "adsb.allegedly.works",
 }
-# OpenClaw agents hold requests open for long model turns.
-_LONG_REQUEST_ROUTES = {"public-coder-agent": "public-coder-agent.allegedly.works"}
 
 # Inject the CSP on every haku-ui response, from OUTSIDE Haku's write scope.
 # haku-ui's code is Haku-authored (adversarial under prompt injection); without this,
@@ -91,14 +89,13 @@ _HAKU_UI_CSP = " ".join(
 )
 
 
-def _proxy_route(chart: Chart, name: str, hostname: str, *, timeout: str | None = None) -> None:
+def _proxy_route(chart: Chart, name: str, hostname: str) -> None:
     https_route(
         chart,
         name,
         metadata=ApiObjectMetadata(name=name, namespace=NAMESPACE),
         hostnames=[hostname],
         backend=SERVER,
-        timeout=timeout,
         hsts=False,
         listener=None,
     )
@@ -133,8 +130,6 @@ def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     for name, hostname in _ROUTES.items():
         _proxy_route(chart, name, hostname)
-    for name, hostname in _LONG_REQUEST_ROUTES.items():
-        _proxy_route(chart, name, hostname, timeout="600s")
     _haku_ui_route(chart)
     return chart
 

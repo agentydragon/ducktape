@@ -355,8 +355,9 @@ applications").
 - **OpenClaw (public-coder-agent)**: `cluster/parked/public-coder-agent/` — nothing runs
   and no PVC remains; the last state snapshot is a Restic repository in the retained
   `public-coder-agent-backups` bucket. The app and backup Kustomizations, KubeVirt devbox,
-  Iron proxy, Namespace, its access Roles and Agentplane's gateway-side OpenClaw attachment
-  are removed; the parked README lists what resuming needs.
+  Iron proxy, Namespace, its access Roles, Agentplane's gateway-side OpenClaw attachment,
+  its Authentik route and SSO application, Matrix bot and SeaweedFS tenant grant are
+  removed; the parked README lists what resuming needs.
 - **postscanmail-mcp**: `cluster/parked/postscanmail-mcp/` — decommissioned; its
   ducktape-owned source (`x/postscanmail_mcp_server/`) stays live and unparked, only
   the k8s manifests moved. Its Flux Kustomization is removed from the active bundle;

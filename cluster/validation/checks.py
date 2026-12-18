@@ -18,8 +18,12 @@ from cluster.validation.k8s import (
 )
 
 # These inputs are intentionally stored without a deploy Kustomization reference:
-# Dreo is retained for future Home Assistant provisioning (see homeassistant/TODO.md).
-_INTENTIONALLY_STORED_ONLY_FILES = {Path("cluster/k8s/external-creds/dreo-account.sops.yaml")}
+# Dreo is retained for future Home Assistant provisioning (see homeassistant/TODO.md);
+# the OpenClaw Telegram bot token is kept by owner decision after its consumers retired.
+_INTENTIONALLY_STORED_ONLY_FILES = {
+    Path("cluster/k8s/external-creds/dreo-account.sops.yaml"),
+    Path("cluster/k8s/external-creds/openclaw-telegram-bot-token.sops.yaml"),
+}
 
 
 def find_orphaned_files(cluster: ParsedCluster, repo_root: Path) -> list[str]:

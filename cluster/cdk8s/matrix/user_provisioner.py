@@ -58,9 +58,6 @@ def chart(app: App) -> Chart:
                                 SecretRef(namespace=NAMESPACE, name="synapse-admin-credentials")
                                 .key("password")
                                 .env_var("ADMIN_PASSWORD"),
-                                SecretRef(namespace=NAMESPACE, name="public-coder-agent-matrix-bot-password")
-                                .key("password")
-                                .env_var("PUBLIC_CODER_AGENT_BOT_PASSWORD"),
                             ],
                         )
                     ],
@@ -91,7 +88,7 @@ def matrix_user_provisioner(
         ],
         depends_on=flux_kustomization_depends_on_many(
             external_secrets_operator,
-            # Synapse is deployed and healthy; also carries the registration shared secret, admin and bot passwords
+            # Synapse is deployed and healthy; also carries the registration shared secret and admin password
             matrix,
         ),
     )

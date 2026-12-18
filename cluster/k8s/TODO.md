@@ -17,6 +17,16 @@ Audit findings deferred for later.
       backups (`CnpgBackup` in `cluster/cdk8s/study_casino/app.py`) before
       relying on them.
 
+## ClickHouse `public_coder_analytics` user
+
+- [ ] Retire the ClickHouse `public_coder_analytics` user and its
+      `clickhouse-public-coder-credentials` Secret: `PUBLIC_CODER_USER` in
+      `cluster/cdk8s/clickhouse/client.py`, the users block in
+      `cluster/cdk8s/clickhouse/installation.py`,
+      `cluster/k8s/clickhouse/cluster/public-coder-credentials.sops.yaml` and
+      `test_public_coder_clickhouse_reader_contract`. Its consumer, Public Coder
+      OpenClaw, is retired. First inspect what the account can do.
+
 ## Secret layout
 
 - [ ] Restructure the flat agent token files under `secrets/` into clearer
