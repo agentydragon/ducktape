@@ -18,7 +18,7 @@ func TestArchiveCalls(t *testing.T) {
 	conversationID := session.ConversationID
 	other := openSessionForStore(t, store, "").ConversationID
 	longID := strings.Repeat("é", 126) + "\x00end"
-	_, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
+	_, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_tool_call(conversation_id,call_id,encoding,source_record)
 		VALUES ($1,$2,'json',1)`, conversationID, []byte(longID+"x"))
 	var constraint *pq.Error
 	if !errors.As(err, &constraint) || constraint.Code != "23514" {

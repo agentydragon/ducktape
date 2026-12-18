@@ -381,3 +381,42 @@ func TestAlreadyAppliedOfflineRecipes(t *testing.T) {
 		t.Fatal("repeated an applied migration")
 	}
 }
+
+func TestCanonicalCallsPreserveLegacyConflictHandling(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 57)
+	postgres.Exec(t, db, `INSERT INTO sampler_content VALUES ('same','fixture','opaque');
+		INSERT INTO sampler_context VALUES ('first','responses',NULL,'same',1);
+		INSERT INTO sampler_conversation(id,api,transcript_context_id)
+		VALUES (gen_random_uuid(),'responses','first');
+		INSERT INTO sampler_archived_call SELECT id,decode('6100','hex'),'json',1 FROM sampler_conversation;
+		UPDATE sampler_tool_call SET encoding='freeform'`)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("retired conflicting archived calls")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_archived_call WHERE encoding='json'`) != 1 {
+		t.Fatal("failed migration changed the original archive")
+	}
+	postgres.Exec(t, db, `UPDATE sampler_tool_call SET encoding='json'`)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid='sampler_archived_call'::regclass AND relkind='v'`) != 1 {
+		t.Fatal("archive still has independent storage")
+	}
+	// Exercise the insert form from 0057, including a collision with a direct write.
+	postgres.Exec(t, db, `INSERT INTO sampler_tool_call SELECT id,decode('6200','hex'),'json',1 FROM sampler_conversation`)
+	result, err := db.ExecContext(t.Context(), `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
+		SELECT id,call_id,'json',1 FROM sampler_conversation CROSS JOIN
+		unnest(ARRAY[decode('6100','hex'),decode('6200','hex'),decode('6300','hex')]) AS calls(call_id)
+		ON CONFLICT (conversation_id,call_id) DO NOTHING`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := result.RowsAffected(); err != nil || n != 1 {
+		t.Fatalf("legacy inserted %d calls, want 1: %v", n, err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_tool_call") != 3 {
+		t.Fatal("canonical calls lost a legacy or current write")
+	}
+}

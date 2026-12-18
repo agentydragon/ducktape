@@ -19,6 +19,7 @@ go_library(
         "schema/0055_transcript.sql",
         "schema/0056_tool_records.sql",
         "schema/0057_provider_recipes.sql",
+        "schema/0058_canonical_tool_calls.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
