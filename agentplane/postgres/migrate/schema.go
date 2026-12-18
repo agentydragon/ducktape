@@ -16,6 +16,8 @@ type Schema struct {
 	Files fs.FS
 	// GoMigrations holds migrations registered alongside the embedded SQL.
 	GoMigrations []*goose.Migration
+	// ExcludeNames keeps SQL embedded as input to a Go migration without registering it twice.
+	ExcludeNames []string
 	Dir          string
 	Table        string
 	LockID       int64
@@ -34,7 +36,7 @@ func (s Schema) Provider(db *sql.DB) (*goose.Provider, error) {
 	}
 	return goose.NewProvider(goose.DialectPostgres, db, files,
 		goose.WithTableName(s.Table), goose.WithSessionLocker(locker), goose.WithDisableGlobalRegistry(true),
-		goose.WithGoMigrations(s.GoMigrations...))
+		goose.WithExcludeNames(s.ExcludeNames), goose.WithGoMigrations(s.GoMigrations...))
 }
 
 // Up applies the schema's pending migrations. It is the up function Run takes.

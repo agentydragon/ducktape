@@ -2,8 +2,12 @@ load("@io_bazel_rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "migrations",
-    srcs = ["migrations.go"],
+    srcs = [
+        "migrations.go",
+        "recipes.go",
+    ],
     embedsrcs = [
+        "recipes_batch.sql",
         "schema/0047_baseline.sql",
         "schema/0048_http_body.sql",
         "schema/0049_compressed_http_body.sql",
@@ -21,7 +25,10 @@ go_library(
         "//agentplane/history_service/internal/ingress:__pkg__",  # sampler export integration test
         "//agentplane/sampler:__subpackages__",
     ],
-    deps = ["//agentplane/postgres/migrate"],
+    deps = [
+        "//agentplane/postgres/migrate",
+        "@com_github_pressly_goose_v3//:goose",
+    ],
 )
 
 go_test(
