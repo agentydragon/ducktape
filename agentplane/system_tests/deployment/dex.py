@@ -83,7 +83,7 @@ def operator_oidc(*, issuer: str, app_client_id: str) -> operator_config_pb2.Ope
 def action_federation(target: operator_config_pb2.OperatorOidc) -> config_pb2.ActionFederation:
     """The app hands the Action Service the operator's own Dex token, which `target` verifies."""
     return config_pb2.ActionFederation(
-        mode="direct",
+        direct=config_pb2.ActionFederation.Direct(),
         service_url=str(AnyHttpUrl(actions.service(NAMESPACE).url)),
         login_jwks_uri=target.jwks_uri,
         login_profile=operator_config_pb2.TOKEN_PROFILE_DEX,

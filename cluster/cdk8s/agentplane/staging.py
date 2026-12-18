@@ -339,9 +339,8 @@ _FEDERATION_TARGET = operator_config_pb2.OperatorOidc(
     profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
 )
 _ACTION_FEDERATION = app_config.ActionFederation(
-    mode="exchange",
+    exchange=app_config.ActionFederation.Exchange(token_endpoint=f"{_AUTHENTIK}/application/o/token/"),
     service_url=str(AnyHttpUrl(actions.service(STAGING_NAMESPACE).url)),
-    token_endpoint=f"{_AUTHENTIK}/application/o/token/",
     login_jwks_uri=f"{_AUTHENTIK}/application/o/agentplane-staging/jwks/",
     login_profile=operator_config_pb2.TOKEN_PROFILE_AUTHENTIK,
     target=_FEDERATION_TARGET,

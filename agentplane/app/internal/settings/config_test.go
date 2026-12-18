@@ -37,7 +37,7 @@ func requiredSettings() map[string]any {
 		"egress_admin_url":       "http://egress.test.invalid:8080",
 		"connection_service_url": "http://connection.test.invalid:8080",
 		"action_federation": map[string]any{
-			"mode": "direct", "service_url": "https://actions.example.test",
+			"direct": map[string]any{}, "service_url": "https://actions.example.test",
 			"login_jwks_uri": "https://login.example.test/jwks", "scope": "actions:operator",
 			"target": map[string]any{
 				"issuer": "https://actions.example.test", "audience": "agentplane",
@@ -295,6 +295,7 @@ func TestActionFederationTokenEndpointFollowsTheMode(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
 			federation := section(settings, "action_federation")
+			delete(federation, "direct")
 			federation["mode"] = test.mode
 			if test.endpoint != "" {
 				federation["token_endpoint"] = test.endpoint
@@ -315,7 +316,7 @@ func TestActionFederationExchangeEndpointIsAnHTTPSOrLoopbackURL(t *testing.T) {
 	} {
 		settings := requiredSettings()
 		federation := section(settings, "action_federation")
-		delete(federation, "mode")
+		delete(federation, "direct")
 		federation["exchange"] = map[string]any{"token_endpoint": endpoint}
 		writeSettings(t, settings)
 		if _, err := Load(); (err == nil) != ok {

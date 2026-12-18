@@ -245,7 +245,7 @@ def fixture_config() -> dict[str, object]:
         "egress_admin_url": unused,
         "connection_service_url": unused,
         "action_federation": {
-            "mode": "direct",
+            "direct": {},
             "service_url": unused,
             "login_jwks_uri": unused + "/jwks",
             "login_profile": "TOKEN_PROFILE_DEX",
