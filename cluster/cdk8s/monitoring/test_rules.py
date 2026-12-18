@@ -23,6 +23,7 @@ def rule_files(runfiles: Runfiles) -> dict[str, dict[str, Any]]:
 @pytest.mark.parametrize(
     "case",
     [
+        "notification",
         "client_certificate",
         "github_quota",
         "disk_usage",

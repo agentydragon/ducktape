@@ -393,6 +393,7 @@ py_test(
         "testdata/github_quota_rules.yaml",
         "testdata/io_pressure_rules.yaml",
         "testdata/network_rules.yaml",
+        "testdata/notification_rules.yaml",
         "testdata/roaming_node_rules.yaml",
         "testdata/seaweedfs_rules.yaml",
         "testdata/talos_system_disk_rules.yaml",

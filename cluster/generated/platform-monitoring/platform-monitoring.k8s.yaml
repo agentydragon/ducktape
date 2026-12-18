@@ -135,6 +135,42 @@ spec:
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
+  name: agentplane-notification-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: agentplane-notifications
+      rules:
+        - alert: AgentplaneNotificationProviderUnavailable
+          annotations:
+            description: No provider replica reports a complete Dispatcher snapshot. Check replicas, Dispatcher connectivity and OTLP ingestion.
+            summary: No ready github subscription watch
+          expr: (max(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/notifications"}) or vector(0)) == 0
+          for: 5m
+          labels:
+            provider: github
+            severity: warning
+        - alert: AgentplaneNotificationProviderUnavailable
+          annotations:
+            description: No provider replica reports a complete Dispatcher snapshot. Check replicas, Dispatcher connectivity and OTLP ingestion.
+            summary: No ready actions subscription watch
+          expr: (max(agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions"}) or vector(0)) == 0
+          for: 5m
+          labels:
+            provider: actions
+            severity: warning
+        - alert: AgentplaneNotificationDecisionStalled
+          annotations:
+            description: A ready watch has reported decisions older than five minutes for five minutes. Check reconciliation retries and Dispatcher receipts.
+            summary: Subscription decisions stalled for {{ $labels.provider }}
+          expr: max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|notifications)"} and (agentplane_notification_provider_watch_ready == 1)) > 300
+          for: 5m
+          labels:
+            severity: warning
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
   name: client-certificate-expiry-alerts
   namespace: monitoring
 spec:
