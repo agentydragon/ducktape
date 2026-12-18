@@ -537,6 +537,15 @@ _PIRAEUS = [
 ]
 
 _ROAMING_NODE_WORKLOAD = [
+    # Keep this in an existing group: a full tenant rejects new groups.
+    Rule.alert(
+        "AlloyRuleSyncFailing",
+        'sum(increase(mimir_rules_events_failed_total{job="alloy",type="sync-mimir"}[10m])) > 0',
+        for_="15m",
+        labels={"severity": "warning"},
+        summary="Alloy repeatedly failed to synchronize rules to Mimir",
+        description="PrometheusRules may be missing from the ruler. Check Alloy mimir.rules.kubernetes errors and Mimir tenant limits.",
+    ),
     Rule.alert(
         "AlloyNodeUnavailable",
         dedent(f"""\

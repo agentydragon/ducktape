@@ -225,6 +225,7 @@ spec:
           ingestion_rate: 100000
           max_global_series_per_user: 0
           out_of_order_time_window: 720h
+          ruler_max_rule_groups_per_tenant: 120
           ruler_max_rules_per_rule_group: 60
         multitenancy_enabled: false
         ruler:
