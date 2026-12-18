@@ -134,13 +134,18 @@ def _alertmanager_config() -> dict[str, object]:
                         '|NodeMemoryMajorPagesFaults"'
                     ],
                 },
-                # One message per namespace for alerts naming a Job or Pod: each failed CronJob
-                # run is a new Job, so per-alert messages would page on every run (KubeJobFailed
-                # fired as 1163 alerts in the 7d ending 2026-12-18, 1062 in one namespace).
-                # A new alert in a firing group re-notifies at most hourly.
+                # TODO: replace KubeJobFailed with a rule that fires while a CronJob's latest run
+                # (or a one-off Job) has failed, then route it with the alerts below. The stock
+                # rule fires for every retained failed Job: `failedJobsHistoryLimit` keeps the last
+                # failure until another run fails, so a CronJob that recovered pages indefinitely
+                # (2026-12-18: cdviz/retention, failed once on 2026-12-04, then 14 daily successes).
+                {"receiver": "null", "matchers": ["alertname = KubeJobFailed"]},
+                # One message per namespace for alerts naming a Pod: a recreated Pod is a new
+                # alert, so per-alert messages would page on every replacement. A new alert in a
+                # firing group re-notifies at most hourly.
                 {
                     "receiver": "ntfy",
-                    "matchers": ['alertname =~ "KubeJobFailed|KubePodNotReady|KubePodCrashLooping"'],
+                    "matchers": ['alertname =~ "KubePodNotReady|KubePodCrashLooping"'],
                     "group_by": ["alertname", "namespace"],
                     "group_interval": "1h",
                 },
