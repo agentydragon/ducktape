@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/aw-server
-    newTag: devel-20261218013838-31852a9 # {"$imagepolicy": "flux-system:aw-server:tag"}
+    newTag: devel-20261218015129-b906594 # {"$imagepolicy": "flux-system:aw-server:tag"}
