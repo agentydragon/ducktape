@@ -144,16 +144,22 @@ import_order: {main: [rest, left, right]}
 `
   );
   const interleaved = split("interleaved-named-owner");
-  assert.equal(interleaved.status, 1);
+  // When the assignments cannot exchange, keep that primary refusal too.
+  writeFileSync(entry, "const a = {}; const left = a.x = 1; const right = a.x = 2; export const end = a.x = 3;");
+  const conflicting = split("interleaved-writes");
   assert.match(interleaved.verdict.reason, /could not preserve exact startup order/);
-  assert.ok(
-    interleaved.verdict.reason.includes(
-      "main.js unit 1 (linked 1) in main/left.mjs → main.js unit 2 (linked 2) in main/right.mjs → " +
-        "main.js unit 3 (linked 3) in main/left.mjs"
-    ),
-    interleaved.verdict.reason
-  );
-  assert.equal(existsSync(interleaved.out), false);
+  assert.match(conflicting.verdict.reason, /cannot exchange units/);
+  for (const attempt of [interleaved, conflicting]) {
+    assert.equal(attempt.status, 1);
+    assert.ok(
+      attempt.verdict.reason.includes(
+        "main.js unit 1 (linked 1) in main/left.mjs → main.js unit 2 (linked 2) in main/right.mjs → " +
+          "main.js unit 3 (linked 3) in main/left.mjs"
+      ),
+      attempt.verdict.reason
+    );
+    assert.equal(existsSync(attempt.out), false);
+  }
 });
 
 function registrationCycle(label, order) {

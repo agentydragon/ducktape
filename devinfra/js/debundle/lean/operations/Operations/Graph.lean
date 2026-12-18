@@ -1438,7 +1438,7 @@ private def GraphState.planBatch (state : GraphState) (parts : Array GraphPart) 
 graph per source. The caller still checks the resulting whole declared batch.
 The provisional parts are never installed or paired with a layout proof. -/
 def GraphState.inferredImports (state : GraphState) (existing : List String)
-    (moves : List MoveOperation) : Except Refusal (List (String × List String)) := do
+    (moves : List MoveOperation) : Except Refusal (List (String × List String) × Array GraphPart) := do
   let mut parts := state.parts
   let sources := (moves.map (·.source)).eraseDups
   -- A provider's continuation must reach its importers before their own plans
@@ -1451,7 +1451,7 @@ def GraphState.inferredImports (state : GraphState) (existing : List String)
     let sorted := selected.mergeSort fun a b => a.units.headD 0 ≤ b.units.headD 0
     let (planned, _) ← state.planBatch parts existing sorted [] .preserve false
     parts := planned
-  return parts.toList.flatMap (·.declared.toList)
+  return (parts.toList.flatMap (·.declared.toList), parts)
 
 private def GraphState.orderMismatch (state : GraphState) (candidateOrder : List Nat) : Refusal :=
   let originalOrder := state.startupUnits
