@@ -19,11 +19,11 @@ and [host features](#deferred-work) are outside this milestone.
    placement on the same source. Keep a safe layout and a nearby unsafe one
    wherever changing the order or binding changes behavior.
 3. **Recover safe splits.** Start with the [open safe layouts](FEATURE_LADDER.md#safe-layouts-still-to-certify).
-   Examples include moving a discarded literal and a writer whose
-   assignment to a `const` already throws. Prove the missing rule for the
-   linked inputs, keep the unsafe control and rerun the original YAML.
+   For example, a writer may already throw when assigning to an initialized
+   `const`. Prove the missing rule for the linked inputs, keep the unsafe
+   control and rerun the original YAML.
    Never make refusal of a safe request a passing test.
-4. **Check whole libraries.** Extend [Zod ownership](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#remaining-work)
+4. **Check whole libraries.** Verify [Zod ownership](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin)
    and try an unseen complete minified library. Measure recovery against
    the [intended source layout](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
 5. **Support these checks.** Simplify [duplicated proofs](PROOF_INVENTORY.md)
@@ -87,9 +87,9 @@ would change `undefined` to zero. Both unsafe layouts must refuse.
 ### Next evidence for the browser-free milestone
 
 - **Zod.** Work from the [ownership ledger](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin).
-  Compare the remaining locales, classic schemas, checks and ISO modules
-  with upstream sources, including private helpers. Recheck registration
-  order through the entry. The [current certificate](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#verification)
+  Check each contributing distribution file against its intended owner.
+  Distinguish private helpers, namespace registrations and bundler glue.
+  Recheck registration order through the entry. The [current certificate](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#verification)
   assumes a Node error realm and string compilation, among other premises.
   With the ECMAScript promise alone, reference startup stopped at
   `Error.captureStackTrace`.
@@ -128,8 +128,9 @@ bbr test "$p":corpus_{literals,declarations,captures,abrupt,exports}_test \
 
 Record the assumptions for each run. The [shared library harness](../integration/library_splits/library_split_test.mjs)
 and [replay helper](../integration/library_splits/operations_ladder/replay.mjs)
-normally enable renaming. Zod and [D3 Polygon](../integration/library_splits/d3_polygon/polygon_test.mjs)
-disable it. Keep these existing workloads unchanged. Distinguish stable
+normally enable renaming. Check each override, including Zod and
+[D3 Polygon](../integration/library_splits/d3_polygon/polygon_test.mjs).
+Keep these existing workloads unchanged. Distinguish stable
 intrinsic promises from a [standalone realm](README.md#standalone-ecmascript-deployment)
 with writable globals.
 
