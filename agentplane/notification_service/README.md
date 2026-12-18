@@ -125,9 +125,9 @@ github:
 association matching and delivery-ID deduplication, including for active subscriptions.
 
 `retention.raw_bodies` defaults to 72 hours and accepts 0 to 87600 hours or `indefinite`. It cannot exceed fact
-retention, and indefinite body retention requires indefinite fact retention. The deprecated
-`fact_retention(_hours)`, `raw_body_retention(_hours)` and `retain_{facts,raw_bodies}_indefinitely` are still read
-until producers move. A file still carrying the retired `null` spelling fails startup. Staging uses the three-day default. Zero stores no new raw
+retention, and indefinite body retention requires indefinite fact retention. The retired flat
+`fact_retention(_hours)`, `raw_body_retention(_hours)` and `retain_{facts,raw_bodies}_indefinitely` keys get the
+unknown-key warning and the defaults. Staging uses the three-day default. Zero stores no new raw
 body and begins expiring existing bodies on the next maintenance pass. Expiring a body preserves
 its receipt position, digest, identity, compact fact and subject links.
 Each [maintenance pass](internal/sources/github/publication/fanout/retention.go)

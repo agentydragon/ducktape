@@ -152,8 +152,6 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
   - [ ] `request_timeout_s` (three peers) → Duration: step 2 in progress (#26139), gate `ee18fc6250`.
   - [ ] Flat GitHub App fields (`async_receipts` … `webhook_timeout`, incl. `wake_mode`/`wake_policy`) →
         `github.app`: step 3 (reserve all flat App fields, both wake forms included), gate step 2 (#25691) deployed.
-  - [ ] `fact_retention[_hours]`, `raw_body_retention[_hours]`, `retain_*_indefinitely` → `retention`: step 2,
-        gate `4fd0bb9920`.
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2, gate `c2fcc2934d`.
 - [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2,
       gate `c97ee25c46`.

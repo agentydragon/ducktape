@@ -76,14 +76,6 @@ func TestEachDurationTakesTheDurationFormOrTheNumberItReplaces(t *testing.T) {
 			func(s *notificationconfig.Settings) time.Duration { return GitHubRequestTimeout(s.GetGithub()) }, 2500 * time.Millisecond,
 		},
 		{
-			"github", "github", "fact_retention", `"36h"`, "fact_retention_hours", "36", `"30m"`, "duration.gte_lte",
-			func(s *notificationconfig.Settings) time.Duration { return FactRetention(s.GetGithub()) }, 36 * time.Hour,
-		},
-		{
-			"github", "github", "raw_body_retention", `"2h"`, "raw_body_retention_hours", "2", `"-1s"`, "duration.gte_lte",
-			func(s *notificationconfig.Settings) time.Duration { return RawBodyRetention(s.GetGithub()) }, 2 * time.Hour,
-		},
-		{
 			"github", "github", "freshness", `"90s"`, "freshness_seconds", "90", `"2h"`, "duration.gte_lte",
 			func(s *notificationconfig.Settings) time.Duration { return Freshness(s.GetGithub()) }, 90 * time.Second,
 		},
@@ -129,8 +121,6 @@ func TestGitHubDurationRelationsMixForms(t *testing.T) {
 	for _, tc := range []struct{ body, rule string }{
 		{"webhook_queue_wait: 10s\n  webhook_timeout_ms: 5000\n", "github.webhook_deadlines"},
 		{"pr_repair_interval: 120s\n", "github.pr_repair_interval"},
-		{"retain_facts_indefinitely: false\n  raw_body_retention: 200h\n", "github.raw_bodies_within_facts"},
-		{"retain_facts_indefinitely: true\n  fact_retention: 24h\n", "github.fact_retention"},
 	} {
 		if rules := violatedRules(t, "github:\n  "+tc.body); !slices.Contains(rules, tc.rule) {
 			t.Errorf("%q violates %v, want %s", tc.body, rules, tc.rule)
@@ -138,42 +128,37 @@ func TestGitHubDurationRelationsMixForms(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy forms once the fields retention replaces are reserved.
-func TestRetentionReadsEitherFormButNotBoth(t *testing.T) {
+func TestRetentionReadsTheRetentionMessage(t *testing.T) {
 	type resolved struct {
 		factsForever, bodiesForever bool
 		facts, bodies               time.Duration
 	}
-	resolve := func(t *testing.T, body string) resolved {
-		t.Helper()
+	for body, want := range map[string]resolved{
+		"": {facts: 168 * time.Hour, bodies: 72 * time.Hour},
+		"retention: {facts: {duration: 36h}, raw_bodies: {duration: 2h}}\n":  {facts: 36 * time.Hour, bodies: 2 * time.Hour},
+		"retention: {facts: {duration: 36h}, raw_bodies: {duration: 0s}}\n":  {facts: 36 * time.Hour},
+		"retention: {facts: {indefinite: {}}, raw_bodies: {duration: 2h}}\n": {factsForever: true, facts: 168 * time.Hour, bodies: 2 * time.Hour},
+		"retention: {facts: {indefinite: {}}, raw_bodies: {indefinite: {}}}\n": {
+			factsForever: true, bodiesForever: true, facts: 168 * time.Hour, bodies: 72 * time.Hour,
+		},
+	} {
 		document := "github:\n  " + body
 		// The document omits unrelated required settings; only a GitHub retention rule would matter here.
-		if rules := violatedRules(t, document); slices.ContainsFunc(rules, func(rule string) bool { return strings.HasPrefix(rule, "github.") }) {
+		if rules := violatedRules(t, document); slices.ContainsFunc(rules, func(rule string) bool { return strings.HasPrefix(rule, "github") }) {
 			t.Fatalf("%q violates %v", body, rules)
 		}
 		github := decode(t, document).GetGithub()
-		return resolved{FactsKeptIndefinitely(github), RawBodiesKeptIndefinitely(github), FactRetention(github), RawBodyRetention(github)}
-	}
-	for _, forms := range [][2]string{
-		{"fact_retention_hours: 36\n  raw_body_retention_hours: 2\n", "retention: {facts: {duration: 36h}, raw_bodies: {duration: 2h}}\n"},
-		{"fact_retention: 36h\n  raw_body_retention: 0s\n", "retention: {facts: {duration: 36h}, raw_bodies: {duration: 0s}}\n"},
-		{"retain_facts_indefinitely: true\n  raw_body_retention_hours: 2\n", "retention: {facts: {indefinite: {}}, raw_bodies: {duration: 2h}}\n"},
-		{"retain_facts_indefinitely: true\n  retain_raw_bodies_indefinitely: true\n", "retention: {facts: {indefinite: {}}, raw_bodies: {indefinite: {}}}\n"},
-	} {
-		if legacy, current := resolve(t, forms[0]), resolve(t, forms[1]); legacy != current {
-			t.Errorf("%q read as %+v, %q as %+v", forms[0], legacy, forms[1], current)
+		if got := (resolved{FactsKeptIndefinitely(github), RawBodiesKeptIndefinitely(github), FactRetention(github), RawBodyRetention(github)}); got != want {
+			t.Errorf("%q read as %+v, want %+v", body, got, want)
 		}
 	}
 	for body, rule := range map[string]string{
-		"retention: {facts: {duration: 36h}}\n  fact_retention_hours: 36\n":         "github.retention.one_form",
-		"retention: {facts: {indefinite: {}}}\n  retain_facts_indefinitely: true\n": "github.retention.one_form",
-		"retention: {raw_bodies: {duration: 2h}}\n  raw_body_retention: 2h\n":       "github.retention.one_form",
-		"retention: {}\n  retain_raw_bodies_indefinitely: true\n":                   "github.retention.one_form",
-		"retention: {facts: {duration: 30m}}\n":                                     "github_retention.facts.range",
-		"retention: {raw_bodies: {duration: 87601h}}\n":                             "github_retention.raw_bodies.range",
-		"retention: {facts: {duration: 1h}, raw_bodies: {duration: 2h}}\n":          "github.raw_bodies_within_facts",
-		"retention: {raw_bodies: {indefinite: {}}}\n":                               "github.raw_bodies_within_facts",
-		"retention: {facts: {}}\n":                                                  "required",
+		"retention: {facts: {duration: 30m}}\n":                            "github_retention.facts.range",
+		"retention: {raw_bodies: {duration: 87601h}}\n":                    "github_retention.raw_bodies.range",
+		"retention: {facts: {duration: 1h}, raw_bodies: {duration: 2h}}\n": "github.raw_bodies_within_facts",
+		"retention: {facts: {duration: 71h}}\n":                            "github.raw_bodies_within_facts",
+		"retention: {raw_bodies: {indefinite: {}}}\n":                      "github.raw_bodies_within_facts",
+		"retention: {facts: {}}\n":                                         "required",
 	} {
 		if rules := violatedRules(t, "github:\n  "+body); !slices.Contains(rules, rule) {
 			t.Errorf("%q violates %v, want %s", body, rules, rule)

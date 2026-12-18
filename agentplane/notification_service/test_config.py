@@ -62,9 +62,9 @@ def _violations(settings: config_pb2.Settings) -> set[str]:
     [
         pytest.param(_settings(), id="SVID peers"),
         pytest.param(_settings(database_max_idle=16), id="idle pool at the default open pool"),
-        pytest.param(_settings(github=config_pb2.GitHub(fact_retention_hours=72)), id="default bodies within facts"),
         pytest.param(
-            _settings(github=config_pb2.GitHub(retain_facts_indefinitely=True)), id="finite bodies, indefinite facts"
+            _settings(github=config_pb2.GitHub(retention={"facts": {"duration": {"seconds": 72 * 3600}}})),
+            id="default bodies within facts",
         ),
         pytest.param(
             _settings(
@@ -112,26 +112,9 @@ def test_valid_settings(settings: config_pb2.Settings) -> None:
             id="App setting without app_id",
         ),
         pytest.param(
-            _settings(github=config_pb2.GitHub(fact_retention_hours=71)),
+            _settings(github=config_pb2.GitHub(retention={"facts": {"duration": {"seconds": 71 * 3600}}})),
             "github.raw_bodies_within_facts",
             id="default bodies beyond facts",
-        ),
-        pytest.param(
-            _settings(github=config_pb2.GitHub(retain_raw_bodies_indefinitely=True)),
-            "github.raw_bodies_within_facts",
-            id="indefinite bodies, finite facts",
-        ),
-        pytest.param(
-            _settings(github=config_pb2.GitHub(retain_facts_indefinitely=True, fact_retention_hours=7)),
-            "github.fact_retention",
-            id="indefinite facts with hours",
-        ),
-        pytest.param(
-            _settings(
-                github=config_pb2.GitHub(retention={"facts": {"indefinite": {}}}, retain_facts_indefinitely=True)
-            ),
-            "github.retention.one_form",
-            id="both fact retention forms",
         ),
         pytest.param(
             _settings(github=config_pb2.GitHub(retention={"raw_bodies": {"indefinite": {}}})),

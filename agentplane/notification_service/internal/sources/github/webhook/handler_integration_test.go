@@ -31,12 +31,14 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
 	"github.com/agentydragon/ducktape/agentplane/testing/jsonassert"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	testwakeups "github.com/agentydragon/ducktape/agentplane/testing/wakeups"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
@@ -52,7 +54,9 @@ func testSettings() *notificationconfig.GitHubApp {
 
 // discardPayloads sets a zero raw-body retention.
 func discardPayloads(_ *notificationconfig.GitHubApp, retention *notificationconfig.GitHub) {
-	retention.RawBodyRetentionHours = proto.Int32(0)
+	retention.Retention = &notificationconfig.GitHubRetention{
+		RawBodies: &retentionpb.Retention{Period: &retentionpb.Retention_Duration{Duration: durationpb.New(0)}},
+	}
 }
 
 func openDatabase(t *testing.T, url string) *sql.DB {

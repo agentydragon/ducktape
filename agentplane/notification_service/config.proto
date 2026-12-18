@@ -175,24 +175,9 @@ message GitHub {
     expression: "has(this.app_id) || !(has(this.async_receipts) || has(this.wake_policy) || has(this.wake_mode) || has(this.api_url) || has(this.request_timeout_s) || has(this.api_version) || has(this.freshness_seconds) || has(this.pr_repair_interval_seconds) || has(this.pr_api_requests_per_hour) || has(this.pr_api_request_burst) || has(this.max_body_bytes) || has(this.webhook_concurrency) || has(this.webhook_queue_size) || has(this.webhook_queue_wait_ms) || has(this.webhook_timeout_ms) || has(this.request_timeout) || has(this.freshness) || has(this.pr_repair_interval) || has(this.webhook_queue_wait) || has(this.webhook_timeout))"
   };
   option (buf.validate.message).cel = {
-    id: "github.fact_retention"
-    message: "fact_retention and retain_facts_indefinitely are mutually exclusive"
-    expression: "!(this.retain_facts_indefinitely && (has(this.fact_retention) || has(this.fact_retention_hours)))"
-  };
-  option (buf.validate.message).cel = {
-    id: "github.raw_body_retention"
-    message: "raw_body_retention and retain_raw_bodies_indefinitely are mutually exclusive"
-    expression: "!(this.retain_raw_bodies_indefinitely && (has(this.raw_body_retention) || has(this.raw_body_retention_hours)))"
-  };
-  option (buf.validate.message).cel = {
     id: "github.raw_bodies_within_facts"
     message: "raw body retention cannot exceed fact retention"
-    expression: "this.retain_facts_indefinitely || has(this.retention.facts.indefinite) || !(this.retain_raw_bodies_indefinitely || has(this.retention.raw_bodies.indefinite)) && (has(this.retention.raw_bodies.duration) ? this.retention.raw_bodies.duration : has(this.raw_body_retention) ? this.raw_body_retention : duration(string(this.raw_body_retention_hours) + 'h')) <= (has(this.retention.facts.duration) ? this.retention.facts.duration : has(this.fact_retention) ? this.fact_retention : duration(string(this.fact_retention_hours) + 'h'))"
-  };
-  option (buf.validate.message).cel = {
-    id: "github.retention.one_form"
-    message: "retention replaces fact_retention(_hours), raw_body_retention(_hours) and retain_{facts,raw_bodies}_indefinitely; set one form"
-    expression: "!has(this.retention) || !(has(this.fact_retention) || has(this.fact_retention_hours) || has(this.retain_facts_indefinitely) || has(this.raw_body_retention) || has(this.raw_body_retention_hours) || has(this.retain_raw_bodies_indefinitely))"
+    expression: "has(this.retention.facts.indefinite) || !has(this.retention.raw_bodies.indefinite) && (has(this.retention.raw_bodies.duration) ? this.retention.raw_bodies.duration : duration('72h')) <= (has(this.retention.facts.duration) ? this.retention.facts.duration : duration('168h'))"
   };
   option (buf.validate.message).cel = {
     id: "github.pr_repair_interval"
@@ -203,16 +188,6 @@ message GitHub {
     id: "github.webhook_deadlines"
     message: "webhook_queue_wait must leave time for ingestion"
     expression: "(has(this.webhook_queue_wait) ? this.webhook_queue_wait : duration(string(this.webhook_queue_wait_ms) + 'ms')) < (has(this.webhook_timeout) ? this.webhook_timeout : duration(string(this.webhook_timeout_ms) + 'ms'))"
-  };
-  option (buf.validate.message).cel = {
-    id: "github.fact_retention.one_form"
-    message: "set fact_retention or fact_retention_hours, not both"
-    expression: "!(has(this.fact_retention) && has(this.fact_retention_hours))"
-  };
-  option (buf.validate.message).cel = {
-    id: "github.raw_body_retention.one_form"
-    message: "set raw_body_retention or raw_body_retention_hours, not both"
-    expression: "!(has(this.raw_body_retention) && has(this.raw_body_retention_hours))"
   };
   option (buf.validate.message).cel = {
     id: "github.request_timeout.one_form"
@@ -240,40 +215,6 @@ message GitHub {
     expression: "!(has(this.webhook_timeout) && has(this.webhook_timeout_ms))"
   };
 
-  // Deprecated: use retention.facts. CLEANUP(added 2026-12-16): remove after producers write retention (contract PRs).
-  int32 fact_retention_hours = 1 [
-    default = 168,
-    deprecated = true,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 87600
-    }
-  ];
-  // Deprecated: use retention.facts. CLEANUP(added 2026-12-17): reserve once producers write retention.
-  google.protobuf.Duration fact_retention = 20 [
-    deprecated = true,
-    (buf.validate.field).duration = {
-      gte: {seconds: 3600}
-      lte: {seconds: 315360000}
-    }
-  ];
-  // Deprecated: use retention.raw_bodies. CLEANUP(added 2026-12-16): remove after producers write retention (contract PRs).
-  int32 raw_body_retention_hours = 2 [
-    default = 72,
-    deprecated = true,
-    (buf.validate.field).int32 = {
-      gte: 0
-      lte: 87600
-    }
-  ];
-  // Deprecated: use retention.raw_bodies. CLEANUP(added 2026-12-17): reserve once producers write retention.
-  google.protobuf.Duration raw_body_retention = 21 [
-    deprecated = true,
-    (buf.validate.field).duration = {
-      gte: {}
-      lte: {seconds: 315360000}
-    }
-  ];
   // Deprecated: every App field from here to webhook_timeout, wake_mode and wake_policy included, is now under app.
   // CLEANUP(added 2026-12-17): step 2, producers write app once every Notification Service runs this release; step 3,
   //   reserve these fields and drop the github.app_id rule, the other rules over them and the flat-field reader.
@@ -440,12 +381,12 @@ message GitHub {
   ];
   // The GitHub App; present enables the source.
   GitHubApp app = 28;
-  // Deprecated: use retention.facts. CLEANUP(added 2026-12-17): reserve once producers write retention.
-  bool retain_facts_indefinitely = 18 [deprecated = true];
-  // Deprecated: use retention.raw_bodies. CLEANUP(added 2026-12-17): reserve once producers write retention.
-  bool retain_raw_bodies_indefinitely = 19 [deprecated = true];
   // Applies whether or not app is set.
   GitHubRetention retention = 29;
+
+  // Retired flat retention settings; a file still carrying them gets the unknown-key warning and the default retention.
+  reserved 1, 2, 18, 19, 20, 21;
+  reserved fact_retention_hours, raw_body_retention_hours, fact_retention, raw_body_retention, retain_facts_indefinitely, retain_raw_bodies_indefinitely;
 }
 
 // How long GitHub delivery data is kept.
