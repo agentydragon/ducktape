@@ -118,10 +118,10 @@ async def native_dispatcher_client(
         yield dispatcher
 
 
-async def _environments_target(cluster: Cluster) -> str:
-    """The Environments Service's cluster IP. Unlike a port-forward, which follows one Pod, it outlives the
+async def _service_target(cluster: Cluster, service: str) -> str:
+    """The Service's cluster IP. Unlike a port-forward, which follows one Pod, it outlives the
     Environments rolls and crashes that scenarios cause before they delete their Sandboxes."""
-    cluster_ip = await cluster.kubectl("get", "service", ENVIRONMENT_SERVICE, "-o", "jsonpath={.spec.clusterIP}")
+    cluster_ip = await cluster.kubectl("get", "service", service, "-o", "jsonpath={.spec.clusterIP}")
     return f"{cluster_ip}:{ENVIRONMENT_PORT}"
 
 
@@ -132,7 +132,7 @@ async def native_environment_client(
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     async with EnvironmentServiceClient.connect(
-        await _environments_target(cluster),
+        await _service_target(cluster, ENVIRONMENT_SERVICE),
         channel_credentials=credentials,
         server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
     ) as environment:
@@ -154,7 +154,7 @@ async def native_sandbox_clients(
     if credentials is None:
         credentials = await service_svid_credentials(cluster, NATIVE_CLIENT_SVID_SECRET)
     server_name = f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local"
-    target = await _environments_target(cluster)
+    target = await _service_target(cluster, ENVIRONMENT_SERVICE)
     async with EnvironmentServiceClient.connect(
         target, channel_credentials=credentials, server_name=server_name
     ) as environment:
@@ -168,10 +168,10 @@ async def native_sandbox_clients(
                 server_name=server_name,
             ),
             host_control=SandboxControlClient(
-                control_target=target,
+                control_target=await _service_target(cluster, "runtime-gateway"),
                 request_timeout_s=REQUEST_TIMEOUT_SECONDS,
                 channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
-                server_name=server_name,
+                server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             ),
         )
 
@@ -198,10 +198,10 @@ async def native_platform_clients(cluster: Cluster) -> AsyncIterator[NativePlatf
 async def sandbox_harness_host(cluster: Cluster) -> AsyncIterator[SandboxControlClient]:
     """Open the session reader's authenticated HarnessHost route for exact Sandbox status."""
     credentials = await service_svid_credentials(cluster, "sessions-client-workload-tls")
-    async with forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT) as target:
+    async with forward(cluster, "service/runtime-gateway", remote_port=ENVIRONMENT_PORT) as target:
         yield SandboxControlClient(
             control_target=target,
             request_timeout_s=REQUEST_TIMEOUT_SECONDS,
             channel_credentials=credentials,
-            server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+            server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
         )

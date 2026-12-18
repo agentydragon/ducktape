@@ -6,6 +6,7 @@ import asyncio
 import os
 import signal
 import sqlite3
+from collections.abc import Awaitable, Callable
 from contextlib import closing
 from pathlib import Path
 from typing import Self
@@ -56,6 +57,7 @@ class RunningRunner:
         observe_control: bool = True,
         controller_credentials: grpc.ChannelCredentials | None = None,
         incarnation_uid: str = "test-incarnation",
+        on_bound: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.config = config
         self.gateway = gateway
@@ -65,6 +67,7 @@ class RunningRunner:
             raise ValueError("External Gateway tests must supply distinct Controller observation credentials")
         self.controller_credentials = controller_credentials
         self.incarnation_uid = incarnation_uid
+        self.on_bound = on_bound
         self.observe_control = observe_control
         self.ingress_endpoint = ingress_endpoint
         self.process: RunnerProcess
@@ -130,6 +133,8 @@ class RunningRunner:
             if exited in done:
                 raise RuntimeError(f"Go runner exited with {exited.result()}; see container logs")
             await connected
+            if self.on_bound is not None:
+                await self.on_bound()
         except BaseException:
             try:
                 await self.process.stop()
