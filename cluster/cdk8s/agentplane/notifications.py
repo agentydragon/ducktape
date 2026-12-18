@@ -8,11 +8,10 @@ from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
-from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
-from agentplane.net.peertls.config import NOTIFICATIONS_URI, POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import NOTIFICATIONS_URI, SESSION_DISPATCHER_URI
 from agentplane.notification_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
-from cluster.cdk8s.agentplane import database, policy_controller, workload_tls
+from cluster.cdk8s.agentplane import database, workload_tls
 from cluster.cdk8s.agentplane.environment import Environment
 from cluster.cdk8s.agentplane.service_workload import add_service_workload
 from cluster.cdk8s.config_format import yaml_config
@@ -117,10 +116,6 @@ class Notifications(Construct):
             quotas=config_pb2.Quotas(sessions_per_account=64, active_subscriptions_per_session=64),
             request_timeout=Duration(seconds=15),
             host="0.0.0.0",
-            policy_service=peertls_config_pb2.PolicyServicePeer(
-                target=policy_controller.tls_service(env.namespace).authority,
-                tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=NOTIFICATIONS_URI),
-            ),
             github=config_pb2.GitHub(
                 app=config_pb2.GitHubApp(
                     app_id=github.app_id,
@@ -175,7 +170,6 @@ class Notifications(Construct):
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),
                 self.dispatcher.egress(),
-                policy_controller.tls_service(env.namespace).egress(),
                 database.egress(env),
             ],
         )

@@ -92,7 +92,8 @@ def test_notifications_use_the_configured_backend_targets(staging_manifests: lis
         for endpoint in rule.get("toEndpoints", [])
     }
     assert actions.name not in egress_services
-    assert {dispatcher.name, "policy-controller"} <= egress_services
+    assert dispatcher.name in egress_services
+    assert "policy-controller" not in egress_services
     deployment = find_resource(staging_manifests, "Deployment", notifications.NAME)
     pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
     # Include staging policies with broader label selectors, such as telemetry egress.

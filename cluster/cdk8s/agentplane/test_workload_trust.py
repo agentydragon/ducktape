@@ -192,7 +192,6 @@ def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(stagi
         ("mcp-edge", mounted_settings.mcp_edge, MCP_EDGE_URI),
         ("history-service", mounted_settings.history, HISTORY_SERVICE_URI),
         ("llm-ingress", mounted_settings.llm_ingress, LLM_INGRESS_URI),
-        ("notifications", mounted_settings.notifications, NOTIFICATIONS_URI),
         (egress.NAME, mounted_settings.egress, EGRESS_PROXY_URI),
         ("actions", mounted_settings.actions, ACTIONS_URI),
         # The Session Dispatcher calls out only as the gateway Sessions SVID.
@@ -237,7 +236,6 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         HISTORY_SERVICE_URI,
         LLM_INGRESS_URI,
         MCP_EDGE_URI,
-        NOTIFICATIONS_URI,
         SANDBOX_CONTROLLER_URI,
     }
     assert settings["writer_services"] == [ACTIONS_URI, APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
@@ -264,14 +262,10 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
 def test_notifications_calls_backends_with_its_mounted_service_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "notifications")
     settings = mounted_settings.notifications(staging_manifests)
-    for peer, server_uri in {
-        "policy_service": POLICY_CONTROLLER_URI,
-        "session_dispatcher": SESSION_DISPATCHER_URI,
-    }.items():
-        tls = settings[peer]["tls"]
-        assert tls["server_uri"] == server_uri
-        assert tls["client_uri"] == NOTIFICATIONS_URI
-        _assert_mounted_tls(staging_manifests, mounts, tls, NOTIFICATIONS_URI)
+    tls = settings["session_dispatcher"]["tls"]
+    assert tls["server_uri"] == SESSION_DISPATCHER_URI
+    assert tls["client_uri"] == NOTIFICATIONS_URI
+    _assert_mounted_tls(staging_manifests, mounts, tls, NOTIFICATIONS_URI)
 
 
 def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -> None:

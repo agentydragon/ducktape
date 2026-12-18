@@ -137,18 +137,15 @@ def environment_chart(
         if actions.history_service_delegation_enabled(env)
         else None
     )
-    notifications_caller = {
-        ServiceAccountRef(namespace=env.namespace, name=notifications.NAME): notifications.service(env.namespace).pods
-    }
     runner_gateway_workload.add_service(chart, env)
     history_service.HistoryService(
         chart,
         "history-service",
         env,
         database_url=Database.HISTORY.url(chart, namespace=env.namespace),
-        # The app reads Threads; notifications reads command receipts; orchestration keeps its direct grant and
+        # The app reads Threads; orchestration keeps its direct grant and
         # History groups use the explicitly configured Action delegation actor.
-        callers=app_caller | notifications_caller | orchestration_callers | actions.history_service_callers(env),
+        callers=app_caller | orchestration_callers | actions.history_service_callers(env),
         delegation_actor=history_delegation_actor,
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
