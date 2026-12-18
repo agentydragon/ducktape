@@ -276,7 +276,7 @@ func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.
 		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
 		ChatCompaction: &samplerconfig.ChatCompaction{
 			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
-			Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("assistant"), Template: proto.String("{{.Summary}}")},
+			Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum(), Template: proto.String("{{.Summary}}")},
 		},
 	}
 	snapshot := Snapshot{API: samplersettings.API(config)}
@@ -399,7 +399,7 @@ func TestChatCompactionBudgetReplacesSamplingMaxTokens(t *testing.T) {
 		ChatSampling: &samplerconfig.ChatSampling{MaxTokens: proto.Int32(4096)},
 		ChatCompaction: &samplerconfig.ChatCompaction{
 			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
-			Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("assistant"), Template: proto.String("{{.Summary}}")},
+			Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum(), Template: proto.String("{{.Summary}}")},
 		},
 	}
 	compact, err := Prepare(memory, Snapshot{API: samplersettings.API(config)}, Preparation{Model: config, Compaction: true})

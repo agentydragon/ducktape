@@ -945,7 +945,8 @@ async def test_chat_completions_tool_round_trip(
                 keep_recent_tokens=128,
                 summary_prompt_template="Write a handoff.",
                 replacement=config_pb2.ChatCompactionReplacement(
-                    role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
+                    message_role=config_pb2.CHAT_ROLE_ASSISTANT,
+                    template="Summary of earlier conversation:\n{{.Summary}}",
                 ),
             )
             if compact
@@ -1143,10 +1144,13 @@ async def test_chat_completions_compaction(
                 keep_recent_tokens=12,
                 summary_prompt_template="Write a handoff. The user message budget is {{.KeepRecentTokens}} tokens.",
                 replacement=config_pb2.ChatCompactionReplacement(
-                    role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
+                    message_role=config_pb2.CHAT_ROLE_ASSISTANT,
+                    template="Summary of earlier conversation:\n{{.Summary}}",
                 )
                 if automatic
-                else config_pb2.ChatCompactionReplacement(role="user", template="<handoff>{{.Summary}}</handoff>"),
+                else config_pb2.ChatCompactionReplacement(
+                    message_role=config_pb2.CHAT_ROLE_USER, template="<handoff>{{.Summary}}</handoff>"
+                ),
             ),
         )
     )

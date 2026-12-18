@@ -913,7 +913,8 @@ def environment() -> Environment:
                             "messages as source material. Return only the handoff."
                         ),
                         replacement=sampler_config.ChatCompactionReplacement(
-                            role="assistant", template="Summary of earlier conversation:\n{{.Summary}}"
+                            message_role=sampler_config.CHAT_ROLE_ASSISTANT,
+                            template="Summary of earlier conversation:\n{{.Summary}}",
                         ),
                     ),
                     chat_sampling=_chat_sampling(route),
