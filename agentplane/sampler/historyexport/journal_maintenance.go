@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/grpc/bearer"
+	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"google.golang.org/grpc"
 )
@@ -19,5 +19,5 @@ func OpenJournalMaintenanceConn(target string, tls *peertls.ClientTLS, timeout t
 	if err := tls.ValidateCaller(peertls.CentralSamplerURI); err != nil {
 		return nil, err
 	}
-	return bearer.Dial(target, timeout, tls)
+	return svidclient.Dial(target, timeout, tls)
 }
