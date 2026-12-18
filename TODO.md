@@ -142,8 +142,8 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **MCP edge** (`mcp_edge/config.proto`): `*_seconds` → Duration: step 2, gate `5bfe00784e`.
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2 in progress (#26157), gate `c2fcc2934d`.
 - [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 3 in progress.
-- [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
-      (`sandbox_controller.py` writes `enabled`) once every `environments` pod runs step 1.
+- [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 2 in progress (`sandbox_controller.py`
+      writes `enabled`), gate `d2c4548cd3`.
 - [ ] **LLM ingress** (`llm_ingress/config.proto`)
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
   - [ ] `central_sampler_identity_callers`: step 2 (stop writing) in progress (#26156), gate `d1767f0b1a`; then reserve.

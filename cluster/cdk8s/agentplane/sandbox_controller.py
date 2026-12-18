@@ -320,7 +320,9 @@ class SandboxController(Construct):
             runner_security=client.mtls(),
             # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
             identity_claims=config_pb2.IdentityClaims(
-                mode="enabled", request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)
+                enabled=config_pb2.IdentityClaims.Enabled(
+                    request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)
+                )
             ),
             namespace=namespace,
             metrics_bind_address=f":{_METRICS_PORT.number}",
