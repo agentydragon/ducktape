@@ -1,0 +1,171 @@
+# Verification roadmap for fixed JavaScript splits
+
+Start with the [plain library exit criteria](PLAN.md#exit-criteria). Given
+one static entry and one handwritten layout, what connects the author's
+request to the files a client actually loads? Check the ordinary strict
+path with `--lower-all --renames=off --host-promise ecmascript`, no
+exclusions and no partial success. Keep the inputs fixed on refusal.
+Record every additional realm assumption.
+
+## What the checker establishes
+
+1. **Input and intent.** [`runAuthored` and `applyResolved`](Operations/Main.lean)
+   discover the reachable modules, bind chunks and resolve selectors.
+   [Coverage](Operations/SelectorCoverage.lean) accounts for each requested owner.
+   [Readback](Operations/SelectorReadback.lean) checks agreement with the
+   operations actually applied. [Retention](Operations/SelectorResolution.lean)
+   checks the binding or alias. Check the authored edge lists as well as
+   owners. `import_order` alone gives priority and can leave a dependency
+   that forces a different traversal.
+2. **Live bindings.** [Graph construction](Operations/Graph.lean) rejects
+   assignments that would target imports. The [schedule](Operations/Schedule.lean)
+   checks the entry namespace. `checkPublicExports` covers the other
+   original modules. `GraphState.preservesPublicExports` preserves the
+   public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
+   additionally needs unique public names to turn permutation into
+   agreement on the address returned for every key.
+3. **Synchronous execution.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
+   interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
+   the evaluator results agree in every admitted world, for every common
+   display and bound. This includes equal stops. The proof audit interprets
+   the evidence without requiring the CLI to rerun the recursive evaluator.
+4. **Normal startup.** `ReportSink.checkRun` requires
+   [`strictSource` and `checkStartupAt`](Operations/StartupTransfer.lean).
+   The source must finish normally in an admitted world. The checker
+   proves equality before the job drain at the startup bound, reusing
+   a saved machine proof when available. [`StartupAt`](Operations/GraphTrace.lean) retains that
+   checkpoint and the common normal state after the drain. `MatchedStartup`
+   quantifies existentially over the world and bound.
+5. **Physical publication.** [`certifyOutput`](../EsmSplit/ModuleFiles.lean)
+   checks the staged file set, compares verbatim bytes before reusing a
+   parse and reparses changed files. [`publish`](Operations/Main.lean)
+   rejects written imports and checks the [restored program](../EsmSplit/CoreJS/ConstructedOutput.lean).
+   With no stand-ins, [`SelectorRealization.stage`](Operations/SelectorRealization.lean)
+   ties the same decoder result to original and printed declaration slots,
+   freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
+   checks any physical slices against accepted moves. `GraphState.Readback`
+   transfers startup to the reinstalled program, including template setup.
+   Only then can the staged directory replace the destination.
+
+The [Bazel action](materialize.py) passes a manifest and checks exit status,
+verdict status and the entry file. It relies on the checker for certification.
+The proof starts from decoded programs. It relies on the chosen input bytes,
+YAML decoding, parser, resolver, lowering, model, compiled checker and file
+operations. Source and readback share a frontend. A common mistake can
+survive both passes. Use independent parsing and native public behavior to
+test those assumptions.
+
+## What to investigate first
+
+**1. Look for a wrong acceptance.** On any mismatch save the source, exact
+YAML, flags, first differing observation and emitted owner. Determine
+whether the first divergence occurs in selection, linking, execution or
+readback. The following controls distinguish failures that a final value
+alone could miss.
+
+- [Two live aliases](debug/plain_trust/README.md) start at zero. Check
+  the writer in the requested file with Acorn. After the two setters the
+  entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
+  [`scheduleTest`](Operations/GraphTraceTest.lean) redirects a read from
+  `a` to `b` when both hold 7. Even with equal final values the changed
+  capture must fail scheduling and startup transfer.
+- [`staleSites`](Operations/GraphRealizationTest.lean) exchanges the source
+  ranges of two equal-body closures. The altered graph still decodes and
+  runs. Physical validation must reject it. The [selector tests](Operations/SelectorRealizationTest.lean)
+  also change an owner label while retaining the operation.
+- For [early reads](corpus_declarations_test.mjs), check the two initializers
+  in `main/values.mjs` and observe `snapshot`, `current` and `read()`.
+  Advancing only the `var` initializer changes `undefined` to 7. Advancing
+  only the call would read a lexical binding before initialization. Require
+  schedule refusal without a certificate or output for both.
+
+**2. Extend the proof for an independent startup call.** Use the
+[handwritten startup cases](https://github.com/agentydragon/ducktape/tree/187ca7e43a676832225459a46ad2c8b42db89270/devinfra/js/debundle/lean/operations/fixtures/cli/captures_startup)
+in `corpus_captures_test`. The ordered control runs `snapshot`, `marker`,
+`result` after initializing the counter. In `safe.yaml` only the result
+and marker trade places. For `entry.mjs`, `twice(21)` must still return 42,
+leave `calls` at 1 and preserve `snapshot` at 0. In `unsafe.yaml` the call
+precedes the snapshot, which would become 1. Keep this refusal.
+
+In the [corpus test at that revision](https://github.com/agentydragon/ducktape/blob/187ca7e43a676832225459a46ad2c8b42db89270/devinfra/js/debundle/lean/operations/corpus_captures_test.mjs),
+add `extra.mjs` to the `safe.yaml` cases. Run `corpus_captures_test`.
+The unused argument isolates argument evaluation from the parameter
+allocation in `identity.mjs`. Then test arithmetic, captured reads and a
+counter update. If startup completes but the verdict is `up-to-stop`,
+inspect the [call rule](Operations/ConstantCallPlacement.lean) and its
+[evaluator proof](Operations/ConstantCallAudit.lean) together. A proof of
+function entry alone leaves dispatch, body effects, the fuel bound and
+independence from the marker to prove. Enable each positive case when
+the checker can certify it. Retire any separate manual copy.
+
+**3. Separate conservative refusals from changed effects.** See the
+[safe layout backlog](FEATURE_LADDER.md#safe-layouts-still-to-certify).
+For `const initial = 1`, move only `function write() { initial = 3; }`
+and export both. A call after initialization must throw `TypeError`
+and leave 1. With `let`, the original write succeeds and leaves 3.
+Keep the [import write check](../EsmSplit/CoreJS/ConstructedOutput.lean)
+until a rule covers initialization, every reachable write and the
+resulting exceptions on both sides. The spelling `const` alone cannot
+supply those premises.
+
+For a deferred read, use this entry with
+[`initialization_early/lift.yaml`](fixtures/cli/initialization_early/lift.yaml)
+to move only `later` to `main/values.mjs`.
+
+```js
+function id(f) {
+  return f;
+}
+export const early = id(() => later);
+export const later = "later";
+```
+
+After startup, `early()` must return `"later"` on both sides. For an eager
+control, change the body to `return f();` and the last declaration to
+`export var later = "later";`. The source now exports `early === undefined`.
+Advancing the initializer would change it to `"later"`. Require refusal.
+
+For arithmetic, start with `base = 3`, `fee = base + 2`, `area = 6 * 7`,
+`balance = 10`, `before = balance`, `posted = (balance = balance + fee)`
+and `after = balance` in that order. Export each as a separate `const`
+except for `let balance`. Move all but `area` and `after` to one dependency.
+Moving past the multiplication must preserve
+`[area, before, posted, after] = [42, 10, 15, 15]`. Leaving `before` in the
+entry too would change its value to 15. Reject that layout.
+
+## What can be removed
+
+- Replace the lookup case split in [`CertifiedOutput.observe`](Operations/GraphTrace.lean)
+  with `EntryExports.lookup_eq_of_perm` and function extensionality. Keep
+  the uniqueness premise and the permutation of names and addresses.
+- Share [`GraphRealization.restore`](Operations/GraphRealization.lean)
+  with `graphOutput`. To eliminate a second decode, first align the
+  source nodes, paths, profile, pinned files, stand-ins and import premises.
+  Retain both physical and restored slot checks. Restoration can map
+  different printed names to one original name.
+- A separate runtime replay for one successful modeled call adds no evidence
+  once both sides have the same lookup function and post-drain state.
+  In the [default export cases](corpus_exports_test.mjs), read the default,
+  call `advance()` with no arguments and read again. A live alias gives
+  `(0, 1, 1)` and a snapshot gives `(0, 1, 0)`. For each program, transfer
+  the successful source observation at the same call budget using
+  `StartupAt.normal` and lookup agreement. `CertifiedOutput.observe` itself
+  concerns the **pre-drain** checkpoint. Startup supplies no successful
+  source call, native conformance proof or [arbitrary client guarantee](PLAN.md#research-client-interaction-equivalence).
+  Keep the native comparisons.
+
+## Recheck after a change
+
+Run the relevant controls on one revision along with the [feature ladder](FEATURE_LADDER.md)
+and [complete libraries](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).
+Verify original versus emitted public behavior and intended ownership
+separately. Label temporary probes and any extra premises in the report.
+
+```bash
+p=//devinfra/js/debundle/lean/operations
+bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}_test \
+  "$p":{operations_graph_trace,operations_graph_realization,operations_selector_realization}_test \
+  "$p":{certified_startup,materialize_publication,corpus_initialization,operations_named_slices}_test \
+  "$p":{selector_realization,graph_realization,legacy_holds,operations_startup_transfer}_axioms_test \
+  "$p"/debug/plain_trust:{live_alias,alias_resolution_axioms}_test
+```
