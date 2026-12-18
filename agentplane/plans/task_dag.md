@@ -1331,6 +1331,8 @@ flowchart LR
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: live route check for standard-mode routes]
     SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
+    SAMPLER_OPENAI_INCREMENTAL_INPUT -->|WebSocket transport| SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
+    SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Unscheduled: evaluate Anthropic Message Threads]
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
@@ -1623,6 +1625,15 @@ shows each continued call's new items, grouped by Session (operator, 2026-12-18)
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
 hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
 resume from local context after connection loss without repeating a tool call.
+
+### `SAMPLER_RESPONSES_WS_LANES` — evaluate WebSocket lanes and forks
+
+**Unscheduled (operator interest 2026-12-18).** OpenAI's WebSocket mode runs up to 16 responses at
+once on one connection, on named `stream_id` lanes, and forks a lane from a completed response
+([plan](../sampler/plans/responses_continuation.md#lanes-and-forks)). Decide where lanes fit: forks
+within one Session (background compaction, parallel side calls) or one socket shared by several
+Sessions, which LiteLLM's socket-owned `session_id` and the ingress's handshake delegation do not
+allow today. Exit: a chosen use with a fake-upstream test, or a recorded reason to drop it.
 
 ### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — evaluate Anthropic Message Threads
 
