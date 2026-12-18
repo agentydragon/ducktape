@@ -338,7 +338,7 @@ in
       "x-systemd.device-timeout=10s"
     ];
   };
-  # virtio9: 16G HDD (tank-hdd) — WAL of the alloy-node DaemonSet's hostPath
+  # virtio9: 16G HDD (tank-hdd) — WAL of the node-local Alloy DaemonSet's hostPath
   # (cluster/cdk8s/monitoring/alloy.py). Its own disk so a full /tmp can't stop the WAL
   # buffering through a home outage (30-day window, ~0.15 GB/day measured).
   fileSystems."/var/lib/alloy-node" = {
