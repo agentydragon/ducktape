@@ -176,10 +176,8 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 }
 
 func TestSettingsRequireSPIFFEClientTrust(t *testing.T) {
-	bearerOnly := strings.Replace(requiredFile, "  spiffe:\n    ca_file: /test/workload-ca.crt\n",
-		"  auth:\n    - mode: kubernetes_bearer\n      audiences: [legacy-reader]\n", 1)
-	if _, err := loadTestConfig(t, bearerOnly); err == nil {
-		t.Fatalf("bearer-only listener error = %v", err)
+	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "  spiffe:\n    ca_file: /test/workload-ca.crt\n", "", 1)); err == nil {
+		t.Fatal("accepted a listener without SPIFFE client trust")
 	}
 }
 

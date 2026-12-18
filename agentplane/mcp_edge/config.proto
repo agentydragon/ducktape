@@ -39,12 +39,6 @@ message Settings {
     message: "set exactly one of rpc and rpc_tls"
     expression: "has(this.rpc) != has(this.rpc_tls)"
   };
-  // CLEANUP(added 2026-12-18): drop once listener.proto requires tls and spiffe.
-  option (buf.validate.message).cel = {
-    id: "settings.rpc_spiffe"
-    message: "rpc requires tls and spiffe"
-    expression: "!has(this.rpc) || has(this.rpc.tls) && has(this.rpc.spiffe)"
-  };
   // Both default to 30s, so setting either alone can contradict the other's default.
   option (buf.validate.message).cel = {
     id: "settings.direct_wait_within_max_wait"

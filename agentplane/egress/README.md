@@ -303,8 +303,7 @@ the newest published devel tags through the shared Forgejo ImageRepository/Image
 and each environment's image-pins component. Normal startup initializes the schema before serving or starting decision workers.
 The deployment supplies static proxy settings through its YAML file and the history database URL through
 the explicit Secret-backed environment input.
-The `forward` listener requires serving TLS files and an `auth` list containing SPIFFE with its
-trust bundle. Who a caller is and when its access ends: <SPEC.md> § Identity. The service authorities in
+The `forward` listener requires serving TLS files and `spiffe` with its trust bundle. Who a caller is and when its access ends: <SPEC.md> § Identity. The service authorities in
 `tls_passthrough_targets` are carried as opaque TLS: each destination verifies workload SVIDs itself, and
 central never asserts the caller (<SPEC.md> § Decision).
 

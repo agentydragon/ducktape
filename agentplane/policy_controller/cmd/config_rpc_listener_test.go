@@ -8,7 +8,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 )
 
-// CLEANUP(added 2026-12-18): drop with grpc_tls; keep the rpc-without-spiffe case until listener.proto requires spiffe.
+// CLEANUP(added 2026-12-18): drop with grpc_tls.
 
 func rpcListener() map[string]any {
 	return map[string]any{
@@ -49,7 +49,7 @@ func TestRPCListenerRefusesMixedMissingOrIncompleteForms(t *testing.T) {
 			delete(s, "grpc_tls")
 			s["rpc"] = rpcListener()
 			delete(s["rpc"].(map[string]any), "spiffe")
-		}, []string{"listener.auth_one_form", "settings.rpc_spiffe"}},
+		}, []string{"required"}},
 		"rpc on the metrics address": {func(s map[string]any) {
 			delete(s, "grpc_tls")
 			s["rpc"] = rpcListener()

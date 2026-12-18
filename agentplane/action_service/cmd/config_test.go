@@ -609,7 +609,7 @@ action_groups:
 
 func TestListenerRequiresExplicitAddressAndAuthentication(t *testing.T) {
 	for _, fragment := range []string{
-		"rpc: {auth: [{mode: kubernetes_bearer, audiences: [test-actions]}]}\n",
+		"rpc: {listen_address: ':8080', tls: {cert_file: /tls/cert, key_file: /tls/key}}\n",
 		"rpc: {listen_address: ':8080'}\n",
 		"rpc: {listen_address: ':8080', spiffe: {ca_file: /trust/ca.crt}}\n",
 	} {

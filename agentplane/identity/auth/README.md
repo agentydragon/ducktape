@@ -7,8 +7,7 @@ contracts; Kubernetes API credentials authenticate only to Kubernetes.
 
 [`listener`](listener/config.go) reads the shared listener configuration
 ([`listener.proto`](listener.proto)). Set `spiffe.ca_file` to an absolute CA path and set the
-listener's TLS certificate and key. The deprecated one-entry `auth` list with `mode: spiffe` is
-still read until producers move. Native RPC listeners may admit unauthenticated public health methods. Listener authentication
+listener's TLS certificate and key; both are required. Native RPC listeners may admit unauthenticated public health methods. Listener authentication
 does not grant method authorization.
 
 ## Workload Identity proof

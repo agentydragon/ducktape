@@ -17,36 +17,27 @@ func testListener() *listenerconfig.Listener {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy form once Listener.auth is reserved.
-func TestSPIFFEAuthReadsEitherForm(t *testing.T) {
-	legacy, current := testListener(), testListener()
-	legacy.Auth = []*listenerconfig.Auth{{Mode: new(SPIFFE), CaFile: new("/test/ca.crt")}}
-	current.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
-	want := peertls.Config{CertFile: "/test/tls.crt", KeyFile: "/test/tls.key", CAFile: "/test/ca.crt"}
-	for name, settings := range map[string]*listenerconfig.Listener{"auth": legacy, "spiffe": current} {
-		if err := protovalidate.Validate(settings); err != nil {
-			t.Fatalf("%s form invalid: %v", name, err)
-		}
-		if got := listenerFiles(settings); got != want {
-			t.Errorf("%s form read as %+v, want %+v", name, got, want)
-		}
+func TestSPIFFEAuthRead(t *testing.T) {
+	settings := testListener()
+	settings.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
+	if err := protovalidate.Validate(settings); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := listenerFiles(settings), (peertls.Config{CertFile: "/test/tls.crt", KeyFile: "/test/tls.key", CAFile: "/test/ca.crt"}); got != want {
+		t.Errorf("read as %+v, want %+v", got, want)
 	}
 }
 
-func TestSPIFFEAuthRefusesMixedMissingOrIncompleteForms(t *testing.T) {
+func TestSPIFFEAuthRefusesMissingOrIncompleteSettings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change func(*listenerconfig.Listener)
 		rules  []string
 	}{
-		"neither form": {func(*listenerconfig.Listener) {}, []string{"listener.auth_one_form"}},
-		"both forms": {func(l *listenerconfig.Listener) {
-			l.Auth = []*listenerconfig.Auth{{Mode: new(SPIFFE), CaFile: new("/test/ca.crt")}}
-			l.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
-		}, []string{"listener.auth_one_form"}},
-		"spiffe without tls": {func(l *listenerconfig.Listener) {
+		"no spiffe": {func(*listenerconfig.Listener) {}, []string{"required"}},
+		"no tls": {func(l *listenerconfig.Listener) {
 			l.Tls = nil
 			l.Spiffe = &listenerconfig.SpiffeAuth{CaFile: new("/test/ca.crt")}
-		}, []string{"listener.spiffe_requires_tls"}},
+		}, []string{"required"}},
 		"spiffe without CA": {func(l *listenerconfig.Listener) {
 			l.Spiffe = &listenerconfig.SpiffeAuth{}
 		}, []string{"required"}},

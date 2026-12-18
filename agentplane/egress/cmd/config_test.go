@@ -26,17 +26,6 @@ const forwardSettings = `forward:
     ca_file: /svid/ca.crt
 `
 
-// CLEANUP(added 2026-12-18): drop with Listener.auth (its roll's step 3).
-const legacyForwardSettings = `forward:
-  listen_address: 127.0.0.1:5555
-  tls:
-    cert_file: /svid/tls.crt
-    key_file: /svid/tls.key
-  auth:
-    - mode: spiffe
-      ca_file: /svid/ca.crt
-`
-
 const policyServiceSettings = `policy_service:
   target: policy-controller:8443
   tls:
@@ -462,29 +451,15 @@ func TestForwardListenerUsesOneExplicitSPIFFEAllowlist(t *testing.T) {
 	}
 	invalid := map[string]string{
 		"missing listener": "",
-		"empty auth allowlist": withForward(validSettings, `forward:
+		"no spiffe": withForward(validSettings, `forward:
   listen_address: 127.0.0.1:5555
   tls: {cert_file: /svid/tls.crt, key_file: /svid/tls.key}
-  auth: []
 `),
 		"spiffe without tls": withForward(validSettings, `forward:
   listen_address: 127.0.0.1:5555
-  auth:
-    - mode: spiffe
-      ca_file: /svid/ca.crt
+  spiffe: {ca_file: /svid/ca.crt}
 `),
-		"bearer beside spiffe": withForward(validSettings, `forward:
-  listen_address: 127.0.0.1:5555
-  tls: {cert_file: /svid/tls.crt, key_file: /svid/tls.key}
-  auth:
-    - mode: spiffe
-      ca_file: /svid/ca.crt
-    - mode: kubernetes_bearer
-      audiences: [test-non-sandbox]
-`),
-		"missing auth mode": withForward(validSettings, strings.Replace(legacyForwardSettings, "- mode: spiffe\n", "-\n", 1)),
-		"unknown auth mode": withForward(validSettings, strings.Replace(legacyForwardSettings, "mode: spiffe", "mode: unknown", 1)),
-		"relative ca_file":  withForward(validSettings, strings.Replace(forwardSettings, "ca_file: /svid/ca.crt", "ca_file: svid/ca.crt", 1)),
+		"relative ca_file": withForward(validSettings, strings.Replace(forwardSettings, "ca_file: /svid/ca.crt", "ca_file: svid/ca.crt", 1)),
 	}
 	for name, contents := range invalid {
 		t.Run(name, func(t *testing.T) {

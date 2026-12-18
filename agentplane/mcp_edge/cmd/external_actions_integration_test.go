@@ -412,7 +412,7 @@ func startActionsBinary(
 		"rpc": map[string]any{
 			"listen_address": "fd:3",
 			"tls":            map[string]any{"cert_file": serving.CertFile, "key_file": serving.KeyFile},
-			"auth":           []map[string]string{{"mode": "spiffe", "ca_file": ca.RootFile}},
+			"spiffe":         map[string]string{"ca_file": ca.RootFile},
 		},
 		"policy_service": policy.PeerFor(peertls.ActionsURI),
 	}

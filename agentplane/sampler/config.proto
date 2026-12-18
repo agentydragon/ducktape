@@ -34,12 +34,6 @@ message Settings {
     message: "set exactly one of rpc and listen_tls"
     expression: "has(this.rpc) != has(this.listen_tls)"
   };
-  // CLEANUP(added 2026-12-18): drop once listener.proto requires tls and spiffe.
-  option (buf.validate.message).cel = {
-    id: "settings.rpc_spiffe"
-    message: "rpc requires tls and spiffe"
-    expression: "!has(this.rpc) || has(this.rpc.tls) && has(this.rpc.spiffe)"
-  };
   option (buf.validate.message).cel = {
     id: "settings.service_callers_client_ca"
     message: "service_callers and admin_service_callers require listen_tls.client_ca_file"

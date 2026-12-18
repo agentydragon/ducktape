@@ -413,8 +413,8 @@ func TestGitHubRetentionWindows(t *testing.T) {
 }
 
 func TestReceiverRequiresSVIDTrust(t *testing.T) {
-	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "spiffe:\n    ca_file: /test/ca.pem", "auth:\n    - mode: kubernetes_bearer\n      audiences: [agentplane-notifications]", 1)); err == nil {
-		t.Fatal("bearer-only listener accepted")
+	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "  spiffe:\n    ca_file: /test/ca.pem\n", "", 1)); err == nil {
+		t.Fatal("listener without SPIFFE client trust accepted")
 	}
 }
 
