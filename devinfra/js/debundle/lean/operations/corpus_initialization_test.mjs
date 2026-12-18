@@ -54,15 +54,16 @@ test("freezing a record stores its callback without reading later", async () => 
   assert.equal(early.name, "first");
   assert.equal(early.callback(), "later");
 
-  // TODO: distinguish capturing later from reading it while building the
-  // frozen record. The same callback should work with later in its own file.
-  const { verdict } = runSpec("initialization_early", {
-    ecmascript: true,
-    flags: freeze,
-    config: "lift.yaml",
-    expected: 1,
-  });
-  assert.match(verdict.reason, /access to the moved region/);
+  // TODO: certify lift.yaml for this entry too. prepare stores the callback
+  // without invoking it; freezing the plain record does not read later.
+});
+
+test("lifting a binding captured by a stored callback preserves the later read", async () => {
+  const { entry, importOutput } = runSpec("initialization_early", { entry: "record.mjs", config: "lift.yaml" });
+  assert.equal((await importOutput("main/values.mjs")).later, "later");
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.equal(api.early.callback(), "later");
+  }
 });
 
 for (const [entry, flags, value] of [
