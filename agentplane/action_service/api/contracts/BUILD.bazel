@@ -10,6 +10,7 @@ proto_library(
     name = "action_service_proto",
     srcs = ["action_service.proto"],
     deps = [
+        ":execution_profile_mode_proto",
         "//agentplane/proto:delegation_proto",
         "//agentplane/proto:environment_lifecycle_proto",
         "//agentplane/proto:identity_proto",
@@ -49,7 +50,11 @@ go_proto_library(
         "//devinfra/go:grpc_gateway",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb",
-    proto = ":action_service_proto",
+    # One Go package for both files, so callers keep `action_servicepb.ExecutionProfileMode`.
+    protos = [
+        ":action_service_proto",
+        ":execution_profile_mode_proto",
+    ],
     deps = [
         "//agentplane/proto:delegation_go_proto",
         "//agentplane/proto:environment_lifecycle_go_proto",
@@ -66,12 +71,25 @@ ts_proto_library(
     proto = ":action_service_proto",
     protoc_gen_options = {"rewrite_imports": "./google/rpc/*_pb.js:./agentplane/proto"},
     deps = [
+        ":execution_profile_mode_pb",
         "//agentplane/proto:code_pb",
         "//agentplane/proto:delegation_pb",
         "//agentplane/proto:environment_lifecycle_pb",
         "//agentplane/proto:identity_pb",
         "//google/api:annotations_pb",
     ],
+)
+
+proto_library(
+    name = "execution_profile_mode_proto",
+    srcs = ["execution_profile_mode.proto"],
+)
+
+ts_proto_library(
+    name = "execution_profile_mode_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":execution_profile_mode_proto",
 )
 
 proto_library(

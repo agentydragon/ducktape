@@ -15,11 +15,11 @@ import {
   ActionRequestSchema,
   ActionState,
   ExecutionProfileSchema,
-  ExecutionProfileMode,
   ExecutorKind,
   type ActionGroup,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { IdentitySchema } from "../../../proto/identity_pb";
