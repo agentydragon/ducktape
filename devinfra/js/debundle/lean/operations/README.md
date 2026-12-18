@@ -1508,8 +1508,11 @@ If a named module must run between two groups of unclaimed units, set
 once in `import_order` and leave its YAML file out. The first contiguous
 run keeps the target name; later runs append `-part-<first ordinal>`.
 Operations refuses name collisions and any change to startup order.
-It never splits a named module. Use inferred imports throughout the batch
-and run without exclusions, sequential mode or keep-going.
+In certified startup mode, a named module with `private_helpers: true` can
+also place an inferred helper in a sibling file when another module must
+run before its public declarations. Explicitly selected declarations stay
+together in the named module. Use inferred imports throughout the batch and
+run without exclusions, sequential mode or keep-going.
 
 `inline_in_entry` leaves unclaimed units in the entry. In either mode, excluding
 an owner or skipping a refused move leaves its units in the original chunk.

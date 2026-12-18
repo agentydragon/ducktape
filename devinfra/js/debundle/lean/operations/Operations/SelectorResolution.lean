@@ -108,12 +108,11 @@ belongs to an enabled owner once every other unit reading it belongs to that
 owner. A shared, exported, reassigned or multiply declared helper stays out.
 Self-recursion is harmless; mutually dependent unclaimed groups stay put. -/
 private def addHelpers (files : GraphInput) (file : String) (specs : Array SelectorCandidates.ModuleSpec)
-    (hits : List Matched) : Option (Array SelectorCandidates.ModuleSpec) := Id.run do
+    (hits : List Matched) (index : Std.HashMap String (List Nat)) (taken : Std.HashSet Nat) :
+    Option (Array SelectorCandidates.ModuleSpec) := Id.run do
   unless specs.any (·.spec.privateHelpers) do return none
   let some (source, _, _) := files.files.find? (·.1.name == file) | return none
-  let index := declarations files file
   let direct := pins specs
-  let taken := claimed index direct hits
   let mut owned : Std.HashMap Nat String := {}
   for pin in direct do
     if let [i] := index.getD pin.binding [] then owned := owned.insert i pin.owner
@@ -194,19 +193,47 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
       return { name := some (member.name.getD pub), binding := { name := binding } }
     return { m with spec := { m.spec with members } }
 
-/-- Reuse the exact binding selector for each discovered helper before
-catchall routing. Adding pins must not retarget any authored match. -/
-def resolveWithHelpers (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
-    Except SelectorRefusal (Array SelectorCandidates.ModuleSpec × Placement × Receipt) := do
-  let input := { input with modules := ← exportPins files file input }
-  let (placement, receipt) ← resolveChunkWithDiagnostics input
-  let some modules := addHelpers files file input.modules receipt.hits |
-    return (input.modules, placement, receipt)
+abbrev Stage := Array SelectorCandidates.ModuleSpec × Placement × Receipt
+
+private def originalStage (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal Stage := do
+  let modules ← exportPins files file input
+  let (placement, receipt) ← resolveChunkWithDiagnostics {input with modules}
+  return (modules, placement, receipt)
+
+/-- The resolver's first decisions, before adding any private helper pins. -/
+def originalClaims (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal (Std.HashSet Nat) := do
+  let (modules, _, receipt) ← originalStage files file input
+  return claimed (declarations files file) (pins modules) receipt.hits
+
+def resolveStages (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal (Stage × {v // originalClaims files file input = .ok v}) := do
+  let base ← (match eq : originalStage files file input with
+    | .error why => .error why
+    | .ok v => Except.ok (α := {v // originalStage files file input = .ok v}) ⟨v, eq⟩)
+  let authored := base.val.1
+  let placement := base.val.2.1
+  let receipt := base.val.2.2
+  let index := declarations files file
+  let taken := claimed index (pins authored) receipt.hits
+  let saved : {v // originalClaims files file input = .ok v} :=
+    ⟨taken, by
+      unfold originalClaims
+      rw [base.property]
+      rfl⟩
+  let some modules := addHelpers files file authored receipt.hits index taken |
+    return ((authored, placement, receipt), saved)
   let (expanded, finalReceipt) ← resolveChunkWithDiagnostics { input with modules }
   let positions := fun (r : Receipt) => r.hits.map fun h => (h.target, h.ordinal, h.binding)
   unless positions receipt == positions finalReceipt do
     throw { reason := "private helpers changed an authored selector" }
-  return (modules, expanded, finalReceipt)
+  return ((modules, expanded, finalReceipt), saved)
+
+def resolveWithHelpers (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal Stage :=
+  if input.modules.any (·.spec.privateHelpers) then (resolveStages files file input).map Prod.fst
+  else originalStage files file input
 
 def executable (input : GraphInput) (file : String) : List Nat :=
   match input.files.find? (·.1.name == file) with
@@ -364,6 +391,29 @@ def certify (input : GraphInput) (modules : Array SelectorCandidates.ModuleSpec)
   | [] => throw s!"{where_} has no declaration"
   | [i] => throw (stalePin chunk pin i)
   | _ => throw s!"{where_} has multiple source declarations; a name pin needs one ordinal"
+
+/-- The saved set and the certified final rows come from one run on this spec. -/
+structure WithOrigins (files : GraphInput) (file : String) (spec : SelectorCandidates.ChunkProgram) where
+  checked : Checked files
+  taken : Std.HashSet Nat
+  original : originalClaims files file spec = .ok taken
+  finished : ∃ stage : Stage, resolveStages files file spec = .ok (stage, ⟨taken, original⟩) ∧
+    certify files stage.1 ⟨spec.chunk, file, stage.2.1, stage.2.2.mode.intervalCatchall⟩ stage.2.2 = .ok checked
+
+/-- Preserve resolver diagnostics for the CLI; certification itself has only a reason. -/
+def certifyWithOriginsDetailed (files : GraphInput) (file : String) (spec : SelectorCandidates.ChunkProgram) :
+    Except SelectorRefusal (WithOrigins files file spec) := do
+  match h : resolveStages files file spec with
+  | .error why => throw why
+  | .ok (stage, taken) =>
+    match c : certify files stage.1 ⟨spec.chunk, file, stage.2.1, stage.2.2.mode.intervalCatchall⟩ stage.2.2 with
+    | .error reason => throw { reason }
+    | .ok checked =>
+      return ⟨checked, taken.val, taken.property, ⟨stage, h, c⟩⟩
+
+def certifyWithOrigins (files : GraphInput) (file : String) (spec : SelectorCandidates.ChunkProgram) :
+    Except String (WithOrigins files file spec) :=
+  (certifyWithOriginsDetailed files file spec).mapError (·.reason)
 
 variable {input : GraphInput}
 
