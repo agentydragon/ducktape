@@ -412,23 +412,23 @@ owners. In particular, never split an owner, move an unclaimed interval, or
 drop a selected unit to make a schedule fit. Only import lists are inferred.
 The caller checks the resulting batch again, including its selector readback. -/
 def sourceOrder? (initial : GraphState) (existing : List String) (chunks : List ChunkPlacement)
-    (steps : List Step) : Option Step := do
+    (steps : List Step) : Option (Step × Option (Array GraphPart)) := do
   let moves := steps.flatMap (·.moves)
   guard (!moves.isEmpty)
   if chunks.any (fun c => !c.placement.imports.isEmpty || c.placement.chunkImports.isSome) then
-    return ← mixedEntryOrder? initial.entry chunks steps moves
+    return (← mixedEntryOrder? initial.entry chunks steps moves, none)
   -- Discard only derived lists. The proposal is optional and owns no
   -- placement decisions; the final check runs on the original owner order.
   guard (moves.all (!·.authored))
   let requests := moves.map fun move => { move.operation with importOrder := .exact [] }
-  let lists ← (initial.inferredImports existing requests).toOption
+  let (lists, parts) ← (initial.inferredImports existing requests).toOption
   let orders := Std.HashMap.ofList lists
   let targets := Std.HashSet.ofList (moves.map (·.operation.target))
   let planned ← moves.mapM fun move => do
     let order ← orders[move.operation.target]?
     return { move with derived := order, operation := { move.operation with importOrder := .declared order } }
   let imports := lists.filter fun (name, _) => !targets.contains name
-  return { moves := planned, imports }
+  return ({ moves := planned, imports }, some parts)
 
 end EsmSplit.Approaches.Operations.Resolved
 

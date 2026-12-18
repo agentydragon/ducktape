@@ -602,25 +602,6 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
     sequential := raw.sequential
   }
 
-/-- A physical module executes in one run. Report the first return to a module
-after leaving it in the required startup order, only on failed interval plans. -/
-private def interleavedOwners? (initial candidate : GraphState) : Option String := do
-  let owners : Std.HashMap Nat String := candidate.checked.program.modules.foldl (fun index m =>
-    m.body.foldl (fun acc (id, _) => acc.insert id m.name) index) {}
-  let describe (id : Nat) (owner : String) := match initial.locateUnit (GraphUnitId.ofNat id) with
-    | some (file, ordinal) => s!"{file} unit {ordinal.toNat} (linked {id}) in {owner}"
-    | none => s!"linked unit {id} in {owner}"
-  let mut previous : Option (String × Nat) := none
-  let mut left : Std.HashMap String (Nat × Nat × String) := {}
-  for id in initial.startupUnits do
-    let owner ← owners[id]?
-    if let some (a, b, other) := left[owner]? then
-      return s!"{describe a owner} → {describe b other} → {describe id owner}"
-    if let some (prior, last) := previous then
-      if prior != owner then left := left.insert prior (last, id, owner)
-    previous := some (owner, id)
-  none
-
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
@@ -660,7 +641,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
     if intervals && run.state.startupUnits != init.startupUnits then
       let reason := "split_intervals could not preserve exact startup order"
-      let detail := (interleavedOwners? init run.state).map (": interleaved modules: " ++ ·)
+      let detail := (SelectorReadback.interleavedOwners? init run.state.parts).map (": interleaved modules: " ++ ·)
       throw (IO.userError (reason ++ detail.getD ""))
     let names := plan.names
     let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
