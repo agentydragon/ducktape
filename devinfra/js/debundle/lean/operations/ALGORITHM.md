@@ -395,6 +395,15 @@ glue rules. Reinstall templates and require the restored
 program to realize `Q`. Transfer both proofs to that installation before
 renaming the directory into place.
 
+**Staging control.** [ScalarTree](Operations/ScalarTree.lean) uses a hardcoded
+batch and the legacy `applyAll` checker. The [test](Operations/ScalarTreeTest.lean)
+reads 14 from the staged program and checks that the entry is promoted.
+For the negative control it changes the emitter input **before writing**:
+import `c as a` instead of `a`. The files reparse consistently with that
+input. Owners and request order still match, but the result is 21.
+`GraphRealization.check` compares the decoded program with the unchanged
+`p.final` and refuses promotion, leaving no destination.
+
 On failure leave the destination untouched. Distinguish invalid intent
 or linkage, an unproved order (show both spans, ranks and resource or
 barrier), missing semantic evidence, failed startup and artifact mismatch.

@@ -81,6 +81,9 @@ the staged files realize V's target after fresh parsing, resolution and
 template installation. Require provenance, physical owner and slot checks.
 Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
 a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
+The [scalar staging control](Operations/ScalarTreeTest.lean) checks a
+hardcoded batch. A stays open until the same readback is tied to the
+external authored layout and V's target.
 
 <a id="stage-m"></a>
 
