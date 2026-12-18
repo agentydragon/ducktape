@@ -1,0 +1,7 @@
+source_matches:
+  - match: |
+      register(classicChecks, {endsWith: EXPR, gt: EXPR, ANYTHING});
+    bindings: [classicChecks]
+  - match: |
+      register(classicChecks, EXPR);
+    claim_statement: true

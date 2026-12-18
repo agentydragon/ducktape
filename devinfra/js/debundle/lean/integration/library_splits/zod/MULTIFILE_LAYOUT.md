@@ -1,39 +1,47 @@
 # Zod 4 multi-file Operations layout
 
-`zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/) recovers twenty upstream implementation
-files and four additional namespace registrations. Of 1,070 executable
-units, 531 have specific owners and 539 remain in the `body` catchall.
-The public entry retains the export list. The test uses `--renames=off`:
-“Named” counts bindings identified by the spec, not emitted renames.
+The [handwritten spec](modules/main/) places all 1,070 executable units in
+the complete minified `zod@4.6.7` entry. The public export list stays in
+the entry. The [config](config.yaml) uses `inline_in_entry`; no executable
+units remain there. The 97 owners and the entry make 98 modules.
 
 ## Ownership on this pin
 
-| Output module                                   | Units | Named | What moved                                                            |
-| ----------------------------------------------- | ----: | ----: | --------------------------------------------------------------------- |
-| `runtime`                                       |     2 |     2 | esbuild capture of `Object.defineProperty` and registration helper    |
-| `index`, `v4/classic/external`, `v4/core/index` |     6 |     3 | Three namespace objects and their registrations                       |
-| `v4/core/util`                                  |    93 |    92 | Utility namespace, constants, lazy installer state and functions      |
-| `v4/core/core`                                  |    12 |    11 | Constructor, error probe and global configuration                     |
-| `v4/core/errors`                                |    14 |    14 | Both error constructors, initializer, descriptors and formatters      |
-| `v4/core/parse`                                 |    31 |    31 | Parse, encode, decode and validation factories and their dependencies |
-| `v4/core/regexes`                               |    72 |    71 | Regex namespace, patterns and helper functions                        |
-| `v4/core/checks`                                |    27 |    27 | 23 checks and four private helpers                                    |
-| `v4/core/doc`                                   |     1 |     1 | `Doc` class                                                           |
-| `v4/core/versions`                              |     1 |     1 | `version` object                                                      |
-| `v4/core/schemas`                               |   132 |   132 | 96 public bindings and 36 private helpers and constants               |
-| `v4/core/memoizer`                              |    18 |    18 | Recursion checks, memoization state and issue handling                |
-| `v4/core/compile`                               |    81 |    81 | Validator compiler, code generators and runtime fallbacks             |
-| `v4/locales/index`                              |     2 |     1 | Locale namespace and registration                                     |
-| `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
-| `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
-| `v4/locales/be`                                 |     3 |     3 | Belarusian plural helper, error map and locale factory                |
-| `v4/classic/errors`                             |     5 |     5 | Error constructors, initializer, lazy method installer and set        |
-| `v4/classic/parse`                              |    12 |    12 | Public parse, encode and decode functions                             |
-| `v4/core/visit`                                 |     2 |     2 | Schema visitor and recursion marker                                   |
-| `v4/classic/deep-partial`                       |     1 |     1 | Partial object and union traversal                                    |
-| `v4/classic/in-out`                             |     5 |     5 | Input and output functions and three private helpers                  |
-| `v4/classic/coerce`                             |     7 |     6 | Five coercion functions, their namespace object and its registration  |
+| Owners                                       | Modules | Units | Bindings |
+| -------------------------------------------- | ------: | ----: | -------: |
+| [Core](modules/main/v4/core/)                |      19 |   692 |      687 |
+| [Classic](modules/main/v4/classic/)          |      12 |   242 |      236 |
+| [Locales](modules/main/v4/locales/)          |      64 |   132 |      131 |
+| [Root namespace](modules/main/index.yaml)    |       1 |     2 |        1 |
+| [Bundler runtime](modules/main/runtime.yaml) |       1 |     2 |        2 |
+| Total                                        |      97 | 1,070 |    1,057 |
+
+The [ownership audit](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
+rebuilt the minified entry with an external source map, checked byte identity,
+and compared each moved declaration or statement with the origin at its
+start (binding identifier for declarations). The two esbuild helpers in
+`runtime` have no upstream source. The other 1,068 units map to 95 distinct
+distribution files. Owner paths match those files after lowercasing locale
+tags and accounting for the separate classic schemas namespace below.
+This counts the distribution files contributing to the bundle, including
+namespace glue, and excludes tree-shaken code. Operations receives neither
+the map nor upstream sources. With `--renames=off`, the binding count
+measures ownership, not restored names.
+
+The [previous layout](https://app.buildbuddy.io/invocation/3ac3fdb1-ccbd-4a8f-af2c-fe0b59229550)
+left 539 units in the catchall. These are their origins:
+
+- **Core (206):** [API](modules/main/v4/core/api.yaml) (119), registries (7),
+  JSON Schema namespace (1), generator (1), [processors](modules/main/v4/core/json-schema-processors.yaml)
+  (62) and conversion to JSON Schema (16). The namespace object alone
+  contributes no converter implementation.
+- **Classic (210):** schemas (179), checks namespace (2), compatibility
+  exports (5), ISO namespace and factories (6) and conversion from JSON Schema
+  (18). The checks namespace points to implementations in the core API.
+- **Locales (123):** 58 more translations and two deprecated forwards.
+  The [locale audit](https://app.buildbuddy.io/invocation/401ecd6c-b7d9-498d-a430-39569c188eb0)
+  accounts for 128 units in 61 translations plus the `kh` → `km` and
+  `ua` → `uk` forwards. The remaining two units register the namespace.
 
 For an [independent comparison](https://app.buildbuddy.io/invocation/e5bdcc6d-e863-4fdc-95bf-e079c7a3a3b7),
 the minified bundle rebuilt with a source map matched the test input
@@ -50,7 +58,7 @@ attributes units 548–628 to `v4/core/compile.js`. The
 [compiler selectors](https://app.buildbuddy.io/invocation/e93b1c00-0bed-4f1d-b603-d13ca65a873d)
 recover exactly those 81 units. The CLI receives neither a map nor upstream sources.
 
-The three locale selectors recover source-owned units from the pinned
+The original three locale selectors recover source-owned units from the pinned
 distribution. The Belarusian selector keeps its plural helper with its error
 map and locale factory; the same plural rule occurs in Russian, so the
 Belarusian credit-card text anchors the group.
@@ -64,7 +72,7 @@ for the byte-identical entry attributes units 832–836 to `v4/classic/errors.js
 [Selecting the constructors with private helper inference](https://app.buildbuddy.io/invocation/d0cdcd41-d79c-4020-a901-1482a32835ca)
 moved only the two constructors. The [classic errors selector](modules/main/v4/classic/errors.yaml)
 also follows the installation of `format` to identify the initializer,
-`_lazyMethod` and `_installedErrorProtos`. The [placement comparison](https://app.buildbuddy.io/invocation/d87f6d35-e180-4fef-ac3d-7d64dc3badcd)
+`_lazyMethod` and `_installedErrorProtos`. The [placement comparison](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
 shows that exactly these five units left the catchall.
 
 ## Selecting the implementations
@@ -102,18 +110,21 @@ shows that exactly these five units left the catchall.
 Registration installs getters without reading their targets. The
 [classic parse factories](modules/main/v4/classic/parse.yaml) take
 `ZodRealError` from `v4/classic/errors` immediately. This is distinct
-from `$ZodRealError` in `v4/core/errors`. Later classic schemas that use the
-resulting parse functions still belong to the catchall.
+from `$ZodRealError` in `v4/core/errors`. The original bundle installs
+the classic schemas getters before these factories run and initializes
+the schemas afterwards. [Grouping the two phases together](https://app.buildbuddy.io/invocation/84f81279-709f-4e39-bc4a-dedb0739f13b)
+failed the schedule check. Keeping the [namespace pair](modules/main/v4/classic/schemas-namespace.yaml)
+in its own module allows all [177 schema implementations](modules/main/v4/classic/schemas.yaml)
+to stay together, including both private configuration helpers.
 
-The [config](config.yaml) sets `split_intervals: true`. The CLI keeps
-the 25 named owners intact, splits the catchall into contiguous runs and
-infers imports from the public entry. The first run keeps the name `body`;
-later runs use `body-part-<first ordinal>`. Operations checks that the
-result has exactly the original startup order.
+In a [negative control](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
+we assigned `ZodRealError` to the later classic schemas module without
+changing the input. Operations rejected the schedule and published neither
+a certificate nor files.
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/acf20ff0-9fc6-415f-948e-cc184dfc7bf7)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
@@ -121,7 +132,7 @@ existing explicit Zod reference assumptions: ECMAScript globals and
 `navigator`, and initially absent Zod global configuration and registry.
 It uses no browser profile, host mock, preview, or placement-only flag. These
 are test assumptions, not claims about all hosts. With just the ECMAScript
-promise, the [same placement](https://app.buildbuddy.io/invocation/d87f6d35-e180-4fef-ac3d-7d64dc3badcd)
+promise, the [same placement](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
 stopped during reference startup at `Error.captureStackTrace` without output.
 
 The independent Node consumer loads the original and emitted public entry in
@@ -133,9 +144,7 @@ on a new error and a detached `flatten` on the original validation error.
 The two sets of field errors must stay independent. Node results do not
 serve as Operations proof evidence.
 
-## Remaining work
-
-The catchall still includes the other locales and the classic schemas,
-checks and ISO namespaces. Count a file as recovered only after checking
-its implementations, including private dependencies, against the upstream
-source.
+The consumer also compares messages from every locale factory. It registers
+a title on a string field, converts its enclosing object to JSON Schema,
+and checks that the restored validator accepts a valid name and rejects
+short and missing names.

@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var fiErrorMap = AST_CONTAINS_STRING("luottokortin numero");
+      function localeFi() { return { localeError: fiErrorMap() }; }
+    bindings: [fiErrorMap, localeFi]

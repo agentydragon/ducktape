@@ -109,6 +109,42 @@ function validateTimes(api) {
   };
 }
 
+// Run the public locale factories against the same two validation errors.
+function localizedIssues({ z }) {
+  const email = z.email();
+  const short = z.string().min(22);
+  const previous = z.config().localeError;
+  try {
+    return Object.fromEntries(
+      Object.entries(z.locales).map(([tag, locale]) => {
+        z.config(locale());
+        const invalid = [email, short].map((schema) => {
+          const result = schema.safeParse("x");
+          assert.equal(result.success, false);
+          return result.error.issues[0].message;
+        });
+        return [tag, invalid];
+      })
+    );
+  } finally {
+    z.config({ localeError: previous });
+  }
+}
+
+function roundTripSchema({ z }) {
+  const tags = z.registry();
+  const name = z.string().min(2).register(tags, { title: "Name" });
+  const record = z.object({ name });
+  const document = z.toJSONSchema(record, { metadata: tags });
+  const restored = z.fromJSONSchema(document);
+  return {
+    title: document.properties.name.title,
+    parsed: restored.parse({ name: "Ada" }),
+    short: restored.safeParse({ name: "A" }).success,
+    missing: restored.safeParse({}).success,
+  };
+}
+
 function validateObjectUnknownKeys(api) {
   const schema = api.z.object({ name: api.z.string() });
   const input = { name: "Ada", extra: true };
@@ -208,6 +244,17 @@ if (library === "zod") {
   assert.deepEqual(expected, [{ name: "sample" }, false, { name: ["invalid_type"] }, { name: ["taken"] }]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
+
+  const locales = localizedIssues(original.api);
+  assert.equal(locales.fr[0], "adresse e-mail invalide");
+  assert.equal(locales.frCA[0], "adresse courriel invalide");
+  assert.deepEqual(locales.kh, locales.km);
+  assert.deepEqual(locales.ua, locales.uk);
+  assert.deepEqual(localizedIssues(graph.api), locales);
+
+  const roundTrip = structuredClone(roundTripSchema(original.api));
+  assert.deepEqual(roundTrip, { title: "Name", parsed: { name: "Ada" }, short: false, missing: false });
+  assert.deepEqual(structuredClone(roundTripSchema(graph.api)), roundTrip);
 
   const validation = structuredClone(validateTimes(original.api));
   assert.deepEqual(

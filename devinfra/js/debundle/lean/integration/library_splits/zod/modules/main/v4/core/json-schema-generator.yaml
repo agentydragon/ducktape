@@ -1,0 +1,4 @@
+source_matches:
+  - match: |
+      register(core, {ANYTHING, JSONSchemaGenerator: () => JSONSchemaGenerator, ANYTHING});
+    bindings: [JSONSchemaGenerator]

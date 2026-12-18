@@ -1,0 +1,5 @@
+source_matches:
+  - match: |
+      var elErrorMap = AST_CONTAINS_STRING("αριθμός πιστωτικής κάρτας");
+      function localeEl() { return { localeError: elErrorMap() }; }
+    bindings: [elErrorMap, localeEl]

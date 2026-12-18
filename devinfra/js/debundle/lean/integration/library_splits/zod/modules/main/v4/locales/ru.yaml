@@ -1,0 +1,6 @@
+source_matches:
+  - match: |
+      function russianPlural(count, one, few, many) { STMT_LIST; }
+      var ruErrorMap = AST_CONTAINS_STRING("номер кредитной карты");
+      function localeRu() { return { localeError: ruErrorMap() }; }
+    bindings: [russianPlural, ruErrorMap, localeRu]
