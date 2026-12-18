@@ -118,10 +118,11 @@ public def main : IO Unit := do
           let inspect := fun binding e protocol =>
             @CallbackQueue.check _ _ pair w (inferInstanceAs (DecidableEq Unit)) d 85 count 5
               "register" binding e protocol [(0, "decide")]
-          let ⟨all⟩ ← IO.ofExcept (inspect k expected replies)
+          let ⟨exit, all, _⟩ ← IO.ofExcept (inspect k expected replies)
           have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
-          match decision, Machine.runProgram w d 100 state.layout.installed with
-          | .accept, .ok () s =>
+          match decision, exit with
+          | .accept, .ok () paused =>
+            let .ok () s := Machine.drainJobs 100 100 paused | throw (IO.userError "did not finish drain")
             let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)
             unless s.jobs.isEmpty do throw (IO.userError "did not drain")
           | .deny, .throw (.str "denied") s | .propagate, .throw (.str "delivery") s =>
@@ -133,7 +134,7 @@ public def main : IO Unit := do
             unless inspect k expected acceptOnly matches .error "host response not admitted" do
               throw (IO.userError "omitted a reachable denial")
           if decision == .accept then
-            let .ok () paused := beforeJobs w d 100 state.layout.installed
+            let .ok () paused := exit
               | throw (IO.userError "missing machine checkpoint")
             let some originalCallback := site.atCall.objAt address
               | throw (IO.userError "missing registration closure")
