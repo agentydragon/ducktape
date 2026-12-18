@@ -8,13 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
@@ -58,10 +54,9 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 			Namespace: proto.String(noKubeTestNamespace),
 			// Port 0: the HTTP listener takes any free port; the test only calls gRPC.
 			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
-			Rpc:                    spiffeListener(grpcAddressFD, serving),
-			SessionDispatcher:      sessionDispatcher,
-			PolicyService:          policyServiceSettings(policy.Peer()),
-			OperatorReaderServices: []string{peertls.AppURI},
+			Rpc:               spiffeListener(grpcAddressFD, serving),
+			SessionDispatcher: sessionDispatcher,
+			PolicyService:     policyServiceSettings(policy.Peer()),
 		},
 		databaseURL: noKubeTestDatabase.URL,
 	}
@@ -76,14 +71,4 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 	connection := ca.Connect(t, grpcListener.Addr().String(), workloadURI, peertls.NotificationsURI)
 
 	server.WaitServing(t, connection)
-
-	callCtx, stopCall := context.WithTimeout(t.Context(), noKubeCallDeadline)
-	defer stopCall()
-	stream, err := notificationspb.NewNotificationsClient(connection).WatchSubscriptions(callCtx, &notificationspb.WatchSubscriptionsRequest{})
-	if err == nil {
-		_, err = stream.Recv()
-	}
-	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf("expected authenticated watch validation: %v", err)
-	}
 }

@@ -7249,12 +7249,6 @@ data:
       cert_file: /run/agentplane/workload-tls/tls.crt
       key_file: /run/agentplane/workload-tls/tls.key
       client_uri: spiffe://agentplane/app
-    notifications_tls:
-      ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-      server_uri: spiffe://agentplane/notifications
-      cert_file: /run/agentplane/workload-tls/tls.crt
-      key_file: /run/agentplane/workload-tls/tls.key
-      client_uri: spiffe://agentplane/app
     actions_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       server_uri: spiffe://agentplane/actions
@@ -7280,7 +7274,6 @@ data:
       request_timeout: 20s
     policy_service_target: policy-controller.agentplane-staging.svc.cluster.local:8083
     history_service_target: history-service.agentplane-staging.svc.cluster.local:8080
-    notifications_url: http://notifications.agentplane-staging.svc:8080/
     listen_address: 0.0.0.0:8080
     electric_url: http://electric.agentplane-staging.svc:3000/
     oidc:
@@ -7842,14 +7835,6 @@ spec:
       toPorts:
         - ports:
             - port: "8083"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: notifications
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -15222,8 +15207,6 @@ data:
         client_uri: spiffe://agentplane/notifications
       target: sessions.agentplane-staging.svc.cluster.local:8080
       request_timeout: 15s
-    operator_reader_services:
-      - spiffe://agentplane/app
     quotas:
       sessions_per_account: 64
       active_subscriptions_per_session: 64
@@ -15320,15 +15303,7 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: notifications
-  ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: app
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
+  ingress: []
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy

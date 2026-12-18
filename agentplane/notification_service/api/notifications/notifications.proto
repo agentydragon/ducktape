@@ -1,32 +1,9 @@
-// Shared subscription messages and read-only source diagnostics.
+// Shared subscription messages and provider status reported to the Session Dispatcher.
 syntax = "proto3";
 
 package agentplane.notification_service;
 
-import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
-
-// Subscription management belongs to the Session Dispatcher.
-service Notifications {
-  // Follow the Session's subscription status, including cancelled and expired subscriptions. The first frame
-  // is a snapshot and subsequent frames are deltas.
-  rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/sessions/{session_id}/subscriptions:watch"};
-  }
-
-  // Follow this provider's source status for Session Dispatcher subscriptions, by Dispatcher subscription ID.
-  // The first frame is a snapshot and subsequent frames are deltas. Only a Dispatcher watch this provider
-  // follows is shown; legacy subscriptions never are, and an ID not followed yet is absent. A shown
-  // subscription has no `session_id`, `idempotency_key`, `version` or `expires_at`: the provider does not
-  // know the destination Session. `cancelled` and `expired` describe the provider's short scheduling lease,
-  // which lapses once the Dispatcher stops listing the watch; take the lifecycle from the Dispatcher.
-  //
-  // Only the configured `operator_reader_services` SVIDs may call this. Workload Identities are refused: proving
-  // a Dispatcher subscription's ownership needs the Dispatcher, which this service does not ask here.
-  rpc WatchProviderSubscriptionStatus(WatchProviderSubscriptionStatusRequest) returns (stream WatchSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/providerSubscriptions:watch"};
-  }
-}
 
 message CreateSubscriptionRequest {
   reserved 1;
@@ -42,24 +19,7 @@ message CreateSubscriptionRequest {
   optional int32 lifetime_days = 5;
 }
 
-message WatchSubscriptionsRequest { string session_id = 1; }
-message WatchProviderSubscriptionStatusRequest {
-  // 1 to 64 distinct Session Dispatcher subscription IDs (UUIDs).
-  repeated string subscription_ids = 1;
-}
 message SubscriptionSnapshot { repeated Subscription subscriptions = 1; }
-message SubscriptionDelta {
-  repeated Subscription upserted = 1;
-  repeated string removed_ids = 2;
-}
-message WatchSubscriptionsResponse {
-  reserved 3;
-  reserved "heartbeat";
-  oneof frame {
-    SubscriptionSnapshot snapshot = 1;
-    SubscriptionDelta delta = 2;
-  }
-}
 
 // Where events come from. Exactly one field is set: the source's provider.
 message Source {

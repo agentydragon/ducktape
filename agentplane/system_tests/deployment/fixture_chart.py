@@ -319,8 +319,6 @@ def app_props(
         policy_service_tls=workload_tls.service_client_tls(POLICY_CONTROLLER_URI, client_uri=APP_URI),
         history_service_target=history_service.service(NAMESPACE).authority,
         history_service_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=APP_URI),
-        notifications_url=str(AnyHttpUrl(notifications.service(NAMESPACE).url)),
-        notifications_tls=workload_tls.service_client_tls(NOTIFICATIONS_URI, client_uri=APP_URI),
         listen_address="0.0.0.0:8080",
         oidc=app_settings.oidc(issuer=DEX_ISSUER, public_base_url=app_origin)
         if operator_token_key is None
@@ -652,7 +650,6 @@ def add_backend_services(
     *,
     models: Models,
     platform_callers: dict[ServiceAccountRef, Pods],
-    notification_callers: Sequence[Pods],
     include_history_and_notifications: bool = True,
 ) -> Construct:
     # Control-plane `memory_request`s below are the measured peak working set (`memory/peaks.json`
@@ -790,7 +787,6 @@ def add_backend_services(
             env,
             database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
             dispatcher=runner_gateway.sessions_service(NAMESPACE),
-            callers=list(notification_callers),
             placement=None,
             registry_secret_name=None,
             container_env=database_env,

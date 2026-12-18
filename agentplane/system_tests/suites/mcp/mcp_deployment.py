@@ -53,13 +53,7 @@ def render_mcp_fixture(
         ),
     )
     fixture_chart.add_fixture_pki(chart, env, **asdict(PLACEHOLDERS))
-    actions = fixture_chart.add_backend_services(
-        chart,
-        env,
-        models=models,
-        platform_callers=fixture_chart.APP_CALLERS,
-        notification_callers=[fixture_chart.APP_SERVICE.pods],
-    )
+    actions = fixture_chart.add_backend_services(chart, env, models=models, platform_callers=fixture_chart.APP_CALLERS)
     sampler = fixture_chart.add_central_sampler(chart, env) if central_sampler is not None else None
     app = fixture_chart.add_app(chart, env)
     edge = fixture_chart.add_mcp_edge(chart, env)

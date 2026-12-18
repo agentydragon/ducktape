@@ -27,6 +27,8 @@ type mailboxDispatcher struct {
 	provider  string
 	watches   []*dispatcherpb.ProviderSubscription
 	decisions sync.Map
+	reports   sync.Map
+	refresh   chan struct{}
 }
 
 func (d *mailboxDispatcher) watch(t *testing.T, source *notificationspb.Source) string {
@@ -49,21 +51,31 @@ func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProv
 	if err != nil {
 		return err
 	}
-	for _, watch := range d.watches {
-		w := proto.CloneOf(watch)
-		w.Identity = session.Session.Identity
-		if accepted, ok := d.decisions.Load(w.SubscriptionId); ok {
-			if !accepted.(bool) {
-				continue
+	for {
+		for _, watch := range d.watches {
+			w := proto.CloneOf(watch)
+			w.Identity = session.Session.Identity
+			if accepted, ok := d.decisions.Load(w.SubscriptionId); ok {
+				if !accepted.(bool) {
+					continue
+				}
+				w.Accepted = true
 			}
-			w.Accepted = true
+			if err := stream.Send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_Upsert{Upsert: w}}); err != nil {
+				return err
+			}
 		}
-		if err := stream.Send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_Upsert{Upsert: w}}); err != nil {
-			return err
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-d.refresh:
 		}
 	}
-	<-ctx.Done()
-	return ctx.Err()
+}
+
+func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, sub *notificationspb.Subscription) (*dispatcherpb.CaughtUp, error) {
+	d.reports.Store(sub.Id, sub)
+	return &dispatcherpb.CaughtUp{}, nil
 }
 
 func (d *mailboxDispatcher) DecideProviderSubscription(_ context.Context, r *dispatcherpb.DecideProviderSubscriptionRequest) (*dispatcherpb.DecideProviderSubscriptionResponse, error) {

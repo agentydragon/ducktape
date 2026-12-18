@@ -1,19 +1,11 @@
 package rpc
 
 import (
-	"testing"
-
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 )
 
-func TestNotificationsIsStreamingOnly(t *testing.T) {
-	if methods := notificationspb.Notifications_ServiceDesc.Methods; len(methods) != 0 {
-		t.Fatalf("unexpected unary endpoints: %v", methods)
-	}
-}
-
 func githubRequest(key string) *notificationspb.CreateSubscriptionRequest {
-	request := createRequest(key)
+	request := &notificationspb.CreateSubscriptionRequest{IdempotencyKey: key}
 	request.Source = &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{
 		Repository: "test-owner/test-repo",
 		Subject: &notificationspb.GitHubSubject{Subject: &notificationspb.GitHubSubject_PullRequest{

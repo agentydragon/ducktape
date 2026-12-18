@@ -27,14 +27,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -61,9 +59,7 @@ var acceptanceWorkloads *acceptanceWorkloadSet
 
 // running is a served Notification Service over the shared database, emptied of earlier tests' subscriptions.
 type running struct {
-	operator      notificationspb.NotificationsClient
-	notifications notificationspb.NotificationsClient
-	health        healthpb.HealthClient
+	health healthpb.HealthClient
 	// url is the service's HTTP listener base URL, used for the signed GitHub webhook.
 	url        string
 	rpcAddress string
@@ -166,13 +162,9 @@ func restart(t *testing.T, tune func(*config)) running {
 		calls[sandboxName] = healthConnection
 		calls[otherName] = ca.Connect(t, address, workloads.other.URI, peertls.NotificationsURI)
 	}
-	var operator notificationspb.NotificationsClient
-	if ca != nil && len(c.settings.OperatorReaderServices) > 0 {
-		operator = notificationspb.NewNotificationsClient(ca.Connect(t, address, peertls.AppURI, peertls.NotificationsURI))
-	}
 	return running{
-		operator:      operator,
-		notifications: notificationspb.NewNotificationsClient(calls), health: healthpb.NewHealthClient(healthConnection),
+		health: healthpb.NewHealthClient(healthConnection),
+
 		url: "http://" + httpListener.Addr().String(), rpcAddress: address, db: db, stop: server.Stop,
 	}
 }
@@ -204,17 +196,7 @@ func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (he
 	return response.GetStatus(), err
 }
 
-// An empty watch reaches argument validation only after workload authentication.
-func probeWatch(ctx context.Context, client notificationspb.NotificationsClient) error {
-	stream, err := client.WatchSubscriptions(ctx, &notificationspb.WatchSubscriptionsRequest{})
-	if err != nil {
-		return err
-	}
-	_, err = stream.Recv()
-	return err
-}
-
-func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
+func TestTheServiceAnswersHealthChecksAndStopsWhenTold(t *testing.T) {
 	service := start(t, nil)
 	for _, check := range []struct {
 		service string
@@ -226,20 +208,6 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 	}
 	if _, err := checkHealth(t, service.health, "test-unknown-service"); status.Code(err) != codes.NotFound {
 		t.Errorf("health of an unknown service: %v", err)
-	}
-	if err := probeWatch(asCaller(t, sandboxName), service.notifications); status.Code(err) != codes.InvalidArgument {
-		t.Errorf("watch subscriptions: %v", err)
-	}
-	anonymous := asCaller(t, "")
-	for name, ctx := range map[string]context.Context{
-		"no credentials":       anonymous,
-		"unknown bearer":       metadata.AppendToOutgoingContext(anonymous, "authorization", "Bearer test-token-unknown"),
-		"workload plus bearer": metadata.AppendToOutgoingContext(asCaller(t, sandboxName), "authorization", "Bearer "+sandboxToken),
-	} {
-		err := probeWatch(ctx, service.notifications)
-		if status.Code(err) != codes.Unauthenticated {
-			t.Errorf("watch subscriptions with %s: %v", name, err)
-		}
 	}
 	if err := service.stop(); !errors.Is(err, context.Canceled) {
 		t.Errorf("serve returned %v, want the cancellation that stopped it", err)

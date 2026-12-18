@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"strconv"
@@ -19,7 +18,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/rpc"
@@ -34,8 +32,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/observability"
-	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
-	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
 	"github.com/agentydragon/ducktape/agentplane/postgres/probes"
@@ -48,12 +44,11 @@ import (
 )
 
 const (
-	// readHeaderTimeout bounds a request's headers. There is no other server timeout: the operator's watches
-	// stream for their lease, and the webhook handler bounds itself.
+	// The webhook handler bounds its own processing time.
 	readHeaderTimeout = 10 * time.Second
 )
 
-// run serves on the configured address, authenticating workload and service SVIDs.
+// run serves on the configured address, serving health probes and the signed webhook.
 func run(ctx context.Context, c config) error {
 	s := c.settings
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
@@ -84,16 +79,6 @@ func newRoutes(webhookHandler http.Handler) http.Handler {
 // serve answers until ctx ends or a worker or a listener fails: the gRPC servicers and signed webhook.
 func serve(ctx context.Context, c config, grpcListener, httpListener net.Listener) error {
 	s := c.settings
-	policyConnection, err := c.policyService().Dial()
-	if err != nil {
-		return fmt.Errorf("connect to PolicyService: %w", err)
-	}
-	defer policyConnection.Close()
-	// Notifications always resolves workload credentials through PolicyService.
-	callers, err := policyworkload.SVIDResolver(policypb.NewPolicyServiceClient(policyConnection), []string{s.GetNamespace()})
-	if err != nil {
-		return err
-	}
 	db, err := postgres.Open(ctx, c.databaseURL, int(s.GetDatabaseMaxOpen()), int(s.GetDatabaseMaxIdle()))
 	if err != nil {
 		return fmt.Errorf("Notification Service PostgreSQL unavailable: %w", err)
@@ -135,10 +120,8 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	}
 	defer receiptMetrics.Unregister()
 	options := rpc.Options{
-		Store: subscriptions, Wakeups: hub,
-		Sessions:               dispatcher,
-		OperatorReaderServices: s.GetOperatorReaderServices(),
-		RequestTimeout:         durations.RequestTimeout(s),
+		Store:          subscriptions,
+		RequestTimeout: durations.RequestTimeout(s),
 	}
 	// Source processing is independent of mailbox delivery and the destination being online.
 	maintenance := github.Maintenance{Fanout: githubFanout, Retention: s.GetGithub()}
@@ -173,12 +156,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	// A worker that stops ends the process, so a ready replica's workers are running.
 	health := probes.New(db, hub)
 	methods := auth.HealthMethods()
-	// A watch carries no deadline of its own, so the request timeout bounds its admission.
-	notificationMethods, err := rpc.Methods(options, callers)
-	if err != nil {
-		return fmt.Errorf("configure Notification Service methods: %w", err)
-	}
-	maps.Copy(methods, notificationMethods)
 	serverOptions := append(methods.ServerOptions(options.RequestTimeout), observability.GRPCServerOption())
 	tlsConfig, err := listener.TLSConfigWithServices(s.GetRpc(), peertls.NotificationsURI)
 	if err != nil {
@@ -191,7 +168,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	serverOptions = append(serverOptions, grpc.Creds(security))
 	grpcServer := grpc.NewServer(serverOptions...)
 	notifications := rpc.NewNotifications(options)
-	notificationspb.RegisterNotificationsServer(grpcServer, notifications)
 	healthpb.RegisterHealthServer(grpcServer, health)
 	routes := newRoutes(webhookHandler)
 	server := &http.Server{Handler: observability.HTTPHandler(routes), ReadHeaderTimeout: readHeaderTimeout}
@@ -236,7 +212,6 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 
 	result := graceful.Wait(ctx, failed)
 	health.Drain()
-	notifications.Drain()
 	stopped, cancel := graceful.DrainContext(ctx)
 	defer cancel()
 	_ = graceful.StopAfterHTTP(stopped, server, grpcServer)

@@ -272,7 +272,6 @@ def environment_chart(
         env,
         database_url=Database.NOTIFICATIONS.url(chart, namespace=env.namespace),
         dispatcher=runner_gateway.sessions_service(env.namespace),
-        callers=[app_component.service(env.namespace).pods],
         placement=node_scheduling.HIL_OVH,
         registry_secret_name=image_automation.GITLAB_PULL_SECRET,
     ).add_platform_resources()

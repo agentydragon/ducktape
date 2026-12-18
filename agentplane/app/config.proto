@@ -72,16 +72,6 @@ message Settings {
     message: "egress_admin_tls.server_uri must be spiffe://agentplane/egress-proxy"
     expression: "!has(this.egress_admin_tls) || this.egress_admin_tls.server_uri == 'spiffe://agentplane/egress-proxy'"
   };
-  option (buf.validate.message).cel = {
-    id: "settings.notifications_caller"
-    message: "notifications_tls.client_uri must be spiffe://agentplane/app"
-    expression: "!has(this.notifications_tls) || this.notifications_tls.client_uri == 'spiffe://agentplane/app'"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.notifications_server"
-    message: "notifications_tls.server_uri must be spiffe://agentplane/notifications"
-    expression: "!has(this.notifications_tls) || this.notifications_tls.server_uri == 'spiffe://agentplane/notifications'"
-  };
   // These facades carry the operator's own bearer token; an app SVID may add transport identity but not replace it.
   option (buf.validate.message).cel = {
     id: "settings.actions_peer"
@@ -116,7 +106,6 @@ message Settings {
   // The Central Sampler's journal statistics and health; omit when the environment runs none.
   SamplerStatsPeer sampler_stats = 12;
   agentplane.net.peertls.ClientTLS history_service_tls = 13;
-  agentplane.net.peertls.ClientTLS notifications_tls = 14;
   agentplane.net.peertls.ClientTLS actions_tls = 15;
   // Verify the Policy Controller server SVID for PolicyService gRPC calls.
   agentplane.net.peertls.ClientTLS policy_service_tls = 16 [(buf.validate.field).required = true];
@@ -140,9 +129,6 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // The Notification Service's endpoint; its host and port serve the operator gRPC API.
-  // Accepted but unused while older manifests still configure the retired facade.
-  string notifications_url = 23;
   // Absent means 20s.
   google.protobuf.Duration session_dispatcher_request_timeout = 42 [(buf.validate.field).duration.gt = {}];
   // Absent means 20s.
@@ -196,8 +182,8 @@ message Settings {
   reserved session_dispatcher_request_timeout_s, history_service_request_timeout_s, system_status_timeout_s;
   reserved http_read_header_timeout_s, egress_admin_timeout, shutdown_timeout;
   // Retired with the app's Notifications facade.
-  reserved 25, 41;
-  reserved notifications_request_timeout_s, notifications_request_timeout;
+  reserved 14, 23, 25, 41;
+  reserved notifications_tls, notifications_url, notifications_request_timeout_s, notifications_request_timeout;
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.

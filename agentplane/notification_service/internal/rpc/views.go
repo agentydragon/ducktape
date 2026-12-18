@@ -244,3 +244,12 @@ func subscriptionView(subscription subscriptionstore.Subscription) (*notificatio
 		NextSourceCheckAt: timestamp(subscription.NextSourceCheckAt), Expired: subscription.Expired,
 	}, nil
 }
+
+func providerStatusView(sub subscriptionstore.Subscription) (*notificationspb.Subscription, error) {
+	view, err := subscriptionView(sub)
+	if err != nil {
+		return nil, err
+	}
+	view.SessionId, view.IdempotencyKey, view.Version, view.ExpiresAt = "", nil, nil, nil
+	return view, nil
+}

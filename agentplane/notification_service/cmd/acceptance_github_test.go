@@ -100,22 +100,18 @@ func postSignedGitHubDelivery(t *testing.T, service running, event string, paylo
 	}
 }
 
-func githubSubscription(t *testing.T, service running, id string) map[string]any {
+func githubSubscription(t *testing.T, dispatcher *mailboxDispatcher, id string) map[string]any {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
-	defer cancel()
-	stream, err := service.operator.WatchProviderSubscriptionStatus(ctx, &notificationspb.WatchProviderSubscriptionStatusRequest{SubscriptionIds: []string{id}})
-	if err != nil {
-		t.Fatal(err)
+	// Request an assignment refresh so the provider reports the latest status.
+	select {
+	case dispatcher.refresh <- struct{}{}:
+	default:
 	}
-	frame, err := stream.Recv()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(frame.GetSnapshot().GetSubscriptions()) == 0 {
+	report, ok := dispatcher.reports.Load(id)
+	if !ok {
 		return nil
 	}
-	data, err := protojson.Marshal(frame.GetSnapshot().GetSubscriptions()[0])
+	data, err := protojson.Marshal(report.(*notificationspb.Subscription))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +211,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	api.Respond(acceptancePRPath, http.StatusOK, nil, acceptanceOpenPullRequest())
 	apiSettings := api.Serve()
 
-	dispatcher := &mailboxDispatcher{provider: "github"}
+	dispatcher := &mailboxDispatcher{provider: "github", refresh: make(chan struct{}, 1)}
 	request := &notificationspb.CreateSubscriptionRequest{
 		SessionId: testSession, IdempotencyKey: "pending-github-catchup",
 		Source: &notificationspb.Source{Provider: &notificationspb.Source_Github{Github: &notificationspb.GitHubSource{
@@ -230,7 +226,6 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 	dispatcherAddress := servePeer(t, peers, peertls.SessionDispatcherURI, func(server *grpc.Server) { dispatcherpb.RegisterSessionDispatcherServer(server, dispatcher) })
 	tune := func(c *config) {
 		apiSettings.AsyncReceipts = proto.Bool(true)
-		c.settings.OperatorReaderServices = []string{peertls.AppURI}
 		c.githubApp = apiSettings
 		c.githubPrivateKey = fixture.KeyPEM()
 		c.githubWebhookSecret = acceptanceWebhookKey
@@ -240,7 +235,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 
 	// The OPEN snapshot and empty GitHub collections establish a quiet baseline without webhook history.
 	eventually.Eventually(t, "an empty GitHub baseline", func() bool {
-		return hasGitHubBaseline(githubSubscription(t, service, subscriptionID))
+		return hasGitHubBaseline(githubSubscription(t, dispatcher, subscriptionID))
 	})
 	if entries := mailboxEvents(t, dispatcher); len(entries) != 0 {
 		t.Fatalf("baseline entries = %v, want a quiet OPEN state with no facts", entries)
@@ -374,7 +369,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 
 	// Queue another explicit catch-up while stopped. Startup reads unchanged current state;
 	// the recovered identities, cursors and payloads must remain stable.
-	before := githubSubscription(t, service, subscriptionID)["lastSuccessAt"]
+	before := githubSubscription(t, dispatcher, subscriptionID)["lastSuccessAt"]
 	if err := service.stop(); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the post-webhook service stopped with %v, want cancellation", err)
 	}
@@ -390,7 +385,7 @@ func TestPendingGitHubCatchupSurvivesServiceRestartAndDeduplicatesLateWebhooks(t
 				return false
 			}
 		}
-		return githubSubscription(t, service, subscriptionID)["lastSuccessAt"] != before
+		return githubSubscription(t, dispatcher, subscriptionID)["lastSuccessAt"] != before
 	})
 	if got := mailboxEvents(t, dispatcher); !reflect.DeepEqual(got, recovered) {
 		t.Fatalf("unchanged polls changed recovered identities or payloads: %v", got)

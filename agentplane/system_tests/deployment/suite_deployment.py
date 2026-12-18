@@ -95,7 +95,6 @@ def render(
         models=models,
         include_history_and_notifications=include_history_and_notifications,
         platform_callers=fixture_chart.APP_CALLERS if include_app else fixture_chart.NATIVE_CALLERS,
-        notification_callers=[fixture_chart.APP_SERVICE.pods] if include_app else [],
     )
     sampler = fixture_chart.add_central_sampler(chart, env) if include_central_sampler else None
     app = fixture_chart.add_app(chart, env) if include_app else None

@@ -2,14 +2,12 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
@@ -75,15 +73,11 @@ func (c config) quotas() subscriptionstore.Quotas {
 // validate holds the rules config.proto can't state: URL and date shapes, SPIFFE identities and the Secrets. Its
 // errors name the setting, never its value.
 func (c config) validate() error {
-	s := c.settings
 	if c.databaseURL == "" {
 		return errors.New("database_url is required")
 	}
 	if err := c.policyService().Validate(peertls.NotificationsURI); err != nil {
 		return err
-	}
-	if err := auth.ValidateServiceCallers(s.GetOperatorReaderServices()); err != nil {
-		return fmt.Errorf("invalid operator_reader_services: %w", err)
 	}
 	if !c.githubEnabled() {
 		if c.githubPrivateKey != "" || c.githubWebhookSecret != "" {
