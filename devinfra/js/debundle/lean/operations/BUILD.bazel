@@ -11262,3 +11262,62 @@ executable_test(
     module_system = True,
     deps = [":operations_numeric_call_audit"],
 )
+
+lean_library(
+    name = "operations_semantic_cut",
+    testonly = True,
+    srcs = ["Operations/SemanticCut.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_exchange",
+        "//devinfra/js/debundle/lean:corejs_indep_swap",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
+    ],
+)
+
+lean_proof_test(
+    name = "semantic_cut_axioms_test",
+    modules = ["Operations.SemanticCut"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.SemanticCut.evaluator",
+        "EsmSplit.Approaches.Operations.SemanticCut.exchange",
+        "EsmSplit.Approaches.Operations.SemanticCut.indexed",
+        "EsmSplit.Approaches.Operations.SemanticCut.machine",
+    ],
+    deps = [":operations_semantic_cut"],
+)
+
+executable_test(
+    name = "semantic_cut_test",
+    src = "Operations/SemanticCutTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_semantic_cut",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+lean_library(
+    name = "operations_projected_schedule",
+    testonly = True,
+    srcs = ["Operations/ProjectedSchedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_schedule_frontier",
+        ":operations_semantic_cut",
+    ],
+)
+
+lean_proof_test(
+    name = "projected_schedule_axioms_test",
+    modules = ["Operations.ProjectedSchedule"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ProjectedSchedule.common",
+        "EsmSplit.Approaches.Operations.ProjectedSchedule.eval",
+        "EsmSplit.Approaches.Operations.ProjectedSchedule.machine",
+    ],
+    deps = [":operations_projected_schedule"],
+)
