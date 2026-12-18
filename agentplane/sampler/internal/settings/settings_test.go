@@ -180,8 +180,8 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		}, "models.anthropic_messages.prompt_cache.ttl", "string.in"},
 		{"block binding mode", func(c *samplerconfig.Settings) {
 			c.Models["claude"] = anthropicModel()
-			c.Models["claude"].AnthropicMessages.Thinking.BlockBinding.PrefixMismatchBehavior = proto.String("ignore")
-		}, "models.anthropic_messages.thinking.block_binding.prefix_mismatch_behavior", "string.in"},
+			c.Models["claude"].AnthropicMessages.Thinking.GetAdaptive().BlockBinding.PrefixMismatchBehavior = proto.String("ignore")
+		}, "models.anthropic_messages.thinking.adaptive.block_binding.prefix_mismatch_behavior", "string.in"},
 		{"negative recent turns", func(c *samplerconfig.Settings) {
 			c.Models["claude"] = anthropicModel()
 			c.Models["claude"].AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(-1)
@@ -273,23 +273,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.Models["test-model"].Responses.Dialect = proto.String("standard")
 			c.Models["test-model"].AutoCompactTokens = proto.Int32(250)
 		}, "", "model.auto_compact_tokens"},
-		{"thinking budget at the output limit", func(c *samplerconfig.Settings) {
-			c.Models["claude"] = anthropicModel()
-			c.Models["claude"].AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled"), BudgetTokens: proto.Int32(4096)}
-		}, "", "anthropic_messages.thinking_budget"},
-		{"block binding without adaptive thinking", func(c *samplerconfig.Settings) {
-			c.Models["claude"] = anthropicModel()
-			c.Models["claude"].AnthropicMessages.Thinking.Type = proto.String("disabled")
-		}, "", "anthropic_messages.block_binding"},
-		{"per-message effort without adaptive thinking", func(c *samplerconfig.Settings) {
-			c.Models["claude"] = anthropicModel()
-			c.Models["claude"].AnthropicMessages.PerMessageEffort = proto.Bool(true)
-			c.Models["claude"].AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("disabled")}
-		}, "", "anthropic_messages.per_message_effort"},
-		{"enabled thinking without budget", func(c *samplerconfig.Settings) {
-			c.Models["claude"] = anthropicModel()
-			c.Models["claude"].AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled")}
-		}, "", "anthropic_thinking.budget_tokens"},
 		{"empty chat sampling", func(c *samplerconfig.Settings) {
 			c.Models["chat"] = chatModel()
 			c.Models["chat"].ChatSampling = &samplerconfig.ChatSampling{}
@@ -1098,7 +1081,6 @@ func TestEnumSettingsReadEitherFormButNotBoth(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy form once AnthropicThinking.type is reserved.
 func TestAnthropicThinkingModeRules(t *testing.T) {
 	adaptive := func(binding *samplerconfig.AnthropicBlockBinding) *samplerconfig.AnthropicThinking {
 		return &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{BlockBinding: binding}}}
@@ -1122,19 +1104,7 @@ func TestAnthropicThinkingModeRules(t *testing.T) {
 		}, nil},
 		{"disabled", func(m *samplerconfig.AnthropicMessages) { m.Thinking = disabled() }, nil},
 		{"enabled", func(m *samplerconfig.AnthropicMessages) { m.Thinking = enabled(proto.Int32(2048)) }, nil},
-		{"no mode", func(m *samplerconfig.AnthropicMessages) { m.Thinking = &samplerconfig.AnthropicThinking{} }, []string{"anthropic_thinking.mode"}},
-		{"mode beside type", func(m *samplerconfig.AnthropicMessages) {
-			m.Thinking = disabled()
-			m.Thinking.Type = proto.String("disabled")
-		}, []string{"anthropic_thinking.mode"}},
-		{"mode beside legacy budget", func(m *samplerconfig.AnthropicMessages) {
-			m.Thinking = enabled(proto.Int32(2048))
-			m.Thinking.BudgetTokens = proto.Int32(2048)
-		}, []string{"anthropic_thinking.budget_tokens"}},
-		{"mode beside legacy block binding", func(m *samplerconfig.AnthropicMessages) {
-			m.Thinking = adaptive(nil)
-			m.Thinking.BlockBinding = &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")}
-		}, []string{"anthropic_messages.block_binding"}},
+		{"no mode", func(m *samplerconfig.AnthropicMessages) { m.Thinking = &samplerconfig.AnthropicThinking{} }, []string{"required"}},
 		{"enabled without budget", func(m *samplerconfig.AnthropicMessages) { m.Thinking = enabled(nil) }, []string{"required"}},
 		{"enabled budget at the output limit", func(m *samplerconfig.AnthropicMessages) { m.Thinking = enabled(proto.Int32(4096)) }, []string{"anthropic_messages.thinking_budget"}},
 		{"per-message effort with disabled", func(m *samplerconfig.AnthropicMessages) {

@@ -13,11 +13,8 @@ type BlockBindingConfig struct {
 	PrefixMismatchBehavior string `json:"prefix_mismatch_behavior"`
 }
 
-// thinkingRequest reads the mode oneof, else the deprecated type, budget_tokens and block_binding.
+// thinkingRequest is nil without thinking settings.
 func thinkingRequest(config *samplerconfig.AnthropicThinking) *ThinkingConfig {
-	if config == nil {
-		return nil
-	}
 	switch mode := config.GetMode().(type) {
 	case *samplerconfig.AnthropicThinking_Adaptive:
 		return &ThinkingConfig{Type: "adaptive", BlockBinding: blockBinding(mode.Adaptive.GetBlockBinding())}
@@ -27,12 +24,7 @@ func thinkingRequest(config *samplerconfig.AnthropicThinking) *ThinkingConfig {
 		budget := int(mode.Enabled.GetBudgetTokens())
 		return &ThinkingConfig{Type: "enabled", BudgetTokens: &budget}
 	}
-	thinking := &ThinkingConfig{Type: config.GetType(), BlockBinding: blockBinding(config.GetBlockBinding())}
-	if config.BudgetTokens != nil {
-		budget := int(config.GetBudgetTokens())
-		thinking.BudgetTokens = &budget
-	}
-	return thinking
+	return nil
 }
 
 func blockBinding(binding *samplerconfig.AnthropicBlockBinding) *BlockBindingConfig {

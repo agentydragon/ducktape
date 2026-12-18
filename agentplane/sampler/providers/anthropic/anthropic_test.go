@@ -26,10 +26,9 @@ import (
 func testConfig() *samplerconfig.AnthropicMessages {
 	return &samplerconfig.AnthropicMessages{
 		MaxTokens: proto.Int32(4096),
-		Thinking: &samplerconfig.AnthropicThinking{
-			Type:         proto.String("adaptive"),
+		Thinking: &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{
 			BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")},
-		},
+		}}},
 		PromptCache:         &samplerconfig.AnthropicPromptCache{Ttl: proto.String("1h")},
 		CacheDiagnostics:    proto.Bool(true),
 		PerMessageEffort:    proto.Bool(true),
