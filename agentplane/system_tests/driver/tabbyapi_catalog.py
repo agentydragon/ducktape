@@ -1,6 +1,5 @@
 """Select live-smoke cases from the model catalog offered by Agentplane."""
 
-from agentplane.env.runtime.harness import Harness
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 
@@ -13,7 +12,7 @@ def tabbyapi_cases(catalog: ModelCatalog) -> list[tuple[session_pb2.Harness, str
         (harness, route)
         for route in routes
         for harness in (session_pb2.HARNESS_CLAUDE, session_pb2.HARNESS_CODEX)
-        if route in catalog.harnesses[Harness(session_pb2.Harness.Name(harness))]
+        if route in catalog.harnesses[harness]
     ]
     if not cases:
         raise ValueError("deployed model catalog offers no TabbyAPI smoke cases")

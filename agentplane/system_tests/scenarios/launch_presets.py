@@ -9,7 +9,6 @@ from uuid import uuid4
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.app.testing.client import Client
-from agentplane.env.runtime.harness import Harness
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.proto import environment_lifecycle_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
@@ -77,7 +76,7 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
         first = await client.wait_for_thread_feed(first_id, timeout_s=RUNNER_ANSWERS_SECONDS)
     expected_reasoning_effort = thread.reasoning_effort if thread.HasField("reasoning_effort") else None
     assert (first.harness, first.model, first.reasoning_effort) == (
-        Harness.CODEX,
+        session_pb2.HARNESS_CODEX,
         thread.model,
         expected_reasoning_effort,
     )

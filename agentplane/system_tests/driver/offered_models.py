@@ -3,7 +3,6 @@
 from collections.abc import Sequence
 
 from agentplane.app.testing.client import Client
-from agentplane.env.runtime.harness import Harness
 from agentplane.proto import session_pb2
 
 
@@ -14,8 +13,7 @@ async def models_offered_for(
     catalog = await client.models()
     offered_models: dict[session_pb2.Harness, str] = {}
     for harness in harnesses:
-        config_harness = Harness(session_pb2.Harness.Name(harness))
-        offered = catalog.harnesses[config_harness]
+        offered = catalog.harnesses[harness]
         assert offered, f"the deployment offers no model for {harness}"
         offered_models[harness] = offered[0]
     return offered_models

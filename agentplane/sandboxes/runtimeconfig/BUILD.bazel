@@ -25,7 +25,7 @@ py_library(
         "//cluster/cdk8s:__subpackages__",
     ],
     deps = [
-        "//agentplane/env/runtime:harness",
+        "//agentplane/proto:session_pb2",
         "//agentplane/sandboxes/runtimeconfig:catalog_pb2",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",

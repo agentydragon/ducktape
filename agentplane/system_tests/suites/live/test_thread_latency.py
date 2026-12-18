@@ -47,7 +47,6 @@ from pydantic import BaseModel, Field
 
 from agentplane.app.testing.client import REQUEST_SECONDS, Client
 from agentplane.app.testing.models import SUBSET_ROW_LIMIT, SubsetRequest
-from agentplane.env.runtime.harness import Harness
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.history_service.testing.protojson import thread_entity_from_record
 from agentplane.native.claude import wire as claude_wire  # Both harnesses name their frame module `wire`.
@@ -101,7 +100,7 @@ PENDING_COMMANDS = SubsetRequest(
 
 
 class Timings(BaseModel):
-    harness: Harness
+    harness: str = Field(description="The Harness enum name.")
     model: str
     thread_id: UUID
     turn_seconds: float = Field(description="From the app admitting the PING input to its TurnCompleted arriving.")
@@ -256,7 +255,7 @@ async def test_a_one_word_turn_answers_and_its_thread_opens_in_time(
         warm = await _open_thread(http, agent.thread_id)
 
     timings = Timings(
-        harness=Harness(session_pb2.Harness.Name(harness)),
+        harness=session_pb2.Harness.Name(harness),
         model=model,
         thread_id=agent.thread_id,
         turn_seconds=turn_seconds,

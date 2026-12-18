@@ -5,7 +5,7 @@ from __future__ import annotations
 
 # gazelle:include_dep @pypi//protobuf
 from agentplane.app import public_config_pb2
-from agentplane.env.runtime.harness import Harness
+from agentplane.proto import session_pb2
 
 SANDBOX_PRESET = "test-scripted-sandbox-preset"
 THREAD_PRESET = "test-scripted-thread-preset"
@@ -17,7 +17,7 @@ READY_TEXT = "test scripted preset workspace initialized"
 def thread_preset(*, model: str) -> public_config_pb2.ThreadPreset:
     return public_config_pb2.ThreadPreset(
         title="Test scripted thread preset",
-        harness=Harness.CODEX,
+        harness=session_pb2.HARNESS_CODEX,
         model=model,
         cwd="/state/workspaces/{session_id}",
         reasoning_effort="medium",

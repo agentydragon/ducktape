@@ -269,7 +269,6 @@ py_test(
         ":history_reads",
         ":models",
         "//:conftest",
-        "//agentplane/env/runtime:harness",
         "//agentplane/environments/v1:environment_service_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/history_service/api/history:history_service_pb2",
@@ -310,7 +309,7 @@ py_library(
         "//agentplane/system_tests:__subpackages__",
     ],
     deps = [
-        "//agentplane/env/runtime:harness",
+        "//agentplane/proto:session_pb2",
         "@pypi//pydantic",
     ],
 )

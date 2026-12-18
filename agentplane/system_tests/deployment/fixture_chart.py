@@ -72,7 +72,6 @@ from agentplane.action_service import config_pb2 as action_config
 from agentplane.action_service.api.contracts import executor_kind_pb2
 from agentplane.app import config_pb2 as app_config, public_config_pb2
 from agentplane.env import config_pb2 as env_config
-from agentplane.env.runtime.harness import Harness
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
@@ -291,7 +290,9 @@ def runtime_catalog(routes: HarnessRoutes) -> catalog_pb2.Catalog:
     )
     if routes.central_sampler:
         # This fixture exercises the pinned Lite host with its official model.
-        assert list(catalog.models.harnesses[Harness.CENTRAL_SAMPLER]) == [GPT6_LUNA_RESPONSES.id]
+        assert list(catalog.models.harnesses[session_pb2.Harness.Name(session_pb2.HARNESS_CENTRAL_SAMPLER)]) == [
+            GPT6_LUNA_RESPONSES.id
+        ]
     return catalog
 
 

@@ -3,7 +3,7 @@
 import pytest
 import pytest_bazel
 
-from agentplane.env.runtime.harness import Harness
+from agentplane.proto import session_pb2
 from cluster.cdk8s.agentplane.app_settings import model_catalog
 from cluster.cdk8s.agentplane.model_selections import (
     QWEN4_CHAT_ROUTES,
@@ -45,7 +45,7 @@ def test_codex_overrides_are_catalog_entries_not_ingress_model_configs() -> None
 
 def test_central_sampler_selection_is_opt_in() -> None:
     catalog = model_catalog(STAGING_APP_MODELS)
-    assert Harness.CENTRAL_SAMPLER not in catalog.harnesses
+    assert session_pb2.HARNESS_CENTRAL_SAMPLER not in catalog.harnesses
 
 
 @pytest.mark.parametrize("backend", [Backend.TABBYAPI, Backend.BASALT])
@@ -62,7 +62,7 @@ def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
     if backend is Backend.BASALT:
         assert local_routes == [BASALT_QWEN4]
         assert models.central_sampler_chat == (BASALT_QWEN4,)
-        assert BASALT_QWEN4.id in catalog.harnesses[Harness.CENTRAL_SAMPLER]
+        assert BASALT_QWEN4.id in catalog.harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER]
         assert {route.id for route in TABBY_ROUTES}.isdisjoint(option_ids)
         [option] = [option for option in catalog.models if option.model == BASALT_QWEN4.id]
         assert option.display_name.endswith("— Basalt Chat Completions")
@@ -72,7 +72,7 @@ def test_wyrm2_backend_selects_only_its_local_models(backend: Backend) -> None:
         assert set(local_routes) == {*TABBY_ROUTES, QWEN4_35B_A3B}
         assert models.central_sampler_chat == (*TABBY_ROUTES, QWEN4_35B_A3B)
         assert BASALT_QWEN4 not in local_routes
-        assert {route.id for route in TABBY_ROUTES} <= set(catalog.harnesses[Harness.CODEX])
+        assert {route.id for route in TABBY_ROUTES} <= set(catalog.harnesses[session_pb2.HARNESS_CODEX])
         assert BASALT_QWEN4.id not in option_ids
 
 
