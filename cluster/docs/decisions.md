@@ -352,12 +352,11 @@ Non-ducktape-owned manifests stay under `cluster/parked/<name>/`; ducktape-owned
 manifests stay with their project under `deploy/` (see <../AGENTS.md> § "Parked
 applications").
 
-- **OpenClaw (public-coder-agent)**: `cluster/parked/public-coder-agent/` — the instance
-  is off with its PVCs and data kept. Its KubeVirt devbox and Iron proxy are retired; the
-  app and backup Kustomizations are suspended, and the app's `deletionPolicy: Orphan` keeps
-  its retained resources.
-  `public-coder-agent-access` stays active for the Namespace and the Roles Haku and
-  Agentplane Sandboxes read.
+- **OpenClaw (public-coder-agent)**: `cluster/parked/public-coder-agent/` — nothing runs
+  and no PVC remains; the last state snapshot is a Restic repository in the retained
+  `public-coder-agent-backups` bucket. The app and backup Kustomizations, KubeVirt devbox,
+  Iron proxy, Namespace, its access Roles and Agentplane's gateway-side OpenClaw attachment
+  are removed; the parked README lists what resuming needs.
 - **postscanmail-mcp**: `cluster/parked/postscanmail-mcp/` — decommissioned; its
   ducktape-owned source (`x/postscanmail_mcp_server/`) stays live and unparked, only
   the k8s manifests moved. Its Flux Kustomization is removed from the active bundle;

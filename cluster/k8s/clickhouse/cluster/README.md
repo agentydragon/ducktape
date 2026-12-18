@@ -55,10 +55,9 @@ only those named consumers plus same-namespace administration and Alloy metrics
 scraping.
 
 `public_coder_analytics` is a dedicated native ClickHouse reader for the
-Haku Console-managed public-coder agent. It can `SELECT` only the normalized
+parked public-coder OpenClaw agent. It can `SELECT` only the normalized
 `aiquota.aiquota_windows` and raw `aiquota.raw_http_observations` tables, under
-the shared bounded `readonly` profile and quota. The agent holds only an
-Agentplane credential placeholder; the real password is held by Agentplane
-egress. The ClickHouse NetworkPolicy admits the Agentplane gateway from outside
+the shared bounded `readonly` profile and quota. No Agentplane egress credential
+copies its password while the agent is parked. The ClickHouse NetworkPolicy admits the Agentplane gateway from outside
 the `clickhouse` namespace on HTTP port 8123. ClickHouse is not exposed through
 an HTTPRoute.

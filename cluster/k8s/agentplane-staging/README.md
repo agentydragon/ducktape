@@ -97,8 +97,7 @@ agentplane environments list --limit 1
 
 This environment's Git-managed Action policy sets and standing `PolicyBinding`s are defined in
 `cluster/cdk8s/agentplane/actions_staging_policies.py` and generated into
-`agentplane-staging.k8s.yaml`. OpenClaw's separate egress `PolicyBinding` is defined in
-`cluster/cdk8s/public_coder/egress.py`. A new set or caller binding is a PR to its owning Python
+`agentplane-staging.k8s.yaml`. A new set or caller binding is a PR to its owning Python
 module (regenerate with `bb run //cluster/cdk8s:generate_manifests`). Each set is
 rendered as a `PolicySet` whose rules the egress proxy and the Action Service each read by
 type (`egress`, `action_auto_approve`), bound by `PolicyBinding`s. The generator parses every set with the Action Service's own models, so a

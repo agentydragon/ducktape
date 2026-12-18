@@ -14,19 +14,14 @@ from more_itertools import one
 from cluster.cdk8s import agent_access_profiles
 from cluster.cdk8s.agent_rbac_test_support import Permission, Rbac, uncovered
 from cluster.cdk8s.agentplane import (
-    actions,
     binding_delegation,
-    egress,
     kubernetes_account_ref,
     mounted_settings,
     policy_controller,
     staging,
 )
-from cluster.cdk8s.agentplane.actions_staging_policies import COMMON_GITHUB_READ_SET
 from cluster.cdk8s.agentplane.egress import BASIC_POLICY, KUBERNETES_HOST
 from cluster.cdk8s.api_objects import api_objects_in
-from cluster.cdk8s.public_coder import egress as public_coder_egress
-from cluster.cdk8s.testing.manifests import find_resource
 
 _RBAC_GROUP = "rbac.authorization.k8s.io"
 
@@ -120,29 +115,6 @@ def test_standing_callers_always_use_identity_policies_and_exact_account_grants(
             expected_role_sets = {*expected_role_set_rules, agent_access_profiles.CLAUDE_AI_STATIC_ROLE_SET}
             assert set(grant["spec"]["forProvider"]["roleSets"]) == expected_role_sets
         assert {name: role_sets[name] for name in expected_role_set_rules} == expected_role_set_rules
-
-
-def test_openclaw_identity_and_grants(staging_manifests: list[dict[str, Any]]) -> None:
-    """The paused OpenClaw backend keeps its reviewed Identity grants in either policy rendering."""
-    identity = public_coder_egress.OPENCLAW.identity
-    assert (staging.ENV.namespace, identity) in _names(staging_manifests, "Identity")
-    assert {
-        binding["metadata"]["name"]: binding["spec"]["forProvider"]["policySets"]
-        for binding in _of(staging_manifests, "PolicyBinding")
-        if binding["metadata"]["namespace"] == staging.ENV.namespace
-        and binding["spec"]["forProvider"]["subject"] == {"identity": {"name": identity}}
-    } == {
-        public_coder_egress.POLICY: [
-            public_coder_egress.POLICY,
-            egress.INFERENCE_EXPERIMENTS_POLICY,
-            egress.PUBLIC_INTERNET_POLICY,
-        ],
-        "public-coder-openclaw-actions": [COMMON_GITHUB_READ_SET],
-    }
-    policy = find_resource(staging_manifests, "PolicySet", public_coder_egress.POLICY, namespace=staging.ENV.namespace)
-    actions_host = actions.service(staging.ENV.namespace).fqdn
-    [rule] = [rule for rule in policy["spec"]["forProvider"]["rules"] if actions_host in rule.get("hosts", [])]
-    assert "credentialRef" not in rule
 
 
 def test_every_standing_registration_names_a_rendered_identity(staging_manifests: list[dict[str, Any]]) -> None:

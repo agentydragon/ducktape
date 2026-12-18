@@ -38,7 +38,6 @@ from cluster.cdk8s.agentplane import (
 )
 from cluster.cdk8s.agentplane.environment import Environment, ServiceActionGroupProps
 from cluster.cdk8s.monitoring import alloy_endpoints
-from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.testing.manifests import find_resource
 from cluster.cdk8s.testing.promtool import PromtoolRules
 
@@ -231,28 +230,6 @@ def test_action_service_allows_only_configured_service_callers(
     mounted = {mount["mountPath"]: volumes[mount["name"]] for mount in container["volumeMounts"]}
     assert mounted["/run/agentplane/workload-tls"]["secret"]["secretName"] == "actions-workload-tls"
     assert mounted["/run/agentplane/workload-trust"]["configMap"]["name"] == "agentplane-workload-ca-bundle"
-
-
-def test_public_coder_namespace_is_not_an_action_service_caller(
-    staging_manifests: list[dict[str, Any]], staging_settings: dict[str, Any]
-) -> None:
-    assert public_coder_egress.NAMESPACE not in staging_settings["caller_service_account_namespaces"]
-    assert not any(
-        doc["kind"] == "StandingWorkloadRegistration" and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
-        for doc in staging_manifests
-    )
-    assert not any(
-        doc["kind"] == "Role"
-        and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
-        and doc["metadata"]["name"] == actions.NAME
-        for doc in staging_manifests
-    )
-    assert not any(
-        doc["kind"] == "RoleBinding"
-        and doc["metadata"]["namespace"] == public_coder_egress.NAMESPACE
-        and doc["metadata"]["name"] == actions.NAME
-        for doc in staging_manifests
-    )
 
 
 def test_actions_push_otlp_metrics(staging_manifests: list[dict[str, Any]]) -> None:

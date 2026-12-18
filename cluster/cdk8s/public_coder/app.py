@@ -17,20 +17,18 @@ from external_secrets_crds.io.external_secrets import (
     ExternalSecretSpecTargetCreationPolicy,
     ExternalSecretSpecTargetDeletionPolicy,
 )
-from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
 
 from agentplane.egress.resources import placeholder_of
-from cluster.cdk8s import agent_access_profiles as access, namespaces
-from cluster.cdk8s.agentplane import platform_routes
+from cluster.cdk8s import namespaces
+from cluster.cdk8s.agentplane import egress, platform_routes
 from cluster.cdk8s.clickhouse import client
 from cluster.cdk8s.config_format import json_config
 from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.external_secrets.minted_secret import mint_bearer_secret
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization
 from cluster.cdk8s.generation import config_map_chart, write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.litellm import endpoint as litellm
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT, PARKED_ROOT
+from cluster.cdk8s.manifest_roots import PARKED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.public_coder import config as public_coder_config, egress as public_coder_egress, egress_proxy_url
 from cluster.cdk8s.secret_ref import SecretRef
@@ -61,8 +59,6 @@ _GATEWAY_PASSWORD = SecretRef(namespace=NAMESPACE, name="public-coder-agent-gate
 # The OpenClaw config uses the same proxy for Matrix login-password substitution.
 _EGRESS_PROXY = egress_proxy_url.PROXY_URL
 _NO_PROXY = f"127.0.0.1,localhost,{litellm.SERVICE.host},{litellm.SERVICE.fqdn}"
-_RBAC_GROUP = "rbac.authorization.k8s.io"
-_READ = ["get", "list", "watch"]
 
 
 def chart(app: App) -> Chart:
@@ -339,7 +335,7 @@ def _deployment(scope: Construct) -> None:
                         ),
                         k8s.Volume(name="cfg", config_map=k8s.ConfigMapVolumeSource(name=_CONFIG_MAP_NAME)),
                         k8s.Volume(
-                            name="trust", config_map=k8s.ConfigMapVolumeSource(name=public_coder_egress.CA_BUNDLE_NAME)
+                            name="trust", config_map=k8s.ConfigMapVolumeSource(name=egress.STAGING_CA_BUNDLE_NAME)
                         ),
                         k8s.Volume(name="tmp", empty_dir=k8s.EmptyDirVolumeSource()),
                         k8s.Volume(
@@ -520,151 +516,6 @@ def _credentials(scope: Construct) -> None:
     )
 
 
-def _rbac(scope: Construct) -> None:
-    # Namespace-scoped read-only Role for the public-coder-agent namespace.
-    #
-    # Deliberately narrow to start: the agent can observe its own deployment, pods, config,
-    # events, and the resources that commonly fail in ways that are visible here (PVCs, network
-    # policies and the egress path). No secrets, no exec, no write verbs.
-    #
-    # Expand by adding RoleBindings in other namespaces that reference the deploy-owned
-    # access-profile group, or by graduating to a ClusterRole when the scope warrants it.
-    reader = access.role_ref("public-coder-agent-reader")
-    k8s.KubeRole(
-        scope,
-        "reader",
-        metadata=k8s.ObjectMeta(
-            name=reader.name,
-            namespace=NAMESPACE,
-            annotations={"description": "Read-only diagnostic access for the public-coder access profile."},
-        ),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=[""],
-                resources=[
-                    "pods",
-                    "pods/log",
-                    "events",
-                    "services",
-                    "configmaps",
-                    "persistentvolumeclaims",
-                    "serviceaccounts",
-                ],
-                verbs=_READ,
-            ),
-            k8s.PolicyRule(
-                api_groups=["apps"], resources=["deployments", "statefulsets", "daemonsets", "replicasets"], verbs=_READ
-            ),
-            k8s.PolicyRule(api_groups=["networking.k8s.io"], resources=["networkpolicies", "ingresses"], verbs=_READ),
-            k8s.PolicyRule(api_groups=[_RBAC_GROUP], resources=["roles", "rolebindings"], verbs=_READ),
-            # Flux kustomizations and sources -- useful for diagnosing reconciliation.
-            k8s.PolicyRule(api_groups=["kustomize.toolkit.fluxcd.io"], resources=["kustomizations"], verbs=_READ),
-            k8s.PolicyRule(
-                api_groups=["source.toolkit.fluxcd.io"], resources=["gitrepositories", "ocirepositories"], verbs=_READ
-            ),
-            # Pod metrics (metrics.k8s.io) -- nodes_top / pods_top equivalents.
-            k8s.PolicyRule(api_groups=["metrics.k8s.io"], resources=["pods"], verbs=["get", "list"]),
-        ],
-    )
-    k8s.KubeRoleBinding(
-        scope,
-        "reader-binding",
-        metadata=k8s.ObjectMeta(
-            name=reader.name,
-            namespace=NAMESPACE,
-            annotations={"description": "Binds public-coder and its Haku superset to the reader Role."},
-        ),
-        role_ref=reader,
-        subjects=[subject.k8s() for subject in access.profile_subjects("public-coder-agent-reader")],
-    )
-
-    # Additional secret-free status for the public-coder workload itself.
-    diagnostics = access.role_ref("public-coder-volsync-status")
-    k8s.KubeRole(
-        scope,
-        "extended-diagnostics-reader",
-        metadata=k8s.ObjectMeta(
-            name=diagnostics.name,
-            namespace=NAMESPACE,
-            annotations={"description": "Read-only VolSync backup status for Haku and public-coder."},
-        ),
-        rules=[
-            k8s.PolicyRule(
-                api_groups=["volsync.backube"], resources=["replicationsources", "replicationdestinations"], verbs=_READ
-            )
-        ],
-    )
-    k8s.KubeRoleBinding(
-        scope,
-        "extended-diagnostics-reader-binding",
-        metadata=k8s.ObjectMeta(
-            name=diagnostics.name,
-            namespace=NAMESPACE,
-            annotations={"description": "Binds Haku and public-coder to VolSync status."},
-        ),
-        role_ref=diagnostics,
-        subjects=[subject.k8s() for subject in access.profile_subjects("public-coder-volsync-status")],
-    )
-
-    # Cluster-scoped node inventory for scheduling and health diagnostics.
-    #
-    # Nodes are cluster infrastructure rather than Git-managed application state, so this is
-    # a separate cluster-wide grant for the public coder. In particular, it does
-    # not include nodes/proxy, node logs, metrics, or any write verbs.
-    node_reader = access.role_ref("public-coder-node-read")
-    k8s.KubeClusterRole(
-        scope,
-        "node-reader",
-        metadata=k8s.ObjectMeta(
-            name=node_reader.name,
-            annotations={"description": "Read-only node inventory for public-coder-agent diagnostics."},
-        ),
-        rules=[k8s.PolicyRule(api_groups=[""], resources=["nodes"], verbs=_READ)],
-    )
-    k8s.KubeClusterRoleBinding(
-        scope,
-        "node-reader-binding",
-        metadata=k8s.ObjectMeta(
-            name=node_reader.name,
-            annotations={"description": "Binds public-coder and its Haku superset to read-only node inventory."},
-        ),
-        role_ref=node_reader,
-        subjects=[subject.k8s() for subject in access.profile_subjects("public-coder-node-read")],
-    )
-
-    # Narrow cluster-scoped infrastructure metadata for public-coder.
-    #
-    # Haku already receives these resources through cluster-diagnostics-reader, and is repeated
-    # here to make the Haku-superset invariant explicit. Keep public-coder on this smaller
-    # surface rather than binding it to that broad role, which also exposes all Pods, PVs, RBAC,
-    # and webhooks.
-    metadata_reader = access.role_ref("public-coder-cluster-metadata-read")
-    k8s.KubeClusterRole(
-        scope,
-        "cluster-metadata-reader",
-        metadata=k8s.ObjectMeta(
-            name=metadata_reader.name,
-            annotations={"description": "Read-only CRD schemas and node metrics for public-coder diagnostics."},
-        ),
-        rules=[
-            k8s.PolicyRule(api_groups=["apiextensions.k8s.io"], resources=["customresourcedefinitions"], verbs=_READ),
-            k8s.PolicyRule(api_groups=["metrics.k8s.io"], resources=["nodes"], verbs=["get", "list"]),
-        ],
-    )
-    k8s.KubeClusterRoleBinding(
-        scope,
-        "cluster-metadata-reader-binding",
-        metadata=k8s.ObjectMeta(
-            name=metadata_reader.name,
-            annotations={
-                "description": "Binds public-coder and its Haku superset to CRD schemas and node metrics only."
-            },
-        ),
-        role_ref=metadata_reader,
-        subjects=[subject.k8s() for subject in access.profile_subjects("public-coder-cluster-metadata-read")],
-    )
-
-
 def namespace_chart(app: App) -> Chart:
     """The namespace shared by the public-coder-agent components, and its `default` ServiceAccount,
     which carries the GitLab registry pull secret for the private OpenClaw image."""
@@ -682,7 +533,7 @@ def namespace_chart(app: App) -> Chart:
 
 
 def app_chart(app: App) -> Chart:
-    """The OpenClaw workload, its credentials, storage, network policy and RBAC."""
+    """The OpenClaw workload, its credentials, storage and network policy."""
     workload = Chart(app, _NAME, disable_resource_name_hashes=True)
     _credentials(workload)
     _claims(workload)
@@ -692,30 +543,8 @@ def app_chart(app: App) -> Chart:
     return workload
 
 
-def rbac_chart(app: App) -> Chart:
-    """The Roles and bindings that Haku and Agentplane Sandboxes still read."""
-    access = Chart(app, "rbac", disable_resource_name_hashes=True)
-    _rbac(access)
-    return access
-
-
-ACCESS_DIR = f"{GENERATED_ROOT}/agents/public-coder-agent/access"
 APP_DIR = f"{PARKED_ROOT}/public-coder-agent/app"
 
 
 def write_manifests(root: Path) -> None:
-    write_charts(root, APP_DIR, chart, app_chart)
-
-
-def public_coder_agent_access(chart: Chart, directory: RenderedDirectory) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        "public-coder-agent-access",
-        directory,
-        wait=None,
-        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
-        description=(
-            "The public-coder-agent namespace, which holds the parked OpenClaw instance's PVCs, and the Roles "
-            "and bindings that Haku and Agentplane Sandboxes still use against it."
-        ),
-    )
+    write_charts(root, APP_DIR, namespace_chart, chart, app_chart)

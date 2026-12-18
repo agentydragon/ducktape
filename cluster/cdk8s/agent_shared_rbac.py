@@ -1,5 +1,6 @@
-"""Cluster-scoped agent RBAC (cluster/generated/agents/shared-rbac): the ClusterRoleBinding that
-grants existing agent identities the secret-free cluster-diagnostics-reader ClusterRole.
+"""Cluster-scoped agent RBAC (cluster/generated/agents/shared-rbac): the ClusterRoleBindings that
+grant existing agent identities the secret-free cluster-diagnostics-reader and narrow inventory
+ClusterRoles.
 Namespace-scoped RoleBindings live in per-service agent-rbac/ directories
 (cluster/docs/agent_rbac.md).
 """
@@ -25,4 +26,15 @@ def chart(app: App) -> Chart:
         role_ref=access.role_ref("cluster-diagnostics"),
         subjects=[subject.k8s() for subject in access.CLUSTER_DIAGNOSTIC_SUBJECTS],
     )
+    # Redundant for Haku, which also holds cluster-diagnostics-reader; kept so the static
+    # identities cover the `public-inventory` PolicySet's grants.
+    for grant in access.PUBLIC_INVENTORY:
+        role_ref = access.role_ref(grant)
+        k8s.KubeClusterRoleBinding(
+            chart,
+            grant,
+            metadata=k8s.ObjectMeta(name=role_ref.name),
+            role_ref=role_ref,
+            subjects=[subject.k8s() for subject in access.profile_subjects(grant)],
+        )
     return chart

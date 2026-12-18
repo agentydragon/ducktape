@@ -228,8 +228,10 @@ def chart(app: App) -> Chart:
             ),
             consumer="public-coder-agent",
             annotations={
-                "description": "LiteLLM virtual key for public-coder-agent OpenClaw and least-credential runner-proxy-mediated Haku Console Codex shells; Gemini chat models, plus embeddings",
-                **mirror_annotations(["public-coder-agent", "haku-console"]),
+                # Named after the parked public-coder-agent OpenClaw app, its first consumer; resuming it
+                # needs `public-coder-agent` back in the reflection list.
+                "description": "LiteLLM virtual key for least-credential runner-proxy-mediated Haku Console Codex shells; GPT-6, Gemini and Antigravity chat models, plus embeddings",
+                **mirror_annotations(["haku-console"]),
             },
         ),
         _DynamicKey(

@@ -2444,7 +2444,6 @@ py_test(
         "//cluster/cdk8s/haku:rbac",
         "//cluster/cdk8s/plaid_mcp:db",
         "//cluster/cdk8s/plaid_mcp:spend",
-        "//cluster/cdk8s/public_coder:app",
         "//cluster/cdk8s/testing:manifests",
         "@pypi//cdk8s",
         "@pypi//pytest",

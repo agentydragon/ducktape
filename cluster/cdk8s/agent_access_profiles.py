@@ -131,24 +131,10 @@ _GRANTS: dict[str, KubernetesGrant] = {
     "ducktape-flux-read": RoleBindingGrant(
         namespace="ducktape-flux", role_ref=RoleRef(kind="Role", name="ducktape-flux-reader")
     ),
-    "public-coder-volsync-status": RoleBindingGrant(
-        namespace="public-coder-agent",
-        role_ref=RoleRef(kind="Role", name="agent-public-coder-extended-diagnostics-reader"),
-    ),
-    "public-coder-agent-reader": RoleBindingGrant(
-        namespace="public-coder-agent", role_ref=RoleRef(kind="Role", name="public-coder-agent-reader")
-    ),
 }
 
 
-SHARED_DIAGNOSTICS = (
-    *_NAMESPACE_READ_GRANTS,
-    "haku-console-metadata",
-    "clickhouse-diagnostics",
-    "ducktape-flux-read",
-    "public-coder-volsync-status",
-    "public-coder-agent-reader",
-)
+SHARED_DIAGNOSTICS = (*_NAMESPACE_READ_GRANTS, "haku-console-metadata", "clickhouse-diagnostics", "ducktape-flux-read")
 PUBLIC_INVENTORY = ("public-coder-node-read", "public-coder-cluster-metadata-read")
 HAKU_EXTRAS = ("cluster-diagnostics", "haku-sandbox-write")
 # Shared grant membership for PolicySets. Each deployment chart composes these Kubernetes rules with
@@ -287,13 +273,7 @@ PRESET_ROLE_SETS = {
 STATIC_GRANTS = {
     # Independently scoped legacy OAuth identity, not an alias for the Haku profile. Widening it
     # fails test_agent_rbac.py's test_legacy_agentplane_accounts_are_not_haku_profile_aliases.
-    "claude-ai": (
-        "agentplane-sandbox-read",
-        "haku-console-metadata",
-        "clickhouse-diagnostics",
-        "public-coder-agent-reader",
-        "public-coder-volsync-status",
-    ),
+    "claude-ai": ("agentplane-sandbox-read", "haku-console-metadata", "clickhouse-diagnostics"),
     # Preserve redundant narrow inventory bindings; Coinbase access is explicitly approved.
     "haku": (*SHARED_DIAGNOSTICS, *PUBLIC_INVENTORY, *HAKU_EXTRAS, "coinbase-credentials", "ovh-billing-credentials"),
 }

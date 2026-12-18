@@ -19,7 +19,6 @@ from cluster.cdk8s.haku import rbac as haku_rbac
 from cluster.cdk8s.haku.charts import console_chart
 from cluster.cdk8s.namespace_access import NAMESPACE_DIAGNOSTICS, AgentReadable
 from cluster.cdk8s.plaid_mcp import db as plaid_db, spend as plaid_spend
-from cluster.cdk8s.public_coder import app as public_coder_app
 from cluster.cdk8s.testing.manifests import find_resource
 
 pytest_plugins = ("cluster.cdk8s.agentplane.testing.fixtures",)
@@ -56,7 +55,6 @@ def static_resources(scratch_app_factory: Callable[[], App]) -> list[dict[str, A
         ducktape_flux.chart,
         plaid_db.chart,
         plaid_spend.chart,
-        public_coder_app.rbac_chart,
         clickhouse_installation.agent_diagnostics_rbac_chart,
         console_chart,
     ):
@@ -98,11 +96,7 @@ def test_public_coder_and_haku_configured_diagnostics_are_secret_free(static_res
         "pods/portforward",
     } & {resource for rule in metadata_role["rules"] for resource in rule["resources"]}
 
-    for name in (
-        "agent-clickhouse-diagnostics-reader",
-        "agent-haku-console-metadata-reader",
-        "agent-public-coder-extended-diagnostics-reader",
-    ):
+    for name in ("agent-clickhouse-diagnostics-reader", "agent-haku-console-metadata-reader"):
         role = find_resource(static_resources, "Role", name)
         binding = find_resource(static_resources, "RoleBinding", name)
         assert binding["roleRef"]["name"] == role["metadata"]["name"]
@@ -207,8 +201,6 @@ def test_launch_accounts_receive_their_scoped_roles(rendering: Rendering, namesp
         BoundRole("Role", "agent-haku-console-metadata-reader", "haku-console"),
         BoundRole("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
         BoundRole("Role", "ducktape-flux-reader", "ducktape-flux"),
-        BoundRole("Role", "agent-public-coder-extended-diagnostics-reader", "public-coder-agent"),
-        BoundRole("Role", "public-coder-agent-reader", "public-coder-agent"),
     }
     inventory = {
         BoundRole("ClusterRole", "public-coder-agent-node-reader", None),
@@ -257,8 +249,6 @@ def test_legacy_agentplane_accounts_are_not_haku_profile_aliases(
             ("Role", "claude-ai-sandbox-reader", _NAMESPACE),
             ("Role", "agent-haku-console-metadata-reader", "haku-console"),
             ("Role", "agent-clickhouse-diagnostics-reader", "clickhouse"),
-            ("Role", "public-coder-agent-reader", "public-coder-agent"),
-            ("Role", "agent-public-coder-extended-diagnostics-reader", "public-coder-agent"),
         ):
             expected.update(agent_rbac.rules(kind, name, namespace))
         expected.update(agent_rbac.bound(namespace_readers))
@@ -315,7 +305,6 @@ def test_agent_permission_denials(rendering: Rendering) -> None:
         }
     )
     denied = {
-        Permission("public-coder-agent", "", "secrets", "list"),
         Permission(_NAMESPACE, "", "pods/exec", "create"),
         Permission(_NAMESPACE, "agents.x-k8s.io", "sandboxes", "create"),
         Permission(_NAMESPACE, "agents.x-k8s.io", "sandboxes", "patch"),

@@ -10,34 +10,56 @@ own GitHub account and pushes to its own forks.
 Public Coder OpenClaw is paused while model-limit ownership is being simplified.
 Nothing of the app runs in the cluster. The KubeVirt devbox, its disposable Bazel
 cache, the devbox SSH route, the public-coder Iron proxy, and the Haku Kubernetes API
-proxy are retired. The namespace no longer holds the OpenClaw state, diagnostics or
-SSH audit-recording PVCs (checked 2026-12-18). The last state snapshot (2026-10-09) is a Restic
+proxy are retired. No OpenClaw state, diagnostics or SSH audit-recording PVC remains
+(checked 2026-12-18). The last state snapshot (2026-10-09) is a Restic
 repository in the SeaweedFS bucket `public-coder-agent-backups`; the bucket, its IAM identity and
 key are retained outside Kubernetes, and the Restic password is `backup/repository.sops.yaml`.
 
-`public_coder/app.py` still renders the app into `cluster/parked/public-coder-agent/app`,
-but no Flux Kustomization applies it; `public_coder/backup.py` likewise renders the retired
-backup into `backup/`. The
-`public-coder-agent-access` owner (`cluster/generated/agents/public-coder-agent/access/`)
-stays active: it owns the Namespace and Roles that Haku and Agentplane Sandboxes still read.
+`public_coder/app.py` still renders the app, with its Namespace, into
+`cluster/parked/public-coder-agent/app`, but no Flux Kustomization applies it;
+`public_coder/backup.py` likewise renders the retired backup into `backup/`.
 
-To resume, move the app directory back under `cluster/k8s`, add a Flux Kustomization for
-it in `generate_manifests.py`, and drop the parked annotation, per `cluster/AGENTS.md`;
-restore the OpenClaw replica count, restore state from the Restic repository, and
-wire the backup back up (its `Bucket` adopts the existing bucket). The OpenClaw image workflow and smoke script are parked in
-`cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`: port
-it to an entry in `devinfra/ci/nix_images.json` (smoke script as its `smoke`, its paths added to
-`.github/workflows/nix-images.yml`), then publish a fresh image before resuming. Ensure the rebuilt image contains the gRPC-capable `agentplane` CLI and verify
-`agentplane egress rules` through the sidecar route. The Haku Kubernetes API route and bearer were removed and will not
-return with the app. Verify model budgets and credentials first; do not reset retained
-PVCs or change the embedding identity.
+## Namespace and access removed
+
+The `public-coder-agent` Namespace and everything that pointed at it are gone: the
+`public-coder-agent-access` Kustomization with its `public-coder-agent-reader` and
+`agent-public-coder-extended-diagnostics-reader` Roles, the namespace's common diagnostics
+classification, Agentplane staging's binding delegation and external-workload admission for it,
+and the gateway-side OpenClaw attachment: the `public-coder-openclaw` Identity, PolicySet and
+PolicyBindings, the copied `public-coder-clickhouse`, `public-coder-matrix` and `brave-search`
+egress credentials, and their CiliumNetworkPolicies. The LiteLLM key `public-coder-agent` now
+reflects only into `haku-console`. The cluster-scoped `public-coder-agent-node-reader` and
+`public-coder-agent-cluster-metadata-reader` ClusterRoles are not this app's: they serve the
+Agentplane `public-inventory` PolicySet and live in `agent_rbac_base.py`.
+
+## Resuming
+
+1. Add a Flux Kustomization for `app/` in `generate_manifests.py` (it renders the Namespace),
+   and drop the parked annotation, per `cluster/AGENTS.md`.
+2. Restore the gateway-side attachment from the commit that removed it (git history of
+   `cluster/cdk8s/public_coder/egress.py`, `add_gateway_resources`): the standing Identity,
+   PolicySet, PolicyBindings, credential copies and network policies, plus the Identity's
+   Action PolicyBinding in `actions_staging_policies.py`. Add `public-coder-agent` to
+   staging's `{external,standing}_workload_namespaces` and declare its standing registration,
+   whose Secret holds the relay's SVID.
+3. Add `public-coder-agent` back to the `public-coder-agent` LiteLLM key's reflection list
+   (`litellm/crossplane_keys.py`).
+4. Restore the OpenClaw replica count, restore state from the Restic repository, and wire
+   the backup back up (its `Bucket` adopts the existing bucket).
+
+The OpenClaw image workflow and smoke script are parked in
+`cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`:
+port it to an entry in `devinfra/ci/nix_images.json` (smoke script as its `smoke`, its paths
+added to `.github/workflows/nix-images.yml`), then publish a fresh image before resuming. Ensure
+the rebuilt image contains the gRPC-capable `agentplane` CLI and verify `agentplane egress rules`
+through the sidecar route. Verify model budgets and credentials first; do not change the
+embedding identity.
 
 ## Kubernetes API access removed
 
 The Haku Kubernetes API proxy, its public route, ServiceAccount and cluster-admin
 ceiling, Public Coder's kubeconfig and the Haku bearer substitution are gone;
-resuming OpenClaw does not restore Kubernetes API access. The separate narrow Roles
-that Haku and Agentplane Sandboxes still use remain owned by `public-coder-agent-access`.
+resuming OpenClaw does not restore Kubernetes API access.
 
 ## Layers
 
@@ -69,9 +91,9 @@ Two layers, and the split matters:
    direct Internet or ClickHouse route. The `HTTP_PROXY` variables point to the local relay; the
    relay alone mounts the workload SVID, which needs a standing `WorkloadCredential` rendered
    before the Deployment is scaled up (`cluster/cdk8s/public_coder/egress.py`).
-2. **Agentplane's `public-coder-openclaw` policy is the egress allowlist.** It scopes destinations
-   and credential substitution for the public-coder ServiceAccount. Every widening is a reviewable
-   diff in `cluster/cdk8s/public_coder/egress.py` and the Agentplane policy controller.
+2. **Agentplane's `public-coder-openclaw` policy is the egress allowlist** (removed; restore it per
+   [Resuming](#resuming)). It scopes destinations and credential substitution for the
+   public-coder ServiceAccount. Every widening is a reviewable diff in its authoring module.
 
 The model path never leaves the cluster: LiteLLM is reached directly, bypassing
 the egress relay, via `NO_PROXY`.

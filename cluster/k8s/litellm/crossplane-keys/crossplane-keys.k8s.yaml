@@ -687,11 +687,11 @@ spec:
     template:
       metadata:
         annotations:
-          description: LiteLLM virtual key for public-coder-agent OpenClaw and least-credential runner-proxy-mediated Haku Console Codex shells; Gemini chat models, plus embeddings
+          description: LiteLLM virtual key for least-credential runner-proxy-mediated Haku Console Codex shells; GPT-6, Gemini and Antigravity chat models, plus embeddings
           reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
-          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: public-coder-agent,haku-console
+          reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: haku-console
           reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
-          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: public-coder-agent,haku-console
+          reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: haku-console
       type: Opaque
 ---
 apiVersion: v1

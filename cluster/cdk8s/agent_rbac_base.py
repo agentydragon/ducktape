@@ -325,6 +325,17 @@ def _add_cluster_roles(chart: Chart) -> None:
         _read("batch", "jobs", "cronjobs"),
     )
     _cluster_role(chart, "secrets-reader", _read("", "secrets"))
+    # The `public-inventory` grants (agent_access_profiles.PUBLIC_INVENTORY): narrow cluster-scoped
+    # inventory for presets that must not hold cluster-diagnostics-reader, which also exposes all
+    # Pods, PVs, RBAC and webhooks. Node inventory excludes nodes/proxy, node logs and metrics.
+    # TODO: drop the retired workload's `public-coder-agent-` prefix in a staged rename.
+    _cluster_role(chart, "public-coder-agent-node-reader", _read("", "nodes"))
+    _cluster_role(
+        chart,
+        "public-coder-agent-cluster-metadata-reader",
+        _read("apiextensions.k8s.io", "customresourcedefinitions"),
+        k8s.PolicyRule(api_groups=["metrics.k8s.io"], resources=["nodes"], verbs=["get", "list"]),
+    )
 
 
 def chart(app: App) -> Chart:
