@@ -132,3 +132,29 @@ about 128,000 conversation lock observations versus 73,000 earlier. The WAL
 attribution excludes untracked statements and background work. Neither the WAL change
 nor the p99 differences isolate the cost of the schema. Collect an idle-cleanup control
 before changing export batching.
+
+### Statement deltas
+
+Two primary `pg_stat_statements` snapshots at 06:34:44 and 06:42:15 UTC had the same
+reset timestamp. Group top-level statements for `central_sampler` by SQL operation and
+target table. Subtract counters before dividing execution time by calls. The groups
+below are selected statement shapes. Time excludes network, decoding and transaction
+commit. The short interval cannot establish a daily growth rate.
+
+| Operation                     | Calls |    Rows | Mean execution (ms) | Attributed WAL (MiB) |
+| ----------------------------- | ----: | ------: | ------------------: | -------------------: |
+| Pack journal                  | 1,978 |  36,246 |                0.47 |                48.51 |
+| Insert intent                 | 2,400 |   2,400 |                0.48 |                31.78 |
+| Append ordinary journal entry | 7,995 |   7,995 |                0.28 |                30.25 |
+| Update intent                 | 4,648 |   4,648 |                0.28 |                 9.28 |
+| Persist content               |   508 |   1,314 |                0.22 |                 8.34 |
+| Attach request                |   234 |     234 |                0.93 |                 3.21 |
+| Archive call                  |   441 |     214 |                0.43 |                 1.20 |
+| Recursive context reads       |   246 | 197,176 |               17.25 |                 0.00 |
+| Batched content reads         | 1,137 | 201,454 |                6.45 |                 1.36 |
+| Read recipe                   |   789 |     468 |                0.22 |                 0.10 |
+| Read attempt                  | 3,746 |   3,746 |                0.12 |                 0.10 |
+
+The two journal write groups accounted for 78.76 of 161.13 MiB of attributed WAL.
+The intent groups added 41.06 MiB. The request cutover alone cannot address most of
+this traffic. Preserve the separate batching experiment and result-size comparison.
