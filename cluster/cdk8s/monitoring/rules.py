@@ -583,33 +583,16 @@ _ROAMING_NODE_WORKLOAD = [
     Rule.alert(
         "AlloyNodeRolloutStalled",
         dedent(f"""\
-            count(max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1))
-            > scalar(sum(max by (daemonset) (kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset=~"{alloy_node_collectors.NAMES_PATTERN}"}})))
+            max by (daemonset) (kube_daemonset_status_desired_number_scheduled{{namespace="{NAMESPACE}",daemonset=~"{alloy_node_collectors.NAMES_PATTERN}"}})
+            > max by (daemonset) (kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset=~"{alloy_node_collectors.NAMES_PATTERN}"}})
         """).strip(),
         for_="15m",
         labels={"severity": "warning"},
-        summary="Node-local Alloy rollout has not reached all online nodes",
+        summary="{{ $labels.daemonset }} rollout has not reached all its nodes",
         description=(
-            "Fewer Alloy pods have the new template than there are Ready nodes. Offline nodes are excluded, "
-            "but an updated pod on an offline node can mask an outdated online pod; check revisions after upgrades."
+            "Fewer {{ $labels.daemonset }} pods have the current template than nodes it should run on. "
+            "Offline roaming laptops leave the desired count."
         ),
-    ),
-    # Forked: the kubelet target follows the Node object, not a pod, so it stays down
-    # while a laptop is offline and the ratio has no `node` label to inhibit on. Targets
-    # without `node` (pods, which the taint evicts) pass the `unless`. Apply it to both
-    # sides or offline targets pad the denominator and dilute outages. Matches chart
-    # 91.3.0 `general.rules`; re-diff on chart bumps.
-    Rule.alert(
-        "TargetDown",
-        (_PROMQL_DIR / "target-down-warning.promql").read_text(),
-        for_="10m",
-        labels={"severity": "warning"},
-        summary="One or more targets are unreachable.",
-        description=(
-            '{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in '
-            "{{ $labels.namespace }} namespace are down. Offline roaming nodes are excluded from both sides of the ratio."
-        ),
-        annotations={"runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/general/targetdown"},
     ),
 ]
 

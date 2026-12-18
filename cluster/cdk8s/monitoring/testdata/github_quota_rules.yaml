@@ -1,6 +1,5 @@
 rule_files:
   - github-quota-alerts.yaml
-  - roaming-node-alerts.yaml
 evaluation_interval: 1m
 tests:
   - name: a sampled zero immediately before reset fires and stays latched
@@ -96,7 +95,7 @@ tests:
           - labels: ALERTS{alertname="GitHubGraphQLQuotaObservationsMissing",alertstate="firing",github_account="agentydragon",severity="warning"}
             value: 1
 
-  - name: explicit failed scrapes remain owned by generic TargetDown
+  - name: explicit failed scrapes are left to TargetDown
     interval: 1m
     input_series:
       - series: up{job="github-graphql-rate-exporter-agentydragon",namespace="monitoring",service="github-graphql-rate-exporter-agentydragon"}
@@ -107,11 +106,6 @@ tests:
       - expr: ALERTS{alertname="GitHubGraphQLQuotaObservationsMissing",alertstate="firing"}
         eval_time: 10m
         exp_samples: []
-      - expr: ALERTS{alertname="TargetDown",alertstate="firing"}
-        eval_time: 10m
-        exp_samples:
-          - labels: ALERTS{alertname="TargetDown",alertstate="firing",job="github-graphql-rate-exporter-agentydragon",namespace="monitoring",service="github-graphql-rate-exporter-agentydragon",severity="warning"}
-            value: 1
 
   - name: old failed target does not hide a healthy replacement missing its gauge
     interval: 1m

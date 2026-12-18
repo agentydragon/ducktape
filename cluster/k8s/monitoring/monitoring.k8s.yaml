@@ -158,7 +158,6 @@ spec:
         KubeSchedulerDown: true
         KubeSchedulerInstanceUnreachable: true
         NodeDiskIOSaturation: true
-        TargetDown: true
       rules:
         etcd: false
         kubeProxy: false
