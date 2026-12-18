@@ -15,7 +15,6 @@ from cdk8s_plus_34 import ConfigMap, EnvValue
 from google.protobuf import duration_pb2
 from more_itertools import one
 
-from agentplane.env.runtime.harness import Harness
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
@@ -316,14 +315,14 @@ def test_staging_picker_and_presets_offer_models_the_harness_can_run() -> None:
     app = staging.ENV.app.config
     sampler = staging.ENV.central_sampler.models
     harnesses = app.models.harnesses
-    assert set(harnesses[Harness.CENTRAL_SAMPLER]) == set(sampler)
-    assert set(harnesses[Harness.CLAUDE]) <= set(sampler)
-    assert set(harnesses[Harness.CODEX]) < set(sampler)
+    assert set(harnesses["HARNESS_CENTRAL_SAMPLER"]) == set(sampler)
+    assert set(harnesses["HARNESS_CLAUDE"]) <= set(sampler)
+    assert set(harnesses["HARNESS_CODEX"]) < set(sampler)
     for model_id, model in sampler.items():
         if model.api == "chat_completions":
-            assert model_id not in harnesses[Harness.CLAUDE]
+            assert model_id not in harnesses["HARNESS_CLAUDE"]
             if model_id != model.provider_model:
-                assert model_id not in harnesses[Harness.CODEX]
+                assert model_id not in harnesses["HARNESS_CODEX"]
     options = {option.model: option for option in app.models.models}
     for name, preset in app.thread_presets.items():
         assert preset.model in harnesses[session_pb2.Harness.Name(preset.harness)], name
@@ -340,7 +339,7 @@ def test_qwen4_chat_picker_and_context() -> None:
     catalog = staging.ENV.app.config.models
     [route] = [route for route in QWEN4_CHAT_ROUTES if route in STAGING_APP_MODELS.central_sampler_chat]
     name = route.id
-    assert {harness for harness, choices in catalog.harnesses.items() if name in choices} == {Harness.CENTRAL_SAMPLER}
+    assert {harness for harness, choices in catalog.harnesses.items() if name in choices} == {"HARNESS_CENTRAL_SAMPLER"}
     [option] = [entry for entry in catalog.models if entry.model == name]
     assert option.default_reasoning_effort == route.default_reasoning_effort
     assert set(option.reasoning_efforts) == set(route.reasoning_efforts)

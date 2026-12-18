@@ -9,7 +9,6 @@ import os
 import pytest_bazel
 
 from agentplane.app.testing.client import Client
-from agentplane.env.runtime.harness import Harness
 from agentplane.proto import event_pb2, session_pb2
 from agentplane.sandboxes.runtimeconfig.model_catalog import ModelCatalog
 from agentplane.session_dispatcher.dispatcher.testing_client import SessionDispatcherClient
@@ -40,7 +39,7 @@ async def _exercise_case(
     case_id = _id((harness, route))
     evidence: dict[str, object] = {"case": case_id, "route": route, "status": "started"}
     try:
-        offered = catalog.harnesses[Harness(session_pb2.Harness.Name(harness))]
+        offered = catalog.harnesses[harness]
         assert route in offered, f"route absent from offered models for {case_id}"
         view = await sandbox("systest-tabbyapi-smoke")
         evidence["sandbox"] = view.name

@@ -9,7 +9,7 @@ from uuid import UUID
 from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from agentplane.env.runtime.harness import Harness
+from agentplane.proto import session_pb2
 
 SUBSET_ROW_LIMIT = 200
 
@@ -20,7 +20,7 @@ class ThreadView(BaseModel):
     id: UUID
     sandbox: str
     sandbox_uid: str | None = None
-    harness: Harness | None
+    harness: session_pb2.Harness.ValueType | None
     model: str | None
     cwd: str | None
     created_at: datetime
@@ -64,13 +64,12 @@ def thread_view_from_proto_json(
     native_value = placement.get("environmentHosted")
     native = native_value if isinstance(native_value, dict) else None
     if native is not None:
-        harness = native.get("harness")
+        harness_name = native.get("harness")
     elif isinstance(placement.get("centralSamplerV1"), dict):
-        harness = Harness.CENTRAL_SAMPLER
+        harness_name = session_pb2.Harness.Name(session_pb2.HARNESS_CENTRAL_SAMPLER)
     else:
-        harness = attachment.get("historicalHarness")
-        if harness == "HARNESS_UNSPECIFIED":
-            harness = None
+        harness_name = attachment.get("historicalHarness")
+    harness = None if harness_name in (None, "HARNESS_UNSPECIFIED") else session_pb2.Harness.Value(str(harness_name))
     feed_statuses = {"FEED_STATUS_ACTIVE": "active", "FEED_STATUS_ENDED": "ended", "FEED_STATUS_FAILED": "failed"}
     feed_status = feed_statuses.get(str(summary.get("feedStatus"))) if attached is not None else None
     return ThreadView.model_validate(

@@ -16,7 +16,6 @@ from pydantic import AnyHttpUrl
 from python.runfiles import Runfiles
 
 from agentplane.egress.settings import CONFIG_FILE_ENV, DATABASE_URL_ENV
-from agentplane.env.runtime.harness import Harness
 from agentplane.mcp_edge import config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
@@ -30,6 +29,7 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
 )
+from agentplane.proto import session_pb2
 
 # Aliased: the MCP edge schema module is also `config_pb2`.
 from agentplane.sampler import config_pb2 as sampler_config
@@ -807,7 +807,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     app_config = mounted_settings.app(docs)
     catalog = ModelCatalog.model_validate(app_config["models"])
     assert "central_sampler" not in app_config["models"]
-    [selected_model] = catalog.harnesses[Harness.CENTRAL_SAMPLER]
+    [selected_model] = catalog.harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER]
 
     deployment = find_resource(docs, "Deployment", central_sampler.NAME)
     pod = deployment["spec"]["template"]["spec"]

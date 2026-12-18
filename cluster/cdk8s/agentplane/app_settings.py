@@ -11,7 +11,6 @@ from more_itertools import one
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
-from agentplane.env.runtime.harness import Harness
 from agentplane.net.peertls.config import (
     APP_URI,
     EGRESS_PROXY_URI,
@@ -97,8 +96,8 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
         for route in models.all
     }
     harnesses = {
-        Harness.CLAUDE: [route.id for route in models.claude],
-        Harness.CODEX: [route.id for route in models.codex],
+        session_pb2.HARNESS_CLAUDE: [route.id for route in models.claude],
+        session_pb2.HARNESS_CODEX: [route.id for route in models.codex],
     }
     if central_sampler_enabled:
         sampler_ids = [route.id for route in models.central_sampler]
@@ -112,7 +111,7 @@ def model_catalog(models: HarnessRoutes, *, central_sampler_enabled: bool = Fals
                     default_reasoning_effort=route.default_reasoning_effort,
                 )
             sampler_ids.append(model_id)
-        harnesses[Harness.CENTRAL_SAMPLER] = sampler_ids
+        harnesses[session_pb2.HARNESS_CENTRAL_SAMPLER] = sampler_ids
     return ModelCatalog(models=list(options.values()), harnesses=harnesses)
 
 
@@ -146,7 +145,7 @@ def write_service_timeouts(settings: config_pb2.Settings) -> None:
 def thread_preset(
     *,
     title: str,
-    harness: Harness,
+    harness: session_pb2.Harness.ValueType,
     model: str,
     cwd: str = f"{WORKSPACE_ROOT}/{{session_id}}",
     reasoning_effort: str | None = None,
@@ -233,7 +232,7 @@ def settings(
         thread_presets={
             _THREAD_PRESET_PUBLIC_CODER_CODEX: thread_preset(
                 title="Public coder / Codex",
-                harness=Harness.CODEX,
+                harness=session_pb2.HARNESS_CODEX,
                 model=thread_preset_codex_model.id,
                 reasoning_effort="medium",
                 instructions=_PUBLIC_CODER_INSTRUCTIONS,

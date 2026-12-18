@@ -11,7 +11,7 @@ from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
-from agentplane.env.runtime.harness import Harness
+from agentplane.proto import session_pb2
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
 from cluster.cdk8s import agent_access_profiles, headlamp
 from cluster.cdk8s.agentplane import gaffer_archive, kubernetes_account_ref
@@ -153,7 +153,7 @@ def config(
     cfg.thread_presets[_THREAD_PRESET_HAKU_CODEX].CopyFrom(
         thread_preset(
             title="Haku",
-            harness=Harness.CENTRAL_SAMPLER,
+            harness=session_pb2.HARNESS_CENTRAL_SAMPLER,
             model=HAKU_MODEL_ROUTE.id,
             cwd="/state/workspaces/{session_id}/haku-state",
             reasoning_effort=HAKU_REASONING_EFFORT,
@@ -206,7 +206,7 @@ def config(
     cfg.thread_presets[_THREAD_PRESET_FINANCE_AGENT_CODEX].CopyFrom(
         thread_preset(
             title="Finance agent / Codex",
-            harness=Harness.CODEX,
+            harness=session_pb2.HARNESS_CODEX,
             model=GPT6_LUNA_RESPONSES.id,
             cwd="/state/workspaces/{session_id}/finance-agent",
             reasoning_effort="medium",
@@ -267,7 +267,10 @@ def config(
             inbox_preset.policy_sets.append(send_to(group))
     cfg.thread_presets["firecracker-codex"].CopyFrom(
         thread_preset(
-            title="Firecracker / Codex", harness=Harness.CODEX, model=GPT6_LUNA_RESPONSES.id, reasoning_effort="medium"
+            title="Firecracker / Codex",
+            harness=session_pb2.HARNESS_CODEX,
+            model=GPT6_LUNA_RESPONSES.id,
+            reasoning_effort="medium",
         )
     )
     cfg.sandbox_preset_list.append(

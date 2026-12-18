@@ -28,7 +28,7 @@ py_library(
     srcs = ["launch_preset.py"],
     deps = [
         "//agentplane/app:public_config_pb2",
-        "//agentplane/env/runtime:harness",
+        "//agentplane/proto:session_pb2",
         "@pypi//protobuf",
     ],
 )
@@ -170,9 +170,9 @@ py_test(
         ":rendered_fixture",
         "//:conftest",
         "//agentplane/egress:settings",
-        "//agentplane/env/runtime:harness",
         "//agentplane/mcp_edge:config_pb2",
         "//agentplane/net/peertls:config",
+        "//agentplane/proto:session_pb2",
         "//agentplane/sampler:config_pb2",
         "//agentplane/sandboxes/runtimeconfig:model_catalog",
         "//agentplane/system_tests:conftest",
@@ -274,7 +274,6 @@ py_library(
         "//agentplane/app:config_pb2",
         "//agentplane/app:public_config_pb2",
         "//agentplane/env:config_pb2",
-        "//agentplane/env/runtime:harness",
         "//agentplane/identity/operator:config_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",

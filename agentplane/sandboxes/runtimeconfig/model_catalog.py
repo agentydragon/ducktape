@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from typing import Annotated
 
-from agentplane.env.runtime.harness import Harness
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+
+from agentplane.proto import session_pb2
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
+
+
+def _harness_value(name: object) -> object:
+    """JSON and YAML key the catalog by Harness enum name."""
+    return session_pb2.Harness.Value(name) if isinstance(name, str) else name
 
 
 class ModelOption(BaseModel):
@@ -37,34 +44,24 @@ class ModelCatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     models: list[ModelOption]
-    harnesses: dict[Harness, list[str]]
+    harnesses: dict[Annotated[session_pb2.Harness.ValueType, BeforeValidator(_harness_value)], list[str]]
 
     @model_validator(mode="after")
-    def _check_consistency(self) -> ModelCatalog:
-        ids = [option.model for option in self.models]
-        if len(ids) != len(set(ids)):
-            raise ValueError(f"ModelCatalog.models has duplicate model ids: {ids}")
-        known = set(ids)
-        for option in self.models:
-            if len(option.reasoning_efforts) != len(set(option.reasoning_efforts)):
-                raise ValueError(f"Model {option.model!r} has duplicate reasoning efforts")
-            if (
-                option.default_reasoning_effort is not None
-                and option.default_reasoning_effort not in option.reasoning_efforts
-            ):
-                raise ValueError(
-                    f"Model {option.model!r} default reasoning effort {option.default_reasoning_effort!r} "
-                    f"is not in reasoning_efforts {option.reasoning_efforts}"
-                )
+    def _check_known_models(self) -> ModelCatalog:
+        """The one catalog rule `catalog.proto` leaves to Go and here; protovalidate checks the rest where the
+        catalog is rendered (`cluster/cdk8s/config_format.py`) and loaded."""
+        known = {option.model for option in self.models}
         for harness, referenced in self.harnesses.items():
             if unknown := [model for model in referenced if model not in known]:
-                raise ValueError(f"{harness} references models outside ModelCatalog.models: {unknown}")
+                raise ValueError(
+                    f"{session_pb2.Harness.Name(harness)} references models outside ModelCatalog.models: {unknown}"
+                )
         return self
 
     def config(self) -> catalog_pb2.ModelCatalog:
         message = catalog_pb2.ModelCatalog(models=[option.config() for option in self.models])
         for harness, models in self.harnesses.items():
-            message.harnesses[harness].extend(models)
+            message.harnesses[session_pb2.Harness.Name(harness)].extend(models)
         return message
 
 

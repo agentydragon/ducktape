@@ -24,7 +24,6 @@ from agentplane.app.testing import history_reads as history_reads_module
 from agentplane.app.testing.client import Client
 from agentplane.app.testing.history_reads import SessionEventReader
 from agentplane.app.testing.models import thread_view_from_proto_json
-from agentplane.env.runtime.harness import Harness as NamedHarness
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.grpc.calls import ServiceError
 from agentplane.history_service.api.history import history_service_pb2
@@ -48,19 +47,19 @@ Connection = Callable[[int, asyncio.StreamWriter], Awaitable[None]]
                 }
             },
             None,
-            NamedHarness.CODEX,
+            session_pb2.HARNESS_CODEX,
         ),
         (
             {"placement": {"centralSamplerV1": {"executorEnvironment": {"name": "sandbox", "uid": "uid"}}}},
             None,
-            NamedHarness.CENTRAL_SAMPLER,
+            session_pb2.HARNESS_CENTRAL_SAMPLER,
         ),
-        ({}, "HARNESS_CLAUDE", NamedHarness.CLAUDE),
+        ({}, "HARNESS_CLAUDE", session_pb2.HARNESS_CLAUDE),
         ({}, None, None),
     ],
 )
 def test_thread_view_preserves_typed_or_historical_harness(
-    spec: dict[str, object], historical_harness: str | None, want: NamedHarness | None
+    spec: dict[str, object], historical_harness: str | None, want: session_pb2.Harness.ValueType | None
 ) -> None:
     attachment: dict[str, object] = {"spec": spec}
     if historical_harness is not None:
