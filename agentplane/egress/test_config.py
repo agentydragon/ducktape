@@ -70,7 +70,7 @@ def test_policy_service_caller_is_the_proxy() -> None:
 def test_proxy_timeouts_are_required_and_positive(field: str, zero: Settings) -> None:
     settings = _settings()
     settings.ClearField(field)
-    assert _rule_ids(settings) == {f"settings.{field}_required"}
+    assert _rule_ids(settings) == {"required"}
     settings.MergeFrom(zero)
     assert _rule_ids(settings) == {"duration.gt"}
 

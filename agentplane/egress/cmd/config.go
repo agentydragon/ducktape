@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -33,7 +32,7 @@ type config struct {
 	githubAPI      githubAPI
 }
 
-// durations are the settings' Duration-or-legacy-number fields, resolved once. Zero PostgreSQL durations mean no
+// durations are the settings' Duration fields, resolved once. Zero PostgreSQL durations mean no
 // postgres block.
 type durations struct {
 	idleTimeout, readHeaderTimeout, decisionRetention               time.Duration
@@ -67,14 +66,12 @@ func resolveGitHubAPI(s *egressconfig.Settings) githubAPI {
 func resolveDurations(s *egressconfig.Settings) durations {
 	postgres := s.GetPostgres()
 	return durations{
-		idleTimeout:       protosettings.Duration(s.GetIdleTimeout(), s.GetIdleTimeoutSeconds(), time.Second),
-		readHeaderTimeout: protosettings.Duration(s.GetReadHeaderTimeout(), s.GetReadHeaderTimeoutSeconds(), time.Second),
-		decisionRetention: cmp.Or(
-			protosettings.Duration(s.GetDecisionRetention(), s.GetDecisionRetentionDays(), 24*time.Hour), 7*24*time.Hour,
-		),
-		postgresCancelTimeout: protosettings.Duration(postgres.GetCancelTimeout(), postgres.GetCancelTimeoutSeconds(), time.Second),
-		postgresSetupTimeout:  protosettings.Duration(postgres.GetSetupTimeout(), postgres.GetSetupTimeoutSeconds(), time.Second),
-		postgresDrainGrace:    protosettings.Duration(postgres.GetDrainGrace(), postgres.GetDrainGraceSeconds(), time.Second),
+		idleTimeout:           s.GetIdleTimeout().AsDuration(),
+		readHeaderTimeout:     s.GetReadHeaderTimeout().AsDuration(),
+		decisionRetention:     protosettings.DurationOr(s.GetDecisionRetention(), 7*24*time.Hour),
+		postgresCancelTimeout: postgres.GetCancelTimeout().AsDuration(),
+		postgresSetupTimeout:  postgres.GetSetupTimeout().AsDuration(),
+		postgresDrainGrace:    postgres.GetDrainGrace().AsDuration(),
 	}
 }
 
