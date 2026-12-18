@@ -235,11 +235,16 @@ _GOOGLE_MCP_ORIGIN = f"http://{google_mcp.SERVICE.authority}"
 _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.json"
 
 
-# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode.
-# Direct OpenAI API routes use Responses Lite for remote compaction, while preserving
-# the OpenAI API's JSON exec and reasoning-effort contract. Other third-party routes
-# use standard Responses with JSON exec.
+# ChatGPT-subscription Codex routes use Responses Lite and freeform Code mode. They cannot
+# continue a previous response over HTTP: CLIProxyAPI forces `store: false` and drops
+# `previous_response_id`. Direct OpenAI API routes use Responses Lite for remote compaction,
+# while preserving the OpenAI API's JSON exec and reasoning-effort contract; they keep each
+# response and send only the items added since it. Other third-party routes use standard
+# Responses with JSON exec.
 _LITE_RESPONSES = sampler_config.Responses(dialect="lite")
+_OPENAI_API_RESPONSES = sampler_config.Responses(
+    dialect="lite", store=True, continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
+)
 _STANDARD_RESPONSES = sampler_config.Responses(dialect="standard")
 _ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
     max_tokens=32_768,
@@ -864,8 +869,10 @@ def environment() -> Environment:
                             else subscription_compaction_tokens.get(route)
                         ),
                         responses=(
-                            _LITE_RESPONSES
-                            if route.upstream.provider in (Provider.CHATGPT, Provider.OPENAI)
+                            _OPENAI_API_RESPONSES
+                            if route.upstream.provider == Provider.OPENAI
+                            else _LITE_RESPONSES
+                            if route.upstream.provider == Provider.CHATGPT
                             else _STANDARD_RESPONSES
                         ),
                         exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",

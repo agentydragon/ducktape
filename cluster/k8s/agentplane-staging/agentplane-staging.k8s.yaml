@@ -6022,7 +6022,9 @@ data:
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "lite"
+            "dialect": "lite",
+            "store": true,
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
@@ -6044,7 +6046,9 @@ data:
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "lite"
+            "dialect": "lite",
+            "store": true,
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
@@ -6066,7 +6070,9 @@ data:
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "lite"
+            "dialect": "lite",
+            "store": true,
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
@@ -6087,7 +6093,9 @@ data:
           "auto_compact_tokens": 829800,
           "api": "responses",
           "responses": {
-            "dialect": "lite"
+            "dialect": "lite",
+            "store": true,
+            "continuation": "RESPONSES_CONTINUATION_PREVIOUS_RESPONSE"
           },
           "exec_encoding": "json",
           "reasoning_efforts": [
