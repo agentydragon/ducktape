@@ -192,12 +192,8 @@ message RuntimeProxy {
   reserved 10;
   reserved assignment_canary_uids;
 
-  // How often to send a complete observation snapshot. Default 5s.
-  google.protobuf.Duration report_interval = 7 [(buf.validate.field).duration.gt = {}];
-  // Drop freshness and fence silent streams after this delay. Default 30s.
-  google.protobuf.Duration report_timeout = 8 [(buf.validate.field).duration.gt = {}];
-  // Keep stale observations visible for this long from the last report. Default 5m.
-  google.protobuf.Duration report_retention = 9 [(buf.validate.field).duration.gt = {}];
+  reserved 7, 8, 9;
+  reserved report_interval, report_timeout, report_retention;
 
   // Retired; a file still carrying it gets the unknown-key warning.
   reserved 6;

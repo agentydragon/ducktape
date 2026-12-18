@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -21,12 +20,12 @@ import (
 const runtimeAssignmentChunk = 64
 
 // checkRuntimeAssignmentCaller keeps workload identities and delegated service calls out of this diagnostic API.
-func checkRuntimeAssignmentCaller(ctx context.Context) error {
+func checkRuntimeAssignmentCaller(ctx context.Context, allowProxy bool) error {
 	admission, err := auth.Admitted(ctx)
 	if err != nil {
 		return err
 	}
-	if caller, ok := admission.(auth.ServiceAdmission); !ok || caller.Caller.SPIFFEID != peertls.AppURI {
+	if caller, ok := admission.(auth.ServiceAdmission); !ok || caller.Caller.SPIFFEID != peertls.AppURI && !(allowProxy && caller.Caller.SPIFFEID == peertls.RuntimeProxyURI) {
 		return status.Error(codes.PermissionDenied, "Runtime assignments require the App service peer")
 	}
 	return nil
@@ -60,7 +59,7 @@ func runtimeAssignment(sandbox *sandboxapi.Sandbox) (*environmentpb.RuntimeAssig
 // ListRuntimeAssignments returns one bounded page from the controller's namespace. Sandboxes without an
 // assignment are omitted; an assignment with an empty incarnation UID is retained as a withdrawal.
 func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environmentpb.ListRuntimeAssignmentsRequest) (*environmentpb.ListRuntimeAssignmentsResponse, error) {
-	if err := checkRuntimeAssignmentCaller(ctx); err != nil {
+	if err := checkRuntimeAssignmentCaller(ctx, false); err != nil {
 		return nil, err
 	}
 	if request == nil || request.GetLimit() < 1 || request.GetLimit() > maxLimit {
@@ -83,18 +82,12 @@ func (s *Service) ListRuntimeAssignments(ctx context.Context, request *environme
 			response.Items = append(response.Items, assignment)
 		}
 	}
-	response.Gateways, err = s.compareReports(ctx, response.Items)
-	if err != nil {
-		return nil, err
-	}
 	return response, nil
 }
 
 // GetRuntimeAssignment reads the assignment from the exact current Environment row.
 func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environmentpb.GetRuntimeAssignmentRequest) (*environmentpb.GetRuntimeAssignmentResponse, error) {
-	// RuntimeProxy may revalidate its watch but never receives operator diagnostics.
-	proxy := checkReporter(ctx) == nil
-	if err := checkRuntimeAssignmentCaller(ctx); !proxy && err != nil {
+	if err := checkRuntimeAssignmentCaller(ctx, true); err != nil {
 		return nil, err
 	}
 	if request == nil || request.GetEnvironmentUid() == "" {
@@ -121,68 +114,34 @@ func (s *Service) GetRuntimeAssignment(ctx context.Context, request *environment
 	if assignment == nil {
 		return nil, status.Error(codes.NotFound, "Runtime assignment not found")
 	}
-	if proxy {
-		return &environmentpb.GetRuntimeAssignmentResponse{Assignment: assignment}, nil
-	}
-	if _, err := s.compareReports(ctx, []*environmentpb.RuntimeAssignment{assignment}); err != nil {
-		return nil, err
-	}
 	return &environmentpb.GetRuntimeAssignmentResponse{Assignment: assignment}, nil
 }
 
-// WatchRuntimeAssignments sends full replacement snapshots on record changes and periodically to RuntimeProxy
-// callers, so a quiet but stalled watch is distinguishable from a healthy one. App callers also receive report
-// diagnostics and refresh when report liveness expires.
+// WatchRuntimeAssignments sends full replacement snapshots on record changes and every five seconds.
 func (s *Service) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerStreamingServer[environmentpb.WatchRuntimeAssignmentsResponse]) error {
 	ctx := stream.Context()
-	var reports <-chan struct{}
-	var expiry <-chan time.Time
-	if err := checkRuntimeAssignmentCaller(ctx); err != nil {
-		if peerErr := checkReporter(ctx); peerErr != nil {
-			return err
-		}
-	} else {
-		changes, stop, err := s.records.SubscribeReports()
-		if err != nil {
-			return watchFailure(ctx, err)
-		}
-		defer stop()
-		reports = changes
-		// An abruptly lost reporter may expire without a final notification.
-		ticker := time.NewTicker(s.reportTiming.Timeout)
-		defer ticker.Stop()
-		expiry = ticker.C
+	if err := checkRuntimeAssignmentCaller(ctx, true); err != nil {
+		return err
 	}
-	var refresh <-chan time.Time
-	if reports == nil {
-		// Runtime proxies consume a change-only inventory. Periodic complete snapshots let them distinguish
-		// a healthy quiet stream from a silently stalled control-plane watch.
-		interval := s.reportTiming.Interval
-		if interval <= 0 {
-			interval = recordstore.DefaultReportTiming().Interval
-		}
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		refresh = ticker.C
+	interval := s.assignmentInterval
+	if interval <= 0 {
+		interval = 5 * time.Second
 	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	changed, stop, err := s.records.Subscribe()
 	if err != nil {
 		return watchFailure(ctx, err)
 	}
 	defer stop()
 	for {
-		if err := s.sendRuntimeAssignmentSnapshot(ctx, reports != nil, stream.Send); err != nil {
+		if err := s.sendRuntimeAssignmentSnapshot(ctx, stream.Send); err != nil {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return status.FromContextError(ctx.Err()).Err()
-		case <-expiry:
-		case <-refresh:
-		case _, ok := <-reports:
-			if !ok {
-				return watchFailure(ctx, errors.New("Runtime report listener stopped"))
-			}
+		case <-ticker.C:
 		case _, ok := <-changed:
 			if !ok {
 				return watchFailure(ctx, errors.New("Runtime assignment listener stopped"))
@@ -191,7 +150,7 @@ func (s *Service) WatchRuntimeAssignments(_ *emptypb.Empty, stream grpc.ServerSt
 	}
 }
 
-func (s *Service) sendRuntimeAssignmentSnapshot(ctx context.Context, diagnostics bool, send func(*environmentpb.WatchRuntimeAssignmentsResponse) error) error {
+func (s *Service) sendRuntimeAssignmentSnapshot(ctx context.Context, send func(*environmentpb.WatchRuntimeAssignmentsResponse) error) error {
 	items := make([]*environmentpb.RuntimeAssignment, 0, runtimeAssignmentChunk)
 	after := ""
 	for {
@@ -213,14 +172,6 @@ func (s *Service) sendRuntimeAssignmentSnapshot(ctx context.Context, diagnostics
 		}
 		after = next
 	}
-	var gateways []*environmentpb.GatewayStatus
-	if diagnostics {
-		var err error
-		gateways, err = s.compareReports(ctx, items)
-		if err != nil {
-			return err
-		}
-	}
 	for start := 0; start < len(items); start += runtimeAssignmentChunk {
 		end := min(start+runtimeAssignmentChunk, len(items))
 		frame := &environmentpb.WatchRuntimeAssignmentsResponse{
@@ -231,6 +182,6 @@ func (s *Service) sendRuntimeAssignmentSnapshot(ctx context.Context, diagnostics
 		}
 	}
 	return sendEnvironmentWatch(ctx, send, &environmentpb.WatchRuntimeAssignmentsResponse{
-		Gateways: gateways, Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
+		Frame: &environmentpb.WatchRuntimeAssignmentsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},
 	})
 }

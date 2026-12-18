@@ -54,7 +54,7 @@ func (s *Store) Listen(ctx context.Context) error {
 	if s.changes != nil {
 		return errors.New("Sandbox record store is already listening")
 	}
-	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel, reportChannel)
+	hub, err := wakeups.Listen(ctx, s.databaseURL, Channel, TemplateChannel)
 	if err != nil {
 		return fmt.Errorf("listen to Sandbox record changes: %w", err)
 	}
