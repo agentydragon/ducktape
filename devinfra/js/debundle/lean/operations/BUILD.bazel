@@ -3152,6 +3152,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyAll_preservesPublicExports",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
+        "EsmSplit.Approaches.Operations.GraphState.FromBatchPlan",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
