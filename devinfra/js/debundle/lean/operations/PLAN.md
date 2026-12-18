@@ -344,13 +344,12 @@ other callers of each law.
       can put a snapshot ahead of the object it reads. Require the same
       behavior with either naming, including a cycle through a deferred
       closure. Keep authored orders fixed and check actual traversal.
-- [ ] **L10** Resolve [interleaved private helpers](ENGINEERING_LOG.md#2026-12-17-interleaved-private-helpers).
-      Preserve the original claims before inferring helpers. Identical
-      expanded rows can come from a required pin or an inferred helper.
+- [x] **L10** Route [interleaved private helpers](ENGINEERING_LOG.md#2026-12-17-interleaved-private-helpers).
       [Checked runs](https://github.com/agentydragon/ducktape/pull/26160)
-      preserve the named claims in all five D3 builds. Verify that binding
-      comments follow the helper to its physical file. Keep module comments
-      on the canonical file. Reject stale keys and path collisions.
+      retain the original claims and distinguish explicit pins from inferred
+      helpers across five D3 builds. The [CLI control](authored_spec_test.mjs)
+      keeps module comments on the canonical file and moves binding comments
+      with their declarations. Stale keys and path collisions still refuse.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).

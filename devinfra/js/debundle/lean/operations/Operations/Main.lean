@@ -664,7 +664,7 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
           throw (IO.userError "accepted callback IDs differ from the retained selector operations")
         return ⟨fun _ _ => ⟨full.1, full.2.1, full.2.2, pinned⟩⟩
     let ⟨evidence, source⟩ ← names.state.report guarantees levels
-    let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
+    let comments ← IO.ofExcept (SpecComments.ofAuthored (routes.map (·.logical)))
     publishGraph (comments := comments) guarantees ⟨names.state, evidence.down, source⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
       (fun tree actual => NamedSlices.Delivered routes excluded resolved run failed plan tree actual ∧

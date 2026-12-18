@@ -41,14 +41,16 @@ def physical (old : SelectorResolution.Checked files) (slices : List Slice) :
 
 /-- A physical request keeps the checked logical assignment that authorized it. -/
 structure Routed (files : GraphInput) where
+  /-- Annotation names belong to the logical module, before its pins are partitioned. -/
+  logical : SelectorResolution.Checked files
   checked : SelectorResolution.Checked files
   slices : Option (List Slice)
   authorized : ∀ ss, slices = some ss →
     ∃ file spec, ∃ origin : SelectorResolution.WithOrigins files file spec, ∃ enabled,
-      Valid origin enabled ss ∧ physical origin.checked ss = .ok checked
+      logical = origin.checked ∧ Valid origin enabled ss ∧ physical logical ss = .ok checked
 
 def Routed.plain (checked : SelectorResolution.Checked files) : Routed files :=
-  ⟨checked, none, by simp⟩
+  ⟨checked, checked, none, by simp⟩
 
 /-- Once a plan has been selected, refuse any invalid route instead of falling
 back to the original layout. -/
@@ -58,10 +60,10 @@ def projectSlices (origin : SelectorResolution.WithOrigins files file spec) (ena
   match h : physical origin.checked slices with
   | .error why => throw why
   | .ok checked =>
-    return ⟨checked, some slices, by
+    return ⟨origin.checked, checked, some slices, by
       intro ss same
       cases same
-      exact ⟨file, spec, origin, enabled, valid, h⟩⟩
+      exact ⟨file, spec, origin, enabled, rfl, valid, h⟩⟩
 
 def project (origin : SelectorResolution.WithOrigins files file spec) (enabled : List String) :
     Except String (Routed files) := do

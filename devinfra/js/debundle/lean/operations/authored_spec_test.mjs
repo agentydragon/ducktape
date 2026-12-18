@@ -184,7 +184,15 @@ import_order: {main: [rest, middle, quantile]}
   writeFileSync(path.join(owners, "main/middle.yaml"), "members: [{selector: {export: middle}}]");
   const quantileSpec = path.join(owners, "main/quantile.yaml");
   const config = "private_helpers: true\nmembers: [{selector: {export: quantile}}]";
-  writeFileSync(quantileSpec, config);
+  const annotated =
+    config +
+    `
+comment: Quantile module
+annotations:
+  helper: {comment: Increment input}
+  quantile: {comment: Public entry}
+`;
+  writeFileSync(quantileSpec, annotated);
   const split = (name) => run(name, { entry, owners, spec });
   const good = split("private-helper-runs-good");
   certified(good);
@@ -194,6 +202,20 @@ import_order: {main: [rest, middle, quantile]}
     quantile: [2],
   });
   assert.equal((await load(good.out, "main.js")).quantile(), 41);
+
+  const helper = readFileSync(path.join(good.out, "main/quantile-part-0.mjs"), "utf8");
+  const canonical = readFileSync(path.join(good.out, "main/quantile.mjs"), "utf8");
+  assert.match(helper, /\/\/ Increment input\nfunction helper\(/);
+  assert.doesNotMatch(helper, /Quantile module|Public entry/);
+  assert.match(canonical, /^\/\/ Quantile module\n/);
+  assert.match(canonical, /\/\/ Public entry\nfunction quantile\(/);
+  assert.doesNotMatch(canonical, /Increment input/);
+
+  writeFileSync(quantileSpec, annotated.replace("helper:", "stale:"));
+  const stale = split("stale-helper-annotation");
+  assert.equal(stale.status, 1);
+  assert.match(stale.verdict.reason, /annotation stale names 0 members/);
+  assert.equal(existsSync(stale.out), false);
 
   // The fallback cannot trade an explicit pin for a helper-only sibling.
   writeFileSync(
