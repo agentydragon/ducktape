@@ -39,4 +39,12 @@ The 52 groups comprise 51 D3 Shape files and D3 Path's implementation.
 The entry retains the public export list. Paths under `main/` omit the
 upstream `src/` prefix and use lowercase stems and the `.mjs` extension.
 The D3 Path dependency lives in `d3_path/path.mjs`.
-The spec names 132 module bindings. Function-local names remain minified.
+The spec names 132 module bindings using 38 public export pins and 79
+binding patterns. Another 19 patterns claim statements. Function-local
+names remain minified.
+
+The [link selectors](modules/main/link/index.yaml) pin the three public
+link factories by export name. Each pattern ends with an export list that
+identifies the factory whose call to `link` supplies the private curve.
+This distinguishes the horizontal and vertical curves even though their
+factories have the same shape.

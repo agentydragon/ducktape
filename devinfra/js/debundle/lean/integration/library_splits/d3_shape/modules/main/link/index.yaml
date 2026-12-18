@@ -1,3 +1,7 @@
+members:
+  - selector: { export: linkHorizontal }
+  - selector: { export: linkVertical }
+  - selector: { export: linkRadial }
 source_matches:
   - match: |
       function link(curve) {
@@ -7,20 +11,14 @@ source_matches:
       }
     bindings: [link, linkSource, linkTarget]
   - match: |
-      function curveHorizontal(ctx, x0, y0, x1, y1) {
-        ctx.moveTo(ARGS), ctx.bezierCurveTo(EXPR, y0, x0, y1, ARGS);
-      }
+      function factory() { return link(curveHorizontal); }
+      export {factory as linkHorizontal};
     bindings: [curveHorizontal]
   - match: |
-      function curveVertical(ctx, x0, y0, x1, y1) {
-        ctx.moveTo(ARGS), ctx.bezierCurveTo(x0, EXPR, x1, y0, ARGS);
-      }
+      function factory() { return link(curveVertical); }
+      export {factory as linkVertical};
     bindings: [curveVertical]
-  - match: "function curveLinkRadial(ctx, a, r, b, s) { AST_CONTAINS_BINDING(pointRadial); STMT_LIST; }"
+  - match: |
+      function factory() { var draw = link(curveLinkRadial); STMT_LIST; }
+      export {factory as linkRadial};
     bindings: [curveLinkRadial]
-  - match: "function linkHorizontal() { return link(curveHorizontal); }"
-    bindings: [linkHorizontal]
-  - match: "function linkVertical() { return link(curveVertical); }"
-    bindings: [linkVertical]
-  - match: "function linkRadial() { var draw = link(curveLinkRadial); STMT_LIST; }"
-    bindings: [linkRadial]
