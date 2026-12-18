@@ -19,7 +19,6 @@ import {
   CreateEnvironmentResponseSchema,
   type CreateEnvironmentRequest,
   type EnvironmentDescriptor,
-  type GatewayStatus,
   type RuntimeAssignment,
   EnvironmentMutationRequestSchema,
   EnvironmentIdentityRecordSchema,
@@ -35,7 +34,7 @@ import {
 } from "../../../environments/v1/environment_service_pb";
 import type { EnvironmentRuntimeStatus } from "../../../proto/session_pb";
 
-export type { RuntimeAssignment, GatewayStatus };
+export type { RuntimeAssignment };
 
 /** One exact Environment incarnation: the UID selects it, the name labels it. A descriptor is one. */
 export type EnvironmentRef = Pick<EnvironmentDescriptor, "uid" | "name">;
@@ -95,10 +94,7 @@ export async function getRuntimeDiagnostics(target: EnvironmentRef): Promise<Env
 }
 
 /** Read every page of the EnvironmentService Runtime assignment inventory. */
-export async function listRuntimeAssignments(
-  signal?: AbortSignal
-): Promise<{ items: RuntimeAssignment[]; gateways: GatewayStatus[] }> {
-  let gateways: GatewayStatus[] = [];
+export async function listRuntimeAssignments(signal?: AbortSignal): Promise<{ items: RuntimeAssignment[] }> {
   const items: RuntimeAssignment[] = [];
   const seenTokens = new Set<string>();
   let pageToken = "";
@@ -109,7 +105,6 @@ export async function listRuntimeAssignments(
       ListRuntimeAssignmentsResponseSchema,
       await environmentJSON(`/upstream/environments/v1/runtime-assignments?${query}`, { signal })
     );
-    if (!pageToken) gateways = page.gateways;
     items.push(...page.items);
     pageToken = page.nextPageToken;
     if (pageToken && seenTokens.has(pageToken)) {
@@ -117,7 +112,7 @@ export async function listRuntimeAssignments(
     }
     if (pageToken) seenTokens.add(pageToken);
   } while (pageToken);
-  return { items, gateways };
+  return { items };
 }
 
 const environmentPath = (target: EnvironmentRef): string =>

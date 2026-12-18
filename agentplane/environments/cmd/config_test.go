@@ -277,10 +277,8 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	}
 
 	invalid := map[string]string{
-		"timeout before heartbeat": environmentRuntimeProxySettings + "    report_interval: 10s\n    report_timeout: 8s\n",
-		"retention before timeout": environmentRuntimeProxySettings + "    report_retention: 15s\n",
-		"missing runner security":  "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
-		"invalid security mode":    strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
+		"missing runner security": "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
+		"invalid security mode":   strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
 	}
 	for _, field := range []string{"readers", "controller_callers"} {
 		invalid[field+" service ID"] = environmentRuntimeProxySettings + "    " + field + ": [spiffe://agentplane/unknown]\n"

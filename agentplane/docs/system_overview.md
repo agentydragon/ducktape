@@ -575,7 +575,7 @@ flowchart LR
     history[History ingress]
     sandboxctl -->|lifecycle + diagnostics / HarnessHost / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
     runtimeGateway[Standalone Runtime Gateway: health and shadow observations]
-    runtimeGateway -->|RuntimeProxy SVID: WatchRuntimeAssignments and ReportRuntimeObservations| sandboxctl
+    runtimeGateway -->|RuntimeProxy SVID: WatchRuntimeAssignments| sandboxctl
     runtimeGateway -->|authenticated WatchState for the assigned endpoint| runtime
     policy_api[PolicyService]
     sandboxctl -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
