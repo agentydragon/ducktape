@@ -2841,15 +2841,12 @@ flowchart TD
     BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
     HTTP_BODY_MIGRATION[In progress: guarded History-only HTTP cleanup]
     BACKUP_RESTORE_HOLD -. no proof or deletion trial .-> SAMPLER_JOURNAL_RETENTION_DESIGN
-    HTTP_CAPTURE_STOP[Roll out capture-free Sampler and History]
-    HTTP_CAPTURE_STOP -->|old binaries drained| HTTP_BODY_LEGACY_RETIREMENT[Drop detached body tables and obsolete configuration]
-    HTTP_BODY_MIGRATION -->|verified inline cleanup| HTTP_BODY_LEGACY_RETIREMENT
+    HTTP_BODY_MIGRATION -->|verified inline cleanup| HTTP_BODY_LEGACY_RETIREMENT[Drop detached body tables]
     HTTP_BODY_MIGRATION -->|complete scans, resolve skips, then repeat exact audit| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|eligible prefix for a trial| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
-    PROVIDER_EVIDENCE_INVENTORY[Measure duplicate provider evidence by API]
-    PROVIDER_EVIDENCE_INVENTORY -->|readers and lifetimes for final review| PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
+    PROVIDER_DIAGNOSTICS_DESIGN[Decision: whether and where to keep provider exchanges]
     LANGFUSE_ATTEMPT_LINKS[Evaluate links from Sampler attempts to Langfuse] -->|trace coverage for final review| PROVIDER_DIAGNOSTICS_DESIGN
-    PROVIDER_EVIDENCE_INVENTORY -->|required fields per API| SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
+    SAMPLER_RESULT_DEDUP[Evaluate smaller completed provider results]
     SAMPLER_CONTEXT_RETENTION[Measure the minimum state needed to continue hosted Sessions]
     JOURNAL_TOOL_CATALOG_DEDUP[Compare shared tool catalogs with packed events]
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
@@ -2881,13 +2878,6 @@ not establish current backup coverage or recoverability. The current cleanup gua
 reading is not a base-backup or restore check. Keep Sampler journal deletion and retirement of its rollback path
 gated until the operator changes direction and fresh recovery evidence exists.
 
-### `PROVIDER_EVIDENCE_INVENTORY` — measure duplicate provider evidence
-
-**Ready.** For each [provider API](storage_representations.md#inventory-completed-provider-attempts),
-report retained bytes, readers and required lifetimes by representation. Identify what can
-be referenced or omitted safely. Account for
-[trace retention](storage_representations.md#restore-archive-headroom) and copies left after retiring raw HTTP capture. Independent of the historical cleanup.
-
 ### `LANGFUSE_ATTEMPT_LINKS` — open one Sampler attempt in Langfuse
 
 **Ready for evaluation. No prerequisites.** Starting from a Session or journal entry, can an
@@ -2913,14 +2903,15 @@ is deferred until a debugging case requires it. The ownership and lifetimes of p
 records and completed intents remain open. Distinguish reconstructed requests from exact bytes.
 
 Draft the [harness policy](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness)
-now. Use the inventory and Langfuse coverage for final review. Record what Claude Code, Codex
+now. Use the [evidence inventory](../debug/2026_12_18_sampler_storage.md#readers-and-lifetimes)
+and Langfuse coverage for final review. Record what Claude Code, Codex
 and central Sampler expose, who can inspect each copy, how handoff, expiry and Session deletion
 work, and which records must survive for continuation and recovery. Decide the lifetime of
 completed intents separately from their diagnostic payloads.
 
 ### `SAMPLER_RESULT_DEDUP` — evaluate smaller completed provider results
 
-**Unscheduled.** Use each API's inventory to compare a compact outcome plus references
+**Unscheduled.** Use the [API inventory](../debug/2026_12_18_sampler_storage.md#evidence-by-api) to compare a compact outcome plus references
 with the [current result copies](storage_representations.md#minimize-completed-results).
 Start with OpenAI's `response.completed`, the sampling result event and `sampler_intent.result_json`.
 Measure net stored bytes and WAL. Demonstrate equivalent reads, export and crash recovery
@@ -2996,34 +2987,21 @@ would allow zero local tail after verified handoff in the minimal deployment.
 A checkpoint alone cannot justify deletion.
 The audit authorizes neither protection nor reclamation.
 
-### `HTTP_CAPTURE_STOP` — stop recording provider HTTP bodies
+### `HTTP_BODY_MIGRATION` — verify the final History cleanup
 
-**Staging, December 17.** [Capture and retention are disabled](https://github.com/agentydragon/ducktape/pull/25726).
-Both Deployments rolled. At 10:44 UTC the caught-up replica reported zero rows in both
-detached body tables. The legacy inline scan is separate and still running.
-Roll out the capture-free binaries while the old configuration still parses. Verify that
-new attempts retain parsed evidence and can continue without creating wire events. Keep
-the pinned cleanup image available through verification.
+**Staging, December 18 UTC.** The first pass finished with zero failures and 1,081,417 bodies
+inside its seven-day window. The second pass started at 01:26 with retention disabled.
+Keep the 88 GiB archive guard. Check fresh disk metrics on pauses. Reconcile the final body
+count, writer exclusions, retained bodies and skipped ranges against the
+[migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
+This does not authorize journal deletion.
 
-### `HTTP_BODY_MIGRATION` — finish the legacy HTTP body cleanup
+### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
 
-**Staging, December 17 UTC.** Former-writer repair and verification finished. After a
-primary change the History-only apply restarted at 06:09 UTC. At 23:41 UTC the Job had resumed after an
-archive-space pause and reported 92.9% of estimated work, 291 skipped Sessions and zero
-failures. If it pauses again, check free space on each archive disk against the 88 GiB
-guard and verify progress resumes without lowering the threshold. Inspect the final counters for unmatched writers,
-retained inline bodies and skipped ranges. The running process loaded the earlier seven-day
-window. Follow the [migration checklist](storage_representations.md#complete-the-historical-http-body-migration)
-to verify coverage with retention disabled. This does not authorize deleting journal entries.
-
-### `HTTP_BODY_LEGACY_RETIREMENT` — drop detached bodies and old settings
-
-**Hold the schema rollout** until both serving images have stopped accessing body tables,
-the pinned Jobs have exited and the legacy scan has been verified. Remove the obsolete settings,
-reader grants and detached tables. Check that both tables are absent and retained cursors,
-digests and replay still work. Roll back only to capture-free binaries. This irreversible
-diagnostic cleanup was requested separately from journal reclamation. Backups remain disabled
-and deleted. Do not re-enable them or issue journal protections.
+**Hold the schema rollout** until the pinned Jobs have exited and the final scan is verified.
+Confirm the rollback images also work without either table. Drop only the detached body
+tables, then verify absence, retained cursors, digests and replay. Keep the shared journal
+guard. Backups remain disabled. Do not issue journal protections.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
