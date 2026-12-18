@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
@@ -44,8 +45,7 @@ read_header_timeout_seconds: 19
 ` + forwardSettings + `admin_listen_address: 127.0.0.1:1111
 ca_cert: /ca.crt
 ca_key: /ca.key
-log_levels:
-  root: INFO
+log_level: LOG_LEVEL_INFO
 exempt_networks: [127.0.0.0/8]
 ` + policyServiceSettings
 
@@ -249,39 +249,30 @@ func TestDurationSettingsRejectInvalidForms(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the log_levels column once the field is reserved.
-func TestLogLevelReadsEitherFormButNotBoth(t *testing.T) {
-	withoutLevels := strings.Replace(validSettings, "log_levels:\n  root: INFO\n", "", 1)
+func TestLogLevel(t *testing.T) {
+	withoutLevel := strings.Replace(validSettings, "log_level: LOG_LEVEL_INFO\n", "", 1)
 	load := func(t *testing.T, contents string) (config, error) {
 		t.Helper()
 		return configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
 	}
-	for _, tc := range []struct {
-		legacy, current string
-		want            slog.Level
-	}{
-		{"DEBUG", "LOG_LEVEL_DEBUG", slog.LevelDebug},
-		{"INFO", "LOG_LEVEL_INFO", slog.LevelInfo},
-		{"WARNING", "LOG_LEVEL_WARNING", slog.LevelWarn},
-		{"ERROR", "LOG_LEVEL_ERROR", slog.LevelError},
+	for level, want := range map[string]slog.Level{
+		"LOG_LEVEL_DEBUG": slog.LevelDebug, "LOG_LEVEL_INFO": slog.LevelInfo,
+		"LOG_LEVEL_WARNING": slog.LevelWarn, "LOG_LEVEL_ERROR": slog.LevelError,
 	} {
-		for _, form := range []string{"log_levels:\n  root: " + tc.legacy + "\n", "log_level: " + tc.current + "\n"} {
-			c, err := load(t, withoutLevels+form)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got, err := logLevel(c.settings); err != nil || got != tc.want {
-				t.Errorf("%q read as %v, %v; want %v", strings.TrimSpace(form), got, err, tc.want)
-			}
+		c, err := load(t, withoutLevel+"log_level: "+level+"\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := protosettings.SlogLevel(c.settings.GetLogLevel()); got != want {
+			t.Errorf("%s read as %v, want %v", level, got, want)
 		}
 	}
-	if got, err := logLevel(nil); err != nil || got != slog.LevelInfo {
-		t.Errorf("absent settings read as %v, %v; want INFO", got, err)
+	if c, err := load(t, withoutLevel); err != nil || protosettings.SlogLevel(c.settings.GetLogLevel()) != slog.LevelInfo {
+		t.Errorf("absent log level read as %v, %v; want INFO", protosettings.SlogLevel(c.settings.GetLogLevel()), err)
 	}
 	for contents, rule := range map[string]string{
-		validSettings + "log_level: LOG_LEVEL_DEBUG\n":       "message.oneof",
-		withoutLevels + "log_level: 99\n":                    "enum.defined_only",
-		withoutLevels + "log_level: LOG_LEVEL_UNSPECIFIED\n": "enum.not_in",
+		withoutLevel + "log_level: 99\n":                    "enum.defined_only",
+		withoutLevel + "log_level: LOG_LEVEL_UNSPECIFIED\n": "enum.not_in",
 	} {
 		_, err := load(t, contents)
 		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{rule}) {
@@ -427,9 +418,9 @@ func TestDatabaseURLComesOnlyFromTheExplicitSecretEnvironment(t *testing.T) {
 
 func TestErrorsNeverCarryTheDatabaseURL(t *testing.T) {
 	invalid := []string{
-		strings.Replace(validSettings, "log_levels:\n", "decision_batch_size: 0\nlog_levels:\n", 1),
+		strings.Replace(validSettings, "log_level:", "decision_batch_size: 0\nlog_level:", 1),
 		strings.Replace(validSettings, "idle_timeout_seconds: 173", "idle_timeout_seconds: 0", 1),
-		strings.Replace(validSettings, "root: INFO", "agentplane.other: INFO", 1),
+		strings.Replace(validSettings, "LOG_LEVEL_INFO", "LOG_LEVEL_TRACE", 1),
 		strings.Replace(validSettings, "127.0.0.0/8", "not-a-prefix", 1),
 	}
 	for i, contents := range invalid {
