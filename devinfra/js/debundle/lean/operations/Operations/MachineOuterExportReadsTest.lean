@@ -32,7 +32,39 @@ private def exercise {p : Program} (l : CheckedLink p World.probe []) (live twin
     let stop : Nat → Call World.probe := fun _ _ _ _ => unknown "no host reply"
     if (read point stop live).isSome then throw (IO.userError "a stopped call produced an export read")
 
+/-- Moving an unrelated declaration changes the scope at id(2 + 3).
+The custom handler returns the budget it actually receives. -/
+private def computedCall : IO Unit := do
+  let src ← IO.ofExcept (NativeJs.resolveSource
+    "const unused = 0; function id(x) { return x; } export const result = id(2 + 3);")
+  let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" src.program)
+  let input ← IO.ofExcept (({} : GraphInput).push file)
+  let graph ← IO.ofExcept (GraphState.init [] file.name input)
+  let move : MoveOperation := ⟨graph.entry, "helper.mjs", [0], .exact []⟩
+  let ops := [Operation.batch [move] [(graph.entry, [move.target])]]
+  let step := leveled (fun s : GraphState => s.layout.strength) (·.apply · [])
+  match log : applyKeepGoing step (graph, #[]) ops with
+  | ((next, _), refused) =>
+    unless refused.isEmpty do throw (IO.userError "move refused")
+    let .isTrue ordered := (inferInstance : Decidable ((next.layout.proof matches .ordered _) = true))
+      | throw (IO.userError "missing ordered evidence")
+    let pair ← IO.ofExcept (checkProbePair graph.installed next.layout.installed)
+    let ⟨ready⟩ ← IO.ofExcept (MachineOuter.check (GraphState.applyKeepGoing_orderedLinks log ordered) pair)
+    let ret : Nat → Call World.probe := fun n _ this args =>
+      if this == .undef && args == [.num 5] then pure (.str (toString n)) else unknown "wrong arguments"
+    let raised : Nat → Call World.probe := fun _ _ _ _ => throwVal (.num 77)
+    have _transfer := ready.runs pair.before pair.after ret 64
+    let observe {p : Program} (l : CheckedLink p World.probe []) := do
+      let cells ← IO.ofExcept (EntryExports.resolve p.entry l.linked)
+      let some addr := cells.lookup "result" | throw (IO.userError "missing result cell")
+      let read := fun hook => readExport l .beforeDrain hook 64 p.entry "result" addr
+      let some (.ok (), .ok (.str "50") _) := read ret | throw (IO.userError "wrong residual budget")
+      let some (.error (.num 77), .throw ..) := read raised | throw (IO.userError "lost throw or TDZ")
+    observe pair.before
+    observe pair.after
+
 public def main : IO Unit := do
+  computedCall
   let source := "function invoke(work) { return work(); } " ++
     "let live = 0; export { live as now }; export const twin = 4; " ++
     "async function update() { live = 4; await 0; live = 9; } export const result = invoke(update);"

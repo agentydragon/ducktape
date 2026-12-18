@@ -9047,11 +9047,29 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_machine_outer_operands",
+    testonly = True,
+    srcs = ["Operations/MachineOuterOperands.lean"],
+    module_system = True,
+    deps = [":operations_machine_outer_ordered"],
+)
+
+lean_proof_test(
+    name = "machine_outer_operands_axioms_test",
+    modules = ["Operations.MachineOuterOperands"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineOuter.SameBoundary.run",
+        "EsmSplit.Approaches.Operations.MachineOuter.computedBoundary",
+    ],
+    deps = [":operations_machine_outer_operands"],
+)
+
+lean_library(
     name = "operations_machine_outer_rows",
     testonly = True,
     srcs = ["Operations/MachineOuterRows.lean"],
     module_system = True,
-    deps = [":operations_machine_outer_ordered"],
+    deps = [":operations_machine_outer_operands"],
 )
 
 lean_proof_test(
