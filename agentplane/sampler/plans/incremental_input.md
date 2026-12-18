@@ -4,10 +4,11 @@ Goal: a route can send only what was added since the provider's previous respons
 does, instead of the full context on every call. Route setting; default stays full HTTP.
 
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
-  routes (`responses.continuation`, [SPEC](../SPEC.md)). Remaining: staging opt-in and the WebSocket
-  transport.
+  routes (`responses.continuation`, [SPEC](../SPEC.md)), on for the direct OpenAI API routes on staging.
+  Remaining: the WebSocket transport.
 - **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
-  continuation rule ([`continuation`](../internal/continuation/continuation.go)). Remaining: probe and staging opt-in.
+  continuation rule ([`continuation`](../internal/continuation/continuation.go)), on for the direct Messages
+  routes on staging. Remaining: check the unverified points below.
 
 ## Responses
 
@@ -185,11 +186,6 @@ attempt. After a lost stream, the next call creates; it never retries the contin
   exchanges keep the whole context; the deferred [export](anthropic.md#optional-langfuse-export) reads
   those, not the wire request.
 - **Unverified:** a continue whose new messages start with a per-message effort system message, and
-  `diagnostics` on a thread. Check both with [`messages_probe.py`](../x/context_compatibility/messages_probe.py)
-  under the staging beta set before opting a route in.
-
-### Anthropic order
-
-1. Probe the unverified points with the operator-authorized key, or watch the first staging Sessions'
-   retained requests: an unexpected refusal costs one full resend.
-2. Staging opt-in of the direct Anthropic routes once the image is pinned.
+  `diagnostics` on a thread. A refusal of either costs one full resend per request. Check both with
+  [`messages_probe.py`](../x/context_compatibility/messages_probe.py) under the staging beta set, or in the
+  first staging Sessions' retained requests.
