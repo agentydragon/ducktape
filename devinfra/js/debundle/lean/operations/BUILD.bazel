@@ -8843,14 +8843,29 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
-        "//devinfra/js/debundle/lean:corejs_interactive_schedule",
+        ":operations_request_segment",
+        "//devinfra/js/debundle/lean:corejs_interactive_path",
+    ],
+)
+
+assert_no_deps(
+    name = "interactive_path_no_recursive_schedule_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_interactive_schedule$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:interactive_path_test_runner",
+        "//devinfra/js/debundle/lean/operations:operations_interactive_path",
     ],
 )
 
 lean_proof_test(
     name = "interactive_path_axioms_test",
     modules = ["Operations.InteractivePath"],
-    required_theorems = ["EsmSplit.Approaches.Operations.InteractivePath.installed"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.InteractivePath.planTree_runs",
+        "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.runs",
+        "EsmSplit.Approaches.Operations.InteractivePath.CheckedPaths.production",
+        "EsmSplit.Approaches.Operations.InteractivePath.installed",
+    ],
     deps = [":operations_interactive_path"],
 )
 
@@ -9185,6 +9200,35 @@ lean_library(
     srcs = ["Operations/MachineCallBoundary.lean"],
     module_system = True,
     deps = [":operations_machine_sites"],
+)
+
+lean_library(
+    name = "operations_request_segment",
+    testonly = True,
+    srcs = ["Operations/RequestSegment.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        ":operations_machine_outer",
+        "//devinfra/js/debundle/lean:corejs_interactive_path",
+    ],
+)
+
+executable_test(
+    name = "request_segment_test",
+    src = "Operations/RequestSegmentTest.lean",
+    module_system = True,
+    deps = [":operations_request_segment"],
+)
+
+lean_proof_test(
+    name = "request_segment_axioms_test",
+    modules = ["Operations.RequestSegment"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.RequestSegment.inspect",
+        "EsmSplit.Approaches.Operations.RequestSegment.Target.initializer",
+    ],
+    deps = [":operations_request_segment"],
 )
 
 lean_proof_test(

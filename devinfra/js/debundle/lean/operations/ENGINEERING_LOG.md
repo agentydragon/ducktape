@@ -39,9 +39,23 @@ At budget 100, compare each program with itself:
 Even an empty plan must run the remaining statements. For one literal
 declaration, [the recursive proof](Operations/LexicalExchange.lean)
 succeeds at two ticks. [The machine](Operations/RecordPrefixTest.lean)
-exhausts at three and finishes at four. T3 can share plan traversal
-but must preserve each runner's budget and actual exit, including
-user exceptions between requests.
+exhausts at three and finishes at four. The [empty plan comparison](https://app.buildbuddy.io/invocation/e6e102ce-a904-4f26-b250-86deb6403041)
+confirms the split at three ticks on a linked declaration.
+
+[Both schedulers](../EsmSplit/CoreJS/InteractivePath.lean) now use one
+traversal over relative row offsets. Each supplies a proof of where
+execution ended or how to resume the reached request. Following production
+replies recovers the original run for that scheduler. The [installed
+path proof](Operations/InteractivePath.lean) uses the machine before
+draining jobs. It checks the same export names and addresses on both sides.
+
+[Machine segments](Operations/RequestSegment.lean) expose direct calls and
+literal text-key reads in constant initializers and expression statements.
+Operand evaluation stays inside the segment. With one tick left we can
+observe dispatch; a returned or thrown value still needs time to unwind.
+The [tests and proof audits](https://app.buildbuddy.io/invocation/dd2af048-f110-4a82-b666-535b8fbf0fdb)
+cover short budgets, independent offsets, user throws between requests
+and refusal on a reported reply even when production succeeds.
 
 ## 2026-12-17: interleaved private helpers
 
