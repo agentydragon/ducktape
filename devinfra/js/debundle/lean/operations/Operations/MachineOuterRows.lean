@@ -42,28 +42,28 @@ open CoreJS.Machine
 theorem declaration {e e' : Env} {f x : Name} {args : List Expr}
     (dest : e.vars.lookup x = e'.vars.lookup x)
     (callee : e.vars.lookup f = e'.vars.lookup f)
-    (ok : args.all computed) (agree : ∀ y ∈ freeExprs args, e.vars.lookup y = e'.vars.lookup y)
+    (argsSame : MachineScope.SameArgs w e e' args)
     (n : Nat) :
     exec dispatch (n+2) e (.decl .const x (.call (.var f) args)) =
       exec dispatch (n+2) e' (.decl .const x (.call (.var f) args)) := by
   exact funext fun s => (computedBoundary (a := .bindResult e x) (b := .bindResult e' x)
-    ⟨OrderedGlobalRead.finish dest .const, fun m _ => by cases m <;> rfl⟩ callee ok agree n s).run dispatch
+    ⟨OrderedGlobalRead.finish dest .const, fun m _ => by cases m <;> rfl⟩ callee argsSame n s).run dispatch
 
 theorem expression {e e' : Env} {f : Name} {args : List Expr}
     (callee : e.vars.lookup f = e'.vars.lookup f)
-    (ok : args.all computed) (agree : ∀ y ∈ freeExprs args, e.vars.lookup y = e'.vars.lookup y)
+    (argsSame : MachineScope.SameArgs w e e' args)
     (n : Nat) :
     exec dispatch (n+2) e (.expr (.call (.var f) args)) =
       exec dispatch (n+2) e' (.expr (.call (.var f) args)) :=
   funext fun s => (computedBoundary (a := .discard) (b := .discard)
-    ⟨fun _ _ => rfl, fun _ _ => rfl⟩ callee ok agree n s).run dispatch
+    ⟨fun _ _ => rfl, fun _ _ => rfl⟩ callee argsSame n s).run dispatch
 
 /-- Identical scopes need no restriction. When the scope changes,
 ordinary statements use the machine check; open calls need a proof
 that also tracks the budget at which the handler is invoked. -/
 def supported : Stmt → Bool
   | .decl .const _ (.call (.var _) args) | .expr (.call (.var _) args) =>
-    args.all computed
+    (MachineScope.Args.check args).isSome
   | .decl .const _ (.call ..) | .expr (.call ..) => false
   | stmt => OrderedMachine.supported stmt
 
@@ -78,11 +78,13 @@ private theorem statement {e e' : Env} {stmt : Stmt}
     exec dispatch (n+2) e stmt = exec dispatch (n+2) e' stmt := by
   unfold supported at ok
   split at ok
-  · exact declaration dispatch (agree.vars _ (by simp [Stmt.free]))
-      (agree.vars _ (by simp [Stmt.free, Expr.free])) ok
-      (fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
-  · exact expression dispatch (agree.vars _ (by simp [Stmt.free, Expr.free])) ok
-      (fun y hy => agree.vars y (by simp [Stmt.free, Expr.free, hy])) n
+  · obtain ⟨⟨checked⟩, _⟩ := Option.isSome_iff_exists.mp ok
+    exact declaration dispatch (agree.vars _ (by simp [Stmt.free]))
+      (agree.vars _ (by simp [Stmt.free, Expr.free]))
+      (checked.eval (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy])) n
+  · obtain ⟨⟨checked⟩, _⟩ := Option.isSome_iff_exists.mp ok
+    exact expression dispatch (agree.vars _ (by simp [Stmt.free, Expr.free]))
+      (checked.eval (agree.mono fun y hy => by simp [Stmt.free, Expr.free, hy])) n
   · contradiction
   · contradiction
   · rename_i _ _ noDecl noExpr

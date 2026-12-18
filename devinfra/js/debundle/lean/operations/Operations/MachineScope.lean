@@ -46,7 +46,7 @@ private def Stable (pack : α → Ret) (c : Config) (s : State w) (n : Nat) : Pr
     (∀ m v, (Machine.run m (.raise v, i) : M w Ret) = Machine.run m (.raise v, j)) →
     Machine.run n (c.under i) s = Machine.run n (c.under j) s
 
-private theorem pause_under {c : Config} (hc : c.finished? = (none : Option (M w Ret))) (i : List Frame) :
+theorem pause_under {c : Config} (hc : c.finished? = (none : Option (M w Ret))) (i : List Frame) :
     (c.under i).pause? (W := w) = (c.pause? (W := w)).map fun (read, fs) => (read, fs ++ i) := by
   obtain ⟨ctrl, p⟩ := c
   cases ctrl <;> try rfl

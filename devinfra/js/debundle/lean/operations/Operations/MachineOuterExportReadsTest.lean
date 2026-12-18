@@ -34,9 +34,10 @@ private def exercise {p : Program} (l : CheckedLink p World.probe []) (live twin
 
 /-- Moving an unrelated declaration changes the scope at id(2 + 3).
 The custom handler returns the budget it actually receives. -/
-private def computedCall : IO Unit := do
+private def computedCall (nested : Bool) : IO Unit := do
+  let arg := if nested then "id(2 + 3)" else "2 + 3"
   let src ← IO.ofExcept (NativeJs.resolveSource
-    "const unused = 0; function id(x) { return x; } export const result = id(2 + 3);")
+    ("const unused = 0; function id(x) { return x; } export const result = id(" ++ arg ++ ");"))
   let file ← IO.ofExcept (GraphModule.fromAST "entry.mjs" src.program)
   let input ← IO.ofExcept (({} : GraphInput).push file)
   let graph ← IO.ofExcept (GraphState.init [] file.name input)
@@ -58,13 +59,15 @@ private def computedCall : IO Unit := do
       let cells ← IO.ofExcept (EntryExports.resolve p.entry l.linked)
       let some addr := cells.lookup "result" | throw (IO.userError "missing result cell")
       let read := fun hook => readExport l .beforeDrain hook 64 p.entry "result" addr
-      let some (.ok (), .ok (.str "50") _) := read ret | throw (IO.userError "wrong residual budget")
+      let some (.ok (), .ok (.str fuel) _) := read ret | throw (IO.userError "missing outer reply")
+      unless fuel == (if nested then "42" else "50") do throw (IO.userError "wrong residual budget")
       let some (.error (.num 77), .throw ..) := read raised | throw (IO.userError "lost throw or TDZ")
     observe pair.before
     observe pair.after
 
 public def main : IO Unit := do
-  computedCall
+  computedCall false
+  computedCall true
   let source := "function invoke(work) { return work(); } " ++
     "let live = 0; export { live as now }; export const twin = 4; " ++
     "async function update() { live = 4; await 0; live = 9; } export const result = invoke(update);"
