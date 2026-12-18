@@ -8,20 +8,7 @@ members:
   - selector: { export: index }
   - selector: { export: indexes }
 source_matches:
-  - match: |
-      function flatten(groupsArray, keys) {
-        for (let DECLARATORS; EXPR; EXPR) groupsArray = groupsArray.flatMap(ARGS);
-        return groupsArray;
-      }
+  - match: "function flatGroup(values, ...keys) { return flatten(groups(values, ...keys), keys); }"
     bindings: [flatten]
-  - match: |
-      function unique(values) {
-        if (EXPR) throw new Error("duplicate key");
-        STMT_LIST;
-      }
-    bindings: [unique]
-  - match: |
-      function nest(values, transform, reducer, keys) {
-        return AST_CONTAINS_BINDING(InternMap)(values, 0);
-      }
-    bindings: [nest]
+  - match: "function index(values, ...keys) { return nest(values, identity, unique, keys); }"
+    bindings: [nest, unique]
