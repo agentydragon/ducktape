@@ -37,7 +37,7 @@ type instruments struct {
 	pending                                                                            map[*Stream]int
 	sendPhase                                                                          metric.Float64Histogram
 	sendJournal                                                                        metric.Float64Histogram
-	lookups, providerCacheRows, providerCacheRenders                                   metric.Int64Counter
+	lookups, providerCacheRows, providerCacheRenders, continuations                    metric.Int64Counter
 }
 
 func newInstruments(m metric.Meter) *instruments {
@@ -67,6 +67,8 @@ func newInstruments(m metric.Meter) *instruments {
 			metric.WithDescription("Unique verified content rows used by successful cache-eligible provider renders"))),
 		providerCacheRenders: must(m.Int64Counter("sampler_provider_render_cache_renders_total",
 			metric.WithDescription("Successful cache-eligible provider renders by reuse and retention result"))),
+		continuations: must(m.Int64Counter("sampler_provider_continuations_total",
+			metric.WithDescription("Sampling requests on routes that continue their previous response, by route and how each was sent"))),
 		pairs:   must(m.Int64Counter("sampler_handoff_pairs_total")),
 		batch:   must(m.Int64Histogram("sampler_evidence_batch_size", metric.WithExplicitBucketBoundaries(1, 2, 4, 8, 16, 32, 64, 128))),
 		events:  must(m.Int64Counter("sampler_provider_events_total")),
@@ -479,6 +481,25 @@ func ProviderRenderCache(ctx context.Context, reused, fetched int, hadPrevious, 
 	i.providerCacheRenders.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("reuse", reuse), attribute.String("result", result),
 	))
+}
+
+// ContinuationOutcome is how a sampling request on a continuing route was sent.
+type ContinuationOutcome string
+
+const (
+	// ContinuationUnstored: the provider won't keep this request's response, so it was sent in full.
+	ContinuationUnstored ContinuationOutcome = "unstored"
+	// ContinuationFull: no earlier response to continue, so it was sent in full.
+	ContinuationFull ContinuationOutcome = "full"
+	// ContinuationSent: it carried only what was added since the previous response.
+	ContinuationSent ContinuationOutcome = "continued"
+	// ContinuationRefused: the provider refused the continued request before streaming; it was resent in full.
+	ContinuationRefused ContinuationOutcome = "refused"
+)
+
+func ProviderContinuation(ctx context.Context, route string, outcome ContinuationOutcome) {
+	defaultMetrics().continuations.Add(ctx, 1, metric.WithAttributes(
+		attribute.String("route", route), attribute.String("outcome", string(outcome))))
 }
 
 func operationGroup(operation string) string {
