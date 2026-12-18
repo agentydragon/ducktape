@@ -110,7 +110,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.notifications_caller"
     message: "notifications_tls.client_uri must be spiffe://agentplane/app"
-    expression: "this.notifications_tls.client_uri == 'spiffe://agentplane/app'"
+    expression: "!has(this.notifications_tls) || this.notifications_tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
     id: "settings.notifications_server"
@@ -176,7 +176,8 @@ message Settings {
     (buf.validate.field).string.pattern = "\\S"
   ];
   // The Notification Service's endpoint; its host and port serve the operator gRPC API.
-  string notifications_url = 23 [(buf.validate.field).required = true];
+  // Accepted but unused while older manifests still configure the retired facade.
+  string notifications_url = 23;
   // Deprecated: use notifications_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
   // notifications_request_timeout (contract PRs).
   double notifications_request_timeout_s = 25 [

@@ -252,7 +252,6 @@ func newSystemStatus(config settings.Config, httpClient *http.Client, samplerHea
 	}{
 		{"Action Service", s.GetActionFederation().GetServiceUrl(), s.GetActionsTls()},
 		{"Connection Service", s.GetConnectionServiceUrl(), s.GetConnectionServiceTls()},
-		{"Notification Service", s.GetNotificationsUrl(), s.GetNotificationsTls()},
 		{"Egress proxy", s.GetEgressAdminUrl(), s.GetEgressAdminTls()},
 	} {
 		target, err := grpcTargetFromHTTPURL(endpoint.raw)

@@ -17,7 +17,6 @@ import (
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	"github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 )
@@ -74,12 +73,6 @@ func configureFacades(ctx context.Context, c settings.Config, streams *streamhtt
 			timeout:       c.HistoryServiceRequestTimeout(),
 			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetHistoryServiceTls())},
 			registrations: []facade.Registration{historypb.RegisterHistoryServiceHandlerFromEndpoint},
-		},
-		{
-			name: "Notification Service", upstream: &streams.NotificationHTTP, serviceURL: s.GetNotificationsUrl(),
-			timeout:       c.NotificationsRequestTimeout(),
-			options:       facade.HandlerOptions{TLS: peertls.ClientTLSFromConfig(s.GetNotificationsTls()), RejectUnknownJSONFields: true},
-			registrations: []facade.Registration{notificationspb.RegisterNotificationsHandlerFromEndpoint},
 		},
 		{
 			name: "Egress", upstream: &streams.EgressHTTP, serviceURL: s.GetEgressAdminUrl(),

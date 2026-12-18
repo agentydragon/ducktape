@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/facade"
 	connectionpb "github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	notificationpb "github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	dispatcherpb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -239,74 +237,6 @@ type generatedDispatcherService struct {
 
 type generatedMetadataDispatcherService struct {
 	dispatcherpb.UnimplementedSessionDispatcherServer
-}
-
-type generatedNotificationService struct {
-	notificationpb.UnimplementedNotificationsServer
-	sessionID       string
-	subscriptionIDs []string
-	authorization   []string
-	clientIdentity  string
-}
-
-func (s *generatedNotificationService) WatchProviderSubscriptionStatus(request *notificationpb.WatchProviderSubscriptionStatusRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
-	s.subscriptionIDs = request.GetSubscriptionIds()
-	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
-	md, _ := metadata.FromIncomingContext(stream.Context())
-	s.authorization = md.Get("authorization")
-	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
-}
-
-func (s *generatedNotificationService) WatchSubscriptions(request *notificationpb.WatchSubscriptionsRequest, stream grpc.ServerStreamingServer[notificationpb.WatchSubscriptionsResponse]) error {
-	s.sessionID = request.GetSessionId()
-	s.clientIdentity, _ = peertls.PeerIdentity(stream.Context())
-	md, _ := metadata.FromIncomingContext(stream.Context())
-	s.authorization = md.Get("authorization")
-	return stream.Send(&notificationpb.WatchSubscriptionsResponse{Frame: &notificationpb.WatchSubscriptionsResponse_Snapshot{Snapshot: &notificationpb.SubscriptionSnapshot{}}})
-}
-
-func TestGeneratedNotificationWatchBindsSessionIDAndAppSVID(t *testing.T) {
-	service := &generatedNotificationService{}
-	address, tls := appMTLSPeer(t, peertls.NotificationsURI, func(server *grpc.Server) {
-		notificationpb.RegisterNotificationsServer(server, service)
-	})
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTls: tls, NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
-	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/sessions/a/subscriptions:watch", nil)
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/sessions/a/subscriptions:watch", ""); err != nil {
-		t.Fatal(err)
-	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"snapshot"`) {
-		t.Fatalf("notification watch status=%d body=%s", response.Code, response.Body.String())
-	}
-	if service.sessionID != "a" {
-		t.Fatalf("bound session ID = %v", service.sessionID)
-	}
-	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
-		t.Fatalf("notification authorization=%v peer=%q", service.authorization, service.clientIdentity)
-	}
-}
-
-func TestGeneratedProviderStatusWatchBindsSubscriptionIDsAndAppSVID(t *testing.T) {
-	service := &generatedNotificationService{}
-	address, tls := appMTLSPeer(t, peertls.NotificationsURI, func(server *grpc.Server) {
-		notificationpb.RegisterNotificationsServer(server, service)
-	})
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{NotificationsTls: tls, NotificationsRequestTimeoutS: proto.Float64(10)}).NotificationHTTP
-	request := httptest.NewRequest(http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch?subscription_ids=a&subscription_ids=b", nil)
-	response := httptest.NewRecorder()
-	if err := upstream.ForwardHTTP(response, request, request.Context(), "v1/providerSubscriptions:watch", ""); err != nil {
-		t.Fatal(err)
-	}
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"snapshot"`) {
-		t.Fatalf("provider status watch status=%d body=%s", response.Code, response.Body.String())
-	}
-	if !slices.Equal(service.subscriptionIDs, []string{"a", "b"}) {
-		t.Fatalf("bound subscription IDs = %v", service.subscriptionIDs)
-	}
-	if len(service.authorization) != 0 || service.clientIdentity != peertls.AppURI {
-		t.Fatalf("notification authorization=%v peer=%q", service.authorization, service.clientIdentity)
-	}
 }
 
 func (s *generatedDispatcherService) GetDispatch(ctx context.Context, request *dispatcherpb.GetDispatchRequest) (*dispatcherpb.GetDispatchResponse, error) {

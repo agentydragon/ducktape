@@ -63,7 +63,6 @@ func (c Config) validate() error {
 	}
 	federation := s.GetActionFederation()
 	for name, raw := range map[string]string{
-		"notifications_url":                 s.GetNotificationsUrl(),
 		"connection_service_url":            s.GetConnectionServiceUrl(),
 		"egress_admin_url":                  s.GetEgressAdminUrl(),
 		"action_federation.service_url":     federation.GetServiceUrl(),

@@ -55,9 +55,7 @@ func requiredSettings() map[string]any {
 			"target": "sandbox-controller.test.invalid:8082", "request_timeout_s": 12,
 			"tls": appSVIDTLS(peertls.SandboxControllerURI),
 		},
-		"notifications_url": "http://notifications.test.invalid:9090",
-		"notifications_tls": appSVIDTLS(peertls.NotificationsURI),
-		"egress_admin_tls":  appSVIDTLS(peertls.EgressProxyURI),
+		"egress_admin_tls": appSVIDTLS(peertls.EgressProxyURI),
 	}
 }
 
@@ -98,7 +96,7 @@ func TestLoadReadsTheFileTheSecretAndDefaults(t *testing.T) {
 		t.Fatalf("settings were not read: %v", s)
 	}
 	if s.GetListenAddress() != "127.0.0.1:8080" || c.SystemStatusTimeout() != 5*time.Second ||
-		c.HTTPReadHeaderTimeout() != 10*time.Second || c.NotificationsRequestTimeout() != 5*time.Second ||
+		c.HTTPReadHeaderTimeout() != 10*time.Second ||
 		c.SessionDispatcherRequestTimeout() != 20*time.Second || c.HistoryServiceRequestTimeout() != 20*time.Second ||
 		c.EgressAdminRequestTimeout() != 5*time.Second || c.ShutdownDrainTimeout() != 5*time.Second {
 		t.Fatalf("omitted defaults changed: %v", s)
