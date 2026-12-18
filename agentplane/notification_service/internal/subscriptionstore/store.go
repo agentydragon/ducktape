@@ -16,7 +16,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres"
-	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/metric"
 )
 
@@ -90,14 +89,6 @@ func New(db *sql.DB, runner *transaction.Runner, quotas Quotas) *Store {
 
 // now is the time a write records: PostgreSQL keeps microseconds, so a value read back equals the one written.
 func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
-
-// startAfter is the ID a page of an ID-ordered list starts after: the nil UUID, which no row has, for the first.
-func startAfter(id *uuid.UUID) uuid.UUID {
-	if id == nil {
-		return uuid.Nil
-	}
-	return *id
-}
 
 func notify(ctx context.Context, tx transaction.Tx) error {
 	return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")

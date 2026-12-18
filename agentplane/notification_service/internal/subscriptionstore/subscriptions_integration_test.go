@@ -241,42 +241,6 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 	}
 }
 
-func TestSubscriptionsAreListedInPagesInIDOrder(t *testing.T) {
-	quotas := defaultQuotas()
-	quotas.ActiveSubscriptionsPerSession = 200
-	f := newFixture(t, quotas)
-	base := f.body("0")
-	for i := range 130 {
-		creation := base
-		creation.IdempotencyKey = fmt.Sprint(i)
-		f.subscribe(t, creation)
-	}
-	// Another account's subscriptions are not listed.
-	other := newFixture(t, quotas)
-	other.subscribe(t, other.body("other"))
-
-	first, err := f.ListSubscriptions(t.Context(), f.incarnation(), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(first) != 128 {
-		t.Fatalf("first page holds %d, want 128", len(first))
-	}
-	second, err := f.ListSubscriptions(t.Context(), f.incarnation(), &first[len(first)-1].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(second) != 2 {
-		t.Fatalf("second page holds %d, want 2", len(second))
-	}
-	all := append(first, second...)
-	for i := 1; i < len(all); i++ {
-		if all[i-1].ID.String() >= all[i].ID.String() {
-			t.Fatalf("subscriptions %d and %d are out of order", i-1, i)
-		}
-	}
-}
-
 func TestACreationBeyondItsBoundsIsRefused(t *testing.T) {
 	f := newFixture(t, defaultQuotas())
 	creation := f.body("")
