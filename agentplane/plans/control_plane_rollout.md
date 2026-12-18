@@ -39,15 +39,33 @@ which watches [Runtime assignments](../environments/internal/service/SPEC.md#run
 
 **Remaining lifecycle handoff.** Environments still serves lifecycle and diagnostics.
 Its elected controller observes the Runtime directly and binds the workload.
-The target calls for gateway transport of lifecycle operations such as `Quiesce`.
-Specify how the control plane authenticates fresh observation evidence and retains
-binding authority before moving this path. Do not treat an assignment or a local
-gateway connection as a shutdown receipt.
+Move `Quiesce` forwarding first. Keep the elected controller's authenticated
+`WatchState(observe_only=true)` stream as the source of binding and completion
+evidence throughout this step.
 
-Fence the old observer before accepting a successor's evidence. Require a fresh
-authenticated snapshot before enabling idle shutdown. Test leader loss and reconnect
-during quiescence, including a lost reply. Reverting observation requires the same
-fenced handover. Keep the existing dial direction; reverse connections are separate work.
+1. Deploy a controller-only gateway method before switching callers. Publish the
+   drain authorization with the durable attempt, before the first call.
+   [Assignment generation](../environments/internal/controller/assignment.go)
+   can currently emit a draining assignment without an accepted boot. Carry the
+   controller-verified boot for this operation even when readiness drops. Never
+   infer it from a gateway connection or grant new execution while draining.
+2. Require the current leader's authorization and match Environment UID, assignment
+   generation, incarnation and boot against a live assignment and authenticated
+   connection. Reject missing or stale evidence. Test withdrawal and replacement
+   while a call is in flight; discard replies for superseded targets.
+3. Select one transport per attempt. On timeout, wait for fresh `Quiesced` evidence
+   for that incarnation or the persisted retry deadline. Even after rollback,
+   never replay immediately through the old path. Exercise the
+   [lost-reply leader change](../environments/internal/controller/controller_test.go)
+   through the gateway before enabling it. Test the idle and generation guards
+   separately before moving `PrepareSuspend` and `ResumeAdmission`.
+
+**Observation handoff.** Before retiring the direct stream, demonstrate how the
+controller authenticates the first Runtime snapshot before an accepted boot exists.
+Keep binding authority in the control plane. Fence the old observer before accepting
+a successor's evidence in either rollout direction. Require a fresh authenticated
+snapshot before enabling idle shutdown. Inventory reports alone cannot authorize
+shutdown. Keep the existing dial direction; reverse connections are separate work.
 
 **Observation reporting (proposal, not deployed).** If observations must cross the boundary,
 reassess which ones before implementing this. The temporary report table was
