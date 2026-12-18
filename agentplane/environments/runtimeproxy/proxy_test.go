@@ -235,6 +235,33 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		}
 	}
 
+	// A pre-status Runtime can send a valid old protobuf payload whose fields collide
+	// with Session. Refuse it before Recv, rather than forwarding a misleading status.
+	host.legacyStatus.Store(true)
+	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("legacy HarnessHost ListSessions = %v, want FailedPrecondition", err)
+	}
+	legacyWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacyWatch.Recv(); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("legacy HarnessHost WatchSessions = %v, want FailedPrecondition before decoding old wire", err)
+	}
+	host.legacyStatus.Store(false)
+
+	// Start this watch while the assignment is still serving.
+	host.blockWatch.Store(true)
+	fencedWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
+	if err != nil {
+		t.Fatalf("start HarnessHost watch for connection invalidation: %v", err)
+	}
+	select {
+	case <-host.watchStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Runtime did not start the HarnessHost watch")
+	}
+
 	// The controller can still seal a live Runtime while a held suspend is visible in the
 	// Server's cache. Other proxy methods remain unavailable in that phase.
 	// The fixture controller withdraws the assignment when it suspends the Sandbox.
@@ -315,33 +342,8 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatalf("deletion Quiesce: %v", err)
 	}
 
-	// A pre-status Runtime can send a valid old protobuf payload whose fields collide
-	// with Session. Refuse it before Recv, rather than forwarding a misleading status.
-	host.legacyStatus.Store(true)
-	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("legacy HarnessHost ListSessions = %v, want FailedPrecondition", err)
-	}
-	legacyWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := legacyWatch.Recv(); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("legacy HarnessHost WatchSessions = %v, want FailedPrecondition before decoding old wire", err)
-	}
-	host.legacyStatus.Store(false)
-
 	// An invalidated Runtime connection ends an active HarnessHost stream with its retryable
 	// connection status instead of leaking the transport's Canceled result.
-	host.blockWatch.Store(true)
-	fencedWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
-	if err != nil {
-		t.Fatalf("start HarnessHost watch for connection invalidation: %v", err)
-	}
-	select {
-	case <-host.watchStarted:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Runtime did not start the HarnessHost watch")
-	}
 	connection, err := server.connections.holder(string(f.sandbox.UID))
 	if err != nil {
 		t.Fatalf("get Runtime connection before invalidation: %v", err)
