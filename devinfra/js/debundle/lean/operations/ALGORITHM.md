@@ -267,6 +267,24 @@ seed initialization throws `ReferenceError` without writing either destination.
 Making `y` read-only after initialization also breaks the premise: both orders
 throw `TypeError`, but only the order starting with `x` updates it.
 
+[LinkedSeedCopies.certify](Operations/LinkedSeedCopies.lean) establishes the
+guards at one specific cut. It links both programs, checks alignment against
+the source rows and requires the complete orders `0 1 2` and `0 2 1`. Row 0
+must initialize the shared source. Below the producer's fuel threshold
+both orders exhaust fuel there. Otherwise its literal write gives the
+exact state in which the checker requires an immutable `true` seed and two
+distinct, initialized, writable destinations. The pair proof then applies.
+
+The certificate equates each runner's full program results at every fuel
+bound in `World.probe` with an empty display. It gives no invariant for
+arbitrary cuts or other worlds. In the [linked fixture](Operations/LinkedSeedCopiesTest.lean),
+the seed starts uninitialized and the readers import it under different names.
+An import cycle gives order `1 0 2`. The checker rejects that order on
+either side before checking the guards. Running the cycle separately shows
+that both runners throw `ReferenceError` before either destination changes.
+Changing the right reader to `var y = y` in both programs preserves the
+expected orders and passes alignment, but the source addresses now differ.
+
 For example, suppose `mark` starts at 0 and an opaque call replaces
 `f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)
 { observe(e, mark) }`, moving the store ahead of `f()` changes the

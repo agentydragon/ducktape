@@ -11414,6 +11414,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_linked_seed_copies",
+    testonly = True,
+    srcs = ["Operations/LinkedSeedCopies.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_guarded_seed_pair",
+        ":operations_scalar_frames",
+    ],
+)
+
+lean_proof_test(
+    name = "linked_seed_copies_axioms_test",
+    modules = ["Operations.LinkedSeedCopies"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.evaluator",
+        "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.machine",
+        "EsmSplit.Approaches.Operations.LinkedSeedCopies.certify",
+    ],
+    deps = [":operations_linked_seed_copies"],
+)
+
+executable_test(
+    name = "linked_seed_copies_test",
+    src = "Operations/LinkedSeedCopiesTest.lean",
+    module_system = True,
+    deps = [":operations_linked_seed_copies"],
+)
+
+lean_library(
     name = "operations_guarded_seed_pair",
     testonly = True,
     srcs = ["Operations/GuardedSeedPair.lean"],
