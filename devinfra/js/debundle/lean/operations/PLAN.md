@@ -403,9 +403,13 @@ other callers of each law.
       changed scopes. Preserve the quantifiers over dispatch, fuel and
       outcomes. At one tick a leading await can throw where moving an
       inert declaration ahead exhausts fuel. Use the strict startup
-      witness to exclude that case. For larger budgets, handle changed
-      scopes at the outer call, including arguments and the residual
-      budget. Compare dispatch at the same input within each semantics:
+      witness to exclude that case. For named outer calls, the
+      [operand proof](Operations/MachineOuterOperands.lean) preserves
+      the reached dispatch budget for any argument list built from
+      variables, numbers and binary operators. The [export test](Operations/MachineOuterExportReadsTest.lean)
+      checks both a budget-sensitive reply and an uninitialized cell
+      after a throw. Extend transfer to the remaining accepted rows.
+      Compare dispatch at the same input within each semantics:
       [residual budgets differ](ENGINEERING_LOG.md#2026-12-17-a-dispatcher-can-observe-its-remaining-fuel).
       Requiring optional machine evidence would narrow coverage.
 - [ ] **R7** Compare [private chains](../EsmSplit/CoreJS/PrivateChain.lean)

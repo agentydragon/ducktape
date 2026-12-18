@@ -72,7 +72,7 @@ theorem Hit.terminal {dispatch : Nat → Call w} {fuel : Nat} {l : CheckedLink p
     (row : executableUnits l = [(id, .decl .const x (.call (.var f) [.var arg]), env)]) :
     linkedRun p d dispatch fuel = a.invoke dispatch fuel s := by
   apply hit.linked
-  simp [row, LinkedUnit.stmt, supported, OrderedCall.simple]
+  simp [row, LinkedUnit.stmt, supported, computed]
 
 /-- The handler sees the actual remaining fuel. Its successor state
 supplies the store for the declaration, even if it changed the result
