@@ -27,6 +27,8 @@ import (
 const (
 	// maxListLimit bounds a page of ListActionRequests and of ListActionRequestEvents.
 	maxListLimit = 128
+	// defaultListLimit is the page of ListActionRequests without a limit.
+	defaultListLimit = 50
 	// defaultHistoryLimit and maxHistoryLimit bound a page of ListActionRequestHistory.
 	defaultHistoryLimit = 50
 	maxHistoryLimit     = 100
@@ -77,9 +79,13 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 	if err != nil {
 		return nil, err
 	}
-	filter := store.ListFilter{States: states, IdempotencyKey: request.IdempotencyKey, Cursor: request.Cursor}
-	if filter.Limit, err = limit("limit", request.Limit, maxListLimit); err != nil {
+	filter := store.ListFilter{States: states, IdempotencyKey: request.IdempotencyKey, Limit: defaultListLimit, Cursor: request.Cursor}
+	bound, err := limit("limit", request.Limit, maxListLimit)
+	if err != nil {
 		return nil, err
+	}
+	if bound != nil {
+		filter.Limit = *bound
 	}
 	if request.AfterId != nil {
 		after, err := canonicaluuid.Parse(*request.AfterId)

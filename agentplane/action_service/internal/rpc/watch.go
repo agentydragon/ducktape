@@ -219,8 +219,7 @@ func (w *setWatch) selects(state action_servicepb.ActionState) bool {
 // snapshot sends the filtered set as snapshot frames of at most snapshotChunk requests, then snapshot_complete.
 func (w *setWatch) snapshot() error {
 	w.shown = map[uuid.UUID]int64{}
-	chunk := snapshotChunk
-	page := store.ListFilter{States: w.states, Limit: &chunk}
+	page := store.ListFilter{States: w.states, Limit: snapshotChunk}
 	for {
 		requests, next, err := w.service.store.List(w.ctx, w.principal, page)
 		if err != nil {

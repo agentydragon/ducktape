@@ -70,7 +70,7 @@ func TestAnIdempotencyKeyIsSpentWhateverTheEnvelopeSays(t *testing.T) {
 	if conflictReason(err) != ConflictIdempotencyKeyUsed {
 		t.Fatalf("resubmitting the key: %v", err)
 	}
-	listed, _, err := f.List(t.Context(), caller, ListFilter{IdempotencyKey: &first.IdempotencyKey})
+	listed, _, err := f.List(t.Context(), caller, ListFilter{IdempotencyKey: &first.IdempotencyKey, Limit: 1})
 	if err != nil || len(listed) != 1 || listed[0].ID != first.ID {
 		t.Errorf("reading the request back by key = %+v, %v", listed, err)
 	}
