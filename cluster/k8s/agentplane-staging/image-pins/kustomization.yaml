@@ -10,7 +10,7 @@ images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-environments
     newTag: devel-20261218105642-16fddbe # {"$imagepolicy": "flux-system:agentplane-environments:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-llm-ingress
-    newTag: devel-20261218084348-3e70403 # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
+    newTag: devel-20261218111234-2d64bda # {"$imagepolicy": "flux-system:agentplane-llm-ingress:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-egress-proxy
     newTag: devel-20261218092236-6fc41a9 # {"$imagepolicy": "flux-system:agentplane-egress-proxy:tag"}
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/agentplane-central-sampler
