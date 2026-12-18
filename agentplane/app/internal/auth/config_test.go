@@ -8,6 +8,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func oidcSettings(issuer, publicBaseURL string, keys ...string) *appconfig.Oidc {
@@ -67,7 +68,7 @@ func TestLoadOIDCUsesDefaultsAndPreservesExplicitTokenRenewZero(t *testing.T) {
 		t.Fatalf("OIDC defaults = %+v", config)
 	}
 
-	settings.TokenRenewBeforeSeconds = proto.Int32(0)
+	settings.TokenRenewBefore = durationpb.New(0)
 	config, err = LoadOIDC(settings)
 	if err != nil {
 		t.Fatal(err)

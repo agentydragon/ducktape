@@ -85,10 +85,10 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 	c := &OIDCConfig{
 		Issuer: settings.GetIssuer(), ClientID: secrets[0], ClientSecret: secrets[1], SessionSecret: secrets[2],
 		PublicBaseURL:              settings.GetPublicBaseUrl(),
-		SessionMaxSeconds:          wholeSeconds(settings.GetSessionMax(), settings.GetSessionMaxSeconds()),
-		SessionIdleSeconds:         wholeSeconds(settings.GetSessionIdle(), settings.GetSessionIdleSeconds()),
-		SessionActivityStepSeconds: wholeSeconds(settings.GetSessionActivityStep(), settings.GetSessionActivityStepSeconds()),
-		TokenRenewBeforeSeconds:    wholeSeconds(settings.GetTokenRenewBefore(), settings.GetTokenRenewBeforeSeconds()),
+		SessionMaxSeconds:          wholeSeconds(settings.GetSessionMax(), 7*24*time.Hour),
+		SessionIdleSeconds:         wholeSeconds(settings.GetSessionIdle(), 24*time.Hour),
+		SessionActivityStepSeconds: wholeSeconds(settings.GetSessionActivityStep(), 5*time.Minute),
+		TokenRenewBeforeSeconds:    wholeSeconds(settings.GetTokenRenewBefore(), 30*time.Second),
 	}
 	keys, err := staticKeys(settings.GetIssuer(), settings.GetStaticEd25519Keys())
 	if err != nil {
@@ -101,9 +101,9 @@ func LoadOIDC(settings *appconfig.Oidc) (*OIDCConfig, error) {
 	return c, nil
 }
 
-// wholeSeconds resolves an oidc duration from its Duration field or the deprecated seconds field beside it.
-func wholeSeconds(value *durationpb.Duration, legacySeconds int32) int {
-	return int(protosettings.Duration(value, legacySeconds, time.Second) / time.Second)
+// wholeSeconds is an oidc duration in whole seconds, or fallback's when the setting is absent.
+func wholeSeconds(value *durationpb.Duration, fallback time.Duration) int {
+	return int(protosettings.DurationOr(value, fallback) / time.Second)
 }
 
 // staticKeys decodes keys pinned for a test issuer. Only an issuer under the reserved `.test` domain

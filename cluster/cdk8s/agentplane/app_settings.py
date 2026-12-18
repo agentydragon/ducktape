@@ -139,7 +139,6 @@ def runtime_catalog(
 
 def write_service_timeouts(settings: config_pb2.Settings) -> None:
     """Write out the timeouts the app would otherwise default, so the file states each one it runs with."""
-    settings.notifications_request_timeout.FromSeconds(5)
     settings.session_dispatcher_request_timeout.FromSeconds(20)
     settings.history_service_request_timeout.FromSeconds(20)
     settings.egress_admin_request_timeout.FromSeconds(5)

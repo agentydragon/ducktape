@@ -7486,7 +7486,6 @@ data:
           - k8s-account-shared-diagnostics
         thread_preset: firecracker-codex
         bootstrap: ""
-    notifications_request_timeout: 5s
     session_dispatcher_request_timeout: 20s
     history_service_request_timeout: 20s
     egress_admin_request_timeout: 5s
