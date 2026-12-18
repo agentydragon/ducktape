@@ -11012,3 +11012,40 @@ lean_proof_test(
     ],
     deps = [":operations_private_throw_audit"],
 )
+
+lean_library(
+    name = "operations_numeric_call",
+    srcs = ["Operations/NumericCall.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_projection",
+        "//devinfra/js/debundle/lean:corejs_function_entry_transport",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_proof_test(
+    name = "numeric_call_axioms_test",
+    modules = ["Operations.NumericCall"],
+    required_theorems = ["EsmSplit.Approaches.Operations.NumericCall.Checked.machine"],
+    deps = [":operations_numeric_call"],
+)
+
+lean_library(
+    name = "operations_numeric_call_audit",
+    srcs = ["Operations/NumericCallAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_numeric_call",
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+    ],
+)
+
+lean_proof_test(
+    name = "numeric_call_audit_axioms_test",
+    modules = ["Operations.NumericCallAudit"],
+    required_theorems = ["EsmSplit.Approaches.Operations.NumericCall.Checked.eval"],
+    deps = [":operations_numeric_call_audit"],
+)
