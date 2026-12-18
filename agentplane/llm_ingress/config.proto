@@ -17,11 +17,6 @@ message Settings {
     message: "policy_service.tls.client_uri must be the LLM ingress's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/llm-ingress'"
   };
-  option (buf.validate.message).cel = {
-    id: "settings.central_sampler_delegation"
-    message: "central_sampler_identity_callers, when set, must be true exactly when central_sampler_services is non-empty"
-    expression: "!has(this.central_sampler_identity_callers) || (size(this.central_sampler_services) > 0) == this.central_sampler_identity_callers"
-  };
 
   // Namespaces containing accepted live workload credentials.
   repeated string allowed_service_account_namespaces = 1 [(buf.validate.field).repeated = {
@@ -38,10 +33,6 @@ message Settings {
   // Exact service SPIFFE IDs allowed to act as delegating actors for an Identity on Session inference.
   // Empty means no service may delegate.
   repeated string central_sampler_services = 4 [(buf.validate.field).repeated.unique = true];
-  // Deprecated: redundant with central_sampler_services being non-empty; not read.
-  // CLEANUP(added 2026-12-17): step 2, producers stop writing it once every LLM ingress runs this release;
-  //   step 3, reserve it and drop the settings.central_sampler_delegation rule.
-  bool central_sampler_identity_callers = 5 [deprecated = true];
   // Log full LLM request bodies and streamed response chunks. These logs can contain prompts, reasoning, generated
   // text, and tool arguments.
   bool log_llm_requests = 6;
@@ -67,6 +58,9 @@ message Settings {
   // Retired per-logger map; log_level replaces it.
   reserved 11;
   reserved log_levels;
+  // Retired flag; a non-empty central_sampler_services grants the delegation.
+  reserved 5;
+  reserved central_sampler_identity_callers;
 }
 
 // Agentplane client policy for an exposed route, not verified provider capacity.
