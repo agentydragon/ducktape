@@ -140,10 +140,9 @@ that namespace through its existing `AGENTPLANE_RUNNER_GATEWAY_POLICY_NAMESPACE`
 Their serving images, observed generations and configuration sources are recorded in the evidence.
 The evidence JSON preserves the optional-verifier follow-up as observed during this 2026-11-12
 acceptance. That source/configuration follow-up completed in [#15893](https://github.com/agentydragon/ducktape/pull/15893);
-current workload verifiers require their policy namespace and Identity reader. The separate staging
-proxy decision-log observation remains tracked by `STANDING_WORKLOAD_IDENTITY` in the task DAG.
-This record accepts the live Sandbox cutover; it does not claim that standing-workload observation
-is complete. The unused rollout hold plan and patch were retired. Lasting recovery guidance is in
+current workload verifiers require their policy namespace and Identity reader.
+This record accepts the live Sandbox cutover; standing workloads' Identity subjects are covered by
+system tests, not by this record. The unused rollout hold plan and patch were retired. Lasting recovery guidance is in
 [workload authentication](../workload_authentication.md#sandbox-rollout-and-recovery).
 
 ## Automated acceptance

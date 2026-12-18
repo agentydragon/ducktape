@@ -36,7 +36,7 @@ a suspended Environment. The explicit Session-deletion design owns related
 command-receipt, inbox and History lifetimes. A Session's principal is an
 Agentplane `Identity` ([Sessions, identities and environments](#sessions-identities-and-environments));
 identities may share a Kubernetes account and none is auto-provisioned. Sessions execute as an exact
-Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cutover)).
+Identity incarnation ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
 
 ## Session placement rollout
 
@@ -130,8 +130,8 @@ unattended notifications do with no attachment and how an authorized wake target
 environment. Resolve Session and inbox lifetime/retention after an environment is removed. History
 reads must remain available without a live environment or directory lookup.
 
-This is a coordinated wire and storage cutover across Dispatcher, sampler, app/CLI, Notification,
-History and environment callers. Old `SessionSpec` encodings and old Sandbox/runtime binaries are
+This is a coordinated wire and storage cutover across Dispatcher, sampler, app/CLI, History and
+environment callers. Old `SessionSpec` encodings and old Sandbox/runtime binaries are
 not a supported compatibility tier. Migrations must preserve central Session IDs, provider
 conversation, commands, cursors, effect evidence, inbox data and retained History; preserve legacy
 harness provenance when exact placement is absent instead of fabricating an environment. Do not
@@ -533,8 +533,8 @@ track the open target and authority choices.
 ## Sessions, identities and environments
 
 A Session's principal is one Agentplane `Identity` (operator, 2026-11-05 and 2026-11-10); the model,
-its three credential forms and the code it replaces are in the
-[identity plan](identity_and_kubernetes_accounts.md#target-one-identity-three-credential-forms). A Kubernetes
+its three credential forms are in the
+[Identities ADR](../docs/adr_identities.md#one-identity-three-credential-forms). A Kubernetes
 ServiceAccount is only an account an Identity may act as toward the Kubernetes API. The Session-side
 decisions are
 [`SESSION_IDENTITY_CONTRACT`](task_dag.md#session_identity_contract--session-identity-and-shared-environment-admission)
@@ -749,8 +749,8 @@ Use Dispatcher PostgreSQL for the live directory and Session control records; us
 
 The operator asked to reconsider how Session-keyed state is divided now that Agentplane has a
 globally addressed Session and must retain its placement. Today Dispatcher stores openings and
-commands, History ingests Session logs and owns retained projections, Notification stores inboxes
-and subscriptions, the central sampler retains its conversation and execution state, and the
+commands and stores mailboxes and subscriptions, History ingests Session logs and owns retained
+projections, the central sampler retains its conversation and execution state, and the
 environment Runtime owns native Session records, journals and harness continuation data. Command
 admission and History ingress are distinct ends with different contracts; their data need not share
 an owner merely because they name the same Session.
@@ -774,20 +774,20 @@ decision.
 
 **Existing footprint:** Dispatcher requires PostgreSQL for its queue; the central sampler and History each have their own PostgreSQL databases. These are distinct ownership boundaries, not a single shared database or an existing global Session registry. Native runtime COSI state and the harness store remain environment-local.
 
-`SESSION_AND_INBOX_LIFETIME` remains for Notification inboxes, subscriptions, History handoff,
+`SESSION_AND_INBOX_LIFETIME` remains for mailboxes, subscriptions, History handoff,
 operator access and explicit Session deletion. Retaining a Dispatcher row does not itself keep an
 inbox or harness state alive.
 
 The current direction is Dispatcher-owned Session existence and placement first; a future Session
 CRD remains a possible declarative interface or reviewed authority change under
-[`DECLARATIVE_SESSIONS_DESIGN`](task_dag.md#declarative_sessions_design--long-running-sessions-and-managed-subscriptions-through-flux),
+[`SCHEDULED_AGENT_WAKE_DESIGN`](task_dag.md#scheduled_agent_wake_design--choose-the-durable-scheduled-wake-contract),
 not a competing writable authority now.
 
 ### App archive and environment deletion are different
 
 ### App archive
 
-The app stores each Thread’s name and archive flag in its own database. Its archive operation checks for unfinished work; an idle harness can still be running. Archiving is app-level organization, not a Dispatcher deletion, environment deletion, History flush, or proof that the backend Session can no longer accept commands. Unarchive changes app metadata; it cannot by itself restore a deleted harness store.
+Dispatcher owns archive state ([#23424](https://github.com/agentydragon/ducktape/pull/23424)); the app keeps Thread names. `ArchiveSession` closes admission atomically; it is not a Session deletion, environment deletion or History flush. `UnarchiveSession` does not reopen admission, and it cannot restore a deleted harness store.
 
 ### Environment deletion
 
@@ -798,23 +798,22 @@ Existing managed Sandbox teardown quiesces the runtime, waits for History ingres
 
 Environment loss leaves the native Session record addressable, but its harness continuation is
 unavailable unless the actual store is retained and a supported recovery path exists. The Session
-row and mailbox now share a Dispatcher owner; Notifications owns the subscriptions.
+row, mailbox and subscriptions share a Dispatcher owner.
 
 ### Decision: Session and inbox lifetimes after environment deletion
 
 Environment loss alone should leave the Session addressable and its subscriptions able to collect
 authorized events while delivery is unavailable. Do not silently bind a replacement or promise
 native continuation without the actual harness state. History follows its own retention policy.
-The [mailbox cutover](../notification_service/docs/architecture.md#dispatcher-mailbox-cutover)
-moved entry storage, acknowledgement and notice scheduling to Dispatcher. Evaluate lifetime
-behavior at those boundaries and at the Notifications subscription store.
+Dispatcher owns entry storage, acknowledgement, notice scheduling and subscriptions; the GitHub
+observation service keeps only source progress. Evaluate lifetime behavior at those boundaries.
 
 Explicit Session deletion, deletion of inbox contents and History, and subscription behavior after
 explicit deletion remain separate work. Suspension, an unavailable Runtime, and a deleted or
 replaced Sandbox are distinct observations; none proves an in-flight effect failed.
 
-Decide which component owns and observes each transition, how Dispatcher and Notification converge
-without a cross-database transaction, and how retries, deletion races, exact-UID fencing,
+Decide which component owns and observes each transition, how Dispatcher and the GitHub
+observation service converge without a cross-database transaction, and how retries, deletion races, exact-UID fencing,
 authorization and History handoff work. The operator's direction for a retained Session whose
 principal has disappeared (today the Sandbox-owned ServiceAccount, in the goal its `Identity`) is
 human-operator-only read and administration, through an operator-authenticated entry point such as
@@ -921,7 +920,7 @@ Unattended inbox notices must be capable of waking an environment. Where that au
 
 Queued native work can trigger an automatic wake when `wakeOnSend` and the caller's policy or broker grant permit it; see [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md). Disabled or denied wake leaves work queued, and an accepted wake request is not readiness. Central sampler openings and inputs bypass environment readiness and wake, though the opening still requires an executor reference.
 
-Consumers depend on this: the app sends to eligible dormant Sessions, Actions document wake-on-send, and Notification Service accepts inbox messages while the recipient is suspended. The retained inbox entry and the Session notice are distinct.
+Consumers depend on this: the app sends to eligible dormant Sessions, Actions document wake-on-send, and the Dispatcher accepts mailbox messages while the recipient is suspended. The retained inbox entry and the Session notice are distinct.
 
 ### Candidate for ordinary human sends: explicit resume and clear rejection
 
@@ -934,24 +933,16 @@ Consumers depend on this: the app sends to eligible dormant Sessions, Actions do
 
 ### Required: unattended inbox notice can wake
 
-Notification Service already persists a notice’s stable command ID, submits it to Dispatcher, and lets Dispatcher own the delivery wait. When the target’s current wake-on-send policy and authorization allow it, queued notice delivery can trigger a wake. Preserve the capability for an inbox notice to wake its recipient without a human or the app; do not require every inbox message to wake unconditionally. The existing inbox entry, notice, Dispatcher receipt, wake request and agent acknowledgement are separate facts.
+The Dispatcher schedules each notice under a stable command ID and owns the delivery wait. When the target’s current wake-on-send policy and authorization allow it, queued notice delivery can trigger a wake. Preserve the capability for an inbox notice to wake its recipient without a human or the app; do not require every inbox message to wake unconditionally. The existing inbox entry, notice, Dispatcher receipt, wake request and agent acknowledgement are separate facts.
 
 For messages between Sessions, confirming that B's inbox stored A's message may suffice.
 At most, Agentplane could tell A that it sent B a notice whose range included the message.
 That status is optional and says nothing about whether B read or acted on the message.
 If A needs a positive acknowledgment, it should ask B to reply.
 
-### A · Keep Dispatcher wake
-
-Keep the existing path: Notification submits a durable notice; Dispatcher queues it and requests authorized wake. This reuses the existing retry, policy and handoff machinery. Decide independently whether ordinary human sends use the same behavior or receive an explicit-resume result.
-
-### B · Notification orchestrates resume
-
-Notification retains the notice, explicitly requests an authorized wake and submits when appropriate. This keeps the policy at the event source, but moves responsibility for wake retries, readiness and the Dispatcher handoff into Notification. It needs an appropriate service authorization and must preserve existing delivery guarantees.
-
-**Revised assessment:** the wanted unattended workflow is a concrete reason for automatic wake. Retaining the existing Dispatcher path may be simpler than moving orchestration and its failure handling into another service; compare both against the actual desired policy before removing anything. Do not assume the existing explicit-resume API grants Notification authority or bypass its distinct broker policy.
-
-In either design, preserve durable notice identity, exact target UID, environment owner’s wake policy, caller and service attribution, requested-stop behavior, wake fencing and bounded retries. A committed inbox message must survive a denied, unavailable or ambiguous wake; reconcile uncertain wake and delivery from evidence without replaying uncertain effects. Coalesce repeated notices where appropriate. Define how a notice for a central Session relates to its optional environment attachments rather than waking one by assumption.
+Notices and wake both live in the Dispatcher, which queues a notice and requests authorized wake.
+Decide independently whether ordinary human sends use the same behavior or receive an
+explicit-resume result. Preserve durable notice identity, exact target UID, environment owner’s wake policy, caller and service attribution, requested-stop behavior, wake fencing and bounded retries. A committed inbox message must survive a denied, unavailable or ambiguous wake; reconcile uncertain wake and delivery from evidence without replaying uncertain effects. Coalesce repeated notices where appropriate. Define how a notice for a central Session relates to its optional environment attachments rather than waking one by assumption.
 
 ### Human-facing resume and send
 
@@ -1064,11 +1055,11 @@ Only after the contracts work, assess whether to regroup services, expose a sepa
 
 **Agreed · Central Sessions persist.** There is no automatic Session end or garbage collection. Dispatcher owns archive state; archiving closes admission and changes Thread visibility without deleting the Session or History. The [subscription decision](session_lifecycle.md#2-what-does-stop-do-to-subscriptions) covers cancellation on close and the message on reopen. Deleting an attached environment does not delete the central Session. **Low-priority TODO:** consider a future explicit delete operation and its treatment of in-flight work, notices, continuation, History and identity reuse.
 
-**Priority E · Which events can wake?** Unattended inbox notices must be capable of authorized wake; the existing Notification → Dispatcher path already supports it. Recommend keeping that path initially unless a concrete ownership or simplification case supports moving it. Decide whether human sends and central attachment tool calls may also cause wake, and how requested stops, policy and no-replay behavior apply.
+**Priority E · Which events can wake?** Unattended inbox notices must be capable of authorized wake; the Dispatcher's notice path already supports it. Decide whether human sends and central attachment tool calls may also cause wake, and how requested stops, policy and no-replay behavior apply.
 
 **1 · Dispatcher Session database and History boundary** Working direction: persist globally addressed live Session records and desired attachments in Dispatcher PostgreSQL; keep History in its separate database. Decide the precise ownership split with harness owners, the cross-database publication and managed-deletion cleanup, availability, idempotency retention and read behavior during propagation. Sessions requires the Dispatcher database and keeps queue-backed admission; do not add the previously proposed database-free / queue-off mode. The planned consolidation with Environment management leaves the History boundary open.
 
-**Wake policy · Where should automatic wake live?** Required capability: unattended inbox notices can wake an eligible environment. Compare keeping the existing Dispatcher wake path with Notification-owned explicit wake orchestration; also decide ordinary human-send behavior, accepted-work races and queueing for starting/disconnected targets. Preserve policy and authority in either design.
+**Wake policy · Where should automatic wake live?** Required capability: unattended inbox notices can wake an eligible environment. The Dispatcher's notice path keeps it; decide ordinary human-send behavior, accepted-work races and queueing for starting/disconnected targets. Preserve policy and authority in either design.
 
 **CreateSession · What does creation promise?** Agreed: the Dispatcher row creates the logical
 Session for both placements without waiting for owner availability; harness startup and native
@@ -1097,7 +1088,7 @@ for how agents could address targets across cells and handle disconnections.
 Remaining Session-addressing follow-ups by surface. Implemented Session-ID addressing (Dispatcher
 reads, app and CLI command delivery, inbox diagnostics, subscriptions, `AGENTPLANE_SESSION_ID`) is
 documented in the [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md),
-[Notification API](../notification_service/docs/api.md) and [agent CLI](../docs/agent_cli.md).
+and [agent CLI](../docs/agent_cli.md).
 A Session ID is the public address; an exact environment UID remains meaningful for native
 placement, queued-work and execution fencing, authorization, and historical provenance. Selecting
 an environment when creating a native Session is placement, not a compound Session address.
@@ -1107,7 +1098,7 @@ an environment when creating a native Session is placement, not a compound Sessi
 | [Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto) addresses Sessions by ID with typed `SessionPlacement`. Cleanup fences the deleted UID and retains the Session and its accepted commands and receipts.                                                                                                                                                                                                                        | [Command authority](task_dag.md#delivery_destination_contract--send-commands-to-a-session-id) and [explicit Session deletion](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes) remain open.                                                                                    |
 | [App command delivery](../app/frontend/sessions/command_delivery.ts) submits new commands by Session ID; the [Session CLI](../cli/internal/session_dispatcher/session_dispatcher.go) likewise uses Session ID for send and interrupt. Previously retained browser commands keep their original Sandbox target.                                                                                                                                                    | Preserve the original fence of saved or accepted work and no-replay recovery; remaining broker and authority work is in [Session-ID command addressing](task_dag.md#delivery_destination_contract--send-commands-to-a-session-id).                                                                        |
 | [Session Actions](../action_service/session_dispatcher/contract/inputs.go), their [executor](../action_service/session_dispatcher/executor.go), and [orchestration](../action_service/orchestration_v1/sessions.go) carry a target environment for opening and Session commands.                                                                                                                                                                                  | Review command schema and grant scope in [Session-ID command addressing](task_dag.md#delivery_destination_contract--send-commands-to-a-session-id); retain creation placement and delegated actor/effective-caller checks.                                                                                |
-| Notification sends, inbox reads, acknowledgement and retirement use Session ID. The notice worker submits by Session ID. Incoming messages still resolve an exact Sandbox UID for send authorization.                                                                                                                                                                                                                                                             | [Central Session inboxes](task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments) need their own identity and lifetime contract. Preserve unread messages, idempotency and authorized unattended wake.                                                                      |
+| Dispatcher mailbox sends, reads and acknowledgement use Session ID, and notices submit by Session ID. Incoming messages still resolve an exact Sandbox UID for send authorization.                                                                                                                                                                                                                                                                                | [Central Session inboxes](task_dag.md#central_session_notifications--inboxes-for-sessions-without-environments) need their own identity and lifetime contract. Preserve unread messages, idempotency and authorized unattended wake.                                                                      |
 | [HarnessHost creation](../harness_host/harness_host.proto) takes a central sampler placement. The [sampler](../sampler/internal/sessionstore/sessions.go) derives the executor destination and [records the incarnation on first open](../sampler/internal/sessionstore/execution.go).                                                                                                                                                                            | Session ID remains the Session address; move executor choice to optional attachment/setup under [Session/environment design](task_dag.md#session_runtime_model_design--sessions-harness-placement-and-execution-attachments). Identity and 0..N attachment behavior remain open, not a mechanical rename. |
 | [History reads](../history_service/api/history/history_service.proto) already address a Session by ID; [ingress](../history_service/internal/ingress/ingress.go) binds writer, principal and Sandbox provenance, and [FindSessions](../history_service/internal/reads/summaries.go) filters by Sandbox. [Thread views](../app/frontend/sessions/client.ts) currently require a Sandbox, while [groups](../app/frontend/sessions/thread_groups.ts) organize by it. | Keep ID-keyed reads and useful environment filters. Adapt writer authority, optional/multiple provenance and UI in [History and presentation](task_dag.md#session_history_presentation--represent-sessions-without-a-required-sandbox), including eventual attachment transition history.                 |
 | [Gateway environment routing](../environments/runtimeproxy/sandboxes.go), [Runtime control](../env/runtime/control/environment_runtime.proto), execution, managed deletion and quiesce are environment-scoped; [system-test Agent](../system_tests/driver/agent.py) and fixtures also carry Session destinations.                                                                                                                                                 | Keep exact environment/workload fences for calls to a particular Runtime and environment operations. Update test helpers and assertions with their corresponding address changes; do not replace a safety fence with a UUID-only lookup.                                                                  |

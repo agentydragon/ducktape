@@ -5,6 +5,12 @@
 Experimental, single-session, in-memory server for Claude Code **2.1.292**. The separate
 Bazel pin does not change Agentplane's runner or its `2.1.252` scripted baseline.
 
+Agentplane runs Claude Code over `stream-json`; RemoteIO (`--sdk-url`) is a version-specific
+alternative transport. No switch is scheduled. One reason to revisit it is access to Claude's own
+transcript, particularly what context survives compaction and resume; that is not unique to
+RemoteIO, since an [older stream-json capture](../../../docs/claude_source_findings.md#auto-compaction-frames-live-capture-of-21233)
+also contained a summary. Check the behavior against the Claude version then in use.
+
 ## Acceptance
 
 1. Real CLI initialization, scripted model request, output and completion through RemoteIO.

@@ -230,7 +230,7 @@ type Routes interface { // in-process authority, consulted by delivery
 }
 ```
 
-The [Runtime inventory API](runtime_inventory.md) exposes expected assignments through
+The [Runtime assignment API](../environments/internal/service/SPEC.md#runtime-assignments) exposes expected assignments through
 EnvironmentService. Gateways watch assignments; the App lists and reads them. Each replica
 authenticates its own Runtime connections. Migration-only observation reports and route
 comparisons have been removed. The diagram's observation path is a target for the
@@ -308,11 +308,8 @@ implementation milestones behind the original interface sketches:
 - **10: resource queries.** [Host attribution](../environments/internal/hostresources/) is
   extracted. Preserve the distinction between host and guest readings and test stale samples,
   replacements and source outages when moving the API.
-- **11: inventory and routing.** [Assignment discovery](runtime_inventory.md) is live.
-  Shadow comparison and canary routing were transitional and have been retired.
-- **12: deployment and data.** HarnessHost and Executor use the standalone gateway.
-  Complete the lifecycle handoff, combine management with Dispatcher, transfer reconciliation
-  and only then move the Environment records.
+- **Deployment and data.** Complete the lifecycle handoff, combine management with Dispatcher,
+  transfer reconciliation and only then move the Environment records.
 
 The first acceptance test for the boundary runs lifecycle against a fake compute driver
 and storage provider, a real PostgreSQL repository and a local Runtime. Queue work on a

@@ -255,7 +255,7 @@ func (c *Cache) Lookup(name string) (auth.Identity, bool, error) {
 // The read-through exists because a write reaches WatchIdentities asynchronously, and the writer cannot wait for
 // another process's view. Moving Identity ownership into Agentplane's database does not remove that need: a writer can
 // wait on its own views (Cache.WaitFor), but a create in one service used in another still needs either this
-// read-through or a revision that downstream requests carry (see Identity ownership § Readers behind PolicyService).
+// read-through or a revision that downstream requests carry.
 func (c *Cache) GetIdentityUID(ctx context.Context, name string) (string, bool, error) {
 	identity, ok, err := c.Lookup(name)
 	if err != nil || ok {

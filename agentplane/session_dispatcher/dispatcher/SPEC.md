@@ -102,6 +102,9 @@ services receive `PERMISSION_DENIED` on all four operations. Each operation is i
   destination. Delivery records its outcome or preserves the evidence of possible forwarding when it
   requeues. The Identity claim remains held while the required Environment exists;
 - stops inbox notices: entries wait unannounced, and the Session is told about them after reopening;
+- cancels active subscriptions and appends one summary of the cancelled sources in the same transaction
+  ([subscription management](../README.md#subscription-management)). Reopening leaves them cancelled.
+  Suspending a Sandbox leaves subscriptions alone, and underlying Actions keep running;
 - interrupts the turn the Session's live activity shows, when its Sandbox is Ready. The interrupt goes
   through delivery without a queue slot, under the command ID `close-abort:<session>:<turn>`, and is
   retried with backoff if delivery fails. A turn the activity does not show (activity unknown, Sandbox
@@ -127,7 +130,8 @@ pause and later resume.
 
 Session creation creates one mailbox record in the Dispatcher transaction. Dispatcher owns mailbox
 admission, entry cursors, acknowledgements, entry idempotency, quotas, retention, and watches.
-Notification Service owns provider subscriptions and source-specific authorization and retry state.
+Dispatcher also owns subscription records ([subscription management](../README.md#subscription-management)).
+The GitHub observation service owns source-specific authorization and retry state.
 
 [`AppendMailboxEvent`](api/session/session_dispatcher.proto) accepts a provider, event key,
 matched subscription identifiers, and immutable payload. Within a Session, the provider and event key

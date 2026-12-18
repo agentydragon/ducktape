@@ -8,18 +8,9 @@ samples without extracting a single field. Keep a smaller read unit for other Hi
 Prefer a database-managed layout if it meets the same read, space and operations requirements.
 Any winning policy must apply to existing data as well as new writes.
 
-## Staging writer rollout
-
-On November 25, both database claims were expanded to 96 GiB and History enabled its APB writer.
-Before historical repacking, 942 of 2,048 sampled History blocks on the standby had the APB v1
-prefix. That sample established replication of new blocks. [Volume expansion](https://github.com/agentydragon/ducktape/pull/20058) · [History writer](https://github.com/agentydragon/ducktape/pull/20073)
-
-On November 26, staging enabled the Sampler live writer in GitOps after both replicas were ready
-on an image with the mixed-format reader. [Sampler writer change](https://github.com/agentydragon/ducktape/pull/20258)
-
-Before expanding either historical repack, verify a new block on the standby, inventory the
-retained data and compare replay through one active session’s opening cursor.
-[Writer and repack checks](../eventblock/rollout.md)
+Both services write APB v1 blocks on staging (History since 2026-11-25, Sampler since
+2026-11-26) and repack existing data online. The [writer and repack checks](../eventblock/rollout.md)
+cover verification; this plan keeps the profile, layout and retirement work.
 
 ## Capacity comes before the rewrite
 
@@ -348,24 +339,6 @@ its normal ingress; injecting the recorded History frames as well would count th
 Compare the resulting frame counts and bytes by kind against the capture. Use the frozen
 journal input above when the comparison needs byte-identical inputs across storage versions.
 
-## Implementation order
-
-1. Land the shared Go packer and versioned decoder with exact-byte and boundary tests.
-   Test equality at the target, a crossing entry, a large singleton, and a frame exceeding the
-   hard format limit. Keep existing formats readable.
-2. Ship reader support before changing either writer. In History, fetch candidate block metadata
-   for a page in one set-based query across the relevant kinds, including blocks straddling the
-   requested cursor. Check query plans and latency with sparse and interleaved kinds; collapsing
-   round trips alone does not guarantee less index work. Test exact cursor, kind filters, reverse
-   pages and sequence reads with the full enum. In Sampler, allow the new spans and singletons.
-3. Canary History writes using one packing switch, a default profile for every kind and a
-   byte-target override for boundary records. Validate byte-exact replay, append and point-read
-   p95, bytes per event and WAL at matched load. Then enable Sampler with its contiguous profile.
-4. Dry-run the explicit repacker over ordinary rows and existing blocks, apply one bounded range,
-   verify it against its original events, and verify a second run makes no changes. Process in
-   rate-limited batches while both PVCs have headroom and replica lag remains within budget; after
-   interruption, restart from the beginning and let idempotent checks skip committed ranges.
-
 ## Repack already stored data
 
 Make repacking an explicit operation over a selected profile and a process-local opening cursor
@@ -413,12 +386,3 @@ migration path before a new-only binary opens them.
 
 Then remove legacy block readers, writers, fallback dispatch, tests specific to the obsolete
 format and rollout-only flags in a cleanup PR. Keep strict rejection of unknown formats.
-
-TODO after the rollout: consider storing the block encoding and format version in a PostgreSQL
-column on the History and Sampler block tables. The column could select the decoder directly,
-so payloads would no longer need a custom APB prefix to identify their format. Account for
-existing blocks and the decoded-size check currently carried by the header when weighing the change.
-Also consider exposing decoded byte size and frame count in SQL to find candidate blocks on a
-rescan without reading each payload. Check what the existing cursor and size indexes already
-provide before adding columns. These values can narrow the scan; by themselves they do not
-identify the encoding, compression level or whether adjacent blocks should be regrouped.

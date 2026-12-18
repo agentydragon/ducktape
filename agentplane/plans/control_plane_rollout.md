@@ -34,13 +34,8 @@ Keep the existing controller as sole writer.
 
 ## 2. Extract the Runtime gateway
 
-**Landed for HarnessHost and Executor.** The [standalone gateway](../environments/runtimegateway/SPEC.md)
-watches [typed Runtime assignments](runtime_inventory.md) and serves both clients.
-Sessions uses it for hosted harnesses; Central Sampler uses it for execution. The old
-Environments listener no longer registers either service. Shadow comparisons, observation
-reports and canary routing were removed. Do not plan a rollback that assumes those paths
-are still present. For a gateway rollout, drain held execution sessions on their original
-channels and verify new calls and reconnects without replaying uncertain work.
+HarnessHost and Executor already use the [standalone gateway](../environments/runtimegateway/SPEC.md),
+which watches [Runtime assignments](../environments/internal/service/SPEC.md#runtime-assignments).
 
 **Remaining lifecycle handoff.** Environments still serves lifecycle and diagnostics.
 Its elected controller observes the Runtime directly and binds the workload.
@@ -53,6 +48,38 @@ Fence the old observer before accepting a successor's evidence. Require a fresh
 authenticated snapshot before enabling idle shutdown. Test leader loss and reconnect
 during quiescence, including a lost reply. Reverting observation requires the same
 fenced handover. Keep the existing dial direction; reverse connections are separate work.
+
+**Observation reporting (proposal, not deployed).** If observations must cross the boundary,
+reassess which ones before implementing this. The temporary report table was
+[removed](../environments/internal/recordstore/migrations/00017_drop_runtime_report.sql).
+
+Each reporting stream starts with replica identity, version, sync state and a fresh
+snapshot. Send heartbeats, applied assignment generations, application errors and
+coalesced full observations. Acknowledge reports or request resynchronization on the
+return stream. Applying configuration proves neither connectivity nor readiness.
+
+Key observations by replica lifetime and Environment UID. Check assignment generation,
+incarnation, connection generation and authenticated boot. Include Runtime facts, sample
+times or a bounded disconnect reason. Fence superseded streams and late callbacks.
+Expire freshness on stream loss or heartbeat timeout. Every Environments replica can
+receive reports and serve combined reads. Share transient observations through unlogged
+PostgreSQL tables and use `NOTIFY` to prompt a reread after commit. Replace the serialized
+report snapshot with typed observation rows keyed by replica lifetime and Environment
+UID. Replace a replica's rows and update its stream generation and heartbeat atomically.
+Losing transient rows must leave durable assignments and accepted bindings intact.
+Replica A's connection cannot authorize forwarding through B.
+
+Build the frontend from Environment records left-joined to assignments and replica
+observations. Watch statuses with an initial snapshot. Show expected endpoint, peer,
+generation, admission and accepted boot beside each replica's applied generation,
+observed boot, last contact and diagnostic. Distinguish unsynchronized, unassigned,
+dial failure, authentication failure, boot mismatch and stale reports. Show replica
+version, heartbeat, sync and counts in a gateway view. Link infrastructure and resource
+details from their existing APIs; viewing inventory never wakes compute.
+
+Test with all gateways down, two replicas disagreeing, withdrawal during reconnect,
+partial snapshots, stale reports after replacement and an active Session through leader
+handover.
 
 ## 3. Prepare the combined control plane
 

@@ -74,8 +74,8 @@ has a reviewed migration. Avoid a second general authorization owner in a new fa
 
 Deferred at the stakeholder's request until template catalogue ownership/location is settled, under
 [`ENVIRONMENT_MANAGEMENT`](task_dag.md#environment_management--dedicated-environment-tools-and-creation).
-Today Pod/VM workload templates are namespaced `SandboxTemplate` objects generated from Git-managed
-cdk8s configuration; launch defaults also live in app/deployment presets. `EnvironmentService`
+Today Pod/VM workload templates are `EnvironmentTemplate` rows in the Environments database, declared
+through Crossplane from Git-managed cdk8s configuration; launch defaults also live in app/deployment presets. `EnvironmentService`
 already has `ListEnvironmentTemplates` (runtime template names) and typed `CreateEnvironment`.
 
 ### Accepted choices, 2026-10-31
@@ -172,7 +172,7 @@ type CreationObservation = { creation_id: UUID; source: "environment" } & (
 );
 ```
 
-`TemplateDescriptor` projects published `SandboxTemplate` configuration and launch defaults; it is
+`TemplateDescriptor` projects published `EnvironmentTemplate` configuration and launch defaults; it is
 not a new persisted entity. Its revision covers the complete resolved configuration, including the
 execution account. The creation schema has no arbitrary Pod spec, alternate-account or
 resource-override field; the configuration fixes the namespace, and `name` must be a valid Sandbox

@@ -152,6 +152,28 @@ before calling Kubernetes so no new attachment can race the delete.
 Runtime transport and uncached Sandbox incarnation checks, separately from inventory and lifecycle
 roles. The read has no wake or mutation effect.
 
+## Runtime assignments
+
+EnvironmentService publishes each Environment's expected Runtime endpoint even while every
+gateway replica is down. The [record store](../recordstore/) keeps one typed `runtime_assignment`
+row per Environment UID: generation, incarnation, dial address, expected peer URI, admission mode
+and accepted boot. The elected controller publishes accepted bindings; the
+[Runtime gateway](../../runtimegateway/SPEC.md) watches assignments and authenticates each Runtime
+connection itself.
+
+- The App pages `ListRuntimeAssignments` and reads one assignment by Environment UID.
+  `WatchRuntimeAssignments` admits only the gateway service identity. Discovery grants no right to
+  change a binding or submit work.
+- An empty incarnation withdraws a route but keeps its generation. An absent assignment supplies no
+  endpoint. Neither proves that compute stopped or that a disk is safe to move.
+- The [watch](runtime_assignments.go) sends a complete replacement snapshot on every change and
+  every five seconds. Consumers publish a new set only on `snapshot_complete`; a partial snapshot
+  neither withdraws nor renews a route. Expiry of a disconnected replica's last snapshot and
+  generation checks are in the gateway contract.
+- An assignment says where a Runtime should be. It does not attest that any gateway replica can
+  reach it; reachability is local gateway evidence, and one replica's observation never authorizes
+  another's calls.
+
 ## Snapshot reads and watches
 
 `GetEnvironment` returns the current descriptor without waiting for a condition.

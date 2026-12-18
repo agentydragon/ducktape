@@ -8,7 +8,11 @@ managed desired state. Persistent means durable intent, not a continuously runni
 **Unscheduled proposal for when the operator wants it; no implementation released.** Supersedes the scheduled-wake
 proposal in [#13552](https://github.com/agentydragon/ducktape/pull/13552). The operator's
 [2026-11-17 direction](task_dag.md#scheduled_agent_wake_design--choose-the-durable-scheduled-wake-contract)
-combines cron subscriptions, declarative agents and notice frequency. Notifications stays one service.
+combines cron subscriptions, declarative agents and notice frequency.
+
+This plan predates the move of subscriptions, mailboxes and notices to the Dispatcher (December 2026);
+Notifications now only observes GitHub. Read "Notifications" below as the owner of those records at
+the time. Where a cron source runs is open again.
 
 ## User-facing configuration and ownership
 
@@ -65,12 +69,14 @@ ID mappings in service Postgres. CR status may expose a small reconciliation con
 per-Session activity feed. The declaration decision permits bounded desired state, not mirroring
 operational state into Kubernetes.
 
-This retains `DECLARATIVE_SESSIONS_DESIGN`'s Kubernetes-owned desired state and Dispatcher-owned
-existence/placement. Adopt UI/API-created objects only by explicit reference and ownership transfer;
-do not match by labels or names. Reconcile only declared mutable fields, report immutable drift,
-and leave unmanaged objects alone.
+This retains the earlier declarative-Sessions direction (operator, 2026-11-04): Kubernetes owns
+bounded desired state, and the Dispatcher owns Session existence and placement. Adopt UI/API-created
+objects only by explicit reference and ownership transfer; do not match by labels or names.
+Reconcile only declared mutable fields, report immutable drift, and leave unmanaged objects alone.
+A webhook subscription still needs a choice between an existing source and a new authenticated
+inbound endpoint; cron selects neither.
 
-The new reconciler does not split Notifications. Its authority remains undecided; the proposal is
+The new reconciler's authority remains undecided; the proposal is
 to write as its own service SVID, never borrowing the operator's credential or impersonating the
 agent workload. Its service identity is distinct from the configured execution `Identity`.
 Notifications currently admits no such mutation actor. Dispatcher creation/placement and any
@@ -212,8 +218,8 @@ must be visible and resumed without duplication. Removal cannot recall an alread
 
 ## Consolidated decisions and acceptance
 
-This plan owns `SCHEDULED_AGENT_WAKE_DESIGN` and the managed-agent portion of
-`DECLARATIVE_SESSIONS_DESIGN`. `SCHEDULED_AGENT_WAKE` remains blocked. It folds in
+This plan owns `SCHEDULED_AGENT_WAKE_DESIGN`, which absorbed the earlier declarative-Sessions
+design. `SCHEDULED_AGENT_WAKE` remains blocked. It folds in
 `COMMAND_WATCH_SUBSCRIPTION_DESIGN` only at the scheduling/inbox seam: running a command adds
 execution location, Identity, authority, output baseline and hung-process limits, all still undecided;
 a cron event does not authorize command execution. `SESSION_AND_INBOX_LIFETIME` retains the wider
