@@ -12,15 +12,34 @@ open CoreJS GuardedSeed
 variable {e f : Env} {x y p q : Name} {a : Row e x p} {b : Row f y q}
 variable {w : World} {s : State w} {v : Val}
 
-/-- The peer still reads the immutable seed and its own mutable destination.
-The source cannot alias the first destination: their mutability bits disagree. -/
+/-- A write leaves an initialized mutable destination writable, even when it
+replaces that destination's old value. No source-cell premise is needed. -/
+theorem writableAfterAssign {dst : Addr} (live : ∃ old, s.cellAt dst = some ⟨some old, true⟩)
+    (written : Addr) (value : Val) :
+    ∃ old, (s.assign written value).cellAt dst = some ⟨some old, true⟩ := by
+  obtain ⟨old,h⟩ := live
+  by_cases eq : dst = written
+  · subst written
+    exact ⟨value, by rw [State.cellAt_assign_self, h]; rfl⟩
+  · exact ⟨old, (s.cellAt_assign_other written value dst eq).trans h⟩
+
+/-- A copy from the shared immutable seed preserves the peer's guard.
+Destination separation is needed by the exchange, not by this step. -/
 theorem preserve (ga : Guard a s v) (gb : Guard b s v)
-    (shared : a.src = b.src) (apart : a.dest ≠ b.dest) :
+    (shared : a.src = b.src) :
     Guard b {s.assign a.dest v with region := 0} v := by
   have untouched : b.src ≠ a.dest := shared ▸ ga.distinct
-  obtain ⟨old, h⟩ := gb.writable
   exact ⟨(s.cellAt_assign_other a.dest v b.src untouched).trans gb.seedValue,
-    old, (s.cellAt_assign_other a.dest v b.dest apart.symm).trans h⟩
+    writableAfterAssign gb.writable a.dest v⟩
+
+/-- A step for the suffix invariant: starting from two established guards,
+a normally completed copy in either runner retains the other's guard. -/
+theorem preserveNormal (ga : Guard a s v) (gb : Guard b s v) (shared : a.src = b.src)
+    (i n : Nat) {t : State w}
+    (hit : runUnits n [unit i e x p] s = .ok () t ∨
+      Machine.runUnits n [unit i e x p] s = .ok () t) : Guard b t v := by
+  rw [GuardedSeed.evaluator a ga, GuardedSeed.machine a ga] at hit
+  rcases hit with h | h <;> split at h <;> cases h <;> exact preserve ga gb shared
 
 /-- Both guards must hold at the same cut. Each order uses the same per-row
 budget: either the first row exhausts it or the peer runs with its guard intact. -/
@@ -42,7 +61,7 @@ private theorem swap (ga : Guard a s v) (gb : Guard b s v)
   by_cases short : n < cost
   · simp only [one a ga, one b gb, short, ↓reduceIte]
   · simp only [one a ga, one b gb, short, ↓reduceIte,
-      one b (preserve ga gb shared apart), one a (preserve gb ga shared.symm apart.symm), same]
+      one b (preserve ga gb shared), one a (preserve gb ga shared.symm), same]
 
 theorem evaluator (ga : Guard a s v) (gb : Guard b s v)
     (shared : a.src = b.src) (apart : a.dest ≠ b.dest) (i j n : Nat) :

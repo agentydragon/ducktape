@@ -11571,6 +11571,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GuardedSeedPair.evaluator",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.machine",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.preserve",
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.preserveNormal",
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.writableAfterAssign",
     ],
     deps = [":operations_guarded_seed_pair"],
 )
