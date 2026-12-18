@@ -966,8 +966,16 @@ private def checkedExportCells (resolution : Except String EntryExports.Bindings
   | .ok cells => .ok ⟨cells, rfl⟩
   | .error reason => .error { reason }
 
-/-- Check each original namespace once and retain both resolutions and their
-permutation. A name in a generated module is outside this comparison. -/
+/-- Recover the entry cells from the schedule proof on this exact link. -/
+private theorem resolvedEntry {p : Program} {cells : EntryExports.Bindings}
+    (link : CheckedLink p World.probe []) (found : exports World.probe p = some cells) :
+    EntryExports.resolve p.entry link.linked = .ok cells := by
+  rw [exports, link.equation, readExports] at found
+  cases h : EntryExports.resolve p.entry link.linked <;> simp [h, Except.toOption] at found
+  rw [found]
+
+/-- Check the remaining original namespaces in order and retain both resolutions
+and their permutation. Generated modules are outside this comparison. -/
 private def checkPublicExports (parts : Array GraphPart) (candidate : Program)
     (before after : List (CoreJS.Module × Env)) : (originals : List CoreJS.Module) →
     Except Refused (PLift (∀ original ∈ originals, ∃ a b,
@@ -1040,7 +1048,11 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
     fun (refused : MoveRefusal) =>
       ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
          scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
-  let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked state.before.modules
+  -- Both ordered and exchanged schedules already proved the entry comparison.
+  -- Reuse it only when both installations name this original module as entry.
+  let others := state.before.modules.filter fun m =>
+    decide (¬ (m.name = state.installed.entry ∧ m.name = candidate.entry))
+  let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked others
   return {
     installed := candidate
     link := .ok pair.after
@@ -1054,10 +1066,18 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
         linkedScopes_eq sourceLink (pair.before.forWorld w display)
       have afterScopes : candidateLink.linked = pair.after.linked :=
         linkedScopes_eq candidateLink (pair.after.forWorld w display)
-      obtain ⟨a, b, ha, hb, same⟩ := matched m hm
-      rw [beforeScopes, ha] at resolved
+      rw [beforeScopes] at resolved
+      rw [afterScopes]
+      by_cases entry : m.name = state.installed.entry ∧ m.name = candidate.entry
+      · obtain ⟨a, b, ha, hb, same⟩ := checked.exports World.probe
+        rw [entry.1, resolvedEntry pair.before ha] at resolved
+        cases resolved
+        exact ⟨b, by rw [entry.2]; exact resolvedEntry pair.after hb, same⟩
+      have other : m ∈ others := List.mem_filter.mpr ⟨hm, by simpa only [decide_eq_true_eq] using entry⟩
+      obtain ⟨a, b, ha, hb, same⟩ := matched m other
+      rw [ha] at resolved
       cases resolved
-      exact ⟨b, by rwa [afterScopes], same⟩ }
+      exact ⟨b, hb, same⟩ }
 
 private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
     (h : x.mapError f = .ok v) : x = .ok v := by
