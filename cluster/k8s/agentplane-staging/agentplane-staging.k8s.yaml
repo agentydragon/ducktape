@@ -5571,14 +5571,6 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8080"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
             app.kubernetes.io/name: actions
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -11496,7 +11488,6 @@ data:
       wake_service_callers:
         - spiffe://agentplane/actions
         - spiffe://agentplane/app
-        - spiffe://agentplane/notifications
         - spiffe://agentplane/sessions
       wake_executors:
         - spiffe://agentplane/sessions
@@ -11849,14 +11840,6 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: notifications
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
             app.kubernetes.io/name: policy-controller
             k8s:io.kubernetes.pod.namespace: agentplane-staging
       toPorts:
@@ -11952,25 +11935,6 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: sessions
----
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: environments-client-notifications
-  namespace: agentplane-staging
-spec:
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: environments
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8082"
-              protocol: TCP
-  endpointSelector:
-    matchLabels:
-      app.kubernetes.io/name: notifications
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -15219,14 +15183,6 @@ data:
         - mode: spiffe
           ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     http_port: 8081
-    policy_service:
-      target: policy-controller.agentplane-staging.svc.cluster.local:8083
-      tls:
-        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        server_uri: spiffe://agentplane/policy-controller
-        cert_file: /run/agentplane/workload-tls/tls.crt
-        key_file: /run/agentplane/workload-tls/tls.key
-        client_uri: spiffe://agentplane/notifications
     github:
       app:
         app_id: 5188971
@@ -15282,14 +15238,6 @@ spec:
       toPorts:
         - ports:
             - port: "8080"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: policy-controller
-            k8s:io.kubernetes.pod.namespace: agentplane-staging
-      toPorts:
-        - ports:
-            - port: "8083"
               protocol: TCP
     - toEndpoints:
         - matchLabels:
@@ -17534,7 +17482,6 @@ data:
       - spiffe://agentplane/history-ingress
       - spiffe://agentplane/llm-ingress
       - spiffe://agentplane/mcp-edge
-      - spiffe://agentplane/notifications
       - spiffe://agentplane/sandbox-controller
       - spiffe://agentplane/sessions
     writer_services:
@@ -17571,9 +17518,6 @@ data:
         namespaces:
           - agentplane-staging
       spiffe://agentplane/llm-ingress:
-        namespaces:
-          - agentplane-staging
-      spiffe://agentplane/notifications:
         namespaces:
           - agentplane-staging
       spiffe://agentplane/sandbox-controller:
