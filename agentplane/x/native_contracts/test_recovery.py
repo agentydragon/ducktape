@@ -318,8 +318,8 @@ async def test_workload_reads_the_live_session_after_history_restarts(
     model: ScriptedModel,
     spec: session_pb2.SessionSpec,
 ) -> None:
-    assert control.security.mode == "mtls"
-    tls = control.security.tls
+    assert control.security.HasField("mtls")
+    tls = control.security.mtls
     credentials = grpc.ssl_channel_credentials(
         root_certificates=await asyncio.to_thread(Path(tls.ca_file).read_bytes),
         private_key=await asyncio.to_thread(Path(tls.key_file).read_bytes),

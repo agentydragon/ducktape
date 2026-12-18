@@ -280,7 +280,7 @@ async def a_cluster_ca_leaf_at_a_runner_address_is_refused_by_runtime_proxy(
     base_config = await cluster.get_object("configmap", config_volume["configMap"]["name"])
     runtime_config = json.loads(base_config["data"][_RUNTIME_CONFIG_KEY])
     # The cluster bundle still verifies the Runtime's own chain, so it starts with the impostor leaf.
-    runtime_config["control"]["security"]["tls"] |= {
+    runtime_config["control"]["security"]["mtls"] |= {
         "cert_file": f"{_SERVING_LEAF_PATH}/tls.crt",
         "key_file": f"{_SERVING_LEAF_PATH}/tls.key",
     }

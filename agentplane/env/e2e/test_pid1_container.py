@@ -73,8 +73,8 @@ def _clear_generation(directory: Path) -> None:
 def _container_control(gateway: Gateway, mount_root: Path) -> config_pb2.EnvironmentRuntimeControl:
     """Map the Gateway's Runtime server TLS files into the container's /proof mount."""
     control = gateway.endpoint
-    assert control.security.mode == "mtls"
-    tls = control.security.tls
+    assert control.security.HasField("mtls")
+    tls = control.security.mtls
     for path, value in tls.ListFields():
         setattr(tls, path.name, str(Path("/proof") / Path(value).relative_to(mount_root)))
     return control

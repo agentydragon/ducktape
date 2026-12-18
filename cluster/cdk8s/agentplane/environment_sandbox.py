@@ -270,14 +270,13 @@ class EnvironmentSandboxTemplate(Construct):
             control=config_pb2.EnvironmentRuntimeControl(
                 listen_address=f"0.0.0.0:{ENVIRONMENT_RUNTIME_SERVICE_PORT}",
                 security=peertls_config.Security(
-                    mode="mtls",
-                    tls=peertls_config.TLS(
+                    mtls=peertls_config.TLS(
                         cert_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.crt",
                         key_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/tls.key",
                         ca_file=f"{_ENVIRONMENT_RUNTIME_TLS_PATH}/ca.crt",
                         # The workload CA alone; it verifies the Gateway's client SVID.
                         client_ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
-                    ),
+                    )
                 ),
             ),
             ingress=config_pb2.Endpoint(

@@ -149,7 +149,7 @@ def test_vm_storage_class_requires_vm_sandboxes() -> None:
 
 def test_vm_template_renders_mtls_server_listener(vm_spec: dict[str, Any], runtime: dict[str, Any]) -> None:
 
-    assert runtime["control"]["security"]["mode"] == "mtls"
+    assert "mtls" in runtime["control"]["security"]
     interface = vm_spec["vm"]["template"]["spec"]["domain"]["devices"]["interfaces"][0]
     listener_port = int(runtime["control"]["listen_address"].rsplit(":", 1)[1])
     assert {"port": listener_port} in interface["ports"]
@@ -176,17 +176,17 @@ def test_vm_template_matches_the_guest_disk_and_runtime_file_contract(
     assert runtime["state_dir"] == contract["state"]["mount"]
     assert runtime["workspace_root"] == WORKSPACE_ROOT
     assert contract["disks"]["workspace"]["mount"] == WORKSPACE_ROOT
-    assert runtime["control"]["security"]["tls"]["cert_file"] == (
+    assert runtime["control"]["security"]["mtls"]["cert_file"] == (
         f"{contract['environment_runtime_tls']['runtime_path']}/tls.crt"
     )
-    assert runtime["control"]["security"]["tls"]["key_file"] == (
+    assert runtime["control"]["security"]["mtls"]["key_file"] == (
         f"{contract['environment_runtime_tls']['runtime_path']}/tls.key"
     )
-    assert runtime["control"]["security"]["tls"]["ca_file"] == (
+    assert runtime["control"]["security"]["mtls"]["ca_file"] == (
         f"{contract['environment_runtime_trust']['mount']}/{contract['environment_runtime_trust']['key']}"
     )
     workload_trust = contract["environment_runtime_workload_trust"]
-    assert runtime["control"]["security"]["tls"]["client_ca_file"] == (
+    assert runtime["control"]["security"]["mtls"]["client_ca_file"] == (
         f"{workload_trust['mount']}/{workload_trust['key']}"
     )
     assert runtime["harness_environment"]["values"]["PATH"].endswith(f"{contract['disks']['runtime']['mount']}/bin")

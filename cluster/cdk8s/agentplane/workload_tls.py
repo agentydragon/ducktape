@@ -40,7 +40,7 @@ class MountedCertificate:
 
     def mtls(self) -> config_pb2.Security:
         return config_pb2.Security(
-            mode="mtls", tls=config_pb2.TLS(cert_file=self.cert_file, key_file=self.key_file, ca_file=self.ca_file)
+            mtls=config_pb2.TLS(cert_file=self.cert_file, key_file=self.key_file, ca_file=self.ca_file)
         )
 
     def spiffe_listener(self, port: int) -> listener_pb2.Listener:

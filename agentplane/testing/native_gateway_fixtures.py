@@ -103,9 +103,8 @@ def runtime_control(
     return config_pb2.EnvironmentRuntimeControl(
         listen_address="127.0.0.1:9090",
         security=peertls_config_pb2.Security(
-            mode="mtls",
-            tls=gateway_service.environment_service.issue_workload_tls(
+            mtls=gateway_service.environment_service.issue_workload_tls(
                 sandbox.environment_runtime_identity_uri, tmp_path / f"runtime-tls-{sandbox.pod_uid}"
-            ),
+            )
         ),
     )
