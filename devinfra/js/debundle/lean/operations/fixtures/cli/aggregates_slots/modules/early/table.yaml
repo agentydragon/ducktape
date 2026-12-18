@@ -1,0 +1,2 @@
+members:
+  - selector: { binding: { name: slots, kind: variable_declarator } }
