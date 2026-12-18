@@ -63,15 +63,15 @@ message Settings {
   // Exact service SPIFFE IDs admitted to EgressAdmin methods; empty disables that API. Service-ID rules live in the
   // proxy's Go validation.
   repeated string admin_grpc_service_callers = 13 [(buf.validate.field).repeated.unique = true];
-  // PEM certificate of the interception CA the runner containers trust.
+  // Absolute path of the PEM certificate file of the interception CA the runner containers trust.
   string ca_cert = 14 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
+    (buf.validate.field).string.prefix = "/"
   ];
-  // PEM private key of the interception CA.
+  // Absolute path of the PEM private key file of the interception CA.
   string ca_key = 15 [
     (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
+    (buf.validate.field).string.prefix = "/"
   ];
   // PEM bundle this proxy verifies destinations against. Needs the cluster's own CA on top of the public roots for a
   // `clusterInternal` rule to reach the API server, whose serving certificate no public root signs. Unset falls back

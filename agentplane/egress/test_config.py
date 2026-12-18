@@ -56,6 +56,13 @@ def test_minimal_settings_are_valid() -> None:
     assert _rule_ids(_settings()) == set()
 
 
+@pytest.mark.parametrize("field", ["ca_cert", "ca_key"])
+def test_interception_ca_files_are_absolute_paths(field: str) -> None:
+    settings = _settings()
+    setattr(settings, field, "ca/tls.pem")
+    assert _rule_ids(settings) == {"string.prefix"}
+
+
 def test_policy_service_caller_is_the_proxy() -> None:
     assert _rule_ids(_settings(client_uri=MCP_EDGE_URI)) == {"settings.policy_service_caller"}
 
