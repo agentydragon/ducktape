@@ -5,10 +5,10 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { entryGraph } from "../entry_graph.mjs";
 
-export function runSplit(options, spec, entry, out) {
+export function runSplit(options, spec, entry, out, { renames = true } = {}) {
   const request = [
     ...options,
-    "--renames=on",
+    renames ? "--renames=on" : "--renames=off",
     "--spec-config",
     path.join(spec, "config.yaml"),
     "--modules-root",
@@ -28,7 +28,7 @@ export function runSplit(options, spec, entry, out) {
   return verdict;
 }
 
-export async function replay(output, name, source, expectedHash, observe, spec) {
+export async function replay(output, name, source, expectedHash, observe, spec, options) {
   // Revisit the spec and the ownership measurement when the input changes.
   assert.equal(createHash("sha256").update(source).digest("hex"), expectedHash, name);
   const dir = path.join(output, name);
@@ -38,7 +38,7 @@ export async function replay(output, name, source, expectedHash, observe, spec) 
   const input = await entryGraph(entry);
   const original = observe(input.api);
   const out = path.join(dir, "split");
-  const verdict = runSplit(["--host-promise", "ecmascript"], spec, entry, out);
+  const verdict = runSplit(["--host-promise", "ecmascript"], spec, entry, out, options);
   if (verdict.status === "rejected") return { verdict, out };
   assert.equal(verdict.status, "accepted");
   assert.equal(verdict.mode, "certified-startup");
