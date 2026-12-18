@@ -143,8 +143,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
         blocked on protovalidate-py.
 - [ ] **MCP edge** (`mcp_edge/config.proto`): `*_seconds` → Duration: step 2, gate `5bfe00784e`.
 - [ ] **Policy Controller** (`policy_controller/config.proto`)
-  - [ ] `binding_sweep_interval_seconds`, `EnvironmentServicePeer.request_timeout_s` → Duration: step 2 in
-        progress (#26154), gate `edea63138b`.
   - [ ] Flat Kubernetes fields (`kubernetes_enabled`, `subject_namespaces`, `accounts_namespace`,
         `environment_service`, `workload_issuer`, `workload_namespaces`) → `kubernetes`: step 2, gate `f7893cc200`.
   - [ ] `workload_reader_namespaces` → `workload_reader_scopes`: step 2, gate `d5ff65c802`.
