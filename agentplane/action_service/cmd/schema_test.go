@@ -14,8 +14,8 @@ import (
 
 // schemaBase is a valid settings file with two execution profiles, before a case's additions.
 const schemaBase = requiredFile + `execution_profiles:
-  test-caller: {mode: caller_identity, description: Use the caller's authority.}
-  test-service: {mode: action_service, description: Use the service's authority.}
+  test-caller: {execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Use the caller's authority.}
+  test-service: {execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE, description: Use the service's authority.}
 `
 
 // svidPeer is a ServicePeer block calling server as client over mutual TLS.
@@ -195,19 +195,12 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 	}
 }
 
-func TestAnExecutionProfileSetsExactlyOneModeForm(t *testing.T) {
-	for name, profile := range map[string]string{
-		"both forms": "{mode: caller_identity, execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY, description: Both.}",
-		"neither":    "{description: Neither.}",
-	} {
-		t.Run(name, func(t *testing.T) {
-			settings := &actionconfig.Settings{}
-			if err := protoyaml.Unmarshal([]byte(requiredFile+"execution_profiles:\n  test-profile: "+profile+"\n"), settings); err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			if rules := validationRules(t, settings); !slices.Contains(rules, "message.oneof") {
-				t.Errorf("violations %v; want message.oneof", rules)
-			}
-		})
+func TestAnExecutionProfileRequiresAMode(t *testing.T) {
+	settings := &actionconfig.Settings{}
+	if err := protoyaml.Unmarshal([]byte(requiredFile+"execution_profiles:\n  test-profile: {description: No mode.}\n"), settings); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if rules := validationRules(t, settings); !slices.Contains(rules, "required") {
+		t.Errorf("violations %v; want required", rules)
 	}
 }
