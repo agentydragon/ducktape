@@ -1,0 +1,62 @@
+# Known Operations cases
+
+Run these from the repository root. The observations below are for
+[f3ef82896b73](https://github.com/agentydragon/ducktape/commit/f3ef82896b73eae3818c90445e75b025095cef9e).
+Keep the [smallest public inputs](../../../docs/bug_reproductions.md) and
+link the passing test here when a fix lands.
+
+## Safe splits the checker refuses
+
+### Move the writer of an initialized constant
+
+In [literal.mjs](../fixtures/cli/bindings_initialized/literal.mjs),
+`initial` is already 1 when the client calls `write()`. The assignment
+throws `TypeError` and leaves `initial` at 1. Moving only
+[the writer](../fixtures/cli/bindings_initialized/modules/main/writer.yaml)
+should preserve both observations.
+
+```sh
+p=devinfra/js/debundle/lean
+fixtures="$PWD/$p/operations/fixtures/cli"
+spec="$fixtures/bindings_initialized"
+scratch=$(mktemp -d)
+bb run "//$p:operations" -- \
+  --deployment "$fixtures/deployment.json" --lower-all --renames=off \
+  --spec-config "$spec/config.yaml" --modules-root "$spec/modules" \
+  --chunk main=literal.mjs "$spec/literal.mjs" "$scratch/out"
+```
+
+The [strict check](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
+stops at operation 1: `unit 1 would introduce an assignment to imported binding initial`.
+In [the binding tests](../corpus_bindings_test.mjs), repeat the
+`literal.mjs` assertions with [config.yaml](../fixtures/cli/bindings_initialized/config.yaml)
+instead of `together.yaml`. Require certification, check that only `write`
+moved to `main/writer.mjs` and call both entries. Keep the mutable control:
+the original write succeeds there, so the same move must refuse without output.
+
+### Move a calculation ahead of an independent initializer
+
+The [four arithmetic and call cases](plain_clients/known_numeric/README.md)
+keep the local binding with its reader. Strict startup stops because the
+checker proves only `up-to-stop`. Promote each fixed layout into the
+[arithmetic corpus](../corpus_arithmetic_test.mjs) with `runSpec` and
+renaming off. Check the requested owner and compare both entries to the
+listed values using `assert.deepStrictEqual` so that `-0` differs from
+`0` and `NaN` compares equal to itself.
+
+## Defect in an unmerged candidate
+
+The [raw closure mismatch](const_writer/README.md) concerns the evidence
+for the writer split. Replacing the imported assignment target with a local
+one in the checked function body hides a difference in stored code.
+Matching calls alone cannot justify that rewrite. Check the actual function
+read back from disk when proving a replacement rule.
+
+## Confirmed public behavior mismatches
+
+None of the refusals above produced a certified split with different public
+behavior. If one does, record the accepted verdict and the first public
+operation whose result, exception or effects differ. Follow the
+[live alias test](plain_trust/live_alias_test.mjs): compare fresh entries
+after the same writes as well as at startup. Assert the required behavior
+in the regression, never the observed bug.
