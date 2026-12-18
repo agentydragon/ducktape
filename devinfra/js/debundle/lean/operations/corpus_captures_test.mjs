@@ -37,7 +37,7 @@ for (const [file, snapshot, calls, answer] of [
   ["entry.mjs", 0, 1, 42],
 ]) {
   const configs = ["config.yaml"];
-  if (["constant.mjs", "capture.mjs"].includes(file)) configs.push("safe.yaml");
+  if (!["entry.mjs", "write.mjs"].includes(file)) configs.push("safe.yaml");
   for (const config of configs) {
     test(`startup call in ${file} preserves the counter and snapshot with ${config}`, async () => {
       const { entry, importOutput, verdict } = runSpec("captures_startup", { ...startup, entry: file, config });

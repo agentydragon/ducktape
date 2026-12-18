@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
+public import Operations.NumericCall
 public import Operations.MachineCapture
 public import EsmSplit.CoreJS.BindingUpdate
 
@@ -23,6 +24,80 @@ inductive Write (s : State World.probe) : LinkedUnit → State World.probe → P
       (live : s.cellAt dest = some ⟨some old, true⟩) (lit : rhs.literalValue? = some v) :
       Write s (id, .expr (.assign (.var x) rhs), env) {s.assign dest v with region := 0}
 
+/-- Replay a declaration from its reached store. The two interpreters have
+different cutoffs, but on success both retain the full post-state. -/
+inductive Replayed (s : State World.probe) : LinkedUnit → State World.probe → Nat → Nat → Prop where
+  | marker {id env x e dest v} (bound : env.vars.lookup x = some dest) (lit : e.literalValue? = some v) :
+      Replayed s (id, .decl .const x e, env) {s.assign dest v with region := 0} 4 2
+  | numeric {id env f x arg src fn mutable dest}
+      (linked : env.vars.lookup f = some src) (live : s.cellAt src = some ⟨some fn, mutable⟩)
+      (target : env.vars.lookup x = some dest) (call : NumericCall.Checked {s with region := id+1} fn arg) :
+      Replayed s (id, .decl .const x (.call (.var f) [.num arg]), env)
+        {call.post.assign dest call.value with region := 0} (call.machineCost+10) (max 4 (call.evalCost+2))
+
+private def replay? (s : State World.probe) : (u : LinkedUnit) →
+    Option ((t : State World.probe) × (m : Nat) × (e : Nat) × PLift (Replayed s u t m e))
+  | (id, .decl .const x (.call (.var f) [.num arg]), env) => do
+    let ⟨src, linked⟩ ← (env.vars.lookup f).attach
+    let ⟨dst, target⟩ ← (env.vars.lookup x).attach
+    match live : s.cellAt src with
+    | some ⟨some fn, _⟩ =>
+      let h ← NumericCall.check? {s with region := id+1} fn arg
+      return ⟨_, _, _, ⟨.numeric linked live target h⟩⟩
+    | _ => none
+  | (id, .decl .const x e, env) => do
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    let ⟨v, lit⟩ ← e.literalValue?.attach
+    return ⟨_, _, _, ⟨.marker bound lit⟩⟩
+  | _ => none
+
+private def Replayed.budget {s u t m e} (h : Replayed s u t m e) : MachineDeclaration.Budget s u :=
+  ⟨m, t, by
+    intro fuel w _ d
+    cases h with
+    | @marker id env x rhs dest v bound lit =>
+      match fuel with
+      | 0 | 1 => rfl
+      | n+2 =>
+        simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
+        exact SharedPrefix.literalWrite (by decide) bound lit n
+    | @numeric id env f x arg src fn mutable dest linked live target call =>
+      let active := linkState w d {s with region := id+1}
+      have run := SharedPrefix.numericCallBudget (s := active) call.minimum linked live
+        (call.machine w d) x fuel
+      change Machine.execStmt fuel env (.decl .const x (.call (.var f) [.num arg]))
+        {linkState w d s with region := id+1} = _ at run
+      change inRegion id (Machine.execStmt fuel env (.decl .const x (.call (.var f) [.num arg])) ) (linkState w d s) = _
+      rw [inRegion_result, run]
+      by_cases low : fuel < call.machineCost+10 <;> simp only [low, ↓reduceIte, initVar, target] <;> rfl⟩
+
+inductive ReplayPair (s : State World.probe) (a b : LinkedUnit) : Prop where
+  | mk {l r final m e n f p g q h}
+      (first : Replayed s a l m e) (second : Replayed l b final n f)
+      (other : Replayed s b r p g) (last : Replayed r a final q h)
+      (machineCost : max m n = max p q) (evalCost : max e f = max g h) : ReplayPair s a b
+
+private def replayPair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (ReplayPair s a b)) := do
+  let numeric (u : LinkedUnit) := u.stmt matches .decl .const _ (.call (.var _) [.num _])
+  guard (numeric a || numeric b)
+  let ⟨l,m,e,⟨first⟩⟩ ← replay? s a
+  let ⟨t,n,f,⟨second⟩⟩ ← replay? l b
+  let ⟨r,p,g,⟨other⟩⟩ ← replay? s b
+  let ⟨u,q,h,⟨last⟩⟩ ← replay? r a
+  let .isTrue mc := decEq (max m n) (max p q) | none
+  let .isTrue ec := decEq (max e f) (max g h) | none
+  let ⟨same⟩ ← StateMatch.probe u t
+  return ⟨.mk first second other (same ▸ last) mc ec⟩
+
+private theorem ReplayPair.machine {s a b} (h : ReplayPair s a b) (w : World) (d : Display) (fuel : Nat) :
+    Machine.runUnits fuel [a,b] (linkState w d s) = Machine.runUnits fuel [b,a] (linkState w d s) := by
+  cases h with
+  | mk first second other last mc ec =>
+    have left := (MachinePrefix.pair first.budget second.budget).run fuel w trivial d
+    have right := (MachinePrefix.pair other.budget last.budget).run fuel w trivial d
+    rw [left, right]
+    simp only [MachinePrefix.pair, MachinePrefix.PrefixBudgetFor.prepend, Replayed.budget, mc] <;> rfl
+
 /-- The callee and marker are kept with the actual copied prefix and row order.
 These facts describe the exchange without choosing an interpreter's fuel bound. -/
 inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit → Prop where
@@ -38,6 +113,7 @@ inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit �
       (sep : dst ≠ mark ∧ mark ∉ a.src :: a.summary.cells ∧ dst ∉ b.src :: b.summary.cells) :
       Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl .const y (.call (.var g) []), other)]
         [(j, .decl .const y (.call (.var g) []), other), (i, .decl .const x (.call (.var f) []), env)]
+  | replay {s a b} (h : ReplayPair s a b) : Exchange s [a,b] [b,a]
   | reverse {s us vs} (step : Exchange s us vs) : Exchange s vs us
   | prepend {s u next us vs} (write : Write s u next) (rest : Exchange next us vs) :
       Exchange s (u :: us) (u :: vs)
@@ -80,7 +156,7 @@ private def calls? (s : State World.probe) : (a b : LinkedUnit) → Option (PLif
   | _, _ => none
 
 private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=
-  calls? s a b <|> direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
+  ((replayPair? s a b).map fun ⟨h⟩ => ⟨⟨.replay h, fun w d n => h.machine w d (n+2)⟩⟩) <|> calls? s a b <|> direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
     ⟨⟨.reverse r.exchange, fun w d n => (r.machine w d n).symm⟩⟩
 
 private structure Row (s : State World.probe) (u : LinkedUnit) where
@@ -144,7 +220,7 @@ private def saved? (s : State World.probe) : (us : List LinkedUnit) →
 prefix, before attaching the unchanged suffix and export boundary. -/
 def exchanged? (s : State World.probe) (us vs : List LinkedUnit) : Option (PLift (Runs s us vs)) := do
   -- Most moves contain no local call: do not resolve their prefix bindings.
-  guard (us.any fun u => u.stmt matches .decl .const _ (.call (.var _) []))
+  guard (us.any fun u => u.stmt matches .decl .const _ (.call (.var _) _))
   let ⟨out, ⟨step⟩⟩ ← saved? s us
   let ⟨ordered⟩ ← (MachineExchange.checkOrdered out vs).toOption
   return ⟨⟨.ordered step.exchange ordered,

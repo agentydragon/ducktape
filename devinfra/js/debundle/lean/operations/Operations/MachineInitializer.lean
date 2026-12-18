@@ -107,9 +107,9 @@ theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
   | var => exact done (writeVar env x v)
   | let_ | «const» => exact done (initVar env x v)
 
-theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
+theorem value_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
     (k : List Frame) :
-    (Next.over k <$> guarded (do give (.val (← m)))) s = .ok (.ret (.val v), k) s := by
+    (Next.over k <$> guarded (do give (.val (← m)))) s = .ok (.ret (.val v), k) t := by
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
   rfl
 
@@ -145,6 +145,44 @@ theorem callBudget {s : State w} {src : Addr} {env : Env} {f : Name} {callee v :
       · rw [ite_eq_right low] at called
         simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < cost + 6 by omega)]
         have done := congrFun (finish (w := w) env .const x v (k-3)) s
+        rw [show k-3+3 = k by omega] at done
+        simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
+          Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
+
+/-- Evaluate the argument even when the callee ignores it. A numeric operand adds
+four machine transitions relative to the empty argument list. Dispatch may allocate
+or write: resume the declaration in the returned store. -/
+theorem numericCallBudget {s t : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val}
+    {mutable : Bool} {arg : Float} {cost : Nat} (enough : 3 ≤ cost)
+    (linked : env.vars.lookup f = some src) (cell : s.cellAt src = some ⟨some callee, mutable⟩)
+    (dispatch : ∀ k, Machine.call k callee .undef [.num arg] s = if k < cost then .fuel else .ok v t)
+    (x : Name) (fuel : Nat) :
+    Machine.execStmt fuel env (.decl .const x (.call (.var f) [.num arg])) s =
+      if fuel < cost + 10 then .fuel else (initVar env x v >>= fun _ => pure .normal) t := by
+  have read : readVar env f s = .ok callee s := by
+    simp only [readVar, linked, M.bind_apply, getState, cell]
+    rfl
+  let stack := [Frame.declStmt env .const x]
+  match fuel with
+  | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
+  | n+3 =>
+    change ((Next.over (.callCallee env [.num arg] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
+      Machine.run n >>= Ret.flow?) s = _
+    simp only [M.bind_apply, value_ok read]
+    match n with
+    | 0 | 1 | 2 | 3 | 4 | 5 | 6 => rw [ite_eq_left (by omega)]; rfl
+    | k+7 =>
+      change ((Next.over stack <$> guarded (do give (.val (← Machine.call k callee .undef [.num arg])))) >>=
+        Machine.run k >>= Ret.flow?) s = _
+      have called := dispatch k
+      by_cases low : k < cost
+      · rw [ite_eq_left low] at called
+        simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called,
+          ite_eq_left (show k+7+3 < cost+10 by omega)]
+      · rw [ite_eq_right low] at called
+        simp only [M.bind_apply, value_ok called,
+          ite_eq_right (show ¬k+7+3 < cost+10 by omega)]
+        have done := congrFun (finish (w := w) env .const x v (k-3)) t
         rw [show k-3+3 = k by omega] at done
         simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
           Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
