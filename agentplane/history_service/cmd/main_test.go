@@ -38,6 +38,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // callDeadline only bounds a call that stopped making progress, so a hang fails the test.
@@ -284,7 +285,7 @@ func TestTheServiceReportsNotServingWhenToldToStop(t *testing.T) {
 }
 
 func TestAWatchRenewsAtTheConfiguredLease(t *testing.T) {
-	service := start(t, func(c *config) { c.settings.WatchLeaseS = proto.Float64(0.2) })
+	service := start(t, func(c *config) { c.settings.WatchLease = durationpb.New(200 * time.Millisecond) })
 	// A watch that kept the default lease, or took the request timeout's, would not end within this.
 	ctx, cancel := context.WithTimeout(callContext(t), 5*time.Second)
 	defer cancel()
@@ -322,7 +323,7 @@ func TestAListenerThatFailsEndsTheServiceWithItsError(t *testing.T) {
 
 func TestACallThatOutlastsTheConfiguredRequestTimeoutIsAbandoned(t *testing.T) {
 	// Any positive timeout has run out by the time the call reaches the database.
-	service := start(t, func(c *config) { c.settings.RequestTimeoutS = proto.Float64(1e-9) })
+	service := start(t, func(c *config) { c.settings.RequestTimeout = durationpb.New(time.Nanosecond) })
 	_, err := service.reads.GetSessionSummary(callContext(t), &historypb.GetSessionSummaryRequest{SessionId: uuid.NewString()})
 	if got := status.Code(err); got != codes.DeadlineExceeded {
 		t.Errorf("%v, want DeadlineExceeded", got)

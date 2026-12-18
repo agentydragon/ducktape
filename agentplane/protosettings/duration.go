@@ -10,6 +10,14 @@ import (
 // CLEANUP(added 2026-12-16): remove Duration and OptionalDuration once no settings schema keeps a bare-number duration
 //   field beside its google.protobuf.Duration replacement (the contract PRs drop them).
 
+// DurationOr is value, or fallback when the setting is absent.
+func DurationOr(value *durationpb.Duration, fallback time.Duration) time.Duration {
+	if value == nil {
+		return fallback
+	}
+	return value.AsDuration()
+}
+
 // Duration resolves a setting moving from a bare number of units to google.protobuf.Duration: value when set, else
 // legacy units (a float64 keeps its fraction, rounded to the nanosecond). Pass the legacy getter, so an unset legacy
 // field yields its schema default.

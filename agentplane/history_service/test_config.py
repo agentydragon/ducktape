@@ -73,10 +73,6 @@ def _agent_reader(settings: config_pb2.Settings) -> None:
     settings.reader_service_callers.append("spiffe://agentplane/agents/worker")
 
 
-def _nan_fold_interval(settings: config_pb2.Settings) -> None:
-    settings.fold_interval_s = float("nan")
-
-
 def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
     settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
 
@@ -87,7 +83,6 @@ def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
         pytest.param(_protection_without_sampler, id="protection without sampler"),
         pytest.param(_policy_service_as_app, id="policy service as another caller"),
         pytest.param(_agent_reader, id="agent identity as reader service"),
-        pytest.param(_nan_fold_interval, id="NaN fold interval"),
         pytest.param(_both_listener_auth_forms, id="spiffe beside auth"),
     ],
 )

@@ -160,7 +160,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
       (`sandbox_controller.py` writes `enabled`) once every `environments` pod runs step 1.
 - [ ] **History** (`history_service/config.proto`)
-  - [ ] `*_s` → Duration: step 2 in progress (#26148), gate `da2a898c4b`.
   - [ ] `http_body_retention` → `retain_http_bodies`: step 2, gate `49d6ef864b`.
 - [ ] **LLM ingress** (`llm_ingress/config.proto`)
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
