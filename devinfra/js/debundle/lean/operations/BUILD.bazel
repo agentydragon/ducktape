@@ -11729,3 +11729,31 @@ executable_test(
         ":operations_scalar_schedule",
     ],
 )
+
+lean_library(
+    name = "operations_indexed_copy_suffix",
+    testonly = True,
+    srcs = ["Operations/IndexedCopySuffix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_guarded_seed_pair",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "indexed_copy_suffix_axioms_test",
+    modules = ["Operations.IndexedCopySuffix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.IndexedCopySuffix.evaluator",
+        "EsmSplit.Approaches.Operations.IndexedCopySuffix.machine",
+    ],
+    deps = [":operations_indexed_copy_suffix"],
+)
+
+executable_test(
+    name = "indexed_copy_suffix_test",
+    src = "Operations/IndexedCopySuffixTest.lean",
+    module_system = True,
+    deps = [":operations_indexed_copy_suffix"],
+)
