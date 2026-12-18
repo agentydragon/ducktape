@@ -289,14 +289,6 @@ class Environment:
     hostname_spread_services: frozenset[str] = frozenset()
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
     central_sampler: CentralSamplerProps | None = None
-    # Keep routes reachable through rollback until old watches and handles have drained.
-    harness_gateway_access: bool = False
-    executor_gateway_access: bool = False
-    harness_gateway_default: bool = False
-    executor_gateway_default: bool = False
-    retire_embedded_runtime_services: bool = False
-    harness_gateway_canaries: tuple[str, ...] = ()
-    executor_gateway_canaries: tuple[str, ...] = ()
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner
     # template's state claim class.
     vm_storage_class: str | None = None
@@ -326,14 +318,6 @@ class Environment:
     harness_inherited_env: Sequence[str] = ("TZDIR",)
 
     def __post_init__(self) -> None:
-        if (self.harness_gateway_default or self.harness_gateway_canaries) and not self.harness_gateway_access:
-            raise ValueError("HarnessHost routing requires Runtime gateway access")
-        if (self.executor_gateway_default or self.executor_gateway_canaries) and not self.executor_gateway_access:
-            raise ValueError("Executor routing requires Runtime gateway access")
-        if self.retire_embedded_runtime_services and not (
-            self.harness_gateway_default and self.executor_gateway_default
-        ):
-            raise ValueError("Embedded service retirement requires both Runtime gateway defaults")
         if self.firecracker_sandboxes and self.vm_resources is None:
             raise ValueError("firecracker_sandboxes requires vm_resources")
         if self.firecracker_sandboxes != (self.firecracker_image_sizes is not None):

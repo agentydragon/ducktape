@@ -54,8 +54,6 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  annotations:
-    configmaps.exclude.reloader.stakater.com/reload: runtime-gateway-harness-canary
   labels:
     app.kubernetes.io/name: sessions
   name: sessions
@@ -185,9 +183,6 @@ spec:
             - mountPath: /etc/agentplane-sessions/settings
               name: configmap-sessions-settings
               readOnly: true
-            - mountPath: /etc/agentplane-runtime-canary
-              name: configmap-runtime-gateway-harness-canary
-              readOnly: true
       dnsPolicy: ClusterFirst
       hostNetwork: false
       imagePullSecrets:
@@ -231,13 +226,6 @@ spec:
         - configMap:
             name: sessions-settings
           name: configmap-sessions-settings
-        - configMap:
-            items:
-              - key: environment-uid
-                path: environment-uid
-            name: runtime-gateway-harness-canary
-            optional: true
-          name: configmap-runtime-gateway-harness-canary
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

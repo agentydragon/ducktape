@@ -1,4 +1,4 @@
-"""Assignment-driven Runtime gateway. During parity checks only metrics are reachable."""
+"""Assignment-driven Runtime gateway. Sessions and Central Sampler use its mTLS listener."""
 
 from dataclasses import replace
 
@@ -88,10 +88,8 @@ class RuntimeGateway(Construct):
         ).mount_into(workload.container, env=CONFIG_FILE_ENV)
 
         runtimes = environment_sandbox.pods(namespace)
-        clients = []
-        if env.harness_gateway_access:
-            clients.append(runner_gateway.sessions_service(namespace).pods)
-        if env.executor_gateway_access:
+        clients = [runner_gateway.sessions_service(namespace).pods]
+        if env.central_sampler is not None:
             clients.append(central_sampler.pods(namespace))
         for client in clients:
             name = f"{NAME}-client-{client.selector['app.kubernetes.io/name']}"

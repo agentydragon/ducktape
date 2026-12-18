@@ -28,7 +28,6 @@ from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides 
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
-    CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     NOTIFICATIONS_URI,
@@ -40,7 +39,6 @@ from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import (
     actions,
     app as app_component,
-    central_sampler,
     database,
     egress,
     environment_sandbox,
@@ -288,13 +286,7 @@ class SandboxController(Construct):
             runtime_proxy=config_pb2.RuntimeProxy(
                 runner_security=proxy_client.mtls(),
                 readers=sorted(runtime_proxy_readers),
-                session_callers=[] if env.retire_embedded_runtime_services else [GATEWAY_SESSIONS_URI],
                 controller_callers=[SANDBOX_CONTROLLER_URI],
-                executor_callers=(
-                    [CENTRAL_SAMPLER_URI]
-                    if env.central_sampler is not None and not env.retire_embedded_runtime_services
-                    else []
-                ),
             ),
             runtime_catalog=env.runtime_catalog,
             resource_metrics=(
@@ -349,8 +341,6 @@ class SandboxController(Construct):
             notifications.service(namespace).pods,
             policy_controller.tls_service(namespace).pods,
         ]
-        if self.env.central_sampler is not None:
-            environment_callers.append(central_sampler.pods(namespace))
         if self.env.app is not None:
             environment_callers.append(app_component.service(namespace).pods)
         if self.authority.service_delegation is not None:

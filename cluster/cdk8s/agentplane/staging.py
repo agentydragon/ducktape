@@ -799,11 +799,6 @@ def environment() -> Environment:
         resource_metrics_enabled=True,
         independent_volume_defaults=True,
         native_session_handoff=True,
-        harness_gateway_access=True,
-        harness_gateway_default=True,
-        executor_gateway_access=True,
-        executor_gateway_default=True,
-        retire_embedded_runtime_services=True,
         hostname_spread_services=frozenset(
             {
                 "actions",

@@ -145,46 +145,20 @@ a watch outage. To roll back a canary, remove its UID from
 then use ordinary workload discovery while admitted streams continue on their existing
 connection.
 
-## Standalone forwarding and retirement
+## Standalone forwarding
 
-Before selecting a target, open **Sandboxes → Runtime assignments** and refresh across
-multiple report intervals. Account for every ready replica of both deployments, including
-both standalone gateways. Require fresh, synchronized reports from both `shadow/v1`
-and `runtime-gateway/shadow-v1`. For a serving target require CONNECTED for every
-replica at the same generation, incarnation, endpoint, peer and accepted boot. A missing
-report or empty assignment list is insufficient evidence.
+Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. Central Sampler
+opens Executor sessions there and keeps the same transport for operations on their handles.
+Both clients verify the Runtime proxy SVID. They do not retry a failed RPC on another route.
+The chart sets `runtime_gateway_default: true` for both clients, including during rolling
+upgrades. Clearing it would select the embedded listener used by integration fixtures.
 
-Deploy the assignment reader and gateway before enabling clients. The gateway rechecks
-the current assignment through GetRuntimeAssignment on every call, using its RuntimeProxy
-SVID. Only the App receives comparisons. The gateway never establishes a binding.
+Environments owns lifecycle calls and binding observation. The gateway checks the current
+assignment through GetRuntimeAssignment on every call using its RuntimeProxy SVID. It never
+establishes a binding. Only the App receives comparisons.
 
-Each access switch mounts an optional operator-managed ConfigMap in the client’s
-namespace. Its `environment-uid` key selects one immutable Environment UID in addition
-to the startup lists (`harness_gateway_canaries` and `executor_gateway_canaries`).
-Leave those lists empty during a live rollback test. Wait for kubelet projection on
-each replica after changes; replicas may switch at different times. Missing or
-unreadable files select no additional UID. A failed RPC is never retried on the other route.
-
-1. Enable `harness_gateway_access`, then set the UID in `runtime-gateway-harness-canary`.
-   Exercise a new command, a watch and a reconnect. Check delivery against the original command ID.
-2. After HarnessHost succeeds, enable `executor_gateway_access`, then set the same UID
-   in `runtime-gateway-executor-canary`. Exercise OpenSession, a process and a file handle.
-3. Rehearse rollback by deleting the respective ConfigMap. Verify new calls
-   use Environments while existing streams and handles finish on the original transport.
-   Keep network access enabled until those transports drain. Never replay a dispatched
-   command to test the other route.
-4. Deploy readers before writing `runtime_gateway_default: true` in each client’s
-   settings. Enable Sessions (HarnessHost) and Central Sampler (Executor) separately.
-   This covers every Environment, including future UIDs. The setting supersedes the
-   canary lists and projected UID. To roll back, remove the setting with both
-   selectors empty and roll the affected client. Keep both servers serving during rollout.
-5. Before removing either embedded service, verify every caller, including reconnect
-   paths and newly created Environments, has migrated. An explicit UID list alone cannot
-   guarantee this. Confirm every old replica is scraped and all series of
-   `agentplane_runtime_proxy_active_calls` for that service are zero through the drain.
-   Retire only that service's registration and grants. Preserve the shared listener,
-   EnvironmentRuntime lifecycle RPCs and the controller's binding observer.
-6. Once both services have drained, set `retire_embedded_runtime_services` in staging.
-   To roll back after retirement, clear that flag first and verify every Environments
-   replica has restored both services and their caller grants before changing either
-   client's routing default.
+To diagnose availability, refresh **Sandboxes → Runtime assignments** across multiple
+report intervals. Require fresh synchronized reports from every replica of both deployments
+(`shadow/v1` and `runtime-gateway/shadow-v1`). For a serving target, check CONNECTED at the
+same generation, incarnation, endpoint, peer and accepted boot. An empty assignment list
+or missing report is insufficient evidence.

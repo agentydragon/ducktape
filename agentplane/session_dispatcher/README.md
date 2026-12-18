@@ -26,11 +26,10 @@ image with the current settings. After it is serving, restore
 `resolve_workloads_via_policy_service: true` and wait for the settings rollout. Then deploy the
 older image that selects its workload reader.
 
-Native delivery calls HarnessHost through the [Environments](../environments/README.md) Service
-at `environments:8082`, presenting `spiffe://agentplane/sessions` and verifying the Sandbox
-Controller SVID. Central delivery calls the sampler. Both paths use the same HarnessHost client
-for creation and commands, selecting the destination and routing metadata. The client uses the
-original command ID and its own credentials. Environments owns the Runtime connections and watches.
+Sessions calls HarnessHost through the [Runtime gateway](../environments/runtimegateway/SPEC.md)
+at `runtime-gateway:8082`, presenting `spiffe://agentplane/sessions` and verifying
+`spiffe://agentplane/runtime-proxy`. The client supplies the Environment UID and original
+command ID. Central delivery calls the sampler, which uses the same gateway for Executor.
 
 Dispatcher automatic wake retains each row's attribution, reserves that requester's shared budget,
 and asks `WakeEnvironment` to wake the Sandbox at the generation it observed. Environments applies
@@ -42,14 +41,13 @@ Delivery uses per-Session PostgreSQL leases. The Controller owns `Sandbox.status
 are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
-The required `rpc` block configures TLS and SPIFFE trust. `gateway_tls` and
-`runner_control_target_template` configure the Sessions client's Environments connection; their
-historical setting names remain. Sessions calls Runtime through the Environments proxy over its dedicated network
-path and exact method grant.
+The required `rpc` block configures TLS and SPIFFE trust. Sessions uses `gateway_tls`
+for EnvironmentService calls. With `runtime_gateway_default` enabled, HarnessHost calls
+reuse the client credentials but pin the Runtime gateway identity independently.
 
 ## Replica ownership decision
 
-The selected any-replica Runtime contract now belongs to Environments: no connection Lease, epoch
+Runtime routing works on any gateway replica: no connection Lease, epoch
 or per-Sandbox control EndpointSlice; every proxy replica may call the Controller-bound Sandbox UID
 and workload Pod UID with the observed Runtime boot ID. Watch loss closes only that replica's route;
 Runtime restart or same-name replacement invalidates stale fences. Uncertain mutations are never

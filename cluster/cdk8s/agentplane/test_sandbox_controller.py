@@ -382,8 +382,6 @@ def test_environment_receiver_network_reachability_matches_enabled_callers(
         receiver.pods,
         environment_sandbox.pods(staging.ENV.namespace),
     ]
-    if staging.ENV.central_sampler is not None:
-        callers.append(central_sampler.pods(staging.ENV.namespace))
     if (
         staging.ENV.actions.orchestration_v1 is not None
         or staging.ENV.actions.environments is not None
