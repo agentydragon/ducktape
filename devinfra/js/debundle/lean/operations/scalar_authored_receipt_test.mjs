@@ -50,6 +50,19 @@ test("the receipt binds the selected bytes and accepts only the normal result 14
   refuse("wrong-bytes", decoy, /captured bytes differ from selected source/);
 
   writeFileSync(decoy, baseline);
+  // Same ordinals, names, owners and result, but different helper values.
+  // A receipt for the new capture cannot use the old reference bytes.
+  const swapped = baseline.replace("a = 2", "a = 3").replace("b = 3", "b = 2");
+  writeFileSync(selected, swapped);
+  refuse("stale-reference", decoy, /captured bytes differ from selected source/);
+  const fresh = output("swapped");
+  const renewed = receipt(fresh, selected);
+  assert.equal(renewed.status, 0, renewed.stderr);
+  assert.equal(await read(fresh), 14);
+  const { a } = await import(pathToFileURL(path.join(fresh, "emitted/main/pair.mjs")));
+  const { b } = await import(pathToFileURL(path.join(fresh, "emitted/main/middle.mjs")));
+  assert.deepEqual([a, b], [3, 2]);
+
   writeFileSync(selected, changed);
   assert.equal(await generic("generic-after"), 17);
   refuse("wrong-result", selected, /unexpected live result/);
