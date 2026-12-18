@@ -965,6 +965,14 @@ moves. Resuming the same pair yields the exact refusal or strength of
 `batchVerdict` for that plan. Inspection neither chooses a retry nor
 establishes that a selector ran, startup succeeded or bytes were published.
 
+[BatchSelection](Operations/BatchSelection.lean) labels the plain and
+retained alternatives before `preferRequests` chooses between them.
+Removing the label recovers the ordinary result, including the whole
+refusal. A planning error before the first check has no retry. If the
+plain inspection resumes with `allOutcomes`, the selector keeps that
+attempt's parts and strength without consulting the retry. Comparing
+the final programs alone could not distinguish identical alternatives.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement

@@ -3141,6 +3141,25 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_batch_selection",
+    testonly = True,
+    srcs = ["Operations/BatchSelection.lean"],
+    module_system = True,
+    deps = [":operations_graph"],
+)
+
+lean_proof_test(
+    name = "batch_selection_axioms_test",
+    modules = ["Operations.BatchSelection"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.BatchSelection.erase",
+        "EsmSplit.Approaches.Operations.BatchSelection.refused_iff",
+        "EsmSplit.Approaches.Operations.BatchSelection.plain_full",
+    ],
+    deps = [":operations_batch_selection"],
+)
+
 executable_test(
     name = "preferred_attempt_test",
     src = "Operations/PreferredAttemptTest.lean",
@@ -3169,6 +3188,7 @@ executable_test(
     src = "Operations/BatchAttemptTest.lean",
     module_system = True,
     deps = [
+        ":operations_batch_selection",
         ":operations_graph",
         "//devinfra/js/debundle/lean:corejs_syntax_match",
         "//devinfra/js/debundle/lean/native_js:input",

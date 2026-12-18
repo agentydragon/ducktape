@@ -119,6 +119,37 @@ def preferRequests {ε α : Type} (strength : α → Strength) (bothFailed : ε 
     | some (.error retained) => .error (bothFailed plain retained)
     | none => first
 
+/-- Keeping the branch label does not change the chosen payload or either diagnostic. -/
+theorem preferRequests_erase {ε α : Type} (rank : α → Strength) (combine : ε → ε → ε)
+    (first : Except ε α) (retry : Unit → Option (Except ε α)) :
+    (preferRequests (rank ∘ Prod.snd) combine (first.map (false, ·))
+      (fun u => (retry u).map (·.map (true, ·)))).map Prod.snd = preferRequests rank combine first retry := by
+  cases first with
+  | error e =>
+    cases h : retry () with
+    | none => simp [preferRequests, h, Except.map]
+    | some r => cases r <;> simp [preferRequests, h, Except.map]
+  | ok a =>
+    by_cases full : rank a = .allOutcomes
+    · simp [preferRequests, full, Except.map]
+    · cases h : retry () with
+      | none => simp [preferRequests, full, h, Except.map]
+      | some r =>
+        cases r with
+        | error => simp [preferRequests, full, h, Except.map]
+        | ok b =>
+          by_cases tie : (rank a).meet (rank b) = rank b <;>
+            simp [preferRequests, full, h, tie, Except.map]
+
+theorem preferRequests_error_none {ε α : Type} (rank : α → Strength) (combine : ε → ε → ε) (why : ε) :
+    preferRequests rank combine (.error why) (fun _ => none) = .error why := by simp [preferRequests]
+
+/-- This equation has no premise about the deferred retry. -/
+theorem preferRequests_full {ε α : Type} {rank : α → Strength} {combine : ε → ε → ε}
+    {x : α} {retry} (full : rank x = .allOutcomes) :
+    preferRequests rank combine (.ok x) retry = .ok x := by
+  simp [preferRequests, full]
+
 theorem preferRequests_checked {ε α : Type} {strength : α → Strength} {first : Except ε α}
     {retry : Unit → Option (Except ε α)} {chosen : α} {bothFailed : ε → ε → ε}
     (ok : preferRequests strength bothFailed first retry = .ok chosen) :

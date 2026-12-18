@@ -1819,6 +1819,60 @@ def GraphState.apply (state : GraphState) (operation : Operation) (existing : Li
     (checkExactOrder request (state.together next.parts)).mapError Refusal.ofReason
     return next
 
+/-- Arguments to the ordinary selector after the plain plan settles. No
+attempt is offered on a planning failure before that point. -/
+def GraphState.BatchOffers (s : GraphState) (existing : List String) (moves : List MoveOperation)
+    (rows : List (String × List String)) (order : BatchOrder) (first : Except Refusal GraphState)
+    (retry : Unit → Option (Except Refusal GraphState)) (combine : Refusal → Refusal → Refusal) : Prop :=
+  combine = Refusal.bothFailed ∧
+  match s.planBatch s.parts existing moves rows order false with
+  | .error why => first = .error why ∧ retry = fun _ => none
+  | .ok plain =>
+    first = s.checkBatch moves order plain ∧ retry = fun _ =>
+      if order = .preserve then none else
+      match s.planBatch s.parts existing moves rows order true with
+      | .error why => some (.error why)
+      | .ok kept =>
+        if (s.together kept.1).evalOrder == (s.together plain.1).evalOrder then none
+        else some (s.checkBatch moves order kept)
+
+theorem GraphState.batchOffers (s : GraphState) (existing moves rows order) :
+    ∃ first retry combine, s.BatchOffers existing moves rows order first retry combine := by
+  unfold BatchOffers
+  cases s.planBatch s.parts existing moves rows order false <;> exact ⟨_, _, _, rfl, rfl, rfl⟩
+
+theorem GraphState.BatchOffers.apply_eq {s : GraphState} {existing moves rows order first retry combine}
+    (h : s.BatchOffers existing moves rows order first retry combine) :
+    s.apply (.batch moves rows order) existing = preferRequests (·.layout.strength) combine first retry := by
+  obtain ⟨rfl, offers⟩ := h
+  cases hp : s.prepareBatch s.parts existing moves rows order with
+  | error =>
+    simp only [GraphState.apply, GraphState.batch, GraphState.planBatch, hp, bind, Except.bind] at offers ⊢
+    obtain ⟨rfl, rfl⟩ := offers
+    exact (preferRequests_error_none _ _ _).symm
+  | ok plan =>
+    cases hf : plan false <;>
+      simp only [GraphState.apply, GraphState.batch, GraphState.planBatch, hp, hf, bind, Except.bind] at offers ⊢
+    all_goals obtain ⟨rfl, rfl⟩ := offers
+    · exact (preferRequests_error_none _ _ _).symm
+    · rfl
+
+theorem GraphState.BatchOffers.plain {s : GraphState} {existing moves rows order first retry combine}
+    (h : s.BatchOffers existing moves rows order first retry combine)
+    {attempt} (seen : s.inspectBatch existing moves rows order false = .ok attempt)
+    {rank} (resumed : attempt.resume.get = .ok rank) :
+    ∃ next, first = .ok next ∧ next.parts = attempt.parts ∧ next.layout.strength = rank := by
+  obtain ⟨_, ids, plan⟩ := inspectBatch_parts seen
+  have verdict := (inspectBatch_checked seen).2.2.symm.trans resumed
+  have offers := h.2
+  rw [plan] at offers
+  simp only [GraphState.batchVerdict, plan, bind, Except.bind] at verdict
+  cases checked : s.checkBatch moves order (attempt.parts, ids) with
+  | error => simp [checked, Except.map] at verdict
+  | ok next =>
+    obtain ⟨_, _, same, _⟩ := checkBatch_checked checked
+    exact ⟨next, offers.1.trans checked, by rw [same], by simpa [checked, Except.map] using verdict⟩
+
 /-- The output realizes the requested ownership and keeps the preceding
 layout's unit order, even after an earlier operation exchanged initializers.
 Inferring import lists cannot split an owner or drop a selected unit. -/
