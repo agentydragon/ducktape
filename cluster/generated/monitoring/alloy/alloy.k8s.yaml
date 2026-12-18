@@ -1969,7 +1969,8 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "alloy", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "50m", "memory": "512Mi"}, "maxAllowed": {"cpu": "1", "memory": "1536Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
   labels:
     app.kubernetes.io/name: alloy-talos
   name: alloy-talos
@@ -2169,7 +2170,8 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   annotations:
-    goldilocks.fairwinds.com/vpa-update-mode: "off"
+    goldilocks.fairwinds.com/vpa-resource-policy: '{"containerPolicies": [{"containerName": "alloy", "controlledValues": "RequestsOnly", "minAllowed": {"cpu": "50m", "memory": "512Mi"}, "maxAllowed": {"cpu": "1", "memory": "1536Mi"}, "controlledResources": ["cpu", "memory"]}, {"containerName": "*", "controlledValues": "RequestsOnly", "mode": "Off"}]}'
+    goldilocks.fairwinds.com/vpa-update-mode: initial
   labels:
     app.kubernetes.io/name: alloy-nixos
   name: alloy-nixos
