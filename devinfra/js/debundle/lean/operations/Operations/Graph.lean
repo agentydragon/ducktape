@@ -1797,9 +1797,12 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
   have same : sourceRows parts = sourceRows state.parts := by
     simp only [GraphState.planBatch, GraphState.prepareBatch, bind, Except.bind, pure, Except.pure] at plan
     split at plan <;> try contradiction
-    split at plan <;> try contradiction
+    rename_i prepared
+    split at prepared <;> try contradiction
+    split at prepared <;> try contradiction
     rename_i declared
     have start := declare_sources (of_mapError_ok declared)
+    cases prepared
     split at plan <;> try contradiction
     rename_i planned
     have moved := (planAll_sources (of_mapError_ok planned)).trans start
