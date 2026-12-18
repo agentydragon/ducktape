@@ -1,8 +1,5 @@
 # App TODOs
 
-- [ ] Choose a [shared settings framework](../plans/task_dag.md#service_settings_rethink--how-agentplane-services-are-configured)
-      before changing the App config schema.
-
 - [ ] Share and incrementally maintain PolicyService’s Kubernetes watches: each RPC currently opens
       its own watches and relists resources on changes. Preserve authorization and stale-data fencing.
 - [ ] Decide whether Sandbox presets are durable Environment metadata or app-owned creation and

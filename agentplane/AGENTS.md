@@ -46,6 +46,12 @@ file and those explicit runtime inputs are combined. SDK and infrastructure envi
 and Downward API values are outside service-owned settings. This is the target for new and migrated
 contracts; existing services retain their current sources until migrated.
 
+When Python deployment and Go startup need the same settings contract, define it once in a Protobuf
+schema and generate both bindings. Render the message with `yaml_config`; Go reads and validates the
+YAML file with `protosettings.Load`. Shared Protovalidate rules run during rendering and startup.
+Readers may log and discard unknown fields for additive rollout, while still rejecting invalid known
+fields. Migrate services individually as their configuration contracts change.
+
 ## Database migrations
 
 PostgreSQL services embed Goose migrations in their serving binary and run the shared

@@ -156,7 +156,7 @@ establishes a startup failure. No deletion was attempted.
 
 The old Runtime image in `public-coder-ducktape-2` restarted against a newer shared ConfigMap
 and reported `json: unknown field "shell"`. Changing the template left the existing Pod on
-the old reader. See the [settings review](task_dag.md#service_settings_rethink--how-agentplane-services-are-configured).
+the old reader. See the [current settings contract](../AGENTS.md#settings).
 The later connection refusals alone cannot prove the same error persisted.
 
 ### December 7 · recovery query exceeded the transaction deadline
