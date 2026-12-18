@@ -39,14 +39,16 @@ func initRecipeInputRetirement(ctx context.Context, tx *sql.Tx) (bool, error) {
 }
 
 func retireRecipeInputBatch(ctx context.Context, tx *sql.Tx) (bool, error) {
+	// Keep LIMIT inside the per-conversation index lookup. Joining the progress
+	// row before LIMIT can sort the entire attempt table on every page.
 	_, err := tx.ExecContext(ctx, `
 	CREATE TEMP TABLE sampler_recipe_input_batch ON COMMIT DROP AS
 	SELECT a.intent_id, a.request_position, (i.request_json::text=r.request_json::text) AS retire
-	FROM (
+	FROM sampler_recipe_input_retirement p
+	CROSS JOIN LATERAL (
 		SELECT a.intent_id, a.request_position, a.step_id, a.recipe_id
-		FROM sampler_recipe_input_retirement p
-		JOIN sampler_provider_attempt a ON a.conversation_id=p.conversation_id
-		WHERE a.request_position IS NOT NULL
+		FROM sampler_provider_attempt a
+		WHERE a.conversation_id=p.conversation_id AND a.request_position IS NOT NULL
 			AND a.request_position<=COALESCE(p.before_position,p.through_position)
 			AND (a.request_position IS DISTINCT FROM p.before_position OR a.intent_id<p.before_intent)
 		ORDER BY a.request_position DESC,a.intent_id DESC LIMIT 128
