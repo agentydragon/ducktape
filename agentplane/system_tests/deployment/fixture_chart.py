@@ -372,7 +372,7 @@ def central_sampler_props(
         connections={
             "llm-ingress": sampler_config.Connection(
                 base_url=f"https://{llm_ingress.service(NAMESPACE).authority}",
-                auth=sampler_config.Auth(type="agentplane_ingress"),
+                auth=sampler_config.Auth(agentplane_ingress=sampler_config.AgentplaneIngressAuth()),
                 tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
             )
         },

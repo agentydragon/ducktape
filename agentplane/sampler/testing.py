@@ -92,7 +92,7 @@ def settings(
         ),
         connections={
             "provider": config_pb2.Connection(
-                base_url=endpoint, auth=config_pb2.Auth(type="bearer", credential="test-key")
+                base_url=endpoint, auth=config_pb2.Auth(bearer=config_pb2.BearerAuth(credential="test-key"))
             )
         },
         models={"test-model": responses_model("test-model"), "second-model": responses_model("second-model")},
@@ -193,14 +193,17 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
         }
         values["service_callers"] = [GATEWAY_SESSIONS_URI]
         for index, (connection, connection_config) in enumerate(config.connections.items()):
-            if connection_config.auth.HasField("credential"):
+            auth = connection_config.auth
+            for method, source in (("bearer", auth.bearer), ("anthropic_api_key", auth.anthropic_api_key)):
+                if not source.HasField("credential"):
+                    continue
                 # Configs are undeclared test outputs; credential contents must never be uploaded.
                 token_path = Path(credentials_directory) / f"provider-{index}.token"
-                token_path.write_text(connection_config.auth.credential)
+                token_path.write_text(source.credential)
                 token_path.chmod(0o600)
-                auth = values["connections"][connection]["auth"]
-                auth.pop("credential", None)
-                auth["credential_file"] = str(token_path)
+                written = values["connections"][connection]["auth"][method]
+                del written["credential"]
+                written["credential_file"] = str(token_path)
         config_path = directory / "sampler-config.json"
         config_path.write_text(json.dumps(values))
         async with (

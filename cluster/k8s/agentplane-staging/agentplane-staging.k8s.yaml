@@ -5664,8 +5664,9 @@ data:
         "anthropic-api": {
           "base_url": "https://api.anthropic.com",
           "auth": {
-            "type": "anthropic_api_key",
-            "credential_file": "/var/run/secrets/central-sampler-anthropic/api-key"
+            "anthropic_api_key": {
+              "credential_file": "/var/run/secrets/central-sampler-anthropic/api-key"
+            }
           }
         },
         "llm-ingress": {
@@ -5678,7 +5679,7 @@ data:
           },
           "base_url": "https://llm-ingress.agentplane-staging.svc.cluster.local:8080",
           "auth": {
-            "type": "agentplane_ingress"
+            "agentplane_ingress": {}
           }
         }
       },

@@ -52,7 +52,7 @@ async def test_agent_runs_a_nested_command_and_continues(
         connections={
             "provider": config_pb2.Connection(
                 base_url=os.environ["OPENAI_BASE_URL"].rstrip("/").removesuffix("/v1"),
-                auth=config_pb2.Auth(type="bearer", credential=os.environ["OPENAI_API_KEY"]),
+                auth=config_pb2.Auth(bearer=config_pb2.BearerAuth(credential=os.environ["OPENAI_API_KEY"])),
             )
         },
     )

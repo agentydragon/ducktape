@@ -941,13 +941,15 @@ def environment() -> Environment:
             connections={
                 "llm-ingress": sampler_config.Connection(
                     base_url=f"https://{llm_ingress.service(STAGING_NAMESPACE).authority}",
-                    auth=sampler_config.Auth(type="agentplane_ingress"),
+                    auth=sampler_config.Auth(agentplane_ingress=sampler_config.AgentplaneIngressAuth()),
                     tls=workload_tls.service_client_tls(LLM_INGRESS_URI, client_uri=CENTRAL_SAMPLER_URI),
                 ),
                 "anthropic-api": sampler_config.Connection(
                     base_url="https://api.anthropic.com",
                     auth=sampler_config.Auth(
-                        type="anthropic_api_key", credential_file="/var/run/secrets/central-sampler-anthropic/api-key"
+                        anthropic_api_key=sampler_config.AnthropicApiKeyAuth(
+                            credential_file="/var/run/secrets/central-sampler-anthropic/api-key"
+                        )
                     ),
                 ),
             },

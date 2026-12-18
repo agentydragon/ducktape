@@ -191,7 +191,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
-    assert llm_connection["auth"] == {"type": "agentplane_ingress"}
+    assert llm_connection["auth"] == {"agentplane_ingress": {}}
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
     mounts = {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in container["volumeMounts"]}
     for tls, server_uri in (
@@ -207,9 +207,12 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             path = PurePosixPath(tls[field])
             assert mounts[path.parent]["secret"]["secretName"] == serving_certificate["spec"]["secretName"]
     anthropic_connection = config["connections"]["anthropic-api"]
-    assert anthropic_connection["auth"]["type"] == "anthropic_api_key"
-    assert all("credential" not in connection["auth"] for connection in config["connections"].values())
-    credential = PurePosixPath(anthropic_connection["auth"]["credential_file"])
+    assert all(
+        "credential" not in method
+        for connection in config["connections"].values()
+        for method in connection["auth"].values()
+    )
+    credential = PurePosixPath(anthropic_connection["auth"]["anthropic_api_key"]["credential_file"])
     mount = one(m for m in container["volumeMounts"] if m["mountPath"] == str(credential.parent))
     assert mount["readOnly"]
     assert "subPath" not in mount

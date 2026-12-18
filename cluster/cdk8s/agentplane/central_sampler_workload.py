@@ -195,9 +195,11 @@ class CentralSampler(Construct):
             connection = props.connections.get(connection_name)
             if connection is None:
                 raise ValueError(f"credential configured for unknown connection {connection_name!r}")
-            if not connection.auth.HasField("credential_file"):
+            auth = connection.auth
+            source = auth.anthropic_api_key if auth.HasField("anthropic_api_key") else auth.bearer
+            if not source.HasField("credential_file"):
                 raise ValueError(f"connection {connection_name!r} has a Secret but no credential_file")
-            credential_file = PurePosixPath(connection.auth.credential_file)
+            credential_file = PurePosixPath(source.credential_file)
             if secret_key.secret.namespace != namespace:
                 raise ValueError(f"connection {connection_name!r} credential Secret must be in {namespace!r}")
             credential_volume = Volume.from_secret(
