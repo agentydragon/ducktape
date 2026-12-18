@@ -70,10 +70,11 @@ def checkFrom (fuel r : Nat) (budget : Nat) (s : State W)
       let before := { s with jobs := later.toArray }
       match ran : runJob fuel job before with
       | .ok () t =>
-        let ⟨added⟩ ← CheckpointRoots.check (CallIsolation.outside r) (CheckpointRoots.additions before t)
         have ⟨jobs, errors⟩ := runJob_prefixes ran
-        have next := (safe.pop fifo).extend (t := t) jobs errors (by simpa only [outside_iff] using added)
-        let ⟨rest⟩ ← checkFrom fuel r k t next
+        have pending : CheckpointRoots (fun n => CallIsolation.outside r n) before := by
+          simpa only [outside_iff] using safe.pop fifo
+        let ⟨extended⟩ ← pending.checkExtension _ jobs errors
+        let ⟨rest⟩ ← checkFrom fuel r k t (by simpa only [outside_iff] using extended)
         return ⟨.next safe fifo ran rest⟩
       | _ => throw "checkpoint job did not return"
 

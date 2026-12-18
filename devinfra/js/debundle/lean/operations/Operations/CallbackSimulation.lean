@@ -4,6 +4,7 @@ public import Operations.CallbackBinding
 public import Operations.GraphTrace
 public import Operations.MachineDirectCall
 public import EsmSplit.CoreJS.Interaction
+public import EsmSplit.CoreJS.Request.CheckpointCall
 
 @[expose] public section
 
@@ -78,6 +79,35 @@ def resume (k : BindingSpec) (n : Nat) (a : Pending w n) (r : Response) : Option
     let .ok result t := attempt (perform (Machine.call fuel) (fun f => Machine.construct fuel f f) hostCode [] request) a.state | none
     let .ok msg s := toldOf result t | none
     return .ask { a with msg, state := s, remaining := fuel }
+
+/-- Certify the exact next callback turn, including a callback which enqueues
+before throwing. Only a reported reply can open the next turn. -/
+def checkCallResponse (allow : HeapNode → Bool) (k : BindingSpec) (a : Pending w n)
+    (receiver : Primitive) (args : List Primitive) {fuel r R G} (ticks : a.remaining = fuel+1)
+    (frame : CallFramed G r R [] (fun node => allow node) (Machine.call (W := w) fuel))
+    (access : Access [] (fun node => allow node) a.state) (active : Runs G r a.state.region)
+    (roots : CheckpointRoots (fun node => allow node) a.state) :
+    Except String {b : Pending w n // resume k n a (.call receiver args) = some (.ask b) ∧
+      CheckpointRoots (fun node => allow node) b.state} := do
+  let m := perform (Machine.call (W := w) fuel) (fun f => Machine.construct fuel f f) hostCode []
+    (.call (.handle k.slot) (.prim receiver) (args.map WVal.prim))
+  let raw := m a.state
+  let ⟨safe⟩ ← CheckpointRoots.checkCall allow frame access active roots raw (show m a.state = raw from rfl)
+  -- Share the performed result when catching it and publishing the message.
+  match caught : attempt (fun _ => raw) a.state with
+  | .ok reply t =>
+    match said : toldOf reply t with
+    | .ok msg s =>
+      have actual : attempt m a.state = .ok reply t := caught
+      have final : CheckpointRoots (fun node => allow node) s := by
+        have held := CheckpointRoots.report (m := m) safe
+        simpa only [M.bind_apply, actual, said, Res.StateOutcome] using held
+      return ⟨{a with msg, state := s, remaining := fuel}, by
+        simp only [resume, ticks]
+        simp only [m] at actual
+        simp only [actual, said]; rfl, final⟩
+    | _ => throw "callback reply could not be published"
+  | _ => throw "callback request did not return or throw"
 
 /-- The closure roots the captured cell even at a throw. The message can
 also name a newly handed result, so expose the whole handed table. -/
