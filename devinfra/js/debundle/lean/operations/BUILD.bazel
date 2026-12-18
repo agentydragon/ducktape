@@ -2008,7 +2008,8 @@ test_runner(
     src = "Operations/CyclicEntryRowsTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph",
+        ":operations_graph_realization",
+        ":operations_scalar_schedule",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -5991,6 +5992,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.machine",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.checkpoint",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.exactLayout",
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.inertScope",
     ],
     deps = [":operations_aligned_scalar_rows"],
 )
