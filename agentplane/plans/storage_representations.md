@@ -186,7 +186,7 @@ acknowledgements, exact replay, filtered reads and rebuilt Threads.
 **Operator decision, December 17.** Stop recording raw HTTP traffic in Sampler and History.
 The frozen request recipe supports retries. Parsed provider events, HTTP status, provider
 request IDs, tool outcomes, usage and continuation records still serve their existing readers.
-The separate [result inventory](#inventory-completed-provider-attempts) covers duplicate parsed
+The separate [result inventory](../debug/2026_12_18_sampler_storage.md#evidence-by-api) covers duplicate parsed
 content. Native harness frames and provider-side `store` are independent decisions.
 
 Use Langfuse for routed calls when available. It cannot reproduce every header, SSE frame or
@@ -241,31 +241,31 @@ the old Job and Pod are stopped, recheck the primary and current guard readings,
 guarded Job. It rescans from the beginning while retaining already committed replacements. Review
 the fresh summary and all skipped ranges. This body cleanup does not authorize Sampler journal GC.
 
-1. **Disable new writes.** Use the [staging settings](https://github.com/agentydragon/ducktape/pull/25726)
-   to skip capture in Sampler and set History retention to `none`. Verify both rollouts and
-   drain pending exports before retiring the handoff acknowledgement. At 10:44 UTC on December 17,
-   both detached tables had zero rows on the caught-up replica. History still held 3.35 GiB
-   of allocated table and index space. The expiry burst briefly delayed replication and exports.
-   Keep the read-only History maintenance RPC available for the pinned Sampler image through
-   the last verification pass.
-2. **Finish the pinned scan.** Keep the original Job manifest, images and
+**December 18 UTC.** Both serving fleets run without capture or the old settings.
+The first History-only pass finished at 01:10 with 140 scanned Sessions, 300 other-writer
+exclusions, zero failures, 1,201,072 bodies processed and 1,571,712,490 stored payload
+bytes saved. Its seven-day cutoff retained 1,081,417 bodies. The next pass started at
+01:26 with retention disabled. The initial cursor estimate can change as Sessions advance.
+
+1. **Verify the pinned scan.** Keep the original Job manifest, images and
    [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job)
-   for restarts and verification. The running process loaded its seven-day cutoff at startup.
-   Review retained bodies, missing Sessions, unexpected writers and skipped ranges separately.
-   Check ordinary rows and packed blocks in both stores. If retained or skipped bodies remain,
-   repeat a guarded pass with retention disabled using the pinned configuration format.
+   for restarts and verification. Compare final counts with retained bodies above.
+   Review missing Sessions, unexpected writers and skipped ranges separately.
+   Check ordinary rows and packed blocks in both stores.
    Preserve the original ServiceAccount UID when checking the former writer. Recheck primary,
    WAL, replica and disk headroom before any new run. A smaller block frees reusable space
    after vacuum and may leave the filesystem footprint unchanged.
-3. **Retire detached storage.** Roll out binaries that ignore the old settings and no longer
-   access either table. Confirm both fleets are current, inline coverage is verified, no
+2. **Retire detached storage.** Confirm inline coverage is verified, no
    cleanup Job or Pod is running and the rollback images also work without the tables.
-   Remove the settings and reader grants and apply the forward migrations. Verify that
+   Apply the forward migrations. Verify that
    `sampler_http_body` and `session_http_body` are absent. Keep the
    [journal guard](../journalmaintenance/README.md) and its monitor access.
    This irreversible cleanup is limited to HTTP copies. Leave journal entries in place.
 
 #### Measure steady-state WAL production
+
+The [post-migration comparison](../debug/2026_12_18_sampler_storage.md#time-and-wal) includes
+History cleanup and scrape gaps. Collect a separate steady-state control.
 
 Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
 `pg_stat_wal` deltas and group `pg_stat_statements` WAL by database, operation and relation.
@@ -742,47 +742,9 @@ breakdown.
 
 ### Remove redundant response capture
 
-#### Inventory completed provider attempts
-
-The [adapters](../sampler/internal/residentruntime/session/protocol_adapter.go) produce separate
-continuation records and an audit. On success [Sampler](../sampler/internal/sessionstore/intents.go)
-writes the audit to `sampler_intent.result_json` and to the result event in its journal.
-History receives that event too. Removing raw HTTP capture leaves these copies and the parsed stream
-evidence in place.
-
-| API                                                                | Successful sampling audit                                              | Continuation                                    |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------- |
-| [Responses](../sampler/providers/responses/responses.go)           | Terminal response, including echoed fields                             | Native output items                             |
-| [Anthropic Messages](../sampler/providers/anthropic/anthropic.go)  | Assembled message, context tokens, HTTP status and provider request ID | Native message                                  |
-| [Chat Completions](../sampler/providers/chatcompletions/stream.go) | ID, finish reason and optional usage                                   | Assistant record assembled from streamed chunks |
-
-Chat Completions records individual frames as [provider evidence](../sampler/internal/sessionstore/provider_evidence.go).
-Check what an operator can reconstruct from those frames without HTTP recordings, including a broken
-stream. A smaller terminal audit can still leave the output in several places.
-
-For each API, follow a single attempt by Session and correlation ID through the frozen request,
-parsed events, result event, intent row and native
-context. Distinguish retries, failures and compactions from ordinary successes. Record who reads
-each copy and for how long. Measure bytes per attempt in both
-stores, separating logical bytes, compressed blocks and PostgreSQL storage. Report aggregates only.
-
-Recommend which fields can refer to retained items, which need a diagnostic lifetime and which
-must survive for continuation, retry and recovery. Include the completed intent row itself.
-Today `result_json IS NULL` marks unresolved work. Clearing the result would change recovery behavior.
-Take any change to retention or export to the [harness log review](service_and_storage_boundaries.md#who-retains-raw-events-for-each-harness).
-No completed-intent expiry or additional History copy has been selected.
-
-Preserve the rule that failed persistence of required evidence stops processing.
-[RecordBatch](../sampler/internal/sessionstore/provider_evidence.go)
-commits ordered evidence and its derived observations together. An unknown provider outcome
-must not trigger replay.
-
-Sampler exports result events unchanged. Check direct and exported reads before changing the
-audit shape. Preserve the correlation and source links used to reconcile partial items.
-
 #### Minimize completed results
 
-In a staging sample, all 15 completed Responses attempts repeated the terminal object in
+See the [current inventory and readers](../debug/2026_12_18_sampler_storage.md). In an earlier staging sample, all 15 completed Responses attempts repeated the terminal object in
 `response.completed` and the result event. The [successful audit](../sampler/providers/responses/responses.go)
 also carries that object into the intent. Measure what remains after compression. Compare retaining
 one body per store with recording only the outcome, usage and source references where those
@@ -845,7 +807,7 @@ Use the [matched probe](../sampler/README.md#model-contracts) on the remaining r
 Record route, proxy path, echoed fields, output and aggregate usage. Compare stream bytes,
 stored audit size and compressed journal bytes separately. Keep ignored or untested routes
 explicit. If a provider ignores the hint, preserve continuation and aggregate usage and
-evaluate removing repeated breakdowns under the [provider inventory](#inventory-completed-provider-attempts).
+evaluate removing repeated breakdowns under the [provider inventory](../debug/2026_12_18_sampler_storage.md#evidence-by-api).
 
 ### Can we send less context on each Responses call?
 
@@ -958,7 +920,7 @@ required current value before that target expires. Subscription/inbox lifetimes 
 
 ## Suggested order
 
-1. Verify retirement of HTTP capture and complete the guarded inline cleanup. Review
+1. Complete the guarded inline cleanup. Review
    redundant parsed response evidence independently of the conversation redesign.
 2. Prototype shared message/tool-output bodies across History's native, semantic and projected
    representations; measure savings and specify their owner and read/retention behavior.

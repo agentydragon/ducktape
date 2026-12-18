@@ -1,0 +1,134 @@
+# Sampler storage after the transcript and request migrations
+
+Staging, December 18 UTC. Goose 55–57 were applied. The original 57 ran on retry.
+The [online replacement](https://github.com/agentydragon/ducktape/pull/26190) skipped the
+completed version on both replicas. This deployment does not measure its backfill speed.
+
+## Where the bytes are
+
+At 06:26 the read replica reported 66.8 GiB for `central_sampler`. Figures below use
+`pg_total_relation_size`, including indexes, TOAST and reusable space. They are
+allocations, not estimates of how much disk a delete will return.
+
+| Relation                    |     MiB | What lives there                                                        |
+| --------------------------- | ------: | ----------------------------------------------------------------------- |
+| Event blocks                |  51,971 | Packed journal, including parsed evidence and derived observations      |
+| Intents                     |  12,623 | All effects, their inputs, outcomes and provider control fields         |
+| Content                     |   1,905 | Shared immutable native values, profiles and source wrappers            |
+| Context                     |     683 | Immutable prefix nodes shared by transcript, active and frozen contexts |
+| Request recipes             |     370 | Frozen input and immutable references shared by some retries            |
+| Model requests              |     129 | Old position and reference storage, duplicated by attempts and recipes  |
+| Transcript records          |     129 | Original occurrence ordinals                                            |
+| Provider attempts           |     114 | Retry, settlement and request links                                     |
+| Archived calls / tool calls | 37 / 35 | Duplicate provenance indexes during the writer transition               |
+
+A separate 02:15 snapshot checked all 656,657 transcript occurrences, 150,241 archive
+links and 218,602 attempts. No missing links, inconsistent heads, input mismatches or
+unvalidated constraints surfaced. Of 1,889 retries, 1,293 reused the predecessor's recipe.
+The other 596 had different inputs. A model step alone cannot identify the frozen input.
+
+## Evidence by API
+
+Sum `pg_column_size` separately for each datum, grouping provider intents by conversation
+API and effect kind. Count a recipe once via its model step. The two snapshots were taken
+minutes apart. These totals exclude index and tuple overhead. The request JSON encodes
+the recipe input, not a second copy of the rendered HTTP request.
+
+| API                | Attempts incl. compaction | Intent inputs (bytes) | Recipe inputs (bytes) | Intent results (bytes) | Result JSON text (bytes) |
+| ------------------ | ------------------------: | --------------------: | --------------------: | ---------------------: | -----------------------: |
+| Responses          |                   216,863 |           242,415,115 |           236,240,439 |          6,192,355,272 |           19,659,690,635 |
+| Chat Completions   |                     8,767 |             7,363,466 |             7,327,943 |              2,301,896 |                2,901,227 |
+| Anthropic Messages |                       976 |               833,933 |               834,213 |              4,164,601 |                4,487,208 |
+
+Responses sampling accounted for 6,094,406,453 stored bytes of settled results without
+an explicit status. Compaction accounted for another 97,287,457 in that group. Keep
+abandonment, interruption and unknown effects distinct from success. The grouping includes
+open attempts in the denominator, with no result bytes. It excludes non-provider effects.
+
+For each API, take the Session with the highest cursor. Read 6,000 entries ending 300
+positions behind its head from ordinary rows and APB v1 blocks in both databases. Match
+by cursor and SHA-256 of the decompressed EventEntry. All 18,000 sampled entries matched.
+These windows cannot establish whole-journal coverage.
+
+| API                | Logical EventEntry bytes | Sampler packed + loose bytes | History packed + loose bytes | Sampler / History PostgreSQL datum bytes |
+| ------------------ | -----------------------: | ---------------------------: | ---------------------------: | ---------------------------------------: |
+| Responses          |                9,144,162 |                    1,784,887 |                    1,574,660 |                    1,784,903 / 1,575,258 |
+| Chat Completions   |                3,252,495 |                      519,093 |                      543,860 |                        519,189 / 542,848 |
+| Anthropic Messages |               14,118,549 |                    2,676,850 |                    2,729,866 |                    2,676,854 / 2,730,293 |
+
+Logical bytes include only the exact window. The other columns include the entire
+intersecting blocks, including up to 88,592 logical bytes outside a window. They also
+include unrelated events. Shared compression makes an exact physical cost per event
+undefined without repacking.
+
+Group boundary fragments by Session and correlation ID. Keep attempts with both dispatch
+and result, and match to the intent ID. These 32 samples had no retries or explicit
+failure statuses. The totals below are payload bytes per group, **in each journal**,
+excluding the envelope. The last column is the separate intent datum.
+
+| API                | Complete attempts | Dispatch | Parsed stream | HTTP metadata |  Result | Stored intent result |
+| ------------------ | ----------------: | -------: | ------------: | ------------: | ------: | -------------------: |
+| Responses          |                 8 |    3,296 |       993,689 |           752 | 224,497 |              138,631 |
+| Chat Completions   |                 1 |      333 |       233,162 |            94 |     253 |                  257 |
+| Anthropic Messages |                23 |    9,660 |       229,551 |         2,806 |  65,590 |               57,678 |
+
+Responses recorded no wire entries in this window. Historical wire entries in the other
+two windows had no body bytes for these complete attempts. A sampled Chat Completions
+result is small because it contains ID, finish reason and usage. The parsed chunks and
+assembled assistant message carry the output. Anthropic retains an assembled message
+and metadata. Responses retains the terminal object, including echoed fields, in
+addition to the parsed terminal event and native output items.
+
+## Readers and lifetimes
+
+- [Dispatch and retry](../sampler/internal/sessionstore/content_request.go) need an
+  immutable profile, source/context heads, ordered prefix and suffix, projection key and
+  actual attempt lineage. Keep the roots through retry, host loss, route checks and
+  any promised inspection window. Do not merge inputs across a fresh preparation.
+- [Continuation](../sampler/docs/continuation_storage.md) needs native items, call
+  encodings, signed blocks, source links and adopted replacements even with History
+  offline. Count shared content once. Summing references through every request would
+  overstate independent bytes. Compaction alone does not authorize deletion.
+- [RecordBatch](../sampler/internal/sessionstore/provider_evidence.go) commits complete
+  parsed events and their projections together. Keep their order and source links
+  through export and History replay. A broken stream leaves the committed prefix and
+  failure evidence. It cannot recover incomplete SSE bytes or prove a missing outcome.
+  History must answer inspection and replay without contacting Sampler.
+- [Finish readback](../sampler/internal/sessionstore/provider_recovery.go) distinguishes
+  unresolved work using result presence under the owner fence. Never clear a completed
+  result to SQL NULL. Keep settlement, retry ancestry, usage, status and correlation
+  independently of diagnostic expiry. Unknown effects never authorize replay.
+- [Trace coverage](../plans/storage_representations.md#restore-archive-headroom) varies by
+  route and trace lifetime. A request rejected before the gateway or an expired trace
+  cannot back durable evidence. Keep trace links optional and access-controlled.
+
+Prioritize a smaller Responses settlement record. Compare the existing body with
+typed outcomes and references to immutable items in the **same** store. Preserve
+partial streams, signed native bytes, immutable History reads and crash recovery.
+Repack representative blocks to measure savings before changing the evidence contract.
+The measurements do not establish a safe expiry for parsed events or completed intents.
+
+## Time and WAL
+
+Two 45-minute Mimir windows on December 18, after bounded transcript reads landed.
+The first precedes the schema rollout and the second follows it. Use increases of
+`cnpg_sampler_wal_bytes_total` by database and the separate cluster WAL counter.
+For p99, sum the rates of the phase histogram buckets by phase and upper bound before
+applying `histogram_quantile`.
+
+| Measurement                            | 00:25–01:10 UTC | 05:35–06:20 UTC |
+| -------------------------------------- | --------------: | --------------: |
+| Sampler / History attributed WAL (MiB) |     842 / 1,393 |   1,407 / 3,316 |
+| Cluster WAL (MiB)                      |           3,573 |           7,781 |
+| WAL samples / resets for Sampler       |          45 / 0 |          39 / 0 |
+| Context fetches, approximate           |              87 |              82 |
+| Content fetch p50 / p99 (ms)           |       183 / 858 |     261 / 1,270 |
+| Restore p50 / p99 (ms)                 |        43 / 163 |        61 / 445 |
+| Conversation lock p50 / p99 (ms)       |         5 / 244 |         8 / 306 |
+| Provider evidence transaction p99 (ms) |             261 |             294 |
+
+Both windows include History cleanup. The later window also has scrape gaps and
+about 128,000 conversation lock observations versus 73,000 earlier. The WAL
+attribution excludes untracked statements and background work. Neither the WAL change
+nor the p99 differences isolate the cost of the schema. Collect an idle-cleanup control
+before changing export batching.
