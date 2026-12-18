@@ -59,7 +59,7 @@ class TestActionPresentations(ActionPresentationCases):
             "orchestration_v1",
             "create_session",
             {**ORCHESTRATION_SESSION, "spec": {**ORCHESTRATION_SPEC, "instructions": "Check the changelog."}},
-            {"session_id": EXAMPLE_SESSION, "status": {"materialization": "SESSION_MATERIALIZATION_WAITING"}},
+            {"session_id": EXAMPLE_SESSION, "status": {"materialization": "MATERIALIZATION_WAITING"}},
             "Session created · Waiting",
         ),
         ActionExample(

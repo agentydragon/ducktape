@@ -191,13 +191,12 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] **Dispatcher API enum prefixes** (`session_dispatcher/dispatcher/api/session/session_dispatcher.proto`,
-      buf lint `ENUM_VALUE_PREFIX`): `Coverage`, `SessionStatus.Materialization`, `SessionActivity.Unknown.Reason`,
-      `SessionActivity.EnvironmentDown.Cause` gain prefixed aliases. Step 1 (#26167) declares them after the old
-      names. Step 2 declares them first, so writers emit them; it also updates the CLI's `SESSION_MATERIALIZATION_`
-      suffix, `test_native_facades.py` and SPEC/docs. Gate: step 1 in the deployed App image (it serves the frontend
-      bundle, the only ProtoJSON reader; Go services exchange these over binary gRPC) and no tab on an older bundle
-      (reload). Step 3 reserves the old names and drops `allow_alias`; protobuf-es then strips the shared prefixes,
-      so frontend identifiers change. Gate: step 2 deployed. Keep `materializationLabel`'s old prefix: stored Action
+      buf lint `ENUM_VALUE_PREFIX` and `ENUM_NO_ALLOW_ALIAS`; blocks #26144): `Coverage`,
+      `SessionStatus.Materialization`, `SessionActivity.Unknown.Reason`, `SessionActivity.EnvironmentDown.Cause`
+      declare prefixed aliases first, so writers emit them. Step 3 reserves the old names and drops `allow_alias`;
+      Go constants, Python constants and frontend identifiers change (protobuf-es strips the shared prefixes). Gate:
+      step 2 in the deployed `app` and `frontend` images, and no tab on an older bundle (static assets are
+      `no-store`; open tabs keep their bundle until reload). Keep `materializationLabel`'s old prefix: stored Action
       results hold the old names indefinitely.
 - [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
 

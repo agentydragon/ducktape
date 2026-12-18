@@ -26,24 +26,14 @@ class TestActionPresentations(ActionPresentationCases):
                 "additional_instructions": "Use the project changelog for context.",
                 "setup_script": "git status --short",
             },
-            {
-                "session": {
-                    "session_id": EXAMPLE_SESSION,
-                    "status": {"materialization": "SESSION_MATERIALIZATION_WAITING"},
-                }
-            },
+            {"session": {"session_id": EXAMPLE_SESSION, "status": {"materialization": "MATERIALIZATION_WAITING"}}},
             "Session created · Waiting",
         ),
         ActionExample(
             "sessions",
             "get_session",
             {"session_id": EXAMPLE_SESSION},
-            {
-                "session": {
-                    "session_id": EXAMPLE_SESSION,
-                    "status": {"materialization": "SESSION_MATERIALIZATION_READY"},
-                }
-            },
+            {"session": {"session_id": EXAMPLE_SESSION, "status": {"materialization": "MATERIALIZATION_READY"}}},
             "Dispatcher Session record · Ready",
             compact_card_expands=False,
         ),

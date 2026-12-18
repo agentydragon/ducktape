@@ -67,7 +67,7 @@ async def test_failed_materialization_without_history(view: VisualPage, app: Age
                 }
             },
             "status": {
-                "materialization": "SESSION_MATERIALIZATION_FAILED",
+                "materialization": "MATERIALIZATION_FAILED",
                 "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
                 "reason": "invalid model",
             },
@@ -93,7 +93,7 @@ async def test_unknown_materialization(view: VisualPage, app: AgentplaneFixture,
                 }
             },
             "status": {
-                "materialization": "SESSION_MATERIALIZATION_UNKNOWN",
+                "materialization": "MATERIALIZATION_UNKNOWN",
                 "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
                 "reason": "reservation outcome unknown",
             },
@@ -153,7 +153,7 @@ async def test_closed_session_indicator(view: VisualPage, app: AgentplaneFixture
                 }
             },
             "status": {
-                "materialization": "SESSION_MATERIALIZATION_ACCEPTED",
+                "materialization": "MATERIALIZATION_ACCEPTED",
                 "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
                 "admission": "ADMISSION_CLOSED",
                 "activity": {

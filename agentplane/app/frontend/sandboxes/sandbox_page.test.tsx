@@ -1215,7 +1215,7 @@ it("resolves an accepted Session from the live matching Thread projection exactl
           harness: "HARNESS_CODEX",
         },
       },
-      status: { materialization: "SESSION_MATERIALIZATION_WAITING", reason: "waiting for owner" },
+      status: { materialization: "MATERIALIZATION_WAITING", reason: "waiting for owner" },
     });
   });
   const onOpenThread = await render(sessions);
@@ -1306,7 +1306,7 @@ it("opens the client-minted Session ID returned by CreateSession", async () => {
           harness: "HARNESS_CODEX",
         },
       },
-      status: { materialization: "SESSION_MATERIALIZATION_ACCEPTED" },
+      status: { materialization: "MATERIALIZATION_ACCEPTED" },
     });
   });
   const onOpenThread = await render(sessions);

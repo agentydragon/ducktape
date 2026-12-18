@@ -24,7 +24,7 @@ it.each([undefined, null, "", "setup"])(
         {
           sessionId: id,
           placementGeneration: "9007199254740993",
-          status: { materialization: "SESSION_MATERIALIZATION_WAITING" },
+          status: { materialization: "MATERIALIZATION_WAITING" },
           placement: {
             environmentHosted: {
               environment: { name: "test", uid: "uid" },
@@ -85,7 +85,7 @@ it("looks up the same Session identity without repeating an uncertain Create", a
       Response.json({
         session: {
           sessionId: id,
-          status: { materialization: "SESSION_MATERIALIZATION_ACCEPTED" },
+          status: { materialization: "MATERIALIZATION_ACCEPTED" },
           placement: {
             environmentHosted: { environment: { name: "test", uid: "uid" }, harness: "HARNESS_CODEX" },
           },
