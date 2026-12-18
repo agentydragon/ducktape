@@ -37,6 +37,7 @@ from cluster.cdk8s.monitoring import (
     tempo,
 )
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
+from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.service_ref import Pods
@@ -188,7 +189,15 @@ def _node_collector(
     daemonset = k8s.KubeDaemonSet(
         chart,
         f"{name}-daemonset",
-        metadata=metadata,
+        metadata=k8s.ObjectMeta(
+            name=name,
+            namespace=NAMESPACE,
+            labels=pods.selector,
+            # Requests and limits are sized by hand. The namespace's Initial-mode VPA would
+            # resize a new pod from whatever it last saw: after a crash loop that was a 300Mi
+            # limit, which pinned alloy-nixos in memory reclaim at ~20 cores.
+            annotations={VPA_UPDATE_MODE_LABEL: Vpa.RECOMMEND},
+        ),
         spec=k8s.DaemonSetSpec(
             selector=k8s.LabelSelector(match_labels=pods.selector),
             min_ready_seconds=10,
