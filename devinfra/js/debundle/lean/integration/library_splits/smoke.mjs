@@ -4,6 +4,7 @@
 //
 // Prints one line of JSON: {"ok":true,"value":…} or {"ok":false,"error":"<ErrorName>: <first line>"}.
 // A split is behaving like the bundle when both print the same line.
+import assert from "node:assert/strict";
 import { pathToFileURL } from "node:url";
 
 const tests = {
@@ -12,7 +13,11 @@ const tests = {
     groups: groupBy([1, 2, 3], (n) => n % 2),
   }),
   acorn: ({ parse }) => {
-    const program = parse("const x = 1 + 2", { ecmaVersion: 2022 });
+    const source = "const x = 1 + 2\nx;";
+    const inserted = [];
+    const program = parse(source, { ecmaVersion: 2022, onInsertedSemicolon: (pos) => inserted.push(pos) });
+    assert.deepEqual(inserted, [source.indexOf("\n")]);
+    assert.throws(() => parse("let x; let x;", { ecmaVersion: 2022 }), SyntaxError);
     const { id, init } = program.body[0].declarations[0];
     return [id.name, init.left.value, init.operator, init.right.value];
   },
