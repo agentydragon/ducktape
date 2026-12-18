@@ -115,6 +115,7 @@ async def start_runtime(
                     assert status.environment_runtime_boot_id
                     boot_id = status.environment_runtime_boot_id
             assert boot_id is not None
+            await gateway_service.environment_service.wait_for_runner(remote, sandbox)
             return process, boot_id
 
         yield start

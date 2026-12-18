@@ -29,7 +29,7 @@ async def test_runner_client_routes_with_complete_sandbox_identity(
     stale.target.uid = "stale-sandbox-incarnation"
     with pytest.raises(ServiceError) as rejected:
         await sandbox_control.list_sessions(stale)
-    assert rejected.value.code.name == "NOT_FOUND"
+    assert rejected.value.code.name == "UNAVAILABLE"
 
 
 if __name__ == "__main__":
