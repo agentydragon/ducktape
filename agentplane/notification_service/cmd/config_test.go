@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -82,21 +81,22 @@ policy_service:
     client_uri: spiffe://agentplane/notifications
 github:
   retention: {facts: {duration: 85h}, raw_bodies: {duration: 3h}}
-  app_id: 1234
-  api_url: https://api.github.com/
-  request_timeout_s: 5
-  api_version: "2022-11-28"
-  freshness_seconds: 600
-  pr_repair_interval_seconds: 1200
-  pr_api_requests_per_hour: 2400
-  pr_api_request_burst: 24
-  max_body_bytes: 1048576
-  wake_mode: shadow
-  async_receipts: true
-  webhook_concurrency: 8
-  webhook_queue_size: 16
-  webhook_queue_wait_ms: 175
-  webhook_timeout_ms: 9000
+  app:
+    app_id: 1234
+    api_url: https://api.github.com/
+    request_timeout: 5s
+    api_version: "2022-11-28"
+    freshness: 600s
+    pr_repair_interval: 1200s
+    pr_api_requests_per_hour: 2400
+    pr_api_request_burst: 24
+    max_body_bytes: 1048576
+    wake_policy: WAKE_MODE_SHADOW
+    async_receipts: true
+    webhook_concurrency: 8
+    webhook_queue_size: 16
+    webhook_queue_wait: 0.175s
+    webhook_timeout: 9s
 request_timeout: 15s
 `
 
@@ -105,7 +105,7 @@ var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseUR
 func TestPoolAndWorkerLimits(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile)
 	s := c.settings
-	if err != nil || s.GetDatabaseMaxOpen() != 16 || s.GetDatabaseMaxIdle() != 8 || s.GetSourceWorkers() != 4 || s.GetGithub().GetWebhookQueueSize() != 0 {
+	if err != nil || s.GetDatabaseMaxOpen() != 16 || s.GetDatabaseMaxIdle() != 8 || s.GetSourceWorkers() != 4 || s.GetGithub().GetApp() != nil {
 		t.Fatalf("old deployment configuration defaults: %v", err)
 	}
 	for _, invalid := range []string{"source_workers: 0", "database_max_open: 0", "database_max_idle: 17", "database_max_idle: -1"} {
@@ -120,22 +120,22 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, github := c.settings, c.settings.GetGithub()
+	s, github, app := c.settings, c.settings.GetGithub(), c.githubApp
 	if c.databaseURL == "" || s.GetNamespace() != "test-agentplane" ||
 		s.GetSourceWorkers() != 6 || s.GetDatabaseMaxOpen() != 20 || s.GetDatabaseMaxIdle() != 0 ||
-		github.GetWebhookQueueSize() != 16 || github.GetWebhookQueueWaitMs() != 175 || github.GetWebhookTimeoutMs() != 9000 ||
+		app.GetWebhookQueueSize() != 16 || durations.AppWebhookQueueWait(app) != 175*time.Millisecond || durations.AppWebhookTimeout(app) != 9*time.Second ||
 		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
 		durations.FactRetention(github) != 85*time.Hour || durations.RawBodyRetention(github) != 3*time.Hour ||
 		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
-		durations.RequestTimeout(s) != 15*time.Second || github.GetApiVersion() != "2022-11-28" {
+		durations.RequestTimeout(s) != 15*time.Second || app.GetApiVersion() != "2022-11-28" {
 		t.Errorf("settings were not read: %v", s)
 	}
-	if github.GetPrRepairIntervalSeconds() != 1200 || github.GetPrApiRequestsPerHour() != 2400 || github.GetPrApiRequestBurst() != 24 {
-		t.Errorf("settings for periodic PR repair = %v", github)
+	if durations.AppPRRepairInterval(app) != 20*time.Minute || app.GetPrApiRequestsPerHour() != 2400 || app.GetPrApiRequestBurst() != 24 {
+		t.Errorf("settings for periodic PR repair = %v", app)
 	}
-	if !c.githubEnabled() || !github.GetAsyncReceipts() || github.GetWakeMode() != "shadow" || github.GetAppId() != 1234 ||
+	if !c.githubEnabled() || !app.GetAsyncReceipts() || wakeMode(app) != "shadow" || app.GetAppId() != 1234 ||
 		c.githubPrivateKey == "" || c.githubWebhookSecret == "" {
-		t.Errorf("the GitHub App was not read from the file and the environment: %v", github)
+		t.Errorf("the GitHub App was not read from the file and the environment: %v", app)
 	}
 	if s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.NotificationsURI ||
 		s.GetRpc().GetTls() == nil || len(s.GetRpc().GetAuth()) != 1 {
@@ -201,7 +201,7 @@ func TestOutboundPeersRequireTheNotificationsSVID(t *testing.T) {
 }
 
 func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
-	const githubApp = "github:\n  app_id: 1234\n"
+	const githubApp = "github:\n  app:\n    app_id: 1234\n"
 	for name, tc := range map[string]struct {
 		file    string
 		environ []string
@@ -217,34 +217,34 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"short webhook secret": {
 			file: requiredFile + githubApp, environ: []string{settingPrefix + "GITHUB__WEBHOOK_SECRET=never-print-me", privateKeyEnv},
 		},
-		"GitHub App setting without app_id": {file: requiredFile + "github:\n  wake_mode: shadow\n"},
-		"unknown wake mode":                 {file: requiredFile + githubApp + "  wake_mode: typo\n"},
+		"GitHub App setting without app_id": {file: requiredFile + "github:\n  app:\n    wake_policy: WAKE_MODE_SHADOW\n"},
+		"unknown wake mode":                 {file: requiredFile + githubApp + "    wake_policy: typo\n"},
 		"GitHub API URL credentials": {
-			file: requiredFile + githubApp + "  api_url: https://user:never-print-this@github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    api_url: https://user:never-print-this@github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub API URL query": {
-			file: requiredFile + githubApp + "  api_url: https://github.test?token=never-print-this\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    api_url: https://github.test?token=never-print-this\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub API URL fragment": {
-			file: requiredFile + githubApp + "  api_url: https://github.test#\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    api_url: https://github.test#\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub API URL scheme": {
-			file: requiredFile + githubApp + "  api_url: ftp://github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    api_url: ftp://github.test\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub API version that is not a day": {
-			file: requiredFile + githubApp + "  api_version: \"2022-02-30\"\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    api_version: \"2022-02-30\"\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"unpadded GitHub API version": {
-			file: requiredFile + githubApp + "  api_version: \"2022-2-3\"\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    api_version: \"2022-2-3\"\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub repair before cache expiry": {
-			file: requiredFile + githubApp + "  pr_repair_interval_seconds: 599\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    pr_repair_interval: 599s\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub webhook without time for commit": {
-			file: requiredFile + githubApp + "  webhook_queue_wait_ms: 10000\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    webhook_queue_wait: 10s\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 		"GitHub body limit too small": {
-			file: requiredFile + githubApp + "  max_body_bytes: 1023\n", environ: []string{webhookSecretEnv, privateKeyEnv},
+			file: requiredFile + githubApp + "    max_body_bytes: 1023\n", environ: []string{webhookSecretEnv, privateKeyEnv},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -265,21 +265,20 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 func TestTheGitHubAppAcceptsItsBoundsWithSecretsFromTheEnvironment(t *testing.T) {
 	for name, settings := range map[string]string{
 		"defaults":                       "",
-		"a path prefix and plain HTTP":   "  api_url: http://github.test/api/v3\n",
-		"the lowest bounds":              "  freshness_seconds: 60\n  max_body_bytes: 1024\n  webhook_concurrency: 1\n",
-		"the highest bounds":             "  freshness_seconds: 3600\n  max_body_bytes: 26214400\n  webhook_concurrency: 64\n",
-		"a repair interval at freshness": "  freshness_seconds: 900\n  pr_repair_interval_seconds: 900\n",
+		"a path prefix and plain HTTP":   "    api_url: http://github.test/api/v3\n",
+		"the lowest bounds":              "    freshness: 60s\n    max_body_bytes: 1024\n    webhook_concurrency: 1\n",
+		"the highest bounds":             "    freshness: 3600s\n    max_body_bytes: 26214400\n    webhook_concurrency: 64\n",
+		"a repair interval at freshness": "    freshness: 900s\n    pr_repair_interval: 900s\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := loadTestConfig(t, requiredFile+"github:\n  app_id: 1234\n"+settings, webhookSecretEnv, privateKeyEnv); err != nil {
+			if _, err := loadTestConfig(t, requiredFile+"github:\n  app:\n    app_id: 1234\n"+settings, webhookSecretEnv, privateKeyEnv); err != nil {
 				t.Fatal(err)
 			}
 		})
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the flat forms once the flat App fields are reserved.
-func TestGitHubAppReadsLikeTheFlatFields(t *testing.T) {
+func TestGitHubAppDefaults(t *testing.T) {
 	load := func(github string) *notificationconfig.GitHubApp {
 		t.Helper()
 		c, err := loadTestConfig(t, requiredFile+"github:\n"+github, webhookSecretEnv, privateKeyEnv)
@@ -288,59 +287,20 @@ func TestGitHubAppReadsLikeTheFlatFields(t *testing.T) {
 		}
 		return c.githubApp
 	}
-	flat := load(`  app_id: 1234
-  async_receipts: true
-  wake_mode: shadow
-  api_url: http://github.test/api/v3
-  request_timeout_s: 7
-  api_version: "2023-01-01"
-  freshness_seconds: 900
-  pr_repair_interval_seconds: 1200
-  pr_api_requests_per_hour: 2400
-  pr_api_request_burst: 24
-  max_body_bytes: 2048
-  webhook_concurrency: 4
-  webhook_queue_size: 16
-  webhook_queue_wait_ms: 175
-  webhook_timeout_ms: 9000
-`)
-	nested := load(`  app:
-    app_id: 1234
-    async_receipts: true
-    wake_policy: WAKE_MODE_SHADOW
-    api_url: http://github.test/api/v3
-    request_timeout: 7s
-    api_version: "2023-01-01"
-    freshness: 900s
-    pr_repair_interval: 1200s
-    pr_api_requests_per_hour: 2400
-    pr_api_request_burst: 24
-    max_body_bytes: 2048
-    webhook_concurrency: 4
-    webhook_queue_size: 16
-    webhook_queue_wait: 0.175s
-    webhook_timeout: 9s
-`)
-	if !proto.Equal(flat, nested) {
-		t.Errorf("flat fields read as %v, app as %v", flat, nested)
-	}
 	// What each App reader sees, defaults applied.
-	effective := func(app *notificationconfig.GitHubApp) []any {
-		return []any{
-			app.GetAppId(), app.GetAsyncReceipts(), wakeMode(app), app.GetApiUrl(), durations.AppRequestTimeout(app),
-			app.GetApiVersion(), durations.AppFreshness(app), durations.AppPRRepairInterval(app), app.GetPrApiRequestsPerHour(),
-			app.GetPrApiRequestBurst(), app.GetMaxBodyBytes(), app.GetWebhookConcurrency(), app.GetWebhookQueueSize(),
-			durations.AppWebhookQueueWait(app), durations.AppWebhookTimeout(app),
-		}
+	app := load("  app: {app_id: 1234}\n")
+	got := []any{
+		app.GetAppId(), app.GetAsyncReceipts(), wakeMode(app), app.GetApiUrl(), durations.AppRequestTimeout(app),
+		app.GetApiVersion(), durations.AppFreshness(app), durations.AppPRRepairInterval(app), app.GetPrApiRequestsPerHour(),
+		app.GetPrApiRequestBurst(), app.GetMaxBodyBytes(), app.GetWebhookConcurrency(), app.GetWebhookQueueSize(),
+		durations.AppWebhookQueueWait(app), durations.AppWebhookTimeout(app),
 	}
 	defaults := []any{
 		int32(1234), false, "app", "https://api.github.com", 5 * time.Second, "2022-11-28", 600 * time.Second, 600 * time.Second,
 		int32(3600), int32(32), int32(1048576), int32(8), int32(0), 250 * time.Millisecond, 10 * time.Second,
 	}
-	for _, github := range []string{"  app_id: 1234\n", "  app: {app_id: 1234}\n"} {
-		if got := effective(load(github)); !slices.Equal(got, defaults) {
-			t.Errorf("%q read as %v, want defaults %v", github, got, defaults)
-		}
+	if !slices.Equal(got, defaults) {
+		t.Errorf("app read as %v, want defaults %v", got, defaults)
 	}
 	if got := durations.AppPRRepairInterval(load("  app: {app_id: 1234, freshness: 900s}\n")); got != 900*time.Second {
 		t.Errorf("an absent pr_repair_interval read as %v, want freshness", got)
@@ -349,8 +309,6 @@ func TestGitHubAppReadsLikeTheFlatFields(t *testing.T) {
 
 func TestGitHubAppRules(t *testing.T) {
 	for github, rules := range map[string][]string{
-		"  app: {app_id: 1234}\n  app_id: 1234\n":                              {"message.oneof"},
-		"  app: {app_id: 1234}\n  max_body_bytes: 2048\n":                      {"github.app_id"},
 		"  app: {async_receipts: true}\n":                                      {"required"},
 		"  app: {app_id: 1234, freshness: 900s, pr_repair_interval: 600s}\n":   {"github_app.pr_repair_interval"},
 		"  app: {app_id: 1234, webhook_queue_wait: 5s, webhook_timeout: 5s}\n": {"github_app.webhook_deadlines"},
@@ -364,7 +322,7 @@ func TestGitHubAppRules(t *testing.T) {
 			t.Errorf("%q violated rules %v, want %v", github, got, rules)
 		}
 	}
-	// The App's Go checks apply to app as they did to the flat fields.
+	// The App's Go checks.
 	for _, github := range []string{"  app: {app_id: 1234, api_url: \"ftp://github.test\"}\n", "  app: {app_id: 1234, api_version: \"2022-13-01\"}\n"} {
 		if _, err := loadTestConfig(t, requiredFile+"github:\n"+github, webhookSecretEnv, privateKeyEnv); err == nil {
 			t.Errorf("accepted %q", github)
@@ -375,31 +333,23 @@ func TestGitHubAppRules(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the wake_mode forms once the field is reserved.
-func TestWakeModeReadsEitherFormButNotBoth(t *testing.T) {
-	github := func(fields string) string { return requiredFile + "github:\n  app_id: 1234\n" + fields }
-	for _, tc := range []struct{ legacy, policy string }{
-		{"app", "WAKE_MODE_APP"}, {"shadow", "WAKE_MODE_SHADOW"}, {"targeted", "WAKE_MODE_TARGETED"},
+func TestWakePolicySelectsThePublicationMode(t *testing.T) {
+	github := func(fields string) string { return requiredFile + "github:\n  app:\n    app_id: 1234\n" + fields }
+	for policy, want := range map[string]string{
+		"": "app", "    wake_policy: WAKE_MODE_APP\n": "app", "    wake_policy: WAKE_MODE_SHADOW\n": "shadow",
+		"    wake_policy: WAKE_MODE_TARGETED\n": "targeted",
 	} {
-		for _, form := range []string{"  wake_mode: " + tc.legacy + "\n", "  wake_policy: " + tc.policy + "\n"} {
-			c, err := loadTestConfig(t, github(form), webhookSecretEnv, privateKeyEnv)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := wakeMode(c.githubApp); got != tc.legacy {
-				t.Errorf("%q read as %q, want %q", strings.TrimSpace(form), got, tc.legacy)
-			}
+		c, err := loadTestConfig(t, github(policy), webhookSecretEnv, privateKeyEnv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := wakeMode(c.githubApp); got != want {
+			t.Errorf("%q read as %q, want %q", strings.TrimSpace(policy), got, want)
 		}
 	}
-	c, err := loadTestConfig(t, github(""), webhookSecretEnv, privateKeyEnv)
-	if err != nil || wakeMode(c.githubApp) != "app" {
-		t.Errorf("absent wake mode read as %q, %v; want app", wakeMode(c.githubApp), err)
-	}
 	for fields, rules := range map[string][]string{
-		github("  wake_mode: app\n  wake_policy: WAKE_MODE_APP\n"):    {"message.oneof"},
-		github("  wake_policy: 99\n"):                                 {"enum.defined_only"},
-		github("  wake_policy: WAKE_MODE_UNSPECIFIED\n"):              {"enum.not_in"},
-		requiredFile + "github:\n  wake_policy: WAKE_MODE_TARGETED\n": {"github.app_id"},
+		github("    wake_policy: 99\n"):                    {"enum.defined_only"},
+		github("    wake_policy: WAKE_MODE_UNSPECIFIED\n"): {"enum.not_in"},
 	} {
 		// loadConfig redacts the violations, so check the file against the schema directly.
 		err := protosettings.Load(configtest.WriteSettings(t, fields), &notificationconfig.Settings{})
@@ -412,7 +362,7 @@ func TestWakeModeReadsEitherFormButNotBoth(t *testing.T) {
 func TestSecretsAreNotDecodedFromTheSettingsFile(t *testing.T) {
 	for name, file := range map[string]string{
 		"database URL": requiredFile + "database_url: postgres://test-user:never-print-this@test-database/notifications\n",
-		"GitHub App Secrets": requiredFile + "github:\n  app_id: 1234\n  private_key: never-print-me\n" +
+		"GitHub App Secrets": requiredFile + "github:\n  app: {app_id: 1234}\n  private_key: never-print-me\n" +
 			"  webhook_secret: never-print-this-test-webhook-secret\n",
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -9140,7 +9140,7 @@ data:
     whether a matching push was already received since the preceding successful poll. It can be false for a webhook
     that arrives later. A real webhook and a snapshot may both be delivered. Reconciliation converges to current
     state after recovery while the subscription is active; it cannot reconstruct every intermediate push, especially
-    changes reversed between polls. `github.freshness_seconds` is the branch poll interval (default 600 seconds), not
+    changes reversed between polls. `github.app.freshness` is the branch poll interval (default 600 seconds), not
     a delivery deadline during errors or backoff.
 
     **Subscribe first, then read the PR's existing feedback on GitHub.** Confirm creation, then check
