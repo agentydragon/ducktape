@@ -104,8 +104,7 @@ func identityClaimsLimits(settings *environmentsconfig.IdentityClaims) (requestT
 	case settings.GetDisabled() != nil || settings.GetMode() == "disabled":
 		return 0, 0, false, nil
 	case settings.GetMode() == "enabled":
-		return protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutS(), time.Second),
-			protosettings.Duration(settings.GetSyncInterval(), settings.GetSyncIntervalS(), time.Second), true, nil
+		return settings.GetRequestTimeout().AsDuration(), settings.GetSyncInterval().AsDuration(), true, nil
 	default:
 		return 0, 0, false, errors.New("identity_claims must be enabled or disabled")
 	}

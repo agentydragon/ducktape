@@ -8,7 +8,6 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/resourcemetrics",
     deps = [
         "//agentplane/environments:config_go_proto",
-        "//agentplane/protosettings",
     ],
 )
 
