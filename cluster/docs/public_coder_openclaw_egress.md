@@ -1,8 +1,9 @@
 # Public coder OpenClaw: Agentplane egress cutover (historical)
 
-> This handoff records the 2026-10-03 cutover state. This PR retires the Haku Kubernetes
-> API proxy and removes Public Coder's kubeconfig and Haku bearer path; the cutover notes
-> below do not describe a currently available Kubernetes access route.
+> This handoff records the 2026-10-03 cutover state. The Haku Kubernetes API proxy, Public
+> Coder's kubeconfig and Haku bearer path, the OpenClaw app, its `public-coder-agent`
+> Namespace and Agentplane's gateway-side attachment (Identity, PolicySet, copied
+> credentials) have since been removed; nothing below describes a live route.
 
 OpenClaw moved to Agentplane egress on 2026-10-03. On 2026-10-21 the public-coder
 KubeVirt devbox, its disposable Bazel cache, and the now-unused public-coder Iron proxy

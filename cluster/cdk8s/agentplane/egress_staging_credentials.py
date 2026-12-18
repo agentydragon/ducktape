@@ -67,7 +67,6 @@ from cluster.cdk8s.platform_sessions import app as platform_sessions
 from cluster.cdk8s.providers.agentplane.egress_credential import EgressCredential, Source
 from cluster.cdk8s.providers.agentplane.policy_set import Rule, follow_git_credentials
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
-from cluster.cdk8s.public_coder.egress import add_gateway_resources
 from cluster.cdk8s.seaweedfs import endpoints as seaweedfs
 from cluster.cdk8s.service_ref import ServiceRef
 
@@ -208,7 +207,6 @@ def add_staging_egress_credentials(scope: Construct, *, env: Environment) -> Non
         ),
     )
     inference_credentials(construct, reader=reader, credentials_namespace=credentials_namespace)
-    add_gateway_resources(construct, reader=reader, namespace=namespace, credentials_namespace=credentials_namespace)
     # Keep these grants in sync with the egress PolicySets in the named functions below.
     NetworkPolicy(
         construct,

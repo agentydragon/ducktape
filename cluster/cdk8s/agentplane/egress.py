@@ -113,6 +113,9 @@ KUBERNETES_HOST = "kubernetes.default.svc.cluster.local"
 HOME_ASSISTANT_HOST = home_assistant.SERVICE.fqdn
 # The trust bundles' ConfigMap key.
 CA_BUNDLE_KEY = "ca-certificates.crt"
+# Staging's interception trust Bundle (`ca_secret_name`), which trust-manager writes into the
+# external workload namespaces that mount it.
+STAGING_CA_BUNDLE_NAME = "agentplane-egress-ca"
 # The workload CA, which verifies the forward listener's client SVIDs and the proxy's own SVID.
 _SVID_CA_FILE = f"/etc/agentplane-egress/svid-ca/{cluster_ca.BUNDLE_KEY}"
 _SVID_DIR = "/etc/agentplane-egress/svid"

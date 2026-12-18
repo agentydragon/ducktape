@@ -62,7 +62,6 @@ from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_binding import git_owned_policy_binding_spec
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule, follow_git_credentials
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, remote_data
-from cluster.cdk8s.public_coder.egress import OPENCLAW
 
 _NAMESPACE = "agentplane-staging"
 # Exported: launch presets (staging_config.py) bind these by name.
@@ -988,17 +987,4 @@ def add_staging_action_policies(scope: Construct, *, haku_ui: Identity, haku_git
             "other kubernetes_admin Action stays on the human path."
         ),
         actions={"kubernetes_admin": _KUBERNETES_INSPECTION_READS_ACTIONS},
-    )
-
-    # The OpenClaw Pod is hosted in its own namespace; keep its Action authorization here with
-    # the shared policy sets, addressed by its standing Identity.
-    PolicyBinding(
-        scope,
-        "policybinding-public-coder-openclaw-actions",
-        metadata=ApiObjectMetadata(
-            name="public-coder-openclaw-actions",
-            namespace=_NAMESPACE,
-            annotations={"description": "Auto-approves the reviewed common GitHub reads for the OpenClaw Identity."},
-        ),
-        spec=git_owned_policy_binding_spec(subject=OPENCLAW.identity_subject(), policy_sets=[COMMON_GITHUB_READ_SET]),
     )

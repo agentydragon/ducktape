@@ -2162,13 +2162,6 @@ def generate_manifests(root: Path) -> None:
         timeout="10m",
         depends_on=flux.flux_kustomization_depends_on_many(agentplane_staging_kustomization),
     )
-    public_coder_agent_access_artifact = artifact("public-coder-agent-access", public_coder_app.ACCESS_DIR)
-    public_coder_agent_access_kustomization = public_coder_app.public_coder_agent_access(
-        flux_chart,
-        write_directory(
-            root, public_coder_agent_access_artifact, public_coder_app.namespace_chart, public_coder_app.rbac_chart
-        ),
-    )
     namespace_dependencies = {
         "activitywatch": activitywatch_kustomization,
         "agent-sandbox-system": agent_sandbox_controller_kustomization,
@@ -2202,7 +2195,6 @@ def generate_manifests(root: Path) -> None:
         "piraeus-cluster": piraeus_cluster_kustomization,
         "plaid-mcp": plaid_mcp_kustomization,
         "proxmox-proxy": proxmox_proxy_kustomization,
-        "public-coder-agent": public_coder_agent_access_kustomization,
         "seaweedfs": seaweedfs_operator_kustomization,
         "study-casino": study_casino_kustomization,
         "tana-mcp": tana_mcp_kustomization,
@@ -2285,7 +2277,6 @@ def generate_manifests(root: Path) -> None:
             loki_read_proxy_artifact,
             plaid_mcp_artifact,
             roaming_node_controller_artifact,
-            public_coder_agent_access_artifact,
             session_archive_artifact,
             session_backup_artifact,
             activitywatch_artifact,

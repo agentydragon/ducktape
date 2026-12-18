@@ -159,11 +159,10 @@ The `inference-experiments` set in staging grants direct Ollama
 inference and LiteLLM's existing `cheap-experiments` key. It is separate from
 `basic`, which contains Agentplane platform operations. The default selection for a newly created Identity
 includes both sets. Launches reusing an Identity keep its existing grants. Standing caller bindings
-and static OpenClaw explicitly include `inference-experiments`. Changing the defaults does not rewrite existing grants. Run `agentplane egress rules` for the active
+explicitly include `inference-experiments`. Changing the defaults does not rewrite existing grants. Run `agentplane egress rules` for the active
 hosts, methods, paths, and credential placeholders; send the returned placeholder
 as `Authorization: Bearer ...` through the configured proxy. Override any matching
-`NO_PROXY` entry for these experiment calls (`curl --noproxy ''`), particularly
-Static OpenClaw's direct LiteLLM conversation exception. The real tokens stay
+`NO_PROXY` entry for these experiment calls (`curl --noproxy ''`). The real tokens stay
 in the isolated egress-credentials namespaces, not in agent sandboxes.
 
 Ollama uses its authenticated listener at

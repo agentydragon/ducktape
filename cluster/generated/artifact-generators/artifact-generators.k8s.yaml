@@ -383,11 +383,6 @@ spec:
       name: roaming-node-controller
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/agents/public-coder-agent/access/**"
-          to: "@artifact/cluster/generated/agents/public-coder-agent/access/"
-      name: public-coder-agent-access
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/ai-session-archive/**"
           to: "@artifact/cluster/generated/ai-session-archive/"
         - from: "@repo/cluster/k8s/ai-session-archive-image-pins/**"

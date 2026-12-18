@@ -79,6 +79,7 @@ from cluster.cdk8s.agentplane import (
     app_settings,
     central_sampler,
     command_sandbox,
+    egress,
     electric,
     environment_firecracker,
     environment_vm,
@@ -165,7 +166,6 @@ from cluster.cdk8s.providers.agentplane.identity import Identity
 from cluster.cdk8s.providers.agentplane.policy_set import AutoApproveIf, Rule
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, IngressRule, NetworkPolicy
 from cluster.cdk8s.providers.external_secrets.external_secret import ExternalSecret, SecretStoreRef, remote_data
-from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.secret_ref import SecretRef
 from cluster.cdk8s.ssh_mcp import config as ssh_mcp
 from model_catalog.catalog import (
@@ -997,7 +997,7 @@ def environment() -> Environment:
             ),
             feature_gates=FeatureGates(git_smart_http=True),
             github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
-            ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
+            ca_secret_name=egress.STAGING_CA_BUNDLE_NAME,
             credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
             replicas=ReplicaProfile(
                 count=3,
@@ -1009,11 +1009,7 @@ def environment() -> Environment:
             ),
             traffic_distribution="PreferClose",
             zones=node_scheduling.HOME_AND_OVH_ZONES,
-            external_workload_namespaces=(
-                public_coder_egress.NAMESPACE,
-                haku_namespace.NAMESPACE,
-                haku_gitlab_ci.NAMESPACE,
-            ),
+            external_workload_namespaces=(haku_namespace.NAMESPACE, haku_gitlab_ci.NAMESPACE),
             standing_workload_namespaces=(haku_namespace.NAMESPACE, haku_gitlab_ci.NAMESPACE),
         ),
         app=AppProps(
@@ -1490,10 +1486,6 @@ def _add_standing_identity_access(
     for caller, description in (
         (CLAUDE_AI, "The agent behind Connections enrolled from the Claude.ai MCP connector."),
         (HAKU_AGENT, "Agents of the 'haku' preset, which clone haku-state and work from it the way Haku itself does."),
-        (
-            public_coder_egress.OPENCLAW,
-            "The backend principal for the paused public-coder OpenClaw workload; rendering it does not start that workload.",
-        ),
     ):
         Identity(
             chart,
@@ -1568,9 +1560,6 @@ def agentplane_staging(
                     api_version="external-secrets.io/v1", kind="ExternalSecret", name=name, namespace=namespace
                 )
                 for namespace, name in (
-                    (ENV.egress.credentials_namespace, public_coder_egress.CLICKHOUSE_CREDENTIAL),
-                    (ENV.egress.credentials_namespace, public_coder_egress.MATRIX_CREDENTIAL),
-                    (ENV.egress.credentials_namespace, public_coder_egress.BRAVE_CREDENTIAL),
                     (STAGING_NAMESPACE, _LITELLM_KEY_SECRET),
                     (STAGING_NAMESPACE, _ANTHROPIC_API_KEY_SECRET),
                     (STAGING_NAMESPACE, _OIDC_SESSION_SECRET),

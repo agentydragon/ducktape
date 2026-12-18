@@ -187,11 +187,10 @@ def test_basic_policy_auto_approves_only_same_principal_session_actions(
 def test_public_internet_is_available_but_never_implicitly_granted(staging_manifests: list[dict[str, Any]]) -> None:
     public = find_resource(staging_manifests, "PolicySet", PUBLIC_INTERNET_POLICY)
     assert public["spec"]["forProvider"]["rules"] == [{"type": "egress", "hosts": ["*"]}]
-    assert [
-        (binding["metadata"]["namespace"], binding["spec"]["forProvider"]["subject"])
+    assert not any(
+        binding["kind"] == "PolicyBinding" and PUBLIC_INTERNET_POLICY in binding["spec"]["forProvider"]["policySets"]
         for binding in staging_manifests
-        if binding["kind"] == "PolicyBinding" and PUBLIC_INTERNET_POLICY in binding["spec"]["forProvider"]["policySets"]
-    ] == [(staging.ENV.namespace, {"identity": {"name": "public-coder-openclaw"}})]
+    )
 
 
 def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dict[str, Any]]) -> None:

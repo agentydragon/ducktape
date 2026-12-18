@@ -2057,20 +2057,7 @@ flowchart LR
     ACTION_SURFACES_DESIGN --> AGENT_PERMISSION_REQUESTS
     SANDBOX_RBAC[Deferred: bounded deployed grant checks]
     NOTIFICATION_INGRESS_BOUNDARY[Deferred: public-route security check]
-    PC_KUBERNETES_POLICY_SET[Unscheduled: public-coder's Kubernetes access as one role set]
 ```
-
-### `PC_KUBERNETES_POLICY_SET` — public-coder's Kubernetes access as one role set
-
-**Unscheduled; operator, 2026-10-12 PDT: wants it eventually.** The grant and role-set reconciler
-is in place ([Policy Controller grant expansion](../policy_controller/internal/controller/grants.go)). Move
-public-coder-agent's whole set of RoleBindings and ClusterRoleBindings (logs, pods, node and
-cluster-metadata reads, VolSync status and the rest, in `cluster/cdk8s/public_coder/app.py` and its
-entries in `cluster/cdk8s/agent_access_profiles.py`) into one `KubernetesRoleSet` with a Flux-owned
-`ServiceAccountGrant` on its ServiceAccount
-([Policy Controller SPEC](../policy_controller/SPEC.md#kubernetes-account-intent)).
-A grant names a ServiceAccount only, so the grants that name the `haku:access-profile:public-coder`
-Group either move to the agent's ServiceAccount or stay plain Flux RoleBindings.
 
 ### `CLAUDE_AI_SA` — review the external caller's actual authority
 
@@ -2105,7 +2092,7 @@ becomes a Flux-owned `ServiceAccountGrant` on its ServiceAccount, referencing th
 `KubernetesRoleSet`s `CLAUDE_AI_SA` approves, replacing its remaining static per-namespace grants
 in `agent_access_profiles.py` (`STATIC_GRANTS["claude-ai"]`; the acceptance-testing RBAC already
 moved to a `PolicyBinding` in #10522). Its egress and Action rules stay a Flux-owned `PolicyBinding`.
-Static Group subjects (Haku OIDC; public-coder until `PC_KUBERNETES_POLICY_SET`) stay Flux
+Static Group subjects (Haku OIDC) stay Flux
 RoleBindings. Test an allowed and a denied request. Static caller accounts' grants and bindings are
 Flux-owned, never Sandbox-owned.
 

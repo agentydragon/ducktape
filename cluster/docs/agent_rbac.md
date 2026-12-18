@@ -19,8 +19,9 @@ Contains:
 - `claude-sandbox` namespace, ResourceQuota, LimitRange
 - Sandbox-internal Role + RoleBinding (`admin`)
 - Sandbox-internal `claude-ollama-consumer` RoleBinding (binds ClusterRole in claude-sandbox ns)
-- ClusterRoles including `cluster-diagnostics-reader`, `agent-readable-namespace-metadata`, and
-  `agent-readable-namespace-logs`
+- ClusterRoles including `cluster-diagnostics-reader`, `agent-readable-namespace-metadata`,
+  `agent-readable-namespace-logs`, and the narrow inventory readers
+  `public-coder-agent-{node,cluster-metadata}-reader`
 
 ### 2. `shared-rbac` — cluster-scoped bindings
 
@@ -28,7 +29,8 @@ Depends on: `agent-rbac-base`.
 
 Contains:
 
-- ClusterRoleBinding for `cluster-diagnostics-reader` (cluster-wide)
+- ClusterRoleBindings for `cluster-diagnostics-reader` and the two narrow inventory readers
+  (cluster-wide)
 
 ### 3. Per-service RBAC
 
@@ -151,8 +153,8 @@ The retained ServiceAccount's direct Kubernetes access includes:
 
 - The secret-free `cluster-diagnostics-reader` binding and metadata/pod-log readers of
   the `agent-readable-*` namespaces (section 4).
-- The same narrow console metadata, ClickHouse diagnostics, public-coder diagnostics,
-  and public-coder VolSync status Roles used by public coder and Haku.
+- The same narrow console metadata and ClickHouse diagnostics Roles used by public coder and
+  Haku.
 - `get`/`list` on the Agentplane `environmenttemplates` declarations and read-only KubeVirt VM/VMI views, plus the VMI
   `console` subresource, in **agentplane-staging** (`claude-ai-sandbox-reader`), so a read-only
   check needs no approval.
@@ -283,19 +285,17 @@ Each managed preset selects KubernetesRoleSets in `PRESET_ROLE_SETS`. The same s
 supplies its account's RBAC and determines which sets also grant egress to its Identity.
 Static identities select individual grants. Both use the [deployment grant definitions](../cdk8s/agent_access_profiles.py).
 
-| Access path                                         | Logical profile or contract                                                                           |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `oidc-ksbx-groups:haku` group                       | Static Haku OIDC                                                                                      |
-| `haku:access-profile:haku` group                    | Static Haku Console                                                                                   |
-| `haku-sandbox/haku` ServiceAccount                  | Static Haku compute                                                                                   |
-| `agentplane-staging/claude-ai` Identity             | Standing Claude.ai caller with an Action PolicyBinding and a Kubernetes account                       |
-| `agentplane-staging/haku-agent` Identity            | Standing Haku caller with an Action PolicyBinding; acts as the `haku` preset's Kubernetes account     |
-| `agentplane-staging/public-coder-openclaw` Identity | Egress and reviewed Actions for the paused OpenClaw workload                                          |
-| Managed `haku` preset                               | Covers public-coder's Kubernetes reads. Tests compare its permissions with each static Haku identity. |
-| Managed `finance-agent` preset                      | Public-coder diagnostics plus finance-specific reads. The preset has its own Kubernetes account.      |
-| `agentplane-staging/claude-ai` ServiceAccount       | Retained account with independent RoleBindings. Standing Actions use the Identity.                    |
-| `agentplane-staging/haku-agent` ServiceAccount      | Retained account. Standing Actions use the Identity.                                                  |
-| `public-coder-agent/openclaw` ServiceAccount        | Pod account for the paused OpenClaw Deployment. Its backend Identity holds the Action PolicyBinding.  |
+| Access path                                    | Logical profile or contract                                                                           |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `oidc-ksbx-groups:haku` group                  | Static Haku OIDC                                                                                      |
+| `haku:access-profile:haku` group               | Static Haku Console                                                                                   |
+| `haku-sandbox/haku` ServiceAccount             | Static Haku compute                                                                                   |
+| `agentplane-staging/claude-ai` Identity        | Standing Claude.ai caller with an Action PolicyBinding and a Kubernetes account                       |
+| `agentplane-staging/haku-agent` Identity       | Standing Haku caller with an Action PolicyBinding; acts as the `haku` preset's Kubernetes account     |
+| Managed `haku` preset                          | Covers public-coder's Kubernetes reads. Tests compare its permissions with each static Haku identity. |
+| Managed `finance-agent` preset                 | Public-coder diagnostics plus finance-specific reads. The preset has its own Kubernetes account.      |
+| `agentplane-staging/claude-ai` ServiceAccount  | Retained account with independent RoleBindings. Standing Actions use the Identity.                    |
+| `agentplane-staging/haku-agent` ServiceAccount | Retained account. Standing Actions use the Identity.                                                  |
 
 The managed finance and Haku presets and the standing `claude-ai` and `haku-agent` Identity
 bindings give their named Kubernetes accounts the `plaid-diagnostics` role set. It has no egress
@@ -350,15 +350,13 @@ namespace-scoped diagnostics bundle in `cluster/cdk8s/agentplane/staging_config.
   log-approved namespaces, including `agentplane-staging`.
 - Cluster-wide read-only inspection through `cluster-diagnostics-reader`, including
   RedisReplication, legacy Flux Terraform, and OpenTofu Workspace resources.
-- The existing Ducktape Flux, Haku Console metadata, ClickHouse diagnostics,
-  public-coder VolSync status, and public-coder reader Roles. The last Role is an
-  explicit service-specific exception allowing logs in `public-coder-agent`, whose
-  common namespace classification is metadata-only.
+- The existing Ducktape Flux, Haku Console metadata, and ClickHouse diagnostics Roles.
 
 Public coder and finance agent share diagnostics grants. Finance also
 selects the explicit Coinbase credential grant; public coder does not. Both
-also select the existing `public-coder-agent-node-reader` and
-`public-coder-agent-cluster-metadata-reader` ClusterRoles, bound cluster-wide:
+also select the `public-inventory` PolicySet: the `public-coder-agent-node-reader` and
+`public-coder-agent-cluster-metadata-reader` ClusterRoles (named after the parked OpenClaw
+app), bound cluster-wide:
 node inventory, CRD schemas, and node metrics. Both now select Haku's same
 secret-free `cluster-diagnostics-reader`, but neither receives Haku's `haku-sandbox`
 writes.
@@ -398,13 +396,10 @@ and their own account grant.
 The preset also selects the existing Haku Console metadata and ClickHouse
 diagnostics Roles in their respective namespaces. Their managed binding
 delegation lives in separate Flux Kustomizations dependent on those services.
-It also selects the `ducktape-flux` reader Role and the public-coder VolSync
-status Role. The former namespace and Role are owned by the bootstrap Flux
-source, so its independent delegation Kustomization has no generated predecessor;
-the latter depends on the public-coder app Kustomization. Public-coder's wider
-reader observes Pods, logs, ConfigMaps, service and workload metadata, RBAC/Flux
-metadata, and Pod metrics. It grants no Secret read or Pod exec. Managed Haku's
-broader cluster reader already covers public coder's two narrow cluster readers.
+It also selects the `ducktape-flux` reader Role. That namespace and Role are owned by the
+bootstrap Flux source, so its independent delegation Kustomization has no generated
+predecessor. Managed Haku's broader cluster reader already covers public coder's two narrow
+cluster readers.
 
 ### Staging acceptance for managed Haku grants
 

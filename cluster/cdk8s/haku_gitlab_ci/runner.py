@@ -9,6 +9,7 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from cdk8s_plus_34 import ServiceAccount
 
 from cluster.cdk8s import cilium, namespaces, node_scheduling
+from cluster.cdk8s.agentplane import egress
 from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, health_checks
 from cluster.cdk8s.gitlab.app import WEB
 from cluster.cdk8s.haku_gitlab_ci import egress_gateway, runner_config
@@ -16,9 +17,6 @@ from cluster.cdk8s.helm import helm_release, https_helm_repository
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
-
-# Staging egress's interception CA Bundle, named where it is defined.
-from cluster.cdk8s.public_coder import egress as public_coder_egress
 from cluster.cdk8s.service_ref import Pods
 
 NAME = "haku-gitlab-ci"
@@ -134,7 +132,7 @@ def _config() -> runner_config.Config:
                         # into this namespace (an external workload namespace of agentplane/staging.py).
                         config_map=[
                             runner_config.ConfigMapVolume(
-                                name=public_coder_egress.CA_BUNDLE_NAME, mount_path=_CA_DIR, read_only=True
+                                name=egress.STAGING_CA_BUNDLE_NAME, mount_path=_CA_DIR, read_only=True
                             )
                         ],
                         empty_dir=[runner_config.EmptyDirVolume(name="home", mount_path=_HOME)],

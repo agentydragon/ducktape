@@ -4452,18 +4452,6 @@ spec:
       namespace: agentplane-staging
     - apiVersion: external-secrets.io/v1
       kind: ExternalSecret
-      name: public-coder-clickhouse
-      namespace: agentplane-staging-egress-credentials
-    - apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
-      name: public-coder-matrix
-      namespace: agentplane-staging-egress-credentials
-    - apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
-      name: brave-search
-      namespace: agentplane-staging-egress-credentials
-    - apiVersion: external-secrets.io/v1
-      kind: ExternalSecret
       name: litellm-key-agentplane-staging
       namespace: agentplane-staging
     - apiVersion: external-secrets.io/v1
@@ -4552,24 +4540,6 @@ spec:
     namespace: ducktape-flux
   timeout: 10m
   wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: The public-coder-agent namespace, which holds the parked OpenClaw instance's PVCs, and the Roles and bindings that Haku and Agentplane Sandboxes still use against it.
-  name: public-coder-agent-access
-  namespace: ducktape-flux
-spec:
-  deletionPolicy: Orphan
-  interval: 10m
-  path: ./cluster/generated/agents/public-coder-agent/access
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: public-coder-agent-access
-    namespace: ducktape-flux
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -5187,27 +5157,6 @@ spec:
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/proxmox-proxy
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Delegates managed RoleBinding reconciliation in public-coder-agent.
-  name: agentplane-staging-binding-delegation-public-coder-agent
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: public-coder-agent-access
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agentplane/binding-delegation/agentplane-staging/public-coder-agent
   prune: true
   retryInterval: 1m
   sourceRef:
@@ -5838,27 +5787,6 @@ spec:
       namespace: ducktape-flux
   interval: 10m
   path: ./cluster/generated/agents/namespace-rbac/proxmox-proxy
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: GitRepository
-    name: ducktape
-    namespace: ducktape-flux
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: Static agent diagnostics in public-coder-agent; policy shared with managed agents.
-  name: agent-namespace-rbac-public-coder-agent
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: claude-rbac
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/generated/agents/namespace-rbac/public-coder-agent
   prune: true
   retryInterval: 1m
   sourceRef:
