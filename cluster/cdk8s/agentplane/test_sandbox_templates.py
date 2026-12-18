@@ -10,6 +10,7 @@ import pytest
 import pytest_bazel
 from cdk8s import Chart
 from cdk8s_plus_34 import ConfigMap, k8s
+from google.protobuf import duration_pb2
 from more_itertools import one
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
@@ -200,9 +201,9 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
         image="example.invalid/runner",
         session_reconcile_concurrency=2048,
         codex_readiness=config_pb2.CodexReadiness(
-            exec_server_ready_timeout_ms=60_000,
-            exec_server_probe_timeout_ms=5_000,
-            exec_server_dependency_timeout_ms=120_000,
+            exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
+            exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
+            exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
         ),
         codex_config_values=PRODUCTION_CONFIG,
     )
@@ -215,9 +216,9 @@ def test_runtime_overrides_reach_the_runner_container(scratch_chart: Chart) -> N
 
     assert config["session_reconcile_concurrency"] == 2048
     assert config["codex_readiness"] == {
-        "exec_server_ready_timeout_ms": 60_000,
-        "exec_server_probe_timeout_ms": 5_000,
-        "exec_server_dependency_timeout_ms": 120_000,
+        "exec_server_ready_timeout": "60s",
+        "exec_server_probe_timeout": "5s",
+        "exec_server_dependency_timeout": "120s",
     }
 
 

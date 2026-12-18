@@ -220,7 +220,9 @@ _VM_GUEST_ROOT_IMAGE = "registry-gitlab.allegedly.works/agentydragon/ducktape/ag
 # The serial guest/initramfs_init mounts as the root.
 _VM_GUEST_ROOT_SERIAL = "guest-root"
 _VM_CODEX_READINESS = env_config.CodexReadiness(
-    exec_server_ready_timeout_ms=60_000, exec_server_probe_timeout_ms=5_000, exec_server_dependency_timeout_ms=120_000
+    exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
+    exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
+    exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
 )
 _VM_GUEST_KERNEL_ARGS = "console=ttyS0 net.ifnames=0"
 # What the app offers when LLM ingress forwards to the scenario's scripted model. Scenarios take each harness's

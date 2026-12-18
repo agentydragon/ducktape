@@ -150,7 +150,8 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, gate `6fd20062bc`;
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
   - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;
-        `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration, gate `891959a90a`.
+        `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration: step 2 in progress, gate
+        `891959a90a`.
         `Executor.owner.kind`, `socket` → `companion`/`systemd` oneof: step 1 in progress (#26170); step 2 waits for no
         running Sandbox from before step 1.
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2,

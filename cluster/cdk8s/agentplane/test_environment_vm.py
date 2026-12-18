@@ -8,7 +8,7 @@ from typing import Any, cast
 
 import pytest
 import pytest_bazel
-from google.protobuf import json_format
+from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
 from agentplane.env import config_pb2
@@ -76,9 +76,9 @@ def test_default_runtime_settings(runtime: dict[str, Any]) -> None:
 
 def test_runtime_overrides_reach_the_vm_guest() -> None:
     readiness = config_pb2.CodexReadiness(
-        exec_server_ready_timeout_ms=60_000,
-        exec_server_probe_timeout_ms=5_000,
-        exec_server_dependency_timeout_ms=120_000,
+        exec_server_ready_timeout=duration_pb2.Duration(seconds=60),
+        exec_server_probe_timeout=duration_pb2.Duration(seconds=5),
+        exec_server_dependency_timeout=duration_pb2.Duration(seconds=120),
     )
     data = environment_guest.guest_config_data(
         replace(staging.ENV, vm_console_autologin=True),
