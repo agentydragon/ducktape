@@ -570,6 +570,11 @@ and empty declared requests for both leaves. The entry requests `pair`
 then `middle`. This checks the effective lists after conversion, not every
 intermediate request or whether the author supplied each list explicitly.
 
+The [generic authored callback](Operations/ScalarAuthoredTest.lean) uses
+`Handoff.realized` and [`Realized.output`](Operations/GraphRealization.lean)
+to check that reinstallation yields the accepted layout. The following
+receipt adds startup and a specific live result to that staging path.
+
 **Authored receipt (test only).** The [receipt](Operations/ScalarAuthoredReceipt.lean)
 compares the captured text's UTF-8 bytes with a reference supplied by the
 caller. The [test](scalar_authored_receipt_test.mjs) also computes the listed
@@ -587,7 +592,8 @@ The [staging callback](Operations/ScalarAuthoredReceiptTest.lean) uses
 both witnesses and the same checked tree for placement, reinstallation
 and startup. It retains the log in `physical`, checks that unit 3 stays
 inline, locates unit 2 at executable rank 1 in the pair's actual slots
-and carries public export preservation to the reinstalled program.
+and preserves the resolved exports of every original module in the
+reinstalled program.
 
 `ScalarJoined.verify` checks the installed pair as described below.
 `Receipt.normalResult` resolves the reinstalled entry's live `result`
@@ -726,7 +732,7 @@ parts at a time. The first failing guard determines the diagnostic.
 
 1. For a batch requesting preserved order, compare the proposed startup
    sequence with the **current** layout before checking the candidate.
-2. `beforeMotion` checks graph reachability and literal routes, replays
+2. The private `beforeMotion` checks graph reachability and literal routes, replays
    placement for the accumulated moves against the original input,
    installs templates and links the candidate with the cached original
    link. Keep the programs, requests, parts and links from this attempt
@@ -743,6 +749,18 @@ parts at a time. The first failing guard determines the diagnostic.
 The [retained-request tests](retained_requests_test.mjs) exercise distinct
 failures on both attempts. Only the selected transition can advance the
 operation log. Startup and physical readback still check the final layout.
+
+For [differential migration](PLAN.md#stage-m), keep the existing checks
+on every attempt. Compare both validators on each prepared pair before
+retry selection. Starting from an accepted log would hide refusals.
+Record earlier preparation failures too. A matching verdict on one
+attempt says nothing about which retry wins.
+
+The authored receipt still takes placement, installation and export
+evidence from the accepted log. To check a candidate independently,
+use that attempt's parts to check the emitted owners and executable
+slots. Prove that decoding and reinstalling those files yields the
+candidate from `beforeMotion`, without assuming `applyAll` succeeded.
 
 ### Existing proof routes
 
