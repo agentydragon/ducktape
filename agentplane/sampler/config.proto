@@ -769,18 +769,13 @@ enum ResponsesDialect {
 message AnthropicMessages {
   option (buf.validate.message).cel = {
     id: "anthropic_messages.thinking_budget"
-    message: "thinking.budget_tokens must be less than max_tokens"
-    expression: "(!has(this.thinking.budget_tokens) || this.thinking.budget_tokens < this.max_tokens) && (!has(this.thinking.enabled) || this.thinking.enabled.budget_tokens < this.max_tokens)"
-  };
-  option (buf.validate.message).cel = {
-    id: "anthropic_messages.block_binding"
-    message: "thinking.block_binding requires thinking.type adaptive"
-    expression: "!has(this.thinking.block_binding) || this.thinking.type == 'adaptive'"
+    message: "thinking.enabled.budget_tokens must be less than max_tokens"
+    expression: "!has(this.thinking.enabled) || this.thinking.enabled.budget_tokens < this.max_tokens"
   };
   option (buf.validate.message).cel = {
     id: "anthropic_messages.per_message_effort"
     message: "per_message_effort requires adaptive thinking"
-    expression: "!this.per_message_effort || has(this.thinking.adaptive) || this.thinking.type == 'adaptive'"
+    expression: "!this.per_message_effort || has(this.thinking.adaptive)"
   };
 
   int32 max_tokens = 1 [
@@ -797,41 +792,16 @@ message AnthropicMessages {
 }
 
 message AnthropicThinking {
-  option (buf.validate.message).cel = {
-    id: "anthropic_thinking.mode"
-    message: "set exactly one of adaptive, disabled, enabled and the deprecated type"
-    expression: "[has(this.adaptive), has(this.disabled), has(this.enabled), has(this.type)].filter(set, set).size() == 1"
-  };
-  option (buf.validate.message).cel = {
-    id: "anthropic_thinking.budget_tokens"
-    message: "budget_tokens is required with, and only valid with, thinking.type enabled"
-    expression: "has(this.budget_tokens) == (this.type == 'enabled')"
-  };
+  reserved 1 to 3;
+  reserved type, budget_tokens, block_binding;
 
   // The request's thinking mode.
   oneof mode {
+    option (buf.validate.oneof).required = true;
     AnthropicAdaptiveThinking adaptive = 4;
     AnthropicDisabledThinking disabled = 5;
     AnthropicEnabledThinking enabled = 6;
   }
-  // Deprecated: use the mode oneof. type, budget_tokens and block_binding are the legacy form.
-  // CLEANUP(added 2026-12-17): reserve type, budget_tokens and block_binding once the producers write the mode oneof
-  // (step 2 of the roll) and step 2 is deployed.
-  string type = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "adaptive",
-        "disabled",
-        "enabled"
-      ]
-    }
-  ];
-  int32 budget_tokens = 2 [
-    deprecated = true,
-    (buf.validate.field).int32.gt = 0
-  ];
-  AnthropicBlockBinding block_binding = 3 [deprecated = true];
 }
 
 message AnthropicAdaptiveThinking {

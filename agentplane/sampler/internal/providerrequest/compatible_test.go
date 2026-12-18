@@ -20,7 +20,7 @@ func anthropicModel() *samplerconfig.Model {
 		ExecEncoding: proto.String("json"),
 		AnthropicMessages: &samplerconfig.AnthropicMessages{
 			MaxTokens:  proto.Int32(4096),
-			Thinking:   &samplerconfig.AnthropicThinking{Type: proto.String("adaptive")},
+			Thinking:   &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{}}},
 			Compaction: &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(12000), KeepRecentTurns: proto.Int32(1)},
 		},
 	}
@@ -49,7 +49,7 @@ func anthropicKeepingNoTurns() *samplerconfig.Model {
 
 func anthropicThinkingOnBudget() *samplerconfig.Model {
 	model := anthropicModel()
-	model.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Type: proto.String("enabled"), BudgetTokens: proto.Int32(2048)}
+	model.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Enabled{Enabled: &samplerconfig.AnthropicEnabledThinking{BudgetTokens: proto.Int32(2048)}}}
 	return model
 }
 
@@ -73,7 +73,9 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"ungrouped provider model", responsesModel, func(m *samplerconfig.Model) { m.ProviderModel = proto.String("other") }, false, false},
 		{"grouped provider model", responsesModel, func(m *samplerconfig.Model) { m.ProviderModel = proto.String("other") }, true, true},
 		{"identical Anthropic", anthropicModel, func(*samplerconfig.Model) {}, false, true},
-		{"Anthropic thinking", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.Thinking.Type = proto.String("disabled") }, true, false},
+		{"Anthropic thinking", anthropicModel, func(m *samplerconfig.Model) {
+			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Disabled{Disabled: &samplerconfig.AnthropicDisabledThinking{}}}
+		}, true, false},
 		{"chat compaction", chatModel, func(m *samplerconfig.Model) { m.ChatCompaction.KeepRecentTokens = proto.Int32(1024) }, true, false},
 		{"chat sampling", chatModel, func(m *samplerconfig.Model) { m.ChatSampling.TopK = proto.Int32(40) }, false, true},
 		{"API", chatModel, func(m *samplerconfig.Model) { m.Api = proto.String("responses") }, true, false},
@@ -98,18 +100,8 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"other replacement role enum", chatReplacingAsUser, func(m *samplerconfig.Model) {
 			m.ChatCompaction.Replacement.Role, m.ChatCompaction.Replacement.MessageRole = nil, samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum()
 		}, true, false},
-		// CLEANUP(added 2026-12-17): drop these once AnthropicThinking.type is reserved.
-		{"thinking mode form", anthropicModel, func(m *samplerconfig.Model) {
-			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{}}}
-		}, false, true},
-		{"other thinking mode", anthropicModel, func(m *samplerconfig.Model) {
-			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Disabled{Disabled: &samplerconfig.AnthropicDisabledThinking{}}}
-		}, true, false},
-		{"thinking budget mode form", anthropicThinkingOnBudget, func(m *samplerconfig.Model) {
-			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Enabled{Enabled: &samplerconfig.AnthropicEnabledThinking{BudgetTokens: proto.Int32(2048)}}}
-		}, false, true},
-		{"other thinking budget in mode form", anthropicThinkingOnBudget, func(m *samplerconfig.Model) {
-			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Enabled{Enabled: &samplerconfig.AnthropicEnabledThinking{BudgetTokens: proto.Int32(1024)}}}
+		{"thinking budget", anthropicThinkingOnBudget, func(m *samplerconfig.Model) {
+			m.AnthropicMessages.Thinking.GetEnabled().BudgetTokens = proto.Int32(1024)
 		}, true, false},
 		{"kept turns", anthropicKeepingNoTurns, func(m *samplerconfig.Model) { m.AnthropicMessages.Compaction.KeepRecentTurns = proto.Int32(1) }, true, false},
 	} {

@@ -522,7 +522,7 @@ nested tools, executor, effect journal and History export.
       "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
       "anthropic_messages": {
         "max_tokens": 16384,
-        "thinking": { "type": "adaptive", "block_binding": { "prefix_mismatch_behavior": "error" } },
+        "thinking": { "adaptive": { "block_binding": { "prefix_mismatch_behavior": "error" } } },
         "prompt_cache": { "ttl": "5m" },
         "cache_diagnostics": true,
         "per_message_effort": true,

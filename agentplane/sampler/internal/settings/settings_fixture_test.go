@@ -50,9 +50,9 @@ func anthropicModel() *samplerconfig.Model {
 		ExecEncoding: proto.String("json"), ReasoningEfforts: []string{"high"},
 		AnthropicMessages: &samplerconfig.AnthropicMessages{
 			MaxTokens: proto.Int32(4096),
-			Thinking: &samplerconfig.AnthropicThinking{
-				Type: proto.String("adaptive"), BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("drop_block")},
-			},
+			Thinking: &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{
+				BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("drop_block")},
+			}}},
 			PromptCache: &samplerconfig.AnthropicPromptCache{Ttl: proto.String("1h")},
 			Compaction:  &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(12000), KeepRecentTurns: proto.Int32(1)},
 		},

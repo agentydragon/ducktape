@@ -12,9 +12,9 @@ func AnthropicTestConfig() *samplerconfig.Model {
 		ExecEncoding: proto.String("json"), ReasoningEfforts: []string{"low", "high"},
 		AnthropicMessages: &samplerconfig.AnthropicMessages{
 			MaxTokens: proto.Int32(4096),
-			Thinking: &samplerconfig.AnthropicThinking{
-				Type: proto.String("adaptive"), BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")},
-			},
+			Thinking: &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{
+				BlockBinding: &samplerconfig.AnthropicBlockBinding{PrefixMismatchBehavior: proto.String("error")},
+			}}},
 			PromptCache: &samplerconfig.AnthropicPromptCache{Ttl: proto.String("1h")}, CacheDiagnostics: proto.Bool(true), PerMessageEffort: proto.Bool(true),
 			StrictToolInput: proto.Bool(true), EagerInputStreaming: proto.Bool(true),
 		},
