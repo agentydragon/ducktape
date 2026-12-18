@@ -45,10 +45,7 @@ def settings(staging_manifests: list[dict[str, Any]]) -> config_pb2.Settings:
 
 
 def _reader_scopes(settings: config_pb2.Settings) -> dict[str, set[str]]:
-    return {
-        caller: {value.string_value for value in scope.values}
-        for caller, scope in settings.workload_reader_namespaces.items()
-    }
+    return {caller: set(scope.namespaces) for caller, scope in settings.workload_reader_scopes.items()}
 
 
 def test_service_account_access_is_read_only(

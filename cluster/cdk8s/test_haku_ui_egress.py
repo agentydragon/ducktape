@@ -140,7 +140,7 @@ def test_the_proxy_resolves_every_standing_records_svid(resources: list[dict[str
     assert NAMESPACE in allowed
     assert settings["policy_service"]["target"]
     assert settings["policy_service"]["tls"]["client_uri"] == EGRESS_PROXY_URI
-    assert NAMESPACE in set(policy_settings["workload_reader_namespaces"][EGRESS_PROXY_URI])
+    assert NAMESPACE in set(policy_settings["workload_reader_scopes"][EGRESS_PROXY_URI]["namespaces"])
     permissions = Rbac(resources).identity("ServiceAccount", "egress", staging.ENV.namespace)
     assert Permission(staging.ENV.namespace, "", "serviceaccounts", "get") in permissions
     credentials_namespace = settings["credentials_namespace"]

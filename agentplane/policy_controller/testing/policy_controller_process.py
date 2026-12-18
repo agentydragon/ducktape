@@ -16,7 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-from google.protobuf import duration_pb2, json_format, struct_pb2
+from google.protobuf import duration_pb2, json_format
 from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
@@ -289,8 +289,8 @@ async def policy_controller(
             reader_services=client_uris | {POLICY_MANAGER_URI},
             writer_services=writer_uris,
             claim_owner_kinds=claims,
-            workload_reader_namespaces={
-                caller: struct_pb2.ListValue(values=[struct_pb2.Value(string_value=name) for name in namespaces])
+            workload_reader_scopes={
+                caller: config_pb2.Namespaces(namespaces=sorted(namespaces))
                 for caller, namespaces in scoped_readers.items()
             },
             workload_writer_namespaces=config_pb2.WorkloadWriterNamespaces(

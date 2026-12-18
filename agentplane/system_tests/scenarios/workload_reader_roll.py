@@ -94,11 +94,11 @@ async def _roll_settings(
     original = json.loads(await cluster.kubectl("get", "configmap", config_map, "-o", "json"))
     settings = yaml.safe_load(original["data"][filename])
     overlapping = settings.keys() & updates.keys()
-    assert overlapping <= {"workload_reader_namespaces"}, "only workload-reader scopes may extend fixture defaults"
+    assert overlapping <= {"workload_reader_scopes"}, "only workload-reader scopes may extend fixture defaults"
     replacement_settings = settings | updates
-    if "workload_reader_namespaces" in updates:
-        replacement_settings["workload_reader_namespaces"] = (
-            settings.get("workload_reader_namespaces", {}) | updates["workload_reader_namespaces"]
+    if "workload_reader_scopes" in updates:
+        replacement_settings["workload_reader_scopes"] = (
+            settings.get("workload_reader_scopes", {}) | updates["workload_reader_scopes"]
         )
     volumes = json.loads(await cluster.kubectl("get", resource, "-o", "json"))["spec"]["template"]["spec"]["volumes"]
     (slot,) = [i for i, volume in enumerate(volumes) if volume.get("configMap", {}).get("name") == config_map]
@@ -401,11 +401,11 @@ async def live_session_continues_after_the_reader_roll(
             "policy-controller-settings",
             "config.yaml",
             {
-                "workload_reader_namespaces": {
-                    ACTIONS_URI: [cluster.namespace],
-                    HISTORY_SERVICE_URI: [cluster.namespace],
-                    LLM_INGRESS_URI: [cluster.namespace],
-                    NOTIFICATIONS_URI: [cluster.namespace],
+                "workload_reader_scopes": {
+                    ACTIONS_URI: {"namespaces": [cluster.namespace]},
+                    HISTORY_SERVICE_URI: {"namespaces": [cluster.namespace]},
+                    LLM_INGRESS_URI: {"namespaces": [cluster.namespace]},
+                    NOTIFICATIONS_URI: {"namespaces": [cluster.namespace]},
                 }
             },
         ):
