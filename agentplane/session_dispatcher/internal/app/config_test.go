@@ -41,10 +41,8 @@ func TestSettingsLoadWithTheirDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := c.settings
-	if s.GetMaxQueuedPerSession() != 1000 || s.GetDispatcherWatchLeaseSeconds() != 300 ||
-		s.GetMailboxMessageBodyLimitBytes() != 32*1024 || s.GetUnacknowledgedMailboxMessagesPerSender() != 128 ||
-		s.GetMailboxNoticeQuietSeconds() != 2 || s.GetMailboxNoticeMaxWaitSeconds() != 10 ||
-		s.GetRunnerRequestTimeoutSeconds() != 10 {
+	if s.GetMaxQueuedPerSession() != 1000 ||
+		s.GetMailboxMessageBodyLimitBytes() != 32*1024 || s.GetUnacknowledgedMailboxMessagesPerSender() != 128 {
 		t.Errorf("omitted settings did not take their defaults: %v", s)
 	}
 	if got := c.environmentServiceTarget(); got != "environments.agentplane.svc:8082" {
@@ -81,13 +79,13 @@ func TestIdentityClaimsSettingsAreExplicitAndConsistent(t *testing.T) {
 		"missing":                    {"", false},
 		"unknown value":              {"identity_claims: maybe\n", false},
 		"disabled":                   {disabled, true},
-		"disabled with an interval":  {disabled + "identity_claim_sync_interval_seconds: 60\n", false},
-		"disabled with a timeout":    {disabled + "identity_claim_timeout_seconds: 10\n", false},
+		"disabled with an interval":  {disabled + "identity_claim_sync_interval: 60s\n", false},
+		"disabled with a timeout":    {disabled + "identity_claim_timeout: 10s\n", false},
 		"enabled without settings":   {enabled, false},
-		"enabled without a timeout":  {enabled + "identity_claim_sync_interval_seconds: 60\n", false},
-		"enabled":                    {enabled + "identity_claim_sync_interval_seconds: 60\nidentity_claim_timeout_seconds: 10\n", true},
-		"enabled, timeout past sync": {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 60\n", false},
-		"enabled, zero timeout":      {enabled + "identity_claim_sync_interval_seconds: 10\nidentity_claim_timeout_seconds: 0\n", false},
+		"enabled without a timeout":  {enabled + "identity_claim_sync_interval: 60s\n", false},
+		"enabled":                    {enabled + "identity_claim_sync_interval: 60s\nidentity_claim_timeout: 10s\n", true},
+		"enabled, timeout past sync": {enabled + "identity_claim_sync_interval: 10s\nidentity_claim_timeout: 60s\n", false},
+		"enabled, zero timeout":      {enabled + "identity_claim_sync_interval: 10s\nidentity_claim_timeout: 0s\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := loadTestConfig(t, strings.Replace(requiredFile, disabled, test.replacement, 1))
@@ -102,8 +100,8 @@ func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 	for name, file := range map[string]string{
 		"no queue":                       requiredFile + "max_queued_per_session: 0\n",
 		"no message body":                requiredFile + "mailbox_message_body_limit_bytes: 0\n",
-		"negative notice quiet period":   requiredFile + "mailbox_notice_quiet_seconds: -1\n",
-		"no notice wait":                 requiredFile + "mailbox_notice_max_wait_seconds: 0\n",
+		"negative notice quiet period":   requiredFile + "mailbox_notice_quiet: -1s\n",
+		"no notice wait":                 requiredFile + "mailbox_notice_max_wait: 0s\n",
 		"no unacknowledged messages":     requiredFile + "unacknowledged_mailbox_messages_per_sender: 0\n",
 		"per-Sandbox EnvironmentService": requiredFile + "environment_service_target: '{sandbox}.test.invalid:8082'\n",
 		"empty policy_namespace":         strings.Replace(requiredFile, "policy_namespace: agentplane", `policy_namespace: ""`, 1),

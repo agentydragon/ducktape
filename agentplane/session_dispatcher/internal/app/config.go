@@ -85,7 +85,7 @@ func (c config) environmentServiceTarget() string {
 	return strings.ReplaceAll(c.settings.GetEnvironmentServiceTarget(), "{namespace}", c.settings.GetSandboxNamespace())
 }
 
-// durations resolves each duration setting from its google.protobuf.Duration field or its deprecated number of seconds.
+// durations resolves each duration setting, an absent one to its default; the claim settings have none.
 type durations struct {
 	identityClaimSyncInterval, identityClaimTimeout, dispatcherWatchLease time.Duration
 	mailboxNoticeQuiet, mailboxNoticeMaxWait, runnerRequestTimeout        time.Duration
@@ -94,11 +94,11 @@ type durations struct {
 func (c config) durations() durations {
 	s := c.settings
 	return durations{
-		identityClaimSyncInterval: protosettings.Duration(s.GetIdentityClaimSyncInterval(), s.GetIdentityClaimSyncIntervalSeconds(), time.Second),
-		identityClaimTimeout:      protosettings.Duration(s.GetIdentityClaimTimeout(), s.GetIdentityClaimTimeoutSeconds(), time.Second),
-		dispatcherWatchLease:      protosettings.Duration(s.GetDispatcherWatchLease(), s.GetDispatcherWatchLeaseSeconds(), time.Second),
-		mailboxNoticeQuiet:        protosettings.Duration(s.GetMailboxNoticeQuiet(), s.GetMailboxNoticeQuietSeconds(), time.Second),
-		mailboxNoticeMaxWait:      protosettings.Duration(s.GetMailboxNoticeMaxWait(), s.GetMailboxNoticeMaxWaitSeconds(), time.Second),
-		runnerRequestTimeout:      protosettings.Duration(s.GetRunnerRequestTimeout(), s.GetRunnerRequestTimeoutSeconds(), time.Second),
+		identityClaimSyncInterval: protosettings.DurationOr(s.GetIdentityClaimSyncInterval(), 0),
+		identityClaimTimeout:      protosettings.DurationOr(s.GetIdentityClaimTimeout(), 0),
+		dispatcherWatchLease:      protosettings.DurationOr(s.GetDispatcherWatchLease(), 300*time.Second),
+		mailboxNoticeQuiet:        protosettings.DurationOr(s.GetMailboxNoticeQuiet(), 2*time.Second),
+		mailboxNoticeMaxWait:      protosettings.DurationOr(s.GetMailboxNoticeMaxWait(), 10*time.Second),
+		runnerRequestTimeout:      protosettings.DurationOr(s.GetRunnerRequestTimeout(), 10*time.Second),
 	}
 }
