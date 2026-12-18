@@ -60,12 +60,18 @@ def test_policy_service_caller_is_the_proxy() -> None:
     assert _rule_ids(_settings(client_uri=MCP_EDGE_URI)) == {"settings.policy_service_caller"}
 
 
-@pytest.mark.parametrize("field", ["idle_timeout", "read_header_timeout"])
-def test_proxy_timeouts_are_required_and_positive(field: str) -> None:
+@pytest.mark.parametrize(
+    ("field", "zero"),
+    [
+        ("idle_timeout", Settings(idle_timeout=Duration())),
+        ("read_header_timeout", Settings(read_header_timeout=Duration())),
+    ],
+)
+def test_proxy_timeouts_are_required_and_positive(field: str, zero: Settings) -> None:
     settings = _settings()
     settings.ClearField(field)
     assert _rule_ids(settings) == {f"settings.{field}_required"}
-    settings.MergeFrom(Settings(**{field: Duration()}))
+    settings.MergeFrom(zero)
     assert _rule_ids(settings) == {"duration.gt"}
 
 
