@@ -1808,6 +1808,7 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
     cases attempt with
     | error => contradiction
     | ok result =>
+      dsimp only at plan
       have moved := (planAll_sources (of_mapError_ok hit)).trans start
       repeat' first | contradiction | split at plan
       all_goals cases plan
