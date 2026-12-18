@@ -805,6 +805,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
+  let files := { files with repeatSelections := !options.sequential && !keepGoing }
   let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
     match r with
     | .ok x => return x
