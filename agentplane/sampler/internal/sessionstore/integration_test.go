@@ -1881,6 +1881,57 @@ func TestStoreEmptyProcessOutputRemainsNonNull(t *testing.T) {
 	}
 }
 
+func TestExecutionStateReadsOnlyProcessMetadataAndKeepsUnreadExitHandles(t *testing.T) {
+	store, _, owner := claimedSession(t)
+	for _, process := range []struct {
+		id        string
+		sessionID int
+		exited    bool
+		exitCode  *int
+	}{
+		{id: "metadata-running", sessionID: 41},
+		{id: "metadata-exited-unread", sessionID: 42, exited: true, exitCode: new(7)},
+	} {
+		if err := store.RegisterModelProcess(t.Context(), owner, process.id, process.sessionID, true); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.ProcessResult(t.Context(), owner, process.id, nil, executionstate.ProcessRunning, nil, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.RetainProcessOutput(t.Context(), owner, process.id, 9, bytes.Repeat([]byte("retained-output"), 256), process.exited, process.exitCode); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	state, err := store.ExecutionState(t.Context(), owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(state.Processes) != 2 {
+		t.Fatalf("execution state processes=%+v, want running and exited-unread handles", state.Processes)
+	}
+	byID := make(map[string]ExecutionProcess, len(state.Processes))
+	for _, process := range state.Processes {
+		byID[process.ID] = process
+	}
+	running := byID["metadata-running"]
+	if running.Status != executionstate.ProcessRunning || running.ModelSessionID == nil || *running.ModelSessionID != 41 || !running.TTY {
+		t.Fatalf("running process metadata=%+v", running)
+	}
+	exited := byID["metadata-exited-unread"]
+	if exited.Status != executionstate.ProcessExitedUnread || exited.ModelSessionID == nil || *exited.ModelSessionID != 42 ||
+		exited.ExitCode == nil || *exited.ExitCode != 7 || !exited.TTY {
+		t.Fatalf("exited-unread process metadata=%+v", exited)
+	}
+	var outputBytes int
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT octet_length(buffered_output) FROM sampler_process WHERE id='metadata-exited-unread'`).Scan(&outputBytes); err != nil {
+		t.Fatal(err)
+	}
+	if outputBytes == 0 {
+		t.Fatal("test fixture did not retain unread process output")
+	}
+}
+
 func TestStoreUnreadProcessOutputKeepsHeadAndTail(t *testing.T) {
 	store, _, owner := claimedSession(t)
 	if err := store.RegisterProcess(t.Context(), owner, "process-output", false); err != nil {

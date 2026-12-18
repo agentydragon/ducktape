@@ -496,7 +496,17 @@ type LiveCell struct {
 // ExecutionState is the set of remote handles whose effects may still be live.
 type ExecutionState struct {
 	Cells     []LiveCell
-	Processes []RemoteProcess
+	Processes []ExecutionProcess
+}
+
+// ExecutionProcess is the handle metadata needed to schedule or snapshot a live process. Call
+// Process when unread output, sequence state or ownership metadata is needed.
+type ExecutionProcess struct {
+	ID             string
+	Status         executionstate.ProcessStatus
+	TTY            bool
+	ExitCode       *int
+	ModelSessionID *int
 }
 
 type LostOwnershipError struct{ Reason string }

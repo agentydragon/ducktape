@@ -296,13 +296,15 @@ func (s *Store) ExecutionState(ctx context.Context, owner Owner) (*ExecutionStat
 // The caller holds the conversation owner lock.
 func readExecutionState(ctx context.Context, tx *sql.Tx, conversationID string) (*ExecutionState, error) {
 	state := &ExecutionState{}
-	processRows, err := tx.QueryContext(ctx, `SELECT `+processColumns+`
+	// Handle snapshots and scheduling never inspect buffered output. Keep the payload on the
+	// keyed Process read path, including for exited handles whose output remains unread.
+	processRows, err := tx.QueryContext(ctx, `SELECT id,status,tty,exit_code,model_session_id
 		FROM sampler_process WHERE conversation_id=$1 AND status NOT IN ('exited','abandoned')`, conversationID)
 	if err != nil {
 		return nil, err
 	}
 	for processRows.Next() {
-		process, err := scanProcess(processRows)
+		process, err := scanExecutionProcess(processRows)
 		if err != nil {
 			processRows.Close()
 			return nil, err
@@ -328,6 +330,24 @@ func readExecutionState(ctx context.Context, tx *sql.Tx, conversationID string) 
 		state.Cells = append(state.Cells, cell)
 	}
 	return state, cellRows.Err()
+}
+
+func scanExecutionProcess(row rowScanner) (*ExecutionProcess, error) {
+	var process ExecutionProcess
+	var exitCode sql.NullInt64
+	var modelSessionID sql.NullInt64
+	if err := row.Scan(&process.ID, (*processStatus)(&process.Status), &process.TTY, &exitCode, &modelSessionID); err != nil {
+		return nil, err
+	}
+	if exitCode.Valid {
+		value := int(exitCode.Int64)
+		process.ExitCode = &value
+	}
+	if modelSessionID.Valid {
+		value := int(modelSessionID.Int64)
+		process.ModelSessionID = &value
+	}
+	return &process, nil
 }
 
 // LiveWork counts the handles and intents that a successor on another host would block on.

@@ -178,7 +178,7 @@ func TestChatCompactionPreservesExecutionSnapshotObjectsAcrossRoots(t *testing.T
 	}
 	live := &ExecutionState{
 		Cells: []LiveCell{{ID: "fixture-cell", Status: executionstate.CellLive}},
-		Processes: []RemoteProcess{
+		Processes: []ExecutionProcess{
 			{ModelSessionID: new(42), Status: executionstate.ProcessRunning, TTY: true},
 			{Status: executionstate.ProcessStarting},
 		},
