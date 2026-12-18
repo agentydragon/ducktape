@@ -1,10 +1,12 @@
 """config.proto's cross-field rules hold under protovalidate-py, which checks the settings cdk8s renders."""
 
 from collections.abc import Callable
+from typing import Any
 
 import protovalidate
 import pytest
 import pytest_bazel
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.identity.auth import delegation_pb2, listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2
@@ -47,9 +49,9 @@ def _claims(claims: str, *, interval: int | None = None, timeout: int | None = N
     def apply(settings: config_pb2.Settings) -> None:
         settings.identity_claims = claims
         if interval is not None:
-            settings.identity_claim_sync_interval_seconds = interval
+            settings.identity_claim_sync_interval.CopyFrom(Duration(seconds=interval))
         if timeout is not None:
-            settings.identity_claim_timeout_seconds = timeout
+            settings.identity_claim_timeout.CopyFrom(Duration(seconds=timeout))
 
     return apply
 
@@ -93,10 +95,9 @@ def _delegation() -> Change:
     return apply
 
 
-def _set(**fields: object) -> Change:
+def _set(**fields: Any) -> Change:
     def apply(settings: config_pb2.Settings) -> None:
-        for name, value in fields.items():
-            setattr(settings, name, value)
+        settings.MergeFrom(config_pb2.Settings(**fields))
 
     return apply
 
@@ -122,7 +123,7 @@ def _violations(change: Change) -> set[str]:
         pytest.param(_gateway_svid("spiffe://agentplane/sandbox-controller"), id="Sessions SVID to Environments"),
         pytest.param(_central_sampler(_svid("spiffe://agentplane/central-sampler")), id="SVID sampler"),
         pytest.param(_delegation(), id="Action-provenance delegation"),
-        pytest.param(_set(mailbox_notice_quiet_seconds=0.0), id="no notice quiet period"),
+        pytest.param(_set(mailbox_notice_quiet=Duration()), id="no notice quiet period"),
         pytest.param(_subscription_limits(active_per_session=1, sessions_per_identity=1), id="subscriptions"),
     ],
 )
@@ -140,7 +141,7 @@ def test_valid_settings(change: Change) -> None:
         pytest.param(
             _claims("enabled", interval=10, timeout=60), "settings.identity_claims_enabled", id="timeout past interval"
         ),
-        pytest.param(_claims("enabled", interval=10, timeout=0), "int32.gte", id="zero timeout"),
+        pytest.param(_claims("enabled", interval=10, timeout=0), "duration.gte", id="zero timeout"),
         pytest.param(
             _gateway_svid("spiffe://agentplane/actions"),
             "settings.gateway_tls_server_uri",
@@ -182,8 +183,10 @@ def test_valid_settings(change: Change) -> None:
             "string.not_contains",
             id="per-Sandbox EnvironmentService",
         ),
-        pytest.param(_set(mailbox_notice_quiet_seconds=-1.0), "double.gte_lte", id="negative notice quiet period"),
-        pytest.param(_set(mailbox_notice_max_wait_seconds=0.0), "double.gt_lte", id="no notice wait"),
+        pytest.param(
+            _set(mailbox_notice_quiet=Duration(seconds=-1)), "duration.gte_lte", id="negative notice quiet period"
+        ),
+        pytest.param(_set(mailbox_notice_max_wait=Duration()), "duration.gt_lte", id="no notice wait"),
         pytest.param(_set(max_queued_per_session=0), "int32.gte", id="no queue"),
         pytest.param(_subscription_limits(active_per_session=2), "required", id="partial subscription limits"),
     ],

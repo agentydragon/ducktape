@@ -260,8 +260,6 @@ data:
     sandbox_namespace: agentplane-staging
     policy_namespace: agentplane-staging
     identity_claims: enabled
-    identity_claim_sync_interval_seconds: 60
-    identity_claim_timeout_seconds: 5
     policy_service:
       target: policy-controller.agentplane-staging.svc.cluster.local:8083
       tls:
@@ -306,12 +304,8 @@ data:
       - spiffe://agentplane/app
       - spiffe://agentplane/notifications
     max_queued_per_session: 1000
-    dispatcher_watch_lease_seconds: 300
     mailbox_message_body_limit_bytes: 32768
-    mailbox_notice_quiet_seconds: 2
-    mailbox_notice_max_wait_seconds: 10
     unacknowledged_mailbox_messages_per_sender: 128
-    runner_request_timeout_seconds: 10
     subscription_limits:
       active_per_session: 64
       sessions_per_identity: 64
@@ -331,7 +325,12 @@ data:
         cert_file: /run/agentplane/sessions-client-tls/tls.crt
         key_file: /run/agentplane/sessions-client-tls/tls.key
         client_uri: spiffe://agentplane/sessions
-    runtime_gateway_default: true
+    identity_claim_sync_interval: 60s
+    identity_claim_timeout: 5s
+    dispatcher_watch_lease: 300s
+    mailbox_notice_quiet: 2s
+    mailbox_notice_max_wait: 10s
+    runner_request_timeout: 10s
 immutable: false
 ---
 apiVersion: cilium.io/v2

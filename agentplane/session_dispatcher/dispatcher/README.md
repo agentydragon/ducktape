@@ -111,8 +111,8 @@ The queue, replica and wake probes run in the `test_dispatcher` system test, des
   needs a `session_inbox_access` rule allowing `send_message` to the Session's Sandbox, which the Dispatcher
   watches and reports as `SessionMailboxAccessReady` on each binding. Revoking a grant never withdraws an
   accepted message.
-- **Inbox notices**: after `mailbox_notice_quiet_seconds` without a new entry, or at most
-  `mailbox_notice_max_wait_seconds` after the oldest, the Dispatcher queues one `SubmitInput` naming the
+- **Inbox notices**: after `mailbox_notice_quiet` without a new entry, or at most
+  `mailbox_notice_max_wait` after the oldest, the Dispatcher queues one `SubmitInput` naming the
   unacknowledged entries (`covered` advances in the same transaction). It is an ordinary command from the
   Dispatcher's own service identity, so wake follows `wakeOnSend` and Environments' `wake_service_callers`. The next
   notice waits until the previous one is runner-admitted, failed, cancelled or unknown; harness
