@@ -3,6 +3,7 @@
 import protovalidate
 import pytest
 import pytest_bazel
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.egress.sidecar.config_pb2 import (
     PlatformRoute,
@@ -24,7 +25,7 @@ def _proxy() -> Proxy:
     return Proxy(
         address="egress.example:8888",
         transport=_transport(),
-        connect_handshake_timeout_seconds=10,
+        connect_handshake_timeout=Duration(seconds=10),
         max_connect_refusal_body_bytes=65536,
     )
 
@@ -45,8 +46,8 @@ def _route(
 def _settings() -> Settings:
     return Settings(
         proxy=_proxy(),
-        read_header_timeout_seconds=30,
-        idle_timeout_seconds=120,
+        read_header_timeout=Duration(seconds=30),
+        idle_timeout=Duration(seconds=120),
         workload_routes={
             "docs.test:8443": WorkloadRoute(
                 upstream="docs.test:8443", server_uri="spiffe://agentplane/docs", server_only=True
@@ -93,26 +94,34 @@ def test_rejects_invalid_proxy_transport(transport: ProxyTransport) -> None:
         protovalidate.validate(settings)
 
 
-@pytest.mark.parametrize("field", ["read_header_timeout_seconds", "idle_timeout_seconds"])
-@pytest.mark.parametrize("value", [None, 0, -1])
-def test_timeouts_are_required_positive(field: str, value: int | None) -> None:
+@pytest.mark.parametrize("field", ["read_header_timeout", "idle_timeout"])
+@pytest.mark.parametrize("seconds", [None, 0, -1])
+def test_timeouts_are_required_positive(field: str, seconds: int | None) -> None:
     settings = _settings()
-    if value is None:
-        settings.ClearField(field)
-    else:
-        setattr(settings, field, value)
+    settings.ClearField(field)
+    if seconds is not None:
+        getattr(settings, field).CopyFrom(Duration(seconds=seconds))
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(settings)
 
 
-@pytest.mark.parametrize("field", ["connect_handshake_timeout_seconds", "max_connect_refusal_body_bytes"])
+@pytest.mark.parametrize("seconds", [None, 0, -1])
+def test_connect_handshake_timeout_is_required_positive(seconds: int | None) -> None:
+    settings = _settings()
+    settings.proxy.ClearField("connect_handshake_timeout")
+    if seconds is not None:
+        settings.proxy.connect_handshake_timeout.CopyFrom(Duration(seconds=seconds))
+    with pytest.raises(protovalidate.ValidationError):
+        protovalidate.validate(settings)
+
+
 @pytest.mark.parametrize("value", [None, 0, -1])
-def test_proxy_limits_are_required_positive(field: str, value: int | None) -> None:
+def test_max_connect_refusal_body_bytes_is_required_positive(value: int | None) -> None:
     settings = _settings()
     if value is None:
-        settings.proxy.ClearField(field)
+        settings.proxy.ClearField("max_connect_refusal_body_bytes")
     else:
-        setattr(settings.proxy, field, value)
+        settings.proxy.max_connect_refusal_body_bytes = value
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(settings)
 

@@ -16,6 +16,7 @@ from typing import Any
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ConfigMap, Role, RolePolicyRule, k8s
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.egress import sidecar_config
 from agentplane.egress.sidecar.config_pb2 import PlatformRoutes, Proxy, ProxyTransport, Settings, WorkloadRoute
@@ -161,10 +162,10 @@ def add_sidecar_settings(
     Every Pod of a template gets the same settings file; nothing in it is per Pod.
     """
     settings = Settings(
-        idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
-        read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
+        idle_timeout=Duration(seconds=egress.IDLE_TIMEOUT_SECONDS),
+        read_header_timeout=Duration(seconds=egress.READ_HEADER_TIMEOUT_SECONDS),
         proxy=Proxy(
-            connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
+            connect_handshake_timeout=Duration(seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS),
             max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=egress.proxy(env.namespace).authority,
             transport=proxy_transport,

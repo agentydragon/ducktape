@@ -9588,10 +9588,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -9643,6 +9641,8 @@ data:
             mode: plaintext
     listen_address: 127.0.0.1:3128
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -9661,10 +9661,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -9721,6 +9719,8 @@ data:
     listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -10086,10 +10086,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -10141,6 +10139,8 @@ data:
             mode: plaintext
     listen_address: 0.0.0.0:3128
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -10159,10 +10159,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -10219,6 +10217,8 @@ data:
     listen_address: 0.0.0.0:3128
     postgres_listen_address: 0.0.0.0:15432
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -10606,10 +10606,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -10661,6 +10659,8 @@ data:
             mode: plaintext
     listen_address: "[::]:3128"
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -10679,10 +10679,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -10739,6 +10737,8 @@ data:
     listen_address: "[::]:3128"
     postgres_listen_address: "[::]:15432"
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -15446,10 +15446,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -15501,6 +15499,8 @@ data:
             mode: plaintext
     listen_address: 127.0.0.1:3128
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -15519,10 +15519,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     workload_routes:
       actions.agentplane-staging.svc.cluster.local:8080:
         upstream: actions.agentplane-staging.svc.cluster.local:8080
@@ -15579,6 +15577,8 @@ data:
     listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -16114,12 +16114,12 @@ data:
           mode: spiffe
           cert_file: /var/run/agentplane-svid/tls.crt
           key_file: /var/run/agentplane-svid/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     listen_address: 0.0.0.0:3128
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: apps/v1
@@ -16383,10 +16383,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/workload-svid/tls.crt
           key_file: /run/agentplane/workload-svid/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
@@ -16399,6 +16397,8 @@ data:
             server_uri: spiffe://agentplane/egress-proxy
     listen_address: 127.0.0.1:3128
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
@@ -16417,10 +16417,8 @@ data:
           mode: spiffe
           cert_file: /run/agentplane/workload-svid/tls.crt
           key_file: /run/agentplane/workload-svid/tls.key
-      connect_handshake_timeout_seconds: 10
       max_connect_refusal_body_bytes: 65536
-    read_header_timeout_seconds: 30
-    idle_timeout_seconds: 120
+      connect_handshake_timeout: 10s
     platform_routes:
       listen_address: 127.0.0.1:3130
       routes:
@@ -16434,6 +16432,8 @@ data:
     listen_address: 127.0.0.1:3128
     postgres_listen_address: 127.0.0.1:15432
     readiness_listen_address: 0.0.0.0:3129
+    read_header_timeout: 30s
+    idle_timeout: 120s
 immutable: false
 ---
 apiVersion: v1
