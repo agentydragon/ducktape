@@ -274,7 +274,7 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 	// a fresh deadline. It must stay below the 30 s Retry-After so the first turn expires during
 	// backoff, and leave the follow-up turn room for its durable writes on a loaded executor.
 	seconds := 5
-	settings.TurnTimeout = durationpb.New(time.Duration(seconds) * time.Second)
+	settings.Settings.TurnTimeout = durationpb.New(time.Duration(seconds) * time.Second)
 	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	defer stop()
 	storetest.AdmitInput(t, store, session.ID, "limited-backoff", "start")
