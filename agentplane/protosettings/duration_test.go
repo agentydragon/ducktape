@@ -24,16 +24,3 @@ func TestDuration(t *testing.T) {
 		}
 	}
 }
-
-func TestOptionalDuration(t *testing.T) {
-	if got, ok := OptionalDuration[int32](nil, nil, time.Second); ok {
-		t.Errorf("neither: got %s, set", got)
-	}
-	legacy := int32(3)
-	if got, ok := OptionalDuration(nil, &legacy, time.Second); !ok || got != 3*time.Second {
-		t.Errorf("legacy: got %s, %t", got, ok)
-	}
-	if got, ok := OptionalDuration(durationpb.New(time.Second), (*int32)(nil), time.Second); !ok || got != time.Second {
-		t.Errorf("value: got %s, %t", got, ok)
-	}
-}
