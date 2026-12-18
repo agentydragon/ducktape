@@ -31,7 +31,7 @@ Identity records pending consent, which `Activate` rechecks at exchange. Neither
   PolicyService refuses it `UNAVAILABLE` (fail closed). Other calls never touch PolicyService.
 - Release after the commit that drops the old incarnation (rebind, reconnect, unbind), and after a failed commit
   for the claim just registered. A failed release is logged; the sync repairs it.
-- `SyncClaims` runs at startup and every `identity_claims.sync_period_seconds`: it lists `external_connection`
+- `SyncClaims` runs at startup and every `identity_claims.sync_period`: it lists `external_connection`
   after opening the sync stream and replaces the edge's claims with that set. A bind holds the read side of a
   process-wide lock from its register to its commit; a sync holds the write side, so a sync never sweeps a claim
   whose row is about to commit. Multiple replicas each sync their own view; each sees every committed row.
@@ -112,7 +112,7 @@ Tool arguments never name the caller Identity.
 `AGENTPLANE_MCP_EDGE_CONFIG_FILE` names the complete YAML settings file. It is the only environment
 input for static settings; `AGENTPLANE_MCP_EDGE_DATABASE_URL` is read explicitly from the PostgreSQL
 Secret and is not part of the file model. `actions_target` is the internal Action Service gRPC
-endpoint; `docs_url` is the internal static docs service HTTP base URL, and `docs_timeout_seconds` bounds reads. `policy_service` is required: the PolicyService
+endpoint; `docs_url` is the internal static docs service HTTP base URL, and `docs_timeout` bounds reads. `policy_service` is required: the PolicyService
 endpoint and mutual-TLS caller (the edge's SVID) that supply live Identities. `actions_tls` verifies the Action Service SVID and presents the edge's service SVID, which OAuth
 requires; there is no bearer fallback if the certificate is unavailable.
 `operator_oidc` requires the

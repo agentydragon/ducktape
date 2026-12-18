@@ -139,7 +139,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `Executor.kind` → `executor_kind`: step 1 in progress (#26159).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
-- [ ] **MCP edge** (`mcp_edge/config.proto`): `*_seconds` → Duration: step 2, gate `5bfe00784e`.
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 3 in progress.
 - [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 3 in progress.
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 2 in progress (`sandbox_controller.py`
