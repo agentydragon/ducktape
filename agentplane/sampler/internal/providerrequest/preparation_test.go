@@ -124,6 +124,38 @@ func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 	}
 }
 
+func TestResponsesRouteStoreReachesSamplingAndCompactionRequests(t *testing.T) {
+	for _, test := range []struct {
+		dialect    string
+		compaction bool
+	}{{"lite", false}, {"lite", true}, {"standard", false}} {
+		t.Run(test.dialect+"/"+map[bool]string{false: "sampling", true: "compaction"}[test.compaction], func(t *testing.T) {
+			memory := providertest.MemoryContent{}
+			config := &samplerconfig.Model{
+				Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+				Responses: &samplerconfig.Responses{Dialect: proto.String(test.dialect), Store: proto.Bool(true)},
+			}
+			recipe, err := Prepare(memory, Snapshot{API: samplersettings.API(config)}, Preparation{Model: config, Compaction: test.compaction})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wire, err := Render(memory, samplersettings.API(config), recipe.ProfileID, append(recipe.PrefixIDs, recipe.SuffixIDs...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var request struct {
+				Store bool `json:"store"`
+			}
+			if err := json.Unmarshal(wire, &request); err != nil {
+				t.Fatal(err)
+			}
+			if !request.Store {
+				t.Fatalf("route store did not reach the request: %s", wire)
+			}
+		})
+	}
+}
+
 func TestAnthropicCompactionCarriesCompleteNativeContext(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	native := json.RawMessage(`{"role":"user","content":[{"type":"text","text":"fixture compacted context"}]}`)

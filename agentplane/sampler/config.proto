@@ -533,6 +533,9 @@ message Responses {
       ]
     }
   ];
+  // Sent as the Responses `store` field: whether the provider retains each response. Requests still carry the full
+  // context. CLIProxyAPI's Codex route overrides it to false.
+  bool store = 3;
 }
 
 enum ResponsesDialect {
