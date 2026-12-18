@@ -85,9 +85,11 @@ still block the split and leave no output.
 The verdict reports physical owners. [Two different specs](https://app.buildbuddy.io/invocation/b37305ac-63e4-42f8-b6a4-f25bf51a21b9)
 can produce identical files and verdicts: one infers a helper and the
 other names its sibling explicitly. The startup certificate alone cannot
-identify the original spec. The same experiment found that an annotation
-on the inferred helper still looks for the binding in the original file
-after splitting. The CLI refuses the split instead of emitting the comment.
+identify the original spec. Looking up a helper annotation after partitioning
+the pins also lost the binding from the named module. Resolve annotations on
+the logical module, then let the printer place each binding comment by its
+original ordinal. The [CLI test](authored_spec_test.mjs) checks both emitted
+files and verifies that a stale annotation leaves no output.
 
 ## 2026-12-17: private call budgets
 
