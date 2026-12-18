@@ -18,9 +18,9 @@ distinguishes two layouts. Reuse the source when only ownership changes.
 
 Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<group>_test`.
 
-1. [literals](corpus_literals_test.mjs): Extract a leading literal statement,
-   move an independent string constant, or move a numeric constant and its
-   reader in order. Moving only the reader would access an uninitialized binding.
+1. [literals](corpus_literals_test.mjs): Extract a discarded number from the start,
+   across another number, or across constant initializers and a read. Move an
+   independent string constant, or a numeric constant and its reader in order. Moving only the reader would access an uninitialized binding.
 2. [declarations](corpus_declarations_test.mjs): Preserve an early snapshot of
    a hoisted `var` as `undefined`. A hoisted function can read a `let` after
    initialization. Advancing the initializer changes the first snapshot;
@@ -34,11 +34,6 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
 
 ## Safe layouts still to certify
 
-- In [literals_order](fixtures/cli/literals_order/), use `config.yaml` to move
-  `17;` into the first dependency. Try `second.mjs` (crossing `23;`) and
-  `entry.mjs` (crossing constant initializers and a read). A discarded number
-  cannot throw or change the exports. Both should pass the same comparison
-  as `first.mjs`.
 - Given `const initial = 1; function write() { initial = 3; } export { initial, write };`,
   move only `write`. After startup the assignment already throws `TypeError`
   and leaves `initial` at 1. Preserve both observations. With a mutable
