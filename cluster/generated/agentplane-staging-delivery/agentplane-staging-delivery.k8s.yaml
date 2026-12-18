@@ -270,7 +270,7 @@ data:
       cert_file: /run/agentplane/sessions-client-tls/tls.crt
       key_file: /run/agentplane/sessions-client-tls/tls.key
       client_uri: spiffe://agentplane/sessions
-    runner_control_target_template: environments.agentplane-staging.svc.cluster.local:8082
+    runner_control_target_template: runtime-gateway.agentplane-staging.svc.cluster.local:8082
     dispatcher_service_delegation:
       actors:
         - spiffe_id: spiffe://agentplane/actions
@@ -319,7 +319,6 @@ data:
     mailbox_notice_quiet: 2s
     mailbox_notice_max_wait: 10s
     runner_request_timeout: 10s
-    runtime_gateway_default: true
 immutable: false
 ---
 apiVersion: cilium.io/v2
