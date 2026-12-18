@@ -31,7 +31,6 @@ from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
@@ -45,7 +44,6 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_sandbox,
     environment_service,
-    notifications,
     policy_controller,
     runner_gateway,
     workload_tls,
@@ -74,9 +72,9 @@ _ENVIRONMENT_SERVICE_DELEGATED_METHODS = (
     f"{_ENVIRONMENT_SERVICE}ResumeEnvironment",
 )
 OPERATOR_SERVICE_CALLERS = frozenset({APP_URI})
-# Service requesters whose sends may wake a Sandbox: the App and Notifications, Action-attributed sends (the Actions
+# Service requesters whose sends may wake a Sandbox: the App, Action-attributed sends (the Actions
 # broker grant), and the Session Dispatcher's own mailbox notices.
-WAKE_SERVICE_CALLERS = frozenset({APP_URI, NOTIFICATIONS_URI, ACTIONS_URI, GATEWAY_SESSIONS_URI})
+WAKE_SERVICE_CALLERS = frozenset({APP_URI, ACTIONS_URI, GATEWAY_SESSIONS_URI})
 
 
 @dataclass(frozen=True)
@@ -344,7 +342,6 @@ class SandboxController(Construct):
             egress.proxy(namespace).pods,
             environments.pods,
             runner_gateway.sessions_service(namespace).pods,
-            notifications.service(namespace).pods,
             policy_controller.tls_service(namespace).pods,
         ]
         if self.env.embedded_runtime_for_tests and self.env.central_sampler is not None:

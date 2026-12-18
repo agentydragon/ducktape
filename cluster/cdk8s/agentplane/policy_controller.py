@@ -21,7 +21,6 @@ from agentplane.net.peertls.config import (
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     MCP_EDGE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
 )
@@ -136,7 +135,6 @@ class PolicyController(Construct):
                     HISTORY_SERVICE_URI,
                     LLM_INGRESS_URI,
                     MCP_EDGE_URI,
-                    NOTIFICATIONS_URI,
                     SANDBOX_CONTROLLER_URI,
                 }
             ),

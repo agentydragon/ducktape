@@ -54,7 +54,6 @@ from agentplane.net.peertls.config import (
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
 )
 
@@ -1327,7 +1326,6 @@ def chart(app: App, env: Environment = ENV) -> Chart:
             GATEWAY_SESSIONS_URI: {env.namespace},
             HISTORY_SERVICE_URI: {env.namespace},
             LLM_INGRESS_URI: {env.namespace},
-            NOTIFICATIONS_URI: {env.namespace},
             SANDBOX_CONTROLLER_URI: {env.namespace},
         },
         placement=node_scheduling.HIL_OVH,

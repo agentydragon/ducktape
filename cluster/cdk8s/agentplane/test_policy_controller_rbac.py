@@ -15,7 +15,6 @@ from agentplane.net.peertls.config import (
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy_controller import config_pb2
@@ -108,7 +107,6 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
         GATEWAY_SESSIONS_URI: {STAGING_NAMESPACE},
         HISTORY_SERVICE_URI: {STAGING_NAMESPACE},
         LLM_INGRESS_URI: {STAGING_NAMESPACE},
-        NOTIFICATIONS_URI: {STAGING_NAMESPACE},
         SANDBOX_CONTROLLER_URI: {STAGING_NAMESPACE},
     }
     rbac = Rbac(staging_manifests)
@@ -125,7 +123,6 @@ def test_workload_resolution_grants_and_remaining_registration_reads(
     assert not _allowed(inference_permissions, GROUP, "sandboxes", "list")
     assert not _allowed(inference_permissions, "", "serviceaccounts", "get")
     notifications_settings = mounted_settings.notifications(staging_manifests)
-    assert notifications_settings["policy_service"]["tls"]["client_uri"] == NOTIFICATIONS_URI
     assert notifications_settings["namespace"] == STAGING_NAMESPACE
 
 
@@ -176,10 +173,10 @@ def test_history_uses_policy_service_for_staging_workloads(staging_manifests: li
     assert history["ingress"]["writer_namespaces"] == [STAGING_NAMESPACE]
 
 
-def test_notifications_uses_policy_service_without_direct_reads(staging_manifests: list[dict[str, Any]]) -> None:
+def test_notifications_has_no_policy_peer_or_direct_reads(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.notifications(staging_manifests)
     assert "resolve_workloads_via_policy_service" not in settings
-    assert settings["policy_service"]["target"] == policy_controller.tls_service(STAGING_NAMESPACE).authority
+    assert "policy_service" not in settings
     deployment = find_resource(staging_manifests, "Deployment", "notifications")
     assert deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] is False
     assert not any(
