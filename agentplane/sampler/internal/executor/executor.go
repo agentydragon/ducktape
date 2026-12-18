@@ -57,7 +57,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	if gateway := settings.ExecutorGateway(); gateway != nil {
 		// Keep this transport for OpenSession and every operation on its handles.
 		target, tls, selectErr := environmentruntimeclient.SelectProxy(
-			request.GetExecutor().GetTarget().GetUid(), settings.GetRuntimeGatewayCanaryUids(),
+			request.GetExecutor().GetTarget().GetUid(), settings.GetRuntimeGatewayDefault(), settings.GetRuntimeGatewayCanaryUids(),
 			gateway.GetTarget(), peertls.ClientTLSFromConfig(gateway.GetTls()),
 		)
 		if selectErr != nil {

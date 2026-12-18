@@ -286,3 +286,19 @@ func TestHostRouteRollbackPreservesResolvedWatch(t *testing.T) {
 		t.Fatal("canary route leaked across targets or rollback")
 	}
 }
+
+func TestGatewayDefaultCoversNewEnvironmentsAndReconnects(t *testing.T) {
+	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "embedded:8082", GatewayDefault: true}
+	for _, uid := range []string{"existing", "new", "existing"} {
+		target, err := host.proxyTarget(SandboxSnapshot{UID: uid})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if target.address != "runtime-gateway:8082" || target.tls.ServerURI != peertls.RuntimeProxyURI {
+			t.Fatalf("wrong gateway for %q", uid)
+		}
+	}
+	if host.GatewayTLS.ServerURI != peertls.SandboxControllerURI {
+		t.Fatal("changed the Environment lifecycle client identity pin")
+	}
+}

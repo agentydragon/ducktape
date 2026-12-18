@@ -27,15 +27,18 @@ func TargetTemplate() string {
 
 // SelectProxy chooses a transport once per HarnessHost call or Executor session.
 // The optional projected UID adds one live canary to the startup allowlist.
-func SelectProxy(uid string, configured []string, address string, tls *peertls.ClientTLS) (string, *peertls.ClientTLS, error) {
-	return selectProxy(uid, configured, address, tls, "/etc/agentplane-runtime-canary/environment-uid")
+func SelectProxy(uid string, gatewayDefault bool, configured []string, address string, tls *peertls.ClientTLS) (string, *peertls.ClientTLS, error) {
+	return selectProxy(uid, gatewayDefault, configured, address, tls, "/etc/agentplane-runtime-canary/environment-uid")
 }
 
-func selectProxy(uid string, configured []string, address string, tls *peertls.ClientTLS, path string) (string, *peertls.ClientTLS, error) {
+func selectProxy(uid string, gatewayDefault bool, configured []string, address string, tls *peertls.ClientTLS, path string) (string, *peertls.ClientTLS, error) {
 	if uid == "" {
+		if gatewayDefault {
+			return "", nil, fmt.Errorf("Runtime gateway requires an Environment UID")
+		}
 		return address, tls, nil
 	}
-	if !slices.Contains(configured, uid) {
+	if !gatewayDefault && !slices.Contains(configured, uid) {
 		data, err := os.ReadFile(path)
 		if err != nil || strings.TrimSpace(string(data)) != uid {
 			return address, tls, nil
@@ -46,6 +49,8 @@ func selectProxy(uid string, configured []string, address string, tls *peertls.C
 	}
 	pinned := *tls
 	pinned.ServerURI = peertls.RuntimeProxyURI
-	slog.Info("Selected standalone Runtime gateway")
+	if !gatewayDefault {
+		slog.Info("Selected standalone Runtime gateway")
+	}
 	return "runtime-gateway:8082", &pinned, nil
 }
