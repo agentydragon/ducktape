@@ -46,6 +46,7 @@ def literalFields? : (props : List PropDef) → Option ((names : List String) ×
 
 inductive PartnerInit (ready : State World.probe) (id : Nat) : Expr → Prop where
   | literal {e} (ok : e.isLiteral = true) : PartnerInit ready id e
+  | arithmetic {e} (ok : e.literalArithmetic = true) : PartnerInit ready id e
   | func {f} (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) :
       PartnerInit ready id (.func f)
   | regexp {data} (rows : id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) :
@@ -65,12 +66,13 @@ def partnerInit? (ready : State World.probe) (id : Nat) :
     if ok : (id + 1 < ready.heap.size ∧ id + 1 < ready.cells.size) ∧ names.Nodup then
       return ⟨.record ok.1 fields ok.2⟩
     else none
-  | e => if ok : e.isLiteral then some ⟨.literal ok⟩ else none
+  | e => if ok : e.isLiteral then some ⟨.literal ok⟩
+    else if ok : e.literalArithmetic then some ⟨.arithmetic ok⟩ else none
 
 private def aliasPartner (u : LinkedUnit) : Bool :=
   match u.stmt with
   | .decl _ _ (.obj _) | .decl _ _ (.func _) | .decl _ _ (.regexp _) => true
-  | .decl _ _ e => e.isLiteral
+  | .decl _ _ e => e.isLiteral || e.literalArithmetic
   | _ => false
 
 /-- Source readiness belongs to this prefix, not to the pair in isolation. -/

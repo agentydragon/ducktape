@@ -8,6 +8,7 @@ const flags = ["--renames=off"];
 for (const [config, feature] of [
   ["config.yaml", "a fee and its base"],
   ["cross.yaml", "independent multiplication ahead of the fee calculation"],
+  ["independent.yaml", "the calculation, balance, snapshot and posted assignment ahead of area"],
   ["together.yaml", "the balance, snapshot and assignment together"],
 ]) {
   test(`extract ${feature}`, async () => {
@@ -18,6 +19,14 @@ for (const [config, feature] of [
     await importOutput("main/values.mjs");
   });
 }
+
+test("move a mutable binding and its snapshot across independent multiplication", async () => {
+  const { entry, importOutput } = runSpec(fixture, { entry: "snapshot.mjs", config: "snapshot.yaml", flags });
+  const original = { ...(await import(entry)) };
+  assert.deepEqual(original, { area: 42, balance: 10, before: 10 });
+  assert.deepEqual({ ...(await importOutput()) }, original);
+  await importOutput("main/values.mjs");
+});
 
 for (const [config, effect] of [
   ["early.yaml", "the fee would read base before initialization"],

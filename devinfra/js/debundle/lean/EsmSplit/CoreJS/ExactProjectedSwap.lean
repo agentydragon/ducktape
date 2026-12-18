@@ -80,6 +80,26 @@ private def checkClosed : (expr : Expr) → Option (Closed expr)
         exact b.result w fuel env⟩
   | _ => none
 
+private theorem runDeclValue {w : World} {env : Env} {kind : DeclKind} {name : Name}
+    {expr : Expr} {cell : Addr} {v : Val} {n : Nat}
+    (linked : env.vars.lookup name = some cell)
+    (value : evalExpr (W := w) n env expr = pure v) (id : Nat) (s : State w)
+    (writable : kind = .var → Writable s cell) :
+    runUnit (n+1) env id (.decl kind name expr) s =
+      .ok .normal { s.assign cell v with region := 0 } := by
+  cases kind with
+  | let_
+  | «const» =>
+    simp only [runUnit, inRegion, execStmt, value, pure_bind, initVar, linked]
+    rfl
+  | var =>
+    obtain ⟨old, found⟩ := writable rfl
+    have active : ({ s with region := id + 1 } : State w).cellAt cell =
+        some { value := some old, mutable := true } := found
+    simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
+      M.bind_apply, getState, active]
+    rfl
+
 private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
     {env : Env} {kind : DeclKind} {name : Name} {cell : Addr}
     (linked : env.vars.lookup name = some cell) (fuel id : Nat) :
@@ -96,18 +116,7 @@ private theorem runDecl {w : World} {expr : Expr} (closed : Closed expr)
       cases kind <;> simp only [runUnit, inRegion, execStmt, exhausted, M.bind_apply] <;> rfl
     · right
       intro s writable
-      cases kind with
-      | let_
-      | «const» =>
-        simp only [runUnit, inRegion, execStmt, value, pure_bind, initVar, linked]
-        rfl
-      | var =>
-        obtain ⟨old, found⟩ := writable rfl
-        have active : ({ s with region := id + 1 } : State w).cellAt cell =
-            some { value := some old, mutable := true } := found
-        simp only [runUnit, inRegion_result, execStmt, value, pure_bind, writeVar, linked,
-          M.bind_apply, getState, active]
-        rfl
+      exact runDeclValue linked value id s writable
 
 private theorem arrayModifyAt_eq_self {α : Type} {xs : Array α} {i : Nat} {f : α → α} {x : α}
     (found : xs[i]? = some x) (same : f x = x) : xs.modify i f = xs := by
@@ -943,6 +952,19 @@ private theorem PartnerInit.uniform {ready : State World.probe} {id : Nat} {kind
       all_goals exact ⟨⟨_, fun _ n _ => by cases n; exact .inl rfl; exact .inr rfl⟩⟩
     obtain ⟨closed⟩ := existsClosed
     exact uniformClosed linked writable closed
+  | arithmetic ok =>
+    intro w n
+    cases n with
+    | zero => exact .inl (fun _ _ _ _ => rfl)
+    | succ n =>
+      rcases evalExpr_literalArithmetic (W := w) n env e ok with stop | ⟨x, value⟩
+      · left
+        intro _ _ s _
+        cases kind <;> simp only [unitStep, runUnit, inRegion, execStmt, stop, M.bind_apply] <;> rfl
+      · right
+        intro display pre s run _
+        have initial : kind = .var → Writable (linkState w display ready) cell := writable
+        exact ⟨_, _, runDeclValue linked value id s fun hk => runUnits_preservesWritable run (initial hk)⟩
   | func rows | regexp rows => exact uniformFresh linked writable rows rfl rfl rfl rfl rfl
   | @record props names rows checked distinct =>
     apply uniformAlloc linked writable rows (needProps props)

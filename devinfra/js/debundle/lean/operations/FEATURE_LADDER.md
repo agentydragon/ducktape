@@ -25,9 +25,12 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
    a hoisted `var` as `undefined`. A hoisted function can read a `let` after
    initialization. Advancing the initializer changes the first snapshot;
    advancing the call makes the second read throw.
-3. [arithmetic](corpus_arithmetic_test.mjs): Keep independent products and
-   snapshots on the correct side of an assignment. Moving the write across
-   a read changes the snapshot. Moving just the state breaks the writer.
+3. [arithmetic](corpus_arithmetic_test.mjs): Move a mutable binding and its
+   snapshot across an independent product. In the
+   [full layout](fixtures/cli/arithmetic_order/independent.yaml), the product
+   stays 42, the snapshot stays 10, and the assignment and final balance are
+   both 15. Moving the write ahead of the snapshot changes that read;
+   extracting the binding without its writer leaves an assignment to an import.
 4. [functions](corpus_functions_test.mjs): Swap two independent function
    owners and run the caller from the entry or a third module. After
    `reverse()`, `run(4)` must change from 10 to 6. Calls can cross module
@@ -56,10 +59,6 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
   and leaves `initial` at 1. Preserve both observations. With a mutable
   binding, the original write succeeds, so making it write to an import
   would change behavior.
-- [arithmetic_order/independent.yaml](fixtures/cli/arithmetic_order/independent.yaml)
-  moves the balance and its snapshot ahead of an independent multiplication.
-  The product must stay 42, `before` must stay 10 and `posted`, `after` and
-  `balance` must all be 15.
 - In `function id(f) { return f; } export const early = id(() => later); export const later = "later";`,
   move only `later`. Returning the callback does not read its capture.
   After startup, `early()` must return `"later"`. Calling the callback
