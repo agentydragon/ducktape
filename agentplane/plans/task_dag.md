@@ -1258,7 +1258,7 @@ flowchart LR
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
-    SAMPLER_READ_LOCKS[Conditional: shorten Store.Read transactions]
+    SAMPLER_READ_LOCKS[Conditional: shorten transcript loads under lock]
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: retarget or close the standard-mode route check]
     SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
@@ -1479,10 +1479,12 @@ cell output likely needs `STRUCTURED_TOOL_OUTPUT`.
 
 ### `SAMPLER_READ_LOCKS` — shorten locked reads
 
-**Conditional on contention.** The [rollout measurements](../debug/2026_12_18_sampler_storage.md#restore-and-recovery-rollout)
-show faster fetches with a different workload mix. Correlate slow fetches with competing
-transactions on the same conversation. If loading immutable content still holds
-conversation locks long enough to delay other operations, start with `Store.Read`.
+**Recheck after bounded restores.** The [December 17 investigation](../sampler/debug/code_mode_host_loss/README.md)
+found `sampler.next_command` blocking lease renewal for up to 16 seconds. The later
+[rollout measurements](../debug/2026_12_18_sampler_storage.md#restore-and-recovery-rollout)
+show faster fetches with a different workload mix. Match current slow fetches to waiting
+transactions on the same conversation. Check `NextCommand` on input and reasoning-effort
+changes as well as `Store.Read`. If contention persists, start with the observed holder.
 Capture the fenced snapshot, release the transaction, then fetch and decode content.
 Revalidate owner, lease, generation, heads and control state before returning. Retry or
 reject stale reads. Test concurrent appends, compaction and ownership changes, including
@@ -2810,11 +2812,12 @@ Resolve remaining skips before retiring the cleanup path. This does not authoriz
 ### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
 
 **Hold the schema rollout** until the pinned Jobs have exited and the final scan is verified.
-[Draft #25748](https://github.com/agentydragon/ducktape/pull/25748) uses a Sampler version
-now taken by another migration. Use new migration numbers and refuse to drop a nonempty
-table under the same lock as the drop. Confirm the rollback images work without either
-table. Verify absence, retained cursors, digests and replay. Keep the shared journal
-guard. Backups remain disabled. Do not issue journal protections.
+[Draft #26443](https://github.com/agentydragon/ducktape/pull/26443) replaces the
+[conflicting draft](https://github.com/agentydragon/ducktape/pull/25748). Apply its Sampler
+migration after the [recipe route backfill](https://github.com/agentydragon/ducktape/pull/26422).
+Confirm the rollback images work without either table. Lock each table, check that it is empty
+and keep the lock through the drop. Verify absence, retained cursors, digests and replay.
+Keep the shared journal guard. Backups remain disabled. Do not issue journal protections.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
