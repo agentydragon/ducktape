@@ -128,10 +128,8 @@ running image (as above), the live ConfigMap (or other deployed settings) carryi
 on devel writing the old form. Old form never written → step 3 directly on the same gate.
 
 - [ ] **Action Service** (`action_service/config.proto`)
-  - [ ] `Executor.max_timeout_seconds` → `max_timeout`: blocked on protovalidate-py — no both-set rule, since
-        `has()` reads an unset field of a map value as set (comment on `ActionGroup`).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → a oneof: shape undecided (TODO on
-        `McpServer`). Not blocked on protovalidate-py: rules on the message itself evaluate correctly.
+        `McpServer`).
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode`: stop writing in
         progress (#26364), then reserve, gate `a07ff91c88`.

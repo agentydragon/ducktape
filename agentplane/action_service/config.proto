@@ -185,16 +185,15 @@ message ServicePeer {
 
 // The discovery and ownership unit: one executor binding, many Actions.
 message ActionGroup {
-  // Compared with '' rather than has(): protovalidate-py's has() reads a map value's unset field as set.
   option (buf.validate.message).cel = {
     id: "action_group.direct_tool_profile"
     message: "direct_tool_profile_id must select an allowed profile of a direct tool"
-    expression: "this.actions.all(name, this.actions[name].direct_tool_profile_id == '' || name in this.direct_tools && this.actions[name].direct_tool_profile_id in this.actions[name].allowed_profiles)"
+    expression: "this.actions.all(name, !has(this.actions[name].direct_tool_profile_id) || name in this.direct_tools && this.actions[name].direct_tool_profile_id in this.actions[name].allowed_profiles)"
   };
   option (buf.validate.message).cel = {
     id: "action_group.direct_tool_profile_required"
     message: "a direct tool with more than one allowed profile selects a direct_tool_profile_id"
-    expression: "this.direct_tools.all(tool, !(tool in this.actions) || size(this.actions[tool].allowed_profiles) <= 1 || this.actions[tool].direct_tool_profile_id != '')"
+    expression: "this.direct_tools.all(tool, !(tool in this.actions) || size(this.actions[tool].allowed_profiles) <= 1 || has(this.actions[tool].direct_tool_profile_id))"
   };
   option (buf.validate.message).cel = {
     id: "action_group.hidden_direct_tool"
