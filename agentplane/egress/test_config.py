@@ -19,7 +19,7 @@ def _settings(client_uri: str = EGRESS_PROXY_URI) -> Settings:
         forward=listener_pb2.Listener(
             listen_address="127.0.0.1:8888",
             tls=listener_pb2.TLS(cert_file="/svid/tls.crt", key_file="/svid/tls.key"),
-            auth=[listener_pb2.Auth(mode="spiffe", ca_file="/svid/ca.crt")],
+            spiffe=listener_pb2.SpiffeAuth(ca_file="/svid/ca.crt"),
         ),
         idle_timeout=Duration(seconds=120),
         read_header_timeout=Duration(seconds=30),

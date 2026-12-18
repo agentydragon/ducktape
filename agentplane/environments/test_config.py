@@ -44,7 +44,7 @@ def _settings() -> config_pb2.Settings:
             rpc=listener_pb2.Listener(
                 listen_address=":8082",
                 tls=listener_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key"),
-                auth=[listener_pb2.Auth(mode="spiffe", ca_file="/run/test/ca.crt")],
+                spiffe=listener_pb2.SpiffeAuth(ca_file="/run/test/ca.crt"),
             ),
             policy_namespace="test-policy",
             service_operators=["spiffe://agentplane/app"],

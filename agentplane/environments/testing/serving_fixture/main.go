@@ -116,7 +116,7 @@ func run() error {
 			Tls: &listenerconfig.TLS{
 				CertFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CERT")), KeyFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_KEY")),
 			},
-			Auth: []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CA"))}},
+			Spiffe: &listenerconfig.SpiffeAuth{CaFile: proto.String(os.Getenv("ENVIRONMENTS_TEST_CA"))},
 		},
 		ServiceReaders: split(os.Getenv("ENVIRONMENTS_TEST_READERS")), ServiceManagers: callers, ServiceOperators: callers,
 		WakeExecutors:     split(os.Getenv("ENVIRONMENTS_TEST_WAKE_EXECUTORS")),

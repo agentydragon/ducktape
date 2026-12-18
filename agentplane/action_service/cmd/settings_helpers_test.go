@@ -3,7 +3,6 @@ package main
 import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -31,6 +30,6 @@ func spiffeListener(address, certFile, keyFile, caFile string) *listenerconfig.L
 	return &listenerconfig.Listener{
 		ListenAddress: new(address),
 		Tls:           &listenerconfig.TLS{CertFile: new(certFile), KeyFile: new(keyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new(caFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: new(caFile)},
 	}
 }

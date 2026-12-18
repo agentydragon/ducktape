@@ -24,9 +24,8 @@ const (
 // requiredFile is a settings file with every setting that has no default and is not a Secret.
 const requiredFile = `rpc:
   listen_address: 0.0.0.0:8080
-  auth:
-    - mode: spiffe
-      ca_file: /test/ca.pem
+  spiffe:
+    ca_file: /test/ca.pem
   tls:
     cert_file: /test/tls.crt
     key_file: /test/tls.key
@@ -44,9 +43,8 @@ session_dispatcher:
 // deploymentFile is the settings file cluster/cdk8s/agentplane/notifications.py writes, in the keys it sets.
 const deploymentFile = `rpc:
   listen_address: 0.0.0.0:8080
-  auth:
-    - mode: spiffe
-      ca_file: /test/ca.pem
+  spiffe:
+    ca_file: /test/ca.pem
   tls:
     cert_file: /test/tls.crt
     key_file: /test/tls.key
@@ -120,7 +118,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		t.Errorf("the GitHub App was not read from the file and the environment: %v", app)
 	}
 	if s.GetSessionDispatcher().GetTls().GetClientUri() != peertls.NotificationsURI ||
-		s.GetRpc().GetTls() == nil || len(s.GetRpc().GetAuth()) != 1 {
+		s.GetRpc().GetTls() == nil || s.GetRpc().GetSpiffe() == nil {
 		t.Errorf("the peer or listener TLS and authentication settings were not read: %v", s)
 	}
 }
@@ -415,7 +413,7 @@ func TestGitHubRetentionWindows(t *testing.T) {
 }
 
 func TestReceiverRequiresSVIDTrust(t *testing.T) {
-	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "mode: spiffe\n      ca_file: /test/ca.pem", "mode: kubernetes_bearer\n      audiences: [agentplane-notifications]", 1)); err == nil {
+	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "spiffe:\n    ca_file: /test/ca.pem", "auth:\n    - mode: kubernetes_bearer\n      audiences: [agentplane-notifications]", 1)); err == nil {
 		t.Fatal("bearer-only listener accepted")
 	}
 }

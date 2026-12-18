@@ -10,7 +10,6 @@ from pathlib import Path
 
 import grpc
 from google.protobuf.json_format import MessageToJson
-from more_itertools import one
 from python.runfiles import Runfiles
 
 from agentplane.egress.config_pb2 import Settings
@@ -52,7 +51,7 @@ async def go_replica(
         replica.admin_listen_address = f"fd:{admin_listener.socket.fileno()}"
         config.write_text(MessageToJson(replica, preserving_proto_field_name=True))
         # Every forward listener serves TLS under one SPIFFE trust root.
-        root_certificates = await asyncio.to_thread(Path(one(replica.forward.auth).ca_file).read_bytes)
+        root_certificates = await asyncio.to_thread(Path(replica.forward.spiffe.ca_file).read_bytes)
         health_credentials = grpc.ssl_channel_credentials(root_certificates=root_certificates)
         async with go_process(
             _PROXY,

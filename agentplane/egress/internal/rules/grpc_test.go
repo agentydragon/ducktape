@@ -74,7 +74,7 @@ func serveGRPC(t *testing.T, workload rulesCaller, index *policy.Index) rulesFix
 	config := &listenerconfig.Listener{
 		ListenAddress: proto.String("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(serverFiles.CertFile), KeyFile: proto.String(serverFiles.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(serverFiles.CAFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(serverFiles.CAFile)},
 	}
 	reader := &rulesReader{Reader: workload.Policy.WorkloadRecords()}
 	records, err := resolver.New(reader, []string{workload.Record.Namespace}, workload.policy.View())

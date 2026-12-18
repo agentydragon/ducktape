@@ -11,7 +11,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -67,7 +66,7 @@ func TestEmbeddedInferenceUsesTheEgressReaderAndServedNamespaces(t *testing.T) {
 	c.settings.Rpc = &listenerconfig.Listener{
 		ListenAddress: proto.String("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(cert.CertFile), KeyFile: proto.String(cert.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(ca.RootFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(ca.RootFile)},
 	}
 	service := &EmbeddedService{config: c}
 	server, grpcServer, closeIdle, err := service.NewHTTPServer(policypb.NewPolicyServiceClient(connection), policy.View())

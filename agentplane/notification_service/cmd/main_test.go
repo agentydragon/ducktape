@@ -153,7 +153,7 @@ func restart(t *testing.T, tune func(*config)) running {
 		return serve(ctx, c, grpcListener, httpListener)
 	})
 	address := grpcListener.Addr().String()
-	anonymous := grpcmethods.Anonymous(t, address, c.settings.GetRpc().GetAuth()[0].GetCaFile(), peertls.NotificationsURI)
+	anonymous := grpcmethods.Anonymous(t, address, c.settings.GetRpc().GetSpiffe().GetCaFile(), peertls.NotificationsURI)
 	calls := grpcmethods.Connections{"": anonymous}
 	healthConnection := anonymous
 	if ca != nil {

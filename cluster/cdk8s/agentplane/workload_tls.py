@@ -47,7 +47,7 @@ class MountedCertificate:
         return listener_pb2.Listener(
             listen_address=f"0.0.0.0:{port}",
             tls=listener_pb2.TLS(cert_file=self.cert_file, key_file=self.key_file),
-            auth=[listener_pb2.Auth(mode="spiffe", ca_file=self.ca_file)],
+            spiffe=listener_pb2.SpiffeAuth(ca_file=self.ca_file),
         )
 
     def client_tls(self, server_uri: str, *, client_uri: str) -> config_pb2.ClientTLS:

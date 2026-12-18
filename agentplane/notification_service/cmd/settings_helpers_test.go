@@ -4,7 +4,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
@@ -18,7 +17,7 @@ func spiffeListener(address string, files peertls.Config) *listenerconfig.Listen
 	return &listenerconfig.Listener{
 		ListenAddress: proto.String(address),
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(files.CertFile), KeyFile: proto.String(files.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(files.CAFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(files.CAFile)},
 	}
 }
 

@@ -16,7 +16,7 @@ def _settings() -> config_pb2.Settings:
         rpc=listener_pb2.Listener(
             listen_address="0.0.0.0:8080",
             tls=listener_pb2.TLS(cert_file="/test/history.crt", key_file="/test/history.key"),
-            auth=[listener_pb2.Auth(mode="spiffe", ca_file="/test/workload-ca.crt")],
+            spiffe=listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"),
         ),
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target="test-policy-controller:8443",
@@ -42,9 +42,10 @@ def _set_sampler(settings: config_pb2.Settings) -> None:
     settings.ingress.allow_sampler_protection = True
 
 
-def _spiffe_listener(settings: config_pb2.Settings) -> None:
-    settings.rpc.ClearField("auth")
-    settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
+# CLEANUP(added 2026-12-18): drop with Listener.auth (its roll's step 3).
+def _legacy_auth_listener(settings: config_pb2.Settings) -> None:
+    settings.rpc.ClearField("spiffe")
+    settings.rpc.auth.append(listener_pb2.Auth(mode="spiffe", ca_file="/test/workload-ca.crt"))
 
 
 @pytest.mark.parametrize(
@@ -52,7 +53,7 @@ def _spiffe_listener(settings: config_pb2.Settings) -> None:
     [
         pytest.param(lambda settings: None, id="required only"),
         pytest.param(_set_sampler, id="protection with sampler"),
-        pytest.param(_spiffe_listener, id="spiffe listener message"),
+        pytest.param(_legacy_auth_listener, id="deprecated auth listener"),
     ],
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
@@ -74,7 +75,7 @@ def _agent_reader(settings: config_pb2.Settings) -> None:
 
 
 def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
-    settings.rpc.spiffe.CopyFrom(listener_pb2.SpiffeAuth(ca_file="/test/workload-ca.crt"))
+    settings.rpc.auth.append(listener_pb2.Auth(mode="spiffe", ca_file="/test/workload-ca.crt"))
 
 
 @pytest.mark.parametrize(

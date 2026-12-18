@@ -52,7 +52,7 @@ func (s *served) configureCertificates(t *testing.T) (credentials.TransportCrede
 	config := &listenerconfig.Listener{
 		ListenAddress: new("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: new(server.CertFile), KeyFile: new(server.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new(ca.RootFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
 	}
 	serverCredentials, err := listener.ServerCredentialsWithServices(config, peertls.ActionsURI)
 	if err != nil {

@@ -43,7 +43,7 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	settings.Rpc = &listenerconfig.Listener{
 		ListenAddress: new("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: new("/test/actions.crt"), KeyFile: new("/test/actions.key")},
-		Auth:          []*listenerconfig.Auth{{Mode: new("spiffe"), CaFile: new("/test/workload-ca.crt")}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: new("/test/workload-ca.crt")},
 	}
 	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
 	settings.PolicyNamespace = new(PolicyNamespace)

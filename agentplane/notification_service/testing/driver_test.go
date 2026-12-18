@@ -20,7 +20,6 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
@@ -201,7 +200,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 			Rpc: &listenerconfig.Listener{
 				ListenAddress: proto.String("127.0.0.1:0"),
 				Tls:           &listenerconfig.TLS{CertFile: proto.String(input.ServerCertFile), KeyFile: proto.String(input.ServerKeyFile)},
-				Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(input.ClientCAFile)}},
+				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(input.ClientCAFile)},
 			},
 			SessionDispatcher: &notificationconfig.SessionDispatcher{
 				Target: proto.String("127.0.0.1:1"),

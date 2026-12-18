@@ -118,7 +118,7 @@ func TestSharedListenerKeepsWorkloadAndServiceGrantsSeparate(t *testing.T) {
 	config := &listenerconfig.Listener{
 		ListenAddress: new(":443"),
 		Tls:           &listenerconfig.TLS{CertFile: new(serverFiles.CertFile), KeyFile: new(serverFiles.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: new(authlistener.SPIFFE), CaFile: new(serverFiles.CAFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: new(serverFiles.CAFile)},
 	}
 	serverCredentials, err := authlistener.ServerCredentialsWithServices(config, peertls.HistoryIngressURI)
 	if err != nil {

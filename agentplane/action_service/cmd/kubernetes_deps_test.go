@@ -9,7 +9,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"google.golang.org/protobuf/proto"
 	"k8s.io/client-go/rest"
@@ -23,7 +22,7 @@ func withSettings(c config, change func(*actionconfig.Settings)) config {
 }
 
 // spiffeAuth is a listener that admits SVIDs, without the files a server would need.
-var spiffeAuth = &listenerconfig.Listener{Auth: []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new("/test/client-ca")}}}
+var spiffeAuth = &listenerconfig.Listener{Spiffe: &listenerconfig.SpiffeAuth{CaFile: new("/test/client-ca")}}
 
 func groupsFromYAML(t *testing.T, source string) *catalog.Catalog {
 	t.Helper()

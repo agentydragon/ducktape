@@ -23,7 +23,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/store"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/oauthprovider"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	policyapi "github.com/agentydragon/ducktape/agentplane/policy/api/v1alpha1"
@@ -145,10 +144,10 @@ func startConfigured(t *testing.T, kubeConfig *rest.Config, groups *catalog.Cata
 		t.Fatal(err)
 	}
 	if rpc.GetTls() != nil {
-		if len(rpc.GetAuth()) == 0 || rpc.GetAuth()[0].GetMode() != listener.SPIFFE {
+		if rpc.GetSpiffe() == nil {
 			t.Fatal("test TLS listener must supply SPIFFE roots for its client")
 		}
-		clientCredentials, err = (&peertls.ClientTLS{CAFile: rpc.GetAuth()[0].GetCaFile(), ServerURI: peertls.ActionsURI}).Credentials()
+		clientCredentials, err = (&peertls.ClientTLS{CAFile: rpc.GetSpiffe().GetCaFile(), ServerURI: peertls.ActionsURI}).Credentials()
 		if err != nil {
 			t.Fatal(err)
 		}

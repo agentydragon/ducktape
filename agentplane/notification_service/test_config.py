@@ -33,7 +33,7 @@ def _settings(**overrides: object) -> config_pb2.Settings:
         rpc=listener_pb2.Listener(
             listen_address="0.0.0.0:8080",
             tls=listener_pb2.TLS(cert_file="/test/tls.crt", key_file="/test/tls.key"),
-            auth=[listener_pb2.Auth(mode="spiffe", ca_file=_CA)],
+            spiffe=listener_pb2.SpiffeAuth(ca_file=_CA),
         ),
     )
     for name, value in overrides.items():

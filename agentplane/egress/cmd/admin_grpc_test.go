@@ -24,7 +24,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/egress/resources"
 	"github.com/agentydragon/ducktape/agentplane/environments/reference"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/resolver"
@@ -116,7 +115,7 @@ func testForward(t *testing.T, ca *peertesting.CA) *listenerconfig.Listener {
 	return &listenerconfig.Listener{
 		ListenAddress: proto.String("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(proxySVID.CertFile), KeyFile: proto.String(proxySVID.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(ca.RootFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(ca.RootFile)},
 	}
 }
 

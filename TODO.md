@@ -139,6 +139,9 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `Executor.kind` → `executor_kind`: step 1 in progress (#26159).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
+- [ ] **Shared listener** (`identity/auth/listener.proto`): `Listener.auth` → `spiffe`: step 2 in progress, gate
+      `31bf0a845f`. Step 3 reserves `auth`, makes `tls` required and drops the `auth.all(...)` clause of
+      `listener.spiffe_requires_tls`.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode` stop being written,
         then reserve, gate `a07ff91c88`;

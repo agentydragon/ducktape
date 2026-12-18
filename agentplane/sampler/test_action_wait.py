@@ -150,7 +150,7 @@ async def action_fixture(
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{fd}",
                 tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
-                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+                spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
             service_readers=[APP_URI],
             operator_services=[APP_URI],

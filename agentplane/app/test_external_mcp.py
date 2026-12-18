@@ -211,7 +211,7 @@ async def external_mcp(
             rpc=listener_pb2.Listener(
                 listen_address=f"fd:{action_fd}",
                 tls=listener_pb2.TLS(cert_file=str(actions_cert), key_file=str(actions_key)),
-                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+                spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
             service_readers=[MCP_EDGE_URI],
             operator_services=[APP_URI],
