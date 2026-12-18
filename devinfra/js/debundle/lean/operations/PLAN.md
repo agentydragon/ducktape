@@ -74,6 +74,11 @@ pair. Equal stops cannot witness success. Require an admitted normal run,
 the pre-drain checkpoint and matching post-drain state at the same bound.
 Exercise [startup guards](certified_startup_test.mjs).
 
+The [queued startup test](Operations/ScalarJoinedQueueTest.lean) exercises
+FIFO drain after a physical reorder of the scalar prefix. The suffix that
+enqueues both reactions stays in place and remains opaque to the schedule
+checker. This covers one staged split and adds no rule for async motion.
+
 <a id="stage-a"></a>
 
 **A · Actual readback · Publication owner · Blocked on V.** Prove that

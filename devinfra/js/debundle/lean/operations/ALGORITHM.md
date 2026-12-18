@@ -513,7 +513,7 @@ fuel at one tick. The standalone test uses the existing schedule checker
 for evaluator and checkpoint evidence. The staging control below derives
 both from [V](PLAN.md#stage-v).
 
-The scalar split queues no jobs. A separate control compares an async
+That scalar split queues no jobs. A separate control compares an async
 program with itself. Two suspended calls append digits in FIFO order,
 changing 0 to 12. A one-job budget exhausts before completion. This
 checks the drain without moving async code.
@@ -576,7 +576,21 @@ input. Owners and request order still match, but the result is 21.
 `GraphRealization.check` compares the decoded program with the unchanged
 `p.final` and refuses promotion, leaving no destination.
 
-This fixture does not bind an operator's YAML or certify a deployment.
+**Queued startup.** In the [joined queue test](Operations/ScalarJoinedQueueTest.lean),
+the staged split changes the linked prefix from `0,1,2,3` to `0,2,1,3`.
+Only literal initializations cross. The checker treats the unchanged
+suffix in `main.mjs` as opaque. Its calls to `append(1)` and `append(seed)`
+leave two reactions queued and the live export `digits` at 0 on the
+reinstalled program.
+
+At 128 ticks the first reaction exhausts its execution fuel. The source
+drain fails too, so verification leaves the destination absent. At 2048
+ticks a one-job limit still stops the drain. With the full budget, FIFO
+execution leaves the queue empty and `digits` at 12, and staging promotes
+the entry. This exercises the existing startup proof for this split;
+it does not justify moving async code.
+
+Neither staging fixture binds an operator's YAML or certifies a deployment.
 The operator still needs to fix the input and requested moves, check
 the actual staged paths and bytes and justify the host premises for
 the deployment. The [CLI publication gates](PLAN.md#publication-gates)
