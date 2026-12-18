@@ -5,6 +5,35 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: interleaved private helpers
+
+In D3 Array 3.2.4 bundled with Rolldown and minified with esbuild, the
+quantile module claims units 76–78 and the helper at 5. A module body
+can run only once. Splitting catchall units 55 and 57 around 56 fixes
+that local order but [still fails](https://app.buildbuddy.io/invocation/47728fd4-e5e8-4541-90fd-9e201e02808d)
+to reproduce the original order of all the units. The ordinary fallback
+reports the failed exchange at 56/57.
+
+[Disabling helper inference for quantile](https://app.buildbuddy.io/invocation/55edb6b9-89e2-459c-b512-9e559652632a)
+certified both rebuilt releases with all 79 public exports, but moved
+unit 5 to a residual file and reduced named claims from 113 to 112.
+[Giving it a separate owner](https://app.buildbuddy.io/invocation/32d23417-5ea0-4da5-84f7-aa7de90f3b1b)
+certified 3.2.4 with 113 bindings in 65 modules. The receipt records
+that owner separately from quantile.
+
+[The source maps](https://app.buildbuddy.io/invocation/911599b6-5bdd-4fb0-b73e-fb1c50dcdeb2)
+identify unit 5 as `numbers` from `src/number.js`. Claiming it with
+unit 4 kept all 113 bindings and certified three rebuilt bundles.
+The published bundle and its remangled variant inline the generator.
+Making the extra declaration mandatory rejects both.
+
+The [small CLI control](https://app.buildbuddy.io/invocation/34f7c417-8c1d-40a1-aeed-319cfba7f588)
+puts an exported constant between a private helper and its only reader.
+The interleaved ownership fails with no output. Leaving the helper in a
+residual module succeeds and the reader returns 41. For L10 identify a
+repeated owner by actual executable order. Gaps between source ordinals
+alone do not establish a conflict.
+
 ## 2026-12-17: private call budgets
 
 [The numeric private chain](https://app.buildbuddy.io/invocation/c8f0da2f-49a2-4d61-92be-fe271eebdf48)

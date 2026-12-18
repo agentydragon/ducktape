@@ -186,6 +186,9 @@ flowchart LR
   L4 --> L7[L7 Mix fixed and inferred imports]
   L7 --> L9[L9 Follow original module order]
   L9 --> L3
+  L9 --> L10[L10 Route private helper runs]
+  A4 --> L10
+  L10 --> V
   L2 --> L8[L8 Index shared scopes]
   L8 --> L3
   R1[R1 Isolate legacy producers] --> R3[R3 Retire legacy evidence]
@@ -211,19 +214,19 @@ flowchart LR
 ### Parallel work
 
 The initial workloads and controls have already guided A3–A5 and F3.
-The wider A1 and A2 audits gate V. T1 can proceed while R2 waits for
+The wider A1 and A2 audits gate V. T2 can proceed while R2 waits for
 universal call and registration proofs. For R6, investigate the domain
 and the transfer argument in parallel; require both before replacement.
 
-| Work       | Owners for this pass                                     | Handoff                                                         |
-| ---------- | -------------------------------------------------------- | --------------------------------------------------------------- |
-| A1         | 2 Array, 4 Shape, 11 Marked                              | Compare actual ownership and startup on alternate builds.       |
-| A2, L9     | 9 CLI controls                                           | Vary chunk IDs and check the impossible order.                  |
-| L3         | 6 declared sort, 16 inferred sort, 15 residual intervals | Measure priority lookups and preserve provider order.           |
-| T1, T2     | 18 direct calls, 1 source replay, 17 dispatch            | Audit full schedules and remove indirect runner dependencies.   |
-| R5, R6, R9 | 3 saved handlers, 7 decoder, 14 readback                 | Establish transfer at the public contract's actual quantifiers. |
-| R7, R8     | 10 private calls, 8 registration                         | Test budget counterexamples on accepted inputs.                 |
-| H1, H2     | 5 payload safety, 13 FIFO, 12 retained aliases           | Trace root provenance, dispatch and client observations.        |
+| Work      | Owners for this pass                                          | Handoff                                                        |
+| --------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
+| A1        | 2 Array, 4 Shape, 11 Marked                                   | Compare actual ownership and startup on alternate builds.      |
+| A2, L3    | 9 CLI controls, 6 declared sort, 16 batch cost                | Diagnose impossible orders and profile both checked plans.     |
+| L10       | 15 routing, 3 realization, 14 readback                        | Check logical ownership against actual files and ordinals.     |
+| T2        | 18 path consumer, 1 source replay, 17 dispatch                | Share the machine request and reply boundary.                  |
+| R4–R6, R9 | 13 lexical exchange, 3 saved handlers, 7 decoder, 14 readback | Move evidence out of the CLI and preserve public proof claims. |
+| R7, R8    | 10 private calls, 8 registration                              | Test budget counterexamples on accepted inputs.                |
+| H1, H2    | 5 payload safety, 12 retained aliases                         | Trace root provenance and client observations.                 |
 
 ### Deletion checklist
 
@@ -257,12 +260,14 @@ real bundles or by specialized machinery they retire.
       functions. Check aliases, conflicting owners and long chains. Use
       Marked 18.4.0 as the control and 16.4.2 to measure selector misses.
 - [x] **A5** [Resolve public names](https://github.com/agentydragon/ducktape/pull/26092)
-      from the input ESM export table. The D3 Array spec pins 74 local
+      from the input ESM export table. The D3 Array spec pins 75 local
       declarations by public name. A missing export still fails even when
       a local has its name. [Using public names in both D3 specs](https://github.com/agentydragon/ducktape/pull/26112)
       reduced structural selectors from 31 to 24 in Array and from 143
       to 119 in Shape. [Owners, providers and output bytes](https://app.buildbuddy.io/invocation/cc981d65-c1a8-466e-b3cc-ac7286205792)
-      stayed identical.
+      stayed identical. [Another 28 public declarations](https://github.com/agentydragon/ducktape/pull/26127)
+      now use exports across Array, Shape and Marked, including
+      `InternMap` in both class declaration and class expression form.
 
 **F · Compose proofs.** One rule per semantic operation, independent of
 its neighbors. Use the [proof inventory](PROOF_INVENTORY.md) to find
@@ -337,6 +342,14 @@ other callers of each law.
       can put a snapshot ahead of the object it reads. Require the same
       behavior with either naming, including a cycle through a deferred
       closure. Keep authored orders fixed and check actual traversal.
+- [ ] **L10** Resolve [interleaved private helpers](ENGINEERING_LOG.md#2026-12-17-interleaved-private-helpers).
+      Try recovering the original owner first. If an author requests a
+      single logical owner, keep the public and explicitly selected rows
+      together. Investigate separate files for contiguous runs of inferred
+      helpers only with explicit permission. Prove that the files partition
+      the resolved rows and retain every binding and alias. Check the
+      actual installation independently of the move log. Refuse missing,
+      duplicate or redirected rows and path collisions.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
@@ -358,15 +371,16 @@ other callers of each law.
       fuel and strength. Removed `BehaviorEvidence.legacy`. Check both
       redirected operands and preserve the first strict refusal on a
       previewable host crossing.
-- [ ] **T1** Remove direct recursive test executions. [Record prefixes](https://github.com/agentydragon/ducktape/pull/26107)
+- [x] **T1** Remove direct recursive test executions. [Record prefixes](https://github.com/agentydragon/ducktape/pull/26107)
       and [five machine tests](https://github.com/agentydragon/ducktape/pull/26118)
       reduced the [inventory](ENGINEERING_LOG.md#2026-12-17-counting-evaluator-dependencies)
-      from 21 to 9. Cover record scalars, rotations and property reads.
-      Check machine thresholds, throws and changed state. Audit exchange
-      proofs over the full linked schedules, including unchanged suffixes.
+      from 21 to 9. [Record and property checks](https://github.com/agentydragon/ducktape/pull/26121)
+      removed the last nine. They check machine thresholds, throws and
+      changed state and audit exchange proofs over full linked schedules.
 - [ ] **T2** Retire indirect calls through `InteractiveSchedule` and
-      source replay. Start with `DispatchBudgetTest`: use reached machine
-      requests and continuations and retain the unequal-budget control.
+      source replay. [DispatchBudgetTest](https://github.com/agentydragon/ducktape/pull/26123)
+      now checks reached requests at unequal budgets and guards against
+      the old schedule. Next cover all reply branches in `InteractivePathTest`.
       For source replay preserve receiver authentication across inherited
       lookup, proxy forwarding and getters. Check build edges separately.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
@@ -502,6 +516,10 @@ Rows overlap. The goal for each is zero.
 scheduler libraries. At the [removal checkpoint](ENGINEERING_LOG.md#2026-12-17-retiring-corejsschedule)
 the CLI counts are 82 for Eval and zero for both schedulers. These are
 import counts, not counts of calls to the evaluator.
+
+At `afc11fce93`, after [moving lexical replay into the audit](https://github.com/agentydragon/ducktape/pull/26128),
+the CLI counts are 79, 0 and 0 respectively. The wider scan still finds
+356 dependents of Eval and 17 of DirectCallSchedule.
 
 **Remaining dependencies.** The [build check](BUILD.bazel)
 `operations_machine_schedule_no_eval_test` covers construction, exchange,
