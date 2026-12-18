@@ -141,6 +141,8 @@ func TestAttributionConfig(t *testing.T) {
 		{name: "routing header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Forwarded-For\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_POD_NAME\n", fails: true},
 		{name: "header without x- prefix", yaml: "attribution:\n  json_headers:\n    - name: verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
 		{name: "duplicate JSON key", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n        - key: a\n          claim: VERIFIED_CLAIM_POD_NAME\n", fails: true},
+		{name: "JSON and plain header differ only in case", yaml: "attribution:\n  json_headers:\n    - name: X-Foo\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n  headers:\n    - key: x-foo\n      claim: VERIFIED_CLAIM_SESSION_ID\n", fails: true},
+		{name: "strip header names a JSON header in another case", yaml: "attribution:\n  json_headers:\n    - name: X-Foo\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n  strip_headers: [x-foo]\n", fails: true},
 		{name: "header duplicated across case", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n    - name: X-Verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
 		{name: "claim enum", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n"},
 		{name: "baggage key not a token", yaml: "attribution:\n  baggage:\n    - key: not a token\n      claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
