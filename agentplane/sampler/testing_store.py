@@ -335,6 +335,18 @@ class Store:
             previous_id = row.id
         return attempts
 
+    async def tool_execution_kinds(self, session_id: str, call_id: str) -> set[str]:
+        async with self.engine.connect() as connection:
+            kinds = await connection.scalars(
+                text(
+                    "SELECT e.effect_kind FROM sampler_tool_execution e "
+                    "JOIN sampler_session s USING (conversation_id) "
+                    "WHERE s.id=:session_id AND e.call_id=:call_id AND e.cell_id IS NOT NULL"
+                ),
+                {"session_id": session_id, "call_id": call_id.encode()},
+            )
+            return set(kinds)
+
     async def intents(self) -> list[IntentSnapshot]:
         async with self.engine.connect() as connection:
             rows = (

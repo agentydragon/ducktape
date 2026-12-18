@@ -372,6 +372,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
             session = await store.get_session(request.session_id)
             assert not session.blocked
 
+    assert await store.tool_execution_kinds(request.session_id, "read-recovery") == {"cell", "tool", "executor"}
     assert_reply_loss_recovered(proxy)
     assert (tmp_path / "fault-marker").read_text() == "x"
     process_id = find_started_process_id(proxy, "fault-marker")

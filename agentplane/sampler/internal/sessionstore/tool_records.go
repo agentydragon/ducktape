@@ -162,18 +162,6 @@ func checkArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, 
 	return nil
 }
 
-func requireKnownToolCall(ctx context.Context, tx *sql.Tx, conversationID, callID string) (protocol.ToolInvocation, error) {
-	calls, err := archivedCalls(ctx, tx, conversationID, []string{callID})
-	if err != nil {
-		return protocol.ToolInvocation{}, err
-	}
-	call, found := calls[callID]
-	if !found {
-		return protocol.ToolInvocation{}, protocol.ErrMissing
-	}
-	return call, nil
-}
-
 // Validate against the owner-fenced native transcript. An indexed call may
 // already have been answered by an older writer without an output link.
 func persistCallForExecution(ctx context.Context, tx *sql.Tx, conversation *Conversation, call protocol.ToolInvocation) error {
@@ -202,44 +190,34 @@ func persistCallForExecution(ctx context.Context, tx *sql.Tx, conversation *Conv
 	return protocol.ErrPrecondition
 }
 
-func linkToolExecution(ctx context.Context, tx *sql.Tx, owner Owner, callID, intentID string, kind IntentKind, cellID string) error {
-	if callID == "" {
-		return nil
-	}
-	if !protocol.ValidCallID(callID) ||
-		(kind != IntentCell && kind != IntentTool && kind != IntentExecutor && kind != IntentInterruptProcess) {
-		return protocol.ErrInvalid
-	}
-	if kind != IntentCell {
-		if _, err := requireKnownToolCall(ctx, tx, owner.ConversationID, callID); err != nil {
-			return err
-		}
-	}
-	if cellID != "" {
-		var found bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_cell
-			WHERE id=$1 AND conversation_id=$2 AND generation=$3)`, cellID, owner.ConversationID, owner.Generation).Scan(&found); err != nil {
-			return err
-		}
-		if !found {
-			return protocol.ErrMissing
-		}
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_execution(conversation_id,call_id,intent_id,generation,effect_kind,cell_id)
-		VALUES($1,$2,$3,$4,$5,$6)`, owner.ConversationID, []byte(callID), intentID, owner.Generation, kind, nullableStringValue(cellID))
-	return err
+// A wait observes an existing cell. Only the original execute owns its delegates.
+type cellCall struct {
+	callID     string
+	startsCell bool
 }
 
-func linkCellToToolCall(ctx context.Context, tx *sql.Tx, owner Owner, callID, cellID string) error {
-	if callID == "" {
+type (
+	cellCallKey   struct{}
+	nestedCellKey struct{}
+)
+
+func WithCellCall(ctx context.Context, callID string, startsCell bool) context.Context {
+	return context.WithValue(ctx, cellCallKey{}, cellCall{callID: callID, startsCell: startsCell})
+}
+
+// WithNestedCell carries the host handle through the tool and its executor calls.
+func WithNestedCell(ctx context.Context, cellID string) context.Context {
+	return context.WithValue(ctx, nestedCellKey{}, cellID)
+}
+
+func linkCellToToolCall(ctx context.Context, tx *sql.Tx, owner Owner, cellID string) error {
+	call, ok := ctx.Value(cellCallKey{}).(cellCall)
+	if !ok {
 		return nil
 	}
-	if _, err := requireKnownToolCall(ctx, tx, owner.ConversationID, callID); err != nil {
-		return err
-	}
-	result, err := tx.ExecContext(ctx, `UPDATE sampler_tool_execution SET cell_id=$3
-		WHERE conversation_id=$1 AND call_id=$2 AND generation=$4 AND effect_kind='cell'
-			AND (cell_id IS NULL OR cell_id=$3)`, owner.ConversationID, []byte(callID), cellID, owner.Generation)
+	result, err := tx.ExecContext(ctx, `UPDATE sampler_tool_dispatch SET cell_id=$3,starts_cell=$5
+		WHERE conversation_id=$1 AND call_id=$2 AND generation=$4
+			AND (cell_id IS NULL OR (cell_id=$3 AND starts_cell=$5))`, owner.ConversationID, []byte(call.callID), cellID, owner.Generation, call.startsCell)
 	if err != nil {
 		return err
 	}
@@ -248,41 +226,7 @@ func linkCellToToolCall(ctx context.Context, tx *sql.Tx, owner Owner, callID, ce
 		return err
 	}
 	if updated != 1 {
-		var exists bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sampler_tool_execution
-			WHERE conversation_id=$1 AND call_id=$2 AND generation=$3 AND effect_kind='cell')`,
-			owner.ConversationID, []byte(callID), owner.Generation).Scan(&exists); err != nil {
-			return err
-		}
-		if !exists {
-			return protocol.ErrMissing
-		}
-		return protocol.ErrInvalid
+		return protocol.ErrPrecondition
 	}
 	return nil
-}
-
-type toolExecutionContextKey struct{}
-
-type toolExecutionContext struct {
-	callID string
-	cellID string
-}
-
-// WithToolExecution carries the model call and cell through nested executor calls.
-func WithToolExecution(ctx context.Context, callID, cellID string) context.Context {
-	return context.WithValue(ctx, toolExecutionContextKey{}, toolExecutionContext{callID: callID, cellID: cellID})
-}
-
-// ToolExecutionFromContext returns the model call and cell responsible for a nested effect.
-func ToolExecutionFromContext(ctx context.Context) (callID, cellID string, found bool) {
-	value, found := ctx.Value(toolExecutionContextKey{}).(toolExecutionContext)
-	return value.callID, value.cellID, found
-}
-
-func nullableStringValue(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
 }

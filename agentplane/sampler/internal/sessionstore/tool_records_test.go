@@ -57,11 +57,12 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			cellID := "fixture-live-cell"
-			if err := store.CellResult(WithToolExecution(ctx, call.CallID, ""), owner, cellID, executionstate.CellLive); err != nil {
+			// The delegate can run before the host acknowledges the start.
+			nested, err := store.RecordNested(WithNestedCell(ctx, cellID), owner, IntentTool, map[string]any{"tool_name": "fixture-tool"})
+			if err != nil {
 				t.Fatal(err)
 			}
-			nested, err := store.RecordNestedForTool(ctx, owner, IntentTool, map[string]any{"tool_name": "fixture-tool"}, call.CallID, cellID)
-			if err != nil {
+			if err := store.CellResult(WithCellCall(ctx, call.CallID, true), owner, cellID, executionstate.CellLive); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.FinishNested(ctx, owner, nested, map[string]any{"result": "recorded"}); err != nil {
@@ -78,8 +79,8 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 			if executionLinks != 2 || cellLinks != 1 {
 				t.Fatalf("execution links=%d, linked cell executions=%d; want 2 and 1", executionLinks, cellLinks)
 			}
-			if _, err := store.RecordNestedForTool(ctx, owner, IntentTool, map[string]any{"tool_name": "fixture-tool"}, "unknown-call", cellID); !errors.Is(err, protocol.ErrMissing) {
-				t.Fatalf("unknown linked call error=%v, want missing", err)
+			if _, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
+				t.Fatalf("answered call was dispatchable again: %v", err)
 			}
 
 			compact := func() *Conversation {
