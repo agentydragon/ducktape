@@ -310,6 +310,8 @@ py_library(
     ],
     deps = [
         "//agentplane/proto:session_pb2",
+        "//agentplane/sandboxes/runtimeconfig:model_catalog",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
     ],
 )

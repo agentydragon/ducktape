@@ -4,15 +4,23 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainValidator, model_validator
 
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.runtimeconfig import catalog_pb2
 
 
-def _harness_value(name: object) -> object:
-    """JSON and YAML key the catalog by Harness enum name."""
-    return session_pb2.Harness.Value(name) if isinstance(name, str) else name
+def _harness(value: object) -> object:
+    """JSON and YAML name the harness; Python callers pass the enum value."""
+    if isinstance(value, str):
+        return session_pb2.Harness.Value(value)
+    if isinstance(value, int):
+        return session_pb2.Harness.Value(session_pb2.Harness.Name(value))
+    raise ValueError(f"{value=} is not a Harness")
+
+
+# A Pydantic field holding a `session_pb2.Harness`; its runtime wrapper is not a type Pydantic can validate.
+HarnessField = Annotated[session_pb2.Harness, PlainValidator(_harness)]
 
 
 class ModelOption(BaseModel):
@@ -44,7 +52,7 @@ class ModelCatalog(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     models: list[ModelOption]
-    harnesses: dict[Annotated[session_pb2.Harness.ValueType, BeforeValidator(_harness_value)], list[str]]
+    harnesses: dict[HarnessField, list[str]]
 
     @model_validator(mode="after")
     def _check_known_models(self) -> ModelCatalog:

@@ -145,7 +145,7 @@ def write_service_timeouts(settings: config_pb2.Settings) -> None:
 def thread_preset(
     *,
     title: str,
-    harness: session_pb2.Harness.ValueType,
+    harness: session_pb2.Harness,
     model: str,
     cwd: str = f"{WORKSPACE_ROOT}/{{session_id}}",
     reasoning_effort: str | None = None,

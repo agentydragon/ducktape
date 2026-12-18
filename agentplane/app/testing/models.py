@@ -10,6 +10,7 @@ from pydantic import AliasGenerator, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from agentplane.proto import session_pb2
+from agentplane.sandboxes.runtimeconfig.model_catalog import HarnessField
 
 SUBSET_ROW_LIMIT = 200
 
@@ -20,7 +21,7 @@ class ThreadView(BaseModel):
     id: UUID
     sandbox: str
     sandbox_uid: str | None = None
-    harness: session_pb2.Harness.ValueType | None
+    harness: HarnessField | None
     model: str | None
     cwd: str | None
     created_at: datetime
@@ -69,7 +70,7 @@ def thread_view_from_proto_json(
         harness_name = session_pb2.Harness.Name(session_pb2.HARNESS_CENTRAL_SAMPLER)
     else:
         harness_name = attachment.get("historicalHarness")
-    harness = None if harness_name in (None, "HARNESS_UNSPECIFIED") else session_pb2.Harness.Value(str(harness_name))
+    harness = None if harness_name == "HARNESS_UNSPECIFIED" else harness_name
     feed_statuses = {"FEED_STATUS_ACTIVE": "active", "FEED_STATUS_ENDED": "ended", "FEED_STATUS_FAILED": "failed"}
     feed_status = feed_statuses.get(str(summary.get("feedStatus"))) if attached is not None else None
     return ThreadView.model_validate(
