@@ -41,7 +41,9 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) (block
   | .error why => throw s!"unexpected first obligation: {why}"
   | .ok _ => throw "expected the scalar scan to refuse the crossing"
   let effect := fun i => ScalarSchedule.effect (row pair i)
-  let prefixOK := fun n => ScheduleFrontier.scan effect (ScalarSchedule.rank pair) {} ((source pair).take n)
+  -- Locate the refusal independently from the linked target order.
+  let rank := fun i => (target pair).idxOf i + 1
+  let prefixOK := fun n => ScheduleFrontier.scan effect rank {} ((source pair).take n)
   unless prefixOK blocked && !prefixOK (blocked + 1) && (effect blocked).isNone do
     throw s!"expected the first barrier refusal at original row {blocked}"
 
