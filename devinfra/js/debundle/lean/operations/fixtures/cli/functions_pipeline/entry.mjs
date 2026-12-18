@@ -11,5 +11,6 @@ export function run(n) {
 }
 
 export function reverse() {
+  // eslint-disable-next-line no-func-assign -- The caller must see the new value of this function binding.
   step = (n) => n - 1;
 }
