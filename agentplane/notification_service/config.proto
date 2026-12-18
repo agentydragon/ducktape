@@ -53,7 +53,8 @@ message Settings {
   SessionDispatcher session_dispatcher = 8 [(buf.validate.field).required = true];
   reserved 9;
   reserved operator_reader_services;
-  Quotas quotas = 10;
+  reserved 10;
+  reserved quotas;
   reserved 11;
   reserved request_timeout_s;
   // Bounds a call's backend work and each write to a watch stream. Default 15s.
@@ -107,20 +108,6 @@ message SessionDispatcher {
   // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
   reserved 4;
   reserved token_file;
-}
-
-// Configure the same quotas on all replicas.
-message Quotas {
-  // Maximum Sessions with subscriptions per owning Identity.
-  int32 sessions_per_account = 1 [
-    default = 64,
-    (buf.validate.field).int32.gte = 1
-  ];
-  // Maximum non-cancelled, unexpired subscriptions per Session.
-  int32 active_subscriptions_per_session = 2 [
-    default = 64,
-    (buf.validate.field).int32.gte = 1
-  ];
 }
 
 // How a GitHub change wakes subscriptions; see the publication package.

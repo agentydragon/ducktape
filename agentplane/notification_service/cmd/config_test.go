@@ -188,7 +188,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"no namespace":               {file: strings.Replace(requiredFile, "namespace: test-agentplane\n", "", 1)},
 		"no Dispatcher target":       {file: strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "", 1)},
 		"HTTP port out of range":     {file: requiredFile + "http_port: 70000\n"},
-		"quota of none":              {file: requiredFile + "quotas:\n  sessions_per_account: 0\n"},
 		"GitHub App without secrets": {file: requiredFile + githubApp},
 		"GitHub secrets without a static App setting": {
 			file: requiredFile, environ: []string{webhookSecretEnv, privateKeyEnv},
@@ -423,7 +422,7 @@ func TestReceiverRequiresSVIDTrust(t *testing.T) {
 
 func TestSettingsIgnoreAdditionsAndRetiredKeys(t *testing.T) {
 	file := strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "  target: test-dispatcher.invalid:8080\n  future_nested: true\n", 1)
-	if _, err := loadTestConfig(t, file+"future_setting: true\nrunner_gateway:\n  control_target: environments.test.svc:8082\n"); err != nil {
+	if _, err := loadTestConfig(t, file+"future_setting: true\nquotas:\n  sessions_per_account: 64\n  active_subscriptions_per_session: 64\nrunner_gateway:\n  control_target: environments.test.svc:8082\n"); err != nil {
 		t.Fatal(err)
 	}
 }
