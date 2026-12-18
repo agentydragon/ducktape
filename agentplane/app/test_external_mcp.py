@@ -25,7 +25,7 @@ from tenacity import AsyncRetrying, stop_after_delay, wait_fixed
 
 # Aliased: the MCP edge's config_pb2 is also imported.
 from agentplane.action_service import config_pb2 as action_config_pb2
-from agentplane.action_service.api.contracts import action_service_pb2, operator_action_service_pb2
+from agentplane.action_service.api.contracts import action_service_pb2, executor_kind_pb2, operator_action_service_pb2
 
 # Aliased: the MCP edge's config_pb2 below holds this test's other settings messages.
 from agentplane.app import config_pb2 as app_config
@@ -224,7 +224,7 @@ async def external_mcp(
                     title="Echo",
                     description="Exercise the MCP request's pending approval",
                     executor=action_config_pb2.Executor(
-                        kind="mcp",
+                        executor_kind=executor_kind_pb2.EXECUTOR_KIND_MCP,
                         description="Fixture tools for approval and shell review",
                         presentation_binding_id="test-shell-tools",
                         presentation_contracts={_PODS_EXEC: "shell.pods_exec"},
