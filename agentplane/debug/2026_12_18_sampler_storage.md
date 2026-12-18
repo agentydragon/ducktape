@@ -27,6 +27,24 @@ links and 218,602 attempts. No missing links, inconsistent heads, input mismatch
 unvalidated constraints surfaced. Of 1,889 retries, 1,293 reused the predecessor's recipe.
 The other 596 had different inputs. A model step alone cannot identify the frozen input.
 
+## Provider control cutover
+
+At 22:48 UTC the staging read replica had applied Sampler migration 0065. A repeatable-read
+join from 237,012 attempts to their intents, steps and recipes found no missing or duplicate
+inputs. The intent's conversation matched the attempt and its effect kind matched the step.
+No attempt exceeded its step budget. There were 2,160 retries and 877 host-loss suppressions. All Sampler constraints
+were validated. The old request and archived-call tables, recipe work queues, provider intent
+columns and temporary writer views were gone.
+
+An attempt had a saved retry budget if and only if it had a successor. For 519 that budget
+differed from the current step budget. Reading the step alone would change historical results.
+Of 235,508 recipes, 292 had all four typed route fields and the rest had none. This measures
+the new writer before the route backfill.
+
+In separate read-only transactions the detached HTTP body tables were empty. Sampler
+allocated 2,301,952 bytes and History (migration 0036) allocated 339,574,784 bytes
+including indexes and TOAST. These checks say nothing about bodies inside journal entries.
+
 ## Evidence by API
 
 Sum `pg_column_size` separately for each datum, grouping provider intents by conversation
@@ -130,8 +148,25 @@ applying `histogram_quantile`.
 Both windows include History cleanup. The later window also has scrape gaps and
 about 128,000 conversation lock observations versus 73,000 earlier. The WAL
 attribution excludes untracked statements and background work. Neither the WAL change
-nor the p99 differences isolate the cost of the schema. Collect an idle-cleanup control
-before changing export batching.
+nor the p99 differences isolate the cost of the schema. Use the following window without cleanup traffic as a separate control.
+
+### Between the History scan and its retry
+
+From 22:21 to 22:46 UTC neither cleanup Job was writing. Both serving fleets stayed ready.
+Mimir had 25 samples per WAL byte counter from one primary with no observed resets.
+Use 25-minute counter increases per series before aggregation. PostgreSQL generated about
+195.4 MiB of WAL (469 MiB/h) over five timed checkpoints and no requested checkpoints.
+Statements accounted for 187.6 MiB, including 95.3 MiB for Notifications, 41.8 MiB for
+History and 36.9 MiB for Sampler. The remaining 7.8 MiB includes work outside tracked
+statements. Counter samples alone cannot rule out statement eviction.
+
+History received about 55,732 new Sampler cursors in 680 appends, or 82 per append, and
+106 Runner cursors. Across writers, History inserted about 6,396 ordinary rows and later
+packing deleted about 5,994 rows. The two sets need not overlap. Of the packing decisions,
+41% had too few total or fresh entries. Divide the sum of the `partial_below_half_target`
+and `partial_too_few_fresh` increases by all `agentplane_history_pack_cuts_total` increases.
+Export backlog peaked at 8,893 entries and ended at 3,177. The mix and backlog matter
+when comparing append sizes. This short window does not isolate a batching change.
 
 ### Statement deltas
 

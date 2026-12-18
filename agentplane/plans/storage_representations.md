@@ -199,62 +199,22 @@ Keep the old cleanup images pinned until all inline `provider_wire/received` fra
 been replaced by digest references. Preserve the original journal cursors, timestamps,
 identities and source links. The detached tables can then be dropped without rewriting blocks.
 
-**December 14 staging canary completed.** The read-only History lookup confirmed receipt
-for an idle Session whose original Identity had retired. History had already removed
-the expired inline bodies when Sampler checked the acknowledgement.
-Both journals still had 998 contiguous events after cleanup. The 875 non-HTTP events, HTTP
-metadata and 123 body digests matched before and after. Repeat previews found no remaining
-inline bodies or skipped ranges in this Session.
+The former-writer preview, apply and verification finished separately. The first History
+pass processed 1,201,072 bodies and retained 1,081,417 under the seven-day cutoff. It saved
+1,571,712,490 stored payload bytes. The December 18 pass without a cutoff finished at
+22:19 UTC. It scanned 150 Sessions, excluded 298 other writers and rewrote 233 loose rows
+and 218,337 blocks. It replaced 1,079,976 bodies (14,349,614,268 inline bytes), saving
+3,227,143,253 stored payload bytes. One Session accounted for all 1,441 busy bodies.
+Together these account for the full retained count. There were no other skips among
+eligible Sessions. Payload savings do not imply a smaller filesystem footprint.
 
-| Store   | Blocks rewritten | Stored payload bytes saved | WAL bytes attributed to block updates |
-| ------- | ---------------: | -------------------------: | ------------------------------------: |
-| Sampler |               20 |                    266,924 |                               835,084 |
-| History |               14 |                    244,847 |                             1,138,595 |
-
-**December 14 staging run.** The bulk Job started
-in preview mode at 22:23 UTC. At 22:50 UTC Sampler had scanned 3,226,595 of 77,701,873
-opening cursor positions and estimated 283,114,972 bytes of payload savings. The preview
-stopped early at operator request. History never started in that run.
-
-The replacement Job started applying at 22:52 UTC at 1 MiB/s with the same 88 GiB per-disk
-archive threshold. Sampler reported live handoff and 10,289,181 payload bytes saved after
-one minute. History starts only if Sampler succeeds. The most recent successful base
-backup was December 13. Continuous archiving was healthy at launch. Check both phase
-summaries, skipped ranges and subsequent backup coverage before declaring completion.
-Do not add preview estimates to committed savings.
-
-**December 15 staging check, 21:05 UTC.** The December 15 base backup completed and
-continuous archiving was healthy. Two archive disks were below 88 GiB. The paused
-Sampler run reported 3,075,844,389 payload bytes saved and one failed handoff.
-History retained 29 Sessions for a single former Sampler ServiceAccount UID. Only
-the failed Session still existed in Sampler. Both stores recorded cursor 970.
-The current service URI could not confirm the old binding, leaving 134 fragments
-pending and zero replacements for that Session. Equal cursors do not prove receipt.
-
-**December 17 staging follow-up.** The former-writer preview, apply and verification jobs are
-complete. The History-only apply reached 25.6% before the primary changed at 03:07 UTC; it had zero
-failures and 234 skipped Sessions. A guarded History-only apply resumed at 06:09 UTC with initial
-readings of `archive OK`, zero replica lag and a 1 MiB/s scan rate. Those guard readings do not
-establish a current base backup or a restore point. Agentplane backups remain disabled and deleted;
-do not re-enable them. After any primary change or restart, save the previous Job results, confirm
-the old Job and Pod are stopped, recheck the primary and current guard readings, and create a fresh
-guarded Job. It rescans from the beginning while retaining already committed replacements. Review
-the fresh summary and all skipped ranges. This body cleanup does not authorize Sampler journal GC.
-
-**December 18 UTC.** Both serving fleets run without capture or the old settings.
-The first History-only pass finished at 01:10 with 140 scanned Sessions, 300 other-writer
-exclusions, zero failures, 1,201,072 bodies processed and 1,571,712,490 stored payload
-bytes saved. Its seven-day cutoff retained 1,081,417 bodies. The next pass started at
-01:26 with retention disabled. The initial cursor estimate can change as Sessions advance.
-
-1. **Verify the pinned scan.** Keep the original Job manifest, images and
-   [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job)
-   for restarts and verification. Compare final counts with retained bodies above.
-   Review missing Sessions, unexpected writers and skipped ranges separately.
+1. **Verify the single-Session retry.** Reconcile its final summary with the 1,441 busy
+   bodies. Check the Job and Pod exited successfully and resolve any skipped ranges.
+   Keep the pinned [operator procedure](https://github.com/agentydragon/ducktape/blob/5a537ef2ac685461d8f090633964f1365c08cd03/agentplane/httpbody/maintenance/README.md#run-the-staging-backlog-in-one-job)
+   for verification and restarts. Before restarting, save the previous results, confirm
+   the old Job and Pod stopped and recheck primary, WAL, replica and disk headroom.
+   Keep the 1 MiB/s throttle and 88 GiB archive guard. Backups remain disabled and deleted.
    Check ordinary rows and packed blocks in both stores.
-   Preserve the original ServiceAccount UID when checking the former writer. Recheck primary,
-   WAL, replica and disk headroom before any new run. A smaller block frees reusable space
-   after vacuum and may leave the filesystem footprint unchanged.
 2. **Retire detached storage.** Confirm inline coverage is verified, no
    cleanup Job or Pod is running and the rollback images also work without the tables.
    Apply the forward migrations. Verify that
@@ -264,8 +224,8 @@ bytes saved. Its seven-day cutoff retained 1,081,417 bodies. The next pass start
 
 #### Measure steady-state WAL production
 
-The [post-migration comparison](../debug/2026_12_18_sampler_storage.md#time-and-wal) includes
-History cleanup and scrape gaps. Collect a separate steady-state control.
+The [25-minute control](../debug/2026_12_18_sampler_storage.md#between-the-history-scan-and-its-retry)
+excludes cleanup traffic. Extend it across representative traffic and checkpoint mixes.
 
 Compare ordinary traffic over multiple checkpoints, excluding migration runs. Record
 `pg_stat_wal` deltas and group `pg_stat_statements` WAL by database, operation and relation.
