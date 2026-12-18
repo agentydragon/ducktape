@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { runSpec } from "./cli_fixture.mjs";
 
 test("a nested call must keep its original function after renaming the outer declaration", async () => {
@@ -74,18 +75,24 @@ test("a relay must forward the original public binding after a provider rename",
   assert.match(verdict.reason, /unsupported re-export from another module/);
 });
 
-test("two declarators in one statement can have different owners", async () => {
-  const { importOutput } = runSpec("bindings_owners");
-  assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10 });
-  assert.deepEqual({ ...(await importOutput("main/right.mjs")) }, { y: 20 });
-  assert.deepEqual({ ...(await importOutput()) }, { x: 10, y: 20 });
-});
+for (const [file, config] of [
+  ["entry.mjs", "config.yaml"],
+  ["unpacked.mjs", "structural.yaml"],
+  ["dependent.mjs", "config.yaml"],
+]) {
+  test(`give x and y distinct owners in ${file}`, async () => {
+    const { entry, importOutput } = runSpec("bindings_owners", { entry: file, config });
+    const original = { ...(await import(entry)) };
+    assert.deepEqual(original, { x: 10, y: 20 });
+    assert.deepEqual({ ...(await importOutput()) }, original);
+    assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10 });
+    assert.deepEqual({ ...(await importOutput("main/right.mjs")) }, { y: 20 });
+  });
+}
 
-test("match individual declarators inside a packed export", () => {
-  // TODO: extend per-declarator candidate generation to exported declarations
-  // and check the same left/right owners as the name pins above.
-  const { verdict } = runSpec("bindings_owners", { config: "structural.yaml", expected: 1 });
-  assert.match(verdict.reason, /left.*noMatch/);
+test("extracting x alone would read y before its initializer in the packed export", () => {
+  const { verdict } = runSpec("bindings_owners", { entry: "dependent.mjs", config: "one.yaml", expected: 1 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
 
 test("a single owner may take both bindings in a destructuring declaration", async () => {
@@ -203,20 +210,32 @@ test("the calls select different helpers even though both arrows have the same b
   assert.deepEqual([api.first, api.second], ["bA?", "aB!"]);
 });
 
-for (const config of ["config.yaml", "together.yaml"]) {
-  test(`a module var shadows the global for both readers in ${config}`, async () => {
-    const { entry, importOutput } = runSpec("bindings_hoist", { entry: "direct.mjs", config });
-    const api = await importOutput();
-    const readers = await importOutput("main/readers.mjs");
-    assert.equal(readers.lazy, api.lazy);
-    for (const mod of [await import(entry), api]) {
-      assert.equal(mod.eager, "primary-read");
-      assert.equal(mod.lazy(), "primary");
-    }
-    api.replace("changed");
-    assert.equal(readers.lazy(), "changed");
-    assert.equal(readers.eager, "primary-read");
-  });
+for (const file of ["direct.mjs", "guard.mjs"]) {
+  for (const config of ["config.yaml", "together.yaml"]) {
+    test(`read the initialized local Math in ${file} with ${config}`, async () => {
+      const { entry, importOutput } = runSpec("bindings_hoist", { entry: file, config });
+      const source = pathToFileURL(entry);
+      source.searchParams.set("layout", config);
+      const api = await importOutput();
+      const readers = await importOutput("main/readers.mjs");
+      assert.equal(readers.lazy, api.lazy);
+      for (const mod of [await import(source), api]) {
+        if (file === "guard.mjs") {
+          const fallback = mod.init(() => {
+            throw new Error();
+          });
+          assert.equal(fallback.PI, "fallback");
+        }
+        assert.equal(mod.eager, "primary-read");
+        assert.equal(mod.lazy(), "primary");
+        mod.replace("changed");
+        assert.equal(mod.lazy(), "changed");
+        assert.equal(mod.eager, "primary-read");
+      }
+      assert.equal(readers.lazy(), "changed");
+      assert.equal(readers.eager, "primary-read");
+    });
+  }
 }
 
 test("leaving the private Math binding behind denies the readers their provider", () => {
@@ -253,18 +272,10 @@ for (const [entry, marker] of [
   });
 }
 
-// TODO: certify try/catch initialization and check the same positive layouts
-// as for the direct declarations above. Until then no files may be published.
-for (const [fixture, entry, config] of [
-  ["bindings_owners", "block.mjs", "one.yaml"],
-  ["bindings_hoist", "entry.mjs", "config.yaml"],
-  ["bindings_hoist", "entry.mjs", "together.yaml"],
-]) {
-  test(`opaque try initialization stops publication in ${fixture}/${config}`, () => {
-    const { verdict } = runSpec(fixture, { entry, config, expected: 1 });
-    assert.match(verdict.reason, /reference startup stopped at schedule position 0: opaque code/);
-  });
-}
+test("extracting the readers alone would read Math.PI before the guarded initializer runs", () => {
+  const { verdict } = runSpec("bindings_hoist", { entry: "guard.mjs", config: "inline.yaml", expected: 1 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+});
 
 test("private functions follow their reader while a shared provider stays with the catchall", async () => {
   const { ast, importOutput } = runSpec("bindings_private");

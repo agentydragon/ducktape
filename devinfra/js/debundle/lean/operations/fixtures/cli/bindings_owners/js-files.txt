@@ -1,1 +1,3 @@
 entry.mjs
+dependent.mjs
+unpacked.mjs
