@@ -207,7 +207,6 @@ from cluster.cdk8s.monitoring import (
     rules as monitoring_rules,
     smokeping,
     stack as monitoring_stack,
-    talos_logs,
     tempo,
 )
 from cluster.cdk8s.nix_cache import attic as nix_cache_attic
@@ -1360,19 +1359,6 @@ def generate_manifests(root: Path) -> None:
         monitoring_crds_kustomization,
         seaweedfs_operator_kustomization,
     )
-    talos_logs_artifact = artifact("vector-talos-logs", talos_logs.OUTPUT_DIR)
-    flux.flux_kustomization(
-        flux_chart,
-        talos_logs.NAME,
-        write_directory(
-            root,
-            talos_logs_artifact,
-            talos_logs.chart,
-            namespace=talos_logs.NAMESPACE,
-            config_map_generator=[talos_logs.CONFIG_MAP],
-        ),
-        timeout="2m",
-    )
     monitoring_alloy_app = App()
     monitoring_alloy_chart = alloy.chart(monitoring_alloy_app)
     monitoring_alloy_artifact = artifact("monitoring-alloy", alloy.OUTPUT_DIR)
@@ -2430,7 +2416,6 @@ def generate_manifests(root: Path) -> None:
             study_casino_vpa_artifact,
             talos_cloud_controller_manager_artifact,
             user_agentydragon_artifact,
-            talos_logs_artifact,
             vpa_artifact,
             flux_system_vpa_artifact,
             agentplane_staging_vpa_artifact,

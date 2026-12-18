@@ -42,7 +42,7 @@ in
 
   # Expose only root filesystem capacity/usage, without default collectors,
   # other mountpoints, or exporter self-metrics.
-  # The ServiceMonitor and Cilium policy restrict scrapes to monitoring/alloy-node.
+  # The ServiceMonitor and Cilium policy restrict scrapes to the node-local Alloy.
   services.prometheus.exporters.node = {
     enable = true;
     enabledCollectors = [ "filesystem" ];

@@ -326,7 +326,7 @@ def _network_policy(scope: Construct) -> None:
         ingress=[
             IngressRule.from_gateway(_SERVICE.pod_port),
             # Scraped by the Alloy on this pod's node.
-            alloy_endpoints.NODE.admit(_METRICS.number),
+            alloy_endpoints.NIXOS.admit(_METRICS.number),
         ],
         egress=[*cilium.open_internet_egress(ports=[80, 443], entities=(Entity.WORLD,))],
         # These non-public ranges can be outside Cilium's cluster identity set.

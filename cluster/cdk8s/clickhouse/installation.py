@@ -578,7 +578,7 @@ def networkpolicy_chart(app: App) -> Chart:
                 ),
                 # Scraped by the Alloy on each ClickHouse pod's node.
                 k8s.NetworkPolicyIngressRule(
-                    from_=_from_namespace(alloy_endpoints.NODE.namespace, alloy_endpoints.NODE.selector),
+                    from_=_from_namespace(alloy_endpoints.NIXOS.namespace, alloy_endpoints.NIXOS.selector),
                     ports=_ports(_METRICS.number),
                 ),
                 k8s.NetworkPolicyIngressRule(

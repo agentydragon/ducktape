@@ -269,6 +269,7 @@ grafana_dashboard(
     deps = [
         ":foundation",
         ":home_network",
+        "//cluster/cdk8s/monitoring:alloy_node_collectors",
         "@pypi//grafana_foundation_sdk",
     ],
 )

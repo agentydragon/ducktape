@@ -8,7 +8,7 @@ from cdk8s import ApiObjectMetadata, App, Chart
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.monitoring import alloy_endpoints
+from cluster.cdk8s.monitoring import alloy_node_collectors
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.monitoring.pod_nodes import NODE_EXPORTER_JOIN
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -564,18 +564,19 @@ _ROAMING_NODE_WORKLOAD = [
             max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1)
             unless on (node)
             max by (node) (
-              kube_pod_info{{namespace="{NAMESPACE}",created_by_kind="DaemonSet",created_by_name="{alloy_endpoints.NODE_NAME}"}}
+              kube_pod_info{{namespace="{NAMESPACE}",created_by_kind="DaemonSet",created_by_name=~"{alloy_node_collectors.NAMES_PATTERN}"}}
               * on (namespace, pod) group_left
                 max by (namespace, pod) (kube_pod_status_ready{{namespace="{NAMESPACE}",condition="true"}} == 1)
               * on (namespace, pod) group_left
-                max by (namespace, pod) (up{{namespace="{NAMESPACE}",service="{alloy_endpoints.NODE_NAME}"}} == 1)
+                max by (namespace, pod) (up{{namespace="{NAMESPACE}",service=~"{alloy_node_collectors.NAMES_PATTERN}"}} == 1)
             )
         """).strip(),
         for_="10m",
         labels={"severity": "warning"},
         summary="Node-local Alloy is unavailable on {{ $labels.node }}",
         description=(
-            "This Ready node has no Ready alloy-node pod successfully scraping and forwarding its own metrics. "
+            "This Ready node has no Ready node-local Alloy pod (alloy-talos or alloy-nixos) successfully "
+            "scraping and forwarding its own metrics. "
             "Offline nodes are excluded."
         ),
     ),
@@ -583,7 +584,7 @@ _ROAMING_NODE_WORKLOAD = [
         "AlloyNodeRolloutStalled",
         dedent(f"""\
             count(max by (node) (kube_node_status_condition{{condition="Ready",status="true"}} == 1))
-            > scalar(max(kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset="{alloy_endpoints.NODE_NAME}"}}))
+            > scalar(sum(max by (daemonset) (kube_daemonset_status_updated_number_scheduled{{namespace="{NAMESPACE}",daemonset=~"{alloy_node_collectors.NAMES_PATTERN}"}})))
         """).strip(),
         for_="15m",
         labels={"severity": "warning"},

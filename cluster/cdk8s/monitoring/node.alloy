@@ -1,4 +1,4 @@
-// Per-node Alloy (DaemonSet): scrapes only targets on its own node, `NODE_NAME` (its kubelet and
+// Per-node Alloy (one DaemonSet per OS, sharing this file): scrapes only targets on its own node, `NODE_NAME` (its kubelet and
 // every ServiceMonitor/PodMonitor target backed by a pod there), and buffers them in a WAL on that
 // node's disk. When the node loses its link to Mimir (a home WAN outage), it keeps scraping and
 // replays the backlog once the link returns, within `max_keepalive_time` and Mimir's
@@ -144,28 +144,6 @@ prometheus.scrape "kubelet_probes" {
 
   tls_config {
     insecure_skip_verify = true
-  }
-  forward_to = [prometheus.remote_write.mimir.receiver]
-}
-
-// Local cgroup-exporter reports raw major:minor device IDs from io.stat.
-// Keep the runtime leaf only, excluding unrelated controllers and per-NUMA series.
-prometheus.scrape "talos_runtime" {
-  targets = [{
-    "__address__" = "127.0.0.1:13232",
-    "instance"    = sys.env("NODE_NAME"),
-    "node"        = sys.env("NODE_NAME"),
-  }]
-  job_name        = "talos-runtime"
-  scrape_interval = "30s"
-  forward_to      = [prometheus.relabel.talos_runtime.receiver]
-}
-
-prometheus.relabel "talos_runtime" {
-  rule {
-    source_labels = ["__name__"]
-    regex         = "up|cgroup_((io|memory)_pressure_(waiting|stalled)_seconds_total|io_(read|write)_(bytes|operations)_total|memory_(pgmajfault|pg(scan|steal)(_(kswapd|direct|khugepaged))?|workingset_refault_file|(anon|file(_mapped)?)_bytes))"
-    action        = "keep"
   }
   forward_to = [prometheus.remote_write.mimir.receiver]
 }

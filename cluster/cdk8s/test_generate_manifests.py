@@ -210,7 +210,7 @@ def test_kvm_worker_network_fence_admits_alloy_on_the_scraped_ports(
         assert not rule.get("fromEntities")
         assert not rule.get("fromCIDR")
         assert rule["fromEndpoints"] == [
-            {"matchLabels": {"app.kubernetes.io/name": "alloy-node", "k8s:io.kubernetes.pod.namespace": "monitoring"}}
+            {"matchLabels": {"app.kubernetes.io/name": "alloy-nixos", "k8s:io.kubernetes.pod.namespace": "monitoring"}}
         ]
         assert all(group.get("ports") for group in rule["toPorts"])
         assert {(p["port"], p["protocol"]) for group in rule["toPorts"] for p in group["ports"]} == {

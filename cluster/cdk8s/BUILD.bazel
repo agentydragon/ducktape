@@ -1855,7 +1855,6 @@ py_library(
         "//cluster/cdk8s/monitoring:rules",
         "//cluster/cdk8s/monitoring:smokeping",
         "//cluster/cdk8s/monitoring:stack",
-        "//cluster/cdk8s/monitoring:talos_logs",
         "//cluster/cdk8s/monitoring:tempo",
         "//cluster/cdk8s/nix_cache:attic",
         "//cluster/cdk8s/oci_cache:flux_kustomizations",

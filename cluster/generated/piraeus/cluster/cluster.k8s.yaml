@@ -457,7 +457,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -843,7 +843,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -1229,7 +1229,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -1615,7 +1615,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -2001,7 +2001,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -2387,7 +2387,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -2773,7 +2773,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -3159,7 +3159,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -3545,7 +3545,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:
@@ -3931,7 +3931,7 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
-            app.kubernetes.io/name: alloy-node
+            app.kubernetes.io/name: alloy-nixos
             k8s:io.kubernetes.pod.namespace: monitoring
       toPorts:
         - ports:

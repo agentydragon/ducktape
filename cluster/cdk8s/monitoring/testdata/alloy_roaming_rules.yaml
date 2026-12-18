@@ -2,20 +2,30 @@ rule_files:
   - roaming-node-alerts.yaml
 evaluation_interval: 1m
 tests:
-  - name: healthy online nodes and an offline laptop do not alert
+  - name: healthy online nodes of both OSes and an offline laptop do not alert
     interval: 1m
     input_series:
       - series: kube_node_status_condition{node="fixed",condition="Ready",status="true"}
         values: 1+0x20
+      - series: kube_node_status_condition{node="workstation",condition="Ready",status="true"}
+        values: 1+0x20
       - series: kube_node_status_condition{node="laptop",condition="Ready",status="true"}
         values: 0+0x20
-      - series: kube_pod_info{namespace="monitoring",pod="alloy-fixed",node="fixed",created_by_kind="DaemonSet",created_by_name="alloy-node"}
+      - series: kube_pod_info{namespace="monitoring",pod="alloy-fixed",node="fixed",created_by_kind="DaemonSet",created_by_name="alloy-talos"}
         values: 1+0x20
       - series: kube_pod_status_ready{namespace="monitoring",pod="alloy-fixed",condition="true"}
         values: 1+0x20
-      - series: up{namespace="monitoring",service="alloy-node",pod="alloy-fixed"}
+      - series: up{namespace="monitoring",service="alloy-talos",pod="alloy-fixed"}
         values: 1+0x20
-      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-node"}
+      - series: kube_pod_info{namespace="monitoring",pod="alloy-workstation",node="workstation",created_by_kind="DaemonSet",created_by_name="alloy-nixos"}
+        values: 1+0x20
+      - series: kube_pod_status_ready{namespace="monitoring",pod="alloy-workstation",condition="true"}
+        values: 1+0x20
+      - series: up{namespace="monitoring",service="alloy-nixos",pod="alloy-workstation"}
+        values: 1+0x20
+      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-talos"}
+        values: 1+0x20
+      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-nixos"}
         values: 1+0x20
     alert_rule_test:
       - eval_time: 16m
@@ -33,13 +43,13 @@ tests:
         values: 1+0x20
       - series: kube_node_status_condition{node="iguana",condition="Ready",status="true"}
         values: 0+0x20
-      - series: kube_pod_info{namespace="monitoring",pod="alloy-fixed",node="fixed",created_by_kind="DaemonSet",created_by_name="alloy-node"}
+      - series: kube_pod_info{namespace="monitoring",pod="alloy-fixed",node="fixed",created_by_kind="DaemonSet",created_by_name="alloy-talos"}
         values: 1+0x20
       - series: kube_pod_status_ready{namespace="monitoring",pod="alloy-fixed",condition="true"}
         values: 1+0x20
-      - series: up{namespace="monitoring",service="alloy-node",pod="alloy-fixed"}
+      - series: up{namespace="monitoring",service="alloy-talos",pod="alloy-fixed"}
         values: 1+0x20
-      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-node"}
+      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-talos"}
         values: 1+0x20
     promql_expr_test:
       - expr: ALERTS{alertname="AlloyNodeUnavailable",alertstate="firing"}
@@ -57,13 +67,13 @@ tests:
     input_series:
       - series: kube_node_status_condition{node="rugged",condition="Ready",status="true"}
         values: 1+0x20
-      - series: kube_pod_info{namespace="monitoring",pod="alloy-rugged",node="rugged",created_by_kind="DaemonSet",created_by_name="alloy-node"}
+      - series: kube_pod_info{namespace="monitoring",pod="alloy-rugged",node="rugged",created_by_kind="DaemonSet",created_by_name="alloy-nixos"}
         values: 1+0x20
       - series: kube_pod_status_ready{namespace="monitoring",pod="alloy-rugged",condition="true"}
         values: 1+0x20
-      - series: up{namespace="monitoring",service="alloy-node",pod="alloy-rugged"}
+      - series: up{namespace="monitoring",service="alloy-nixos",pod="alloy-rugged"}
         values: 0+0x20
-      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-node"}
+      - series: kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset="alloy-nixos"}
         values: 1+0x20
     promql_expr_test:
       - expr: ALERTS{alertname="AlloyNodeUnavailable",alertstate="firing"}

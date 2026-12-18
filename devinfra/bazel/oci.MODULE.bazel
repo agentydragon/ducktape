@@ -35,12 +35,13 @@ oci.pull(
 use_repo(oci, "grafana_visual", "grafana_visual_linux_amd64", "prometheus_visual", "prometheus_visual_linux_amd64")
 
 # Validate the log-collector configuration with Alloy's real parser and components.
+# The deployed image: keep on `_IMAGE_DIGEST` in cluster/cdk8s/monitoring/alloy.py.
 oci.pull(
     name = "alloy_config",
-    digest = "sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189",
+    digest = "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
     image = "mirror.gcr.io/grafana/alloy",
     platforms = ["linux/amd64"],
-    tag = "v1.22.0",
+    tag = "v1.23.0",
 )
 use_repo(oci, "alloy_config", "alloy_config_linux_amd64")
 
