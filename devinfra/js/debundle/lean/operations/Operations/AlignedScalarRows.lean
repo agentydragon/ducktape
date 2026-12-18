@@ -18,19 +18,41 @@ def rowAt (rows : List LinkedUnit) (id : Nat) : LinkedUnit :=
 
 def ids (rows : List LinkedUnit) : List Nat := rows.map (·.id)
 
-/-- SameUnits checks ID, complete statement, receiver, home and every free
-binding. It suffices for the recursive evaluator. For the machine, compatible
-also checks that a changed scope supports the statement, and sameStart checks
-the first tick on the full schedule. No row is removed at low fuel. -/
+/-- A hoisted declaration still occupies its row, but executing that row does not
+consult its surrounding scope. Linking its function and captures is a separate check. -/
+theorem inertScope {w : World} {stmt : Stmt} (idle : stmt.inert = true)
+    (n : Nat) (a b : Env) :
+    (Machine.execStmt n a stmt : M w Flow) = Machine.execStmt n b stmt := by
+  apply Stmt.inertCases (P := fun s => (Machine.execStmt n a s : M w Flow) = Machine.execStmt n b s) idle <;>
+    intros <;> cases n <;> rfl
+
+/-- Compare same-occurrence scopes only. Even for inert rows the caller
+checks IDs, syntax and free cells, including the names used at hoisting. -/
+def supportedScope (a b : LinkedUnit) : Bool :=
+  decide (a.env = b.env) || OrderedMachine.supported a.stmt || a.stmt.inert
+
+private theorem scopeStep {a b : LinkedUnit} (ok : supportedScope a b = true)
+    (agree : Agree a.stmt.free a.env b.env) (n : Nat) :
+    (Machine.execStmt (n+2) a.env a.stmt : M w Flow) = Machine.execStmt (n+2) b.env a.stmt := by
+  simp only [supportedScope, Bool.or_eq_true, decide_eq_true_eq, OrderedMachine.supported] at ok
+  rcases ok with ((same | (call | scopeOK)) | idle)
+  · rw [same]
+  · exact OrderedCall.same agree call n
+  · exact MachineScope.statement agree scopeOK n
+  · exact inertScope idle _ _ _
+
+/-- SameUnits checks equal lengths, IDs, complete statements, receivers, home
+objects and free bindings. The zip below therefore covers every row. For the
+machine, sameStart checks the first tick on the full schedule. -/
 structure Side (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Prop where
   units : SameUnits actual ((ids actual).map row)
-  supported : OrderedMachine.compatible actual ((ids actual).map row) = true
+  supported : (actual.zip ((ids actual).map row)).all (fun (a,b) => supportedScope a b) = true
   start : OrderedMachine.sameStart actual ((ids actual).map row) = true
 
 def side? (actual : List LinkedUnit) (row : Nat → LinkedUnit) : Option (PLift (Side actual row)) := do
   let common := (ids actual).map row
   let ⟨units⟩ ← sameUnits? actual common
-  if supported : OrderedMachine.compatible actual common then
+  if supported : (actual.zip common).all (fun (a,b) => supportedScope a b) then
     if start : OrderedMachine.sameStart actual common then
       return ⟨⟨units, supported, start⟩⟩
     else none
@@ -44,7 +66,9 @@ theorem Side.machine {us row} (side : Side us row) (n : Nat) (s : State w) :
   apply OrderedMachine.runUnits_from_two _ _ n (fun _ => side.start)
   · cases us <;> rfl
   · intro k
-    exact congrFun (OrderedMachine.runTwo side.units side.supported k) s
+    apply congrFun (OrderedMachine.run_congr side.units _ ?_) s
+    intro pair member agree
+    exact scopeStep (List.all_eq_true.mp side.supported pair member) agree k
 
 def sourceRows (pair : CheckedProbePair p q) := unitsOf pair.before.linked
 def targetRows (pair : CheckedProbePair p q) := unitsOf pair.after.linked

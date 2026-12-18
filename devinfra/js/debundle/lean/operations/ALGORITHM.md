@@ -201,6 +201,22 @@ the caller to prove equality across the two orders for their respective
 runners. The check covers entry exports. Other original modules' exports,
 selector realization and physical readback remain separate obligations.
 
+**Inert rows in a cycle.** The [cycle test](Operations/CyclicEntryRowsTest.lean)
+relinks both trees from disk. The scopes of the hoisted functions `lazy`
+and `read` differ from their source scopes. `inertScope` proves that
+executing the same inert statement ignores this difference at every
+machine bound. Keep the row, including its first tick, and check the
+whole statement and every free cell. Redirecting the capture of `state`
+in `lazy` to the cell for `seed` still fails alignment.
+
+Both orders align with the original occurrences. Neither passes the
+scalar motion check. With the state request first, the order is
+`0 2 1 3 4` and the scan stops at source row 2 (`lazy`). With helpers
+first, the order is `1 0 2 3 4` and it stops at row 1 (the read of
+`seed` before initialization). The former succeeds in Node; the latter
+throws. Scope agreement gives no permission to move an inert row.
+Run `cyclic_entry_rows_test` and `aligned_scalar_rows_axioms_test`.
+
 ## Effects
 
 Summarize in source order. A **known** row carries read and write sets
