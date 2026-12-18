@@ -2,7 +2,6 @@ package runtimeproxy
 
 import (
 	"fmt"
-	"slices"
 	"time"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
@@ -20,9 +19,7 @@ import (
 // runtime connections use explicitly configured transport security and incarnation-fenced metadata.
 type Config struct {
 	RuntimeReaders     []string
-	SessionServices    []string
 	ControllerServices []string
-	ExecutorServices   []string
 	RunnerSecurity     peertls.Security
 	Namespace          string
 	ControlTiming      ControlTiming
@@ -50,8 +47,6 @@ func validateControlTiming(timing ControlTiming) error {
 // Server serves the per-Sandbox Runtime proxy and dials authenticated Runtimes.
 // Environments owns the receiver and its independent Runtime observation.
 type Server struct {
-	observer    *AssignmentObserver
-	lookup      AssignmentLookup
 	config      Config
 	sandboxes   *sandboxResolver
 	connections *connections
@@ -92,77 +87,69 @@ func New(
 	return server, nil
 }
 
-// Methods admits callers of the Environment Runtime proxy and the typed execution API. Only the Sandbox
-// controller may quiesce or change Firecracker suspension admission; with no controller configured, nobody may.
 func (g *Server) Methods() (auth.Methods, error) {
-	return g.config.Methods()
-}
-
-func (config Config) Methods() (auth.Methods, error) {
-	callers, err := auth.Services(config.RuntimeReaders)
+	callers, err := auth.Services(g.config.RuntimeReaders)
 	if err != nil {
 		return nil, err
 	}
-	dispatcher, err := auth.Services(config.SessionServices)
-	if err != nil {
-		return nil, err
-	}
-	hostSessionCallers := append([]string(nil), config.SessionServices...)
-	for _, caller := range config.RuntimeReaders {
-		if !slices.Contains(hostSessionCallers, caller) {
-			hostSessionCallers = append(hostSessionCallers, caller)
-		}
-	}
-	hostSessionReaders, err := auth.Services(hostSessionCallers)
-	if err != nil {
-		return nil, err
-	}
-	controllerRule, err := auth.Services(config.ControllerServices)
-	if err != nil {
-		return nil, err
-	}
-	executors, err := auth.Services(config.ExecutorServices)
+	controllerRule, err := auth.Services(g.config.ControllerServices)
 	if err != nil {
 		return nil, err
 	}
 	return auth.Methods{
 		environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:       callers,
-		harnesshostpb.HarnessHost_ListSessions_FullMethodName:                  hostSessionReaders,
-		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:                dispatcher,
-		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:                dispatcher,
-		harnesshostpb.HarnessHost_FenceSession_FullMethodName:                  dispatcher,
-		harnesshostpb.HarnessHost_CreateSession_FullMethodName:                 dispatcher,
-		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:                   dispatcher,
-		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:                   dispatcher,
-		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName:         dispatcher,
-		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:                 dispatcher,
-		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:                 dispatcher,
 		environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName:         controllerRule,
 		environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName:  controllerRule,
 		environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName: controllerRule,
-		executorpb.Executor_OpenSession_FullMethodName:                         executors,
-		executorpb.Executor_StartProcess_FullMethodName:                        executors,
-		executorpb.Executor_ReadProcess_FullMethodName:                         executors,
-		executorpb.Executor_WriteProcess_FullMethodName:                        executors,
-		executorpb.Executor_SignalProcess_FullMethodName:                       executors,
-		executorpb.Executor_TerminateProcess_FullMethodName:                    executors,
-		executorpb.Executor_GetFileMetadata_FullMethodName:                     executors,
-		executorpb.Executor_OpenFile_FullMethodName:                            executors,
-		executorpb.Executor_ReadFile_FullMethodName:                            executors,
-		executorpb.Executor_CloseFile_FullMethodName:                           executors,
 	}, nil
 }
 
-// NewGatewayProxy uses only controller assignments and the observer's authenticated connections.
-func NewGatewayProxy(observer *AssignmentObserver, lookup AssignmentLookup) *Server {
-	return &Server{observer: observer, lookup: lookup, config: Config{
-		SessionServices: []string{peertls.SessionsURI}, ExecutorServices: []string{peertls.CentralSamplerURI},
-		ControlTiming: ControlTiming{LivenessTimeout: observer.config.LivenessTimeout},
-	}}
+// Gateway forwards calls only over connections admitted by the controller's assignments.
+type Gateway struct {
+	observer *AssignmentObserver
+	lookup   AssignmentLookup
+	timeout  time.Duration
+}
+
+func NewGatewayProxy(observer *AssignmentObserver, lookup AssignmentLookup) *Gateway {
+	return &Gateway{observer: observer, lookup: lookup, timeout: observer.config.LivenessTimeout}
+}
+
+func (g *Gateway) Methods() (auth.Methods, error) {
+	dispatcher, err := auth.Services([]string{peertls.SessionsURI})
+	if err != nil {
+		return nil, err
+	}
+	executors, err := auth.Services([]string{peertls.CentralSamplerURI})
+	if err != nil {
+		return nil, err
+	}
+	return auth.Methods{
+		harnesshostpb.HarnessHost_ListSessions_FullMethodName:          dispatcher,
+		harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName:        dispatcher,
+		harnesshostpb.HarnessHost_InspectHandoff_FullMethodName:        dispatcher,
+		harnesshostpb.HarnessHost_FenceSession_FullMethodName:          dispatcher,
+		harnesshostpb.HarnessHost_CreateSession_FullMethodName:         dispatcher,
+		harnesshostpb.HarnessHost_SubmitInput_FullMethodName:           dispatcher,
+		harnesshostpb.HarnessHost_ChangeModel_FullMethodName:           dispatcher,
+		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName: dispatcher,
+		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:         dispatcher,
+		harnesshostpb.HarnessHost_WatchSessions_FullMethodName:         dispatcher,
+		executorpb.Executor_OpenSession_FullMethodName:                 executors,
+		executorpb.Executor_StartProcess_FullMethodName:                executors,
+		executorpb.Executor_ReadProcess_FullMethodName:                 executors,
+		executorpb.Executor_WriteProcess_FullMethodName:                executors,
+		executorpb.Executor_SignalProcess_FullMethodName:               executors,
+		executorpb.Executor_TerminateProcess_FullMethodName:            executors,
+		executorpb.Executor_GetFileMetadata_FullMethodName:             executors,
+		executorpb.Executor_OpenFile_FullMethodName:                    executors,
+		executorpb.Executor_ReadFile_FullMethodName:                    executors,
+		executorpb.Executor_CloseFile_FullMethodName:                   executors,
+	}, nil
 }
 
 // RegisterGateway leaves lifecycle and binding ownership on Environments.
-func (g *Server) RegisterGateway(server *grpc.Server) {
+func (g *Gateway) RegisterGateway(server *grpc.Server) {
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
 	executorpb.RegisterExecutorServer(server, &executorServer{server: g})
 }

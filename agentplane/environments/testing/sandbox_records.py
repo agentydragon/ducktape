@@ -77,6 +77,29 @@ class SandboxRecords:
             await connection.close()
         return None if row is None else _with_version(json.loads(row["object"]), row["resource_version"])
 
+    async def publish_runtime(self, uid: str, incarnation: str, peer_uri: str, boot_id: str) -> None:
+        """Publish the fixture controller's accepted Runtime and notify assignment watchers."""
+        async with self._transaction() as connection:
+            await connection.execute(
+                """
+                INSERT INTO runtime_assignment
+                  (environment_uid, generation, incarnation_uid, host, port, expected_peer_uri, admission, accepted_boot_id)
+                VALUES ($1, 1, $2, '127.0.0.1', 9090, $3, 'SERVING', $4)
+                ON CONFLICT (environment_uid) DO UPDATE SET
+                  generation = runtime_assignment.generation + 1, incarnation_uid = EXCLUDED.incarnation_uid,
+                  expected_peer_uri = EXCLUDED.expected_peer_uri, admission = 'SERVING', accepted_boot_id = EXCLUDED.accepted_boot_id
+                WHERE runtime_assignment.accepted_boot_id IS DISTINCT FROM EXCLUDED.accepted_boot_id
+                   OR runtime_assignment.incarnation_uid IS DISTINCT FROM EXCLUDED.incarnation_uid
+                """,
+                uid,
+                incarnation,
+                peer_uri,
+                boot_id,
+            )
+            await connection.execute(
+                "SELECT pg_notify($1, namespace || '/' || name) FROM sandbox_record WHERE uid = $2", _CHANNEL, uid
+            )
+
     async def patch_spec(
         self, namespace: str, name: str, patch: dict[str, Any], *, identity_uid: str | None = None
     ) -> dict[str, Any]:

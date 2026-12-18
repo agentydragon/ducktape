@@ -303,7 +303,7 @@ async def scripted_runner(
         partial(add_replication_source, source),
         boot_id=source.boot_id,
     ):
-        await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox.destination)
+        await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
         yield
 
 

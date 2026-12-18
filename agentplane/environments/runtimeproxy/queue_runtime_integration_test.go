@@ -175,9 +175,8 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	runtimeDestination.target = runtimeListener.Addr().String()
 
 	_, observerDone, _ := runObserver(t, server, runtimeDestination)
-	awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone)
-
-	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); server.RegisterGateway(s) })
+	gateway := assignedGateway(t, awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone))
+	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +185,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	worker.Wake = queueWake{}
 	worker.Delivery = &dispatcher.HarnessHostClient{
 		Namespace: f.namespace, Timeout: 5 * time.Second, TargetTemplate: proxy.Address,
-		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
+		GatewayTLS: proxy.CA.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI),
 	}
 	workerDone := make(chan error, 1)
 	go func() { workerDone <- worker.Run(ctx) }()

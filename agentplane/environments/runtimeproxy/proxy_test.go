@@ -79,9 +79,8 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	destination.target = grpcserver.Serve(t, runtimeServer)
 
 	_, observerDone, _ := runObserver(t, server, destination)
-	awaitConnection(t, server, string(f.sandbox.UID), "proxy-test-boot", observerDone)
-
-	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); server.RegisterGateway(s) })
+	gateway := assignedGateway(t, awaitConnection(t, server, string(f.sandbox.UID), "proxy-test-boot", observerDone))
+	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); gateway.RegisterGateway(s) })
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(proxy)
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatalf("authorized app call did not reach Runtime: %v", err)
@@ -90,9 +89,6 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatal("authorized app call did not reach the direct Runtime server")
 	}
 	hostClient := harnesshostpb.NewHarnessHostClient(proxy)
-	if _, err := hostClient.ListSessions(f.callerContext(peertls.AppURI), &harnesshostpb.ListSessionsRequest{}); err != nil {
-		t.Fatalf("configured reader HarnessHost ListSessions = %v", err)
-	}
 	var hostHeader metadata.MD
 	if _, err := hostClient.ListSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.ListSessionsRequest{}, grpc.Header(&hostHeader)); err != nil {
 		t.Fatalf("authorized Sessions HarnessHost call did not reach Runtime: %v", err)
@@ -100,8 +96,8 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	if err := harnesshost.RequireSessionVersion(hostHeader); err != nil {
 		t.Fatalf("proxy ListSessions version header: %v", err)
 	}
-	if host.listCalls.Load() != 2 {
-		t.Fatalf("authorized HarnessHost calls reached Runtime %d times, want 2", host.listCalls.Load())
+	if host.listCalls.Load() != 1 {
+		t.Fatalf("authorized HarnessHost calls reached Runtime %d times, want 1", host.listCalls.Load())
 	}
 	hostWatch, err := hostClient.WatchSessions(f.callerContext(peertls.SessionsURI), &harnesshostpb.WatchSessionsRequest{})
 	if err != nil {
@@ -131,7 +127,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		t.Fatalf("proxy rejected the expected current incarnation: %v", err)
 	}
 	if runtime.calls.Load() != 2 {
-		t.Fatalf("matching incarnation reached Runtime %d times, want 2", runtime.calls.Load())
+		t.Fatalf("matching incarnation reached Runtime %d times, want 1", runtime.calls.Load())
 	}
 
 	wrongHostIncarnationContext := metadata.AppendToOutgoingContext(
@@ -140,8 +136,8 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	if _, err := hostClient.ListSessions(wrongHostIncarnationContext, &harnesshostpb.ListSessionsRequest{}); status.Code(err) != codes.Aborted {
 		t.Fatalf("HarnessHost accepted a different expected incarnation: %v", err)
 	}
-	if got := host.listCalls.Load(); got != 2 {
-		t.Fatalf("stale HarnessHost incarnation reached Runtime %d times, want 2", got)
+	if got := host.listCalls.Load(); got != 1 {
+		t.Fatalf("stale HarnessHost incarnation reached Runtime %d times, want 1", got)
 	}
 
 	wrongIncarnationContext := metadata.AppendToOutgoingContext(
@@ -178,7 +174,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 		})
 	}
 	if runtime.calls.Load() != 2 {
-		t.Fatalf("rejected incarnation headers reached Runtime %d times, want 2", runtime.calls.Load())
+		t.Fatalf("rejected incarnation headers reached Runtime %d times, want 1", runtime.calls.Load())
 	}
 	if _, err := client.GetStatus(f.callerContext(peertls.CentralSamplerURI), &sessionpb.GetStatusRequest{}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("caller outside the Runtime proxy allowlist was accepted: %v", err)
@@ -241,6 +237,8 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 
 	// The controller can still seal a live Runtime while a held suspend is visible in the
 	// Server's cache. Other proxy methods remain unavailable in that phase.
+	// The fixture controller withdraws the assignment when it suspends the Sandbox.
+	delete(gateway.observer.assignments, string(f.sandbox.UID))
 	f.sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
 	f.sandbox.Status.StopStage = ""
 	if err := f.rows.WriteStatus(t.Context(), f.sandbox); err != nil {
@@ -306,8 +304,8 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	// Observe deletion before Runtime quiescence: no new command may be forwarded,
 	// while diagnostics and the controller's sealing handshake remain available.
 	for _, command := range commands {
-		if err := command.call(f.callerContext(peertls.SessionsURI)); status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("%s during deletion = %v, want FailedPrecondition", command.name, err)
+		if err := command.call(f.callerContext(peertls.SessionsURI)); status.Code(err) != codes.Unavailable {
+			t.Fatalf("%s during deletion = %v, want Unavailable", command.name, err)
 		}
 	}
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {

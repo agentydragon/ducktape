@@ -234,7 +234,7 @@ message RuntimeProxy {
   reserved audience;
 }
 
-// Settings for the Runtime gateway running beside Environments during observation parity.
+// Settings for the Runtime gateway.
 message RuntimeGatewaySettings {
   option (buf.validate.message).cel = {
     id: "runtime_gateway.peer_identities"

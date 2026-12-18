@@ -13,8 +13,8 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcherconfig";
 
 message Settings {
-  // Route all new HarnessHost calls through the standalone Runtime gateway, including for future Environments.
-  bool runtime_gateway_default = 32;
+  reserved 32;
+  reserved runtime_gateway_default;
   reserved 31;
   reserved runtime_gateway_canary_uids;
 
@@ -78,9 +78,9 @@ message Settings {
   agentplane.identity.auth.listener.Listener rpc = 8 [(buf.validate.field).required = true];
   // Verifies the Environments SVID and authenticates as Sessions, for EnvironmentService and each Runtime proxy.
   agentplane.net.peertls.ClientTLS gateway_tls = 9 [(buf.validate.field).required = true];
-  // Stable Environments Service target or {namespace} template used for each Sandbox Runtime proxy.
+  // Runtime gateway target or {namespace} template used for each Sandbox Runtime proxy.
   string runner_control_target_template = 10 [
-    default = "environments.{namespace}.svc:8082",
+    default = "runtime-gateway.{namespace}.svc:8082",
     (buf.validate.field).string.min_len = 1
   ];
   // EnvironmentService target or {namespace} template, dialed with gateway_tls. It names one service for every

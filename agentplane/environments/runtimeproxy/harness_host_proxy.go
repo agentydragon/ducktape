@@ -13,14 +13,14 @@ import (
 
 type harnessHostProxy struct {
 	harnesshostpb.UnimplementedHarnessHostServer
-	server *Server
+	server *Gateway
 }
 
 func forwardCommand[Request, Response any](
 	p *harnessHostProxy, ctx context.Context, request *Request,
 	call func(harnesshostpb.HarnessHostClient, context.Context, *Request, ...grpc.CallOption) (*Response, error),
 ) (*Response, error) {
-	connection, err := p.server.connection(ctx, true, false)
+	connection, err := p.server.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +60,7 @@ func (p *harnessHostProxy) InterruptTurn(ctx context.Context, request *harnessho
 }
 
 func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshostpb.ListSessionsRequest) (*harnesshostpb.ListSessionsResponse, error) {
-	connection, err := p.server.connection(ctx, false, false)
+	connection, err := p.server.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (p *harnessHostProxy) ListSessions(ctx context.Context, request *harnesshos
 }
 
 func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsRequest, stream harnesshostpb.HarnessHost_WatchSessionsServer) error {
-	connection, err := p.server.connection(stream.Context(), false, false)
+	connection, err := p.server.connection(stream.Context())
 	if err != nil {
 		return err
 	}
@@ -121,7 +121,7 @@ func (p *harnessHostProxy) WatchSessions(request *harnesshostpb.WatchSessionsReq
 			}
 			return err
 		}
-		if err := streaming.SendWithin(stream.Context(), p.server.config.ControlTiming.LivenessTimeout, stream.Send, response); err != nil {
+		if err := streaming.SendWithin(stream.Context(), p.server.timeout, stream.Send, response); err != nil {
 			return err
 		}
 	}

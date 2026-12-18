@@ -399,8 +399,8 @@ func (o *AssignmentObserver) admit(a *environmentpb.RuntimeAssignment, uid, expe
 
 type AssignmentLookup func(context.Context, string) (*environmentpb.RuntimeAssignment, error)
 
-func (g *Server) gatewayConnection(ctx context.Context, uid, expected string, held bool) (*runtimeConnection, error) {
-	ctx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
+func (g *Gateway) gatewayConnection(ctx context.Context, uid, expected string, held bool) (*runtimeConnection, error) {
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
 	a, err := g.lookup(ctx, uid)
 	if err != nil {

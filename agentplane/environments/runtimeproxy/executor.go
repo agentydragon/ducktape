@@ -15,7 +15,7 @@ import (
 
 type executorServer struct {
 	executorpb.UnimplementedExecutorServer
-	server *Server
+	server *Gateway
 }
 
 // Resolve each request through the current Sandbox and this replica's Runtime connection. Server.Methods
@@ -119,7 +119,7 @@ func (s *executorServer) OpenSession(
 			response.IncarnationUid = connection.podUID
 			first = false
 		}
-		if err := streaming.SendWithin(ctx, s.server.config.ControlTiming.LivenessTimeout, stream.Send, response); err != nil {
+		if err := streaming.SendWithin(ctx, s.server.timeout, stream.Send, response); err != nil {
 			return err
 		}
 	}
@@ -163,33 +163,11 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
 
-func (g *Server) executionRoute(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
-	if g.observer != nil {
-		uid := scope.GetDestination().GetTarget().GetUid()
-		c, err := g.gatewayConnection(ctx, uid, "", !newSession)
-		if err == nil && scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
-			return nil, incarnationChanged(uid, c.podUID)
-		}
-		return c, err
+func (g *Gateway) executionRoute(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
+	uid := scope.GetDestination().GetTarget().GetUid()
+	c, err := g.gatewayConnection(ctx, uid, "", !newSession)
+	if err == nil && scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
+		return nil, incarnationChanged(uid, c.podUID)
 	}
-	resolveCtx, cancel := context.WithTimeout(ctx, g.config.ControlTiming.LivenessTimeout)
-	// Only OpenSession is new admission. Existing-session unary operations remain valid through
-	// quiescing and are fenced when Runtime drains the held session.
-	view, err := g.sandboxes.destination(resolveCtx, scope.GetDestination().GetTarget().GetUid(), newSession, false)
-	cancel()
-	if err != nil {
-		return nil, err
-	}
-	connection, connectionErr := g.connections.holder(view.identity.Uid)
-	verified := connectionErr == nil && connection.matches(view.identity, view.incarnation.UID)
-	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != view.incarnation.UID {
-		if verified && view.identity.Uid != "" && view.incarnation.UID != "" {
-			return nil, incarnationChanged(view.identity.Uid, view.incarnation.UID)
-		}
-		return nil, status.Error(codes.FailedPrecondition, "Sandbox incarnation changed")
-	}
-	if !verified {
-		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
-	}
-	return connection, nil
+	return c, err
 }

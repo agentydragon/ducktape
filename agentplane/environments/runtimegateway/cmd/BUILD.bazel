@@ -20,7 +20,10 @@ go_binary(
     name = "runtime-gateway",
     embed = [":cmd_lib"],
     pure = "on",
-    visibility = ["//agentplane/environments:__pkg__"],
+    visibility = [
+        "//agentplane/environments:__pkg__",
+        "//agentplane/environments/testing:__pkg__",
+    ],
 )
 
 go_test(

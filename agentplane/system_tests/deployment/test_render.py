@@ -879,8 +879,8 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert "kubeconfig" not in llm_config
     assert "resolve_workloads_via_policy_service" not in llm_config
     gateway_config = mounted_settings.sessions(docs)
-    assert gateway_config["runtime_gateway_default"]
-    assert settings.runtime_gateway_default
+    assert gateway_config["runner_control_target_template"] == settings.gateway.target
+    assert settings.gateway.target.startswith("runtime-gateway.")
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority
     assert sampler_target["tls"]["server_uri"] == CENTRAL_SAMPLER_URI

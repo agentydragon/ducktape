@@ -143,7 +143,7 @@ async def test_gateway_dispatches_sessions_and_environment_service_owns_runtime_
     session_dispatcher: SessionDispatcherClient,
 ) -> None:
     """The live Dispatcher and Environments endpoints work; the retired Gateway RPCs do not."""
-    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox.destination)
+    await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
     assert await sandbox_control.list_sessions(sandbox.destination) == []
     await session_dispatcher.unary(session_dispatcher.stub.ListSessions, session_dispatcher_pb2.ListSessionsRequest())
 
@@ -381,7 +381,7 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
     active_session = await inspect(destination, session)
     assert active_session.environment_hosted.harness.state == harness_host_pb2.HarnessAttachment.STATE_ATTACHED
     await runner.restart()
-    await gateway_service.environment_service.wait_for_runner(remote, sandbox.destination)
+    await gateway_service.environment_service.wait_for_runner(remote, sandbox)
     stopped_entries = await wait_for_entries(
         runner, session, entries[-1].cursor, lambda tail: any(events.kind(entry) == "harness_exited" for entry in tail)
     )
@@ -417,10 +417,10 @@ async def test_launch_delivery_and_restart_preserve_evidence_and_configuration(
 
 
 async def test_direct_gateway_command_cannot_create_a_session(
-    remote: SandboxControlClient, sandbox: SandboxCluster
+    gateway_service: DispatcherProcess, remote: SandboxControlClient, sandbox: SandboxCluster
 ) -> None:
     with pytest.raises(ServiceError) as commanded:
-        await remote.harness_host_unary(
+        await gateway_service.environment_runtime_client(APP_URI).harness_host_unary(
             sandbox.destination,
             lambda stub: stub.SubmitInput,
             harness_host_pb2.SubmitInputRequest(

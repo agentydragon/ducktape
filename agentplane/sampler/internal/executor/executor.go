@@ -22,7 +22,6 @@ import (
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/toolcontract"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/tooloutput"
-	"github.com/agentydragon/ducktape/agentplane/sandboxes/environmentruntimeclient"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
@@ -56,14 +55,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 	)
 	if gateway := settings.GetGateway(); gateway != nil {
 		// Keep this transport for OpenSession and every operation on its handles.
-		target, tls, selectErr := environmentruntimeclient.SelectProxy(
-			request.GetExecutor().GetTarget().GetUid(), settings.GetRuntimeGatewayDefault(),
-			gateway.GetTarget(), peertls.ClientTLSFromConfig(gateway.GetTls()),
-		)
-		if selectErr != nil {
-			return nil, nil, selectErr
-		}
-		connection, err = svidclient.Dial(target, settings.RPCTimeout(), tls)
+		connection, err = svidclient.Dial(gateway.GetTarget(), settings.RPCTimeout(), peertls.ClientTLSFromConfig(gateway.GetTls()))
 		if err != nil {
 			return nil, nil, err
 		}

@@ -11,8 +11,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import grpc
+from google.protobuf.json_format import MessageToJson
 from python.runfiles import Runfiles
 
+from agentplane.environments import config_pb2 as environments_config
 from agentplane.environments.testing.environment_service_endpoint import (
     EnvironmentServiceEndpoint,
     environment_service_endpoint,
@@ -27,11 +29,12 @@ from agentplane.net.peertls.config import (
     SANDBOX_CONTROLLER_URI,
 )
 from agentplane.policy_controller.testing.policy_controller_process import PolicyController
-from agentplane.proto.identity_pb2 import SandboxDestination
+from agentplane.sandboxes.testing.kubernetes import SandboxCluster
 from agentplane.session_dispatcher.client import SandboxControlClient
 from agentplane.testing.go_process import RestartGoProcess, WhileStopped, restartable_grpc_service
 from agentplane.testing.postgres_url import go_postgres_url
 from agentplane.testing.tls import CertificateAuthority, issue_workload_leaf
+from util.net import listen_tcp
 
 
 @dataclass
@@ -39,6 +42,7 @@ class EnvironmentServiceProcess:
     """One production EnvironmentService peer and its Runtime proxy receiver."""
 
     target: str
+    runtime_target: str
     client_uri: str
     # Another replica of the same deployment shares it.
     database_url: str
@@ -54,11 +58,11 @@ class EnvironmentServiceProcess:
         """TLS for the primary caller supplied to `run_environment_service`."""
         return self.tls_for(self.client_uri)
 
-    def tls_for(self, service: str) -> config_pb2.ClientTLS:
+    def tls_for(self, service: str, *, server_uri: str = SANDBOX_CONTROLLER_URI) -> config_pb2.ClientTLS:
         cert_file, key_file = self.service_certificates[service]
         return config_pb2.ClientTLS(
             ca_file=str(self.ca_file),
-            server_uri=SANDBOX_CONTROLLER_URI,
+            server_uri=server_uri,
             cert_file=str(cert_file),
             key_file=str(key_file),
             client_uri=service,
@@ -85,14 +89,25 @@ class EnvironmentServiceProcess:
         self.log_path = started.stderr
 
     async def wait_for_runner(
-        self, client: SandboxControlClient, destination: SandboxDestination, *, timeout_s: float = 15
+        self, client: SandboxControlClient, sandbox: SandboxCluster, *, timeout_s: float = 15
     ) -> None:
         """Wait until this peer can observe the Sandbox Runtime through its production proxy."""
+        destination = sandbox.destination
+        published = False
         deadline = asyncio.get_running_loop().time() + timeout_s
         while True:
             if self.process.returncode is not None:
                 raise RuntimeError(f"EnvironmentService exited with {self.process.returncode}; see {self.log_path}")
             try:
+                if not published:
+                    status = await client.runner(destination).status()
+                    await sandbox.records.publish_runtime(
+                        destination.target.uid,
+                        sandbox.pod_uid,
+                        sandbox.environment_runtime_identity_uri,
+                        status.environment_runtime_boot_id,
+                    )
+                    published = True
                 await client.list_sessions(destination)
                 return
             except ServiceError as error:
@@ -168,7 +183,7 @@ async def run_environment_service(
         for uri in runtime_callers:
             client_dir = directory / uri.rsplit("/", 1)[-1]
             client_dir.mkdir()
-            service_certificates[uri] = issue_workload_leaf(ca, uri, client_dir)
+            service_certificates[uri] = issue_workload_leaf(ca, uri, client_dir, dns_name="localhost")
 
         runtime_proxy_cert, runtime_proxy_key = service_certificates[GATEWAY_RUNTIME_PROXY_URI]
         policy_service = policy_controller.peer(SANDBOX_CONTROLLER_URI)
@@ -198,15 +213,15 @@ async def run_environment_service(
                 "ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY": str(runtime_proxy_key),
                 "ENVIRONMENTS_TEST_RUNTIME_PROXY_CA": str(ca_file),
                 "ENVIRONMENTS_TEST_RUNTIME_READERS": ",".join(runtime_proxy_readers),
-                "ENVIRONMENTS_TEST_RUNTIME_SESSION_CALLERS": GATEWAY_SESSIONS_URI,
                 "ENVIRONMENTS_TEST_RUNTIME_CONTROLLER_CALLERS": ",".join(runtime_proxy_controller_callers),
-                "ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS": ",".join(runtime_proxy_executor_callers),
             }
 
         async with restartable_grpc_service(
             Path(binary), env=environment, listener=listener, credentials=credentials, log_name="environments"
         ) as (started, restart):
-            yield EnvironmentServiceProcess(
+            runtime_listener = stack.enter_context(listen_tcp())
+            peer = EnvironmentServiceProcess(
+                runtime_target=f"localhost:{runtime_listener.port}",
                 target=f"localhost:{listener.port}",
                 client_uri=caller_uri,
                 database_url=database_url,
@@ -217,3 +232,37 @@ async def run_environment_service(
                 log_path=started.stderr,
                 _restart=restart,
             )
+
+            if runtime_proxy:
+                gateway = runfiles.Rlocation(
+                    "ducktape/agentplane/environments/runtimegateway/cmd/runtime-gateway_/runtime-gateway"
+                )
+                assert gateway is not None
+                settings = environments_config.RuntimeGatewaySettings(
+                    environments_target=peer.target,
+                    environments_tls=peer.tls_for(GATEWAY_RUNTIME_PROXY_URI),
+                    metrics_bind_address="127.0.0.1:0",
+                    health_probe_bind_address="127.0.0.1:0",
+                )
+                settings.rpc.listen_address = f"fd:{runtime_listener.socket.fileno()}"
+                settings.rpc.tls.cert_file = str(runtime_proxy_cert)
+                settings.rpc.tls.key_file = str(runtime_proxy_key)
+                settings.rpc.auth.add(mode="spiffe", ca_file=str(ca_file))
+                settings.runner_security.mtls.CopyFrom(
+                    config_pb2.TLS(
+                        cert_file=str(runtime_proxy_cert), key_file=str(runtime_proxy_key), ca_file=str(ca_file)
+                    )
+                )
+                settings.report_interval.FromMilliseconds(200)
+                path = directory / "runtime-gateway.json"
+                path.write_text(MessageToJson(settings, preserving_proto_field_name=True))
+                await stack.enter_async_context(
+                    restartable_grpc_service(
+                        Path(gateway),
+                        env={**os.environ, "AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE": str(path)},
+                        listener=runtime_listener,
+                        credentials=credentials,
+                        log_name="runtime-gateway",
+                    )
+                )
+            yield peer

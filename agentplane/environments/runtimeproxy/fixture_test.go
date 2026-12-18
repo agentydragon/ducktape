@@ -4,9 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	recordstoretesting "github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore/testing"
@@ -51,6 +55,13 @@ func serverMethods(t *testing.T, g *Server) auth.Methods {
 	methods, err := g.Methods()
 	if err != nil {
 		t.Fatal(err)
+	}
+	gatewayMethods, err := (&Gateway{}).Methods()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, rule := range gatewayMethods {
+		methods[name] = rule
 	}
 	return methods
 }
@@ -159,11 +170,11 @@ func newSandboxFixture(t *testing.T) *sandboxFixture {
 
 // newServer is a Server replica serving the fixture's namespace. It reads the Sandbox's row and the API server
 // directly.
-func (f *sandboxFixture) newServer(t *testing.T, executorCallers ...string) *Server {
+func (f *sandboxFixture) newServer(t *testing.T) *Server {
 	t.Helper()
 	health := watchhealth.New()
 	health.MarkSynced()
-	return f.newServerReading(t, f.reader(f.objects), health, executorCallers...)
+	return f.newServerReading(t, f.reader(f.objects), health)
 }
 
 // reader reads the Sandbox's row, and every other kind from objects.
@@ -171,14 +182,14 @@ func (f *sandboxFixture) reader(objects client.Reader) client.Reader {
 	return recordstore.Reader{Store: f.rows, Objects: objects}
 }
 
-func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, health *watchhealth.Health, executorCallers ...string) *Server {
+func (f *sandboxFixture) newServerReading(t *testing.T, objects client.Reader, health *watchhealth.Health) *Server {
 	t.Helper()
 	server, err := New(Config{
-		Namespace:      f.namespace,
-		RunnerSecurity: peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		RuntimeReaders: []string{peertls.AppURI}, SessionServices: []string{peertls.SessionsURI},
-		ExecutorServices: executorCallers, ControllerServices: []string{peertls.SandboxControllerURI},
-		ControlTiming: ControlTiming{LivenessTimeout: 10 * time.Second},
+		Namespace:          f.namespace,
+		RunnerSecurity:     peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		RuntimeReaders:     []string{peertls.AppURI},
+		ControllerServices: []string{peertls.SandboxControllerURI},
+		ControlTiming:      ControlTiming{LivenessTimeout: 10 * time.Second},
 	}, objects, f.rows, health, f.identities(t))
 	if err != nil {
 		t.Fatal(err)
@@ -204,7 +215,7 @@ var proxyCallers = []string{
 
 func serveServer(t *testing.T, g *Server, register func(*grpc.Server)) *grpcmethods.TLSServer {
 	t.Helper()
-	return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.SessionDispatcherURI, serverMethods(t, g), register, proxyCallers...)
+	return grpcmethods.ServeTLSWithTimeout(t, 0, peertls.RuntimeProxyURI, serverMethods(t, g), register, proxyCallers...)
 }
 
 func runObserver(t *testing.T, g *Server, destination runtimeDestination) (context.CancelFunc, <-chan struct{}, <-chan error) {
@@ -250,4 +261,25 @@ func awaitConnection(t *testing.T, g *Server, sandboxUID, bootID string, done <-
 		case <-poll.C:
 		}
 	}
+}
+
+func assignedGateway(t *testing.T, c *runtimeConnection) *Gateway {
+	t.Helper()
+	d := c.destination
+	if d.peerURI == "" {
+		d.peerURI = "test-peer"
+		c.destination = d
+	}
+	host, portString, err := net.SplitHostPort(d.target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portString)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uid := d.identity.Uid
+	a := &environmentpb.RuntimeAssignment{EnvironmentUid: uid, EnvironmentName: d.identity.Name, IncarnationUid: d.podUID, ExpectedPeerUri: d.peerURI, Host: host, Port: uint32(port), AcceptedBootId: c.bootID, Generation: 1, Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING}
+	o := &AssignmentObserver{config: AssignmentObserverConfig{LivenessTimeout: 10 * time.Second}, synchronized: true, assignments: map[string]*environmentpb.RuntimeAssignment{uid: a}, live: map[string]*runtimeConnection{uid: c}}
+	return NewGatewayProxy(o, func(context.Context, string) (*environmentpb.RuntimeAssignment, error) { return a, nil })
 }

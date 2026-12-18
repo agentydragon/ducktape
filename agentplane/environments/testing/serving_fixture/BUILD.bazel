@@ -10,7 +10,7 @@ go_binary(
         "//agentplane/environments:config_go_proto",
         "//agentplane/environments/internal/recordstore",
         "//agentplane/environments/internal/sandboxclaims",
-        "//agentplane/environments/internal/serving:fixture_serving",
+        "//agentplane/environments/internal/serving",
         "//agentplane/identity/auth:delegation_go_proto",
         "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/credentials/api/v1alpha1",

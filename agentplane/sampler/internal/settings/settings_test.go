@@ -61,7 +61,7 @@ func svid(server string) *peertlsconfig.ClientTLS {
 
 func useGateway(c *samplerconfig.Settings) *samplerconfig.Gateway {
 	c.Executor = &samplerconfig.Settings_Gateway{
-		Gateway: &samplerconfig.Gateway{Target: proto.String("runner-gateway.fixture.invalid:8080"), Tls: svid(peertls.SessionDispatcherURI)},
+		Gateway: &samplerconfig.Gateway{Target: proto.String("runner-gateway.fixture.invalid:8080"), Tls: svid(peertls.RuntimeProxyURI)},
 	}
 	return c.GetGateway()
 }
@@ -82,7 +82,7 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			c.HistoryTls = svid(peertls.HistoryIngressURI)
 		},
 		"Gateway through the Environments Runtime proxy": func(c *samplerconfig.Settings) {
-			useGateway(c).Tls = svid(peertls.SandboxControllerURI)
+			useGateway(c).Tls = svid(peertls.RuntimeProxyURI)
 		},
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
 		"Anthropic route":                       func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
