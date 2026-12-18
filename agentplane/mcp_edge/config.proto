@@ -32,6 +32,12 @@ message Settings {
     message: "rpc_tls.listen must differ from http_port"
     expression: "this.rpc_tls.listen != this.host + ':' + string(this.http_port)"
   };
+  // Both default to 30s, so setting either alone can contradict the other's default.
+  option (buf.validate.message).cel = {
+    id: "settings.direct_wait_within_max_wait"
+    message: "direct_wait must be at most max_wait (each 30s when absent)"
+    expression: "(has(this.direct_wait) ? this.direct_wait : duration('30s')) <= (has(this.max_wait) ? this.max_wait : duration('30s'))"
+  };
 
   agentplane.net.peertls.ClientTLS actions_tls = 1;
   // The gRPC listener using the edge's workload SVID.
@@ -77,7 +83,7 @@ message Settings {
   // Bounds wait.wait_seconds; absent means 30s.
   google.protobuf.Duration max_wait = 18 [(buf.validate.field).duration.gte = {}];
   // How long a direct tool call waits for its Action to finish before answering with the request to wait on; at most
-  // max_wait. Absent means 30s.
+  // max_wait (settings.direct_wait_within_max_wait). Absent means 30s.
   google.protobuf.Duration direct_wait = 19 [(buf.validate.field).duration.gte = {}];
 
   // Retired bare-number forms of docs_timeout, max_wait and direct_wait.

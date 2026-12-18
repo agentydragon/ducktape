@@ -60,12 +60,15 @@ func TestDurationSettingsRead(t *testing.T) {
 
 func TestDurationSettingsRejections(t *testing.T) {
 	for name, tc := range map[string]struct{ document, rule string }{
-		"valid":           {durationForm, ""},
-		"no docs_timeout": {claimsOnly, "required"},
-		"no call_timeout": {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", sync_period: 60s}\n", "required"},
-		"no sync_period":  {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", call_timeout: 5s}\n", "required"},
-		"zero timeout":    {"docs_timeout: 0s\n" + claimsOnly, "duration.gt"},
-		"negative wait":   {"docs_timeout: 10s\nmax_wait: -1s\n" + claimsOnly, "duration.gte"},
+		"valid":                    {durationForm, ""},
+		"no docs_timeout":          {claimsOnly, "required"},
+		"no call_timeout":          {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", sync_period: 60s}\n", "required"},
+		"no sync_period":           {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", call_timeout: 5s}\n", "required"},
+		"zero timeout":             {"docs_timeout: 0s\n" + claimsOnly, "duration.gt"},
+		"negative wait":            {"docs_timeout: 10s\ndirect_wait: -1s\n" + claimsOnly, "duration.gte"},
+		"direct past max":          {"docs_timeout: 10s\nmax_wait: 10s\ndirect_wait: 11s\n" + claimsOnly, "settings.direct_wait_within_max_wait"},
+		"default direct past max":  {"docs_timeout: 10s\nmax_wait: 10s\n" + claimsOnly, "settings.direct_wait_within_max_wait"},
+		"default max under direct": {"docs_timeout: 10s\ndirect_wait: 31s\n" + claimsOnly, "settings.direct_wait_within_max_wait"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := &mcpedgeconfig.Settings{}
