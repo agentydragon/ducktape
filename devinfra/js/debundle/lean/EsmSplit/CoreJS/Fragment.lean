@@ -52,7 +52,8 @@ theorem localUnaryOperand_ops {op : UnOp} {e : Expr} (h : localUnaryOperand op e
 
 /-- These operators on two Numbers always return a Number, including NaN and infinities. -/
 def BinOp.numberArithmetic : BinOp → Bool
-  | .add | .sub | .mul | .div | .mod => true
+  | .add | .sub | .mul | .div | .mod
+  | .bitAnd | .bitOr | .bitXor | .shl | .shr | .ushr => true
   | _ => false
 
 /-- A closed arithmetic tree. Requiring Number leaves excludes coercion hooks,
