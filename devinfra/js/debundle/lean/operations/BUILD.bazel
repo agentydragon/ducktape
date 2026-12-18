@@ -2929,7 +2929,9 @@ lean_proof_test(
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GraphState.applyAll_installation",
+        "EsmSplit.Approaches.Operations.GraphState.applyAll_preservesPublicExports",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
+        "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.strict",
