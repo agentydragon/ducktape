@@ -36,8 +36,9 @@ WHERE c.id = $1;
 ```
 
 A legacy checkpoint can establish a settled prefix without proving which attempt produced
-the replacement. Its pointer stays null. A legacy writer adopting another replacement clears
-the old pointer. Previous adoptions remain inspectable by conversation and intent. An empty
+the replacement. Its pointer stays null. From [0063](../migrations/schema/0063_canonical_provider_control.sql),
+every supported writer records the producing attempt on success, even for identical replacement
+bytes. Previous adoptions remain inspectable by conversation and intent. An empty
 transcript has sequence zero and no head. A later settled write can establish its first
 nonempty checkpoint. Retries and rejected attempts create no adoption until a replacement
 commits.

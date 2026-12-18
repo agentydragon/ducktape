@@ -44,7 +44,12 @@ END $$;
 
 -- A waiting 0062 writer must resolve the new admission function after commit.
 SELECT pg_advisory_xact_lock(7241822);
-LOCK TABLE sampler_intent, sampler_provider_attempt, sampler_model_step IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE sampler_conversation, sampler_intent, sampler_provider_attempt, sampler_model_step IN ACCESS EXCLUSIVE MODE;
+
+-- Every supported writer now publishes the producing adoption in the same
+-- transaction. Only pre-0055 writers needed the old result-based invalidation.
+DROP TRIGGER sampler_clear_adoption ON sampler_conversation;
+DROP FUNCTION sampler_clear_adoption();
 
 -- Already-running 0062 replicas can still write during a rollout or rollback.
 CREATE OR REPLACE VIEW sampler_attempt_writer AS
@@ -142,9 +147,12 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 CREATE CONSTRAINT TRIGGER sampler_intent_requires_attempt
-    AFTER INSERT OR UPDATE OF id, conversation_id, effect_kind ON sampler_intent DEFERRABLE INITIALLY DEFERRED
+    AFTER INSERT ON sampler_intent DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW WHEN (NEW.effect_kind IN ('sampling', 'compaction'))
     EXECUTE FUNCTION sampler_require_provider_attempt();
+CREATE CONSTRAINT TRIGGER sampler_effect_kind_matches_attempt
+    AFTER UPDATE OF id, conversation_id, effect_kind ON sampler_intent DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION sampler_require_provider_attempt();
 CREATE CONSTRAINT TRIGGER sampler_attempt_detached
     AFTER DELETE OR UPDATE OF intent_id ON sampler_provider_attempt DEFERRABLE INITIALLY DEFERRED
     FOR EACH ROW EXECUTE FUNCTION sampler_require_provider_attempt();
