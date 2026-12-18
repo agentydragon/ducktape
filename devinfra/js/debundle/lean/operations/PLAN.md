@@ -215,19 +215,56 @@ flowchart LR
 
 ### Parallel work
 
-The initial workloads and controls have already guided A3–A5 and F3.
-The wider A1 and A2 audits gate V. Use T3's reached requests for H1
-while R2 waits for universal call and registration proofs. For R6,
-investigate the domain and the transfer argument in parallel; require
-both before replacement.
+The graph shows milestones. The table splits the open ones into handoffs
+in dependency order. A dash means work can start on the current baseline.
+The other inputs gate **acceptance**: owners can reproduce failures and
+agree on interfaces before the upstream proof lands. Count completion
+only in the [checklist](#deletion-checklist).
 
-| Work      | Owners for this pass                                          | Handoff                                                        |
-| --------- | ------------------------------------------------------------- | -------------------------------------------------------------- |
-| A1        | 2 Array, 4 Shape, 11 Marked                                   | Compare actual ownership and startup on alternate builds.      |
-| A2, L3    | 9 CLI controls, 6 move validation, 16 selection cost          | Diagnose impossible orders and profile both checked plans.     |
-| R4–R6, R9 | 13 lexical exchange, 3 saved handlers, 7 decoder, 14 readback | Move evidence out of the CLI and preserve public proof claims. |
-| R7, R8    | 10 private calls, 8 registration                              | Test budget counterexamples on accepted inputs.                |
-| H1, H2    | 5 payload safety, 12 retained aliases, 18 paths, 17 dispatch  | Connect reached requests to the queue and client observations. |
+| Result       | Owner      | Needs                           | Deliver to the next caller                                                                                              |
+| ------------ | ---------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Inventory    | 6          | —                               | Trace every CLI, runner and proof path to recursive evaluation. Assign each a replacement or deletion.                  |
+| Budgets      | 1          | —                               | Relate dispatch and resume at the two reached budgets, including one-sided exhaustion.                                  |
+| Registration | 15         | —                               | Check which production caller accepts the two-tick counterexample and which condition could exclude it.                 |
+| R5           | 3          | —                               | Relate saved scopes and heap handlers through pause, return and throw.                                                  |
+| R9           | 7          | —                               | Distinguish prepared rows from decoded inputs. State exactly which callers enforce each invariant.                      |
+| Reactions    | 5          | —                               | Derive initial and enqueued payload safety through promise settlement.                                                  |
+| Drain        | 18         | —                               | Recover the selected child's actual exit and drained state from the checked replies.                                    |
+| Acquisition  | 15         | —                               | Save the reader at a real host call. Compare its calls before and after drain with matching public reads.               |
+| Entry        | 11         | —                               | Check the effects of entering the function, then frame body reads across the peer write.                                |
+| Controls     | 9          | —                               | Pair a tiny authored call split with a mutation or escape refusal. Identify the actual failing gate.                    |
+| Ownership    | 2          | —                               | Measure specific Zod owners, catchall and consumer behavior with the existing selector language.                        |
+| Portability  | 4          | —                               | Separate changed Shape APIs from selector and planner misses on another release.                                        |
+| Profile      | 16         | —                               | Attribute remaining Zod and YAML cost by stage, including the first refusal and peak memory.                            |
+| R8           | 8          | Registration                    | Relate both orders including pre-dispatch failure at the original bound.                                                |
+| Bridges      | 13         | Inventory                       | Identify the replacement for each remaining audit, including F5 and the call rule. Recheck with 11 whenever F4 changes. |
+| R7           | 10         | Budgets                         | Lift the comparison through the private chain, suffix, unwinding and queued jobs.                                       |
+| R6           | 14         | R5, R9                          | Transfer export reads on the proved domain. Replay the one-tick failure at each proposed boundary.                      |
+| H1           | 17         | Reactions, Drain                | Carry the root invariant through every reply and use the actual queue exit without replay.                              |
+| Retention    | 12         | Acquisition                     | Prove the saved address stays visible after rebinding, including a caught throw.                                        |
+| F4           | 11         | Entry, Controls                 | Check a reusable call summary with all outcomes at each bound. Keep the existing audit until its callers migrate.       |
+| A1           | 2          | Ownership, Portability, Profile | Consolidate workload baselines, including the unchanged controls and failure categories below.                          |
+| A2           | 9          | Controls                        | Replace constructor assertions with observed CLI behavior. Reserve independent variants for V.                          |
+| L3           | 16         | Profile                         | Check bounded planning on possible and impossible orders. Require measured benefit for further caching.                 |
+| R2           | 13         | Bridges, R7, R8                 | Migrate universal publication and host clients. Account for every remaining audit in `LegacyHolds`.                     |
+| R4           | 6          | R2, R6                          | Remove the old evaluator and bridges. Re-run the inventory and axiom audit on the combined tree.                        |
+| H2           | 12         | Retention, H1, R7, F4           | Compose the installed reader/writer proof with the reached callback, drain and next call.                               |
+| V            | Integrator | A1, A2, L3, R4, H2              | Recheck the integrated revision against the baseline and fresh holdouts below.                                          |
+
+Prioritize H1 → H2 and the two independent inputs to R4. Keep one writer
+per shared interface: 17 integrates the reply proof in `CallbackSimulation`,
+18 supplies the queue consumer in `CallbackQueue`, and 13 integrates the
+universal proofs. Land the queue result first and retest the reply
+proof on top. Review the statement and a failing control together
+before changing callers. The integrator checks the combined revision
+after each join, including refusals, proof assumptions and net code size.
+
+If a control disproves a premise, pass both cases to the consumer.
+Prove the missing condition at the caller or keep the old guarantee
+and mark the replacement blocked. A startup witness cannot establish
+a universal claim. While blocked, work on an independent control or
+remove a verified unused dependency. Do not add a parallel rule for
+each failing example.
 
 ### Deletion checklist
 
@@ -245,7 +282,7 @@ real bundles or by specialized machinery they retire.
 - [ ] **A2** Remove package-specific rule assertions and tests that only
       pin a proof constructor. Use [runSpec](cli_fixture.mjs) on small,
       independent YAML + bundle fixtures. Vary nesting, orientation,
-      prefixes, aliases and peers. Reserve unseen variants for F3.
+      prefixes, aliases and peers. Reserve unseen variants for V.
       Check actual owners and consumer behavior on success and no output
       on a dependent early read. Keep machine-level invariants in Lean.
 - [x] **A3** [Recover Zod coercions](https://github.com/agentydragon/ducktape/pull/26058).
@@ -315,10 +352,8 @@ other callers of each law.
       equivalent to preserving every conflicting pair. Coalesce repeated
       touches in a row before scanning. [Static segments](Operations/StaticSegment.lean)
       use the theorem for ranks and barriers.
-- [ ] **L3** Reduce repeated selection checks in the graph planner.
-      [Batch measurements](ENGINEERING_LOG.md#2026-12-17-batch-retries)
-      put reuse of immutable row facts ahead of optimizing
-      [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean).
+- [ ] **L3** [Reusing immutable row facts](ENGINEERING_LOG.md#2026-12-17-where-the-remaining-work-joins)
+      reduced Zod split time. Profile the remaining stages.
       Preserve per-move owner checks and the first refusal. Integrate
       bounded search with actual entry traversal. Check cycles from
       different roots and interleaved owners, including an impossible
@@ -364,9 +399,10 @@ other callers of each law.
       evidence separately identified the R3 controls below.
       [Reuse the budget equality](https://github.com/agentydragon/ducktape/pull/26055)
       and [delete the redundant append machine](https://github.com/agentydragon/ducktape/pull/26059).
-- [ ] **R2** Move graph reply/readback, ordered publication and recursive
+- [ ] **R2** Move universal host reply, ordered publication and recursive
       registration proofs onto production machine runs with their real
-      remaining units, frames and pending jobs. Retain the claims and
+      remaining units, frames and pending jobs. R6 owns graph export
+      reads. Retain the claims and
       axiom audits. [Registration runners](https://github.com/agentydragon/ducktape/pull/26056)
       and [call tests](https://github.com/agentydragon/ducktape/pull/26069)
       now use the installed programs. Preserve universal reply coverage
@@ -407,8 +443,9 @@ other callers of each law.
       with export-read transfer for every accepted ordered link, including
       changed scopes. Preserve the quantifiers over dispatch, fuel and
       outcomes. At one tick a leading await can throw where moving an
-      inert declaration ahead exhausts fuel. Use the strict startup
-      witness to exclude that case. For named outer calls, the
+      inert declaration ahead exhausts fuel. Prove that the caller's strict
+      startup witness excludes that case before relying on it. For named
+      outer calls, the
       [operand proof](Operations/MachineOuterOperands.lean) preserves
       the reached dispatch budget for any argument list built from
       variables, numbers and binary operators. The [export test](Operations/MachineOuterExportReadsTest.lean)
@@ -440,7 +477,8 @@ other callers of each law.
 - [ ] **H1** Connect [Interaction.Layer](../EsmSplit/CoreJS/Interaction.lean)
       to the actual continuation, job phase and production execution.
       [Check admitted replies once](https://github.com/agentydragon/ducktape/pull/26072)
-      and derive the queue ending from those steps. The [registration test](https://github.com/agentydragon/ducktape/pull/26099)
+      and [check payloads on the reached response](https://github.com/agentydragon/ducktape/pull/26216).
+      Derive the queue ending from those steps. The [registration test](https://github.com/agentydragon/ducktape/pull/26099)
       checks queued descendants and reentrant throws. [Checking appended payloads](https://github.com/agentydragon/ducktape/pull/26113)
       still needs the initial roots. Derive them from the installed prefix,
       call and suffix. Carry payload safety through enqueue and settlement;
