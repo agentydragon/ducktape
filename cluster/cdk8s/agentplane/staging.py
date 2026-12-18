@@ -922,7 +922,7 @@ def environment() -> Environment:
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },
-            context_compatibility_groups={
+            context_compatibility_route_groups={
                 # Anthropic documents cross-model replay of signed thinking and compaction blocks.
                 # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
                 "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],

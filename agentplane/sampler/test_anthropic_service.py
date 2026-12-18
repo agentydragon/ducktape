@@ -109,7 +109,7 @@ async def test_anthropic_group_switch_replays_signed_window(
 ) -> None:
     native_config(config)
     config.models["replacement"].CopyFrom(with_fields(config.models[ROUTE], provider_model="claude-next"))
-    config.context_compatibility_groups["fixture"].extend([ROUTE, "replacement"])
+    config.context_compatibility_route_groups["fixture"].routes.extend([ROUTE, "replacement"])
     thinking = {"type": "thinking", "thinking": "Fixture reasoning", "signature": "signed-thinking"}
     text_block = {"type": "text", "text": "Saved."}
     expected = [thinking, text_block]

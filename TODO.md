@@ -136,7 +136,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2 in progress,
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)
-  - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
+  - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2 in progress, gate `0b3663f9eb`.
   - [ ] `exec_encoding`, `Responses.dialect` → `exec_tool_encoding`, `api_dialect`: step 2 next, gate `05bf620921`.
   - [ ] CEL rules compare `exec_tool_encoding`/`api_dialect` with integer literals: name the enum constants once
         protovalidate-py resolves them in CEL (2.2.0 doesn't; no upstream issue yet).

@@ -129,8 +129,8 @@ class CentralSampler(Construct):
             shutdown_drain=_SHUTDOWN_DRAIN,
             shutdown_budget=_SHUTDOWN_BUDGET,
         )
-        for group, routes in props.context_compatibility_groups.items():
-            settings.context_compatibility_groups[group].extend(routes)
+        for group, routes in props.context_compatibility_route_groups.items():
+            settings.context_compatibility_route_groups[group].routes.extend(routes)
         settings_file = SettingsFile(
             self,
             "settings",
