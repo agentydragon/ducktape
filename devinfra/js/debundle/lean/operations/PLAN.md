@@ -410,8 +410,8 @@ other callers of each law.
       inert declaration ahead exhausts fuel. Use the strict startup
       witness to exclude that case. For named outer calls, the
       [operand proof](Operations/MachineOuterOperands.lean) preserves
-      the reached dispatch budget for any argument list built from
-      variables, numbers and binary operators. The [export test](Operations/MachineOuterExportReadsTest.lean)
+      the reached dispatch budget whenever ordinary argument evaluation
+      agrees above related continuations (including nested calls). The [export test](Operations/MachineOuterExportReadsTest.lean)
       checks both a budget-sensitive reply and an uninitialized cell
       after a throw. Extend transfer to the remaining accepted rows.
       Compare dispatch at the same input within each semantics:

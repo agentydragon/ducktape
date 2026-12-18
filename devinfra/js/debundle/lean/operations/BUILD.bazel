@@ -9062,6 +9062,7 @@ lean_proof_test(
     modules = ["Operations.MachineOuterOperands"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineOuter.SameBoundary.run",
+        "EsmSplit.Approaches.Operations.MachineOuter.argsBoundary",
         "EsmSplit.Approaches.Operations.MachineOuter.computedBoundary",
     ],
     deps = [":operations_machine_outer_operands"],
