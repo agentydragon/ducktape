@@ -1,9 +1,12 @@
 package settings
 
 import (
+	"time"
+
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // fixtureConfig is a valid settings file: one Responses route on a bearer connection, plus an unused Anthropic
@@ -28,7 +31,7 @@ func fixtureConfig() *samplerconfig.Settings {
 		Executor: &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
 		},
-		MaxLiveSessions: proto.Int32(2), RpcTimeoutSeconds: proto.Int32(10), LeaseSeconds: proto.Int32(60),
+		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
 	}
 }
 

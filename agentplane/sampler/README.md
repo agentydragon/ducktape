@@ -135,7 +135,7 @@ sending a process-termination request. Pinned Codex 0.171.0 keeps a detached nat
 to 30 seconds, then expires it and terminates processes still running in it. The adapter adds no
 durable session storage or new process policy. Unary request IDs correlate with the
 sampler's durable intent journal; they do not deduplicate or cache server results. Configure
-`executor_reconnect_timeout_seconds` (120 seconds by default) to bound attempts to resume a
+`executor_reconnect_timeout` (120 seconds by default) to bound attempts to resume a
 retained native session during a Gateway outage, independently of the first-open and typed RPC
 timeouts. An outage longer than the exec-server's detached-session lifetime can return a definitive
 native loss response when Gateway recovers; the sampler then records a model notice before later work.
@@ -271,13 +271,13 @@ exporter reads available events immediately once a worker starts. See the
 [sequential read model](../debug/2026_11_25_postgres_event_compaction.md#sampler-sequential-read-model).
 
 Optional pre-export collection gives a short active-turn backlog time to grow before it occupies
-a worker. Set `history_export_coalesce_window_ms` (0–1,000, default 0) and
+a worker. Set `history_export_coalesce_window` (0–1s, default 0) and
 `history_export_coalesce_entries` (1–4,096, default 64, capped at the export page size). The first
 scan that sees fresh pending work starts a fixed window. Reaching the entry threshold, ending or
 changing the active turn, or reaching the deadline makes the Session ready. The deadline bounds
 collection time. Queue wait, retries and RPC time are separate.
 
-For a staging trial, set `history_export_coalesce_window_ms=50` and
+For a staging trial, set `history_export_coalesce_window=50ms` and
 `history_export_coalesce_entries=64` in [the staging Sampler configuration](../../cluster/cdk8s/agentplane/staging.py)
 after the image with these settings is available. Compare against window zero with the page
 size, History byte limits, and workload held fixed. Track committed entries and bytes per append,

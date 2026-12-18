@@ -32,7 +32,7 @@ func (s Settings) ExportPagesPerTurn() int {
 }
 
 func (s Settings) ExportCoalesceWindow() time.Duration {
-	return protosettings.Duration(s.GetHistoryExportCoalesceWindow(), s.GetHistoryExportCoalesceWindowMs(), time.Millisecond)
+	return s.GetHistoryExportCoalesceWindow().AsDuration()
 }
 
 func (s Settings) ExportCoalesceEntries() int {

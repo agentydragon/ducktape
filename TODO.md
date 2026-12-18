@@ -176,7 +176,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2,
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)
-  - [ ] `*_seconds`, `*_ms`, `*_s`, `Model.response_header_timeout_seconds` → Duration: step 2 in progress (#26162), gate `da2a898c4b`.
   - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
   - [ ] `keep_http_bodies_after_export`, `omit_http_body_capture` → `http_body_capture`: step 2, gate `3522117336`.
   - [ ] `Auth.type`, `credential`, `credential_file` → method oneof: step 2 in progress (#26183), gate `aa11f5ed33`.
