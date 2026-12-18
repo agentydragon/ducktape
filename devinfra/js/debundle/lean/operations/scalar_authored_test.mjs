@@ -33,6 +33,8 @@ test("refuse a different configured capture before promotion", () => {
   for (const [contents, reason] of [
     ["main.mjs\n", /Expected a \.js path in JS list/],
     ["other.js\n", /expected configured main\.js/],
+    ["main.js\tother.js\n", /expected configured main\.js/],
+    ["other.js\tmain.js\n", /expected configured main\.js/],
     ["main.js\nother.js\n", /expected exactly one configured source/],
     ["", /expected exactly one configured source/],
     ["missing.js\n", /reading .*missing\.js/],
