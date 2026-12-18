@@ -260,7 +260,7 @@ class RunnerGateway(Construct):
             ),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
-            runtime_gateway_default=True,
+            runtime_gateway_default=not self.env.embedded_runtime_for_tests,
             runner_control_target_template=environment_service.environments_service(namespace).authority,
             dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,

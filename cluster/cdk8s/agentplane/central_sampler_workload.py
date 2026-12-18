@@ -102,7 +102,7 @@ class CentralSampler(Construct):
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
-            runtime_gateway_default=True,
+            runtime_gateway_default=not env.embedded_runtime_for_tests,
             gateway=config_pb2.Gateway(
                 target=environment_service.environments_service(namespace).authority,
                 tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
@@ -229,6 +229,8 @@ class CentralSampler(Construct):
             history_service.service(namespace).egress(),
             llm_ingress.service(namespace).egress(),
         ]
+        if self.env.embedded_runtime_for_tests:
+            egress.append(environment_service.environments_service(namespace).egress())
         if props.actions is not None:
             egress.append(actions.service(namespace).egress())
         anthropic_connection = props.connections.get("anthropic-api")
