@@ -1,5 +1,15 @@
 import { Button, Paper, Text } from "@mantine/core";
-import { type JSX, type ReactNode, useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from "react";
+import {
+  type JSX,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { flushSync } from "react-dom";
 
 import IconArrowDown from "@tabler/icons-react/dist/esm/icons/IconArrowDown.mjs";
@@ -71,9 +81,16 @@ function HistoryViewportView<T>({
         diagnostics
       )
   );
-  const descriptors = rows;
-  const plan = geometry.plan(descriptors, controller.width);
-  const entities = new Map(rows.flatMap((row) => (row.anchorKeys ?? []).map((key) => [key, row.key] as const)));
+  // Scrolling re-renders without changing rows; geometry.plan() also reuses its plan then.
+  const plan = geometry.plan(rows, controller.width);
+  const entities = useMemo(
+    () => new Map(rows.flatMap((row) => (row.anchorKeys ?? []).map((key) => [key, row.key] as const))),
+    [rows]
+  );
+  const presentations = useMemo(
+    () => new Map(rows.map((row) => [row.key, row.presentation ?? { kind: "row", entityCount: 1 }])),
+    [rows]
+  );
   const mounted = controller.range(plan, entities);
   useLayoutEffect(() => {
     controller.mount(viewport.current!, contents.current!, tailContent.current!);
@@ -84,11 +101,7 @@ function HistoryViewportView<T>({
     };
   }, [controller, viewId, diagnostics]);
   useLayoutEffect(() => {
-    controller.commit(
-      plan,
-      entities,
-      new Map(rows.map((row) => [row.key, row.presentation ?? { kind: "row", entityCount: 1 }]))
-    );
+    controller.commit(plan, entities, presentations);
   });
   useEffect(() => {
     diagnostics?.mark({

@@ -1,4 +1,4 @@
-import { rememberRowHeight, rememberedRowHeight } from "./history_sizes";
+import { rememberRowHeight, rememberedRowHeight, rememberedRowHeightsVersion } from "./history_sizes";
 
 const ESTIMATED_ROW_HEIGHT = 180;
 
@@ -26,6 +26,7 @@ export interface PlannedRow {
 export type LayoutPlan = Readonly<{
   readonly width: number;
   readonly rows: readonly PlannedRow[];
+  readonly byKey: ReadonlyMap<string, PlannedRow>;
   readonly total: number;
   readonly [PLAN_OWNER]: symbol;
 }>;
@@ -50,18 +51,33 @@ export class HistoryGeometry {
   private readonly evidence = new Map<string, Evidence>();
   // A revision change makes the shared height hint for that key ambiguous until this view reads it.
   private readonly needsCurrentRevisionObservation = new Set<string>();
+  // Bumped on every change that can alter a plan, so plan() can return the previous plan unchanged.
+  private version = 0;
+  private lastPlan:
+    | {
+        readonly rows: readonly RowDescriptor[];
+        readonly width: number;
+        readonly version: number;
+        readonly sizes: number;
+        readonly plan: LayoutPlan;
+      }
+    | undefined;
 
   constructor(private readonly threadId: string) {}
 
   plan(rows: readonly RowDescriptor[], width: number): LayoutPlan {
     if (!Number.isFinite(width) || width < 0) throw new RangeError("History width must be finite and non-negative");
 
-    const seen = new Set<string>();
+    const sizes = rememberedRowHeightsVersion();
+    const last = this.lastPlan;
+    if (last?.rows === rows && last.width === width && last.version === this.version && last.sizes === sizes)
+      return last.plan;
+
+    const byKey = new Map<string, PlannedRow>();
     let start = 0;
     const plannedRows: PlannedRow[] = [];
     for (const [index, descriptor] of rows.entries()) {
-      if (seen.has(descriptor.key)) throw new Error(`Duplicate history row key: ${descriptor.key}`);
-      seen.add(descriptor.key);
+      if (byKey.has(descriptor.key)) throw new Error(`Duplicate history row key: ${descriptor.key}`);
 
       const generation = this.generations.get(descriptor.key) ?? 0;
       const evidence = this.evidence.get(descriptor.key);
@@ -87,36 +103,40 @@ export class HistoryGeometry {
       }
 
       const frozenHeight: Height = Object.freeze(height);
-      plannedRows.push(
-        Object.freeze({
-          index,
-          key: descriptor.key,
-          revision: descriptor.revision,
-          generation,
-          start,
-          height: frozenHeight,
-        })
-      );
+      const planned: PlannedRow = Object.freeze({
+        index,
+        key: descriptor.key,
+        revision: descriptor.revision,
+        generation,
+        start,
+        height: frozenHeight,
+      });
+      plannedRows.push(planned);
+      byKey.set(descriptor.key, planned);
       start += frozenHeight.pixels;
     }
 
-    return Object.freeze({
+    const plan: LayoutPlan = Object.freeze({
       width,
       rows: Object.freeze(plannedRows),
+      byKey,
       total: start,
       [PLAN_OWNER]: this.owner,
     });
+    this.lastPlan = { rows, width, version: this.version, sizes, plan };
+    return plan;
   }
 
   commit(plan: LayoutPlan): CommittedPlan {
     if (plan[PLAN_OWNER] !== this.owner) throw new TypeError("Cannot commit a plan from another HistoryGeometry");
+    if (plan === this.latestCommitted?.plan) return this.latestCommitted;
 
     for (const row of plan.rows) {
       const previousRevision = this.currentRevisions.get(row.key);
-      if (previousRevision !== undefined && previousRevision !== row.revision) {
-        this.needsCurrentRevisionObservation.add(row.key);
-      }
+      if (previousRevision === row.revision) continue;
+      if (previousRevision !== undefined) this.needsCurrentRevisionObservation.add(row.key);
       this.currentRevisions.set(row.key, row.revision);
+      this.version++;
     }
 
     const committed: CommittedPlan = Object.freeze({
@@ -137,11 +157,9 @@ export class HistoryGeometry {
     if (committed !== this.latestCommitted) return false;
 
     const { plan } = committed;
-    const plannedByKey = new Map<string, PlannedRow>();
-    for (const row of plan.rows) plannedByKey.set(row.key, row);
     let needsPlan = false;
     for (const observation of observations) {
-      const row = plannedByKey.get(observation.key);
+      const row = plan.byKey.get(observation.key);
       if (
         !row ||
         observation.width !== plan.width ||
@@ -168,19 +186,23 @@ export class HistoryGeometry {
           width: plan.width,
           height: observation.height,
         });
+        this.version++;
         needsPlan = true;
       }
       // An observer can fire again before React commits the plan requested by
       // the first reading. The evidence is already current, but this plan is not.
       if (row.height.kind !== "observed" || row.height.pixels !== observation.height) needsPlan = true;
-      this.needsCurrentRevisionObservation.delete(row.key);
+      if (this.needsCurrentRevisionObservation.delete(row.key)) this.version++;
       rememberRowHeight(this.threadId, plan.width, row.key, observation.height);
     }
     return needsPlan;
   }
 
   invalidate(keys: Iterable<string>): void {
-    for (const key of keys) this.generations.set(key, (this.generations.get(key) ?? 0) + 1);
+    for (const key of keys) {
+      this.generations.set(key, (this.generations.get(key) ?? 0) + 1);
+      this.version++;
+    }
   }
 }
 
@@ -212,8 +234,8 @@ export function mountedRange(
   }
 
   for (const key of retainedKeys) {
-    const index = rows.findIndex((row) => row.key === key);
-    if (index >= 0) indexes.add(index);
+    const row = plan.byKey.get(key);
+    if (row) indexes.add(row.index);
   }
 
   return Object.freeze([...indexes].sort((first, second) => first - second).map((index) => rows[index]));
