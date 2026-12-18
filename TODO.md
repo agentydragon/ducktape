@@ -151,9 +151,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **LLM ingress** (`llm_ingress/config.proto`)
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
   - [ ] `central_sampler_identity_callers`: step 2 (stop writing) in progress (#26156), gate `d1767f0b1a`; then reserve.
-- [ ] **Egress proxy** (`egress/config.proto`; readers also in `cluster/cdk8s/{haku_gitlab_ci,public_coder}`)
-  - [ ] `github_author_timeout[_seconds]`, `github_stack_pr_lookup_parallelism`, `FeatureGates.github_api` →
-        `Settings.github_api`: step 2 in progress (#26210), gate `83777d0136`.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, gate `6fd20062bc`;
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.

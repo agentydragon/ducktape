@@ -46,20 +46,16 @@ type githubAPI struct {
 	stackPRLookupParallelism int
 }
 
-// resolveGitHubAPI reads github_api or, until producers write it, the legacy feature_gates.github_api,
-// github_author_timeout(_seconds) and github_stack_pr_lookup_parallelism. The schema refuses mixing the two forms.
+// resolveGitHubAPI reads github_api; absent leaves the gate off.
 func resolveGitHubAPI(s *egressconfig.Settings) githubAPI {
-	if api := s.GetGithubApi(); api != nil {
-		return githubAPI{
-			enabled:                  true,
-			authorTimeout:            api.GetAuthorTimeout().AsDuration(),
-			stackPRLookupParallelism: int(api.GetStackPrLookupParallelism()),
-		}
+	api := s.GetGithubApi()
+	if api == nil {
+		return githubAPI{}
 	}
 	return githubAPI{
-		enabled:                  s.GetFeatureGates().GetGithubApi(),
-		authorTimeout:            protosettings.Duration(s.GetGithubAuthorTimeout(), s.GetGithubAuthorTimeoutSeconds(), time.Second),
-		stackPRLookupParallelism: int(s.GetGithubStackPrLookupParallelism()),
+		enabled:                  true,
+		authorTimeout:            api.GetAuthorTimeout().AsDuration(),
+		stackPRLookupParallelism: int(api.GetStackPrLookupParallelism()),
 	}
 }
 
