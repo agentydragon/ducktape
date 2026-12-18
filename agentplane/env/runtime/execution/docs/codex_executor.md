@@ -74,7 +74,7 @@ network grant. Runtime needs no Kubernetes credentials or cgroup privileges.
 ## VMs
 
 The template's `vm_resources` value supplies `environment.resources` under `environment.supervision: "systemd"`.
-An executor with `owner: {"kind": "systemd"}` requires `resources.executor`. Execution Service
+An executor with `owner: {"systemd": {}}` requires `resources.executor`. Execution Service
 applies that budget to `agentplane-executors.slice`, and Runtime uses the sibling
 `agentplane-workloads.slice`. Runtime and the native slices live under the capped `agentplane.slice`.
 Runtime fences previous owned services before admitting an incarnation.

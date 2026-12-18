@@ -98,15 +98,29 @@ func resourceLimits(limits *envconfig.ResourceLimits) supervision.ResourceLimits
 	}
 }
 
+// executorOwner reads the companion/systemd oneof, else the deprecated kind string and flat socket.
+// CLEANUP(added 2026-12-17): read the oneof alone once kind and socket are reserved.
+func executorOwner(owner *envconfig.ExecutorOwner) (backend.Owner, string) {
+	switch {
+	case owner.GetCompanion() != nil:
+		return backend.OwnerCompanion, owner.GetCompanion().GetSocket()
+	case owner.GetSystemd() != nil:
+		return backend.OwnerSystemd, ""
+	default:
+		return backend.Owner(owner.GetKind()), owner.GetSocket()
+	}
+}
+
 // resolveExecutor composes the executor backend; vm is nil under PID 1 supervision. The schema already pairs each
 // owner with its supervision and each placement with its owner and budget.
 func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*backend.Config, error) {
 	if config == nil {
 		return nil, nil
 	}
+	owner, socket := executorOwner(config.GetOwner())
 	out := &backend.Config{
-		URL: config.GetUrl(), Owner: backend.Owner(config.GetOwner().GetKind()), Implementation: config.GetImplementation(),
-		Placement: config.GetPlacement(), ContainerSocket: config.GetOwner().GetSocket(),
+		URL: config.GetUrl(), Owner: owner, Implementation: config.GetImplementation(),
+		Placement: config.GetPlacement(), ContainerSocket: socket,
 	}
 	if shell := config.GetShell(); shell != nil {
 		out.Shell = &backend.Shell{Name: shell.GetName(), Path: shell.GetPath()}

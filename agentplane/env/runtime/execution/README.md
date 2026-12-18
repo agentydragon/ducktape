@@ -23,7 +23,7 @@ Native execution limits are optional overrides in the Runtime configuration, for
 "executor": {
   "shell": { "name": "bash", "path": "/bin/bash" },
   "url": "ws://127.0.0.1:4501",
-  "owner": { "kind": "companion", "socket": "/run/agentplane/executor/control.sock" },
+  "owner": { "companion": { "socket": "/run/agentplane/executor/control.sock" } },
   "implementation": "native",
   "placement": "direct",
   "limits": {
