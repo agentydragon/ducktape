@@ -400,11 +400,13 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
     (targets : Array Target) : Bool := Id.run do
   if template.body.size != 1 || parts.size != 1 || targets.isEmpty then return false
   let .item _ := parts[0]! | return false
-  let .statement (.declaration (.variable declaration)) := template.body[0]!.item | return false
-  if declaration.declarations.size != 1 then return false
-  /- Rust takes the per-declarator path based on the selector shape, even when
-     additional group targets are free references into other declarators. -/
-  return true
+  -- Both forms split into source units. Keep the export wrapper in the
+  -- pattern so matching still distinguishes exported and local declarations.
+  match template.body[0]!.item with
+  | .statement (.declaration (.variable declaration))
+  | .exportNamed { declaration := some (.variable declaration), .. } =>
+    return declaration.declarations.size == 1
+  | _ => return false
 
 private def appendRowsForState (context : SourceContext) (targets : Array Target) (exports : ExportGuard)
     (state : Selector.Alpha.State) (rows : Array Selector.Resolution.Row)
