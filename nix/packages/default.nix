@@ -449,6 +449,7 @@ rec {
   };
 
   aw-watcher-tmux = pkgs.callPackage ./aw-watcher-tmux.nix { };
+  agentplane-buf-breaking = pkgs.callPackage ./agentplane-buf-breaking.nix { };
 
   tana-outliner = pkgs.callPackage ./tana-outliner.nix { };
   gmail-mcp = pkgs.callPackage ./gmail-mcp.nix { };

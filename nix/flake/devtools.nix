@@ -37,6 +37,7 @@ let
 
   # All hooks in .pre-commit-config.yaml use this shared Nix tool environment.
   preCommitPackages = [
+    ducktapePkgs.agentplane-buf-breaking
     ducktapePkgs.ducktape-git-hooks
     ducktapePkgs.gazelle
     pkgs.pre-commit
@@ -45,7 +46,6 @@ let
     pkgs.statix
     ruffLatest
     pkgs.shfmt
-    pkgs.buf
     pkgs.buildifier
     pkgs.keep-sorted
     pkgs.gofumpt
