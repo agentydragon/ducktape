@@ -1330,7 +1330,7 @@ flowchart LR
     SAMPLER_READ_LOCKS[Conditional: shorten Store.Read transactions]
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: live route check for standard-mode routes]
-    SAMPLER_OPENAI_INCREMENTAL_INPUT[Unscheduled: evaluate incremental input for OpenAI Responses]
+    SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
     SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Unscheduled: evaluate Anthropic Message Threads]
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
@@ -1613,11 +1613,13 @@ Do not silently strip required tool behavior, retry arbitrary HTTP 400s with pro
 payloads, or replay already dispatched effects. Independent of the [deployed Anthropic adapter](../sampler/docs/anthropic_acceptance.md);
 no implementation or rollout is scheduled by this entry.
 
-### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — evaluate incremental input for OpenAI Responses
+### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
-**Unscheduled. No prerequisites.** Compare full input with `previous_response_id` plus new
-items on [direct and subscription routes](storage_representations.md#can-we-send-less-context-on-each-responses-call).
-Evaluate same-connection WebSocket continuation with `store: false`. Keep provider storage deferred.
+**In progress (operator request 2026-12-18).** [Plan](../sampler/plans/responses_continuation.md):
+Codex-style continuation as a route setting, HTTP `previous_response_id` for stored direct API
+routes first, then WebSocket through LLM ingress and LiteLLM for the subscription route. Open
+operator question: whether Langfuse should show each continued call's new items only or the
+full prompt.
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
 hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
