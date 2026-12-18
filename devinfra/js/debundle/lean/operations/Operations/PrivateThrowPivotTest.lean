@@ -10,10 +10,10 @@ open CoreJS.Machine.Suspending EsmSplit.Approaches.Operations
 
 private instance : DecidableEq World.probe.σ := inferInstanceAs (DecidableEq Unit)
 
-private def program (advanced : Bool) (v : Expr) : Program :=
+private def program (advanced : Bool) (v : Expr) (exports : List (Name × Name) := []) : Program :=
   let stop := (0, Stmt.throw v)
   let init := (1, Stmt.decl .const "hidden" (.bool true))
-  ⟨"entry", [⟨"entry", [], if advanced then [init, stop] else [stop, init], []⟩]⟩
+  ⟨"entry", [⟨"entry", [], if advanced then [init, stop] else [stop, init], exports⟩]⟩
 
 /-- Even the weakest machine comparison preserves a user throw. Changing
 fuel cannot turn a completed reference error into the Boolean throw. -/
@@ -32,9 +32,10 @@ private theorem different {p q : Program} {i j : Nat} {s t : State World.probe} 
 
 /-- A common primitive throw exposes the same snapshot across both
 executions. Making the changed binding a public root breaks the frame. -/
-private def primitive (arg : Expr) (expected : Val) : IO Unit := do
-  let p := program false arg
-  let q := program true arg
+private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO Unit := do
+  let exports := if alias then [("live","hidden")] else []
+  let p := program false arg exports
+  let q := program true arg exports
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
   let .exchanged _ result (some refusal) (.script work steps) := checked |
@@ -42,7 +43,6 @@ private def primitive (arg : Expr) (expected : Val) : IO Unit := do
   let steps := steps.materialize
   unless result.strength == .upToStop && steps == some [0] do
     throw (IO.userError "changed primitive-throw publication")
-  let .privateThrow _ := result | throw (IO.userError "private throw used the legacy comparison")
   let some ⟨cert⟩ := PrivateThrow.check? work steps | throw (IO.userError "missing private throw certificate")
   have _recursive := cert.holds []
   have _machine := cert.rows.machine World.probe [] 0
@@ -53,6 +53,10 @@ private def primitive (arg : Expr) (expected : Val) : IO Unit := do
     throw (IO.userError "changed refused exchange identities")
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private cell")
+  if alias then
+    for linked in [pair.before.linked, pair.after.linked] do
+      let cells ← IO.ofExcept (EntryExports.resolve "entry" linked)
+      unless cells.lookup "live" == some c do throw (IO.userError "lost live export identity")
   let allowed : HeapNode → Bool := fun
     | .obj a => a.region == globalObject.region
     | .cell _ => false
@@ -114,7 +118,7 @@ private def queued : IO Unit := do
 
 public def main : IO Unit := do
   primitive (.str "interrupted") (.str "interrupted")
-  primitive (.num 17) (.num 17)
+  primitive (.num 17) (.num 17) (alias := true)
   queued
   let p := program false (.var "hidden")
   let q := program true (.var "hidden")

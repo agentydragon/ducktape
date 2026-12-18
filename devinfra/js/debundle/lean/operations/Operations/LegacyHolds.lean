@@ -6,7 +6,6 @@ public import Operations.StringAppendAudit
 public import Operations.DenseAudit
 public import Operations.RecordRotationAudit
 public import Operations.RecordScalarAudit
-public import Operations.PrivateThrowAudit
 public import Operations.SeedReadPivotAudit
 public import Operations.PropertyReadAudit
 public import Operations.RegExpFactoryAudit
@@ -82,7 +81,6 @@ theorem BehaviorEvidence.holds {level : Strength} (evidence : BehaviorEvidence p
     level.Holds (HostPromise.Worlds ps) a b := by
   cases evidence with
   | initial same => subst same; exact Strength.Holds.refl _ _ _
-  | privateThrow hit => exact hit.holds ps
   | seed hit => exact hit.holds ps
   | linked certificate => exact certificate.holds
   | @replayed effective work ready boundary replay admitted =>
