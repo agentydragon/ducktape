@@ -11604,6 +11604,16 @@ lean_library(
     deps = [":operations_scalar_frames"],
 )
 
+assert_no_deps(
+    name = "literal_chain_imports_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean/operations:operations_guarded_seed$",
+        "//devinfra/js/debundle/lean/operations:operations_guarded_seed_pair$",
+        "//devinfra/js/debundle/lean/operations:operations_linked_seed_copies$",
+    ],
+    targets = ["//devinfra/js/debundle/lean/operations:operations_literal_chain"],
+)
+
 lean_proof_test(
     name = "literal_chain_axioms_test",
     modules = ["Operations.LiteralChain"],
