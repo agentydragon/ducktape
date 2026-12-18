@@ -23,6 +23,7 @@ public import Operations.SelectorCandidates
 public import Operations.SelectorCoverage
 public import Operations.SelectorOutput
 public import Operations.SelectorReadback
+public import Operations.SlicePlacement
 public import Operations.SelectorRealization
 public import Operations.SelectorResolution
 public import Operations.SelectorSpecTree
@@ -604,14 +605,14 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (authored : List (SelectorResolution.Checked files))
+    (root out work : System.FilePath) (files : GraphInput) (routes : List (NamedSlices.Routed files)) (intervals : Bool)
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
     (report : IO.Ref Receipt.History) (refusal : IO.Ref (Option LogRefusal))
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
+  let authored := routes.map (·.checked)
   let chunks := authored.map (·.chunk)
-  let intervals := chunks.any (·.intervalCatchall.isSome)
   if intervals then
     if sequentialMode || keepGoing || !excluded.isEmpty then
       throw (IO.userError "split_intervals requires one complete batch without exclusions")
@@ -666,16 +667,17 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     let comments ← IO.ofExcept (SpecComments.ofAuthored authored)
     publishGraph (comments := comments) guarantees ⟨names.state, evidence.down, source⟩ out work maxImportDepth
       (CoreJS.HostPromise.importMetaAbsentKeys promises) files.emptyMap originalParse
-      (fun tree actual => SelectorRealization.Staged authored excluded resolved run failed plan tree actual ∧
+      (fun tree actual => NamedSlices.Delivered routes excluded resolved run failed plan tree actual ∧
         ∀ config, guarantees.callback = some config →
           RegistrationConfig.Selected index keepGoing guarantees.expected plan config actual)
       (fun tree actual read report => do
         let ⟨staged⟩ ← SelectorRealization.stage initResult.property plan covered agree kept tree actual read
+        let ⟨delivered⟩ ← NamedSlices.deliver routes staged
         -- Only the full path proved the installation during physical readback.
         let ⟨verified⟩ ← if full : files.standIns = [] then
             pure (PLift.up ((staged.files full).readback report.matched))
           else names.state.checkReadback read report.matched
-        return ⟨⟨staged, by
+        return ⟨⟨delivered, by
           intro config selected
           obtain ⟨route, certified, full, pinned⟩ := permitted config selected
           obtain ⟨v, shared⟩ := report.registered config selected
@@ -803,7 +805,14 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
   unless boundSources.Nodup do throw (IO.userError "multiple authored chunks are bound to the same module")
   let files ← discover entry deps root standIns boundSources
     (CoreJS.HostPromise.importMetaAbsentKeys promises) emptyMap guarantees.frameMap.isSome guarantees.deployment.profile
-  let mut chunks : List (SelectorResolution.Checked files) := []
+  let fromSelector {α : Type} (r : Except SelectorOutput.SelectorRefusal α) : IO α := do
+    match r with
+    | .ok x => return x
+    | .error failure =>
+      selectorFailure.set failure.selectorFailure
+      throw (IO.userError failure.reason)
+  let mut routes : List (NamedSlices.Routed files) := []
+  let intervals := sources.any fun chunk => (modes.getD chunk .inlineInEntry).intervalCatchall.isSome
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -819,7 +828,7 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
     let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.source.toUTF8)
     let priority := (tree.config.importOrder.find? fun (id, _) => id == chunk).map (·.2) |>.getD #[]
     let chunkImports := (tree.config.chunkImports.find? (·.1 == chunk)).map (·.2)
-    let input := {
+    let input : SelectorCandidates.ChunkProgram := {
       chunk
       program := source.ast
       modules
@@ -828,16 +837,27 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       chunkImports
       mode := modes.getD chunk .inlineInEntry
     }
-    let (modules, resolved, matched) ← match SelectorResolution.resolveWithHelpers files file input with
-      | .ok resolved => pure resolved
-      | .error failure => do
-        selectorFailure.set failure.selectorFailure
-        throw (IO.userError failure.reason)
-    let intervalCatchall := matched.mode.intervalCatchall
-    let checked ← IO.ofExcept (SelectorResolution.certify files modules
-      { chunk, file, placement := resolved, intervalCatchall } matched)
-    chunks := chunks ++ [checked]
-  applyResolved promises name root out work files chunks chunkModules options.excluded.toList options.sequential keepGoing
+    let enabled := modules.toList.filterMap fun m =>
+      if m.spec.privateHelpers then some (m.canonicalPath.getD m.path) else none
+    let route ← if input.mode.intervalCatchall.isSome && !enabled.isEmpty && !guarantees.placementOnly &&
+        files.standIns.isEmpty && !options.sequential && !keepGoing && options.excluded.isEmpty &&
+        chunkImports.isNone && modules.all (·.spec.imports.isNone) then do
+      let origin ← fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
+      -- Proposal failure leaves the original checked ownership and diagnostics intact.
+      match NamedSlices.propose origin enabled with
+      | .ok slices =>
+        if slices.any (fun s => enabled.contains s.logicalOwner && s.logicalOwner != s.physicalOwner) then
+          IO.ofExcept (NamedSlices.projectSlices origin enabled slices)
+        else pure (.plain origin.checked)
+      | .error _ => pure (.plain origin.checked)
+    else do
+      let (modules, resolved, matched) ← fromSelector (SelectorResolution.resolveWithHelpers files file input)
+      let intervalCatchall := matched.mode.intervalCatchall
+      let checked ← IO.ofExcept (SelectorResolution.certify files modules
+        { chunk, file, placement := resolved, intervalCatchall } matched)
+      pure (.plain checked)
+    routes := routes ++ [route]
+  applyResolved promises name root out work files routes intervals chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)

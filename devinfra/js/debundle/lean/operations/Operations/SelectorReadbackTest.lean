@@ -3,7 +3,8 @@ module
 import Operations.StartupTransfer
 import Operations.GraphTrace
 import Operations.Reference
-import Operations.SelectorCoverage
+public import Operations.SelectorCoverage
+import Operations.SelectorRoutes
 import Operations.SelectorReadback
 import Operations.SelectorResolution
 import Operations.SelectorOutput
@@ -283,7 +284,84 @@ private def nested : IO Unit := do
 
 end EsmSplit.Approaches.Operations
 
+namespace EsmSplit.Approaches.Operations
+open Resolved SelectorReadback
+
+deriving instance DecidableEq for EsmSplit.ResolvedUnit, EsmSplit.ResolvedOwnership,
+  Resolved.ImportEntry, Resolved.Placement, ChunkPlacement, Move
+
+private def checkOriginDiagnostics : IO Unit := do
+  let js := "export function run(){return 1}"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource js)
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
+  let files ← IO.ofExcept (({} : GraphInput).push file)
+  let specFor := fun binding =>
+    let m := member "owner" binding binding
+    ({ chunk := "main", program := parsed.program, mode := .inlineInEntry
+       modules := #[{m with spec := {m.spec with privateHelpers := true}}], importOrder := #["owner"]
+       sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 js.toUTF8)) } :
+       SelectorCandidates.ChunkProgram)
+  let missing : SelectorCandidates.ModuleSpec := {
+    path := "owner"
+    spec := { privateHelpers := true, sourceMatches := #[{
+      matchSource := "function run(value) { return { result: EXPR }; }"
+      kind := .bindings ⟨.local "run", #[]⟩ }] } }
+  let spec := { specFor "run" with modules := #[missing] }
+  let .error fromResolver := SelectorResolution.resolveWithHelpers files entry spec |
+    throw (IO.userError "missing selector resolved")
+  let .error fromOrigins := SelectorResolution.certifyWithOriginsDetailed files entry spec |
+    throw (IO.userError "missing selector certified")
+  let some diagnostics := fromOrigins.selectorFailure | throw (IO.userError "missing selector diagnostics")
+  unless fromResolver.reason == fromOrigins.reason && fromResolver.selectorFailure == some diagnostics &&
+      diagnostics.compress.contains "no_match" do throw (IO.userError "lost original no-match outcome")
+  let .error mismatch := SelectorResolution.certifyWithOriginsDetailed files "absent.mjs" (specFor "run") |
+    throw (IO.userError "accepted origin from a different file")
+  unless mismatch.reason == "main: selector decisions belong to another source" && mismatch.selectorFailure.isNone do
+    throw (IO.userError mismatch.reason)
+
+private def explicitOrInferred : IO Unit := do
+  let js := "function h(){return 7;} function decoy(){return 7;} export function f(){return h();}"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource js)
+  let file ← IO.ofExcept (GraphModule.fromAST entry parsed.program)
+  let files ← IO.ofExcept (({} : GraphInput).push file)
+  let f := member "owner" "f" "f"
+  let inferH := { f with spec := { f.spec with privateHelpers := true } }
+  let h : AuthoredSpec.Member := {name := none, binding := {name := "h", kind := some .function_declaration}}
+  let pinH := {inferH with spec := {inferH.spec with members := inferH.spec.members.push h}}
+  let decoy := member "other" "decoy" "decoy"
+  let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 js.toUTF8)
+  let one : SelectorCandidates.ModuleSpec → IO (Bool × List ChunkPlacement × List Move) := fun choice => do
+    let spec : SelectorCandidates.ChunkProgram := {
+      chunk := "main", program := parsed.program, modules := #[choice, decoy], mode := .inlineInEntry
+      sourceSha256 := some digest, importOrder := #["owner", "other"] }
+    let result ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
+    let h : NamedSlices.Slice := ⟨"owner", "owner-part-0", [0]⟩
+    let d : NamedSlices.Slice := ⟨"other", "other", [1]⟩
+    let f : NamedSlices.Slice := ⟨"owner", "owner", [2]⟩
+    let check := NamedSlices.check result ["owner"]
+    unless (check [h,d,f]).isOk == (choice.spec.members.size == 1) do
+      throw (IO.userError "helper split disagrees with the original explicit pin")
+    for bad in [[d,f], [h,d,{f with units := [0,2]}], [h,{d with units := [2]},{f with units := [1]}],
+        [{h with physicalOwner := d.physicalOwner},d,f], [{h with physicalOwner := "owner-part-2"},d,f]] do
+      if (check bad).isOk then throw (IO.userError "accepted a missing, duplicate, or redirected helper")
+    let chunks := [result.checked.chunk]
+    let moves := (← IO.ofExcept (Resolved.steps files chunks [] [])).flatMap (·.moves)
+    return ((check [h,d,f]).isOk, chunks, moves)
+  let (inferred, c1, m1) ← one inferH
+  let (explicitPin, c2, m2) ← one pinH
+  unless inferred && !explicitPin do throw (IO.userError "wrong helper-only authorization")
+  if (c1,m1) = (c2,m2) then
+    let a ← IO.ofExcept (requested c1 m1)
+    let b ← IO.ofExcept (requested c2 m2)
+    unless a == b && a.any (fun row => row.target == moduleTarget entry "main" "owner" && row.units == [0,2]) do
+      throw (IO.userError "requested did not return exact shared owner ordinals")
+  else throw (IO.userError "complete requested arguments distinguish these specs")
+
+end EsmSplit.Approaches.Operations
+
 public def main : IO Unit := do
+  EsmSplit.Approaches.Operations.checkOriginDiagnostics
+  EsmSplit.Approaches.Operations.explicitOrInferred
   EsmSplit.Approaches.Operations.unclaimedWitness
   EsmSplit.Approaches.Operations.structuralWitness
   EsmSplit.Approaches.Operations.anonymousWitness

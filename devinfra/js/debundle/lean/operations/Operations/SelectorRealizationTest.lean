@@ -1,6 +1,7 @@
 module
 
 import Operations.SelectorRealization
+import Operations.SlicePlacement
 import Hash.Sha256.Fast
 import Hash.Sha256.Hex
 import NativeJs.Input
@@ -27,15 +28,17 @@ private def stage (root : System.FilePath) (label : String) (author : GraphState
 comparison. The physical checker must still validate the staged files. -/
 private def gate {ps input initial existing mode}
     (initialized : GraphState.init ps entry input = .ok initial)
-    (chosen : SelectorResolution.Checked input) (attempts : List Move)
+    (route : NamedSlices.Routed input) (attempts : List Move)
     (run : Selection initial existing mode) (failed : SelectorCoverage.Refusals run)
     (plan : Plan run facts true) (tree : Readback) : Except String Unit := do
+  let chosen := route.checked
   let ⟨covered⟩ ← SelectorCoverage.check [chosen] [] attempts run failed
   let ⟨agree⟩ ← SelectorReadback.check [chosen.chunk] run.moves
     (operations mode run.steps.toList) plan.names.state
   if kept : SelectorResolution.retained [chosen] run.moves = true then
     let ⟨proof⟩ ← SelectorRealization.stage initialized plan covered agree kept tree _ rfl
-    have _installed := proof.installed
+    let ⟨delivered⟩ ← NamedSlices.deliver [route] proof
+    have _installed := delivered.staged.installed
     return ()
   throw "wrong selector"
 
@@ -69,13 +72,54 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   | .ok initial =>
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
-    let staged := gate initialized chosen (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run) plan
+    let staged := gate initialized (.plain chosen) (steps.flatMap (·.moves)) run (SelectorCoverage.noneRefused run) plan
     IO.ofExcept (← stage root "pair" plan.names.state (fun tree => pure (staged tree)))
     let printed ← IO.FS.readFile (root / "pair" / "main/pair.mjs")
     unless printed.contains "first" && printed.contains "second" do
       throw (IO.userError "missing authorized aliases on the same unit")
 
+private def splitGate (root : System.FilePath) : IO Unit := do
+  let source := "function h(x){return x+1} const earlier=3; export const mid=40; export function read(){return h(mid)} const spare=2;"
+  let parsed ← IO.ofExcept (NativeJs.resolveSource source)
+  let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
+  let a := pin "api" "read" "read"
+  let owner := { a with spec := { a.spec with privateHelpers := true } }
+  let spec : SelectorCandidates.ChunkProgram :=
+    { chunk := "main", program := parsed.program, modules := #[owner, pin "other" "mid" "mid"],
+      importOrder := #["other","api","rest"], mode := .catchallIntervals "rest",
+      sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)) }
+  let origin ← IO.ofExcept (SelectorResolution.certifyWithOrigins input entry spec)
+  let old := origin.checked
+  let child := "api-part-0"
+  let projected ← IO.ofExcept (NamedSlices.project origin ["api"])
+  let chunk := projected.checked.chunk
+  let some routes := projected.slices | throw (IO.userError "missing slices")
+  if (NamedSlices.projectSlices origin ["api"] (routes.filter (·.physicalOwner != child))).isOk then
+    throw (IO.userError "lost an inferred route after proposal")
+  let logical := fun (key : String) => (routes.find? (·.physicalOwner == key)).map (·.logicalOwner)
+  unless logical child == some "api" && logical "rest-part-4" == some "rest" do
+    throw (IO.userError "incorrect logical route")
+  if (SelectorResolution.certify input old.modules chunk old.receipt).isOk then
+    throw (IO.userError "accepted unmoved helper pin")
+  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
+  let attempts := steps.flatMap (·.moves)
+  match initialized : GraphState.init [] entry input with
+  | .error why => throw (IO.userError why)
+  | .ok initial =>
+    let (run, _) ← IO.ofExcept ((executePreferred initial [] false [chunk] steps).mapError (·.refusal.reason))
+    let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
+    let verify := fun claims => gate initialized claims attempts run (SelectorCoverage.noneRefused run) plan
+    IO.ofExcept (← stage root "split" plan.names.state fun tree => do
+      IO.ofExcept (verify projected tree)
+      if (verify (.plain old) tree).isOk then throw (IO.userError "unprojected owner passed")
+      let path := moduleTarget entry "main" child
+      let empty ← IO.ofExcept (NativeJs.resolveSource "")
+      if (verify projected {tree with files := tree.files.insert path empty.program}).isOk then
+        throw (IO.userError "lost helper passed")
+      return .ok ())
+
 private def suite (root : System.FilePath) : IO Unit := do
+  splitGate root
   sharedDeclaration root
   let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"
   let modules := #[pin "left" "a" "first", pin "right" "b" "second"]
@@ -95,7 +139,7 @@ private def suite (root : System.FilePath) : IO Unit := do
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let edits ← IO.ofExcept ((edit run).mapError (·.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
-    let staged := gate initialized chosen attempts run (SelectorCoverage.noneRefused run) plan
+    let staged := gate initialized (.plain chosen) attempts run (SelectorCoverage.noneRefused run) plan
     let strict := SelectorRealization.check initialized [chosen] [] attempts run
       (SelectorCoverage.noneRefused run) edits
     IO.ofExcept (← stage root "all" edits.state fun tree => do
@@ -157,7 +201,7 @@ private def suite (root : System.FilePath) : IO Unit := do
         let failed := ((SelectorCoverage.noneRefused start).record refused).advance kept
         let survivor ← IO.ofExcept ((edit subset).mapError (·.reason))
         let selected ← IO.ofExcept ((planEdits subset facts true true).mapError (·.2.reason))
-        let stagedSubset := gate initialized chosen attempts subset failed selected
+        let stagedSubset := gate initialized (.plain chosen) attempts subset failed selected
         let verify := SelectorRealization.check initialized [chosen] [] attempts subset failed survivor
         IO.ofExcept (← stage root "subset" survivor.state fun tree => do
           IO.ofExcept (stagedSubset tree)

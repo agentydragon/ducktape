@@ -162,6 +162,56 @@ import_order: {main: [rest, left, right]}
   }
 });
 
+test("strict intervals split only the inferred private helper", async () => {
+  const root = path.join(tmp, "private-helper-runs");
+  const entry = path.join(root, "main.js");
+  const owners = path.join(root, "modules");
+  const spec = path.join(root, "config.yaml");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(
+    entry,
+    "function helper(x){return x+1} export const middle=40; export function quantile(){return helper(middle)}"
+  );
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
+import_order: {main: [rest, middle, quantile]}
+`
+  );
+  writeFileSync(path.join(owners, "main/middle.yaml"), "members: [{selector: {export: middle}}]");
+  const quantileSpec = path.join(owners, "main/quantile.yaml");
+  const config = "private_helpers: true\nmembers: [{selector: {export: quantile}}]";
+  writeFileSync(quantileSpec, config);
+  const split = (name) => run(name, { entry, owners, spec });
+  const good = split("private-helper-runs-good");
+  certified(good);
+  assert.deepEqual(Object.fromEntries(good.verdict.moves.map(({ owner, units }) => [owner, units])), {
+    "quantile-part-0": [0],
+    middle: [1],
+    quantile: [2],
+  });
+  assert.equal((await load(good.out, "main.js")).quantile(), 41);
+
+  // The fallback cannot trade an explicit pin for a helper-only sibling.
+  writeFileSync(
+    quantileSpec,
+    config + '\nsource_matches: [{match: "function pinned(x){return x+1}", bindings: [pinned]}]'
+  );
+  const refused = split("explicit-helper-part");
+  assert.equal(refused.status, 1);
+  assert.match(refused.verdict.reason, /interleaved modules/);
+  assert.equal(existsSync(refused.out), false);
+
+  writeFileSync(quantileSpec, config + '\nsource_matches: [{match: "const absent = 81;", bindings: [absent]}]');
+  const missing = split("missing-slice-claim");
+  assert.equal(missing.status, 1);
+  assert.deepEqual(missing.verdict.selectorFailure.counts, { no_match: 1 });
+  assert.equal(existsSync(missing.out), false);
+});
+
 function registrationCycle(label, order) {
   const root = path.join(tmp, label);
   const entry = path.join(root, "main.js");
