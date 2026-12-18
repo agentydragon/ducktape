@@ -1,10 +1,11 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/) recovers nineteen upstream files and
-four additional namespace registrations. Of 1,070 executable units, 526
-have specific owners and 544 remain in the `body` catchall. The public
-entry retains the export list.
+[handwritten YAML](modules/main/) recovers twenty upstream implementation
+files and four additional namespace registrations. Of 1,070 executable
+units, 531 have specific owners and 539 remain in the `body` catchall.
+The public entry retains the export list. The test uses `--renames=off`:
+“Named” counts bindings identified by the spec, not emitted renames.
 
 ## Ownership on this pin
 
@@ -27,6 +28,7 @@ entry retains the export list.
 | `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
 | `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
 | `v4/locales/be`                                 |     3 |     3 | Belarusian plural helper, error map and locale factory                |
+| `v4/classic/errors`                             |     5 |     5 | Error constructors, initializer, lazy method installer and set        |
 | `v4/classic/parse`                              |    12 |    12 | Public parse, encode and decode functions                             |
 | `v4/core/visit`                                 |     2 |     2 | Schema visitor and recursion marker                                   |
 | `v4/classic/deep-partial`                       |     1 |     1 | Partial object and union traversal                                    |
@@ -56,6 +58,14 @@ Belarusian credit-card text anchors the group.
 The [coercion selector](modules/main/v4/classic/coerce.yaml) follows the
 five namespace getters to the functions defined in `v4/classic/coerce.js`.
 The namespace object and registration account for the other two units.
+
+An [external source map](https://app.buildbuddy.io/invocation/feba7122-a2f8-4f44-90da-0d228678a55b)
+for the byte-identical entry attributes units 832–836 to `v4/classic/errors.js`.
+[Selecting the constructors with private helper inference](https://app.buildbuddy.io/invocation/d0cdcd41-d79c-4020-a901-1482a32835ca)
+moved only the two constructors. The [classic errors selector](modules/main/v4/classic/errors.yaml)
+also follows the installation of `format` to identify the initializer,
+`_lazyMethod` and `_installedErrorProtos`. The [placement comparison](https://app.buildbuddy.io/invocation/d87f6d35-e180-4fef-ac3d-7d64dc3badcd)
+shows that exactly these five units left the catchall.
 
 ## Selecting the implementations
 
@@ -91,32 +101,37 @@ The namespace object and registration account for the other two units.
 
 Registration installs getters without reading their targets. The
 [classic parse factories](modules/main/v4/classic/parse.yaml) take
-`$ZodRealError` immediately. Its constructor belongs to the catchall,
-as do later schemas that use the resulting functions. A single `body`
-module cannot run both before and after `v4/classic/parse`.
+`ZodRealError` from `v4/classic/errors` immediately. This is distinct
+from `$ZodRealError` in `v4/core/errors`. Later classic schemas that use the
+resulting parse functions still belong to the catchall.
 
 The [config](config.yaml) sets `split_intervals: true`. The CLI keeps
-the 24 named owners intact, splits the catchall into contiguous runs and
+the 25 named owners intact, splits the catchall into contiguous runs and
 infers imports from the public entry. The first run keeps the name `body`;
 later runs use `body-part-<first ordinal>`. Operations checks that the
 result has exactly the original startup order.
 
 ## Verification
 
-[Operations accepts this layout](https://app.buildbuddy.io/invocation/253cea33-e7ca-447d-8089-1650c0519f69)
+[Operations accepts this layout](https://app.buildbuddy.io/invocation/acf20ff0-9fc6-415f-948e-cc184dfc7bf7)
 with ordinary certified-startup mode, an `all-outcomes` guarantee, and
 normal reference completion. The test uses the
 existing explicit Zod reference assumptions: ECMAScript globals and
 `Object.freeze`, a Node error realm and string compilation, absence of
 `navigator`, and initially absent Zod global configuration and registry.
 It uses no browser profile, host mock, preview, or placement-only flag. These
-are test assumptions, not claims about all hosts.
+are test assumptions, not claims about all hosts. With just the ECMAScript
+promise, the [same placement](https://app.buildbuddy.io/invocation/d87f6d35-e180-4fef-ac3d-7d64dc3badcd)
+stopped during reference startup at `Error.captureStackTrace` without output.
 
 The independent Node consumer loads the original and emitted public entry in
 separate realms. It parses a record with ISO time and DateTime fields, then
 parses it again with `startedAt` omitted from the schema. It also compares
 `safeParse` failures, thrown `parse` issues and Zod's public error formatters.
-Node results do not serve as Operations proof evidence.
+In both isolated realms and ordinary Node ESM it calls a detached `addIssue`
+on a new error and a detached `flatten` on the original validation error.
+The two sets of field errors must stay independent. Node results do not
+serve as Operations proof evidence.
 
 ## Remaining work
 

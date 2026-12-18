@@ -22,7 +22,18 @@ const tests = {
 
 export function zodSmoke({ z }) {
   const schema = z.object({ name: z.string() });
-  return [schema.parse({ name: "sample" }), schema.safeParse({ name: 1 }).success];
+  const invalid = schema.safeParse({ name: 1 });
+  // Detached methods must stay bound to their own error, even after a second error is edited.
+  const { flatten } = invalid.error;
+  const other = new z.ZodError([]);
+  const { addIssue } = other;
+  addIssue({ code: "custom", path: ["name"], message: "taken" });
+  return [
+    schema.parse({ name: "sample" }),
+    invalid.success,
+    flatten((issue) => issue.code).fieldErrors,
+    other.flatten().fieldErrors,
+  ];
 }
 
 export async function smoke(name, modulePath) {

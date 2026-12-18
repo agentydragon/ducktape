@@ -116,11 +116,17 @@ bbr test --test_output=all \
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                             | Sort, group, bin and intersect data            |
 | [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files    | Render block and inline Markdown               |
 | [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules | Parse and stringify a configuration            |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: ten core files, three locales, four namespaces and two helpers  | Parse values and format validation errors      |
+| [Zod 4.6.7](zod/)           |     462,048 | Partial: 12 core files, five classic files and three locales             | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3, Marked and yaml replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
+
+The [D3 Polygon 3.0.2 run](https://app.buildbuddy.io/invocation/ce1e413d-6bd1-4484-b9a7-103a975911ec)
+uses the complete published minified ESM with renames off. Five export pins
+and three private binding pins place eight functions in six groups. The
+consumer builds a hull around an interior point and checks vertex order,
+area, perimeter, centroid and containment.
 
 If a selector fails, look above the assertion in the test log for the CLI's
 `selectorFailure` report. A generic declaration such as `var local;` can
@@ -128,14 +134,15 @@ match many bindings. Check both `body_index` and `binding`: several names
 can share a statement. [Pin the intended binding by a use site](../../operations/README.md#disambiguate-a-selector-by-its-use-site)
 such as a public getter.
 
-The [Zod layout](zod/MULTIFILE_LAYOUT.md) recovers the implementations in
-`v4/core/{util,core,errors,parse,regexes,checks,doc,versions,schemas,memoizer,compile}.js`
-and `v4/locales/{ar,az,be}.js`. Four namespace registrations and two
-bundle helpers also have their own modules. Of 1,070 executable units,
-544 still share the `body` catchall.
-The [strict test](https://app.buildbuddy.io/invocation/c88db9f0-7dc2-421a-90cf-c6359389dd93)
-checks startup and compares public behavior through the original and split
-entries.
+The [Zod layout](zod/MULTIFILE_LAYOUT.md) places 531 of 1,070 executable
+units outside the catchall, including four namespace registrations and two
+bundle helpers. The remaining 539 share the `body` runs. Both classic error
+constructors now live with their initializer, method installer and shared set.
+The [strict test](https://app.buildbuddy.io/invocation/acf20ff0-9fc6-415f-948e-cc184dfc7bf7)
+checks startup with the Zod realm assumptions and renames off, then compares
+public behavior through the original and split entries. With only the
+ECMAScript promise, [reference startup stopped](https://app.buildbuddy.io/invocation/d87f6d35-e180-4fef-ac3d-7d64dc3badcd)
+at `Error.captureStackTrace`.
 
 [Lodash](lodash/README.md) still stops during startup. Its separate preview
 compares public behavior but cannot count as a certified split.
