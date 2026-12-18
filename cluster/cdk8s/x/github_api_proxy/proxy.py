@@ -57,7 +57,6 @@ from cluster.cdk8s.gateway import GATEWAY_CLASS
 from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
-from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cert_manager.certificate import CertificatePrivateKey
 from cluster.cdk8s.providers.cilium.network_policy import Entity, IngressRule, NetworkPolicy
@@ -324,9 +323,9 @@ def _network_policy(scope: Construct) -> None:
         metadata=ApiObjectMetadata(name=_NAME, namespace=_NAMESPACE),
         endpoint_selector=_SERVICE.pods.selector,
         ingress=[
-            IngressRule.from_gateway(_SERVICE.pod_port),
-            # Scraped by the Alloy on this pod's node.
-            alloy_endpoints.NIXOS.admit(_METRICS.number),
+            # No rule for metrics scraping: the proxy runs only on OVH (Talos) nodes, where
+            # alloy-talos reaches it as the local host.
+            IngressRule.from_gateway(_SERVICE.pod_port)
         ],
         egress=[*cilium.open_internet_egress(ports=[80, 443], entities=(Entity.WORLD,))],
         # These non-public ranges can be outside Cilium's cluster identity set.

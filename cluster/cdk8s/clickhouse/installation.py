@@ -576,11 +576,8 @@ def networkpolicy_chart(app: App) -> Chart:
                     from_=_from_namespace(alloy_endpoints.CENTRAL.namespace, alloy_endpoints.CENTRAL.selector),
                     ports=_ports(client.HTTP.pod_port, _METRICS.number),
                 ),
-                # Scraped by the Alloy on each ClickHouse pod's node.
-                k8s.NetworkPolicyIngressRule(
-                    from_=_from_namespace(alloy_endpoints.NIXOS.namespace, alloy_endpoints.NIXOS.selector),
-                    ports=_ports(_METRICS.number),
-                ),
+                # No rule for metrics scraping: ClickHouse runs only on OVH (Talos) nodes, where
+                # alloy-talos reaches it as the local host.
                 k8s.NetworkPolicyIngressRule(
                     from_=_from_namespace("langfuse", {"app.kubernetes.io/name": "langfuse"}),
                     ports=_ports(client.HTTP.pod_port, client.NATIVE.pod_port),

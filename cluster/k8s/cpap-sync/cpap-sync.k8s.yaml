@@ -151,7 +151,7 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   annotations:
-    description: Only monitoring Alloy node agents may scrape the CPAP guest filesystem metrics; the sync Job retains its existing card-bridge access.
+    description: Only the sync Job may connect, to the card bridge. The node-local Alloy scrapes the guest filesystem metrics as the local host.
   name: guest-metrics-ingress
   namespace: cpap-sync
 spec:
@@ -167,14 +167,6 @@ spec:
       toPorts:
         - ports:
             - port: "18080"
-              protocol: TCP
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
               protocol: TCP
 ---
 apiVersion: monitoring.coreos.com/v1
