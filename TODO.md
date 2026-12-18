@@ -156,7 +156,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `fact_retention[_hours]`, `raw_body_retention[_hours]`, `retain_*_indefinitely` → `retention`: step 2,
         gate `4fd0bb9920`.
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2, gate `c2fcc2934d`.
-- [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2,
+- [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2 in progress (#26163),
       gate `c97ee25c46`.
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
       (`sandbox_controller.py` writes `enabled`) once every `environments` pod runs step 1.
