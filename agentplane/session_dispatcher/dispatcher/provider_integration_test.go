@@ -191,6 +191,38 @@ func TestProviderFanout(t *testing.T) {
 	}
 }
 
+func TestProviderReplayAfterExpiry(t *testing.T) {
+	queue, client := providerFixture(t)
+	ctx := t.Context()
+	id := providerWatch(t, queue, "a", "github", peertls.NotificationsURI)
+	decision := providerAccept(t, client, id)
+	request := &dispatcherpb.DeliverProviderObservationRequest{Provider: "github", SourceEventKey: "comment-1", Payload: []byte("payload"), SubscriptionIds: []string{id}}
+	// Dispatcher commits the event but the provider loses the reply.
+	if _, err := client.DeliverProviderObservation(ctx, request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := queue.DB.ExecContext(ctx, `UPDATE mailbox_subscription SET created_at=now()-interval '2 hours', expires_at=now()-interval '1 hour' WHERE subscription_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		key     string
+		outcome dispatcherpb.ProviderDelivery_Outcome
+		cursor  int64
+	}{
+		{"comment-1", dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED, decision + 1},
+		{"comment-2", dispatcherpb.ProviderDelivery_OUTCOME_EXPIRED, 0},
+	} {
+		request.SourceEventKey = tc.key
+		got, err := client.DeliverProviderObservation(ctx, request)
+		if err != nil || len(got.GetDeliveries()) != 1 || got.Deliveries[0].Outcome != tc.outcome || got.Deliveries[0].Cursor != tc.cursor {
+			t.Fatalf("%s after expiry: %v %v", tc.key, got, err)
+		}
+	}
+	if box, err := queue.GetMailbox(ctx, "a", testStoreCaller()); err != nil || box.LastCursor != decision+1 {
+		t.Fatalf("unexpected mailbox progress: %v %v", box, err)
+	}
+}
+
 func TestProviderAtomicRetry(t *testing.T) {
 	queue, client := providerFixture(t)
 	ctx := t.Context()

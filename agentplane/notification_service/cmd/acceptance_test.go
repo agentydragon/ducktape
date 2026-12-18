@@ -92,7 +92,7 @@ func (d *mailboxDispatcher) DeliverProviderObservation(ctx context.Context, r *d
 	if err != nil {
 		return nil, err
 	}
-	return &dispatcherpb.DeliverProviderObservationResponse{Deliveries: []*dispatcherpb.ProviderDelivery{{SubscriptionId: id, Outcome: dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED}}}, nil
+	return &dispatcherpb.DeliverProviderObservationResponse{Deliveries: []*dispatcherpb.ProviderDelivery{{SubscriptionId: id, Outcome: dispatcherpb.ProviderDelivery_OUTCOME_DELIVERED, Cursor: 1}}}, nil
 }
 
 func (openingDispatcher) ListSubscriptions(context.Context, *dispatcherpb.ListSubscriptionsRequest) (*dispatcherpb.ListSubscriptionsResponse, error) {

@@ -48,7 +48,6 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 	m.ready.Record(ctx, 0, m.labels)
 	for ctx.Err() == nil {
 		err := c.watch(ctx, provider, timeout, prepare, m)
-		m.ready.Record(context.WithoutCancel(ctx), 0, m.labels)
 		if ctx.Err() == nil {
 			m.disconnects.Add(ctx, 1, m.labels)
 		}
@@ -67,6 +66,11 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare, m *watchMetrics) error {
 	var workers sync.WaitGroup
 	defer workers.Wait()
+	// A cancelled worker can take time to drain. The snapshot is no longer
+	// current as soon as the stream ends, even while that work is outstanding.
+	defer func() {
+		m.ready.Record(context.WithoutCancel(ctx), 0, m.labels)
+	}()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := c.Dispatcher.WatchProviderSubscriptions(ctx, &pb.WatchProviderSubscriptionsRequest{Provider: provider})
@@ -165,7 +169,11 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 			} else if id := f.GetRemovedId(); id != "" {
 				remove(id)
 			} else if f.GetCaughtUp() != nil {
-				caughtUp = true
+				if !caughtUp {
+					caughtUp = true
+					slog.InfoContext(ctx, "provider watch ready", "provider", provider)
+					defer slog.InfoContext(context.WithoutCancel(ctx), "provider watch ended", "provider", provider)
+				}
 				m.sample(ctx, active, time.Now())
 			}
 		case now := <-tick.C:
@@ -223,8 +231,11 @@ func (c Client) Deliver(ctx context.Context, request *pb.DeliverProviderObservat
 		return nil, errors.New("missing provider delivery receipt")
 	}
 	for i, d := range deliveries {
-		if d.GetSubscriptionId() != request.SubscriptionIds[i] {
+		if d == nil || d.GetSubscriptionId() != request.SubscriptionIds[i] {
 			return nil, errors.New("provider delivery receipt mismatch")
+		}
+		if d.Cursor < 0 || (d.Outcome == pb.ProviderDelivery_OUTCOME_DELIVERED) != (d.Cursor > 0) {
+			return nil, errors.New("invalid provider delivery cursor")
 		}
 	}
 	return deliveries, nil
