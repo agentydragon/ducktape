@@ -1,0 +1,391 @@
+# Validating a fixed JavaScript split
+
+Can we move a balance and its writer into a dependency? The entry may
+still read the same live binding, yet see **15 instead of 10** if the
+dependency now runs the write before a snapshot. Answer two questions:
+does the whole layout link the same operations to the same cells, and
+does the resulting execution order preserve every required dependency?
+
+**Proposed algorithm.** Compare two complete linked schedules. Derive one
+effect summary per common action. Scan the source once with target positions
+to check conflicts. Use adjacent exchanges in the proof only. Require
+separate evidence of normal startup and of the files actually installed.
+This is a design for [PLAN](PLAN.md), not a new guarantee. [SPEC](../SPEC.md)
+governs acceptance; [migration](#migration) identifies existing checks.
+
+## Contract
+
+Start with one captured static entry, its complete reachable JavaScript,
+one handwritten YAML spec, paths and resolution rules, and explicit
+realm assumptions. Use strict file output, `--lower-all --renames=off
+--host-promise ecmascript`, no exclusions, stand-ins or partial success.
+Record any additional premises separately. Validate exactly the requested
+ownership, including interleaved owners. Do not search for a placement,
+change requests to make a proof pass, or assume a library is well behaved.
+
+For every such input that passes, return the staged tree and a verdict
+identifying the layout, entry, assumptions and evidence for all of:
+
+1. **Realization.** Every executable unit occurs once at its assigned
+   implementation owner. Public names resolve uniquely to corresponding
+   live cells. The staged files realize the checked graph.
+2. **Synchronous behavior.** For original and reinstalled CoreJS programs
+   `P,Q` under a common identity mapping, require
+   [all-outcomes](../EsmSplit/CoreJS/LinkedBehavior.lean):
+
+   ```text
+   ∀ world w satisfying the premises, presentation d, evaluator bound n,
+       runProgram w d n P = runProgram w d n Q
+   ```
+
+   This compares complete results, including states on exits that carry
+   them, throws, model stops and fuel exhaustion. Equal stops do not show
+   that either program finishes.
+
+3. **Startup.** For the selected presentation there exists an admitted
+   world and machine budget with equal checkpoints before jobs and a
+   common normal result after draining jobs. Require actual witnesses
+   [through readback](#publication). This makes no universal claim that
+   startup succeeds.
+
+These specialize the three claims of [PROOF_DESIGN](../PROOF_DESIGN.md).
+The spec defines source correspondence here. Inferring historical ownership
+would require independent provenance. Deployment covers the checked static
+files and entry under the stated resolver; later calls, other entry
+traversals, dynamic loading and browser cache behavior need their own
+contracts. A native consumer test samples such behavior.
+
+The proof starts with decoded artifacts. Applying it to JavaScript relies
+on input selection, YAML interpretation, parsing, scope annotation, lowering,
+CoreJS and host fidelity. Lean's kernel checks proofs; we also rely on the
+compiled checker, runtime, file operations and loader. Reusing the frontend
+can repeat a mistake. Check public behavior independently in Node. Neither a
+trace, a digest nor a serialized graph establishes a premise.
+
+## Representation
+
+Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
+checked facts for the next. Suggested records are logical proof inputs,
+not a new wire format.
+
+```text
+validate(capture, spec, premises):
+    S = index(lower(discover(capture)))
+    L = freeze(resolve(spec, S), S)
+    T = assemble(S, L)
+    P, Q = installAndLink(S), installAndLink(T)
+    A, B, actions = align(P, Q, L)
+    effects = summarize(A, actions, premises)
+    order = scan(A, B, effects)
+    exact = compose(P, Q, actions, effects, order)
+    startup = transfer(normalSource(P, premises), Q, order)
+    return publish(stage(T), L, Q, exact, startup)
+```
+
+**Index and freeze.** Key a unit by original chunk and ordinal. Store
+span, syntax, normalized body and source position. Index declarations by
+scope and slot, uses by syntax site (including deferred bodies), and
+record each reference target or ambient lookup. Keep spelling separate.
+Map declaration sites to runtime cells. [Repeated declarations](fixtures/cli/bindings_hoist/repeated.mjs)
+can share a `var` cell; count both initializer actions.
+Resolve selectors against this original index. Reject ambiguous, missing
+or conflicting claims. Build a total unit-to-owner vector, applying the
+unassigned policy only to unclaimed units. Keep request witnesses,
+pinned sites, public aliases and ordered edges. Use explicit `imports`
+and `chunk_imports` exactly, including empty lists. For omitted lists
+use the [authored derivation](README.md#moves-from-authored-selector-ownership);
+`import_order` alone does not specify traversal. Freeze before proving.
+
+**Assemble.** Group units in source order within each owner. Check the
+result against the vector, counting each original once. Label generated
+glue by the edge and declaration it serves; require a local rule for
+each change. Retain unchanged bodies, extract implementations, introduce
+only justified import/export boundaries. A re-export alone cannot own a
+declaration. These are the Retain, Extract and Boundary obligations in
+[PROOF_DESIGN](../PROOF_DESIGN.md). Compose them on the final graph:
+two moves may share an edge, even when neither intermediate graph links.
+
+**Install and link both graphs.** Include templates and realm setup.
+Instantiate module environments before evaluating bodies. Resolve cyclic
+imports and re-exports with the linker; reject unresolved or ambiguous
+required exports. Check every original module's public name-to-cell map.
+Check local shadowing, captures and mutability at every use. An import
+forwards a live cell but cannot become an assignment target. Distinguish
+a default expression's snapshot from a live default export.
+A snapshot needs its own cell and action; alias glue cannot replace it.
+
+```text
+visit(m):
+    if m entered: return
+    mark m entered
+    for dependency in orderedRequests[m]: visit(resolve(m, dependency))
+    append full linked rows of m in body order
+```
+
+Replay [entry traversal](../EsmSplit/ModuleOrder.lean) separately with
+fresh marks. In a cycle, entering before descent prevents a second visit;
+it does not initialize a lexical binding. Check hoisted functions and
+their closure environments, `var` initialized to `undefined`, uninitialized
+lexicals, heap identities and regions in the actual linked start states.
+Keep [bare requests](retained_entry_test.mjs) in their required slots
+when the last user moves. Reachability alone loses their order.
+
+**Align.** Require evidence that both starts give the same semantic state
+under the checked identities, for every admitted world and display. Map
+each full row to a distinct occurrence ID (unit, phase, substep). Check
+that the two lists `A,B` are permutations of the same IDs and each ID
+denotes the same action, including region, environment, code and module
+context. Prove setup and glue transport at the required bounds; reject
+unmatched work. Preserve full schedule emptiness and entry overhead.
+Prove that each installed execution agrees with its aligned list at
+the claimed bounds. Dropping an apparently inert row requires an exact
+law. Keep a destructuring initializer atomic unless a decomposition
+preserves single evaluation and earlier writes on abrupt exit. A different
+`import.meta.url` cannot be justified by equal syntax.
+
+## Effects
+
+Summarize in source order. A **known** row carries read and write sets
+`R,W` of resolved resources, a guard on incoming state, and a checked
+local update law. A **barrier** must keep its order relative to every
+other row, even one with empty sets. Use it when the action is identical
+but its effects resist analysis. Missing identity evidence fails alignment.
+
+Start with total scalar initializations and updates. Evaluate children
+in ECMAScript order. For a reference, use its resolved cell, initialization
+state and required permissions. For a binary operation, combine operand
+facts and require a proved primitive conversion and result. For assignment,
+keep the reference across the right side, then model PutValue. Union
+accesses, sequence only normal exits, and keep only guaranteed facts at
+joins. Unknown calls invalidate all facts they could change. Include
+function entry, captured reads at invocation, getters, conversion hooks,
+allocation, host actions and pending jobs or make the row a barrier.
+Creating a closure need not execute its body.
+
+Charge every guard dependency (even one affecting only fuel) to `R`, including the facts used to select
+the summary. Charge every possible change to `W`. Use common keys for
+aliases, conservatively overlapping sets for possible aliases, or a
+barrier. For example, two lexical names for one object can mask a write
+to a method. Treating a captured method as the entry intrinsic after
+that write would change the call. The same issue arises if a proof uses
+a numeric operand from one execution while another order could supply an
+object with a conversion hook.
+
+**Proof obligation.** Direct a dependency from earlier to later in `A`
+for any write/read, read/write or write/write overlap and for every pair
+involving a barrier. A cut `D` is a completed set closed under these
+predecessors. For each admitted world, display and bound, prove:
+
+- The aligned initial state satisfies `I(∅)`. For every cut and state
+  satisfying `I(D)`, each enabled known row's guard holds. Each normal
+  transition establishes `I(D ∪ {row})`. Record facts by their producer
+  (setup or dominating write), kill on possible overwrite, and carry
+  them only across proved frames. After a barrier, reestablish facts on
+  every normal or resumed path or keep dependent actions opaque.
+- For each known row, execution under its guard exhausts below a stable
+  threshold and otherwise completes normally, updating only `W` and
+  restoring the region. The guard, threshold and written values depend
+  only on the declared inputs. Require this law of the actual executor
+  with its bound convention; effect sets alone cannot prove it.
+
+A source-only guard is insufficient. In `const b = 1; const a = b`,
+moving the read before initialization loses the fact `b = 1` and throws.
+Track initialization as a write and the guard as a read. Prove cut
+invariance by induction on enabled steps, using conflict order on each
+resource to recover its latest producer. This is a theorem about summaries;
+the validator need not enumerate cuts.
+
+## Validation
+
+Use distinct IDs and one-based ranks. Keep the ID attaining each maximum
+for diagnostics. Default all maxima to zero.
+
+```text
+scan(A, B, effects):
+    require distinct(A) and distinct(B) and sameIDs(A, B)
+    pos = indexByID(B)
+    for id in A:
+        p = pos[id]
+        require barrier < p
+        if effects[id] is opaque:
+            require prefixMax < p
+            barrier = p
+        else:
+            R, W = effects[id].sets
+            for k in R union W: require writer[k] < p
+            for k in W:         require readers[k] < p
+            for k in R minus W: readers[k] = max(readers[k], p)
+            for k in W:         writer[k], readers[k] = p, 0
+        prefixMax = max(prefixMax, p)
+```
+
+**Order lemma.** For every accepted permutation and every source pair
+inverted by the target, both actions are known and neither writes what
+the other reads or writes. Induct over the source prefix. For each key
+the last writer bounds every preceding writer's rank. The maximum of
+that writer and all reader ranks since it bounds every touch. A new write
+must exceed both, so it can reset the readers. A read need only exceed
+the writer. A read-modify-write checks the old state before either update.
+A barrier exceeds everything earlier and everything later must exceed it.
+
+**Semantic lemma.** At any reached cut with two adjacent actions to
+exchange, both are enabled there: all dependencies go forward in both
+orders. Each preserves the other's guard and inputs. For a common per-row
+bound below either threshold both orders exhaust, provided exhaustion
+carries no distinguishing state. Otherwise the two disjoint updates
+commute on the full state. Require equal pair results at every relevant
+bound, including entry costs. If the executor observes remaining fuel
+or exposes partial effects, prove equality there or block the exchange.
+
+**Composition.** Fix the next target ID, pull it left across its remaining
+source predecessors, then recurse on the tail. Every crossing inverts
+an original pair. Each intermediate list respects dependencies, so the
+cut invariant applies. A common prefix that throws, stops or exhausts
+returns the identical exit without executing the pair. Following a
+normal prefix apply the semantic lemma and run the same suffix from
+equal states, including callbacks and pending jobs. This also handles
+an unchanged opaque suffix by congruence. Compose with alignment to get
+the synchronous equation. The validator builds neither a swap list nor
+the dependency graph.
+
+## Publication
+
+For startup, require a normal source execution and a transfer proof
+for the [machine checkpoint](Operations/StartupTransfer.lean) at that
+same world, display and budget. Reuse the order witness only with the
+machine's own transport and exchange laws. Include pending activations,
+closure environments and the job queue. From identical checkpoints
+prove identical FIFO drains to a normal final state. Evaluator equality
+alone supplies neither machine equality nor a normal run.
+
+Stage into a fresh tree. Check the exact paths and bytes; reuse a parse
+only for byte-identical files. Reparse changes, resolve imports relative
+to actual files, and reconstruct declarations, scopes and uses. Check
+freshness before restoring identities. Compare physical implementation
+slots, spellings, ordered requests, public aliases and generated glue
+against the frozen layout. Check both directions: every expected site
+with its multiplicity and every extra item against a closed set of
+glue rules. Reinstall templates and require the restored
+program to realize `Q`. Transfer both proofs to that installation before
+renaming the directory into place.
+
+On failure leave the destination untouched. Distinguish invalid intent
+or linkage, an unproved order (show both spans, ranks and resource or
+barrier), missing semantic evidence, failed startup and artifact mismatch.
+A conservative refusal need not exhibit different behavior. No weaker
+verdict, timeout or missing host reply discharges strict publication.
+
+## Worked layouts
+
+Follow the [arithmetic corpus](corpus_arithmetic_test.mjs) on
+[one source](fixtures/cli/arithmetic_order/entry.mjs). The orders below
+project to initializers for explanation. The new proof is prospective.
+
+```text
+source       base fee area balance before posted after
+independent  base fee balance before posted area after
+advance      base fee area balance posted before after
+```
+
+- [Independent](fixtures/cli/arithmetic_order/modules/independent/values.yaml):
+  the dependency owns five initializers. The entry retains `area` and
+  `after`. The product `6 * 7` writes only `area`. It can cross the
+  balance rows given the scalar laws. The snapshot reads `balance`
+  at rank 4 after initialization at 3. The update reads `fee` and
+  `balance`, then writes `balance` at 5, after that reader. Both
+  schedules expose `area = 42`, `before = 10` and `after = 15`.
+- [Advance](fixtures/cli/arithmetic_order/modules/advance/values.yaml):
+  the same snapshot stays in the entry. Its rank 6 exceeds the write's
+  rank 5. The write fails the reader check: the snapshot would see 15.
+- [Split](fixtures/cli/arithmetic_order/split.yaml): leaving a writer
+  behind would assign to an import. Reject at linking even if the ranks
+  look safe.
+
+## Rejected shortcuts
+
+- **Disproved:** checking each pair only in the initial state. Take
+  `var y = x & z; var x = 1; var z = 1`. From hoisted `undefined`
+  values, either assignment alone still leaves the other operand
+  converting to zero. Both pair checks with the read can pass. After
+  advancing `x`, advancing `z` changes `y` from 0 to 1. Include both
+  reads and prove each exchange at its actual cut.
+- **Disproved:** storing only the last source reader. For `R1 R2 W`
+  reordered to `R2 W R1` the ranks are `3 1 2`. Testing `1 < 2` loses
+  the first reader. Keep the maximum, 3.
+- **Disproved:** comparing active rows suffices for exact machine
+  behavior. [A declaration and an await](ENGINEERING_LOG.md#2026-12-17-the-first-machine-tick)
+  distinguish a stop from exhaustion at one tick.
+- **Insufficient:** topologically sorting imports leaves cycle entry and
+  sibling order unspecified. Certifying moves separately misses their
+  joint traversal. Testing final exports misses intermediate effects.
+
+## Cost
+
+For `n` rows, `k` resource keys and `a` total set entries, dense checked
+indices give `O(n + a)` scan time and `O(n + k)` auxiliary space, plus
+`O(n + a)` stored summaries. Balanced maps add logarithmic access cost.
+There can be quadratic inversions even with linear input. Dense alias
+sets can themselves cost `Θ(nk)`. Block a row if expansion exceeds budget.
+
+Intern keys densely, build ranks once and reject missing or duplicate
+entries. Do not size arrays by raw IDs. Assume constant-time lookups and
+in-place updates. Hash maps give expected bounds; collisions or copying
+a whole table per step can make a linear-size scan quadratic.
+
+These bounds exclude selector matching, linking and proof discovery.
+With indexed adjacency, one traversal costs linear time and space in
+modules plus requests. Repeated resolution through long re-export chains
+can be quadratic. Today's list-based traversal alone can be quadratic
+on a chain. Build scope indices in each side's own module order before
+matching. Charge syntax comparisons, free-use extraction and resolution
+per layout attempt. Naive path splitting can grow exponentially; join
+conservatively. Charge both frontend passes, staging bytes and bounded
+execution separately. JavaScript startup has no general completion bound.
+
+## Migration
+
+**Existing at afe81056.** [GraphState.check](Operations/Graph.lean)
+checks intent and links a candidate against the original installation.
+[checkUnder](Operations/Schedule.lean) tries ordered placement
+or exact exchange, with additional dense, seed and linked-row routes.
+[MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
+[StartupTransfer](Operations/StartupTransfer.lean) can reuse machine
+evidence or check the transfer separately. [Publication](Operations/Main.lean)
+combines [file checks](../EsmSplit/ModuleFiles.lean),
+[selector realization](Operations/SelectorRealization.lean) and
+[readback](Operations/GraphReadbackTrace.lean). These are separate
+pieces of evidence. The proposed scan and its composition proof are
+not established by these routes.
+
+**Replacement gates.** Follow [PLAN](PLAN.md). Fix the contract first.
+Develop representation and effect laws in parallel, then connect both
+to validation. Feed the same checked rows into startup and readback.
+Compare the two validators offline on identical linked inputs
+with bounded workloads before changing any publication decision. Compare verdict,
+strength, first failed obligation, owners, requests, public behavior
+and cost for both safe and unsafe controls and complete libraries.
+Explain every difference. A new acceptance needs an independent proof
+and a near miss. A lost safe case needs a missing law, not a passing
+refusal test.
+
+Replace explicit exchange planning in `checkUnder` for covered strict
+callers. Preserve cheap ordered validation. A successful scan must
+avoid forcing old scripts even in diagnostics or startup: reversal has
+quadratically many swaps and list prefix traversal per swap can make
+replay cubic. Remove the corresponding `ExchangeScript.Plan.toList` replay
+and redundant proofs only after the last consumer migrates. Audit other
+modes, tests and proof targets first. Keep the current evaluator theorem
+until a proved bridge or a separately approved contract change permits
+retirement. Run the [build guards and axiom audits](BUILD.bazel).
+
+## Design updates
+
+Change this document when a rule, invariant, proof boundary or cost
+assumption changes. Give the smallest distinguishing example, the old
+premise, its replacement and the evidence needed at the production
+caller. For example, the one-tick failure changes alignment; the two
+readers change the scan invariant. A new library exercising the same
+law belongs in the [engineering log](ENGINEERING_LOG.md), not another
+validator branch. Track implementation work in PLAN. Promote a proposal
+to existing only with the theorem, caller and positive and negative
+checks. Change SPEC explicitly before changing the advertised contract.
