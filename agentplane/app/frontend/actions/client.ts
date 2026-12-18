@@ -106,17 +106,28 @@ function actionStateJson(value: ActionState): string {
   return states[0];
 }
 
+// The service's largest page of ListActionRequests.
+const LIST_PAGE_SIZE = 128;
+
+/** Every request in `state` (or in any state), following the service's pages to the last. */
 export async function listActionRequests(
   state?: ActionState,
   fetcher: Fetcher = fetchWithLogin
 ): Promise<ActionRequest[]> {
-  const query = new URLSearchParams();
-  if (state !== undefined) query.set("state", actionStateJson(state));
-  const response = fromJsonString(
-    ListActionRequestsResponseSchema,
-    await fetchText(`${ACTIONS_PATH}/v1/action-requests${query.size ? `?${query}` : ""}`, {}, fetcher)
-  );
-  return response.actionRequests.map(validateActionRequest);
+  const requests: ActionRequest[] = [];
+  let cursor: string | undefined;
+  do {
+    const query = new URLSearchParams({ limit: String(LIST_PAGE_SIZE) });
+    if (state !== undefined) query.set("state", actionStateJson(state));
+    if (cursor !== undefined) query.set("cursor", cursor);
+    const response = fromJsonString(
+      ListActionRequestsResponseSchema,
+      await fetchText(`${ACTIONS_PATH}/v1/action-requests?${query}`, {}, fetcher)
+    );
+    requests.push(...response.actionRequests.map(validateActionRequest));
+    cursor = response.nextCursor;
+  } while (cursor !== undefined);
+  return requests;
 }
 
 export async function listActionGroups(): Promise<ActionGroup[]> {

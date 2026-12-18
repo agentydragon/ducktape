@@ -222,7 +222,7 @@ func (w *setWatch) snapshot() error {
 	chunk := snapshotChunk
 	page := store.ListFilter{States: w.states, Limit: &chunk}
 	for {
-		requests, err := w.service.store.List(w.ctx, w.principal, page)
+		requests, next, err := w.service.store.List(w.ctx, w.principal, page)
 		if err != nil {
 			return err
 		}
@@ -240,10 +240,10 @@ func (w *setWatch) snapshot() error {
 				w.shown[request.ID] = request.Version
 			}
 		}
-		if len(requests) < chunk {
+		if next == nil {
 			break
 		}
-		page.AfterID = &requests[len(requests)-1].ID
+		page.Cursor = next
 	}
 	return w.send(&action_servicepb.WatchActionRequestsResponse{
 		Frame: &action_servicepb.WatchActionRequestsResponse_SnapshotComplete{SnapshotComplete: &emptypb.Empty{}},

@@ -207,7 +207,7 @@ func TestHistoryCursorsSatisfyStoredContract(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := encodeCursor(historyPosition{At: at, ID: uuid.MustParse(vector.ID)}); got != vector.Cursor {
+			if got := encodeCursor(pagePosition{At: at, ID: uuid.MustParse(vector.ID)}); got != vector.Cursor {
 				t.Errorf("encodeCursor = %s, want %s", got, vector.Cursor)
 			}
 		})

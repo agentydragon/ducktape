@@ -107,6 +107,21 @@ describe("ActionRequests", () => {
     ).rejects.toThrow(`The Action Service returned an Identity caller without a ${field}.`);
   });
 
+  it("lists every request by following the service's pages to the last", async () => {
+    const rows = [request(ActionState.DECISION_PENDING, 1), request(ActionState.DECISION_PENDING, 2)];
+    const pages = [
+      { actionRequests: [toJson(ActionRequestSchema, rows[0])], nextCursor: "fake-cursor" },
+      { actionRequests: [toJson(ActionRequestSchema, rows[1])] },
+    ];
+    const cursors: Array<string | null> = [];
+    const listed = await listActionRequests(ActionState.DECISION_PENDING, async (input) => {
+      cursors.push(new URL(String(input), "https://test.invalid").searchParams.get("cursor"));
+      return Response.json(pages[cursors.length - 1]);
+    });
+    expect(listed.map((row) => row.id)).toEqual(rows.map((row) => row.id));
+    expect(cursors).toEqual([null, "fake-cursor"]);
+  });
+
   it("rejects an ActionRequest that has both known caller kinds", async () => {
     const row = request(ActionState.DECISION_PENDING, 5);
     row.callerIdentity = create(IdentitySchema, { name: "fake-identity", uid: "fake-identity-uid" });

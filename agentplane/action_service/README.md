@@ -336,8 +336,9 @@ Action output-schema metadata is added.
 `GET /v1/action-requests/{id}:watch` is the generated server stream, beginning with the current
 receipt and continuing on committed changes until the `until` condition holds or the client deadline
 ends. The MCP wait options above remain available to MCP callers. `GET /v1/action-requests` takes
-`limit` (1 through 128; without it every match is returned) and `after_id`, the last request the
-caller already has: the page starts after it in newest-first order, whatever `state` or
+`limit` (1 through 128; without it every match is returned) and one of two continuations: `cursor`,
+the previous page's `next_cursor` (absent on the last page), or `after_id`, the last request the
+caller already has. The page starts after that position in newest-first order, whatever `state` or
 `idempotency_key` filter applies, and an `after_id` the caller does not own is HTTP 404.
 
 Workflow: list identifiers, fetch one input schema if needed, submit once, then wait/read the
