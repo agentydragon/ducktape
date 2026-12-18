@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 
 import grpc
 from google.protobuf import json_format
+from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s_client
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_result, wait_fixed
@@ -405,7 +406,6 @@ async def go_history_service(
     policy_controllers: PolicyControllers,
     directory: Path,
     writer_namespaces: Sequence[str] = (WRITER.namespace,),
-    watch_lease_s: float = 300,
     sampler_service_actor: str | None = None,
     actions_delegation: delegation_pb2.ServiceDelegation | None = None,
     svid_ca: CertificateAuthority | None = None,
@@ -451,7 +451,7 @@ async def go_history_service(
             reader_service_callers=[APP_URI, CENTRAL_SAMPLER_URI],
             service_delegation=actions_delegation,
             policy_service=policy_service,
-            request_timeout_s=10,
+            request_timeout=Duration(seconds=10),
             rpc=_listener(f"fd:{reader_fd}", cert_file=server_cert, key_file=server_key, ca_file=ca_file),
             ingress=config_pb2.Ingress(
                 writer_namespaces=writer_namespaces,
@@ -463,8 +463,7 @@ async def go_history_service(
                 frame_queue_limit=16,
             ),
             # The fold also runs when a commit announces itself; the interval only bounds a missed notice.
-            fold_interval_s=0.05,
-            watch_lease_s=watch_lease_s,
+            fold_interval=Duration(nanos=50_000_000),
         )
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))
 

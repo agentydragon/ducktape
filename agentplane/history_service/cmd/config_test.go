@@ -101,12 +101,12 @@ func TestPolicyServiceIsRequiredAndMustBeACompleteMutualTLSCallerAsHistory(t *te
 }
 
 func TestSettingsFileValuesIgnoreGenericEnvironmentOverrides(t *testing.T) {
-	file := strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1) + "watch_lease_s: 1.5\nfold_concurrency: 7\n"
+	file := strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1) + "watch_lease: 1.5s\nfold_concurrency: 7\n"
 	c, err := loadTestConfig(t, file, settingPrefix+"FOLD_CONCURRENCY=9", settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9999")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := c.settings; s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || s.GetWatchLeaseS() != 1.5 || s.GetFoldConcurrency() != 7 {
+	if s := c.settings; s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || c.watchLease() != 1500*time.Millisecond || s.GetFoldConcurrency() != 7 {
 		t.Errorf("settings file values changed under environment overrides: %+v", c)
 	}
 	c, err = loadTestConfig(t, strings.Replace(requiredFile, "  writer_namespaces", "  settle_deltas: false\n  writer_namespaces", 1))
@@ -138,12 +138,12 @@ func TestNativeFrameReadBatchSizeLoadsFromFileAndIgnoresEnvironment(t *testing.T
 }
 
 func TestMigrationTimeoutIsReadFromTheSettingsFile(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile+"migration_timeout_s: 45\n", settingPrefix+"MIGRATION_TIMEOUT_S=90")
-	if err != nil || c.settings.GetMigrationTimeoutS() != 45 {
-		t.Fatalf("settings file timeout %v, error %v", c.settings.GetMigrationTimeoutS(), err)
+	c, err := loadTestConfig(t, requiredFile+"migration_timeout: 45s\n", settingPrefix+"MIGRATION_TIMEOUT=90s")
+	if err != nil || c.migrationTimeout() != 45*time.Second {
+		t.Fatalf("settings file timeout %v, error %v", c.migrationTimeout(), err)
 	}
-	for _, value := range []string{"0", "NaN", "86401", "invalid"} {
-		if _, err := loadTestConfig(t, requiredFile+"migration_timeout_s: "+value+"\n"); err == nil {
+	for _, value := range []string{"0s", "86401s", "invalid"} {
+		if _, err := loadTestConfig(t, requiredFile+"migration_timeout: "+value+"\n"); err == nil {
 			t.Errorf("settings file accepted migration timeout %q", value)
 		}
 	}
@@ -155,7 +155,7 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"zero queue":                       strings.Replace(requiredFile, "frame_queue_limit: 8", "frame_queue_limit: 0", 1),
 		"oversized commit":                 strings.Replace(requiredFile, "commit_byte_limit: 2097152", "commit_byte_limit: 4194305", 1),
 		"no writer namespaces":             strings.Replace(requiredFile, "  writer_namespaces: [test-agentplane]\n", "", 1),
-		"request timeout too long":         requiredFile + "request_timeout_s: 61\n",
+		"request timeout too long":         requiredFile + "request_timeout: 61s\n",
 		"fold page larger than served":     requiredFile + "fold_page_size: 1001\n",
 		"fold without concurrency":         requiredFile + "fold_concurrency: 0\n",
 		"zero native frame read batch":     requiredFile + "native_frame_read_batch_size: 0\n",

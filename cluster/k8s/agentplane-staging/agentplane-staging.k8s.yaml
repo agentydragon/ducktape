@@ -5500,8 +5500,6 @@ data:
         - /agentplane.history_service.HistoryService/ReadNativeFrames
         - /agentplane.history_service.HistoryService/FindSessions
         - /agentplane.history_service.HistoryService/WatchSessionSummaries
-    request_timeout_s: 15
-    migration_timeout_s: 600
     rpc:
       listen_address: 0.0.0.0:8080
       tls:
@@ -5530,9 +5528,11 @@ data:
       settle_deltas: true
     fold_concurrency: 4
     fold_page_size: 1000
-    fold_interval_s: 2
     native_frame_read_batch_size: 200
-    watch_lease_s: 300
+    request_timeout: 15s
+    migration_timeout: 600s
+    fold_interval: 2s
+    watch_lease: 300s
 immutable: false
 ---
 apiVersion: cilium.io/v2
