@@ -178,22 +178,52 @@
   );
 }
 
-.ui-mermaid-fullscreen-toggle {
+.ui-mermaid-expand {
   position: absolute;
   top: 0.25rem;
   right: 0.25rem;
   z-index: 1;
 }
 
-/* The fullscreen stage is only the backdrop; react-zoom-pan-pinch fits, pans and zooms
-   the diagram inside it. */
-.ui-mermaid-stage:fullscreen {
+.ui-mermaid-fullpage {
+  position: fixed;
+  inset: 0;
+  /* Matches the Mantine modal layer; app chrome sits far below (mobile drawer 30,
+     sticky headings 100+). */
+  z-index: 1000;
+  display: flex;
   background: var(--mantine-color-body);
+}
+
+.ui-mermaid-fullpage:focus {
+  outline: none;
+}
+
+.ui-mermaid-fullstage {
+  position: relative;
+  flex: 1;
   overflow: hidden;
 }
 
-.ui-mermaid-stage:fullscreen img {
-  width: calc(var(--mermaid-width) * 1px);
+/* Browser fullscreen promotes the stage to the top layer, where the page backdrop
+   no longer paints behind it. */
+.ui-mermaid-fullstage:fullscreen {
+  background: var(--mantine-color-body);
+}
+
+.ui-mermaid-fulltoolbar {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  z-index: 1;
+  display: flex;
+  gap: 0.25rem;
+}
+
+.ui-mermaid-fullstage img {
+  display: block;
+  max-width: none;
+  height: auto;
 }
 
 .ui-mermaid summary {
