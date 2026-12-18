@@ -18,6 +18,8 @@ def tag_or_unknown(field: str, known: Collection[str]) -> Callable[[Any], str]:
     fallback tag, for a union whose last member is tagged `UNKNOWN`."""
 
     def tag(value: Any) -> str:
+        # tag_or_unknown takes the discriminator field name as a parameter, so getattr with a
+        # default is the direct read off arbitrary union members.
         kind = value.get(field) if isinstance(value, dict) else getattr(value, field, None)
         return kind if isinstance(kind, str) and kind in known else UNKNOWN
 

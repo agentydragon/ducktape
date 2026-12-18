@@ -588,9 +588,12 @@ async def test_projection_epoch_replacement_retires_old_requests_and_preserves_d
                 variant = entity.WhichOneof("entity")
                 if variant == "item":
                     item = entity.item
-                    for field in ("text_ref", "arguments_ref", "output_ref"):
-                        if item.HasField(field):
-                            getattr(item, field).CopyFrom(rebuilt_reference(getattr(item, field)))
+                    if item.HasField("text_ref"):
+                        item.text_ref.CopyFrom(rebuilt_reference(item.text_ref))
+                    if item.HasField("arguments_ref"):
+                        item.arguments_ref.CopyFrom(rebuilt_reference(item.arguments_ref))
+                    if item.HasField("output_ref"):
+                        item.output_ref.CopyFrom(rebuilt_reference(item.output_ref))
                 elif variant == "confirmed_input" and entity.confirmed_input.HasField("input_ref"):
                     entity.confirmed_input.input_ref.CopyFrom(rebuilt_reference(entity.confirmed_input.input_ref))
                 elif variant == "command" and entity.command.HasField("input_ref"):

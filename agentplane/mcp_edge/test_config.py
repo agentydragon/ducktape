@@ -45,6 +45,8 @@ def _settings(**overrides: object) -> config_pb2.Settings:
             mode="off", call_timeout=Duration(seconds=5), sync_period=Duration(seconds=60)
         ),
     )
+    # Caller-defined kwargs are keyed by Settings field names; a wrong key fails loudly, so
+    # name-based assignment is the contract here.
     for name, value in overrides.items():
         if isinstance(value, Message):
             getattr(settings, name).CopyFrom(value)

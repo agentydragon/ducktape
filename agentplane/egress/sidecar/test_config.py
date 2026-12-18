@@ -100,7 +100,10 @@ def test_timeouts_are_required_positive(field: str, seconds: int | None) -> None
     settings = _settings()
     settings.ClearField(field)
     if seconds is not None:
-        getattr(settings, field).CopyFrom(Duration(seconds=seconds))
+        if field == "read_header_timeout":
+            settings.read_header_timeout.CopyFrom(Duration(seconds=seconds))
+        else:
+            settings.idle_timeout.CopyFrom(Duration(seconds=seconds))
     with pytest.raises(protovalidate.ValidationError):
         protovalidate.validate(settings)
 
