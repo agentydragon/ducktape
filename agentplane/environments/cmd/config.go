@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
@@ -81,31 +80,16 @@ func validateConfig(c config) error {
 func identityClaimsOwner(
 	settings *environmentsconfig.IdentityClaims, dial func() (identityclaims.Claims, error),
 ) (*sandboxclaims.Owner, error) {
-	requestTimeout, syncInterval, enabled, err := identityClaimsLimits(settings)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
+	if settings.GetDisabled() != nil {
 		return sandboxclaims.Disabled(), nil
+	}
+	enabled := settings.GetEnabled()
+	if enabled == nil {
+		return nil, errors.New("identity_claims must be enabled or disabled")
 	}
 	claims, err := dial()
 	if err != nil {
 		return nil, err
 	}
-	return sandboxclaims.New(claims, requestTimeout, syncInterval)
-}
-
-// identityClaimsLimits reads the enabled/disabled oneof, else the deprecated mode string and its flat limits.
-// CLEANUP(added 2026-12-17): read the oneof alone once mode is reserved.
-func identityClaimsLimits(settings *environmentsconfig.IdentityClaims) (requestTimeout, syncInterval time.Duration, enabled bool, err error) {
-	switch {
-	case settings.GetEnabled() != nil:
-		return settings.GetEnabled().GetRequestTimeout().AsDuration(), settings.GetEnabled().GetSyncInterval().AsDuration(), true, nil
-	case settings.GetDisabled() != nil || settings.GetMode() == "disabled":
-		return 0, 0, false, nil
-	case settings.GetMode() == "enabled":
-		return settings.GetRequestTimeout().AsDuration(), settings.GetSyncInterval().AsDuration(), true, nil
-	default:
-		return 0, 0, false, errors.New("identity_claims must be enabled or disabled")
-	}
+	return sandboxclaims.New(claims, enabled.GetRequestTimeout().AsDuration(), enabled.GetSyncInterval().AsDuration())
 }

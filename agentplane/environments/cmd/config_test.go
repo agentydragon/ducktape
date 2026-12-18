@@ -29,7 +29,7 @@ metrics_bind_address: ":9090"
 health_probe_bind_address: ":9091"
 runner_gateway_target: "environments.{namespace}.svc:8082"
 identity_claims:
-  mode: disabled
+  disabled: {}
 runner_security:
   mode: mtls
   tls:
@@ -73,7 +73,7 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 	}
 	want := &environmentsconfig.Settings{
 		PolicyService:          c.settings.GetPolicyService(),
-		IdentityClaims:         &environmentsconfig.IdentityClaims{Mode: proto.String("disabled")},
+		IdentityClaims:         &environmentsconfig.IdentityClaims{State: &environmentsconfig.IdentityClaims_Disabled_{Disabled: &environmentsconfig.IdentityClaims_Disabled{}}},
 		Namespace:              proto.String("agentplane"),
 		MetricsBindAddress:     proto.String(":9090"),
 		HealthProbeBindAddress: proto.String(":9091"),
@@ -130,20 +130,10 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 		"namespace":             "namespace: agentplane\n",
 		"runner_gateway_target": "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
 		"runner_gateway_tls":    runnerGatewayTLSSettings,
-		"identity_claims":       "identity_claims:\n  mode: disabled\n",
+		"identity_claims":       "identity_claims:\n  disabled: {}\n",
 		"runner_security":       "runner_security:\n  mode: mtls\n  tls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
 	}
 	cases := map[string]string{
-		"disabled with limits": strings.Replace(
-			validSettings, "  mode: disabled\n", "  mode: disabled\n  sync_interval: 60s\n", 1,
-		),
-		"enabled without limits": strings.Replace(
-			validSettings, "  mode: disabled\n", "  mode: enabled\n", 1,
-		),
-		"enabled with one limit": strings.Replace(
-			validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout: 5s\n", 1,
-		),
-		"unknown mode":       strings.Replace(validSettings, "  mode: disabled\n", "  mode: maybe\n", 1),
 		"malformed YAML":     "namespace: [unclosed\n",
 		"multiple documents": validSettings + "---\n{}\n",
 		"empty metrics bind address": strings.Replace(
@@ -316,61 +306,27 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the mode forms once mode is reserved.
-func TestIdentityClaimsOneofReadsLikeTheModeString(t *testing.T) {
-	for name, tc := range map[string]struct {
-		claims  string
-		enabled bool
-	}{
-		"enabled":       {"  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n", true},
-		"mode enabled":  {"  mode: enabled\n  request_timeout: 5s\n  sync_interval: 60s\n", true},
-		"disabled":      {"  disabled: {}\n", false},
-		"mode disabled": {"  mode: disabled\n", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  mode: disabled\n", tc.claims, 1)))
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			requestTimeout, syncInterval, enabled, err := identityClaimsLimits(c.settings.GetIdentityClaims())
-			if err != nil || enabled != tc.enabled || tc.enabled && (requestTimeout != 5*time.Second || syncInterval != time.Minute) {
-				t.Fatalf("identity claims = %v, %v, enabled %t, %v; want enabled %t", requestTimeout, syncInterval, enabled, err, tc.enabled)
-			}
-		})
+func TestEnabledIdentityClaimsLimits(t *testing.T) {
+	t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  disabled: {}\n", "  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n", 1)))
+	c, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits := c.settings.GetIdentityClaims().GetEnabled()
+	if limits.GetRequestTimeout().AsDuration() != 5*time.Second || limits.GetSyncInterval().AsDuration() != time.Minute {
+		t.Fatalf("unexpected limits: %v", limits)
 	}
 }
 
-func TestIdentityClaimsOneofRefusesBothFormsNeitherAndPartialLimits(t *testing.T) {
+func TestIdentityClaimsRequireStateAndPositiveLimits(t *testing.T) {
 	for claims, rule := range map[string]string{
-		"  mode: enabled\n  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n": "message.oneof",
-		"  {}\n":                                "message.oneof",
+		"  {}\n":                                "required",
 		"  enabled:\n    request_timeout: 5s\n": "required",
 		"  enabled:\n    request_timeout: 0s\n    sync_interval: 60s\n": "duration.gt",
-		"  disabled: {}\n  sync_interval: 60s\n":                        "identity_claims.limits",
 	} {
 		t.Run(strings.TrimSpace(claims), func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  mode: disabled\n", claims, 1)))
+			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  disabled: {}\n", claims, 1)))
 			_, err := loadConfig()
-			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, rule) {
-				t.Fatalf("rule IDs %v, want %s", rules, rule)
-			}
-		})
-	}
-}
-
-func TestIdentityClaimsRejectInvalidDurationLimits(t *testing.T) {
-	for name, claims := range map[string]string{
-		"Duration when disabled": "  mode: disabled\n  sync_interval: 60s\n",
-		"zero Duration":          "  mode: enabled\n  request_timeout: 0s\n  sync_interval: 60s\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  mode: disabled\n", claims, 1)))
-			_, err := loadConfig()
-			rule := "identity_claims.limits"
-			if name == "zero Duration" {
-				rule = "duration.gt"
-			}
 			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, rule) {
 				t.Fatalf("rule IDs %v, want %s", rules, rule)
 			}
@@ -379,7 +335,7 @@ func TestIdentityClaimsRejectInvalidDurationLimits(t *testing.T) {
 }
 
 func TestDisabledIdentityClaimsNeverDialPolicyService(t *testing.T) {
-	disabled := &environmentsconfig.IdentityClaims{Mode: proto.String("disabled")}
+	disabled := &environmentsconfig.IdentityClaims{State: &environmentsconfig.IdentityClaims_Disabled_{Disabled: &environmentsconfig.IdentityClaims_Disabled{}}}
 	owner, err := identityClaimsOwner(disabled, func() (identityclaims.Claims, error) {
 		t.Fatal("a disabled identity_claims dialed PolicyService")
 		return nil, nil
