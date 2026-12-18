@@ -165,7 +165,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Egress proxy** (`egress/config.proto`; readers also in `cluster/cdk8s/{haku_gitlab_ci,public_coder}`)
   - [ ] `*_seconds`, `decision_retention_days` → Duration: step 2 in progress (#26189), gate `07a3fd59c2`.
   - [ ] `github_author_timeout[_seconds]`, `github_stack_pr_lookup_parallelism`, `FeatureGates.github_api` →
-        `Settings.github_api`: step 2, gate `83777d0136`.
+        `Settings.github_api`: step 2 in progress (#26210), gate `83777d0136`.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, gate `6fd20062bc`;
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
