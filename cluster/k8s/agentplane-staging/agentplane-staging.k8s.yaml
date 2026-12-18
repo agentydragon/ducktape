@@ -6166,16 +6166,15 @@ data:
       "shutdown_budget": "55s",
       "lease": "60s",
       "gateway": {
-        "target": "environments.agentplane-staging.svc.cluster.local:8082",
+        "target": "runtime-gateway.agentplane-staging.svc.cluster.local:8082",
         "tls": {
           "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
-          "server_uri": "spiffe://agentplane/sandbox-controller",
+          "server_uri": "spiffe://agentplane/runtime-proxy",
           "cert_file": "/run/agentplane/workload-tls/tls.crt",
           "key_file": "/run/agentplane/workload-tls/tls.key",
           "client_uri": "spiffe://agentplane/central-sampler"
         }
-      },
-      "runtime_gateway_default": true
+      }
     }
 immutable: false
 ---
