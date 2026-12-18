@@ -30,19 +30,9 @@ signed blocks, opaque reasoning and source identity.
 ## Retire compatibility storage
 
 The [staging inventory](../../debug/2026_12_18_sampler_storage.md) measures the result and
-journal copies. Retire the remaining compatibility storage in this order.
-
-1. **Move provider control fields off intents.** Lease, retry, settlement and budget writes
-   already go through the typed step and attempt tables. Once those writers run on every
-   replica and are the rollback floor, compare the current step budget with the frontier and
-   all per-attempt status, deadline and suppression fields against the typed tables. Then
-   remove the projection triggers, old indexes and redundant provider columns. Preserve the
-   budgets of superseded attempts. Drop the temporary write views only after that removal is
-   on every replica and in every rollback image. Keep generic effects and settlement presence
-   distinct from provider-specific state.
-2. **Reduce response copies separately.** Follow the
-   [result comparison](../../plans/storage_representations.md#minimize-completed-results)
-   before changing promised evidence. No step here shortens journal or content retention.
+journal copies. Follow the [result comparison](../../plans/storage_representations.md#minimize-completed-results)
+before changing promised evidence. Preserve the distinction between generic effects, settlement
+presence and provider state. A superseded attempt can have a different budget from its step.
 
 For [background compaction](background_compaction.md), identify the precise prefix summarized
 and preserve later appends exactly once. Keep journal reclamation independent of continuation

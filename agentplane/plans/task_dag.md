@@ -2776,9 +2776,8 @@ The [December 15 replica comparison](../sampler/docs/journal_audit.md#december-1
 traced sampled differences to inline bodies versus matching digests; it is a historical snapshot.
 A fresh 4,096-tail preview found 112 quiescent Sessions and 14,732,988,555 encoded bytes, with
 zero protected. That preview measures candidates, not exact cursor coverage or proof. After the
-current History-only cleanup completes, repeat the exact audit and report matched bytes, exclusions
-and inspection limits. The former-writer preview, apply and verification jobs are complete; keep
-the current History scan under `HTTP_BODY_MIGRATION`. Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history)
+single-Session retry under `HTTP_BODY_MIGRATION` is verified, repeat the exact audit and
+report matched bytes, exclusions and inspection limits. Keep [protection](../sampler/README.md#protect-a-journal-prefix-in-history)
 out of the read-only audit. Check [reader and rollback compatibility](sampler_journal_retention.md#implementation-and-validation-gates)
 before issuing any proof. No Sampler journal entries are authorized for deletion.
 
@@ -2802,27 +2801,29 @@ The audit authorizes neither protection nor reclamation.
 
 ### `HTTP_BODY_MIGRATION` — verify the final History cleanup
 
-**Staging, December 18 UTC.** The first pass finished with zero failures and 1,081,417 bodies
-inside its seven-day window. The second pass started at 01:26 with retention disabled.
-Keep the 88 GiB archive guard. Check fresh disk metrics on pauses. Reconcile the final body
-count, writer exclusions, retained bodies and skipped ranges against the
+**Staging, December 18 UTC.** The History Job finished at 22:19. It replaced 1,079,976
+of the 1,081,417 retained bodies. All 1,441 busy bodies were in one Session. A guarded
+retry for that Session was submitted at 22:49. Check its terminal summary against the
 [migration checklist](storage_representations.md#complete-the-historical-http-body-migration).
-This does not authorize journal deletion.
+Resolve remaining skips before retiring the cleanup path. This does not authorize journal deletion.
 
 ### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
 
-**Draft [#25748](https://github.com/agentydragon/ducktape/pull/25748); hold the schema rollout** until
-the pinned Jobs have exited and the final scan is verified.
-Confirm the rollback images also work without either table. Drop only the detached body
-tables, then verify absence, retained cursors, digests and replay. Keep the shared journal
+**Hold the schema rollout** until the pinned Jobs have exited and the final scan is verified.
+[Draft #25748](https://github.com/agentydragon/ducktape/pull/25748) uses a Sampler version
+now taken by another migration. Use new migration numbers and refuse to drop a nonempty
+table under the same lock as the drop. Confirm the rollback images work without either
+table. Verify absence, retained cursors, digests and replay. Keep the shared journal
 guard. Backups remain disabled. Do not issue journal protections.
 
 ### `SAMPLER_EXPORT_COALESCING_TRIAL` — deferred staging experiment
 
 Keep the coalescing window at zero. The [WAL and backlog samples](storage_representations.md#wal-during-historical-cleanup)
 include migration traffic. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
-found too few total or fresh entries in 77% of packing attempts. After the HTTP cleanup, collect
-a fresh zero-window control and run the [Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
+found too few total or fresh entries in 77% of packing attempts. The short
+[window between Jobs](../debug/2026_12_18_sampler_storage.md#between-the-history-scan-and-its-retry)
+measured 41%. After cleanup, match the zero-window control to the workload of the
+[Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
 with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,
 packing thresholds and workload mix fixed. Compare append sizes, ordinary inserts and deletes
 per cursor, WAL per cursor, backlog and time from outbox commit to History and Thread visibility
