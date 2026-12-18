@@ -5,7 +5,7 @@ Run these from the repository root. The observations below are for
 Keep the [smallest public inputs](../../../docs/bug_reproductions.md) and
 link the passing test here when a fix lands.
 
-## Safe splits the checker refuses
+## Safe splits the checker refused at f3ef82896b73
 
 ### Move the writer of an initialized constant
 
@@ -26,13 +26,17 @@ bb run "//$p:operations" -- \
   --chunk main=literal.mjs "$spec/literal.mjs" "$scratch/out"
 ```
 
-The [strict check](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
-stops at operation 1: `unit 1 would introduce an assignment to imported binding initial`.
-In [the binding tests](../corpus_bindings_test.mjs), repeat the
-`literal.mjs` assertions with [config.yaml](../fixtures/cli/bindings_initialized/config.yaml)
-instead of `together.yaml`. Require certification, check that only `write`
-moved to `main/writer.mjs` and call both entries. Keep the mutable control:
-the original write succeeds there, so the same move must refuse without output.
+The [original strict check](https://app.buildbuddy.io/invocation/9939976b-283e-437a-b1dd-3a4dc178d627)
+stopped at operation 1: `unit 1 would introduce an assignment to imported binding initial`.
+
+**Fixed for the isolated literal writer.** The [binding regression](../corpus_bindings_test.mjs)
+uses [config.yaml](../fixtures/cli/bindings_initialized/config.yaml) to move only
+`write`. It checks that the entry re-exports the function from `main/writer.mjs`,
+then calls the original and split versions and checks the exception and value.
+Run `bbr test //devinfra/js/debundle/lean/operations:corpus_bindings_test`.
+The mutable control still requires refusal without output because the original
+write succeeds. The [raw closure counterexample](const_writer/README.md) still
+applies before [common lowering](../../SPEC.md#acceptance).
 
 ### Move a calculation ahead of an independent initializer
 
