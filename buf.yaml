@@ -4,10 +4,40 @@ modules:
   - path: .
     includes:
       - agentplane
+    # Not wired into any hook yet; see the draft PR for the open decision.
+    lint:
+      use:
+        - STANDARD
+      except:
+        # Packages are unversioned (`agentplane.app.config`); renaming one changes gRPC method paths.
+        - PACKAGE_VERSION_SUFFIX
+        # Packages follow the service, not the directory (`agentplane.action_service` spans
+        # `api/contracts`, `api/web_push`).
+        - PACKAGE_DIRECTORY_MATCH
+        - PACKAGE_SAME_DIRECTORY
+        - DIRECTORY_SAME_PACKAGE
+        # `go_package` follows the `go_proto_library` target (`appconfig`, `publicconfig`), not the proto package.
+        - PACKAGE_SAME_GO_PACKAGE
+        # Until every RPC has its own request and response message (agentplane/TODO.md).
+        - RPC_REQUEST_RESPONSE_UNIQUE
+        - RPC_REQUEST_STANDARD_NAME
+        - RPC_RESPONSE_STANDARD_NAME
+        # Service names are in gRPC method paths.
+        - SERVICE_SUFFIX
+      ignore_only:
+        # buf splits `GitHub` and wants `GIT_HUB_EVENT_NAME_*`; the values keep `GITHUB_EVENT_NAME_*`.
+        ENUM_VALUE_PREFIX:
+          - agentplane/notification_service/api/notifications/notifications.proto
   # Imported protos: the hook links these to the Nix-pinned copies in its temporary workspace
   # (nix/packages/agentplane-buf-breaking.nix); they never exist in the checkout.
   - path: .buf-deps/protovalidate
+    lint:
+      ignore:
+        - .buf-deps/protovalidate
   - path: .buf-deps/googleapis
+    lint:
+      ignore:
+        - .buf-deps/googleapis
 # Binary rules for every Agentplane proto. The hook adds WIRE_JSON for the protos read as JSON by field name.
 breaking:
   use:
@@ -15,17 +45,3 @@ breaking:
   except:
     # Moving one field into a new oneof is wire-safe, and buf can't tell a new oneof from an existing one.
     - FIELD_SAME_ONEOF
-# Proposed, not wired into any hook yet: STANDARD minus the rules that contradict the
-# package/directory layout. Remaining violations are listed in the draft PR for a decision.
-lint:
-  use:
-    - STANDARD
-  except:
-    # Packages are unversioned (`agentplane.app.config`); renaming one changes gRPC method paths.
-    - PACKAGE_VERSION_SUFFIX
-    # Packages follow the service, not the directory (`agentplane.action_service` spans `api/contracts`, `api/web_push`).
-    - PACKAGE_DIRECTORY_MATCH
-    - PACKAGE_SAME_DIRECTORY
-    - DIRECTORY_SAME_PACKAGE
-    # `go_package` follows the `go_proto_library` target (`appconfig`, `publicconfig`), not the proto package.
-    - PACKAGE_SAME_GO_PACKAGE
