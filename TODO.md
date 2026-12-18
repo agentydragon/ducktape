@@ -152,7 +152,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
         goes with the flat GitHub App fields below.
   - [ ] Flat GitHub App fields (`async_receipts` … `webhook_timeout`, incl. `wake_mode`/`wake_policy`) →
         `github.app`: step 3 (reserve all flat App fields, both wake forms included), gate step 2 (#25691) deployed.
-- [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2, gate `c2fcc2934d`.
+- [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2 in progress (#26157), gate `c2fcc2934d`.
 - [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2 in progress (#26163),
       gate `c97ee25c46`.
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
