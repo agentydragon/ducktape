@@ -177,7 +177,7 @@ func TestQueuedDeliveryThroughRuntimeProxy(t *testing.T) {
 	_, observerDone, _ := runObserver(t, server, runtimeDestination)
 	awaitConnection(t, server, sandboxUID, runtime.bootID, observerDone)
 
-	proxy := serveServer(t, server, server.RegisterProxy)
+	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); server.RegisterGateway(s) })
 	worker, err := service.NewDeliveryWorker(ctx, integrationDatabase.URL)
 	if err != nil {
 		t.Fatal(err)

@@ -22,10 +22,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 
 	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
-	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/environments/lifecycle"
 	environmentpb "github.com/agentydragon/ducktape/agentplane/environments/v1"
-	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/delegationconfig"
 	workloadgrpc "github.com/agentydragon/ducktape/agentplane/identity/auth/grpc"
@@ -189,9 +187,7 @@ func TestEveryReplicaServesAndFencesConcurrentResume(t *testing.T) {
 		RuntimeProxy: &environmentsconfig.RuntimeProxy{
 			RunnerSecurity:    mutualTLS(runtimeProxyCertificate),
 			Readers:           []string{peertls.AppURI},
-			SessionCallers:    []string{peertls.SessionsURI},
 			ControllerCallers: []string{peertls.SandboxControllerURI},
-			ExecutorCallers:   []string{peertls.CentralSamplerURI},
 		},
 	}
 	leaseDuration, renewDeadline, retryPeriod := 6*time.Second, 4*time.Second, time.Second
@@ -781,58 +777,12 @@ func assertRuntimeProxyAuthorization(t *testing.T, ca *peertlstesting.CA, server
 			}
 		}
 	}
-	for _, method := range grpcmethods.Of(executorpb.Executor_ServiceDesc) {
-		for _, caller := range callers {
-			ctx, cancel := callContext(t)
-			err := method.Call(ctx, connections[caller])
-			cancel()
-			want := codes.PermissionDenied
-			if caller == peertls.CentralSamplerURI {
-				want = codes.InvalidArgument
-			}
-			if got := status.Code(err); got != want {
-				t.Errorf("Runtime proxy %s caller %s: %v, want %s", method.Name, caller, err, want)
-			}
-		}
-	}
-
-	ctx, cancel := callContext(t)
-	encoded, err := auth.MarshalDelegation(&delegationpb.Delegation{
-		EffectiveCaller: &delegationpb.Delegation_Identity{Identity: &identitypb.Identity{Name: "delegated-owner", Uid: "test-identity-uid"}},
-		Provenance: &delegationpb.Delegation_Action{Action: &delegationpb.ActionProvenance{
-			RequestId: "00000000-0000-4000-8000-000000000001", ExecutionId: "00000000-0000-4000-8000-000000000002",
-		}},
-	})
-	if err != nil {
-		cancel()
-		t.Fatal(err)
-	}
-	delegated := metadata.AppendToOutgoingContext(ctx, auth.DelegationMetadataKey, string(encoded))
-	delegatedErr := grpcmethods.Method{Name: harnesshostpb.HarnessHost_CreateSession_FullMethodName}.Call(delegated, connections[peertls.SessionsURI])
-	cancel()
-	if status.Code(delegatedErr) != codes.PermissionDenied {
-		t.Fatalf("Runtime proxy accepted delegated service authority: %v", delegatedErr)
-	}
-
-	ctx, cancel = callContext(t)
-	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer ignored-token")
-	bearerErr := grpcmethods.Method{Name: harnesshostpb.HarnessHost_ListSessions_FullMethodName}.Call(ctx, connections[peertls.AppURI])
-	cancel()
-	if status.Code(bearerErr) != codes.Unauthenticated {
-		t.Fatalf("Runtime proxy accepted bearer metadata with an SVID: %v", bearerErr)
-	}
 }
 
 func runtimeProxyEnvironmentCaller(method string) string {
 	switch method {
 	case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 		return peertls.AppURI
-	case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName,
-		harnesshostpb.HarnessHost_SubmitInput_FullMethodName,
-		harnesshostpb.HarnessHost_ChangeModel_FullMethodName,
-		harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName,
-		harnesshostpb.HarnessHost_InterruptTurn_FullMethodName:
-		return peertls.SessionsURI
 	case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName,
 		environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName,
 		environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:

@@ -317,7 +317,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	if runtime.calls.Load() != 1 {
 		t.Fatal("Runtime call did not reach server")
 	}
-	publicConn := serveServer(t, g, g.RegisterExecutor)
+	publicConn := serveServer(t, g, g.RegisterGateway)
 	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{

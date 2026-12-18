@@ -272,8 +272,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	runtimeProxy := c.settings.GetEnvironmentService().GetRuntimeProxy()
 	if runtimeProxy == nil ||
 		runtimeProxy.GetRunnerSecurity().GetMode() != string(peertls.Insecure) || len(runtimeProxy.GetReaders()) != 0 ||
-		len(runtimeProxy.GetSessionCallers()) != 0 || len(runtimeProxy.GetControllerCallers()) != 0 ||
-		len(runtimeProxy.GetExecutorCallers()) != 0 {
+		len(runtimeProxy.GetControllerCallers()) != 0 {
 		t.Fatalf("runtime_proxy defaults or settings were lost: %v", runtimeProxy)
 	}
 
@@ -283,7 +282,7 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 		"missing runner security":  "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
 		"invalid security mode":    strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
 	}
-	for _, field := range []string{"readers", "session_callers", "controller_callers", "executor_callers"} {
+	for _, field := range []string{"readers", "controller_callers"} {
 		invalid[field+" service ID"] = environmentRuntimeProxySettings + "    " + field + ": [spiffe://agentplane/unknown]\n"
 	}
 	for name, runtimeProxySettings := range invalid {
