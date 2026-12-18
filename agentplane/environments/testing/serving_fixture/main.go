@@ -65,11 +65,11 @@ func run() error {
 	if certFile := os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_CERT"); certFile != "" {
 		runtimeProxy = &environmentsconfig.RuntimeProxy{
 			RunnerSecurity: &peertlsconfig.Security{
-				Mtls: &peertlsconfig.TLS{
+				Transport: &peertlsconfig.Security_Mtls{Mtls: &peertlsconfig.TLS{
 					CertFile: proto.String(certFile),
 					KeyFile:  proto.String(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_KEY")),
 					CaFile:   proto.String(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_PROXY_CA")),
-				},
+				}},
 			},
 			Readers:           split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_READERS")),
 			ControllerCallers: split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_CONTROLLER_CALLERS")),
