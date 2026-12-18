@@ -1,1 +1,1 @@
-main.mjs
+main.js

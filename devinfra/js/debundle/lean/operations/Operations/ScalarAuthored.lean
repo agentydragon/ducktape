@@ -24,7 +24,17 @@ structure Frozen where
   tree : AuthoredSpec.Tree
 
 def load (root : System.FilePath) (modules := "modules") : IO Frozen := do
-  return ⟨← IO.FS.readFile (root / entry), ← AuthoredSpec.loadTree (root / "config.yaml") (root / modules)⟩
+  let tree ← AuthoredSpec.loadTree (root / "config.yaml") (root / modules)
+  let inputRoot ← IO.ofExcept (AuthoredSpec.Yaml.getString tree.config.inputs "root")
+  let list ← IO.ofExcept (AuthoredSpec.Yaml.getString tree.config.inputs "js_list_path")
+  unless inputRoot == "." && list == "js-files.txt" do
+    throw (IO.userError "unexpected configured source root or list")
+  if (← IO.ofExcept (AuthoredSpec.Yaml.find? tree.config.inputs "embedded_loaders_path")).isSome then
+    throw (IO.userError "embedded loaders are outside this capture")
+  let some capture ← IO.getEnv "SCALAR_CAPTURE" | throw (IO.userError "missing configured source capture tool")
+  let read ← IO.Process.output { cmd := capture, args := #[(root / inputRoot).toString, (root / list).toString] }
+  unless read.exitCode == 0 do throw (IO.userError read.stderr)
+  return ⟨read.stdout, tree⟩
 
 def inputs (f : Frozen) : Except String (GraphInput × SelectorCandidates.ChunkProgram) := do
   let t := f.tree

@@ -1,5 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
 load("//devinfra/js/debundle/lean:executable_test.bzl", "executable_test", "test_runner")
 load("//devinfra/lint:linters.bzl", "eslint_test")
@@ -7030,11 +7031,28 @@ test_runner(
     ],
 )
 
+rust_binary(
+    name = "scalar_authored_capture",
+    testonly = True,
+    srcs = ["scalar_authored_capture.rs"],
+    edition = "2024",
+    deps = [
+        "//devinfra/js/debundle/artifacts:js_chunk",
+        "@crates//:anyhow",
+    ],
+)
+
 js_test(
     name = "scalar_authored_test",
-    data = [":scalar_authored_runner"] + glob(["fixtures/cli/scalar_authored/**"]),
+    data = [
+        ":scalar_authored_capture",
+        ":scalar_authored_runner",
+    ] + glob(["fixtures/cli/scalar_authored/**"]),
     entry_point = "scalar_authored_test.mjs",
-    env = {"SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)"},
+    env = {
+        "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
+        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
+    },
 )
 
 lean_proof_test(

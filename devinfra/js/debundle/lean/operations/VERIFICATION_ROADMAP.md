@@ -74,7 +74,8 @@ alone could miss.
 - [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
   `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
   batch must stage the selected input. Refuse a fifth executable unit,
-  swapped owners or reversed effective entry requests. Check the
+  swapped owners or reversed effective entry requests. Refuse a different capture
+  root, missing or extra listed source, or a swapped path with identical bytes. Check the
   [emitted exports](scalar_authored_test.mjs) in Node.
 
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
