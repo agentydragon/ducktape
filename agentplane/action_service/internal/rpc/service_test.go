@@ -189,6 +189,15 @@ func TestListingSelectsByStateOrKeyAndPagesNewestFirst(t *testing.T) {
 		}
 	}
 
+	firstPage, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(2)})
+	if err != nil || firstPage.NextCursor == nil {
+		t.Fatalf("the first page of two: %v, %v; want a next cursor", firstPage, err)
+	}
+	lastPage, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(2), Cursor: firstPage.NextCursor})
+	if err != nil || !slices.Equal(orderedIDs(lastPage.GetActionRequests()), []string{first.ID.String()}) || lastPage.NextCursor != nil {
+		t.Errorf("the page at the next cursor: %v, %v; want only %s and no next cursor", lastPage, err, first.ID)
+	}
+
 	others := s.submit(t, s.otherCaller, "test-others")
 	for name, after := range map[string]string{"an unknown request": uuid.NewString(), "another caller's request": others.ID.String()} {
 		_, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{AfterId: proto.String(after)})
@@ -257,6 +266,7 @@ func TestAMalformedRequestIsAnInvalidArgument(t *testing.T) {
 		"a page of no requests":                     list(&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(0)}),
 		"a page of 129 requests":                    list(&action_servicepb.ListActionRequestsRequest{Limit: proto.Int32(129)}),
 		"an after_id that is not a UUID":            list(&action_servicepb.ListActionRequestsRequest{AfterId: proto.String("test-not-a-uuid")}),
+		"a list cursor the service never gave":      list(&action_servicepb.ListActionRequestsRequest{Cursor: proto.String("test-not-a-cursor")}),
 		"a history page of no requests":             history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(0)}),
 		"a history page of 101 requests":            history(&action_servicepb.ListActionRequestHistoryRequest{Limit: proto.Int32(101)}),
 		"a cursor the service never gave":           history(&action_servicepb.ListActionRequestHistoryRequest{Cursor: proto.String("test-not-a-cursor")}),

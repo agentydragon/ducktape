@@ -32,7 +32,7 @@ import "agentplane/proto/identity.proto";
 //
 // An error carries the gRPC status code that names it. `UNAUTHENTICATED` is a bearer that is missing, invalid or
 // expired, or a workload's whose Identity no binding names; the answer does not say which. `INVALID_ARGUMENT` is
-// a malformed request, an invalid history cursor, arguments that do not satisfy the Action's schema, or a group and
+// a malformed request, an invalid cursor, arguments that do not satisfy the Action's schema, or a group and
 // Action this service cannot run. `NOT_FOUND` is a request that does not exist or that the caller may not read, or an
 // unknown Action in `GetAction`. `ALREADY_EXISTS` is an idempotency key the account already used. `PERMISSION_DENIED`
 // is a `decided_only` submission no policy decides, or an operator submitting or cancelling. `UNAVAILABLE` is a
@@ -70,9 +70,10 @@ service ActionService {
     option (google.api.http) = {post: "/v1/action-requests" body: "*"};
   }
 
-  // The requests the caller may read, newest first. `limit` bounds a page; continue with `after_id` set to the last
-  // request's `id`. Without `limit` every matching request is returned. An `after_id` that is unknown or that the
-  // caller may not read fails `NOT_FOUND`.
+  // The requests the caller may read, newest first. `limit` bounds a page; continue with `cursor` set to the previous
+  // page's `next_cursor`, or with `after_id` set to the last request's `id`; a page without `next_cursor` is the last.
+  // Without `limit` every matching request is returned. An `after_id` that is unknown or that the caller may not read
+  // fails `NOT_FOUND`.
   rpc ListActionRequests(ListActionRequestsRequest) returns (ListActionRequestsResponse) {
     option (google.api.http) = {get: "/v1/action-requests"};
   }
@@ -218,12 +219,17 @@ message ListActionRequestsRequest {
   optional string idempotency_key = 2;
   // At most this many requests, 1 to 128. Without it, every matching request is returned.
   optional int32 limit = 3;
-  // The `id` (UUID) of the last request already held; the page starts after it, newest first.
+  // The `id` (UUID) of the last request already held; the page starts after it, newest first. Not with `cursor`.
   optional string after_id = 4;
+  // The previous page's `next_cursor`. Opaque; absent for the first page. An invalid cursor fails `INVALID_ARGUMENT`.
+  // Not with `after_id`.
+  optional string cursor = 5;
 }
 
 message ListActionRequestsResponse {
   repeated ActionRequest action_requests = 1;
+  // Absent on the last page, and whenever the request had no `limit`.
+  optional string next_cursor = 2;
 }
 
 message ListActionRequestHistoryRequest {

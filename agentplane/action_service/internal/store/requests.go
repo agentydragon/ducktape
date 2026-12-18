@@ -528,20 +528,34 @@ type ListFilter struct {
 	// AfterID is the last request the reader already has: the page starts after it in newest-first order,
 	// wherever it sits relative to the other filters.
 	AfterID *uuid.UUID
+	// Cursor is the next cursor of the previous page. At most one of AfterID and Cursor is set.
+	Cursor *string
 }
 
-// List returns the requests the reader may see, newest first. A caller sees its own; an operator and a service
-// reader see every owner's.
-func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, error) {
+// List returns the requests the reader may see, newest first, and the cursor of the next page, which is nil on the
+// last page and whenever Limit is nil. A caller sees its own; an operator and a service reader see every owner's.
+func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, *string, error) {
 	var q query
 	conditions, err := q.visibleRequests(principal, filter.States)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if filter.Limit != nil && *filter.Limit < 1 {
-		return nil, invalid("limit must be at least 1")
+		return nil, nil, invalid("limit must be at least 1")
+	}
+	if filter.AfterID != nil && filter.Cursor != nil {
+		return nil, nil, invalid("after_id and cursor are mutually exclusive")
+	}
+	var after *pagePosition
+	if filter.Cursor != nil {
+		position, err := decodeCursor(*filter.Cursor)
+		if err != nil {
+			return nil, nil, err
+		}
+		after = &position
 	}
 	var requests []ActionRequest
+	var next *string
 	err = s.read(ctx, func(tx *sql.Tx) error {
 		if filter.IdempotencyKey != nil {
 			conditions = append(conditions, "idempotency_key = "+q.arg(*filter.IdempotencyKey))
@@ -551,20 +565,29 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 			if err != nil {
 				return err
 			}
-			conditions = append(conditions, "(created_at, id) < ("+q.arg(anchor.CreatedAt)+", "+q.arg(anchor.ID)+")")
+			after = &pagePosition{At: anchor.CreatedAt, ID: anchor.ID}
+		}
+		if after != nil {
+			conditions = append(conditions, "(created_at, id) < ("+q.arg(after.At)+", "+q.arg(after.ID)+")")
 		}
 		statement := `SELECT ` + requestColumns + ` FROM action_request` + where(conditions) + ` ORDER BY created_at DESC, id DESC`
 		if filter.Limit != nil {
-			statement += ` LIMIT ` + q.arg(*filter.Limit)
+			statement += ` LIMIT ` + q.arg(*filter.Limit+1)
 		}
 		rows, err := scanRequests(ctx, tx, statement, q.args...)
 		if err != nil {
 			return err
 		}
+		if filter.Limit != nil && len(rows) > *filter.Limit {
+			rows = rows[:*filter.Limit]
+			last := rows[len(rows)-1]
+			cursor := encodeCursor(pagePosition{At: last.CreatedAt, ID: last.ID})
+			next = &cursor
+		}
 		requests, err = attach(ctx, tx, rows)
 		return err
 	})
-	return requests, err
+	return requests, next, err
 }
 
 // Versions returns the version of each request the reader may see in one of states, or in any state when states is
@@ -675,7 +698,7 @@ func (s *Store) History(ctx context.Context, principal ReadPrincipal, page Histo
 	if page.Limit < 1 {
 		return nil, nil, invalid("limit must be at least 1")
 	}
-	var after *historyPosition
+	var after *pagePosition
 	if page.Cursor != nil {
 		position, err := decodeCursor(*page.Cursor)
 		if err != nil {
@@ -704,7 +727,7 @@ func (s *Store) History(ctx context.Context, principal ReadPrincipal, page Histo
 		if len(rows) > page.Limit {
 			rows = rows[:page.Limit]
 			last := rows[len(rows)-1]
-			cursor := encodeCursor(historyPosition{At: *last.HistoryAt, ID: last.ID})
+			cursor := encodeCursor(pagePosition{At: *last.HistoryAt, ID: last.ID})
 			next = &cursor
 		}
 		requests, err = attach(ctx, tx, rows)
@@ -787,14 +810,14 @@ func (s *Store) Events(ctx context.Context, id uuid.UUID, principal ReadPrincipa
 	return events, err
 }
 
-// historyPosition is where a history page ends.
-type historyPosition struct {
+// pagePosition is where a page of List or History ends.
+type pagePosition struct {
 	At time.Time
 	ID uuid.UUID
 }
 
 // encodeCursor writes the position as unpadded URL-safe base64 of `["<ISO 8601 time>", "<id>"]`.
-func encodeCursor(position historyPosition) string {
+func encodeCursor(position pagePosition) string {
 	layout := "2006-01-02T15:04:05-07:00"
 	if position.At.Nanosecond() != 0 {
 		layout = "2006-01-02T15:04:05.000000-07:00"
@@ -803,9 +826,9 @@ func encodeCursor(position historyPosition) string {
 	return base64.RawURLEncoding.EncodeToString([]byte(document))
 }
 
-func decodeCursor(cursor string) (historyPosition, error) {
+func decodeCursor(cursor string) (pagePosition, error) {
 	if utf8.RuneCountInString(cursor) > 1024 {
-		return historyPosition{}, invalid("invalid history cursor")
+		return pagePosition{}, invalid("invalid cursor")
 	}
 	document, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(cursor, "="))
 	var parts []string
@@ -813,12 +836,12 @@ func decodeCursor(cursor string) (historyPosition, error) {
 		err = json.Unmarshal(document, &parts)
 	}
 	if err != nil || len(parts) != 2 {
-		return historyPosition{}, invalid("invalid history cursor")
+		return pagePosition{}, invalid("invalid cursor")
 	}
 	at, atErr := time.Parse(time.RFC3339Nano, parts[0])
 	id, idErr := uuid.Parse(parts[1])
 	if err := errors.Join(atErr, idErr); err != nil {
-		return historyPosition{}, invalid("invalid history cursor")
+		return pagePosition{}, invalid("invalid cursor")
 	}
-	return historyPosition{At: at.UTC(), ID: id}, nil
+	return pagePosition{At: at.UTC(), ID: id}, nil
 }

@@ -36,11 +36,17 @@ func ids(requests []ActionRequest) []uuid.UUID {
 
 func (f fixture) list(t *testing.T, principal ReadPrincipal, filter ListFilter) []ActionRequest {
 	t.Helper()
-	requests, err := f.List(t.Context(), principal, filter)
+	requests, _ := f.listPage(t, principal, filter)
+	return requests
+}
+
+func (f fixture) listPage(t *testing.T, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, *string) {
+	t.Helper()
+	requests, next, err := f.List(t.Context(), principal, filter)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return requests
+	return requests, next
 }
 
 func TestListPagesNewestFirstAfterTheLastSeenRequest(t *testing.T) {
@@ -66,19 +72,26 @@ func TestListPagesNewestFirstAfterTheLastSeenRequest(t *testing.T) {
 
 	limit := 2
 	var seen []uuid.UUID
-	for {
-		filter := ListFilter{Limit: &limit}
-		if len(seen) > 0 {
-			filter.AfterID = &seen[len(seen)-1]
-		}
-		page := f.list(t, caller, filter)
+	var cursor *string
+	for pages := 1; ; pages++ {
+		page, next := f.listPage(t, caller, ListFilter{Limit: &limit, Cursor: cursor})
 		seen = append(seen, ids(page)...)
-		if len(page) < limit {
+		if next == nil {
+			if pages != 2 {
+				t.Errorf("four requests took %d pages of two", pages)
+			}
 			break
 		}
+		cursor = next
 	}
 	if !slices.Equal(seen, ids(newestFirst)) {
 		t.Errorf("pages of two joined to %v, want %v", seen, ids(newestFirst))
+	}
+	if got := f.list(t, caller, ListFilter{Limit: &limit, AfterID: &newestFirst[1].ID}); !slices.Equal(ids(got), ids(newestFirst[2:])) {
+		t.Errorf("a page after the second request = %v", ids(got))
+	}
+	if _, next := f.listPage(t, caller, ListFilter{}); next != nil {
+		t.Errorf("an unbounded list has a next cursor %q", *next)
 	}
 
 	// The position need not match the filters applied after it.
@@ -118,6 +131,8 @@ func TestListRefusesWhatItCannotPage(t *testing.T) {
 	foreign := f.submit(t, otherCaller, "foreign")
 	zero := 0
 	unknown := uuid.New()
+	malformed := "test-not-a-cursor"
+	cursor := encodeCursor(pagePosition{At: foreign.CreatedAt, ID: foreign.ID})
 
 	for name, test := range map[string]struct {
 		principal ReadPrincipal
@@ -128,9 +143,11 @@ func TestListRefusesWhatItCannotPage(t *testing.T) {
 		"unknown state":          {caller, ListFilter{States: []action_servicepb.ActionState{99}}, ErrInvalid},
 		"another owner's anchor": {caller, ListFilter{AfterID: &foreign.ID}, ErrNotFound},
 		"unknown anchor":         {caller, ListFilter{AfterID: &unknown}, ErrNotFound},
+		"malformed cursor":       {caller, ListFilter{Cursor: &malformed}, ErrInvalid},
+		"anchor and cursor":      {caller, ListFilter{AfterID: &foreign.ID, Cursor: &cursor}, ErrInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := f.List(t.Context(), test.principal, test.filter); !errors.Is(err, test.want) {
+			if _, _, err := f.List(t.Context(), test.principal, test.filter); !errors.Is(err, test.want) {
 				t.Errorf("got %v, want %v", err, test.want)
 			}
 		})
@@ -292,7 +309,7 @@ func TestHistoryListsRequestsThatLeftPendingNewestTransitionFirst(t *testing.T) 
 		t.Errorf("a full last page = %d requests, next %v", len(page), next)
 	}
 	page, next := f.history(t, HistoryPage{Limit: 4})
-	if next == nil || *next != encodeCursor(historyPosition{At: historyAt(page[3]), ID: page[3].ID}) {
+	if next == nil || *next != encodeCursor(pagePosition{At: historyAt(page[3]), ID: page[3].ID}) {
 		t.Errorf("next cursor %v does not end at the last request", next)
 	}
 

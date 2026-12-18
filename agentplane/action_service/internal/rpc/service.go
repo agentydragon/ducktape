@@ -77,7 +77,7 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 	if err != nil {
 		return nil, err
 	}
-	filter := store.ListFilter{States: states, IdempotencyKey: request.IdempotencyKey}
+	filter := store.ListFilter{States: states, IdempotencyKey: request.IdempotencyKey, Cursor: request.Cursor}
 	if filter.Limit, err = limit("limit", request.Limit, maxListLimit); err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 		}
 		filter.AfterID = &after
 	}
-	requests, err := s.store.List(ctx, grpcgate.Admitted(ctx).Principal, filter)
+	requests, next, err := s.store.List(ctx, grpcgate.Admitted(ctx).Principal, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +96,7 @@ func (s *Service) ListActionRequests(ctx context.Context, request *action_servic
 	if err != nil {
 		return nil, err
 	}
-	return &action_servicepb.ListActionRequestsResponse{ActionRequests: views}, nil
+	return &action_servicepb.ListActionRequestsResponse{ActionRequests: views, NextCursor: next}, nil
 }
 
 func (s *Service) ListActionRequestHistory(ctx context.Context, request *action_servicepb.ListActionRequestHistoryRequest) (*action_servicepb.ListActionRequestHistoryResponse, error) {
