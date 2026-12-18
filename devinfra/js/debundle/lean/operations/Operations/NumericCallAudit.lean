@@ -1,6 +1,7 @@
 module
 
 public import Operations.NumericCall
+import Operations.NullaryWriterAudit
 public import EsmSplit.CoreJS.Eval
 import EsmSplit.CoreJS.EvalLiteralValue
 
@@ -63,25 +64,59 @@ theorem Checked.eval {s : State World.probe} {callee : Val} {arg : Float}
       if k < h.evalCost then .fuel else .ok h.value (linkState w d h.post) := by
   obtain ⟨v, post, mc, ec, _, saved⟩ := h
   cases saved with
-  | @ret a o label self params body site closed inner post cells cost depth value
-      target found plain code arity ha hn entered read height =>
+  | @ret a o label self params stmts body site closed inner initial post steps levels cells cost depth value
+      target found plain code arity ha hn entered update read height =>
     subst callee
-    have entry := FunctionEntry.enter_from_probe w d arity ha hn rfl rfl rfl entered
+    have entry := FunctionEntry.enter_from_probe w d arity ha hn
+      (by cases update <;> rfl) (by cases update <;> rfl) (by cases update <;> rfl) entered
     have obj : (linkState w d s).objAt a = some o := found
     dsimp only
     cases k with
     | zero => rfl
     | succ n =>
       rw [callFn_local obj plain code rfl rfl]
-      change (enterFunction (.mk label .normal self params [.ret body] site) closed .undef [.num arg] >>= fun e =>
-        execStmts n e [.ret body] >>= Flow.functionResult) _ = _
+      change (enterFunction (.mk label .normal self params stmts site) closed .undef [.num arg] >>= fun e =>
+        execStmts n e stmts >>= Flow.functionResult) _ = _
       rw [M.bind_apply, entry]
-      match n with
-      | 0 | 1 => rfl
-      | k+2 =>
-        simp only [execStmts, continueBody, CoreJS.execStmt, map_eq_pure_bind, M.bind_apply,
-          result read height w d k, Nat.add_lt_add_iff_right]
-        by_cases h : k < depth <;> simp only [h, ↓reduceIte] <;> rfl
+      cases update with
+      | none =>
+        match n with
+        | 0 | 1 => rfl
+        | k+2 =>
+          simp only [execStmts, continueBody, CoreJS.execStmt, map_eq_pure_bind, M.bind_apply,
+            result read height w d k, Nat.zero_add, Nat.add_lt_add_iff_right]
+          by_cases h : k < depth <;> simp only [h, ↓reduceIte] <;> rfl
+      | @add x cell old delta bound live =>
+        match n with
+        | 0 | 1 => rfl
+        | 2 => rw [ite_eq_left (by omega)]; rfl
+        | 3 =>
+          have pos : 0 < depth := by
+            by_cases low : 0 < depth
+            · exact low
+            have zero := result read height w d 0
+            rw [ite_eq_right low, evalExpr] at zero
+            contradiction
+          rw [ite_eq_left (by omega)]
+          rfl
+        | k+4 =>
+          let t := linkState w d initial
+          let newVal := Val.num (old + delta)
+          have written : execStmt (k+3) inner (.expr (.assignOp (.var x) .add (.num delta))) t =
+              .ok .normal (t.assign cell newVal) := by
+            simp only [execStmt, M.bind_apply, NullaryWriter.incrementEval (s := t) bound live delta (k+2),
+              ite_eq_right (show ¬ k+2 < 2 by omega)]
+            rfl
+          change (continueBody (execStmt (k+3) inner _) (execStmts (k+3) inner [.ret body])
+            >>= Flow.functionResult) t = _
+          have returned : evalExpr (k+1) inner body (t.assign cell newVal) =
+              if k+1 < depth then .fuel else .ok v (t.assign cell newVal) := result read height w d (k+1)
+          simp only [continueBody, M.bind_apply, written]
+          simp only [execStmts, continueBody, execStmt, map_eq_pure_bind, M.bind_apply, returned]
+          by_cases low : k+1 < depth
+          · simp only [ite_eq_left low, ite_eq_left (show k+4+1 < 1+depth+3 by omega)]
+          · simp only [ite_eq_right low, ite_eq_right (show ¬k+4+1 < 1+depth+3 by omega)]
+            rfl
 
 end EsmSplit.Approaches.Operations.NumericCall
 

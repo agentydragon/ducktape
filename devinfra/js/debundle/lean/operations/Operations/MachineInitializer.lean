@@ -113,15 +113,15 @@ theorem value_ok {s t : State w} {m : M w Val} {v : Val} (ok : m s = .ok v t)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
   rfl
 
-/-- A lexical call with no arguments spends six ticks reaching dispatch. A pure
-reply at its cutoff can initialize the destination if three resume ticks remain. -/
-theorem callBudget {s : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val} {mutable : Bool}
+/-- A lexical call with no arguments spends six ticks reaching dispatch. After
+dispatch succeeds, initialize the destination in the returned store. -/
+theorem callBudget {s t : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val} {mutable : Bool}
     {cost : Nat} (enough : 3 ≤ cost) (linked : env.vars.lookup f = some src)
     (cell : s.cellAt src = some ⟨some callee, mutable⟩)
-    (dispatch : ∀ k, Machine.call k callee .undef [] s = if k < cost then .fuel else .ok v s)
+    (dispatch : ∀ k, Machine.call k callee .undef [] s = if k < cost then .fuel else .ok v t)
     (x : Name) (fuel : Nat) :
     Machine.execStmt fuel env (.decl .const x (.call (.var f) [])) s =
-      if fuel < cost + 6 then .fuel else (initVar env x v >>= fun _ => pure .normal) s := by
+      if fuel < cost + 6 then .fuel else (initVar env x v >>= fun _ => pure .normal) t := by
   have read : readVar env f s = .ok callee s := by
     simp only [readVar, linked, M.bind_apply, getState, cell]
     rfl
@@ -144,7 +144,7 @@ theorem callBudget {s : State w} {src : Addr} {env : Env} {f : Name} {callee v :
           ite_eq_left (show k+3+3 < cost + 6 by omega)]
       · rw [ite_eq_right low] at called
         simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < cost + 6 by omega)]
-        have done := congrFun (finish (w := w) env .const x v (k-3)) s
+        have done := congrFun (finish (w := w) env .const x v (k-3)) t
         rw [show k-3+3 = k by omega] at done
         simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
           Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done

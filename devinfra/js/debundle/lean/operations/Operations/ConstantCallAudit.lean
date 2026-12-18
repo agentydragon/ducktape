@@ -1,5 +1,6 @@
 module
 
+public import Operations.NullaryWriterAudit
 public import Operations.NumericCallAudit
 public import Operations.ConstantCallPlacement
 public import Operations.LexicalExchange
@@ -111,6 +112,23 @@ private theorem Replayed.eval {s u t m e} (h : Replayed s u t m e) (w : World) (
         evalExpr_literalValue lit, pure_bind, modifyState, M.bind_apply, initVar, bound,
         show ¬k+2 < 2 by omega, ↓reduceIte]
       rfl
+  | @writer id env f x src fn mutable dest linked live target call =>
+    let active := {linkState w d s with region := id+1}
+    have read : readVar env f active = .ok fn active := by
+      have cell : active.cellAt src = _ := live
+      simp only [readVar, linked, M.bind_apply, getState, cell]
+      rfl
+    dsimp only [active] at read
+    match fuel with
+    | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
+    | k+3 =>
+      have args : (evalArgs (k+1) env [] : M w _) = pure [] := rfl
+      have run : callFn (k+1) fn .undef [] {linkState w d s with region := id+1} = _ := call.eval w d (k+1)
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, evalExpr,
+        directExprCall, args, M.bind_apply, modifyState, read, pure_bind, run]
+      by_cases low : k+1 < call.evalCost
+      · simp only [low, ite_eq_left (show k+3 < max 3 (call.evalCost+2) by omega), ↓reduceIte]
+      · simp only [low, ite_eq_right (show ¬k+3 < max 3 (call.evalCost+2) by omega), ↓reduceIte, initVar, target]; rfl
   | @numeric id env f x arg src fn mutable dest linked live target call =>
     let active := {linkState w d s with region := id+1}
     have read : readVar env f active = .ok fn active := by
