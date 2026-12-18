@@ -59,20 +59,6 @@ message Settings {
 
 // Disabled makes no claim call and takes no limits; enabled takes both.
 message IdentityClaims {
-  option (buf.validate.message).oneof = {
-    fields: [
-      "mode",
-      "enabled",
-      "disabled"
-    ]
-    required: true
-  };
-  option (buf.validate.message).cel = {
-    id: "identity_claims.limits"
-    message: "identity_claims mode enabled needs request_timeout and sync_interval; otherwise it takes neither"
-    expression: "this.mode == 'enabled' ? has(this.request_timeout) && has(this.sync_interval) : !(has(this.request_timeout) || has(this.sync_interval))"
-  };
-
   // Claims each Sandbox's Identity at PolicyService.
   message Enabled {
     // Bounds each claim call and a whole claim sync.
@@ -89,29 +75,13 @@ message IdentityClaims {
   // Makes no claim call.
   message Disabled {}
 
-  // Named `state` because `mode` holds the deprecated string form.
   oneof state {
+    option (buf.validate.oneof).required = true;
     Enabled enabled = 6;
     Disabled disabled = 7;
   }
-  // Deprecated: use enabled or disabled.
-  // CLEANUP(added 2026-12-17): step 2, producers write enabled/disabled once every Environments runs this release;
-  //   step 3, reserve mode, request_timeout and sync_interval and drop the identity_claims.limits rule.
-  string mode = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "enabled",
-        "disabled"
-      ]
-    }
-  ];
-  reserved 2, 3;
-  reserved request_timeout_s, sync_interval_s;
-  // Deprecated: use enabled.request_timeout. Bounds each claim call and a whole claim sync.
-  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use enabled.sync_interval. Period of the claim sync that repairs drift.
-  google.protobuf.Duration sync_interval = 5 [(buf.validate.field).duration.gt = {}];
+  reserved 1, 2, 3, 4, 5;
+  reserved mode, request_timeout_s, sync_interval_s, request_timeout, sync_interval;
 }
 
 // The Environments database: the templates Sandboxes name, and every Sandbox record.
