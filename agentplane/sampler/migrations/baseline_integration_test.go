@@ -671,3 +671,29 @@ func TestCanonicalProviderControlsRejectDriftAndKeepRollbackWrites(t *testing.T)
 		}
 	}
 }
+
+func TestProviderRecipeRoutesAcrossWriterRoll(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 65)
+	const (
+		conversation = "00000000-0000-4000-8000-000000000001"
+		previous     = "00000000-0000-4000-8000-000000000002"
+		current      = "00000000-0000-4000-8000-000000000003"
+	)
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES($1,'responses')`, conversation)
+	postgres.Exec(t, db, `INSERT INTO sampler_content(id,kind,payload) VALUES('profile','profile','{}')`)
+	// A 0064 replica serving during the roll keeps its entry point and records no route.
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		$1,$2,1,'sampling','{}',$1,1::smallint,1::smallint,60,NULL,'command',NULL,'profile',NULL,'projection-v1','{}','{}')`,
+		previous, conversation)
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		$1,$2,1,'sampling','{}',$1,1::smallint,1::smallint,60,NULL,'command',NULL,'profile',NULL,'projection-v1','{}','{}',
+		'responses','fixture-connection','fixture-model','https://provider.example/v1/responses')`, current, conversation)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE
+		(recipe_id=$1 AND num_nulls(api,connection,provider_model,url)=4) OR
+		(recipe_id=$2 AND (api,connection,provider_model,url)=
+			('responses','fixture-connection','fixture-model','https://provider.example/v1/responses'))`,
+		previous, current) != 2 {
+		t.Fatal("writer entry points did not record their routes")
+	}
+}

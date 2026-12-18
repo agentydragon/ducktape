@@ -78,18 +78,19 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
-	var contextID, profileID, sourceContextID, projectionKey any
+	var contextID, profileID, sourceContextID, projectionKey, api, connection, providerModel, url any
 	var prefixIDs, suffixIDs []content.ContentID
 	if request != nil {
 		contextID, profileID = nullableContextID(request.ContextID), request.ProfileID
 		sourceContextID, projectionKey = nullableContextID(request.SourceContextID), request.ProjectionKey
 		prefixIDs, suffixIDs = request.PrefixIDs, request.SuffixIDs
+		api, connection, providerModel, url = string(request.API), request.Connection, request.ProviderModel, request.URL
 	}
 	_, err := tx.ExecContext(ctx, `SELECT sampler_begin_provider_attempt(
-		$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
 		id, owner.ConversationID, owner.Generation, kind, requestWire, stepID, number, policy.Budget, policy.Lease.Seconds(),
 		nullableString(previousID), nullableString(session.ActiveCommand), contextID, profileID, sourceContextID,
-		projectionKey, contentIDArray(prefixIDs), contentIDArray(suffixIDs))
+		projectionKey, contentIDArray(prefixIDs), contentIDArray(suffixIDs), api, connection, providerModel, url)
 	return err
 }
 
