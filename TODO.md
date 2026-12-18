@@ -130,7 +130,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Action Service** (`action_service/config.proto`)
   - [ ] `Executor.max_timeout_seconds` → `max_timeout`: blocked on protovalidate-py — no both-set rule, since
         `has()` reads an unset field of a map value as set (comment on `ActionGroup`).
-  - [ ] `Executor.kind` → `executor_kind`: step 2 next, gate `e06c0f7d57` (#26159).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
 - [ ] **Shared listener** (`identity/auth/listener.proto`): `Listener.auth` → `spiffe`: step 3 next once the 9 ConfigMaps
