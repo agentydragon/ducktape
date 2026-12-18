@@ -291,9 +291,21 @@ both orders exhaust fuel there. Otherwise its literal write gives the
 exact state in which the checker requires an immutable `true` seed and two
 distinct, initialized, writable destinations. The pair proof then applies.
 
-The certificate equates each runner's full program results at every fuel
-bound in `World.probe` with an empty display. It gives no invariant for
-arbitrary cuts or other worlds. In the [linked fixture](Operations/LinkedSeedCopiesTest.lean),
+The certificate equates each runner's full program results and the machine
+checkpoint before jobs drain at any common world, display and fuel bound.
+Transporting the probe link preserves both binding records for each guard
+after this producer. The proof covers this cut only.
+
+`certifyPair` accepts the checked links directly. Given a normal source run,
+`Certificate.startup` uses [`MachineStartup.carry`](Operations/MachineStartupEvidence.lean)
+with the candidate link at the same world, display and bound. It preserves
+admission and the states before and after the FIFO drain. In the
+[test](Operations/LinkedSeedCopiesTest.lean), `readOnceWorld` uses a nonempty
+display. At fuel 3 both evaluator runs succeed but both machines exhaust
+before the drain. At 4 the transferred states both retain the display and
+the candidate exports `x` and `y` both read `true`. This fixture queues no jobs.
+
+In the linked fixture,
 the seed starts uninitialized and the readers import it under different names.
 An import cycle gives order `1 0 2`. The checker rejects that order on
 either side before checking the guards. Running the cycle separately shows
