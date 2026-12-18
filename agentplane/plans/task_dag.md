@@ -1617,9 +1617,8 @@ no implementation or rollout is scheduled by this entry.
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/responses_continuation.md):
 Codex-style continuation as a route setting, HTTP `previous_response_id` for stored direct API
-routes first, then WebSocket through LLM ingress and LiteLLM for the subscription route. Open
-operator question: whether Langfuse should show each continued call's new items only or the
-full prompt.
+routes first, then WebSocket through LLM ingress and LiteLLM for the subscription route. Langfuse
+shows each continued call's new items, grouped by Session (operator, 2026-12-18).
 
 **Exit.** For each route, report the upstream request bytes for a tool round trip or the
 hop blocking continuation. Verify per-turn authorization, headers and usage. Show how to
