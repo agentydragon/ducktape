@@ -647,6 +647,20 @@ func TestCanonicalProviderControlsRejectDriftAndKeepRollbackWrites(t *testing.T)
 			OR (a.attempt_no=3 AND a.budget_at_retry IS NULL AND i.result_json IS NULL))`) != 3 {
 		t.Fatal("historical or rollback writer evidence lost")
 	}
+	migratetest.UpTo(t, db, schema, 64)
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid IN
+		(to_regclass('sampler_attempt_writer'), to_regclass('sampler_budget_writer'))`) != 0 {
+		t.Fatal("obsolete provider write views survived retirement")
+	}
+	postgres.Exec(t, db, `UPDATE sampler_provider_attempt SET failure_class='transient' WHERE intent_id=$1`, last)
+	postgres.Exec(t, db, `UPDATE sampler_model_step SET budget=5 WHERE step_id=$1`, step)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
+		WHERE a.step_id=$1 AND s.budget=5 AND (
+			(a.attempt_no=1 AND a.budget_at_retry=2)
+			OR (a.attempt_no=2 AND a.budget_at_retry=3)
+			OR (a.attempt_no=3 AND a.budget_at_retry IS NULL AND a.failure_class='transient'))`, step) != 3 {
+		t.Fatal("direct writes or historical budgets lost after view retirement")
+	}
 	for _, query := range []string{
 		`UPDATE sampler_model_step SET budget=2`,
 		`DELETE FROM sampler_provider_attempt WHERE attempt_no=3`,

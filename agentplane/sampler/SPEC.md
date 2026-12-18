@@ -1117,8 +1117,9 @@ against every attempt and step before dropping them. A mismatched or missing row
 the transaction. A retry records the prior attempt's budget in `budget_at_retry`. The
 frontier reads `sampler_model_step.budget`. Intents retain generic effect kind and
 settlement, including the distinction between SQL NULL and JSON null. The current writer
-updates the canonical tables directly. Keep the two 0062 write views until deployment and
-rollback no longer require that binary.
+updates the canonical tables directly. [0064](migrations/schema/0064_retire_provider_writers.sql)
+removes both write views. Deploy 0063 on every replica and make it the oldest supported
+rollback image before applying 0064.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
@@ -1134,9 +1135,9 @@ the call settles. Preparation and Finish can reuse those items after checking th
 and control values under the owner lock. If either changed, the sampler loads the current items.
 The journal cursor, interrupts and lease checks still come from PostgreSQL at the time of use.
 
-Each sampling and compaction intent also records its provider step, 1-based attempt number, finite
-budget, predecessor, original accepted command, owner generation and PostgreSQL-clock attempt lease;
-an eligible transient abandonment stores its retry due time in that same journal row. The original
+Each sampling or compaction intent records the owner generation. Its attempt records the step,
+1-based attempt number, predecessor, PostgreSQL-clock lease and any retry due time. The step
+records the accepted command and finite budget. The initial
 backfill gave existing intents one attempt to avoid granting extra retries. The conversation
 owner lock remains the first fence: attempt expiry is observable but never transfers
 Session ownership. Renew, evidence writes and Finish require the current owner generation and a live
