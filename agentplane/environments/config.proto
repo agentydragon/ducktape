@@ -165,8 +165,10 @@ message EnvironmentService {
   reserved resolve_workloads_via_policy_service;
 }
 
-// The optional Runtime proxy receiver. Only the four exact service allowlists confer authority.
+// The optional Runtime proxy receiver. Only the exact service allowlists confer authority.
 message RuntimeProxy {
+  reserved 3, 5;
+  reserved session_callers, executor_callers;
   option (buf.validate.message).cel = {
     id: "runtime_proxy.file_credentials"
     message: "Runtime proxy runner_security requires file-backed client credentials"
@@ -180,19 +182,7 @@ message RuntimeProxy {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}
     }
   }];
-  repeated string session_callers = 3 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
   repeated string controller_callers = 4 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {[agentplane.net.peertls.service_spiffe_id]: true}
-    }
-  }];
-  repeated string executor_callers = 5 [(buf.validate.field).repeated = {
     unique: true
     items: {
       string: {[agentplane.net.peertls.service_spiffe_id]: true}

@@ -158,7 +158,7 @@ func TestShadowOutageDoesNotInterruptSessionsOrMaskRuntimeFailure(t *testing.T) 
 		return awaitConnection(t, server, uid, boot, done), done, result
 	}
 	original, done, result := start(firstBoots, "first")
-	proxy := serveServer(t, server, server.RegisterProxy)
+	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); server.RegisterGateway(s) })
 	ctx, cancel := context.WithTimeout(f.callerContext(peertls.SessionsURI), 15*time.Second)
 	defer cancel()
 	watch, err := harnesshostpb.NewHarnessHostClient(proxy).WatchSessions(ctx, &harnesshostpb.WatchSessionsRequest{})

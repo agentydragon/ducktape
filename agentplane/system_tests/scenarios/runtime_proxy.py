@@ -29,6 +29,12 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
     metadata = ((ENVIRONMENT_UID_HEADER, target.uid),)
     async with (
         forward(cluster, "service/environments", remote_port=8082) as address,
+        forward(cluster, "service/runtime-gateway", remote_port=8082) as gateway_address,
+        dial(
+            gateway_address,
+            channel_credentials=await service_svid_credentials(cluster, "sessions-client-workload-tls"),
+            server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
+        ) as gateway_channel,
         dial(
             address,
             channel_credentials=await service_svid_credentials(cluster, RUNTIME_PROXY_TEST_READER_SECRET),
@@ -71,7 +77,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
                         raise
                     await asyncio.sleep(0.1)
         assert status.environment_runtime_boot_id
-        host = harness_host_pb2_grpc.HarnessHostStub(runtime_channel)
+        host = harness_host_pb2_grpc.HarnessHostStub(gateway_channel)
         host_list = host.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=5)
         assert ("x-agentplane-harness-host-session-version", "1") in tuple(await host_list.initial_metadata())
         host_sessions = await host_list
@@ -103,7 +109,7 @@ async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(
         app_host = harness_host_pb2_grpc.HarnessHostStub(channel)
         with pytest.raises(grpc.aio.AioRpcError) as raw_inventory:
             await app_host.ListSessions(harness_host_pb2.ListSessionsRequest(), metadata=metadata, timeout=5)
-        assert raw_inventory.value.code() == grpc.StatusCode.PERMISSION_DENIED
+        assert raw_inventory.value.code() == grpc.StatusCode.UNIMPLEMENTED
         with pytest.raises(grpc.aio.AioRpcError) as stale:
             await runtime.GetStatus(
                 session_pb2.GetStatusRequest(),

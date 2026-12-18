@@ -101,16 +101,20 @@ func New(
 // Methods admits callers of the Environment Runtime proxy and the typed execution API. Only the Sandbox
 // controller may quiesce or change Firecracker suspension admission; with no controller configured, nobody may.
 func (g *Server) Methods() (auth.Methods, error) {
-	callers, err := auth.Services(g.config.RuntimeReaders)
+	return g.config.Methods()
+}
+
+func (config Config) Methods() (auth.Methods, error) {
+	callers, err := auth.Services(config.RuntimeReaders)
 	if err != nil {
 		return nil, err
 	}
-	dispatcher, err := auth.Services(g.config.SessionServices)
+	dispatcher, err := auth.Services(config.SessionServices)
 	if err != nil {
 		return nil, err
 	}
-	hostSessionCallers := append([]string(nil), g.config.SessionServices...)
-	for _, caller := range g.config.RuntimeReaders {
+	hostSessionCallers := append([]string(nil), config.SessionServices...)
+	for _, caller := range config.RuntimeReaders {
 		if !slices.Contains(hostSessionCallers, caller) {
 			hostSessionCallers = append(hostSessionCallers, caller)
 		}
@@ -119,11 +123,11 @@ func (g *Server) Methods() (auth.Methods, error) {
 	if err != nil {
 		return nil, err
 	}
-	controllerRule, err := auth.Services(g.config.ControllerServices)
+	controllerRule, err := auth.Services(config.ControllerServices)
 	if err != nil {
 		return nil, err
 	}
-	executors, err := auth.Services(g.config.ExecutorServices)
+	executors, err := auth.Services(config.ExecutorServices)
 	if err != nil {
 		return nil, err
 	}
@@ -166,23 +170,10 @@ func NewGatewayProxy(observer *AssignmentObserver, lookup AssignmentLookup) *Ser
 // RegisterGateway leaves lifecycle and binding ownership on Environments.
 func (g *Server) RegisterGateway(server *grpc.Server) {
 	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
-	g.RegisterExecutor(server)
+	executorpb.RegisterExecutorServer(server, &executorServer{server: g})
 }
 
 // RegisterProxy installs the per-Sandbox Environment Runtime proxy.
 func (g *Server) RegisterProxy(server *grpc.Server) {
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &environmentRuntimeProxy{server: g})
-	// Runtime readers also have access to HarnessHost.ListSessions.
-	if len(g.config.SessionServices) != 0 || len(g.config.RuntimeReaders) != 0 {
-		harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
-	}
-}
-
-// RegisterExecutor enables the typed execution path only when its own caller allowlist is
-// configured. Environments keeps the RPC absent without an Executor grant.
-func (g *Server) RegisterExecutor(server *grpc.Server) {
-	if len(g.config.ExecutorServices) == 0 {
-		return
-	}
-	executorpb.RegisterExecutorServer(server, &executorServer{server: g})
 }
