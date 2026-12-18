@@ -40,8 +40,8 @@ const policyServiceSettings = `policy_service:
 const validSettings = `rules_namespace: file-rules
 credentials_namespace: file-credentials
 allowed_service_account_namespaces: [file-namespace]
-idle_timeout_seconds: 173
-read_header_timeout_seconds: 19
+idle_timeout: 173s
+read_header_timeout: 19s
 ` + forwardSettings + `admin_listen_address: 127.0.0.1:1111
 ca_cert: /ca.crt
 ca_key: /ca.key
@@ -112,8 +112,8 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 		"AGENTPLANE_EGRESS_RULES_NAMESPACE=environment-rules",
 		"AGENTPLANE_EGRESS_ADMIN_LISTEN_ADDRESS=127.0.0.1:9999",
 		"AGENTPLANE_EGRESS_DECISION_BATCH_SIZE=0",
-		"AGENTPLANE_EGRESS_IDLE_TIMEOUT_SECONDS=0",
-		"AGENTPLANE_EGRESS_READ_HEADER_TIMEOUT_SECONDS=0",
+		"AGENTPLANE_EGRESS_IDLE_TIMEOUT=0s",
+		"AGENTPLANE_EGRESS_READ_HEADER_TIMEOUT=0s",
 	)
 	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environ)
 	if err != nil {
@@ -122,7 +122,7 @@ func TestStaticSettingsComeOnlyFromFileAndDatabaseURLIsExplicit(t *testing.T) {
 	s := c.settings
 	if s.GetRulesNamespace() != "file-rules" || s.GetAdminListenAddress() != "127.0.0.1:1111" ||
 		s.GetDecisionBatchSize() != 100 || c.databaseURL != databaseURL ||
-		s.GetIdleTimeoutSeconds() != 173 || s.GetReadHeaderTimeoutSeconds() != 19 ||
+		c.durations.idleTimeout != 173*time.Second || c.durations.readHeaderTimeout != 19*time.Second ||
 		!slices.Equal(s.GetAllowedServiceAccountNamespaces(), []string{"file-namespace"}) ||
 		!slices.Equal(c.exemptNetworks, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}) {
 		t.Fatalf("unexpected config: %+v", c)
@@ -177,14 +177,9 @@ func TestRuntimeSettingsRequireAtLeastOneSettingsFile(t *testing.T) {
 	}
 }
 
-func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
-	for field, valid := range map[string]string{
-		"idle_timeout_seconds":        "173",
-		"read_header_timeout_seconds": "19",
-	} {
-		for name, value := range map[string]string{
-			"missing": "", "zero": "0", "negative": "-1", "fractional": "1.5", "too large": "2147483648",
-		} {
+func TestProxyTimeoutSettingsRequirePositiveDurations(t *testing.T) {
+	for field, valid := range map[string]string{"idle_timeout": "173s", "read_header_timeout": "19s"} {
+		for name, value := range map[string]string{"missing": "", "zero": "0s", "negative": "-1s", "not a duration": "173"} {
 			t.Run(field+"/"+name, func(t *testing.T) {
 				replacement := ""
 				if value != "" {
@@ -199,32 +194,20 @@ func TestProxyTimeoutSettingsRequirePositiveWholeSeconds(t *testing.T) {
 	}
 }
 
-const postgresLegacy = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 6\n  drain_grace_seconds: 3\n"
+const postgresSettings = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: \"6s\"\n  drain_grace: 3.0s\n"
 
-const postgresDurations = "postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: \"6s\"\n  drain_grace: 3.0s\n"
-
-func TestDurationSettingsMatchLegacyNumbers(t *testing.T) {
-	legacy := validSettings + postgresLegacy + "github_author_timeout_seconds: 4\ndecision_retention_days: 2\n"
-	current := strings.NewReplacer(
-		"idle_timeout_seconds: 173\n", "idle_timeout: 173s\n",
-		"read_header_timeout_seconds: 19\n", "read_header_timeout: 19s\n",
-	).Replace(validSettings) + postgresDurations + "github_author_timeout: 4s\ndecision_retention: 172800s\n"
+func TestDurationSettings(t *testing.T) {
+	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+postgresSettings+"decision_retention: 172800s\n"))
 	want := durations{
 		idleTimeout: 173 * time.Second, readHeaderTimeout: 19 * time.Second,
 		decisionRetention: 48 * time.Hour, postgresCancelTimeout: 5 * time.Second, postgresSetupTimeout: 6 * time.Second,
 		postgresDrainGrace: 3 * time.Second,
 	}
-	for name, contents := range map[string]string{"legacy": legacy, "Duration": current} {
-		c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents))
-		if err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		if c.durations != want || c.githubAPI.authorTimeout != 4*time.Second {
-			t.Fatalf("%s: durations %+v, GitHub author timeout %v; want %+v, 4s", name, c.durations, c.githubAPI.authorTimeout, want)
-		}
+	if err != nil || c.durations != want {
+		t.Fatalf("durations %+v, %v; want %+v", c.durations, err, want)
 	}
-	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
-	if err != nil || c.durations.decisionRetention != 7*24*time.Hour || c.githubAPI.authorTimeout != 0 {
+	c, err = configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings))
+	if err != nil || c.durations.decisionRetention != 7*24*time.Hour || c.durations.postgresDrainGrace != 0 {
 		t.Fatalf("defaults: %+v, %v", c.durations, err)
 	}
 }
@@ -233,10 +216,8 @@ func TestDurationSettingsRejectInvalidForms(t *testing.T) {
 	for _, tc := range []struct {
 		name, contents, rule string
 	}{
-		{"both forms", validSettings + "idle_timeout: 173s\n", "settings.idle_timeout_required"},
-		{"neither form", strings.Replace(validSettings, "read_header_timeout_seconds: 19\n", "", 1), "settings.read_header_timeout_required"},
-		{"both optional forms", validSettings + "decision_retention: 172800s\ndecision_retention_days: 2\n", "settings.decision_retention_once"},
-		{"both postgres forms", validSettings + postgresLegacy + "  drain_grace: 3s\n", "postgres.drain_grace_required"},
+		{"missing", strings.Replace(validSettings, "read_header_timeout: 19s\n", "", 1), "required"},
+		{"missing postgres", validSettings + strings.Replace(postgresSettings, "  drain_grace: 3.0s\n", "", 1), "required"},
 		{"below range", validSettings + "decision_retention: 3600s\n", "duration.gte_lte"},
 		{"zero", validSettings + "github_author_timeout: 0s\n", "duration.gt"},
 	} {
@@ -283,17 +264,17 @@ func TestLogLevel(t *testing.T) {
 
 func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
 	config, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig,
-		environment(t, validSettings+"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n"))
+		environment(t, validSettings+"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: 5s\n  drain_grace: 3s\n"))
 	postgres := config.settings.GetPostgres()
-	if err != nil || postgres.GetCancelCapacity() != 10 || postgres.GetCancelWorkers() != 4 || postgres.GetSetupTimeoutSeconds() != 5 || postgres.GetDrainGraceSeconds() != 3 {
+	if err != nil || postgres.GetCancelCapacity() != 10 || postgres.GetCancelWorkers() != 4 || postgres.GetSetupTimeout().AsDuration() != 5*time.Second || postgres.GetDrainGrace().AsDuration() != 3*time.Second {
 		t.Fatalf("valid PostgreSQL settings: %v, %v", postgres, err)
 	}
 	for _, block := range []string{
 		"postgres: {}\n", "postgres:\n  cancel_capacity: 10\n",
-		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 1.5\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
-		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 33\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
-		"postgres:\n  cancel_capacity: 2\n  cancel_workers: 3\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 5\n  drain_grace_seconds: 3\n",
-		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout_seconds: 5\n  setup_timeout_seconds: 0\n  drain_grace_seconds: 3\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 1.5\n  cancel_timeout: 5s\n  setup_timeout: 5s\n  drain_grace: 3s\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 33\n  cancel_timeout: 5s\n  setup_timeout: 5s\n  drain_grace: 3s\n",
+		"postgres:\n  cancel_capacity: 2\n  cancel_workers: 3\n  cancel_timeout: 5s\n  setup_timeout: 5s\n  drain_grace: 3s\n",
+		"postgres:\n  cancel_capacity: 10\n  cancel_workers: 4\n  cancel_timeout: 5s\n  setup_timeout: 0s\n  drain_grace: 3s\n",
 	} {
 		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+block)); err == nil {
 			t.Errorf("accepted incomplete PostgreSQL settings %q", block)
@@ -419,7 +400,7 @@ func TestDatabaseURLComesOnlyFromTheExplicitSecretEnvironment(t *testing.T) {
 func TestErrorsNeverCarryTheDatabaseURL(t *testing.T) {
 	invalid := []string{
 		strings.Replace(validSettings, "log_level:", "decision_batch_size: 0\nlog_level:", 1),
-		strings.Replace(validSettings, "idle_timeout_seconds: 173", "idle_timeout_seconds: 0", 1),
+		strings.Replace(validSettings, "idle_timeout: 173s", "idle_timeout: 0s", 1),
 		strings.Replace(validSettings, "LOG_LEVEL_INFO", "LOG_LEVEL_TRACE", 1),
 		strings.Replace(validSettings, "127.0.0.0/8", "not-a-prefix", 1),
 	}
