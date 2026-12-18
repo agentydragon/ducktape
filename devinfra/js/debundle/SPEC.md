@@ -20,13 +20,17 @@ semantic intent and do not change the spec unless an author explicitly applies
 an edit. A new upstream snapshot needs its own reviewed spec and exact validation
 against that snapshot.
 
-### Goal: compose proved transformations on real bundles
+### Goal: verified debundling of real bundles
 
-Given a practical JavaScript bundle and an explicit spec, recover readable
-modules and names by composing operations whose proofs preserve the stated
-observable behavior. Check each operation's premises on the program produced
-by its predecessors. Check the result against the files actually emitted.
+Given a production JavaScript bundle and an explicit spec, recover readable
+modules and names. Prove that the files actually emitted realize the
+requested split and preserve observable behavior under the stated contract.
 Verbose YAML is an acceptable cost.
+
+A sequence of individually proved operations is one implementation choice.
+The checker can also compare the original and final linked programs
+directly or prove a group of changes together. Neither the CLI nor the
+proof needs to express a split as a sequence of intermediate layouts.
 
 Soundness is required. A safe reshuffling that the checker cannot prove
 is a coverage gap. An accepted reshuffling that breaks a promised

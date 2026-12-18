@@ -13,19 +13,26 @@ were refused and the time and memory required. Run real consumers against
 the original and the output to test the model and implementation.
 
 When a useful split fails, isolate the first missing proof on a small
-authored example and a nearby unsafe change. Prove a reusable operation,
-compose it with the other moves and renames, then rerun the full split.
+authored example and a nearby unsafe change. Prove a reusable rule and
+rerun the full split, including the other moves and renames.
 A narrower claim or a different placement does not count as recovery.
 
 ## Algorithm and proof architecture
 
-Use a [sound, deliberately incomplete checker](../../SPEC.md#goal-compose-proved-transformations-on-real-bundles).
+Use a [sound, deliberately incomplete checker](../../SPEC.md#goal-verified-debundling-of-real-bundles).
 [Placement planning is out of scope](../../SPEC.md#placement-planning-is-out-of-scope).
 The author supplies the partition. Distinguish a selector error from an
 unsafe move and from a move the checker cannot prove. The [task DAG](#task-dag) and
 [deletion checklist](#deletion-checklist) govern new work. See the
 [contract](../SPEC.md) for today's guarantees and the
 [engineering log](ENGINEERING_LOG.md) for measurements and failed approaches.
+
+Choose the proof structure that makes the end-to-end claim simplest.
+For example, two modules in an import cycle may need to move together.
+Compare the two complete linked graphs if neither intermediate graph
+would be valid. Where a sequence of local exchanges is easier, prove
+each exchange in the state established by its predecessors. The existing
+operation log is an interface, not a required internal representation.
 
 1. **Index the original.** Give each executable unit a stable ID, source
    span, original position and normalized CoreJS. Index declaration IDs,
