@@ -63,8 +63,7 @@ def guest_config_data(
         control=config_pb2.EnvironmentRuntimeControl(
             listen_address=f"0.0.0.0:{_ENVIRONMENT_RUNTIME_PORT}",
             security=peertls_config.Security(
-                mode="mtls",
-                tls=peertls_config.TLS(workload_api_socket=workload_api_socket)
+                mtls=peertls_config.TLS(workload_api_socket=workload_api_socket)
                 if workload_api_socket
                 else peertls_config.TLS(
                     cert_file=f"{runtime_tls['runtime_path']}/tls.crt",
@@ -74,7 +73,7 @@ def guest_config_data(
                         f"{guest_contract['environment_runtime_workload_trust']['mount']}/"
                         f"{guest_contract['environment_runtime_workload_trust']['key']}"
                     ),
-                ),
+                )
             ),
         ),
         ingress=config_pb2.Endpoint(

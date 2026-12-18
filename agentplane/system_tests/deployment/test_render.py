@@ -786,13 +786,12 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     control = config["control"]
     assert {"port": int(control["listen_address"].rsplit(":", 1)[1])} in interface["ports"]
     assert control["security"] == {
-        "mode": "mtls",
-        "tls": {
+        "mtls": {
             "cert_file": "/run/agentplane/environment-runtime-tls/tls.crt",
             "key_file": "/run/agentplane/environment-runtime-tls/tls.key",
             "ca_file": "/run/agentplane/environment-runtime-trust/ca-certificates.crt",
             "client_ca_file": "/run/agentplane/environment-runtime-workload-trust/ca-certificates.crt",
-        },
+        }
     }
 
 
@@ -1021,8 +1020,7 @@ def test_firecracker_fixture_uses_production_construct_and_discloses_cilium_boun
     assert _host_port(config["harness_environment"]["values"]["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
     assert _host_port(config["model_config_target"]) == guest_listener
     assert config["control"]["security"] == {
-        "mode": "mtls",
-        "tls": {"workload_api_socket": "unix:///run/agentplane/environment-runtime-tls/workload.sock"},
+        "mtls": {"workload_api_socket": "unix:///run/agentplane/environment-runtime-tls/workload.sock"}
     }
 
     for volume in (template["stateVolume"], template["workspaceVolume"]):

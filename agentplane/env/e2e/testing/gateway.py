@@ -51,7 +51,7 @@ async def bind_incarnation(
     credentials: grpc.ChannelCredentials,
 ) -> None:
     """Model the Controller's authenticated observation, independent of Gateway ownership."""
-    if endpoint.security.mode == "insecure":
+    if endpoint.security.HasField("insecure"):
         raise ValueError("the test Runner must present its Sandbox workload SVID")
     deadline = asyncio.get_running_loop().time() + 30
     while True:
@@ -165,7 +165,7 @@ class ControlListener:
         credentials: grpc.ChannelCredentials | None = None,
     ) -> grpc.aio.Channel:
         interceptors = (_RunnerMetadataInterceptor(metadata),) if metadata else ()
-        if endpoint.security.mode == "insecure":
+        if endpoint.security.HasField("insecure"):
             raise ValueError("the test Runner must present its Sandbox workload SVID")
         return grpc.aio.secure_channel(
             endpoint.listen_address,
@@ -290,7 +290,7 @@ class Gateway:
     @property
     def endpoint(self) -> config_pb2.EnvironmentRuntimeControl:
         return config_pb2.EnvironmentRuntimeControl(
-            listen_address=self.target, security=peertls_config_pb2.Security(mode="mtls", tls=self.runtime_tls)
+            listen_address=self.target, security=peertls_config_pb2.Security(mtls=self.runtime_tls)
         )
 
 

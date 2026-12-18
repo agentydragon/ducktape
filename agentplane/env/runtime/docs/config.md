@@ -87,15 +87,15 @@ failed generation is fenced and replaced. The app-server's dependency wait does 
 successor, so it must cover at least one failed readiness window plus a successor start. Emulated
 VM fixtures set both explicitly.
 
-`control` always serves the Environment Runtime protocol. Its required `security.mode` selects `mtls` or
-`insecure`; there is no default. Cluster and k3s templates explicitly select `mtls` with absolute TLS paths:
+`control` always serves the Environment Runtime protocol. Its required `security` sets exactly one of `mtls` (TLS
+paths) or `insecure`; there is no default. The deprecated `mode` string (with `tls`) is still read. Cluster and k3s
+templates select `mtls` with absolute TLS paths:
 
 ```json
 {
   "listen_address": "0.0.0.0:9090",
   "security": {
-    "mode": "mtls",
-    "tls": {
+    "mtls": {
       "cert_file": "/run/agentplane/environment-runtime-tls/tls.crt",
       "key_file": "/run/agentplane/environment-runtime-tls/tls.key",
       "ca_file": "/run/agentplane/environment-runtime-trust/ca-certificates.crt"
@@ -104,16 +104,15 @@ VM fixtures set both explicitly.
 }
 ```
 
-In `mtls` mode, Environment Runtime verifies that its server certificate URI names the Sandbox namespace and UID from `launch.json`;
+With `mtls`, Environment Runtime verifies that its server certificate URI names the Sandbox namespace and UID from `launch.json`;
 the Environments proxy presents `spiffe://agentplane/runtime-proxy`, and the Controller presents
 `spiffe://agentplane/sandbox-controller` for observe-only state watches. Both directions require mTLS. `ca_file` verifies the local chain and the services the Runtime dials. The optional absolute
 `client_ca_file` replaces it for control client certificates, so the control listener can trust
 the Agentplane workload CA alone; without it, `ca_file` verifies clients too. It cannot be combined
 with `workload_api_socket`. Missing, malformed or expired credentials fail; they never select plaintext.
 
-Tests may explicitly select `"security": {"mode": "insecure"}` and omit `tls`.
-This serves plaintext without peer authentication. An insecure configuration containing a `tls`
-block is rejected. Environments selects the same mode through its Runtime proxy `runner_security`. Sandbox,
+Tests may explicitly select `"security": {"insecure": {}}`.
+This serves plaintext without peer authentication. Environments selects the same transport through its Runtime proxy `runner_security`. Sandbox,
 incarnation and boot-ID fencing still apply; that metadata is not an authenticated identity.
 Sandbox Controller provisioning continues to require cert-manager-issued credentials in every
 cluster/k3s stack. Environment Runtime control has no bearer credential. Its History endpoint

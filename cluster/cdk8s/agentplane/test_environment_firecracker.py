@@ -81,7 +81,7 @@ def test_firecracker_preserves_host_guest_isolation(
     mounts = {mount["name"]: mount["mountPath"] for mount in host["volumeMounts"]}
     assert mounts["guest-config"] == disks["config"]["mount"]
     assert mounts["guest-trust"] == disks["egress_trust"]["mount"]
-    assert runtime["control"]["security"]["tls"]["workload_api_socket"] == (
+    assert runtime["control"]["security"]["mtls"]["workload_api_socket"] == (
         f"unix://{contract['environment_runtime_tls']['runtime_path']}/workload.sock"
     )
     policy = one(child for child in firecracker.node.find_all() if isinstance(child, NetworkPolicy))

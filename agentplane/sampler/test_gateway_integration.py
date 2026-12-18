@@ -256,10 +256,9 @@ async def gateway_stack(
             control = env_config_pb2.EnvironmentRuntimeControl(
                 listen_address="127.0.0.1:9090",
                 security=peertls_config_pb2.Security(
-                    mode="mtls",
-                    tls=environments.issue_workload_tls(
+                    mtls=environments.issue_workload_tls(
                         sandbox.environment_runtime_identity_uri, tmp_path / "environment-runtime-transport"
-                    ),
+                    )
                 ),
             )
             async with (
