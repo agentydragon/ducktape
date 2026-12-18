@@ -285,6 +285,8 @@ class Environment:
     resource_metrics_enabled: bool = False
     independent_volume_defaults: bool = False
     native_session_handoff: bool = False
+    # The k3s fixture serves Runtime RPCs in Environments and has no gateway deployment.
+    embedded_runtime_for_tests: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
