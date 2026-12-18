@@ -5702,9 +5702,10 @@ data:
           "anthropic_messages": {
             "max_tokens": 32768,
             "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
+              "adaptive": {
+                "block_binding": {
+                  "prefix_mismatch_behavior": "error"
+                }
               }
             },
             "prompt_cache": {
@@ -5736,9 +5737,10 @@ data:
           "anthropic_messages": {
             "max_tokens": 32768,
             "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
+              "adaptive": {
+                "block_binding": {
+                  "prefix_mismatch_behavior": "error"
+                }
               }
             },
             "prompt_cache": {
@@ -5770,9 +5772,10 @@ data:
           "anthropic_messages": {
             "max_tokens": 32768,
             "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
+              "adaptive": {
+                "block_binding": {
+                  "prefix_mismatch_behavior": "error"
+                }
               }
             },
             "prompt_cache": {
@@ -5804,9 +5807,10 @@ data:
           "anthropic_messages": {
             "max_tokens": 32768,
             "thinking": {
-              "type": "adaptive",
-              "block_binding": {
-                "prefix_mismatch_behavior": "error"
+              "adaptive": {
+                "block_binding": {
+                  "prefix_mismatch_behavior": "error"
+                }
               }
             },
             "prompt_cache": {

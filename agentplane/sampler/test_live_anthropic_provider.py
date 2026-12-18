@@ -67,7 +67,9 @@ def anthropic_settings(
     provider_config = config_pb2.AnthropicMessages(
         max_tokens=max_tokens,
         thinking=config_pb2.AnthropicThinking(
-            type="adaptive", block_binding=config_pb2.AnthropicBlockBinding(prefix_mismatch_behavior="error")
+            adaptive=config_pb2.AnthropicAdaptiveThinking(
+                block_binding=config_pb2.AnthropicBlockBinding(prefix_mismatch_behavior="error")
+            )
         ),
         prompt_cache=config_pb2.AnthropicPromptCache(ttl="5m") if prompt_cache else None,
         cache_diagnostics=prompt_cache or cache_diagnostics,
