@@ -250,8 +250,22 @@ in four. Smaller bounds exhaust fuel. Both restore region 0 on success and
 preserve every other cell. The [fixture](Operations/GuardedSeedTest.lean)
 keeps the same addresses but removes the seed's initial value: both runners
 throw `ReferenceError` and leave `x` at 8. Redirecting `x` to the initialized
-immutable seed instead throws `TypeError`. This test-only proof covers one
-row. A schedule proof still has to establish the guard at every enabled cut.
+immutable seed instead throws `TypeError`.
+
+[GuardedSeedPair](Operations/GuardedSeedPair.lean) exchanges two adjacent
+copies when both guards hold at the same cut, the source addresses coincide
+and the destinations differ. The rows can use different names for the seed.
+Either write preserves the peer's guard: it touches neither the immutable
+source nor the peer's destination. The writes commute, so each runner gives
+the same result in both orders at every fuel bound. The bound applies per
+row: below the runner's threshold the first row exhausts fuel in either order.
+
+This test-only exchange does not establish the guards at other cuts. A
+schedule proof must establish them wherever it enables the pair. In the
+[pair fixture](Operations/GuardedSeedPairTest.lean), moving a copy before
+seed initialization throws `ReferenceError` without writing either destination.
+Making `y` read-only after initialization also breaks the premise: both orders
+throw `TypeError`, but only the order starting with `x` updates it.
 
 For example, suppose `mark` starts at 0 and an opaque call replaces
 `f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)

@@ -11353,6 +11353,35 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_guarded_seed_pair",
+    testonly = True,
+    srcs = ["Operations/GuardedSeedPair.lean"],
+    module_system = True,
+    deps = [
+        ":operations_guarded_seed",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
+    ],
+)
+
+lean_proof_test(
+    name = "guarded_seed_pair_axioms_test",
+    modules = ["Operations.GuardedSeedPair"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.evaluator",
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.machine",
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.preserve",
+    ],
+    deps = [":operations_guarded_seed_pair"],
+)
+
+executable_test(
+    name = "guarded_seed_pair_test",
+    src = "Operations/GuardedSeedPairTest.lean",
+    module_system = True,
+    deps = [":operations_guarded_seed_pair"],
+)
+
+lean_library(
     name = "operations_guarded_seed",
     testonly = True,
     srcs = ["Operations/GuardedSeed.lean"],
