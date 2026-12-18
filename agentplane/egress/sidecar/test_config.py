@@ -137,8 +137,10 @@ def test_max_connect_refusal_body_bytes_is_required_positive(value: int | None) 
         _route("rules.Service"),
         _route("/rules/Service/"),
         _route("/"),
-        PlatformRoute(upstream="rules.test:8081", transport=RouteTransport(mode="plaintext")),
-        PlatformRoute(service_prefixes=["/rules.Service/"], transport=RouteTransport(mode="plaintext")),
+        PlatformRoute(upstream="rules.test:8081", transport=RouteTransport(plaintext=RouteTransport.Plaintext())),
+        PlatformRoute(
+            service_prefixes=["/rules.Service/"], transport=RouteTransport(plaintext=RouteTransport.Plaintext())
+        ),
         PlatformRoute(service_prefixes=["/rules.Service/"], upstream="rules.test:8081"),
     ],
 )

@@ -35,7 +35,7 @@ def egress_rules(namespace: str) -> Route:
     return Route(
         "egress-rules",
         egress.admin(namespace),
-        RouteTransport(mode="tls_connect", server_uri=EGRESS_PROXY_URI),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
         ("/agentplane.egress.EgressRules/",),
     )
 
@@ -44,7 +44,7 @@ def model_config(namespace: str) -> Route:
     return Route(
         "model-config",
         llm_ingress.service(namespace),
-        RouteTransport(mode="tls_connect", server_uri=LLM_INGRESS_URI),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=LLM_INGRESS_URI)),
         ("/agentplane.llm_ingress.v1.ModelConfigService/",),
     )
 
@@ -53,7 +53,7 @@ def history_grpc(namespace: str) -> Route:
     return Route(
         "history",
         history_service.service(namespace),
-        RouteTransport(mode="tls_connect", server_uri=HISTORY_SERVICE_URI),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=HISTORY_SERVICE_URI)),
         ("/agentplane.history_service.HistoryService/",),
     )
 
@@ -62,7 +62,7 @@ def environments_grpc(namespace: str) -> Route:
     return Route(
         "environments",
         environment_service.environments_service(namespace),
-        RouteTransport(mode="tls_connect", server_uri=SANDBOX_CONTROLLER_URI),
+        RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=SANDBOX_CONTROLLER_URI)),
         ("/agentplane.environments.v1.EnvironmentService/",),
     )
 
@@ -72,7 +72,7 @@ def telemetry_route() -> Route:
     return Route(
         "telemetry",
         alloy_endpoints.OTLP_GRPC,
-        RouteTransport(mode="plaintext"),
+        RouteTransport(plaintext=RouteTransport.Plaintext()),
         (
             "/opentelemetry.proto.collector.trace.v1.TraceService/",
             "/opentelemetry.proto.collector.metrics.v1.MetricsService/",

@@ -85,7 +85,7 @@ async def test_session_history_is_scoped_to_the_workload_identity_uid(
                 "history": PlatformRoute(
                     service_prefixes=["/agentplane.history_service.HistoryService/"],
                     upstream=ingress.target,
-                    transport=RouteTransport(mode="tls_connect", server_uri=HISTORY_SERVICE_URI),
+                    transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=HISTORY_SERVICE_URI)),
                 )
             },
         ) as sidecar:

@@ -545,7 +545,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert sidecar_env.get("OTEL_SDK_DISABLED") != "true"
     assert telemetry_route["upstream"] == "alloy.monitoring.svc.cluster.local:4317"
     rules_route = routes["egress-rules"]
-    assert rules_route["transport"] == {"mode": "tls_connect", "server_uri": "spiffe://agentplane/egress-proxy"}
+    assert rules_route["transport"] == {"tls_connect": {"server_uri": "spiffe://agentplane/egress-proxy"}}
     assert rules_route["upstream"] in egress_config["tls_passthrough_targets"]
     assert _host_port(runtime_env["AGENTPLANE_EGRESS_GRPC_URL"]) == pod_listener
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in runtime_env
@@ -571,7 +571,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
             "cert_file": "/run/agentplane/workload-svid/tls.crt",
             "key_file": "/run/agentplane/workload-svid/tls.key",
         }
-        assert settings["platform_routes"]["routes"]["egress-rules"]["transport"]["mode"] == "tls_connect"
+        assert "tls_connect" in settings["platform_routes"]["routes"]["egress-rules"]["transport"]
         assert not any(
             source.get("serviceAccountToken", {}).get("audience") == "agentplane-egress"
             for volume in command_pod["volumes"]
@@ -770,7 +770,7 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     environments = environment_service.environments_service(vm_fixture.namespace)
     environment_route = relay["platform_routes"]["routes"]["environments"]
     assert environment_route["upstream"] == environments.authority
-    assert environment_route["transport"] == {"mode": "tls_connect", "server_uri": SANDBOX_CONTROLLER_URI}
+    assert environment_route["transport"] == {"tls_connect": {"server_uri": SANDBOX_CONTROLLER_URI}}
     sessions = runner_gateway.sessions_service(vm_fixture.namespace)
     sessions_authority = sessions.authority
     assert harness_env["AGENTPLANE_SESSIONS_URL"] == f"http://{sessions_authority}"

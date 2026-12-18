@@ -817,7 +817,7 @@ async def test_rules_grpc_sidecar_presents_its_svid_and_discards_caller_credenti
             "rules": PlatformRoute(
                 service_prefixes=["/agentplane.egress.EgressRules/"],
                 upstream=f"localhost:{egress.replica.admin_listener.port}",
-                transport=RouteTransport(mode="tls_connect", server_uri=EGRESS_PROXY_URI),
+                transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=EGRESS_PROXY_URI)),
             )
         },
     ) as sidecar:
