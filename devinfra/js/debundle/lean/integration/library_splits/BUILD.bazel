@@ -226,16 +226,6 @@ js_test(
 )
 
 js_test(
-    name = "zod_object_spread_test",
-    data = [
-        "object_spread.mjs",
-        "//devinfra/js/debundle/lean:operations",
-    ],
-    entry_point = "zod_object_spread_test.mjs",
-    env = {"OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)"},
-)
-
-js_test(
     name = "operations_d3_array_test",
     size = "small",
     args = ["$(rootpath @d3_array_bundle//:dist/d3-array.min.mjs)"],

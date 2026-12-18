@@ -231,3 +231,85 @@ test("an entry export alias cannot replace the private binding read by a moved f
     assert.deepEqual(api.makeResult(), { label: "foo" });
   }
 });
+
+test("moving object spread preserves property copying and field order", async () => {
+  const { entry, importOutput } = runSpec("emission_object_spread", { flags: ["--renames=off"] });
+  const { api: emitted } = await importOutput();
+  const moved = await importOutput("main/copy.mjs");
+  assert.equal(emitted.copyThenOverride, moved.copyThenOverride);
+  assert.equal(emitted.overrideThenCopy, moved.overrideThenCopy);
+  for (const { copyThenOverride, overrideThenCopy } of [(await import(entry)).api, emitted]) {
+    const order = [];
+    const hidden = Symbol("hidden");
+    const symbol = Symbol("copied");
+    const prototype = {
+      set __proto__(_) {
+        assert.fail("used the inherited setter");
+      },
+      inherited: true,
+    };
+    const value = {
+      __proto__: prototype,
+      get later() {
+        order.push("later");
+        return "later";
+      },
+      get 3() {
+        order.push("index");
+        delete this.later;
+        this.newKey = true;
+        return this.marker;
+      },
+      marker: "receiver",
+      error: "original",
+      get [symbol]() {
+        order.push("symbol");
+        return this.marker;
+      },
+    };
+    Object.defineProperty(value, hidden, { enumerable: false, value: "hidden" });
+    Object.defineProperty(value, "__proto__", { enumerable: true, value: "own", configurable: true });
+    const copy = copyThenOverride(value);
+    assert.deepEqual(order, ["index", "symbol"]);
+    assert.deepEqual(Reflect.ownKeys(copy), ["3", "marker", "error", "__proto__", symbol]);
+    assert.equal(Object.getPrototypeOf(copy), Object.prototype);
+    for (const key of ["3", "marker", "__proto__", symbol]) {
+      assert.deepEqual(Object.getOwnPropertyDescriptor(copy, key), {
+        value: key === "__proto__" ? "own" : "receiver",
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    assert.equal(copy.error(), "original");
+    value.error = "changed";
+    assert.equal(copy.error(), "changed");
+
+    const thrown = {};
+    const abrupt = {
+      get before() {
+        order.push("before");
+        return 1;
+      },
+      get stop() {
+        order.push("stop");
+        throw thrown;
+      },
+      get after() {
+        order.push("after");
+        return 3;
+      },
+    };
+    assert.throws(
+      () => copyThenOverride(abrupt),
+      (error) => error === thrown
+    );
+    assert.deepEqual(order, ["index", "symbol", "before", "stop"]);
+    assert.equal(overrideThenCopy({ error: "original" }).error, "original");
+  }
+});
+
+test("renaming the moved copy function would change the public shorthand key", () => {
+  const { verdict } = runSpec("emission_object_spread", { flags: ["--renames=on"], expected: 1 });
+  assert.match(verdict.reason, /`copyThenOverride` appears in a shorthand property, whose key would change/);
+});
