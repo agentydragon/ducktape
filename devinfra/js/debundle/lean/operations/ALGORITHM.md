@@ -384,6 +384,21 @@ closure environments and the job queue. From identical checkpoints
 prove identical FIFO drains to a normal final state. Evaluator equality
 alone supplies neither machine equality nor a normal run.
 
+**[Stage S](PLAN.md#stage-s) · Test-only witness.** [ScalarStartup](Operations/ScalarStartup.lean)
+obtains normal source execution in an admitted ECMAScript world. Given
+`FixedLayout.Exact` and equal pre-drain checkpoints, it transfers that
+execution at the same display and budget. The [scalar test](Operations/ScalarStartupTest.lean)
+parses the source, applies the interleaved batch with renames off and uses
+the final startup display. Both orders export 14 at 128 ticks and exhaust
+fuel at one tick. The standalone test uses the existing schedule checker
+for evaluator and checkpoint evidence. Supplying both from [V](PLAN.md#stage-v)
+remains open.
+
+The scalar split queues no jobs. A separate control compares an async
+program with itself. Two suspended calls append digits in FIFO order,
+changing 0 to 12. A one-job budget exhausts before completion. This
+checks the drain without moving async code.
+
 Stage into a fresh tree. Check the exact paths and bytes; reuse a parse
 only for byte-identical files. Reparse changes, resolve imports relative
 to actual files, and reconstruct declarations, scopes and uses. Check
