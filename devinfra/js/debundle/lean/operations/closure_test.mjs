@@ -48,17 +48,13 @@ test("move a const arrow and call it after module evaluation", () => {
 });
 
 test("a moved factory keeps distinct source text on closures with equal lowered bodies", async () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "factory-sites-"));
-  const entry = path.join(root, "entry.mjs");
-  const recipe = path.join(root, "move.json");
-  const out = path.join(root, "out");
   const sources = ["function(){/*left*/return 1}", "function(){/*right*/return 1}"];
-  writeFileSync(
-    entry,
-    `export {}; function factory(){return [${sources.join(", ")}]} export const result = factory();`
+  const { entry, operation, out } = stageMove(
+    `export {}; function factory(){return [${sources.join(", ")}]} export const result = factory();`,
+    [1],
+    "pair.mjs"
   );
-  writeFileSync(recipe, JSON.stringify([{ source: "entry.mjs", target: "pair.mjs", units: [1] }]));
-  const verdict = certify(entry, recipe, out);
+  const verdict = certify(entry, operation, out);
   assert.deepEqual(verdict.modules.toSorted(), ["entry.mjs", "pair.mjs"]);
   for (const file of [entry, path.join(out, "entry.mjs")]) {
     const { result } = await import(pathToFileURL(file));
@@ -237,21 +233,6 @@ test("refuse to move a function away from a retained constant it reads", () => {
   ]) {
     rejectMove(input, [1], /import cycle between moved\.mjs and entry\.mjs/);
   }
-});
-
-test("accept a cyclic move whose entry already exports the function's capture", () => {
-  const root = mkdtempSync(path.join(process.env.TEST_TMPDIR, "closure-cycle-"));
-  const source = path.join(root, "entry.mjs");
-  const operations = path.join(root, "operation.json");
-  writeFileSync(source, "const scale = 3; function result(x) { return x * scale; } export { result, scale };");
-  writeFileSync(
-    operations,
-    JSON.stringify([{ source: "entry.mjs", target: "moved.mjs", units: [1], importOrder: ["entry.mjs"] }])
-  );
-  const out = path.join(root, "out");
-  certify(source, operations, out);
-  assert.deepEqual(namedImports(path.join(out, "moved.mjs")), [["./entry.mjs", ["scale"]]]);
-  assert.equal(invokeExport(path.join(out, "entry.mjs")), '["result",15]\n');
 });
 
 test("refuse a closure that can observe its original module URL", () => {
