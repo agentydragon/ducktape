@@ -44,7 +44,7 @@ func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var recipe ProviderRequest

@@ -22,6 +22,9 @@ func (s *Store) Begin(ctx context.Context, owner Owner, request IntentPayload, p
 	if !kind.valid() || kind == PendingIntentCompaction {
 		return "", nil, protocol.ErrInvalid
 	}
+	if request.ProviderRequest != nil && kind != PendingIntentSampling {
+		return "", nil, protocol.ErrInvalid
+	}
 	if kind == PendingIntentSampling {
 		if policy == nil || policy.validate() != nil {
 			return "", nil, protocol.ErrInvalid
@@ -104,7 +107,7 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		return nil, err
 	}
 	if policy != nil {
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, *policy, nil); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, *policy, nil); err != nil {
 			return nil, err
 		}
 	} else if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json) VALUES($1,$2,$3,$5,$4::json)`,
@@ -127,9 +130,6 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 func (s *Store) publishIntent(ctx context.Context, tx *sql.Tx, conversation *Conversation, session *Session,
 	id string, request IntentPayload,
 ) error {
-	if err := saveProviderRequest(ctx, tx, id, conversation.ID, request.ProviderRequest); err != nil {
-		return err
-	}
 	conversation.Pending = &PendingIntent{ID: id, Kind: request.Kind}
 	if err := s.persistConversationAfterStatusChange(ctx, tx, conversation); err != nil {
 		return err
@@ -378,7 +378,7 @@ func (s *Store) BeginCompaction(ctx context.Context, owner Owner, request Intent
 		if err != nil {
 			return err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, session, policy, nil); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, request.Kind, requestWire, request.ProviderRequest, session, policy, nil); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)
@@ -675,10 +675,17 @@ func sameNativeContext(left, right protocol.Context) bool {
 	return sameJSONValue(l, r)
 }
 
+const intentInputRows = `sampler_intent i
+	LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id
+	LEFT JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)`
+
+// Keep any retained input from an older attempt that differs from its recipe.
+const intentInput = `COALESCE(i.request_json,r.request_json)`
+
 func intentFor(ctx context.Context, tx *sql.Tx, id string) (*Intent, error) {
 	var intent Intent
 	var request []byte
-	err := tx.QueryRowContext(ctx, `SELECT id::text,conversation_id::text,generation,request_json,result_json FROM sampler_intent WHERE id=$1`, id).Scan(
+	err := tx.QueryRowContext(ctx, `SELECT i.id::text,i.conversation_id::text,i.generation,`+intentInput+`,i.result_json FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(
 		&intent.ID, &intent.ConversationID, &intent.Generation, &request, &intent.ResultWire,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

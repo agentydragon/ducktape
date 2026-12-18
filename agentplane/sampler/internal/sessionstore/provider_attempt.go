@@ -11,10 +11,10 @@ import (
 	"math"
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
-
 	eventpb "github.com/agentydragon/ducktape/agentplane/proto/event"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/content"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/jsonwire"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/google/uuid"
 )
@@ -66,7 +66,7 @@ func validateProviderFailure(failure ProviderAttemptFailure) error {
 	return nil
 }
 
-func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, session *Session,
+func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Owner, kind PendingIntentKind, requestWire string, request *ProviderRequest, session *Session,
 	policy ProviderAttemptPolicy, previous *ProviderAttempt,
 ) error {
 	stepID, number := id, 1
@@ -78,11 +78,23 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(
-		id,conversation_id,generation,effect_kind,request_json,provider_step_id,provider_attempt_no,provider_attempt_budget,
-		provider_attempt_lease_until,previous_provider_intent_id,provider_command_id)
-		VALUES($1,$2,$3,$11,$4::json,$5,$6,$7,clock_timestamp()+make_interval(secs=>$8),$9,$10)`,
-		id, owner.ConversationID, owner.Generation, requestWire, stepID, number, policy.Budget, policy.Lease.Seconds(), nullableString(previousID), nullableString(session.ActiveCommand), kind)
+	// The schema cutover takes the exclusive form of this lock. Acquire it before
+	// resolving the function call so a waiting writer uses the committed definition.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(7241822)`); err != nil {
+		return err
+	}
+	var contextID, profileID, sourceContextID, projectionKey any
+	var prefixIDs, suffixIDs []content.ContentID
+	if request != nil {
+		contextID, profileID = nullableContextID(request.ContextID), request.ProfileID
+		sourceContextID, projectionKey = nullableContextID(request.SourceContextID), request.ProjectionKey
+		prefixIDs, suffixIDs = request.PrefixIDs, request.SuffixIDs
+	}
+	_, err := tx.ExecContext(ctx, `SELECT sampler_begin_provider_attempt(
+		$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+		id, owner.ConversationID, owner.Generation, kind, requestWire, stepID, number, policy.Budget, policy.Lease.Seconds(),
+		nullableString(previousID), nullableString(session.ActiveCommand), contextID, profileID, sourceContextID,
+		projectionKey, contentIDArray(prefixIDs), contentIDArray(suffixIDs))
 	return err
 }
 
@@ -207,7 +219,7 @@ const providerAttemptColumns = `a.intent_id::text,a.step_id::text,COALESCE(a.pre
 	(COALESCE(a.failure_class,'')='transient' AND a.retry_not_before IS NOT NULL AND a.attempt_no<step.budget),
 	COALESCE(` + providerRetryDue + `,FALSE),
 	GREATEST(COALESCE(EXTRACT(EPOCH FROM (a.retry_not_before-clock_timestamp())),0),0),
-	COALESCE(r.request_json,i.request_json),i.result_json`
+	` + intentInput + `,i.result_json`
 
 func scanProviderAttempt(row rowScanner) (*ProviderAttempt, IntentPayload, error) {
 	var attempt ProviderAttempt
@@ -513,7 +525,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		var stepID string
 		var commandID sql.NullString
 		var requestWire []byte
-		if err := tx.QueryRowContext(ctx, `SELECT a.step_id,a.attempt_no,step.budget,step.command_id,COALESCE(r.request_json,i.request_json)
+		if err := tx.QueryRowContext(ctx, `SELECT a.step_id,a.attempt_no,step.budget,step.command_id,`+intentInput+`
 			FROM `+providerAttemptRows+` WHERE i.id=$1 AND i.result_json IS NULL FOR UPDATE OF i`, intentID).Scan(&stepID, &attemptNo, &budget, &commandID, &requestWire); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return protocol.ErrPrecondition
@@ -699,7 +711,7 @@ func (s *Store) beginProviderRetry(ctx context.Context, owner Owner, previousInt
 		if err != nil {
 			return err
 		}
-		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, session, policy, predecessor); err != nil {
+		if err := insertProviderAttempt(ctx, tx, id, owner, kind, retryRequestWire, request.ProviderRequest, session, policy, predecessor); err != nil {
 			return err
 		}
 		return s.publishIntent(ctx, tx, conversation, session, id, request)

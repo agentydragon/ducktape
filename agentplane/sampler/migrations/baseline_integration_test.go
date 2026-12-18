@@ -184,9 +184,7 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	writeAttempt(third, first, 3, 4, &secondID, changed, true)
 	finish(third, "", 4)
 	writeAttempt(raw, raw, 1, 1, nil, `{"kind":"sampling"}`, false)
-	if err := Up(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
+	migratetest.UpTo(t, db, schema, 57)
 
 	check := func(id, recipe, wire string) {
 		t.Helper()
@@ -208,9 +206,12 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 		t.Fatal("lost the raw provider recovery intent")
 	}
 
-	// An old replica retries a migrated frontier, then an old replica prepares a fresh
+	migratetest.UpTo(t, db, schema, 59)
+	// A bridge replica retries a migrated frontier, then an old replica prepares a fresh
 	// host-loss request. Its recipe is distinct even if the wire happens to match.
-	writeAttempt(fourth, first, 4, 4, &thirdID, changed, true)
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		$1,'00000000-0000-4000-8000-000000000001',1,'sampling',$2,$3,4::smallint,4::smallint,
+		60,$4,'command',NULL,'profile',NULL,'projection-v1','{}','{}')`, fourth, changed, first, thirdID)
 	check(fourth, third, changed)
 	finish(fourth, "host_loss", 5)
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_model_step WHERE step_id=$1 AND budget=5`, first) != 1 {
