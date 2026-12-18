@@ -139,10 +139,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `Executor.kind` → `executor_kind`: step 1 in progress (#26159).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
-- [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 3 in progress.
-- [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 3 in progress.
-- [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 2 in progress (`sandbox_controller.py`
-      writes `enabled`), gate `d2c4548cd3`.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, step 2 in progress (#26254), gate `6fd20062bc`;
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
