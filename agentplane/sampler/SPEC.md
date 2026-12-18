@@ -1106,6 +1106,12 @@ Attempts without recipes retain their original input. [0061](migrations/recipe_i
 pre-0060 inputs in bounded transactions only when their bytes match the recipe.
 Reads preserve a distinct historical attempt's input through the generic intent.
 
+[0062](migrations/schema/0062_provider_control_writers.sql) routes lease, retry, settlement
+and budget writes through two updatable views. Both versions still update the original
+intents and project controls in the same transaction. The step owns its current budget.
+A superseded attempt keeps its budget at the time of retry. Deploy this writer on all
+replicas and make it the rollback floor before removing any provider columns.
+
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
 fixed across sampler rolls. Preparation runs against the authoritative conversation in the intent

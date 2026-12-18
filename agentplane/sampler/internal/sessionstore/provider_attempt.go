@@ -78,6 +78,11 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
+	// Take the shared cutover lock before PostgreSQL resolves the admission
+	// function. A writer waiting for 0063 must use the new definition.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(7241822)`); err != nil {
+		return err
+	}
 	var contextID, profileID, sourceContextID, projectionKey any
 	var prefixIDs, suffixIDs []content.ContentID
 	if request != nil {
@@ -123,17 +128,23 @@ func writeProviderIntentResult(ctx context.Context, tx *sql.Tx, intentID string,
 	if err != nil {
 		return err
 	}
-	tag, err := tx.ExecContext(ctx, `UPDATE sampler_intent
-		SET result_json=$2::json,
-		    provider_result_status=$3,
-		    provider_has_result_status=$4,
-		    provider_failure_class=$5,
-		    provider_retry_suppression=$6,
-		    provider_has_retry_suppression=$7,
-		    provider_capacity_retry_until=$8
-		WHERE id=$1 AND ($9::boolean OR result_json IS NULL)`, intentID, resultWire,
+	// These statements share the owner transaction. In 0062 the view writes the
+	// same underlying intent, so a single data-modifying CTE cannot update both.
+	var settled string
+	err = tx.QueryRowContext(ctx, `UPDATE sampler_intent SET result_json=$2::json
+		WHERE id=$1 AND ($3::boolean OR result_json IS NULL) RETURNING id`, intentID, resultWire, overwrite).Scan(&settled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return protocol.ErrPrecondition
+	}
+	if err != nil {
+		return err
+	}
+	tag, err := tx.ExecContext(ctx, `UPDATE sampler_attempt_writer
+		SET result_status=$2,has_result_status=$3,failure_class=$4,
+			retry_suppression=$5,has_retry_suppression=$6,capacity_retry_until=$7
+		WHERE intent_id=$1`, settled,
 		control.status, control.hasStatus, control.failureClass, control.retrySuppression,
-		control.retrySuppression != nil, control.capacityRetryUntil, overwrite)
+		control.retrySuppression != nil, control.capacityRetryUntil)
 	if err != nil {
 		return err
 	}
@@ -569,14 +580,14 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 			return err
 		}
 		if failure.Class == ProviderAttemptTransient {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_attempt_budget=$2 WHERE id=$1`, intentID, budget); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_budget_writer SET budget=$2 WHERE step_id=$1`, stepID, budget); err != nil {
 				return err
 			}
 		}
 		if failure.Class == ProviderAttemptTransient && attemptNo < budget && frozenRequest && commandID.Valid && session.ActiveCommand != nil && commandID.String == *session.ActiveCommand {
 			delay := s.providerRetry.delay(attemptNo, failure.RetryHint)
-			_, err = tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()+make_interval(secs=>$2)
-				WHERE id=$1`, intentID, delay.Seconds())
+			_, err = tx.ExecContext(ctx, `UPDATE sampler_attempt_writer SET retry_not_before=clock_timestamp()+make_interval(secs=>$2)
+				WHERE intent_id=$1`, intentID, delay.Seconds())
 			if err != nil {
 				return err
 			}
@@ -586,7 +597,7 @@ func (s *Store) AbandonProviderAttempt(ctx context.Context, owner Owner, intentI
 		// The sampler's own drain says nothing about the provider: grant the drained attempt's
 		// replacement so a rollout cannot spend the step's budget.
 		if failure.Class == ProviderAttemptDraining && attemptNo < math.MaxInt16 && budget <= attemptNo {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_attempt_budget=$2 WHERE id=$1`, intentID, attemptNo+1); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_budget_writer SET budget=$2 WHERE step_id=$1`, stepID, attemptNo+1); err != nil {
 				return err
 			}
 		}
