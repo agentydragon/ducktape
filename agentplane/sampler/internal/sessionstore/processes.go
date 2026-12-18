@@ -259,7 +259,6 @@ func (s *Store) CellResult(ctx context.Context, owner Owner, cellID string, stat
 	if cellID == "" || !status.Valid() {
 		return protocol.ErrInvalid
 	}
-	callID, _, _ := ToolExecutionFromContext(ctx)
 	return s.transaction(ctx, "sampler.cell_result", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
@@ -270,7 +269,7 @@ func (s *Store) CellResult(ctx context.Context, owner Owner, cellID string, stat
 		if err != nil {
 			return err
 		}
-		if err := linkCellToToolCall(ctx, tx, owner, callID, cellID); err != nil {
+		if err := linkCellToToolCall(ctx, tx, owner, cellID); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)

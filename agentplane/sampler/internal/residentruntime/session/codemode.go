@@ -33,7 +33,6 @@ type CodeMode struct {
 }
 
 func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([]protocol.ContentPart, error) {
-	ctx = sessionstore.WithToolExecution(ctx, call.CallID, "")
 	prepared, err := r.prepareCall(ctx, call)
 	if err != nil {
 		// Codex's FunctionCallError::RespondToModel returns input errors to the model;
@@ -44,6 +43,7 @@ func (r *CodeMode) Execute(ctx context.Context, call protocol.ToolInvocation) ([
 		}
 		return nil, err
 	}
+	ctx = sessionstore.WithCellCall(ctx, call.CallID, prepared.execute)
 	started := time.Now()
 	value, err := r.Request(ctx, prepared.operation, prepared.execute)
 	if err != nil {

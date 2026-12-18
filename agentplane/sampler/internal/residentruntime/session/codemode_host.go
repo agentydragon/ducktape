@@ -103,20 +103,19 @@ func (r *CodeMode) delegate(ctx context.Context, session *codemode.Session, requ
 	if invocation.ToolName.Name == "" {
 		return empty, empty, errors.New("code-mode tool invocation has no supported tool name")
 	}
-	cellID := ""
-	if invocation.CellID != "" {
-		cellID = session.CellHandle(invocation.CellID)
+	// tool/invoke carries the native cell handle. Only notification/send
+	// carries the provider call ID in the host protocol.
+	if invocation.CellID == "" {
+		return empty, empty, errors.New("code-mode tool invocation has no cell ID")
 	}
-	ctx = sessionstore.WithToolExecution(ctx, request.CallID, cellID)
+	cellID := session.CellHandle(invocation.CellID)
+	ctx = sessionstore.WithNestedCell(ctx, cellID)
 	requestJournal := map[string]any{
-		"cell_id":              invocation.CellID,
+		"cell_id":              cellID,
 		"runtime_tool_call_id": invocation.RuntimeToolCallID,
 		"tool_name":            invocation.ToolName,
 		"tool_kind":            invocation.ToolKind,
 		"input":                invocation.Input,
-	}
-	if cellID != "" {
-		requestJournal["cell_id"] = cellID
 	}
 	intent, err := r.store.RecordNested(ctx, r.owner, sessionstore.IntentTool, requestJournal)
 	if err != nil {

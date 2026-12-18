@@ -44,22 +44,47 @@ CREATE TABLE sampler_tool_output (
         REFERENCES sampler_transcript_record(conversation_id, sequence) DEFERRABLE INITIALLY DEFERRED
 );
 
-CREATE TABLE sampler_tool_execution (
+CREATE TABLE sampler_tool_dispatch (
     conversation_id uuid NOT NULL,
     call_id bytea NOT NULL,
-    intent_id uuid NOT NULL,
+    intent_id uuid NOT NULL UNIQUE,
     generation integer NOT NULL,
-    effect_kind text NOT NULL CHECK (effect_kind IN ('cell', 'tool', 'executor', 'interrupt_process')),
     cell_id varchar,
-    PRIMARY KEY (conversation_id, intent_id),
-    CONSTRAINT sampler_tool_execution_call_fk FOREIGN KEY (conversation_id, call_id)
+    starts_cell boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (conversation_id, call_id),
+    FOREIGN KEY (conversation_id, call_id)
         REFERENCES sampler_tool_call(conversation_id, call_id) ON DELETE CASCADE,
-    CONSTRAINT sampler_tool_execution_intent_fk FOREIGN KEY (intent_id, conversation_id, generation)
+    FOREIGN KEY (intent_id, conversation_id, generation)
         REFERENCES sampler_intent(id, conversation_id, generation),
-    CONSTRAINT sampler_tool_execution_cell_fk FOREIGN KEY (cell_id, conversation_id, generation)
-        REFERENCES sampler_cell(id, conversation_id, generation)
+    FOREIGN KEY (cell_id, conversation_id, generation)
+        REFERENCES sampler_cell(id, conversation_id, generation),
+    CHECK (NOT starts_cell OR cell_id IS NOT NULL)
 );
 
-CREATE UNIQUE INDEX sampler_tool_execution_cell_call_idx
-    ON sampler_tool_execution (conversation_id, call_id)
-    WHERE effect_kind = 'cell';
+-- Wait and terminate calls may observe the same cell. Only its creator
+-- is the origin of the nested effects, including those after a yield.
+CREATE UNIQUE INDEX sampler_tool_dispatch_origin_idx
+    ON sampler_tool_dispatch (conversation_id, generation, cell_id) WHERE starts_cell;
+
+-- The host can issue a delegate request before acknowledging the cell start.
+-- Store the observed handle even if the cell never gets acknowledged.
+CREATE TABLE sampler_nested_execution (
+    intent_id uuid PRIMARY KEY,
+    conversation_id uuid NOT NULL,
+    generation integer NOT NULL,
+    cell_id varchar NOT NULL CHECK (cell_id <> ''),
+    FOREIGN KEY (intent_id, conversation_id, generation)
+        REFERENCES sampler_intent(id, conversation_id, generation)
+);
+CREATE INDEX sampler_nested_execution_cell_idx
+    ON sampler_nested_execution (conversation_id, generation, cell_id);
+
+CREATE VIEW sampler_tool_execution AS
+SELECT conversation_id, call_id, intent_id, generation, 'cell'::text AS effect_kind, cell_id
+FROM sampler_tool_dispatch
+UNION ALL
+SELECT n.conversation_id, d.call_id, n.intent_id, n.generation, i.effect_kind, n.cell_id
+FROM sampler_nested_execution n
+JOIN sampler_intent i ON i.id = n.intent_id
+LEFT JOIN sampler_tool_dispatch d ON d.starts_cell AND d.conversation_id = n.conversation_id
+    AND d.generation = n.generation AND d.cell_id = n.cell_id;
