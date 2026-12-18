@@ -10,8 +10,9 @@ actually write. A re-export alone earns no credit for placing an implementation.
 
 Use a sound, deliberately incomplete checker. Optimize for useful
 [real splits](../integration/library_splits/COMPLEXITY_LADDER.md).
-A refusal may mean an actual conflict, insufficient proof or exhausted
-search. Distinguish these in the verdict. The [task DAG](#task-dag) and
+[Placement planning is out of scope](../../SPEC.md#placement-planning-is-out-of-scope).
+The author supplies the partition. Distinguish a selector error from an
+unsafe move and from a move the checker cannot prove. The [task DAG](#task-dag) and
 [deletion checklist](#deletion-checklist) govern new work. See the
 [contract](../SPEC.md) for today's guarantees and the
 [engineering log](ENGINEERING_LOG.md) for measurements and failed approaches.
@@ -26,12 +27,12 @@ search. Distinguish these in the verdict. The [task DAG](#task-dag) and
    only to unclaimed units. Account for every request on retries. Check
    [coverage](Operations/SelectorCoverage.lean) against the original even
    for partial results. Allow noncontiguous owners.
-3. **Plan the graph.** Derive required imports from live uses. Preserve
-   executable order first. Keep uncertain effects as barriers and record
-   proven conflicts separately. Rank ready owners by original position.
-   Bound retries over import order around conflicts and cycles. Replay
-   [actual entry traversal](../EsmSplit/ModuleOrder.lean) for each promised
-   entry. A topological sort misses cycle-dependent early reads. Three
+3. **Check the fixed graph.** Honor authored import lists. Where the
+   format allows omission, keep derivation simple and deterministic.
+   Ask for explicit import lists when deriving them would require
+   search. Never feed proof outcomes back into selector resolution.
+   Replay [actual entry traversal](../EsmSplit/ModuleOrder.lean) for each
+   promised entry. A topological sort misses cycle-dependent early reads. Three
    observable appends owned A, B, A cannot interleave two synchronous
    module bodies. Report the conflicting spans; if two appends instead
    commute, the same partition may work.
@@ -177,7 +178,7 @@ flowchart LR
   F3 --> F6[F6 Check independent writes]
   F6 --> V
   F3 --> F4[F4 Call and exit rules]
-  L1[L1 Binding and spelling checks] --> L3[L3 Checked graph planner]
+  L1[L1 Binding and spelling checks] --> L3[L3 Check fixed imports]
   L2[L2 Location order theorem] --> L3
   F3 --> L3
   L5[L5 Stream exchange positions] --> L3
@@ -234,7 +235,7 @@ only in the [checklist](#deletion-checklist).
 | Entry        | 11         | —                               | Check the effects of entering the function, then frame body reads across the peer write.                                |
 | Controls     | 9          | —                               | Pair a tiny authored call split with a mutation or escape refusal. Identify the actual failing gate.                    |
 | Ownership    | 2          | —                               | Measure specific Zod owners, catchall and consumer behavior with the existing selector language.                        |
-| Portability  | 4          | —                               | Separate changed Shape APIs from selector and planner misses on another release.                                        |
+| Portability  | 4          | —                               | Separate changed Shape APIs from selector and import failures on another release.                                       |
 | Profile      | 16         | —                               | Attribute remaining Zod and YAML cost by stage, including the first refusal and peak memory.                            |
 | R8           | 8          | Registration                    | Relate both orders including pre-dispatch failure at the original bound.                                                |
 | Bridges      | 13         | Inventory                       | Identify the replacement for each remaining audit, including F5 and the call rule. Recheck with 11 whenever F4 changes. |
@@ -245,7 +246,7 @@ only in the [checklist](#deletion-checklist).
 | F4           | 11         | Entry, Controls                 | Check a reusable call summary with all outcomes at each bound. Keep the existing audit until its callers migrate.       |
 | A1           | 2          | Ownership, Portability, Profile | Consolidate workload baselines, including the unchanged controls and failure categories below.                          |
 | A2           | 9          | Controls                        | Replace constructor assertions with observed CLI behavior. Reserve independent variants for V.                          |
-| L3           | 16         | Profile                         | Check bounded planning on possible and impossible orders. Require measured benefit for further caching.                 |
+| L3           | 16         | Profile                         | Validate declared imports and fixed ownership on cycles and impossible orders.                                          |
 | R2           | 13         | Bridges, R7, R8                 | Migrate universal publication and host clients. Account for every remaining audit in `LegacyHolds`.                     |
 | R4           | 6          | R2, R6                          | Remove the old evaluator and bridges. Re-run the inventory and axiom audit on the combined tree.                        |
 | H2           | 12         | Retention, H1, R7, F4           | Compose the installed reader/writer proof with the reached callback, drain and next call.                               |
@@ -354,10 +355,10 @@ other callers of each law.
       use the theorem for ranks and barriers.
 - [ ] **L3** [Reusing immutable row facts](ENGINEERING_LOG.md#2026-12-17-where-the-remaining-work-joins)
       reduced Zod split time. Profile the remaining stages.
-      Preserve per-move owner checks and the first refusal. Integrate
-      bounded search with actual entry traversal. Check cycles from
-      different roots and interleaved owners, including an impossible
-      effect order.
+      Check import coverage and entry traversal for the fixed placement.
+      Preserve the first refusal. Check cycles from different roots and
+      interleaved owners, including an impossible effect order. Prefer
+      asking for an explicit import list to exploring alternative orders.
 - [x] **L4** [Split catchall intervals](https://github.com/agentydragon/ducktape/pull/26090)
       on request. Check the parts independently at readback and preserve
       exact startup order. [Zod](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
@@ -1136,17 +1137,18 @@ only translates selected frames. Extend the [stack tests](stack_presentation_tes
 to check key collisions, a branch on the line number and an added or missing
 frame that relabeling cannot repair.
 
-## Planning a move
+## Checking an authored move
 
-For `A; B; C`, extracting B behind a static import can run it before A.
-The proposed default is to preserve the linked order: arrange for A first,
-keep the required interval together or explain the conflict. Reorder only
-when the checker proves the exchange. Use source evidence to decide whether
-A and B belong in different files.
+For `A; B; C`, suppose the YAML assigns A and C to one module and B to
+another. Keep that assignment. If loading the modules changes execution
+order, prove the exchange or refuse. For example, three independent
+literal initializers may commute. Three writes that must remain in
+source order cannot run in that order in two synchronous module bodies.
+Report the conflict so the author can revise the spec.
 
 The [batch planner](Operations/Graph.lean) infers binding and effect edges
 from selected units. The CLI spelling `phases` requires exact current order.
-[Selector inference](Operations/Resolved.lean) prefers that order but keeps a
+[Import derivation](Operations/Resolved.lean) prefers that order but keeps a
 checked exchange when [interleaved owners](selector_resolution_test.mjs)
 cannot preserve it. The [continuation test](batch_move_test.mjs) keeps
 `import.meta.url` at its original module and routes both static importers

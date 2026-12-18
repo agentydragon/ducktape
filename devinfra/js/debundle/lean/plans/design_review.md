@@ -11,7 +11,7 @@ to `devel`. Two failures constrain the design:
 - [Trusted footprints](../docs/lessons_learned.md#the-footprint-analysis-is-the-weak-input)
   let the proof succeed with incorrect inputs. A read of `obj.x` can invoke a
   getter or a Proxy. A supposedly standard method can have been replaced.
-  Use summaries to **find** a layout. For acceptance, prove their premises on
+  Use summaries to flag conflicts in the requested split. Prove their premises on
   the linked program or check the transformation independently.
 - [Recorded startup](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof)
   required an exact sequence of clock values, random draws, browser properties
@@ -21,9 +21,10 @@ to `devel`. Two failures constrain the design:
 
 Work across these boundaries in small steps:
 
-1. **Operations proposes a layout (D1, E3).** Keep ownership, naming, import
-   planning and emission here. Prefer the original linked order. Give the
-   checker the actual installed programs, including template setup, live
+1. **Operations checks an authored layout (D1, E3).** Resolve selectors
+   and freeze the requested ownership before checking the linked order.
+   [Placement planning is out of scope](../../SPEC.md#placement-planning-is-out-of-scope).
+   Give the checker the installed programs, including template setup, live
    bindings and the display used by each program. Check the staged bytes
    against the result before publishing. See the [Operations plan](../operations/PLAN.md).
 2. **CoreJS defines JavaScript behavior (B1–B10).** Model the operations
