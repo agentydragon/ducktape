@@ -114,7 +114,7 @@ service PolicyService {
   }
 
   // Claims one Identity incarnation for an object of the caller's kind, which makes DeleteIdentity
-  // refuse while the claim exists. Owner services only (`claim_owners`): the owner kind (sandbox,
+  // refuse while the claim exists. Owner services only (`claim_owner_kinds`): the owner kind (sandbox,
   // session or connection) is derived from the caller's SPIFFE ID and is never a request field, so one
   // owner can neither spoof nor release another's claims.
   //

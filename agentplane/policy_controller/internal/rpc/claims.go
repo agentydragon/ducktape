@@ -40,7 +40,7 @@ func claimedRefusal(claimed *identitystore.ClaimedError) error {
 	return refusal.Err()
 }
 
-// callerClaimKind is the claim kind of the calling owner service, from the claim_owners setting.
+// callerClaimKind is the claim kind of the calling owner service, from the claim_owner_kinds setting.
 func (s *Service) callerClaimKind(ctx context.Context) (ClaimOwnerKind, error) {
 	admitted, err := auth.Admitted(ctx)
 	if err != nil {
