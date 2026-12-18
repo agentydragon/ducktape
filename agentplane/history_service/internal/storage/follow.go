@@ -31,7 +31,7 @@ type FollowPage struct {
 	LastCursor    uint64
 }
 
-func validFollowKind(kind historypb.EventKind) bool {
+func validEventKind(kind historypb.EventKind) bool {
 	_, exists := historypb.EventKind_name[int32(kind)]
 	return kind != historypb.EventKind_EVENT_KIND_UNSPECIFIED && exists
 }
@@ -40,14 +40,14 @@ func validFollowKind(kind historypb.EventKind) bool {
 // resolved against one committed snapshot, so subsequent reads include every later commit.
 func (s *Store) ResolveFollowStart(ctx context.Context, sessionID uuid.UUID, request *historypb.FollowSessionRequest) (uint64, error) {
 	for _, kind := range request.GetKinds() {
-		if !validFollowKind(kind) {
+		if !validEventKind(kind) {
 			return 0, invalid("event kind")
 		}
 	}
 	switch start := request.GetStart().(type) {
 	case *historypb.FollowSessionRequest_AfterCursor:
 	case *historypb.FollowSessionRequest_Back:
-		if start.Back.GetCount() == 0 || !validFollowKind(start.Back.GetKind()) {
+		if start.Back.GetCount() == 0 || !validEventKind(start.Back.GetKind()) {
 			return 0, invalid("back start")
 		}
 	case *historypb.FollowSessionRequest_Tail:
@@ -103,7 +103,7 @@ func (s *Store) ReadFollowEntries(ctx context.Context, sessionID uuid.UUID, afte
 			return ErrOutOfRange
 		}
 		for _, kind := range kinds {
-			if !validFollowKind(kind) {
+			if !validEventKind(kind) {
 				return invalid("event kind")
 			}
 		}

@@ -12,7 +12,7 @@ func (r *Reader) ReadSessionEvents(ctx context.Context, request *historypb.ReadS
 	if err != nil {
 		return nil, err
 	}
-	return r.History.ReadPage(ctx, sessionID, request.GetAfterCursor(), int(request.GetLimit()))
+	return r.History.ReadPageKinds(ctx, sessionID, request.GetAfterCursor(), int(request.GetLimit()), request.GetKinds())
 }
 
 // ReadSessionObservations reads a window of a Session's observation metadata, or its tail when neither bound is set.
