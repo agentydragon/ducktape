@@ -312,7 +312,7 @@ def app_props(
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=app_config.EnvironmentServicePeer(
             target=environment_service.environments_service(NAMESPACE).authority,
-            request_timeout_s=20,
+            request_timeout=duration_pb2.Duration(seconds=20),
             tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
         ),
         policy_service_target=policy_controller.tls_service(NAMESPACE).authority,

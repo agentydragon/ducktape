@@ -20,6 +20,7 @@ from uuid import uuid4
 import httpx
 import uvicorn
 import yaml
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.json_format import MessageToDict
 from google.protobuf.message import Message
 from playwright.async_api import Page
@@ -275,7 +276,9 @@ def _unused_peers(directory: Path) -> dict[str, object]:
         "egress_admin_tls": _message_dict(_unused_peer_tls(directory, EGRESS_PROXY_URI)),
         "environment_service": _message_dict(
             config_pb2.EnvironmentServicePeer(
-                target="127.0.0.1:1", request_timeout_s=10, tls=_unused_peer_tls(directory, SANDBOX_CONTROLLER_URI)
+                target="127.0.0.1:1",
+                request_timeout=Duration(seconds=10),
+                tls=_unused_peer_tls(directory, SANDBOX_CONTROLLER_URI),
             )
         ),
     }
@@ -639,7 +642,7 @@ async def app_process(
                 settings["policy_service_tls"] = _message_dict(policy_service.tls)
                 settings["environment_service"] = _message_dict(
                     config_pb2.EnvironmentServicePeer(
-                        target=environments.target, request_timeout_s=20, tls=environments.tls
+                        target=environments.target, request_timeout=Duration(seconds=20), tls=environments.tls
                     )
                 )
                 settings["session_dispatcher_target"] = gateway.target

@@ -24,7 +24,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -186,7 +186,7 @@ func TestGeneratedEgressFacadeUsesAppSVID(t *testing.T) {
 	address, tls := appMTLSPeer(t, peertls.EgressProxyURI, func(server *grpc.Server) {
 		egresspb.RegisterEgressAdminServer(server, service)
 	})
-	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTls: tls, EgressAdminTimeout: proto.Float64(1)}).EgressHTTP
+	upstream := appFacadesForTest(t, address, &appconfig.Settings{EgressAdminTls: tls, EgressAdminRequestTimeout: durationpb.New(time.Second)}).EgressHTTP
 	request := httptest.NewRequest(http.MethodGet, "/upstream/egress/v1/credentials:watch", nil)
 	response := httptest.NewRecorder()
 	if err := upstream.ForwardHTTP(response, request, context.Background(), "v1/credentials:watch", ""); err != nil {

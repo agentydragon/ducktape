@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	sessionhttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi/sessions"
@@ -16,6 +17,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
@@ -39,7 +41,7 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 
 	plain := proto.String("http://" + plainTarget)
 	config := settings.Config{Settings: &appconfig.Settings{
-		SystemStatusTimeoutS: proto.Int32(5),
+		SystemStatusTimeout:  durationpb.New(5 * time.Second),
 		EnvironmentService:   &appconfig.EnvironmentServicePeer{Target: proto.String(plainTarget)},
 		HistoryServiceTarget: proto.String(plainTarget),
 		ActionFederation:     &appconfig.ActionFederation{ServiceUrl: plain},

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.app import config_pb2, public_config_pb2
@@ -281,6 +282,6 @@ def config(
         launch.policy_sets[:] = list(dict.fromkeys([*defaults, *launch.policy_sets]))
     # A new staging Sandbox suspends after 15 idle minutes and wakes for a message (operator, 2026-10-24).
     cfg.new_sandbox_defaults.CopyFrom(
-        public_config_pb2.NewSandboxDefaults(wake_on_send=True, idle_suspend_after_seconds=15 * 60)
+        public_config_pb2.NewSandboxDefaults(wake_on_send=True, idle_suspend_after=Duration(seconds=15 * 60))
     )
     return cfg

@@ -90,7 +90,7 @@ async def federation_review(
                     "scope": "openid actions",
                     "exchange": {"token_endpoint": token_endpoint},
                 },
-                "oidc": {"token_renew_before_seconds": token_renew_before_seconds},
+                "oidc": {"token_renew_before": f"{token_renew_before_seconds}s"},
             }
 
         async with app_process(

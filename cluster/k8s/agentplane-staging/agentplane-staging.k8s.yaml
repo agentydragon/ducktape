@@ -7207,7 +7207,7 @@ data:
           pre-commit install
     new_sandbox_defaults:
       wake_on_send: true
-      idle_suspend_after_seconds: 900
+      idle_suspend_after: 900s
     egress_admin_url: http://egress-admin.agentplane-staging.svc:8081/
     connection_service_url: https://mcp-edge.agentplane-staging.svc.cluster.local:8443/
     connection_service_tls:
@@ -7290,30 +7290,25 @@ data:
     session_dispatcher_target: sessions.agentplane-staging.svc.cluster.local:8080
     environment_service:
       target: environments.agentplane-staging.svc.cluster.local:8082
-      request_timeout_s: 20
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/sandbox-controller
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/app
+      request_timeout: 20s
     policy_service_target: policy-controller.agentplane-staging.svc.cluster.local:8083
     history_service_target: history-service.agentplane-staging.svc.cluster.local:8080
     notifications_url: http://notifications.agentplane-staging.svc:8080/
-    notifications_request_timeout_s: 5
-    session_dispatcher_request_timeout_s: 20
-    history_service_request_timeout_s: 20
     listen_address: 0.0.0.0:8080
     electric_url: http://electric.agentplane-staging.svc:3000/
-    egress_admin_timeout: 5
-    shutdown_timeout: 5
     oidc:
       issuer: https://auth.allegedly.works/application/o/agentplane-staging/
       public_base_url: https://agentplane-staging.allegedly.works
-      session_max_seconds: 604800
-      session_idle_seconds: 86400
-      session_activity_step_seconds: 300
-      token_renew_before_seconds: 30
+      session_max: 604800s
+      session_idle: 86400s
+      session_activity_step: 300s
+      token_renew_before: 30s
     sandbox_preset_list:
       - name: public-coder
         title: Public coder
@@ -7491,6 +7486,11 @@ data:
           - k8s-account-shared-diagnostics
         thread_preset: firecracker-codex
         bootstrap: ""
+    notifications_request_timeout: 5s
+    session_dispatcher_request_timeout: 20s
+    history_service_request_timeout: 20s
+    egress_admin_request_timeout: 5s
+    shutdown_drain_timeout: 5s
 immutable: false
 ---
 apiVersion: v1

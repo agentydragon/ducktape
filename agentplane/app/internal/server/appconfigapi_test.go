@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/app/appconfig"
 	apphttp "github.com/agentydragon/ducktape/agentplane/app/internal/httpapi"
@@ -20,6 +21,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig/catalogconfig"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.T) {
@@ -63,7 +65,7 @@ func TestAppConfigRoutesUseGeneratedProtoJSONAndCallerAuthentication(t *testing.
 					ThreadPreset: proto.String("default"),
 				},
 			},
-			NewSandboxDefaults: &publicconfig.NewSandboxDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfterSeconds: proto.Int32(900)},
+			NewSandboxDefaults: &publicconfig.NewSandboxDefaults{WakeOnSend: proto.Bool(true), IdleSuspendAfter: durationpb.New(15 * time.Minute)},
 		},
 	}
 	server := newHTTPServer(authentication)
