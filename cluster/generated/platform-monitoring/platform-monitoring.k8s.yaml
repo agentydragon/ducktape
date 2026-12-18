@@ -929,16 +929,6 @@ spec:
           for: 10m
           labels:
             severity: warning
-        - alert: AlloyNodeRolloutStalled
-          annotations:
-            description: Fewer {{ $labels.daemonset }} pods have the current template than nodes it should run on. Offline roaming laptops leave the desired count.
-            summary: "{{ $labels.daemonset }} rollout has not reached all its nodes"
-          expr: |-
-            max by (daemonset) (kube_daemonset_status_desired_number_scheduled{namespace="monitoring",daemonset=~"alloy-talos|alloy-nixos"})
-            > max by (daemonset) (kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset=~"alloy-talos|alloy-nixos"})
-          for: 15m
-          labels:
-            severity: warning
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
