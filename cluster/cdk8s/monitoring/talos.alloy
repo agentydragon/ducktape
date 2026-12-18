@@ -1,7 +1,3 @@
-logging {
-  level = "warn"
-}
-
 // Talos sends newline-delimited JSON, not syslog. tcplog keeps connections open
 // while idle; loki.source.syslog's idle timeout can lose events with Talos's sender.
 otelcol.receiver.tcplog "talos" {

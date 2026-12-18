@@ -342,7 +342,7 @@ def chart(app: App) -> Chart:
         "pool-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
         endpoint_selector=_WORKER_LABELS,
-        ingress=[alloy_endpoints.NODE.admit(*(port.number for port in _SCRAPE_PORTS))],
+        ingress=[alloy_endpoints.NIXOS.admit(*(port.number for port in _SCRAPE_PORTS))],
         egress=[
             cilium.dns_egress(resolves=["*"]),
             EgressRule.to_fqdns(*_HTTPS_HOSTS),

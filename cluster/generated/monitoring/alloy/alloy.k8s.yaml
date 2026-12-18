@@ -209,11 +209,11 @@ immutable: false
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: alloy-node-config
+  name: alloy-talos-config
   namespace: monitoring
 data:
   node.alloy: |
-    // Per-node Alloy (DaemonSet): scrapes only targets on its own node, `NODE_NAME` (its kubelet and
+    // Per-node Alloy (one DaemonSet per OS, sharing this file): scrapes only targets on its own node, `NODE_NAME` (its kubelet and
     // every ServiceMonitor/PodMonitor target backed by a pod there), and buffers them in a WAL on that
     // node's disk. When the node loses its link to Mimir (a home WAN outage), it keeps scraping and
     // replays the backlog once the link returns, within `max_keepalive_time` and Mimir's
@@ -359,28 +359,6 @@ data:
 
       tls_config {
         insecure_skip_verify = true
-      }
-      forward_to = [prometheus.remote_write.mimir.receiver]
-    }
-
-    // Local cgroup-exporter reports raw major:minor device IDs from io.stat.
-    // Keep the runtime leaf only, excluding unrelated controllers and per-NUMA series.
-    prometheus.scrape "talos_runtime" {
-      targets = [{
-        "__address__" = "127.0.0.1:13232",
-        "instance"    = sys.env("NODE_NAME"),
-        "node"        = sys.env("NODE_NAME"),
-      }]
-      job_name        = "talos-runtime"
-      scrape_interval = "30s"
-      forward_to      = [prometheus.relabel.talos_runtime.receiver]
-    }
-
-    prometheus.relabel "talos_runtime" {
-      rule {
-        source_labels = ["__name__"]
-        regex         = "up|cgroup_((io|memory)_pressure_(waiting|stalled)_seconds_total|io_(read|write)_(bytes|operations)_total|memory_(pgmajfault|pg(scan|steal)(_(kswapd|direct|khugepaged))?|workingset_refault_file|(anon|file(_mapped)?)_bytes))"
-        action        = "keep"
       }
       forward_to = [prometheus.remote_write.mimir.receiver]
     }
@@ -952,6 +930,840 @@ data:
       module   = "tcp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local"
       receiver = prometheus.relabel.dns_probes.receiver
     }
+
+    // Talos runs CRI containerd in /podruntime/runtime, outside the pod and kubelet cgroups that
+    // cAdvisor reports. The `talos-runtime` sidecar exports that cgroup on host loopback.
+    // The exporter reports raw major:minor device IDs from io.stat.
+    // Keep the runtime leaf only, excluding unrelated controllers and per-NUMA series.
+    prometheus.scrape "talos_runtime" {
+      targets = [{
+        "__address__" = "127.0.0.1:13232",
+        "instance"    = sys.env("NODE_NAME"),
+        "node"        = sys.env("NODE_NAME"),
+      }]
+      job_name        = "talos-runtime"
+      scrape_interval = "30s"
+      forward_to      = [prometheus.relabel.talos_runtime.receiver]
+    }
+
+    prometheus.relabel "talos_runtime" {
+      rule {
+        source_labels = ["__name__"]
+        regex         = "up|cgroup_((io|memory)_pressure_(waiting|stalled)_seconds_total|io_(read|write)_(bytes|operations)_total|memory_(pgmajfault|pg(scan|steal)(_(kswapd|direct|khugepaged))?|workingset_refault_file|(anon|file(_mapped)?)_bytes))"
+        action        = "keep"
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
+
+    // Talos sends newline-delimited JSON, not syslog. tcplog keeps connections open
+    // while idle; loki.source.syslog's idle timeout can lose events with Talos's sender.
+    otelcol.receiver.tcplog "talos" {
+      listen_address = sys.env("TALOS_LISTEN_ADDRESS")
+      output {
+        logs = [otelcol.processor.attributes.talos.input]
+      }
+    }
+
+    otelcol.processor.attributes "talos" {
+      // Keep the original JSON body rather than wrapping it in an OTLP envelope.
+      action {
+        key    = "loki.format"
+        action = "insert"
+        value  = "raw"
+      }
+      output {
+        logs = [otelcol.exporter.loki.talos.input]
+      }
+    }
+
+    otelcol.exporter.loki "talos" {
+      forward_to = [loki.relabel.talos.receiver]
+    }
+
+    loki.relabel "talos" {
+      rule {
+        target_label = "job"
+        replacement  = "talos-node"
+      }
+      rule {
+        target_label = "node"
+        replacement  = sys.env("NODE_NAME")
+      }
+      rule {
+        action = "labelkeep"
+        regex  = "job|node"
+      }
+      forward_to = [loki.write.talos.receiver]
+    }
+
+    loki.write "talos" {
+      endpoint {
+        url                 = sys.env("LOKI_PUSH_URL")
+        max_backoff_retries = 0
+      }
+    }
+immutable: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: alloy-nixos-config
+  namespace: monitoring
+data:
+  node.alloy: |
+    // Per-node Alloy (one DaemonSet per OS, sharing this file): scrapes only targets on its own node, `NODE_NAME` (its kubelet and
+    // every ServiceMonitor/PodMonitor target backed by a pod there), and buffers them in a WAL on that
+    // node's disk. When the node loses its link to Mimir (a home WAN outage), it keeps scraping and
+    // replays the backlog once the link returns, within `max_keepalive_time` and Mimir's
+    // `out_of_order_time_window`. Cluster-wide work stays on the central Alloy (config.alloy).
+
+    prometheus.remote_write "mimir" {
+      endpoint {
+        url = sys.env("MIMIR_PUSH_URL")
+      }
+
+      // The default 8h would drop the oldest unsent samples of a longer outage. Matches Mimir's
+      // `out_of_order_time_window`, past which replayed samples would be rejected anyway.
+      wal {
+        max_keepalive_time = "720h"
+      }
+    }
+
+    // --- ServiceMonitors and PodMonitors ---
+
+    // Every monitor is discovered cluster-wide and narrowed to targets backed by a pod on this node.
+    // The central Alloy drops those same targets, so each is scraped exactly once. Its comment on
+    // `prometheus.operator.servicemonitors` covers which ServiceMonitors Alloy rejects.
+    prometheus.operator.servicemonitors "node" {
+      kubernetes_role = "endpointslice"
+
+      rule {
+        source_labels = ["__meta_kubernetes_pod_node_name"]
+        regex         = sys.env("NODE_NAME")
+        action        = "keep"
+      }
+
+      scrape {
+        default_scrape_interval = "60s"
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
+
+    prometheus.operator.podmonitors "node" {
+      rule {
+        source_labels = ["__meta_kubernetes_pod_node_name"]
+        regex         = sys.env("NODE_NAME")
+        action        = "keep"
+      }
+
+      scrape {
+        default_scrape_interval = "60s"
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
+
+    // --- kubelet ---
+
+    // `job` and `metrics_path` are load-bearing: the kubernetes-mixin rules select on job="kubelet"
+    // and metrics_path="/metrics" or "/metrics/cadvisor" (see config.alloy's control-plane notes).
+
+    discovery.kubernetes "node" {
+      role = "node"
+
+      selectors {
+        role  = "node"
+        field = string.format("metadata.name=%s", sys.env("NODE_NAME"))
+      }
+    }
+
+    // One relabel per kubelet path: the `metrics_path` label has to be a literal, and it is what
+    // separates cAdvisor series from kubelet's own on a shared job.
+    discovery.relabel "kubelet_metrics" {
+      targets = discovery.kubernetes.node.targets
+
+      rule {
+        source_labels = ["__meta_kubernetes_node_name"]
+        target_label  = "node"
+      }
+      rule {
+        target_label = "metrics_path"
+        replacement  = "/metrics"
+      }
+    }
+
+    discovery.relabel "kubelet_cadvisor" {
+      targets = discovery.kubernetes.node.targets
+
+      rule {
+        source_labels = ["__meta_kubernetes_node_name"]
+        target_label  = "node"
+      }
+      rule {
+        target_label = "metrics_path"
+        replacement  = "/metrics/cadvisor"
+      }
+    }
+
+    discovery.relabel "kubelet_probes" {
+      targets = discovery.kubernetes.node.targets
+
+      rule {
+        source_labels = ["__meta_kubernetes_node_name"]
+        target_label  = "node"
+      }
+      rule {
+        target_label = "metrics_path"
+        replacement  = "/metrics/probes"
+      }
+    }
+
+    // insecure_skip_verify mirrors the chart's own kubelet ServiceMonitor: the kubelet serving
+    // certificate is node-local and not signed by the cluster CA.
+    prometheus.scrape "kubelet_metrics" {
+      targets           = discovery.relabel.kubelet_metrics.output
+      job_name          = "kubelet"
+      scheme            = "https"
+      metrics_path      = "/metrics"
+      honor_labels      = true
+      bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
+      tls_config {
+        insecure_skip_verify = true
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
+
+    prometheus.scrape "kubelet_cadvisor" {
+      targets           = discovery.relabel.kubelet_cadvisor.output
+      job_name          = "kubelet"
+      scheme            = "https"
+      metrics_path      = "/metrics/cadvisor"
+      honor_labels      = true
+      bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
+      tls_config {
+        insecure_skip_verify = true
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
+
+    prometheus.scrape "kubelet_probes" {
+      targets           = discovery.relabel.kubelet_probes.output
+      job_name          = "kubelet"
+      scheme            = "https"
+      metrics_path      = "/metrics/probes"
+      honor_labels      = true
+      bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
+      tls_config {
+        insecure_skip_verify = true
+      }
+      forward_to = [prometheus.remote_write.mimir.receiver]
+    }
+    discovery.kubernetes "pod_logs" {
+      role = "pod"
+      selectors {
+        role  = "pod"
+        field = string.format("spec.nodeName=%s", sys.env("NODE_NAME"))
+      }
+    }
+
+    discovery.relabel "pod_logs" {
+      targets = discovery.kubernetes.pod_logs.targets
+      // Match Promtail chart 6.x's app fallback and its useful, bounded labels.
+      rule {
+        source_labels = ["__meta_kubernetes_pod_controller_name"]
+        regex         = "([0-9a-z-.]+?)(-[0-9a-f]{8,10})?"
+        target_label  = "__tmp_controller_name"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name", "__meta_kubernetes_pod_label_app", "__tmp_controller_name", "__meta_kubernetes_pod_name"]
+        regex         = "^;*([^;]+)(;.*)?$"
+        target_label  = "app"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_instance", "__meta_kubernetes_pod_label_instance"]
+        regex         = "^;*([^;]+)(;.*)?$"
+        target_label  = "instance"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_component", "__meta_kubernetes_pod_label_component"]
+        regex         = "^;*([^;]+)(;.*)?$"
+        target_label  = "component"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_node_name"]
+        target_label  = "node_name"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_namespace"]
+        target_label  = "namespace"
+      }
+      rule {
+        source_labels = ["namespace", "app"]
+        separator     = "/"
+        target_label  = "job"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_name"]
+        target_label  = "pod"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_container_name"]
+        target_label  = "container"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+        separator     = "/"
+        replacement   = "/var/log/pods/*$1/*.log"
+        target_label  = "__path__"
+      }
+      // Static pods use config hash rather than the API UID in their on-disk path.
+      rule {
+        source_labels = ["__meta_kubernetes_pod_annotationpresent_kubernetes_io_config_hash", "__meta_kubernetes_pod_annotation_kubernetes_io_config_hash", "__meta_kubernetes_pod_container_name"]
+        separator     = "/"
+        regex         = "true/(.*)"
+        replacement   = "/var/log/pods/*$1/*.log"
+        target_label  = "__path__"
+      }
+    }
+
+    local.file_match "pods" {
+      path_targets = discovery.relabel.pod_logs.output
+    }
+
+    loki.source.file "pods" {
+      targets    = local.file_match.pods.targets
+      forward_to = [loki.process.pods.receiver]
+    }
+
+    loki.process "pods" {
+      stage.cri {}
+      // File paths contain Pod UIDs: retain the incident's cardinality protection.
+      stage.label_drop {
+        values = ["filename"]
+      }
+      forward_to = [loki.write.pod_logs.receiver]
+    }
+
+    loki.write "pod_logs" {
+      endpoint {
+        url = sys.env("LOKI_PUSH_URL")
+      }
+    }
+
+    // Discover numeric targets independently so a kube-dns outage cannot prevent the
+    // VIP probe itself. Pick one port per server; the module selects UDP or TCP.
+    discovery.kubernetes "dns_vip" {
+      role = "service"
+      namespaces {
+        names = ["kube-system"]
+      }
+      selectors {
+        role  = "service"
+        field = "metadata.name=kube-dns"
+      }
+    }
+
+    discovery.relabel "dns_vip" {
+      targets = discovery.kubernetes.dns_vip.targets
+      rule {
+        source_labels = ["__meta_kubernetes_service_port_name"]
+        regex         = "dns"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__meta_kubernetes_service_cluster_ip"]
+        target_label  = "__address__"
+      }
+      rule {
+        target_label = "server"
+        replacement  = "kube-dns"
+      }
+      rule {
+        target_label = "server_type"
+        replacement  = "vip"
+      }
+    }
+
+    discovery.kubernetes "dns_backends" {
+      role = "endpointslice"
+      namespaces {
+        names = ["kube-system"]
+      }
+      selectors {
+        role  = "endpointslice"
+        label = "kubernetes.io/service-name=kube-dns"
+      }
+    }
+
+    discovery.relabel "dns_backends" {
+      targets = discovery.kubernetes.dns_backends.targets
+      rule {
+        source_labels = ["__meta_kubernetes_endpointslice_port_name", "__meta_kubernetes_endpointslice_endpoint_conditions_ready"]
+        regex         = "dns;true"
+        action        = "keep"
+      }
+      rule {
+        source_labels = ["__address__"]
+        regex         = "(.+):53"
+        target_label  = "server"
+      }
+      rule {
+        target_label = "server_type"
+        replacement  = "backend"
+      }
+    }
+
+    discovery.relabel "dns_servers" {
+      targets = array.concat(discovery.relabel.dns_vip.output, discovery.relabel.dns_backends.output)
+      rule {
+        target_label = "node"
+        replacement  = sys.env("NODE_NAME")
+      }
+      rule {
+        source_labels = ["node"]
+        regex         = "ovh-ns[0-9]+"
+        action        = "keep"
+      }
+      rule {
+        action = "labelkeep"
+        regex  = "__address__|node|server|server_type"
+      }
+      // Alloy requires a target name and consumes it when constructing the job label.
+      rule {
+        target_label = "name"
+        replacement  = "dns"
+      }
+    }
+
+    // Keep just the gauges needed for loss, latency and distinguishing a failed
+    // exchange from a received answer that failed validation.
+    prometheus.relabel "dns_probes" {
+      forward_to = [prometheus.remote_write.mimir.receiver]
+      rule {
+        source_labels = ["__name__"]
+        regex         = "probe_(success|duration_seconds|dns_query_succeeded)|up"
+        action        = "keep"
+      }
+    }
+
+    declare "dns_lookup" {
+      argument "targets" {}
+      argument "module" {}
+      argument "receiver" {}
+
+      discovery.relabel "lookup" {
+        targets = argument.targets.value
+        rule {
+          target_label = "__param_module"
+          replacement  = argument.module.value
+        }
+        rule {
+          source_labels = ["__param_module"]
+          regex         = "(udp|tcp)_(.+)"
+          target_label  = "protocol"
+          replacement   = "$1"
+        }
+        rule {
+          source_labels = ["__param_module"]
+          regex         = "(udp|tcp)_(.+)"
+          target_label  = "name"
+          replacement   = "$2"
+        }
+        rule {
+          target_label = "job"
+          replacement  = "monitoring/ovh-dns-probes"
+        }
+      }
+
+      prometheus.scrape "lookup" {
+        targets         = discovery.relabel.lookup.output
+        scrape_interval = "10s"
+        scrape_timeout  = "4s"
+        forward_to      = [argument.receiver.value]
+      }
+    }
+
+    prometheus.exporter.blackbox "ovh_dns" {
+      config  = `{
+      "modules": {
+        "udp_kubernetes.default.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "kubernetes.default.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_kubernetes.default.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "kubernetes.default.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "udp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "udp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        },
+        "tcp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local": {
+          "prober": "dns",
+          "timeout": "2s",
+          "dns": {
+            "preferred_ip_protocol": "ip4",
+            "transport_protocol": "tcp",
+            "query_name": "seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local",
+            "query_type": "A",
+            "valid_rcodes": [
+              "NOERROR"
+            ],
+            "validate_answer_rrs": {
+              "fail_if_none_matches_regexp": [
+                "\\sIN\\s+A\\s"
+              ]
+            }
+          }
+        }
+      }
+    }`
+      targets = discovery.relabel.dns_servers.output
+    }
+
+    dns_lookup "query_0" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_kubernetes.default.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_1" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_kubernetes.default.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_2" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_3" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-hdd-piraeus-102453-0.seaweedfs-volume-hdd-piraeus-102453-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_4" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_5" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-hdd-piraeus-103656-0.seaweedfs-volume-hdd-piraeus-103656-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_6" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_7" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-hdd-piraeus-103711-0.seaweedfs-volume-hdd-piraeus-103711-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_8" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_9" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-ssd-piraeus-0.seaweedfs-volume-ssd-piraeus-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_10" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_11" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-ssd-piraeus-104952-0.seaweedfs-volume-ssd-piraeus-104952-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_12" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "udp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    dns_lookup "query_13" {
+      targets  = prometheus.exporter.blackbox.ovh_dns.targets
+      module   = "tcp_seaweedfs-volume-ssd-piraeus-104963-0.seaweedfs-volume-ssd-piraeus-104963-peer.seaweedfs.svc.cluster.local"
+      receiver = prometheus.relabel.dns_probes.receiver
+    }
+
+    // Only the NixOS collector (alloy-nixos) mounts these paths. No kernel/unit
+    // filter: retain all system journal messages, including kernel GPU Xid events.
+    loki.relabel "journal" {
+      forward_to = []
+      rule {
+        source_labels = ["__journal__systemd_unit"]
+        target_label  = "unit"
+      }
+      rule {
+        source_labels = ["__journal__hostname"]
+        target_label  = "node"
+      }
+      rule {
+        source_labels = ["__journal_priority_keyword"]
+        target_label  = "level"
+      }
+      rule {
+        target_label = "job"
+        replacement  = "systemd-journal"
+      }
+    }
+
+    loki.source.journal "journal" {
+      path          = "/var/log/journal"
+      max_age       = "12h"
+      relabel_rules = loki.relabel.journal.rules
+      labels        = {job = "systemd-journal"}
+      forward_to = [loki.write.journal.receiver]
+    }
+
+    loki.write "journal" {
+      endpoint {
+        url = sys.env("LOKI_PUSH_URL")
+      }
+    }
 immutable: false
 ---
 apiVersion: v1
@@ -1006,50 +1818,6 @@ data:
     }
 immutable: false
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: alloy-journal-config
-  namespace: monitoring
-data:
-  journal.alloy: |
-    // Only the NixOS-only alloy-journal release mounts these paths. No kernel/unit
-    // filter: retain all system journal messages, including kernel GPU Xid events.
-    loki.relabel "journal" {
-      forward_to = []
-      rule {
-        source_labels = ["__journal__systemd_unit"]
-        target_label  = "unit"
-      }
-      rule {
-        source_labels = ["__journal__hostname"]
-        target_label  = "node"
-      }
-      rule {
-        source_labels = ["__journal_priority_keyword"]
-        target_label  = "level"
-      }
-      rule {
-        target_label = "job"
-        replacement  = "systemd-journal"
-      }
-    }
-
-    loki.source.journal "journal" {
-      path          = "/var/log/journal"
-      max_age       = "12h"
-      relabel_rules = loki.relabel.journal.rules
-      labels        = {job = "systemd-journal"}
-      forward_to = [loki.write.journal.receiver]
-    }
-
-    loki.write "journal" {
-      endpoint {
-        url = sys.env("LOKI_PUSH_URL")
-      }
-    }
-immutable: false
----
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -1064,7 +1832,7 @@ spec:
         kind: HelmRepository
         name: grafana
         namespace: flux-system
-      version: 1.x
+      version: 1.17.0
   interval: 30m
   values:
     alloy:
@@ -1099,13 +1867,15 @@ spec:
         topology.kubernetes.io/zone: hil-ovh
       replicas: 1
       type: deployment
+    image:
+      digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     serviceMonitor:
       enabled: true
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: alloy-node
+  name: alloy-talos
   namespace: monitoring
 spec:
   chart:
@@ -1116,14 +1886,15 @@ spec:
         kind: HelmRepository
         name: grafana
         namespace: flux-system
-      version: 1.x
+      version: 1.17.0
   interval: 30m
+  timeout: 15m
   values:
     alloy:
       configMap:
         create: false
         key: node.alloy
-        name: alloy-node-config
+        name: alloy-talos-config
       extraEnv:
         - name: MIMIR_PUSH_URL
           value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
@@ -1133,19 +1904,27 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: spec.nodeName
+        - name: HOST_IP
+          valueFrom:
+            fieldRef:
+              fieldPath: status.hostIP
+        - name: TALOS_LISTEN_ADDRESS
+          value: 127.0.0.1:13333
+      listenAddr: $(HOST_IP)
       mounts:
         extra:
           - mountPath: /var/lib/alloy-node
             name: wal
+            readOnly: false
           - mountPath: /var/log/pods
             name: pod-logs
             readOnly: true
       resources:
         limits:
-          memory: 2Gi
+          memory: 2304Mi
         requests:
-          cpu: 70m
-          memory: 512Mi
+          cpu: 120m
+          memory: 768Mi
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -1153,8 +1932,33 @@ spec:
             - ALL
         readOnlyRootFilesystem: true
         runAsUser: 0
+      stabilityLevel: experimental
       storagePath: /var/lib/alloy-node
+    configReloader:
+      enabled: false
     controller:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy-node
+              namespaces:
+                - monitoring
+              topologyKey: kubernetes.io/hostname
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy-journal
+              namespaces:
+                - monitoring
+              topologyKey: kubernetes.io/hostname
+            - labelSelector:
+                matchLabels:
+                  app: vector-talos-logs
+              namespaces:
+                - vector-talos-logs
+              topologyKey: kubernetes.io/hostname
+      dnsPolicy: ClusterFirstWithHostNet
       extraContainers:
         - args:
             - -listen-address=127.0.0.1:13232
@@ -1179,21 +1983,16 @@ spec:
             - mountPath: /sys/fs/cgroup
               name: cgroup
               readOnly: true
+      hostNetwork: true
+      nodeSelector:
+        feature.node.kubernetes.io/system-os_release.ID: talos
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
           operator: Exists
-        - effect: NoSchedule
-          key: node-role.kubernetes.io/roaming
-          operator: Equal
-          value: "true"
       type: daemonset
       volumes:
         extra:
-          - hostPath:
-              path: /sys/fs/cgroup
-              type: Directory
-            name: cgroup
           - hostPath:
               path: /var/lib/alloy-node
               type: DirectoryOrCreate
@@ -1202,14 +2001,20 @@ spec:
               path: /var/log/pods
               type: Directory
             name: pod-logs
-    nameOverride: alloy-node
+          - hostPath:
+              path: /sys/fs/cgroup
+              type: Directory
+            name: cgroup
+    image:
+      digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    nameOverride: alloy-talos
     serviceMonitor:
       enabled: true
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
-  name: alloy-journal
+  name: alloy-nixos
   namespace: monitoring
 spec:
   chart:
@@ -1220,22 +2025,32 @@ spec:
         kind: HelmRepository
         name: grafana
         namespace: flux-system
-      version: 1.x
+      version: 1.17.0
   interval: 30m
+  timeout: 15m
   values:
     alloy:
       configMap:
         create: false
-        key: journal.alloy
-        name: alloy-journal-config
+        key: node.alloy
+        name: alloy-nixos-config
       extraEnv:
+        - name: MIMIR_PUSH_URL
+          value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
         - name: LOKI_PUSH_URL
           value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
+        - name: NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
       mounts:
         extra:
-          - mountPath: /var/lib/alloy-journal
-            name: positions
+          - mountPath: /var/lib/alloy-node
+            name: wal
             readOnly: false
+          - mountPath: /var/log/pods
+            name: pod-logs
+            readOnly: true
           - mountPath: /var/log/journal
             name: journal
             readOnly: true
@@ -1244,11 +2059,10 @@ spec:
             readOnly: true
       resources:
         limits:
-          cpu: 500m
-          memory: 512Mi
+          memory: 2304Mi
         requests:
-          cpu: 50m
-          memory: 256Mi
+          cpu: 120m
+          memory: 768Mi
       securityContext:
         allowPrivilegeEscalation: false
         capabilities:
@@ -1256,20 +2070,47 @@ spec:
             - ALL
         readOnlyRootFilesystem: true
         runAsUser: 0
-      storagePath: /var/lib/alloy-journal
+      storagePath: /var/lib/alloy-node
     controller:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy-node
+              namespaces:
+                - monitoring
+              topologyKey: kubernetes.io/hostname
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy-journal
+              namespaces:
+                - monitoring
+              topologyKey: kubernetes.io/hostname
+            - labelSelector:
+                matchLabels:
+                  app: vector-talos-logs
+              namespaces:
+                - vector-talos-logs
+              topologyKey: kubernetes.io/hostname
       nodeSelector:
         feature.node.kubernetes.io/system-os_release.ID: nixos
       tolerations:
         - effect: NoSchedule
-          operator: Exists
+          key: node-role.kubernetes.io/roaming
+          operator: Equal
+          value: "true"
       type: daemonset
       volumes:
         extra:
           - hostPath:
-              path: /var/lib/alloy-journal
+              path: /var/lib/alloy-node
               type: DirectoryOrCreate
-            name: positions
+            name: wal
+          - hostPath:
+              path: /var/log/pods
+              type: Directory
+            name: pod-logs
           - hostPath:
               path: /var/log/journal
               type: Directory
@@ -1278,11 +2119,9 @@ spec:
               path: /etc/machine-id
               type: File
             name: machine-id
-    nameOverride: alloy-journal
-    rbac:
-      create: false
-    serviceAccount:
-      automountServiceAccountToken: false
+    image:
+      digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+    nameOverride: alloy-nixos
     serviceMonitor:
       enabled: true
 ---
@@ -1300,7 +2139,7 @@ spec:
         kind: HelmRepository
         name: grafana
         namespace: flux-system
-      version: 1.x
+      version: 1.17.0
   interval: 30m
   values:
     alloy:
@@ -1338,6 +2177,8 @@ spec:
       type: deployment
       updateStrategy:
         type: Recreate
+    image:
+      digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
     nameOverride: alloy-syslog
     serviceMonitor:
       enabled: true
@@ -1372,13 +2213,6 @@ spec:
           protocol: TCP
         - port: 4318
           protocol: TCP
-    - from:
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: alloy-node
-      ports:
-        - port: 12345
-          protocol: TCP
   podSelector:
     matchLabels:
       app.kubernetes.io/name: alloy
@@ -1396,7 +2230,7 @@ spec:
       rules:
         - alert: TalosRuntimeMetricsMissing
           annotations:
-            description: Check the alloy-node talos-runtime sidecar and whether /podruntime/runtime is still a leaf cgroup.
+            description: Check the alloy-talos talos-runtime sidecar and whether /podruntime/runtime is still a leaf cgroup.
             summary: Missing containerd cgroup metrics on {{ $labels.node }}
           expr: group by (node) (kube_node_info{job="kube-state-metrics",os_image=~"Talos.*"}) unless on (node) cgroup_memory_pgmajfault{job="talos-runtime",cgroup="podruntime/runtime"}
           for: 15m

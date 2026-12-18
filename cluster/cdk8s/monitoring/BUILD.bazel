@@ -117,6 +117,8 @@ py_library(
         "node.alloy",
         "pod-logs.alloy",
         "syslog.alloy",
+        "talos.alloy",
+        "talos-runtime.alloy",
     ],
     visibility = [
         "//cluster/cdk8s:__pkg__",
@@ -124,6 +126,7 @@ py_library(
     ],
     deps = [
         ":alloy_endpoints",
+        ":alloy_node_collectors",
         ":grafana_helmrepository",
         ":loki_endpoints",
         ":mimir",
@@ -360,7 +363,7 @@ py_library(
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
     deps = [
-        ":alloy_endpoints",
+        ":alloy_node_collectors",
         ":namespace",
         ":pod_nodes",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
@@ -658,6 +661,7 @@ py_test(
     requires_docker = True,
     deps = [
         ":alloy",
+        ":alloy_node_collectors",
         "//:conftest",
         "//cluster/cdk8s:conftest",
         "//devinfra/oci",
@@ -665,24 +669,6 @@ py_test(
         "@pypi//cdk8s",
         "@pypi//docker",
         "@pypi//pytest_bazel",
-    ],
-)
-
-py_library(
-    name = "talos_logs",
-    srcs = ["talos_logs.py"],
-    data = ["talos.alloy"],
-    visibility = ["//cluster/cdk8s:__pkg__"],
-    deps = [
-        ":loki_endpoints",
-        "//cluster/cdk8s:container_resources",
-        "//cluster/cdk8s:flux",
-        "//cluster/cdk8s:manifest_roots",
-        "//cluster/cdk8s:namespaces",
-        "//cluster/cdk8s:pod_policy",
-        "@pypi//cdk8s",
-        "@pypi//cdk8s_plus_34",
-        "@rules_python//python/runfiles",
     ],
 )
 
@@ -715,7 +701,14 @@ py_library(
     srcs = ["alloy_endpoints.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
+        ":alloy_node_collectors",
         ":namespace",
         "//cluster/cdk8s:service_ref",
     ],
+)
+
+py_library(
+    name = "alloy_node_collectors",
+    srcs = ["alloy_node_collectors.py"],
+    visibility = ["//cluster/cdk8s:__subpackages__"],
 )

@@ -850,11 +850,6 @@ spec:
       name: user-agentydragon
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/vector-talos-logs/**"
-          to: "@artifact/cluster/generated/vector-talos-logs/"
-      name: vector-talos-logs
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/vpa/**"
           to: "@artifact/cluster/generated/vpa/"
       name: vpa

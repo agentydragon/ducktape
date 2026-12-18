@@ -1,64 +1,78 @@
-# Alloy log collection
+# Alloy log and metrics collection
 
-`alloy-node` collects pod stdout/stderr on every node, alongside kubelet metrics.
-`alloy-journal` collects all system journal records on NixOS nodes selected by NFD's
-`feature.node.kubernetes.io/system-os_release.ID=nixos` label. A separate Alloy DaemonSet receives Talos host logs over loopback TCP; it
-keeps the former `vector-talos-logs` resource identities for an in-place rollout.
-Central Alloy handles Kubernetes events and OTLP; the syslog release handles the
-home switch and gateway.
+Every node runs one node-local Alloy DaemonSet, chosen by NFD's
+`feature.node.kubernetes.io/system-os_release.ID` label (`node_scheduling.{TALOS,NIXOS}_NODE_SELECTOR`).
+Both collect pod stdout/stderr, kubelet/cAdvisor metrics and the ServiceMonitor/PodMonitor
+targets backed by pods on their node ([`node.alloy`](../node.alloy), [`pod-logs.alloy`](../pod-logs.alloy)).
 
-The Promtail releases and temporary collector-label gates have been retired.
+| Release       | Network | Also collects                                                                                          |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------ |
+| `alloy-talos` | host    | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`) |
+| `alloy-nixos` | pod     | the systemd journal ([`journal.alloy`](../journal.alloy))                                              |
+
+Central Alloy handles cluster-wide scrapes, Kubernetes events and OTLP; the syslog release
+handles the home switch and gateway. All releases run one pinned chart and image
+(`_CHART_VERSION`, `_IMAGE_DIGEST` in `alloy.py`); keep the `alloy_config` pin in
+`devinfra/bazel/oci.MODULE.bazel` on the same digest so `test_alloy_config` and
+`test_talos_logs` exercise the deployed image.
+
 New nodes need no collector opt-in. Offline nodes start Alloy when they return;
 their logs can only be recovered while the source files/journal still retain them.
-The first read can replay retained pod files; journal reads are bounded by `max_age`.
+`alloy-nixos` tolerates the roaming laptops' taint but not `out-of-service`, so an offline
+laptop leaves its desired count (`cluster/roaming_node_controller/README.md`).
+
+## Talos: the host network
+
+Talos streams its logs to host loopback, so `alloy-talos` runs in `hostNetwork`.
+**Gotchas:**
+
+- Cilium admits traffic from the local host to the node's own pods despite their
+  NetworkPolicies (`allow-localhost` default; checked 2026-12-17 against NetworkPolicy and
+  CiliumNetworkPolicy targets on OVH workers, control-plane nodes and `optiplex`). Pods on
+  other nodes stay blocked; `node.alloy` scrapes only its own node. Setting `allow-localhost`
+  to `policy` would silently stop every Talos scrape.
+- Talos's host firewall (`host-ingress-canary`) admits `world`, so nothing may listen on
+  `0.0.0.0`. Alloy's HTTP server binds the node's Nebula address (`$(HOST_IP)`), the
+  receiver and the `talos-runtime` exporter bind `127.0.0.1`. The chart's config-reloader is
+  off (it reloads via `localhost` and serves on every address); Reloader rolls the DaemonSet
+  on config changes instead.
+- Loki admits `host`/`remote-node` for these pushes; Mimir has no NetworkPolicy.
 
 ## Talos host logs
 
-[`talos.alloy`](../talos.alloy) uses `otelcol.receiver.tcplog` (needs `--stability.level=experimental`):
-Talos sends newline-delimited JSON, not syslog, and `loki.source.syslog` closes idle connections after 120 s
-(`0` selects that default instead of disabling it; Alloy 1.21.1 and 1.22.0), while Talos 1.12.3 and 1.14.0
-notice a closed connection only after a failed write, so the next event is lost. Each raw line reaches Loki as
-`{job="talos-node", node}` at receipt time; no JSON field becomes a label, so filter with `| json`, and Talos's
-own time stays in `talos-time`. The maximum line size is the `tcplog` default of 1 MiB. Delivery is best
-effort: a TCP write is not an acknowledgement, so a receiver restart can drop in-flight events, and the Loki
-writer's queue is in memory (indefinite retries, including HTTP 429; no WAL or volume). Keep `IMAGE` in
-`talos_logs.py` and the `alloy_config` pin in `devinfra/bazel/oci.MODULE.bazel` on one digest so
-`test_talos_logs` exercises the deployed image.
+[`talos.alloy`](../talos.alloy) uses `otelcol.receiver.tcplog` (needs `--stability.level=experimental`,
+still experimental in Alloy 1.23): Talos sends newline-delimited JSON, not syslog, and
+`loki.source.syslog` closes idle connections after 120 s (`0` selects that default instead of
+disabling it; Alloy 1.21.1 and 1.22.0), while Talos 1.12.3 and 1.14.0 notice a closed connection
+only after a failed write, so the next event is lost. Each raw line reaches Loki as
+`{job="talos-node", node}` at receipt time; no JSON field becomes a label, so filter with `| json`,
+and Talos's own time stays in `talos-time`. Kernel messages arrive the same way, as
+`talos-service="kernel"`. The maximum line size is the `tcplog` default of 1 MiB.
+
+Delivery is best effort. Talos resends what it buffered once the receiver is back: an 8 s
+receiver restart on 2026-12-17 lost no audit record. Its buffer holds about 5000 lines per
+service (about 10 s of `auditd` on a busy node), so a longer outage loses lines. The Loki
+writer's queue is in memory (indefinite retries, including HTTP 429; no WAL or volume).
 
 ## State and verification
 
-Preserve `/var/lib/alloy-node` and `/var/lib/alloy-journal`. They hold Alloy's
-positions/cursors and the metrics remote-write WAL. Keep component names
-`loki.source.file.pods`, `loki.source.journal.journal` and
-`prometheus.remote_write.mimir` stable so restarts reuse that state. Retirement
-does not delete host files, including old Promtail checkpoints.
+Preserve `/var/lib/alloy-node`: both OS collectors keep their predecessor's path. It holds
+the pod-log positions, journal cursor and metrics remote-write WAL. Keep component names
+`loki.source.file.pods`, `loki.source.journal.journal` and `prometheus.remote_write.mimir`
+stable so restarts reuse that state. Two collectors must never share it: the replaced
+releases' Pods block new ones on their node (`_after_replaced`, a `CLEANUP` in `alloy.py`).
 
-After a rollout, check one Ready `alloy-node` per online node, one Ready
-`alloy-journal` per online NixOS node and one Ready `vector-talos-logs` per online
-Talos node (no parse/send failures in its log). Query recent Loki logs by `node_name`
-for pod stdout/stderr, by `job="systemd-journal", node` for journals and by
-`job="talos-node", node` for Talos, where `| json` shows the service fields. Verify
-static-pod logs too. Check fresh kubelet/cAdvisor samples in Mimir, remote-write
-failures and queue lag, collector memory, and etcd disk latency. Repeat delivery
-checks after a collector restart, an offline node's return or, for Talos, a quiet
-interval. Readiness alone does not prove delivery.
+After a rollout, check one Ready `alloy-talos` per online Talos node and one Ready
+`alloy-nixos` per online NixOS node. Query recent Loki logs by `node_name` for pod
+stdout/stderr, by `job="systemd-journal", node` for journals and by `job="talos-node", node`
+for Talos, where `| json` shows the service fields. Verify static-pod logs too. Check fresh
+kubelet/cAdvisor samples in Mimir, remote-write failures and queue lag, collector memory, and
+etcd disk latency. Repeat delivery checks after a collector restart, an offline node's return
+or, for Talos, a quiet interval. Readiness alone does not prove delivery.
 
 Keep the collectors' page-cache memory headroom: the
 [etcd I/O incident](../../../docs/lessons_learned/2026_06_19_etcd_hdd_io_contention.md)
 documents why low tailer limits can starve etcd.
 
-## Rollback through Flux
-
-Revert the retirement change to restore the Promtail HelmReleases, network rule,
-and collector gates. In the restored partial Node manifests, set **both**
-`observability.allegedly.works/pod-collector` and
-`observability.allegedly.works/journal-collector` to `promtail` for the affected
-nodes. Commit and deploy through Flux; verify fresh pod/journal delivery again.
-Promtail cannot import Alloy positions, so old checkpoints may replay duplicates.
-Preserve both collectors' state and the metrics WAL throughout rollback.
-
-The removed partial Node manifests carried
-`kustomize.toolkit.fluxcd.io/prune: disabled`; Flux leaves the live Nodes intact.
-Their last collector labels and prune annotations can remain harmlessly on the
-Nodes. Restoring the manifests on rollback gives Flux ownership of those labels
-again; dropping a protected manifest does not clear its labels.
+Nodes still carry `observability.allegedly.works/{pod,journal}-collector` labels from the
+Promtail migration; nothing reads them.

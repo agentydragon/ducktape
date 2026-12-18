@@ -1,11 +1,10 @@
 """Workload identities and OTLP Service ports for the Alloy Helm releases."""
 
+from cluster.cdk8s.monitoring import alloy_node_collectors
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
 from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
 
 CENTRAL_NAME = "alloy"
-NODE_NAME = "alloy-node"
-JOURNAL_NAME = "alloy-journal"
 SYSLOG_NAME = "alloy-syslog"
 
 
@@ -15,8 +14,9 @@ def _pods(name: str) -> Pods:
 
 
 CENTRAL = _pods(CENTRAL_NAME)
-NODE = _pods(NODE_NAME)
-JOURNAL = _pods(JOURNAL_NAME)
+# The only node-local collector on the pod network, so the only one a NetworkPolicy admits.
+# The host-network Talos collector reaches pods on its own node as Cilium's local host.
+NIXOS = _pods(alloy_node_collectors.NIXOS_NAME)
 SYSLOG = _pods(SYSLOG_NAME)
 
 OTLP_GRPC = ServiceRef(name=CENTRAL_NAME, port=Port(name="otlp-grpc", number=4317), pods=CENTRAL)

@@ -1,4 +1,4 @@
-// Only the NixOS-only alloy-journal release mounts these paths. No kernel/unit
+// Only the NixOS collector (alloy-nixos) mounts these paths. No kernel/unit
 // filter: retain all system journal messages, including kernel GPU Xid events.
 loki.relabel "journal" {
   forward_to = []

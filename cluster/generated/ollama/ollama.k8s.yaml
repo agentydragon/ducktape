@@ -1282,7 +1282,7 @@ spec:
               kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: alloy-node
+              app.kubernetes.io/name: alloy-nixos
       ports:
         - port: 5000
           protocol: TCP
@@ -1482,7 +1482,7 @@ spec:
               kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: alloy-node
+              app.kubernetes.io/name: alloy-nixos
       ports:
         - port: 8080
           protocol: TCP

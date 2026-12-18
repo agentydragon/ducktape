@@ -189,7 +189,7 @@ def add_thin_pool_monitoring(
             annotations={"description": "Allow only node-local Alloy to scrape the LVM textfile exporter."},
         ),
         endpoint_selector=pod_labels,
-        ingress=[alloy_endpoints.NODE.admit(_METRICS_PORT)],
+        ingress=[alloy_endpoints.NIXOS.admit(_METRICS_PORT)],
     )
 
     ServiceMonitor(

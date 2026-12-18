@@ -680,7 +680,7 @@ spec:
               kubernetes.io/metadata.name: monitoring
           podSelector:
             matchLabels:
-              app.kubernetes.io/name: alloy-node
+              app.kubernetes.io/name: alloy-nixos
       ports:
         - port: 9363
           protocol: TCP

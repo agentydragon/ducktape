@@ -216,7 +216,7 @@ resource "proxmox_virtual_environment_vm" "wyrm2" {
     backup       = false
     replicate    = false
     file_format  = "raw"
-  } # alloy-node WAL (/var/lib/alloy-node) — HDD
+  } # node-local Alloy WAL (/var/lib/alloy-node) — HDD
   # Hotplugged imperatively via `qm set 110 --virtio10 ...` because Terraform
   # ignores disk changes while legacy CSI attachments remain. Keep this declaration
   # aligned with the attached volume; NixOS mounts it at /var/cache/agentydragon.

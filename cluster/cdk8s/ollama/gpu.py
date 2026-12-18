@@ -74,7 +74,7 @@ def ingress(scope: Construct, service: ServiceRef) -> k8s.KubeNetworkPolicy:
                         for peer in (
                             Pods.for_app(namespace="litellm", name="litellm"),
                             cilium.PROBER,
-                            alloy_endpoints.NODE,
+                            alloy_endpoints.NIXOS,
                         )
                     ],
                     ports=[k8s.NetworkPolicyPort(port=k8s.IntOrString.from_number(service.pod_port), protocol="TCP")],

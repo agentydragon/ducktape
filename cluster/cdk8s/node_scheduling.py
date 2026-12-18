@@ -25,7 +25,9 @@ HOME_AND_OVH_ZONES = (HIL_OVH_ZONE, HOME_LAN_ZONE, "atlas")
 HIL_OVH_NODE_SELECTOR: Mapping[str, str] = {ZONE_LABEL: HIL_OVH_ZONE}
 HOME_LAN_NODE_SELECTOR: Mapping[str, str] = {ZONE_LABEL: HOME_LAN_ZONE}
 # NFD reconciles the host's OS release independently of kubelet registration.
-NIXOS_NODE_SELECTOR: Mapping[str, str] = {"feature.node.kubernetes.io/system-os_release.ID": "nixos"}
+_OS_RELEASE_LABEL = "feature.node.kubernetes.io/system-os_release.ID"
+NIXOS_NODE_SELECTOR: Mapping[str, str] = {_OS_RELEASE_LABEL: "nixos"}
+TALOS_NODE_SELECTOR: Mapping[str, str] = {_OS_RELEASE_LABEL: "talos"}
 # Control-plane nodes also carry this key as a label, which node affinities and selectors match.
 CONTROL_PLANE_TAINT_KEY = "node-role.kubernetes.io/control-plane"
 CONTROL_PLANE_TOLERATION = k8s.Toleration(key=CONTROL_PLANE_TAINT_KEY, operator="Exists", effect="NoSchedule")

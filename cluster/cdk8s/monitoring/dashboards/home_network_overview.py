@@ -3,6 +3,7 @@
 from grafana_foundation_sdk.cog.variants import Dataquery
 from grafana_foundation_sdk.models import common, dashboard, logs, loki
 
+from cluster.cdk8s.monitoring import alloy_node_collectors
 from cluster.cdk8s.monitoring.dashboards.foundation import (
     HeaderLink,
     field_override,
@@ -29,10 +30,9 @@ _MAX_PROBES_PER_MINUTE = 360
 _MIN_SAMPLES = 2
 _MAX_PROBE_AGE_SECONDS = 45
 _HOME_NODE_INFO = 'max by (instance, nodename) (node_uname_info{job="node-exporter",nodename=~"wyrm2|optiplex"})'
-_HOME_ALLOY_PODS = (
-    'max by (pod, node) (kube_pod_info{namespace="monitoring",created_by_name="alloy-node",node=~"wyrm2|optiplex"})'
-)
-_ALLOY_DELAY = 'clamp_min(max by (pod) (prometheus_remote_storage_highest_timestamp_in_seconds{job="alloy-node"}) - max by (pod) (prometheus_remote_storage_queue_highest_sent_timestamp_seconds{job="alloy-node"}), 0)'
+_NODE_ALLOY_JOB = f'job=~"{alloy_node_collectors.NAMES_PATTERN}"'
+_HOME_ALLOY_PODS = f'max by (pod, node) (kube_pod_info{{namespace="monitoring",created_by_name=~"{alloy_node_collectors.NAMES_PATTERN}",node=~"wyrm2|optiplex"}})'
+_ALLOY_DELAY = f"clamp_min(max by (pod) (prometheus_remote_storage_highest_timestamp_in_seconds{{{_NODE_ALLOY_JOB}}}) - max by (pod) (prometheus_remote_storage_queue_highest_sent_timestamp_seconds{{{_NODE_ALLOY_JOB}}}), 0)"
 _SWITCH = 'routerboard_name="CRS310"'
 _GATEWAY_NAME = "AT&T gateway (192.168.1.254)"
 _OPTIPLEX_NAME = "OptiPlex LAN (192.168.1.10)"
@@ -761,7 +761,7 @@ def build_dashboard() -> dashboard.Dashboard:
             ),
             _metric_panel(
                 id_val=41,
-                expr=f'max by (node) (max by (pod) (prometheus_remote_storage_samples_pending{{job="alloy-node"}}) * on (pod) group_left (node) {_HOME_ALLOY_PODS})',
+                expr=f"max by (node) (max by (pod) (prometheus_remote_storage_samples_pending{{{_NODE_ALLOY_JOB}}}) * on (pod) group_left (node) {_HOME_ALLOY_PODS})",
                 legend="{{node}}",
                 title="Samples waiting to send",
                 description="Samples each home Alloy holds in its send queue.",
@@ -770,7 +770,7 @@ def build_dashboard() -> dashboard.Dashboard:
             ),
             _metric_panel(
                 id_val=42,
-                expr=f'max by (node) (max by (pod) (prometheus_remote_write_wal_storage_active_series{{job="alloy-node"}}) * on (pod) group_left (node) {_HOME_ALLOY_PODS})',
+                expr=f"max by (node) (max by (pod) (prometheus_remote_write_wal_storage_active_series{{{_NODE_ALLOY_JOB}}}) * on (pod) group_left (node) {_HOME_ALLOY_PODS})",
                 legend="{{node}}",
                 title="Series in WAL",
                 description="Active series in each home Alloy's write-ahead log.",

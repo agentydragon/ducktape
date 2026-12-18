@@ -263,7 +263,7 @@ def chart(app: App) -> Chart:
             # Adding ingress isolation to the virt-launcher also covers the existing
             # cpap-card Service path, whose only in-cluster client is the sync Job.
             _SYNC.admit(_CARD.pod_port),
-            alloy_endpoints.NODE.admit(_GUEST_METRICS.number),
+            alloy_endpoints.NIXOS.admit(_GUEST_METRICS.number),
         ],
     )
     PrometheusRule(
