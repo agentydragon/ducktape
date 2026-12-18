@@ -154,6 +154,16 @@ on devel writing the old form. Old form never written → step 3 directly on the
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
 
+## Agentplane service identities
+
+- [ ] **Rename the SPIFFE IDs to match the services that present them.** Gate: the ongoing service reshuffles are
+      done. Today the names have drifted: the Environments Service and its Runtime proxy client present
+      `spiffe://agentplane/sandbox-controller`, `spiffe://agentplane/runner-gateway` is still listed, and the
+      `agentplane.runner_gateway.dispatcher` proto package
+      (`session_dispatcher/dispatcher/api/session/session_dispatcher.proto`) is stale. Then rename the IDs and update
+      `net/peertls/service_id.proto`'s list, the `ClientTLS.server_uri` pattern (`net/peertls/config.proto`), the
+      `net/peertls/credentials.go` constants, and every pin (config CEL rules, cdk8s certificates and settings, tests).
+
 ## Forgejo leftovers
 
 Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
