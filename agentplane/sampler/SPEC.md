@@ -1086,7 +1086,16 @@ settlement and the journal links used for partial-stream recovery. Attempts on t
 the recipe on ordinary retries. A host reset can require a fresh recipe under the same step and budget.
 Request inspection verifies Session ownership and resolves the attempt ID to its recipe.
 
-Migration 0057 populates these relations from existing intents and request rows. During an overlapping
+For pending [0057](migrations/schema/0057_provider_recipes.sql), the [Go migration](migrations/recipes.go)
+uses the original table and trigger definitions. Databases already at 0057 skip it. While older
+replicas serve, temporary triggers queue changed steps in the writer transaction. Each
+[batch](migrations/recipes_batch.sql) commits its UUID cursor, claimed queue rows and rebuilt
+lineages together. An interrupted startup resumes from committed progress. The final transaction
+locks the two source tables briefly and checks the queue again. If a writer committed more work,
+it releases the locks and drains another batch. Only a drained queue permits switching to the
+permanent triggers and admitting readers of the new relations.
+
+During an overlapping
 roll, both binaries write via the legacy tables and database triggers maintain the new relations in the
 same transaction. Older binaries can keep using `sampler_model_request` and the intent columns. Removing
 that compatibility storage requires a later migration after older binaries leave the supported rollback set.

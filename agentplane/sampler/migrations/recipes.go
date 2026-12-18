@@ -19,12 +19,12 @@ var recipeBatch string
 // Readers continue using the old relations until Goose records completion.
 func migrateRecipes(ctx context.Context, db *sql.DB) error {
 	for batch := 0; ; {
-		done, err := recipeTransaction(ctx, db, sql.LevelRepeatableRead, advanceRecipes)
+		done, err := recipeTransaction(ctx, db, advanceRecipes)
 		if err != nil {
 			return fmt.Errorf("advance provider recipes: %w", err)
 		}
 		if done {
-			switched, err := recipeTransaction(ctx, db, sql.LevelReadCommitted, cutoverRecipes)
+			switched, err := recipeTransaction(ctx, db, cutoverRecipes)
 			if err != nil {
 				return fmt.Errorf("switch provider recipe writers: %w", err)
 			}
@@ -42,9 +42,9 @@ func migrateRecipes(ctx context.Context, db *sql.DB) error {
 // Never sit in the DDL lock queue behind a serving writer. A hot conversation
 // can also conflict with a batch's foreign-key checks. Retry only rolled-back
 // transactions and let the startup context bound the entire operation.
-func recipeTransaction(ctx context.Context, db *sql.DB, level sql.IsolationLevel, run func(context.Context, *sql.Tx) (bool, error)) (bool, error) {
+func recipeTransaction(ctx context.Context, db *sql.DB, run func(context.Context, *sql.Tx) (bool, error)) (bool, error) {
 	for {
-		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: level})
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil {
 			return false, err
 		}
