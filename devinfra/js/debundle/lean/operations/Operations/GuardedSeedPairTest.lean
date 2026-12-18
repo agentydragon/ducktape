@@ -23,6 +23,15 @@ private def check (run : Nat → List LinkedUnit → M World.probe Unit) (cost :
     unless t.region == 0 && t.cellAt src == some ⟨some (.num 17), false⟩ &&
         t.cellAt dx == some ⟨some (.num 17), true⟩ && t.cellAt dy == some ⟨some (.num 17), true⟩ do
       throw (IO.userError "wrong seed or destinations")
+  -- A second name for x remains writable after a changes its value. Keep source order.
+  let aliasEnv := { ey with vars := [("imported", src), ("y", dx)] }
+  let .ok () first := run cost [a] cut | throw (IO.userError "first write failed")
+  unless first.cellAt dx == some ⟨some (.num 17), true⟩ && first.cellAt src == cut.cellAt src do
+    throw (IO.userError "lost shared seed or writable destination")
+  let .ok () second := run cost [unit 1 aliasEnv "y" "imported"] first
+    | throw (IO.userError "second copy lost its guard")
+  unless second.cellAt dx == first.cellAt dx && second.cellAt dy == cut.cellAt dy do
+    throw (IO.userError "aliased copy used the wrong destination")
   -- Moving a reader across the initializer loses its guard. Both destinations keep their old values.
   let .throw (.error .reference _) t := run 24 [b, init, a] before
     | throw (IO.userError "expected ReferenceError before seed initialization")
