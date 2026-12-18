@@ -3,6 +3,23 @@ import { test } from "node:test";
 
 import { runSpec } from "./cli_fixture.mjs";
 
+test("the public parser captures the installed function from a shared registry", async () => {
+  const { entry, importOutput } = runSpec("initialization_registry", { ecmascript: true, flags: ["--renames=off"] });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.equal(api.parse("blue"), "color:blue");
+  }
+});
+
+test("reading the parser before installation would export undefined", () => {
+  const { verdict } = runSpec("initialization_registry", {
+    config: "early.yaml",
+    ecmascript: true,
+    flags: ["--renames=off"],
+    expected: 1,
+  });
+  assert.ok(verdict.refusal?.scheduleFailure, verdict.reason);
+});
+
 for (const config of ["config.yaml", "local.yaml"]) {
   test("nested reader tracks the setter's live cell: " + config, async () => {
     const { importOutput } = runSpec("initialization_closure", { config });

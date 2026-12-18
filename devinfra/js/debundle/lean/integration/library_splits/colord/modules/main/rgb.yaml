@@ -1,0 +1,4 @@
+imports: [{ module: numbers }]
+members:
+  - selector: { binding: { name: a } }
+  - selector: { binding: { name: o } }

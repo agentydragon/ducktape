@@ -1,0 +1,11 @@
+imports:
+  - module: numbers
+  - module: rgb
+  - module: hex
+  - module: hsv
+  - module: hsl
+  - module: parse
+  - module: adjust
+members:
+  - selector: { export: Colord }
+  - selector: { export: colord }

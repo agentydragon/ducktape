@@ -1,0 +1,5 @@
+imports: [{ module: numbers }, { module: hsl }]
+members:
+  - selector: { binding: { name: M } }
+  - selector: { binding: { name: H } }
+  - selector: { binding: { name: $ } }

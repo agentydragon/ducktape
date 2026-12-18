@@ -1,0 +1,4 @@
+imports: [{ module: parse }, { module: colord }]
+members:
+  - selector: { binding: { name: S } }
+  - selector: { export: extend }
