@@ -13,7 +13,7 @@ from moto import mock_aws
 
 from llm_archive.archiver import SourceChangedError, archive_name, run, run_prefix
 from llm_archive.borg import BorgRepository, find_pinned_borg_binary
-from llm_archive.object_store import ObjectStore
+from llm_archive.object_store import ByteRateLimiter, ObjectStore
 from llm_archive.settings import PrefixSettings, Settings
 
 if TYPE_CHECKING:
@@ -32,6 +32,8 @@ OBJECTS = {
     f"{PREFIX}2026/03/03/11/30/unfinished-day.json": HISTORY + b"turn 4",
 }
 FIRST_DAY_KEYS = {key for key in OBJECTS if "/2026/03/01/" in key}
+# High enough that no read waits.
+READ_BYTES_PER_SECOND = 1 << 40
 
 
 @pytest.fixture
@@ -63,7 +65,12 @@ def settings(borg_location: Path, *, delete_source: bool) -> Settings:
         repository=borg_location,
         live_window_days=1,
         delete_source=delete_source,
+        max_read_bytes_per_second=READ_BYTES_PER_SECOND,
     )
+
+
+def store(s3: S3Client) -> ObjectStore:
+    return ObjectStore(client=s3, bucket=BUCKET, read_limiter=ByteRateLimiter(bytes_per_second=READ_BYTES_PER_SECOND))
 
 
 def bucket_keys(s3: S3Client) -> set[str]:
@@ -71,12 +78,7 @@ def bucket_keys(s3: S3Client) -> set[str]:
 
 
 def run_once(s3: S3Client, borg: BorgRepository, tmp_path: Path, *, delete_source: bool) -> None:
-    run(
-        store=ObjectStore(client=s3, bucket=BUCKET),
-        borg=borg,
-        settings=settings(tmp_path / "repository", delete_source=delete_source),
-        now=NOW,
-    )
+    run(store=store(s3), borg=borg, settings=settings(tmp_path / "repository", delete_source=delete_source), now=NOW)
 
 
 def test_archives_each_finished_day_once_with_exact_bytes(s3: S3Client, borg: BorgRepository, tmp_path: Path) -> None:
@@ -134,7 +136,7 @@ RETIRED_ARCHIVE = "test-trace-legacy"
 
 def run_prefix_once(s3: S3Client, borg: BorgRepository, tmp_path: Path, *, delete_source: bool) -> None:
     run_prefix(
-        store=ObjectStore(client=s3, bucket=BUCKET),
+        store=store(s3),
         borg=borg,
         settings=PrefixSettings(
             s3_endpoint_url="http://s3.invalid",
@@ -143,6 +145,7 @@ def run_prefix_once(s3: S3Client, borg: BorgRepository, tmp_path: Path, *, delet
             archive=RETIRED_ARCHIVE,
             repository=tmp_path / "repository",
             delete_source=delete_source,
+            max_read_bytes_per_second=READ_BYTES_PER_SECOND,
         ),
         now=NOW,
     )

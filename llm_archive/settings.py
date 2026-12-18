@@ -19,6 +19,13 @@ class _Source(BaseSettings):
     prefix: str = Field(description="Key prefix to archive; ends in `/`.")
     repository: Path = Field(description="Borg repository; created unencrypted if absent.")
     delete_source: bool = Field(description="Delete archived objects from the bucket once they verify.")
+    max_read_bytes_per_second: int = Field(
+        ge=1,
+        description=(
+            "Cap on object bytes read from the bucket. Also bounds Borg's repository writes, which "
+            "are its deduplicated, compressed input."
+        ),
+    )
 
     @field_validator("prefix")
     @classmethod

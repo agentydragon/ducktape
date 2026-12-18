@@ -17,7 +17,7 @@ Measurements and the incident behind this plan: [docs/design.md](docs/design.md)
    - `kubectl -n langfuse delete job langfuse-archive-first-delete`.
    - One-off Job from the CronJob's `jobTemplate` (current image tag), command `sh -c 'B=$(find / -name borg_bin -path "*third_party/borg*" | head -1); $B list /var/lib/llm-archive/repository'`. A `lock` error with no archiver pod running → same Job with `$B break-lock …`.
    - `kubectl -n langfuse create job --from=cronjob/langfuse-archive langfuse-archive-manual-$(date +%s)`; it resumes at 08-06 (finished days are skipped, pending deletions finish).
-4. **Watch the run:** `kubectl -n langfuse logs job/<name> | grep -E 'archived|deleted'`; master unregister count as above. Expect ~6 MB/s plus ~2.5 min per day; ~1.7 TB → ~3–3½ days (within the 7-day `activeDeadlineSeconds`; a timed-out run just resumes).
+4. **Watch the run:** `kubectl -n langfuse logs job/<name> | grep -E 'archived|deleted'`; master unregister count as above. Expect at most 4 MB/s (the read cap) plus ~2.5 min per day; ~1.7 TB → ~5¼ days (within the 7-day `activeDeadlineSeconds`; a timed-out run just resumes).
 5. **After it completes:** `borg info` on the whole repository (one-off Job as in 3) → record the dedup/compression split in design.md § Measurements.
 6. **Unsuspend the CronJob:** `suspend=False` in [`langfuse_archive.py`](../cluster/cdk8s/langfuse_archive.py) (nightly 02:00 UTC; each run archives yesterday and deletes the day leaving the window).
 7. **Later:** tighten `live_window_days` (bucket grows until the 90-day window fills, ~50 GB/day raw); ClickHouse TTL (#15330); offsite copy to atlas. The 400 Gi PVC holds the projected ~85 GB plus ~2–3 GB/day for years.

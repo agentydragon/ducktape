@@ -9,6 +9,7 @@ First user: Langfuse's raw ingestion uploads (`langfuse` bucket, `events/otel/<p
 - **Archive:** `<label>-YYYY-MM-DD` holds every object of that day folder at its S3 key, plus `llm-archive-manifest.jsonl` (key, size, ETag, `LastModified` as listed when archived). A day is archived once its UTC day has ended plus 1 h. The archive is checked against the listing before the run continues.
 - **Delete:** only with `LLM_ARCHIVE_DELETE_SOURCE=true`, only days older than `LLM_ARCHIVE_LIVE_WINDOW_DAYS`. The day is listed again first; any object missing from the manifest or differing in size or ETag aborts the run with nothing deleted.
 - **Never:** prune, delete or compact archives. The repository only grows.
+- **Read rate:** GETs are metered to `LLM_ARCHIVE_MAX_READ_BYTES_PER_SECOND` by listed object size.
 - Days run oldest first; the first failure fails the run, so a stalled archiver shows up as a failed Job.
 - **`prefix` command (retired sources):** everything under `LLM_ARCHIVE_PREFIX` goes into one archive named `LLM_ARCHIVE_ARCHIVE`, with the same manifest and check; then, with `LLM_ARCHIVE_DELETE_SOURCE=true`, it is deleted under the same rule. A rerun skips an archive that already exists. For prefixes that no longer receive writes.
 
@@ -30,7 +31,7 @@ kubectl -n langfuse logs -f job/langfuse-archive-manual-…
 ```bash
 LLM_ARCHIVE_S3_ENDPOINT_URL=… LLM_ARCHIVE_BUCKET=langfuse \
 LLM_ARCHIVE_PREFIX=events/otel/langfuse-litellm-project/ LLM_ARCHIVE_LABEL=langfuse-otel \
-LLM_ARCHIVE_REPOSITORY=/path/to/repository LLM_ARCHIVE_LIVE_WINDOW_DAYS=90 LLM_ARCHIVE_DELETE_SOURCE=false \
+LLM_ARCHIVE_REPOSITORY=/path/to/repository LLM_ARCHIVE_LIVE_WINDOW_DAYS=90 LLM_ARCHIVE_DELETE_SOURCE=false LLM_ARCHIVE_MAX_READ_BYTES_PER_SECOND=4000000 \
 AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
   bazel run //llm_archive:cli_bin -- days
 ```

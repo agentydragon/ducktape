@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from collections import deque
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,10 +34,36 @@ class DeleteError(RuntimeError):
     pass
 
 
+class ByteRateLimiter:
+    """A token bucket of `bytes_per_second` holding up to one second's worth. `acquire` may
+    overdraw it, so an object larger than the bucket waits out its debt instead of blocking forever."""
+
+    def __init__(
+        self,
+        *,
+        bytes_per_second: int,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._rate = bytes_per_second
+        self._clock = clock
+        self._sleep = sleep
+        self._available = float(bytes_per_second)
+        self._updated = clock()
+
+    def acquire(self, size: int) -> None:
+        now = self._clock()
+        self._available = min(self._rate, self._available + (now - self._updated) * self._rate) - size
+        self._updated = now
+        if self._available < 0:
+            self._sleep(-self._available / self._rate)
+
+
 class ObjectStore:
-    def __init__(self, *, client: S3Client, bucket: str) -> None:
+    def __init__(self, *, client: S3Client, bucket: str, read_limiter: ByteRateLimiter) -> None:
         self._client = client
         self._bucket = bucket
+        self._read_limiter = read_limiter
 
     def folders(self, prefix: str) -> list[str]:
         """Full key prefixes of the direct `/`-delimited children of `prefix`."""
@@ -58,12 +85,14 @@ class ObjectStore:
         body: bytes = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
         return body
 
-    def read_in_order(self, keys: Sequence[str]) -> Iterator[bytes]:
-        """The bodies of `keys`, in order, reading up to `CONCURRENCY` ahead."""
+    def read_in_order(self, objects: Sequence[StoredObject]) -> Iterator[bytes]:
+        """The bodies of `objects`, in order, reading up to `CONCURRENCY` ahead. Each GET starts
+        once the read limiter grants the object's listed size."""
         with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
             pending: deque[Future[bytes]] = deque()
-            for key in keys:
-                pending.append(pool.submit(self.read, key))
+            for obj in objects:
+                self._read_limiter.acquire(obj.size)
+                pending.append(pool.submit(self.read, obj.key))
                 if len(pending) == CONCURRENCY:
                     yield pending.popleft().result()
             while pending:
