@@ -111,6 +111,14 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		id, owner.ConversationID, owner.Generation, requestWire, request.Kind); err != nil {
 		return nil, err
 	}
+	if request.Kind == PendingIntentCell && request.Call != nil {
+		if err := persistCallForExecution(ctx, tx, owner.ConversationID, *request.Call); err != nil {
+			return nil, err
+		}
+		if err := linkToolExecution(ctx, tx, owner, request.Call.CallID, id, IntentCell, ""); err != nil {
+			return nil, err
+		}
+	}
 	return request.ProviderRequest, s.publishIntent(ctx, tx, conversation, session, id, request)
 }
 
@@ -224,13 +232,11 @@ func (s *Store) finish(ctx context.Context, owner Owner, intentID string, result
 			return err
 		}
 		if intent.Kind == IntentSampling {
-			if conversation.boundary.Head != "" {
-				if err := checkArchivedCalls(ctx, tx, conversation.ID, conversation.Transcript.CallsAfter(firstNew)); err != nil {
-					if sampling != nil && errors.As(err, new(*protocol.UnknownEffectError)) {
-						return &InvalidSamplingContinuationError{Cause: err}
-					}
-					return err
+			if err := checkArchivedCalls(ctx, tx, conversation.ID, conversation.Transcript.CallsAfter(firstNew)); err != nil {
+				if sampling != nil && errors.As(err, new(*protocol.UnknownEffectError)) {
+					return &InvalidSamplingContinuationError{Cause: err}
 				}
+				return err
 			}
 			conversation.ContextTokens = contextTokens
 		}
@@ -527,6 +533,12 @@ func (s *Store) completeCompactionCommand(ctx context.Context, tx *sql.Tx, sessi
 
 // RecordNested records a nested effect's opaque protocol request under its kind.
 func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, request map[string]any) (string, error) {
+	callID, cellID, _ := ToolExecutionFromContext(ctx)
+	return s.RecordNestedForTool(ctx, owner, kind, request, callID, cellID)
+}
+
+// RecordNestedForTool attaches nested tool and executor effects to their model call and cell.
+func (s *Store) RecordNestedForTool(ctx context.Context, owner Owner, kind IntentKind, request map[string]any, callID, cellID string) (string, error) {
 	id := uuid.NewString()
 	if kind != IntentTool && kind != IntentExecutor && kind != IntentInterruptProcess {
 		return "", protocol.ErrInvalid
@@ -557,6 +569,9 @@ func (s *Store) RecordNested(ctx context.Context, owner Owner, kind IntentKind, 
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json)
             VALUES($1,$2,$3,$5,$4::json)`, id, owner.ConversationID, owner.Generation, requestWire, kind); err != nil {
+			return err
+		}
+		if err := linkToolExecution(ctx, tx, owner, callID, id, kind, cellID); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)

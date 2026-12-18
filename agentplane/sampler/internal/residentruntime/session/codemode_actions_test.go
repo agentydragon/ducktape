@@ -289,10 +289,16 @@ func (s *codeModeActionService) openTurn(t *testing.T, client *actions.Client, c
 		t.Fatal(err)
 	}
 	startTurnForStore(t, store, session, owner, commandID)
+	storetest.AppendModelToolCall(t, store, owner, protocol.ToolInvocation{
+		Encoding: protocol.ExecEncodingJSON, CallID: "action-call", Name: "exec", Input: `{}`,
+	})
 	manager, peers := newFakeCodeModeManager(t)
 	manager.store, manager.actions = store, client
 	code, err := manager.OpenSession(t.Context(), session.ConversationID, owner, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CellResult(t.Context(), owner, code.CellHandle("action-cell"), "live"); err != nil {
 		t.Fatal(err)
 	}
 	if code.invokeTool != nil {

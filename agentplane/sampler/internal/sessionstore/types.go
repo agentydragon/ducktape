@@ -50,6 +50,8 @@ type Conversation struct {
 	activeControl       json.RawMessage
 	storedContexts      map[protocol.Context]contextCheckpoint
 	executionSnapshots  map[protocol.Context]*modelExecutionSnapshot
+	pendingToolCalls    []protocol.ToolInvocation
+	pendingToolOutputs  []toolOutputLink
 }
 
 // TurnComplete preserves the last real turn's state across a replacement.
@@ -93,13 +95,28 @@ func (c *Conversation) appendUserCommand(commandID, text string) error {
 }
 
 func (c *Conversation) appendProviderRecords(records []json.RawMessage, intentID string) error {
+	firstNew := c.boundary.Count + c.Transcript.RecordCount()
 	sourced := protocol.ContextRecords(records, protocol.RecordOrigin{
 		Kind: protocol.RecordOriginProviderResult, SourceID: intentID,
 	})
-	return c.apply(func(state protocol.Context) error { return state.AppendContextRecords(sourced) })
+	if err := c.apply(func(state protocol.Context) error { return state.AppendContextRecords(sourced) }); err != nil {
+		return err
+	}
+	for call := range c.Transcript.CallsAfter(firstNew) {
+		c.pendingToolCalls = append(c.pendingToolCalls, call)
+	}
+	return nil
 }
 
 func (c *Conversation) appendToolResult(call protocol.ToolInvocation, output []protocol.ContentPart, origin protocol.RecordOrigin) error {
+	return c.appendToolOutput(call, output, origin, toolOutputResult)
+}
+
+func (c *Conversation) appendToolNotification(call protocol.ToolInvocation, output []protocol.ContentPart) error {
+	return c.appendToolOutput(call, output, protocol.RecordOrigin{}, toolOutputNotification)
+}
+
+func (c *Conversation) appendToolOutput(call protocol.ToolInvocation, output []protocol.ContentPart, origin protocol.RecordOrigin, kind string) error {
 	// The transcript ordinal is authoritative. Compacted active context has different local ordinals.
 	original, err := c.Transcript.FindCall(call.CallID)
 	if err != nil {
@@ -108,17 +125,63 @@ func (c *Conversation) appendToolResult(call protocol.ToolInvocation, output []p
 	if !call.MatchesRecord(original) {
 		return protocol.ErrInvalid
 	}
-	call.SourceRecord = 0
-	return c.apply(func(state protocol.Context) error {
-		local, err := state.FindCall(call.CallID)
+	firstOutput := c.boundary.Count + c.Transcript.RecordCount()
+	if err := c.Transcript.AppendToolResult(original, output, origin); err != nil {
+		return err
+	}
+	if c.ActiveContext != nil {
+		local, err := c.ActiveContext.FindCall(call.CallID)
 		if err != nil {
 			return err
 		}
-		if !call.MatchesRecord(local) {
+		localReference := original
+		localReference.SourceRecord = 0
+		if !localReference.MatchesRecord(local) {
 			return protocol.ErrInvalid
 		}
-		return state.AppendToolResult(local, output, origin)
+		if err := c.ActiveContext.AppendToolResult(local, output, origin); err != nil {
+			return err
+		}
+	}
+	return c.stageToolOutput(original, firstOutput, kind)
+}
+
+func (c *Conversation) appendTranscriptToolResult(call protocol.ToolInvocation, output []protocol.ContentPart, origin protocol.RecordOrigin, kind string) error {
+	original, err := c.Transcript.FindCall(call.CallID)
+	if err != nil {
+		return err
+	}
+	if !call.MatchesRecord(original) {
+		return protocol.ErrInvalid
+	}
+	firstOutput := c.boundary.Count + c.Transcript.RecordCount()
+	if err := c.Transcript.AppendToolResult(original, output, origin); err != nil {
+		return err
+	}
+	return c.stageToolOutput(original, firstOutput, kind)
+}
+
+func (c *Conversation) appendArchivedToolOutput(call protocol.ToolInvocation, output []protocol.ContentPart) error {
+	firstOutput := c.boundary.Count + c.Transcript.RecordCount()
+	if err := c.Transcript.AppendArchivedOutput(call, output); err != nil {
+		return err
+	}
+	return c.stageToolOutput(call, firstOutput, toolOutputNotification)
+}
+
+func (c *Conversation) stageToolOutput(call protocol.ToolInvocation, firstOutput int, kind string) error {
+	if !call.HasValidArchivedReference() || kind == "" {
+		return protocol.ErrInvalid
+	}
+	sequence := c.boundary.Count + c.Transcript.RecordCount()
+	if sequence != firstOutput+1 || sequence <= call.SourceRecord {
+		return protocol.ErrInvalid
+	}
+	c.pendingToolCalls = append(c.pendingToolCalls, call)
+	c.pendingToolOutputs = append(c.pendingToolOutputs, toolOutputLink{
+		CallID: call.CallID, SourceRecord: sequence, Kind: kind,
 	})
+	return nil
 }
 
 // IntentKind is the kind of any recorded intent: a pending one or a nested effect inside it.

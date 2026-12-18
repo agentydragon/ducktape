@@ -456,6 +456,14 @@ included in the notice. Submitted and steering user input reference their comman
 output, settled tool results, and compaction handoffs reference their sampler intents.
 Records without a source have unknown origin.
 
+The database keeps a conversation-scoped tool-call index with opaque byte IDs and one-based
+absolute transcript ordinals. Tool outputs link to their own transcript records, so repeated
+asynchronous output remains separate from the call's first result. Cell and nested execution
+intents link to the originating model call and, once known, its cell handle under the same owner
+generation. These links survive compaction without renumbering the original transcript. Provider
+records remain the source for rendering and continuation; an output link does not authorize another
+execution. The `0054` archive index remains synchronized while older sampler writers may still use it.
+
 A retained item carries its source through compaction. Two native occurrences can reference the
 same source, such as an environment diff in the transcript and a full rendering in the active
 context. The projection on each entry identifies a diff or shortened user text. Provider requests
