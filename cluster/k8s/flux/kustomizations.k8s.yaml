@@ -2565,39 +2565,6 @@ apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
   annotations:
-    description: Restic/VolSync backup of Public Coder's worker-local OpenClaw state to its dedicated private SeaweedFS S3 bucket.
-    ducktape.org/parked: "true"
-  name: public-coder-agent-backup
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  deletionPolicy: Orphan
-  dependsOn:
-    - name: seaweedfs-operator
-      namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: volsync
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/parked/public-coder-agent/backup
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: public-coder-agent-backup
-    namespace: ducktape-flux
-  suspend: true
-  timeout: 5m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
     description: Authenticated append-only Restic REST endpoint for workstation session backups, with replicated Piraeus storage.
   name: session-backup
   namespace: ducktape-flux

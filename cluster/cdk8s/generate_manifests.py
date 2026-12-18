@@ -245,6 +245,7 @@ def generate_manifests(root: Path) -> None:
         agentplane_staging_resource_chart, staging.ENV.namespace
     )
     public_coder_app.write_manifests(root)
+    public_coder_backup.write_manifests(root)
     ssh_config = ssh_mcp_config.load()
     seaweedfs_cluster.write_manifests(root)
     litellm_namespace.write_manifests(root)
@@ -1357,16 +1358,6 @@ def generate_manifests(root: Path) -> None:
         ),
         monitoring_crds_kustomization,
         health_checks=flux.health_checks(monitoring_alloy_chart, ["HelmRelease", "DaemonSet"]),
-    )
-    public_coder_agent_backup_artifact = artifact("public-coder-agent-backup", public_coder_backup.OUTPUT_DIR)
-    public_coder_backup.public_coder_agent_backup(
-        flux_chart,
-        write_directory(
-            root, public_coder_agent_backup_artifact, public_coder_backup.chart, siblings=["repository.sops.yaml"]
-        ),
-        seaweedfs_operator_kustomization,
-        external_secrets_operator_kustomization,
-        volsync_kustomization,
     )
     session_backup_artifact = artifact("session-backup", session_backup.OUTPUT_DIR)
     session_backup_kustomization = session_backup.session_backup(

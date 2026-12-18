@@ -1,13 +1,17 @@
 """The public-coder-agent state backup: a `ResticBackup` into its own SeaweedFS bucket. The
 SOPS-encrypted Restic password beside the output stays hand-written.
+
+Retired: rendered into the parked tree, which nothing applies. The physical bucket, its IAM
+identity and key were all `Retain`ed, so the Restic repository survives in SeaweedFS.
 """
 
 from __future__ import annotations
 
-from cdk8s import App, Chart
-from flux_kustomize.io.fluxcd.toolkit.kustomize import KustomizationSpecDeletionPolicy
+from pathlib import Path
 
-from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomization, flux_kustomization_depends_on_many
+from cdk8s import App, Chart
+
+from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import PARKED_ROOT
 from cluster.cdk8s.public_coder.egress import NAMESPACE
 from cluster.cdk8s.restic_backup import ResticBackup
@@ -53,24 +57,5 @@ def chart(app: App) -> Chart:
     return chart
 
 
-def public_coder_agent_backup(
-    chart: Chart,
-    directory: RenderedDirectory,
-    seaweedfs_operator: Kustomization,
-    external_secrets_operator: Kustomization,
-    volsync: Kustomization,
-) -> Kustomization:
-    return flux_kustomization(
-        chart,
-        NAME,
-        directory,
-        # Parked: OpenClaw is off; PVCs and data stay (cluster/parked/public-coder-agent/README.md).
-        suspend=True,
-        deletion_policy=KustomizationSpecDeletionPolicy.ORPHAN,
-        timeout="5m",
-        depends_on=flux_kustomization_depends_on_many(seaweedfs_operator, external_secrets_operator, volsync),
-        description=(
-            "Restic/VolSync backup of Public Coder's worker-local OpenClaw state "
-            "to its dedicated private SeaweedFS S3 bucket."
-        ),
-    )
+def write_manifests(root: Path) -> None:
+    write_charts(root, OUTPUT_DIR, chart, manifest_name="backup.k8s.yaml")
