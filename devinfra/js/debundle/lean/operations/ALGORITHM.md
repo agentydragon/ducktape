@@ -283,6 +283,21 @@ seed initialization throws `ReferenceError` without writing either destination.
 Making `y` read-only after initialization also breaks the premise: both orders
 throw `TypeError`, but only the order starting with `x` updates it.
 
+[IndexedCopySuffix](Operations/IndexedCopySuffix.lean) lifts the pair law
+to a test-only schedule of guarded copies. The caller supplies `Ready` at
+the start of the suffix: every row can copy the same immutable seed.
+`Keep` is a separate premise. A successful write must preserve every
+copy's guard, even when two copies share a destination. The old value
+of that destination may change. The scan permits those writes in order
+and rejects an inversion.
+
+The [fixture](Operations/IndexedCopySuffixTest.lean) swaps keys 71 and 3
+when the destinations occupy index 0 in different regions. Redirecting
+both writes to the same cell rules out the swap. Checked key coverage
+transports the evaluator and machine equalities from slots to the
+original key lists at every fuel bound. The caller must still establish
+the guards after the prefix and align the linked rows.
+
 [LinkedSeedCopies.certify](Operations/LinkedSeedCopies.lean) establishes the
 guards at one specific cut. It links both programs, checks alignment against
 the source rows and requires the complete orders `0 1 2` and `0 2 1`. Row 0
