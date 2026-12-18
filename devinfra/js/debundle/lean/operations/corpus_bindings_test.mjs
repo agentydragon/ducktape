@@ -3,6 +3,58 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { runSpec } from "./cli_fixture.mjs";
 
+for (const entry of ["literal.mjs", "effect.mjs", "larger.mjs"]) {
+  test(`moving a const and its writer together preserves assignment effects in ${entry}`, async () => {
+    const split = runSpec("bindings_initialized", { entry, config: "together.yaml", flags: ["--renames=off"] });
+    for (const api of [await import(split.entry), await split.importOutput()]) {
+      let calls = 0;
+      assert.throws(() => api.write(() => ++calls), TypeError);
+      assert.equal(calls, entry === "effect.mjs" ? 1 : 0);
+      if (entry === "larger.mjs") assert.equal(api.tail, 5);
+      if (entry === "effect.mjs") {
+        const sentinel = {};
+        assert.throws(
+          () =>
+            api.write(() => {
+              throw sentinel;
+            }),
+          (error) => error === sentinel
+        );
+      }
+      assert.equal(api.initial, 1);
+    }
+  });
+}
+
+test("moving a dependency's const and writer together keeps the entry's public bindings", async () => {
+  const split = runSpec("bindings_initialized", {
+    entry: "relay.mjs",
+    config: "relay.yaml",
+    chunks: ["leaf=literal.mjs"],
+    flags: ["--renames=off"],
+  });
+  for (const api of [await import(split.entry), await split.importOutput()]) {
+    assert.throws(() => api.write(), TypeError);
+    assert.equal(api.initial, 1);
+  }
+});
+
+test("a moved writer can assign its parameter even when it shadows a module constant", async () => {
+  const split = runSpec("bindings_initialized", { entry: "shadow.mjs", flags: ["--renames=off"] });
+  for (const api of [await import(split.entry), await split.importOutput()]) {
+    assert.equal(api.write(2), 3);
+    assert.equal(api.initial, 1);
+  }
+});
+
+test("a separated writer cannot preserve a successful assignment to a mutable cell", async () => {
+  const { entry, verdict } = runSpec("bindings_initialized", { entry: "mutable.mjs", expected: 1 });
+  assert.match(verdict.reason, /assignment to imported binding/);
+  const api = await import(entry);
+  api.write();
+  assert.equal(api.initial, 3);
+});
+
 test("a nested call must keep its original function after renaming the outer declaration", async () => {
   const flags = ["--renames=on"];
   const good = runSpec("bindings_recursive", { flags });
@@ -364,5 +416,19 @@ test("a write before const initialization cannot be moved onto an import", async
   assert.equal(api.hits, 1);
   assert.throws(() => api.write(), TypeError);
   assert.equal(api.hits, 2);
+  assert.equal(api.target, 1);
+});
+
+test("moving the startup caller would expose an uninitialized import to the writer's RHS", async () => {
+  // In the source, rhs() returns 1 and the assignment throws TypeError. In
+  // the proposed module, capture() runs while the entry is waiting for its
+  // dependency: rhs() increments calls and then throws ReferenceError reading
+  // target. The exported caught error distinguishes those two executions.
+  const { entry } = runSpec("bindings_cycle_writer", { expected: 1 });
+  const api = await import(entry);
+  assert.ok(api.caught instanceof TypeError);
+  assert.equal(api.calls, 1);
+  assert.throws(() => api.write(), TypeError);
+  assert.equal(api.calls, 2);
   assert.equal(api.target, 1);
 });
