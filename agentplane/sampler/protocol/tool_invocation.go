@@ -36,7 +36,7 @@ func (call ToolInvocation) hasValidIDAndEncoding() bool {
 	return (call.Encoding == ExecEncodingJSON || call.Encoding == ExecEncodingFreeform) && ValidCallID(call.CallID)
 }
 
-// ValidCallID enforces the same byte limit as sampler_archived_call before dispatch.
+// ValidCallID enforces the same byte limit as sampler_tool_call before dispatch.
 func ValidCallID(id string) bool {
 	return len(id) <= 256 && strings.TrimSpace(id) != ""
 }

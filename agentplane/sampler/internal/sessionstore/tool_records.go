@@ -64,8 +64,8 @@ func persistToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, ca
 	if len(ids) == 0 {
 		return nil
 	}
-	// Both writer generations publish through the same uniquely keyed table.
-	result, err := tx.ExecContext(ctx, `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
+	// The old archive view also writes this key during the roll.
+	result, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_call(conversation_id,call_id,encoding,source_record)
 		SELECT $1,call_id,encoding,source_record
 		FROM unnest($2::bytea[],$3::text[],$4::bigint[]) AS calls(call_id,encoding,source_record)
 		ON CONFLICT (conversation_id,call_id) DO NOTHING`, conversationID, ids, encodings, sourceRecords)

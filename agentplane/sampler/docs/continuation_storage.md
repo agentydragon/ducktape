@@ -44,8 +44,10 @@ commits.
 
 ## Tool provenance across versions
 
-[0056](../migrations/schema/0056_tool_records.sql) copies the existing archive and indexes
-new archive inserts from either binary. The current writer publishes calls when accepting
+[0058](../migrations/schema/0058_canonical_tool_calls.sql) verifies that every archived call
+has the same encoding and transcript source in `sampler_tool_call`. It replaces the duplicate
+archive table and insert trigger with a writable view for rolling upgrades and rollback.
+The current writer inserts directly into `sampler_tool_call` when accepting
 the provider result. Multiple calls can share the same source record. An old writer first
 indexes calls at compaction. When a new owner encounters a pending call accepted by an old
 writer, it verifies the call against the locked transcript before recording the dispatch.
