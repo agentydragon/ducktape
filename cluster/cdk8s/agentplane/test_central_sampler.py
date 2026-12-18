@@ -392,6 +392,8 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert model.HasField("responses")
             if route.upstream.provider == Provider.CHATGPT:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
+                # CLIProxyAPI drops `previous_response_id`, so a continued request would lose its context.
+                assert not model.responses.HasField("continuation")
                 assert model.auto_compact_tokens == compact_thresholds[route]
             elif route.upstream.provider == Provider.OPENAI:
                 assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
