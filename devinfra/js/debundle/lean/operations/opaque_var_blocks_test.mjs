@@ -18,12 +18,12 @@ test("move an if with its writer and the constants that retained if and try bloc
   const out = path.join(process.env.TEST_TMPDIR, "split");
   const verdict = previewAfterRefusal([entry, path.join(fixture, "operations.json"), out], {
     level: "all-outcomes",
-    reason: "opaque code",
+    stop: "JSON",
   });
   assert.deepEqual(verdict.modules.toSorted(), ["counter.mjs", "entry.mjs", "values.mjs"]);
   assert.deepEqual(
     { end: verdict.reference.end, cause: verdict.reference.cause, reason: verdict.reference.reason },
-    { end: "stopped", cause: "reference-world", reason: "opaque code" }
+    { end: "stopped", cause: "reference-world", reason: "unsupported host reference JSON" }
   );
   copyFileSync(path.join(fixture, "consumer.mjs"), path.join(out, "consumer.mjs"));
   assert.deepEqual(observeModule(path.join(out, "consumer.mjs")), original);
