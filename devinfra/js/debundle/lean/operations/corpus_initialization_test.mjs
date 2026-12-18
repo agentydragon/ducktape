@@ -6,6 +6,7 @@ import { runSpec } from "./cli_fixture.mjs";
 test("the public parser captures the installed function from a shared registry", async () => {
   const { entry, importOutput } = runSpec("initialization_registry", { ecmascript: true, flags: ["--renames=off"] });
   for (const api of [await import(entry), await importOutput()]) {
+    assert.equal(api.parse, api.installed);
     assert.equal(api.parse("blue"), "color:blue");
   }
 });
