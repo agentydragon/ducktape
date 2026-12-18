@@ -931,30 +931,12 @@ spec:
             severity: warning
         - alert: AlloyNodeRolloutStalled
           annotations:
-            description: Fewer Alloy pods have the new template than there are Ready nodes. Offline nodes are excluded, but an updated pod on an offline node can mask an outdated online pod; check revisions after upgrades.
-            summary: Node-local Alloy rollout has not reached all online nodes
+            description: Fewer {{ $labels.daemonset }} pods have the current template than nodes it should run on. Offline roaming laptops leave the desired count.
+            summary: "{{ $labels.daemonset }} rollout has not reached all its nodes"
           expr: |-
-            count(max by (node) (kube_node_status_condition{condition="Ready",status="true"} == 1))
-            > scalar(sum(max by (daemonset) (kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset=~"alloy-talos|alloy-nixos"})))
+            max by (daemonset) (kube_daemonset_status_desired_number_scheduled{namespace="monitoring",daemonset=~"alloy-talos|alloy-nixos"})
+            > max by (daemonset) (kube_daemonset_status_updated_number_scheduled{namespace="monitoring",daemonset=~"alloy-talos|alloy-nixos"})
           for: 15m
-          labels:
-            severity: warning
-        - alert: TargetDown
-          annotations:
-            description: '{{ printf "%.4g" $value }}% of the {{ $labels.job }}/{{ $labels.service }} targets in {{ $labels.namespace }} namespace are down. Offline roaming nodes are excluded from both sides of the ratio.'
-            runbook_url: https://runbooks.prometheus-operator.dev/runbooks/general/targetdown
-            summary: One or more targets are unreachable.
-          expr: |
-            100 * (
-              count by (cluster, job, namespace, service) (
-                (up == 0) unless on (node) (kube_node_spec_taint{key="node.kubernetes.io/out-of-service"} == 1)
-              )
-              /
-              count by (cluster, job, namespace, service) (
-                up unless on (node) (kube_node_spec_taint{key="node.kubernetes.io/out-of-service"} == 1)
-              )
-            ) > 10
-          for: 10m
           labels:
             severity: warning
 ---
