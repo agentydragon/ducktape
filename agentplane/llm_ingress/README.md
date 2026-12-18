@@ -190,8 +190,8 @@ not need an environment attachment; the typed proof names the execution Identity
 The sampler also names the provider call in `x-agentplane-step-id` (the logical request, shared by its retries),
 `x-agentplane-attempt-id` and `x-agentplane-attempt-no` (one attempt). The ingress accepts them only on a delegated
 call, as canonical UUIDs and a positive integer up to 32767, each once. Any other caller sending one is refused
-(403), and a malformed value is a 400. They feed the `VERIFIED_CLAIM_STEP_ID`, `_ATTEMPT_ID` and `_ATTEMPT_NO` claims (enum `claim` only; the
-deprecated `source` strings do not name them) and are never forwarded. The mTLS-authenticated sampler asserts them, so they are audit correlation, not proof.
+(403), and a malformed value is a 400. They feed the `VERIFIED_CLAIM_STEP_ID`, `_ATTEMPT_ID` and `_ATTEMPT_NO` claims and are never
+forwarded. The mTLS-authenticated sampler asserts them, so they are audit correlation, not proof.
 
 `model_config_service_callers` separately grants exact service SPIFFE IDs access to ModelConfig
 RPCs. Both service allowlists require listener SPIFFE client trust and default empty.
