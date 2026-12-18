@@ -342,6 +342,8 @@ def chart(app: App) -> Chart:
         "pool-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
         endpoint_selector=_WORKER_LABELS,
+        # Workers run on OVH and on wyrm2: this rule admits wyrm2's collector; on a Talos node,
+        # alloy-talos reaches the workers as the local host.
         ingress=[alloy_endpoints.NIXOS.admit(*(port.number for port in _SCRAPE_PORTS))],
         egress=[
             cilium.dns_egress(resolves=["*"]),

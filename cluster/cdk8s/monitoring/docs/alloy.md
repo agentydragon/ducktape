@@ -5,14 +5,14 @@ Every node runs one node-local Alloy DaemonSet, chosen by NFD's
 Both collect pod stdout/stderr, kubelet/cAdvisor metrics and the ServiceMonitor/PodMonitor
 targets backed by pods on their node ([`node.alloy`](../node.alloy), [`pod-logs.alloy`](../pod-logs.alloy)).
 
-| Release       | Network | Also collects                                                                                          |
+| DaemonSet     | Network | Also collects                                                                                          |
 | ------------- | ------- | ------------------------------------------------------------------------------------------------------ |
 | `alloy-talos` | host    | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`) |
 | `alloy-nixos` | pod     | the systemd journal ([`journal.alloy`](../journal.alloy))                                              |
 
-Central Alloy handles cluster-wide scrapes, Kubernetes events and OTLP; the syslog release
-handles the home switch and gateway. All releases run one pinned chart and image
-(`_CHART_VERSION`, `_IMAGE_DIGEST` in `alloy.py`); keep the `alloy_config` pin in
+The node-local DaemonSets are written in `alloy.py`; the central Alloy (cluster-wide scrapes,
+Kubernetes events, OTLP) and the syslog Alloy (home switch and gateway) are Helm releases of the
+pinned chart (`_CHART_VERSION`). All run one image (`_IMAGE_DIGEST`); keep the `alloy_config` pin in
 `devinfra/bazel/oci.MODULE.bazel` on the same digest so `test_alloy_config` and
 `test_talos_logs` exercise the deployed image.
 
@@ -33,9 +33,8 @@ Talos streams its logs to host loopback, so `alloy-talos` runs in `hostNetwork`.
   to `policy` would silently stop every Talos scrape.
 - Talos's host firewall (`host-ingress-canary`) admits `world`, so nothing may listen on
   `0.0.0.0`. Alloy's HTTP server binds the node's Nebula address (`$(HOST_IP)`), the
-  receiver and the `talos-runtime` exporter bind `127.0.0.1`. The chart's config-reloader is
-  off (it reloads via `localhost` and serves on every address); Reloader rolls the DaemonSet
-  on config changes instead.
+  receiver and the `talos-runtime` exporter bind `127.0.0.1`. There is no config-reloader
+  sidecar; Reloader rolls the DaemonSets on config changes.
 - Loki admits `host`/`remote-node` for these pushes; Mimir has no NetworkPolicy.
 
 ## Talos host logs
@@ -60,7 +59,7 @@ Preserve `/var/lib/alloy-node`: both OS collectors keep their predecessor's path
 the pod-log positions, journal cursor and metrics remote-write WAL. Keep component names
 `loki.source.file.pods`, `loki.source.journal.journal` and `prometheus.remote_write.mimir`
 stable so restarts reuse that state. Two collectors must never share it: the replaced
-releases' Pods block new ones on their node (`_after_replaced`, a `CLEANUP` in `alloy.py`).
+collectors' Pods block new ones on their node (`_after_replaced`, a `CLEANUP` in `alloy.py`).
 
 After a rollout, check one Ready `alloy-talos` per online Talos node and one Ready
 `alloy-nixos` per online NixOS node. Query recent Loki logs by `node_name` for pod
@@ -73,6 +72,3 @@ or, for Talos, a quiet interval. Readiness alone does not prove delivery.
 Keep the collectors' page-cache memory headroom: the
 [etcd I/O incident](../../../docs/lessons_learned/2026_06_19_etcd_hdd_io_contention.md)
 documents why low tailer limits can starve etcd.
-
-Nodes still carry `observability.allegedly.works/{pod,journal}-collector` labels from the
-Promtail migration; nothing reads them.

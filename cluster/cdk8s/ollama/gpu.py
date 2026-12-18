@@ -74,6 +74,7 @@ def ingress(scope: Construct, service: ServiceRef) -> k8s.KubeNetworkPolicy:
                         for peer in (
                             Pods.for_app(namespace="litellm", name="litellm"),
                             cilium.PROBER,
+                            # The GPU node, wyrm2, runs NixOS.
                             alloy_endpoints.NIXOS,
                         )
                     ],

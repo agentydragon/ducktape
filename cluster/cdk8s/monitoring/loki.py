@@ -244,7 +244,8 @@ def _network_policy(chart: Chart) -> None:
                 alloy_endpoints.SYSLOG.cilium,
                 ports=(http_port,),
             ),
-            # alloy-nixos → Loki canary metrics (ServiceMonitor scraping)
+            # alloy-nixos → Loki canary metrics: the canary DaemonSet also runs on wyrm2. On a Talos
+            # node, alloy-talos reaches the canary as the local host.
             alloy_endpoints.NIXOS.admit(3500),
             # Gatus → Loki (health checks)
             cilium.PROBER.admit(http_port),
