@@ -2059,6 +2059,14 @@ eslint_test(
 )
 
 exports_files(
+    [
+        "fixtures/cli/bindings_initialized/effect.mjs",
+        "fixtures/cli/bindings_initialized/literal.mjs",
+    ],
+    visibility = ["//devinfra/js/debundle/lean/operations/debug/const_writer:__pkg__"],
+)
+
+exports_files(
     ["fixtures/cli/loaders_memo/entry.mjs"],
     visibility = ["//devinfra/js/debundle/lean/model:__pkg__"],
 )
