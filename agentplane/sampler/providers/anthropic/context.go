@@ -74,15 +74,19 @@ func (c *Context) ProjectRecords(start int) ([]json.RawMessage, error) {
 	}
 	result := make([]json.RawMessage, len(c.messages)-start)
 	for i, record := range c.messages[start:] {
-		fields := messageFields(record.Native)
-		message := wireMessage{Role: fields["role"], Content: fields["content"], OutputConfig: fields["output_config"]}
-		encoded, err := json.Marshal(message)
+		encoded, err := wireRecord(record.Native)
 		if err != nil {
 			return nil, fmt.Errorf("encode Anthropic wire record %d: %w", i+1, err)
 		}
 		result[i] = encoded
 	}
 	return result, nil
+}
+
+// wireRecord is a stored message as a request carries it.
+func wireRecord(record json.RawMessage) (json.RawMessage, error) {
+	fields := messageFields(record)
+	return json.Marshal(wireMessage{Role: fields["role"], Content: fields["content"], OutputConfig: fields["output_config"]})
 }
 
 func (c *Context) OriginAt(i int) protocol.RecordOrigin {

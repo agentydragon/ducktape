@@ -27,6 +27,7 @@ go_library(
     deps = [
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/content",
+        "//agentplane/sampler/internal/continuation",
         "//agentplane/sampler/internal/jsonwire",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
@@ -46,6 +47,7 @@ go_test(
     deps = [
         "//agentplane/proto:event_go_proto",
         "//agentplane/sampler/internal/content",
+        "//agentplane/sampler/internal/continuation",
         "//agentplane/sampler/internal/providerio",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/testing/providertest",

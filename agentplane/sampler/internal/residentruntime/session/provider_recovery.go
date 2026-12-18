@@ -9,10 +9,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/continuation"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/anthropic"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
@@ -309,16 +311,25 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		return sampler.Sample(providerCtx, client, connection, body, providerio.IdleClockPausedSink(evidence, hooks), attribution, compact, hooks)
 	}
 
-	continuing := !compact && model.GetResponses().GetContinuation() == samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
-	var continued *responses.ContinuedRequest
-	if continuing {
-		if continued, err = r.continuation.Continue(session.Model, wire); err != nil {
+	shape := continuationShape(model)
+	if compact {
+		shape = nil
+	}
+	full, stored := wire, false
+	var continued *continuation.Request
+	if shape != nil {
+		if full, stored, err = shape.Open(wire); err != nil {
 			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+		if stored {
+			if continued, err = r.continuation.Continue(session.Model, wire); err != nil {
+				return nil, r.providerFailure(ctx, owner, session, intentID, err)
+			}
 		}
 	}
 	var result *sampleResult
 	if continued == nil {
-		result, err = sample(wire)
+		result, err = sample(full)
 	} else {
 		if err := protocol.RecordProviderEvidence(ctx, evidence, continued.Record, false); err != nil {
 			return nil, r.providerFailure(ctx, owner, session, intentID, err)
@@ -328,18 +339,33 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 			// The provider may no longer hold the previous response. LiteLLM reports the HTTP status as the error
 			// code, so any refusal gets one full resend.
 			r.continuation = nil
-			result, err = sample(wire)
+			result, err = sample(full)
 		}
 	}
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	if continuing {
-		if r.continuation, err = responses.NewContinuation(session.Model, wire, result.Records, result.ResponseID); err != nil {
-			slog.Warn("central sampler cannot continue this response; the next request is sent in full", "session_id", session.ID, "error", err)
+	if shape != nil {
+		r.continuation = nil
+		if stored {
+			if r.continuation, err = continuation.New(shape, session.Model, wire, result.Records, result.ResponseID); err != nil {
+				slog.Warn("central sampler cannot continue this response; the next request is sent in full", "session_id", session.ID, "error", err)
+			}
 		}
 	}
 	return result, nil
+}
+
+// continuationShape is how the route continues its previous response, or nil when every request carries the full
+// context.
+func continuationShape(model *samplerconfig.Model) *continuation.Shape {
+	switch {
+	case model.GetResponses().GetContinuation() == samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE:
+		return &responses.ContinuationShape
+	case model.GetAnthropicMessages().GetMessageThreads():
+		return &anthropic.ThreadShape
+	}
+	return nil
 }
 
 // refusedBeforeStream reports a provider response that rejected the request before any stream.

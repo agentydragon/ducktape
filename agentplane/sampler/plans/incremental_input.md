@@ -6,7 +6,8 @@ does, instead of the full context on every call. Route setting; default stays fu
 - **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
   routes (`responses.continuation`, [SPEC](../SPEC.md)). Remaining: staging opt-in and the WebSocket
   transport.
-- **Anthropic Messages:** [message threads](#anthropic-message-threads). Not started.
+- **Anthropic Messages:** implemented `anthropic.message_threads` ([SPEC](../SPEC.md)), sharing the Responses
+  continuation rule ([`continuation`](../internal/continuation/continuation.go)). Remaining: probe and staging opt-in.
 
 ## Responses
 
@@ -170,17 +171,10 @@ Provider rules that shape the sampler side:
 
 ### Sampler fit
 
-Same call model as the Responses HTTP continuation: per resident Session, the driver keeps the last
-call's request digest and response ID. A call continues only if `system`, `tools` and every fixed
-field are unchanged and its messages are the previous messages, the previous response, then new
-messages; otherwise it creates. Share [`Continuation`](../providers/responses/continuation.go) and
-`protocol.ProviderRequestContinuation` rather than copying them.
+Implemented as the Responses HTTP continuation's call model: per resident Session, the driver keeps the
+last call's request digest and response ID, and any refusal before streaming resends in full in the same
+attempt. After a lost stream, the next call creates; it never retries the continue.
 
-- **Setting:** `anthropic.message_threads` (proposed, bool) beside `per_message_effort`.
-- **Recovery:** any `thread_*` error resends in full in the same attempt, like a refused Responses
-  continuation. After a lost stream, the next call creates; it never retries the continue.
-- **Diagnostics:** `diagnostics.previous_message_id` already carries the previous response ID
-  ([`PreviousMessageID`](../providers/anthropic/anthropic.go)).
 - **Compaction:** staging Anthropic routes use on-demand compaction, whose signed block stays in the
   Session's context, so no later create can carry a thread. Decided (operator, 2026-12-18): thread
   until a Session's first compaction, then send in full; compaction requests themselves are unthreaded.
@@ -196,7 +190,6 @@ messages; otherwise it creates. Share [`Continuation`](../providers/responses/co
 
 ### Anthropic order
 
-1. Probe the unverified points with the operator-authorized key.
-2. Sampler: setting, continue/create rule, recovery and evidence, tested against a fake Messages
-   upstream for a tool round trip, a 404 replay and a fingerprint change.
-3. Staging opt-in of the direct Anthropic routes once the image is pinned.
+1. Probe the unverified points with the operator-authorized key, or watch the first staging Sessions'
+   retained requests: an unexpected refusal costs one full resend.
+2. Staging opt-in of the direct Anthropic routes once the image is pinned.

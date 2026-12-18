@@ -586,6 +586,10 @@ message AnthropicMessages {
   bool strict_tool_input = 6;
   bool eager_input_streaming = 7;
   AnthropicCompaction compaction = 8;
+  // Sends a sampling request on a message thread (beta `message-threads-2026-08-12`): after the provider's previous
+  // response, only the new messages, without `system` and `tools`. Compaction requests and every request after a
+  // Session's first compaction carry the full context unthreaded.
+  bool message_threads = 9;
 }
 
 message AnthropicThinking {

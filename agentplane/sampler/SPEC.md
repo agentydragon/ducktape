@@ -378,7 +378,13 @@ sends `previous_response_id` and only the items after the previous request's inp
 provided every other request field is unchanged. Compaction requests, the first request after a restart or lease
 move, and any other request carry the full context. A continued request the provider refuses before streaming is
 resent once in full within the same attempt. `store` and `continuation` do not affect model-change eligibility.
-Anthropic settings declare native request features and require JSON exec. Unknown APIs, mixed API settings and invalid feature combinations are rejected.
+Anthropic settings declare native request features and require JSON exec. With `message_threads: true`, a full
+sampling request also sends `thread: {type: create}` (beta `message-threads-2026-08-12`). The next request sends
+`thread: {type: continue, previous_message_id}` with only the messages after the previous request's messages and its
+response, and without `system` and `tools`, provided every field other than `messages` and `diagnostics` is unchanged.
+Compaction requests, and every request whose history holds a compaction block, are sent in full without a thread, so a
+Session stops threading after its first compaction. Refusals before streaming and model-change eligibility follow the
+Responses continuation rules above. Unknown APIs, mixed API settings and invalid feature combinations are rejected.
 
 The top-level startup failure log identifies the failed operation and error type. Settings
 validation also reports the static setting field and rule. Raw parser, filesystem, database and
