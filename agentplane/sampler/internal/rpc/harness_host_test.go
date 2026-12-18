@@ -34,7 +34,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/structpb"
 )
 
 var rpcIntegrationDatabase *postgres.Database
@@ -435,11 +434,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				// Route IDs and provider model names deliberately differ. Neither wire model
 				// matches the subscription naming convention.
 				old.ProviderModel, replacement.ProviderModel = proto.String("provider-a"), proto.String("provider-b")
-				group, err := structpb.NewList([]any{oldModel, newModel})
-				if err != nil {
-					t.Fatal(err)
-				}
-				settings.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": group}
+				settings.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{oldModel, newModel}}}
 				if scenario == "group-standard" {
 					old.Responses.Dialect, replacement.Responses.Dialect = proto.String("standard"), proto.String("standard")
 					old.ExecEncoding, replacement.ExecEncoding = proto.String("json"), proto.String("json")
@@ -653,11 +648,7 @@ func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {
 			replacement.ProviderModel = proto.String("replacement-provider-model")
 			h.Settings.Models["new-chat"] = replacement
 			if scenario != "ungrouped" {
-				group, err := structpb.NewList([]any{"renamed-chat", "new-chat"})
-				if err != nil {
-					t.Fatal(err)
-				}
-				h.Settings.ContextCompatibilityGroups = map[string]*structpb.ListValue{"fixture": group}
+				h.Settings.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{"renamed-chat", "new-chat"}}}
 			}
 			ctx := grpc.NewContextWithServerTransportStream(serviceContext(t, peertls.SessionsURI), &hostTransport{})
 			request := hostCreateRequest()

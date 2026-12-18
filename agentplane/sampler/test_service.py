@@ -954,7 +954,7 @@ async def test_chat_completions_tool_round_trip(
         )
     )
     config.models["replacement"].CopyFrom(with_fields(config.models["test-model"], provider_model="replacement-chat"))
-    config.context_compatibility_groups["fixture-chat"].extend(["test-model", "replacement"])
+    config.context_compatibility_route_groups["fixture-chat"].routes.extend(["test-model", "replacement"])
     request = create_request(tmp_path)
     request.spec.reasoning_effort = "medium"
     user_text = "Use the tool. " * 100 if compact else "Use the tool."
