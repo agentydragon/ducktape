@@ -36,7 +36,7 @@ def main() -> None:
             "s3", endpoint_url=settings.s3_endpoint_url, config=Config(max_pool_connections=CONCURRENCY)
         ),
         bucket=settings.bucket,
-        byte_limiter=RateLimiter(per_second=settings.max_read_bytes_per_second),
+        max_read_bytes_per_second=settings.max_read_bytes_per_second,
         get_limiter=(
             None if settings.max_gets_per_second is None else RateLimiter(per_second=settings.max_gets_per_second)
         ),

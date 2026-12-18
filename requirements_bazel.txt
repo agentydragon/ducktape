@@ -5647,7 +5647,9 @@ s3fs==2026.6.0 \
 s3transfer==0.19.3 \
     --hash=sha256:24eb7535804306355e31c952a90022bf5b2f9d760f9a11062c7493a217c08553 \
     --hash=sha256:8326acc3d056d7f7b8a37110c7d2aea41f67e83f6ae79cd3b5fbcca34c726406
-    # via boto3
+    # via
+    #   ducktape (pyproject.toml)
+    #   boto3
 scipy==1.18.1 \
     --hash=sha256:011413b7426b75012840e35649e00fe0a2c3bae89fed433876e3a99251572efc \
     --hash=sha256:0ac49ea97594532dd44b7136094d35f5440fa06e6d9c6384a74c01764df388c5 \
@@ -6129,6 +6131,10 @@ types-pyyaml==6.0.12.20261122 \
 types-requests==2.33.0.20261030 \
     --hash=sha256:06cfc2e92399bf46eda78a65cd0e2203d29ebbeede78b4ab0a5922f749ce1492 \
     --hash=sha256:42d75eb02ed0f8220904c8fc08d3129742e7fce42fd5cf706395c8bb4c0ad990
+    # via ducktape (pyproject.toml)
+types-s3transfer==0.19.3 \
+    --hash=sha256:6843143f3b79e3cb73e58b6f45738e28e88d9f681fd32cc5ef7fa16f0c193356 \
+    --hash=sha256:99422ef028a5f854cd92d1e72cf4208bd0569f68a87936ca02fb9f91a68cdcd3
     # via ducktape (pyproject.toml)
 types-tabulate==0.10.0.20261006 \
     --hash=sha256:505bb455e337e85f2cf1dfa56c25322ef70059f095673861114444fae3e9e8d7 \

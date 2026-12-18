@@ -248,6 +248,9 @@ dependencies = [
     # qr_codes
     "qrcode>=7.4",
 
+    # llm_archive's rate-limited S3 reads. Not GA: its README asks for a minor-version lock.
+    "s3transfer>=0.19,<0.20",
+
     # Development and testing
     "hypothesis>=6.0",
     "pytest>=9.1.1",
@@ -291,6 +294,7 @@ dependencies = [
     "types-protobuf",
     "types-grpcio",
     "types-boto3-s3==1.43.106",
+    "types-s3transfer",
     "asyncpg-stubs",
     "pandas-stubs>=3.0.5.260914",
     "sqlalchemy>=2.0.32",
