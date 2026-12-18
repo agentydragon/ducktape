@@ -70,13 +70,19 @@ test("an eager computed import starts the request during initialization", async 
   assert.match(verdict.reason, /reference startup stopped at schedule position 2: opaque code/);
 });
 
-test("mapping registry entries stores the callback until after the write", async () => {
-  const { entry, verdict } = runSpec("admission_callbacks", { ecmascript: true, expected: 1 });
-  assert.deepEqual(verdict.reference.unansweredHostRef, { kind: "property", receiver: "%Object%", key: "fromEntries" });
-  // TODO: Model Object.fromEntries iterator consumption and prove it leaves
-  // stored callbacks untouched. Certify this split and check the emitted entry too.
-  const ns = await import(pathToFileURL(entry));
-  assert.deepEqual([ns.duringConstruction, ns.invocations, ns.result], [0, 1, 42]);
+test("direct and computed registry keys store the same callback until after the write", async () => {
+  const { entry, importOutput } = runSpec("admission_callbacks", { entry: "records.mjs" });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual([api.duringConstruction, api.invocations, api.result], [0, 1, 42]);
+    assert.equal(api.direct.read, api.computed.read);
+    assert.equal(api.direct.read.run(), 42);
+    assert.equal(api.invocations, 2);
+  }
+});
+
+test("extracting the callback invocation before the write changes its result", () => {
+  const { verdict } = runSpec("admission_callbacks", { entry: "records.mjs", config: "early.yaml", expected: 1 });
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange|source order/i);
 });
 
 test("a helper reading the intrinsic function source stops startup before publication", () => {
