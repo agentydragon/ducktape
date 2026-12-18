@@ -2869,10 +2869,10 @@ lean_library(
 
 lean_library(
     name = "corejs_linked_pivot",
+    testonly = True,
     srcs = ["EsmSplit/CoreJS/LinkedPivot.lean"],
     module_system = True,
     deps = [
-        ":corejs_linked_behavior",
         ":corejs_linked_image",
         ":corejs_request_eval_frame",
     ],
@@ -4753,7 +4753,6 @@ lean_library(
         ":corejs_link_world",
         ":corejs_linked_behavior",
         ":corejs_linked_image",
-        ":corejs_opaque_frame",
         ":corejs_step_window",
         ":corejs_strength",
     ],
@@ -4777,6 +4776,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.Img.cross",
         "CoreJS.Img.fold_preserves",
+        "CoreJS.StepWindow.put",
         "CoreJS.LinkedBehavior.runUnits_pivot_normal",
         "CoreJS.LinkedBehavior.runUnits_pivot_stop",
         "CoreJS.LinkedBehavior.runUnits_pivot_throw",
@@ -5143,10 +5143,19 @@ lean_library(
     deps = [
         ":corejs_hidden_region",
         ":corejs_link_world",
-        ":corejs_linked_pivot",
+        ":corejs_linked_image",
         ":corejs_linked_pivot_structure",
-        ":corejs_throw_equivalent",
     ],
+)
+
+# Successful endpoints use the window's own frame and the linked state image.
+assert_no_deps(
+    name = "kept_pivot_no_outcome_adapters_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_linked_pivot$",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_kept_pivot"],
 )
 
 lean_library(
