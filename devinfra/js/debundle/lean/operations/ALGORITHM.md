@@ -457,8 +457,8 @@ execution at the same display and budget. The [scalar test](Operations/ScalarSta
 parses the source, applies the interleaved batch with renames off and uses
 the final startup display. Both orders export 14 at 128 ticks and exhaust
 fuel at one tick. The standalone test uses the existing schedule checker
-for evaluator and checkpoint evidence. Supplying both from [V](PLAN.md#stage-v)
-remains open.
+for evaluator and checkpoint evidence. The staging control below derives
+both from [V](PLAN.md#stage-v).
 
 The scalar split queues no jobs. A separate control compares an async
 program with itself. Two suspended calls append digits in FIFO order,
@@ -490,16 +490,33 @@ and empty declared requests for both leaves. The entry requests `pair`
 then `middle`. This checks the effective lists after conversion, not every
 intermediate request or whether the author supplied each list explicitly.
 
-**Staging control.** [ScalarTree](Operations/ScalarTree.lean) runs the legacy
-`applyAll` checker and stages that input and log. The realization proof
-requires successful application and checked readback. The standalone
-[test](Operations/ScalarTreeTest.lean) supplies its own fixed batch,
-reads 14 from the staged program and checks that the entry is promoted.
+**Staging control.** The standalone [ScalarTree](Operations/ScalarTree.lean)
+test fixes one input, a hardcoded batch and no renames. Only independent literal
+initializations cross. The legacy `applyAll` checker still has to accept
+the batch for placement, installation and original module exports.
+
+Before rename, [ScalarJoined.verify](Operations/ScalarJoined.lean) reinstalls
+the checked readback and runs `ScalarSchedule.check` on the installed
+source and that candidate. Both the evaluator and checkpoint proofs
+come from this check. `FixedLayout.published` ties them to the same
+readback and normal source startup in `ScalarStartup.world` (the admitted
+ECMAScript world) at the final startup display, here empty.
+
+At 128 ticks the [test](Operations/ScalarTreeTest.lean) independently
+reads 14 in the probe world and promotes the entry. At one tick the
+same schedule passes, but source startup exhausts fuel and the destination
+stays absent.
 For the negative control it changes the emitter input **before writing**:
 import `c as a` instead of `a`. The files reparse consistently with that
 input. Owners and request order still match, but the result is 21.
 `GraphRealization.check` compares the decoded program with the unchanged
 `p.final` and refuses promotion, leaving no destination.
+
+This fixture does not bind an operator's YAML or certify a deployment.
+The operator still needs to fix the input and requested moves, check
+the actual staged paths and bytes and justify the host premises for
+the deployment. The [CLI publication gates](PLAN.md#publication-gates)
+remain in force.
 
 On failure leave the destination untouched. Distinguish invalid intent
 or linkage, an unproved order (show both spans, ranks and resource or

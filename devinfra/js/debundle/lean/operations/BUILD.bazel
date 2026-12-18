@@ -6006,11 +6006,30 @@ lean_library(
     ],
 )
 
+lean_library(
+    name = "operations_scalar_joined",
+    testonly = True,
+    srcs = ["Operations/ScalarJoined.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_schedule",
+        ":operations_scalar_startup",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_joined_axioms_test",
+    modules = ["Operations.ScalarJoined"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ScalarJoined.verify"],
+    deps = [":operations_scalar_joined"],
+)
+
 executable_test(
     name = "scalar_tree_test",
     src = "Operations/ScalarTreeTest.lean",
     module_system = True,
     deps = [
+        ":operations_scalar_joined",
         ":operations_scalar_tree",
         "//devinfra/js/debundle/lean:corejs_machine",
     ],

@@ -102,6 +102,11 @@ verify the linked startup witness even when the exchange proof succeeds.
 Run `scalar_startup_axioms_test` and `scalar_startup_test` for the
 [standalone witness](ALGORITHM.md#publication). Check the one-tick
 refusal on the split and the one-job cutoff on the separate FIFO control.
+Run `scalar_joined_axioms_test` and `scalar_tree_test` for the
+[staged split](Operations/ScalarTreeTest.lean).
+The same installed pair must pass schedule validation at both budgets.
+Only normal startup at 128 ticks permits promotion. Check that neither
+the one-tick run nor the redirected import leaves a destination.
 
 **Separate conservative refusals from changed effects.** See the
 [safe layout backlog](FEATURE_LADDER.md#safe-layouts-still-to-certify).
