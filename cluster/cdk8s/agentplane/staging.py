@@ -259,6 +259,7 @@ _ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
     strict_tool_input=True,
     eager_input_streaming=True,
     compaction=sampler_config.AnthropicCompaction(max_tokens=8_192, keep_recent_turns=0),
+    message_threads=True,
 )
 
 

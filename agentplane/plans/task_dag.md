@@ -1566,9 +1566,10 @@ allow today. Exit: a chosen use with a fake-upstream test, or a recorded reason 
 ### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — send only new messages on Anthropic routes
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#anthropic-message-threads):
-`anthropic.message_threads` is implemented, sharing the Responses continuation rule; next, opt the
-direct Messages routes in on staging once the image is pinned. Decided (operator, 2026-12-18): keep
-on-demand compaction; a Session stops threading after its first compaction.
+`anthropic.message_threads` is implemented, sharing the Responses continuation rule, and on for the
+direct Messages routes on staging; next, check the first staging Sessions' requests. Decided
+(operator, 2026-12-18): keep on-demand compaction; a Session stops threading after its first
+compaction.
 
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
