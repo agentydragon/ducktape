@@ -12,7 +12,6 @@ import {
   ActionRequestSchema,
   ActionState,
   DecisionSchema,
-  ExecutorKind,
   ListActionRequestHistoryResponseSchema,
   MatchedPolicySchema,
   PolicyDecision_ReasonCode,
@@ -24,6 +23,7 @@ import {
   type ActionGroup,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import { TestIntersectionObserver } from "../../../../util/frontend/test_intersection_observer.js";
 import { ActionHistory } from "./history";
 import { stateLabel } from "./requests";

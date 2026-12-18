@@ -12,6 +12,7 @@ import "google/rpc/code.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "agentplane/action_service/api/contracts/execution_profile_mode.proto";
+import "agentplane/action_service/api/contracts/executor_kind.proto";
 import "agentplane/proto/delegation.proto";
 import "agentplane/proto/environment_lifecycle.proto";
 import "agentplane/proto/identity.proto";
@@ -776,23 +777,6 @@ message ActionGroup {
   // a caller when auto_approval_candidates includes the Action and the profile selected for its direct tool (if any).
   // Only currently offered Actions can be direct tools. A group that lists any has no `__` in its key.
   repeated string direct_tools = 9;
-}
-
-// Where an ActionGroup's Actions run.
-enum ExecutorKind {
-  EXECUTOR_KIND_UNSPECIFIED = 0;
-  // A reviewed upstream MCP server.
-  EXECUTOR_KIND_MCP = 1;
-  // This service, acting as the caller itself.
-  EXECUTOR_KIND_POD = 2;
-  // This service, launching Session Sandboxes and driving their Sessions on each request's Decision.
-  EXECUTOR_KIND_ORCHESTRATION_V1 = 3;
-  // Legacy discovery for service Actions on deployments with the shared executor setting.
-  EXECUTOR_KIND_SESSION_DELEGATION = 4;
-  // Each service Action uses the authority selected by its execution profile.
-  EXECUTOR_KIND_ENVIRONMENTS = 5;
-  EXECUTOR_KIND_SESSION_DISPATCHER = 6;
-  EXECUTOR_KIND_HISTORY = 7;
 }
 
 // Replica-local diagnostics of an MCP group's connection.

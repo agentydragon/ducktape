@@ -30,11 +30,11 @@ import { ActionCall } from "./call";
 import { CallToolResultView, parseCallToolResult, type CallToolResult } from "./call_tool_result";
 import {
   ActionState,
-  ExecutorKind,
   Verdict,
   type ActionRequest,
   type Decision,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import {
   actionArguments,
   actionIdentity,

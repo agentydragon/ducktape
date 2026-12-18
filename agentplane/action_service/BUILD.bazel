@@ -54,6 +54,7 @@ proto_library(
     srcs = ["config.proto"],
     deps = [
         "//agentplane/action_service/api/contracts:execution_profile_mode_proto",
+        "//agentplane/action_service/api/contracts:executor_kind_proto",
         "//agentplane/identity/auth:listener_proto",
         "//agentplane/identity/operator:config_proto",
         "//agentplane/net/peertls:config_proto",
