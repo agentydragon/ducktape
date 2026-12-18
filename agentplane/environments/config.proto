@@ -59,14 +59,46 @@ message Settings {
 
 // Disabled makes no claim call and takes no limits; enabled takes both.
 message IdentityClaims {
+  option (buf.validate.message).oneof = {
+    fields: [
+      "mode",
+      "enabled",
+      "disabled"
+    ]
+    required: true
+  };
   option (buf.validate.message).cel = {
     id: "identity_claims.limits"
-    message: "identity_claims: enabled needs one positive request_timeout(_s) and one positive sync_interval(_s); disabled takes none"
+    message: "identity_claims mode enabled needs one positive request_timeout(_s) and one positive sync_interval(_s); otherwise it takes none"
     expression: "this.mode == 'enabled' ? (has(this.request_timeout) ? !has(this.request_timeout_s) : this.request_timeout_s > 0) && (has(this.sync_interval) ? !has(this.sync_interval_s) : this.sync_interval_s > 0) : !(has(this.request_timeout_s) || has(this.sync_interval_s) || has(this.request_timeout) || has(this.sync_interval))"
   };
 
+  // Claims each Sandbox's Identity at PolicyService.
+  message Enabled {
+    // Bounds each claim call and a whole claim sync.
+    google.protobuf.Duration request_timeout = 1 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).duration.gt = {}
+    ];
+    // Period of the claim sync that repairs drift.
+    google.protobuf.Duration sync_interval = 2 [
+      (buf.validate.field).required = true,
+      (buf.validate.field).duration.gt = {}
+    ];
+  }
+  // Makes no claim call.
+  message Disabled {}
+
+  // Named `state` because `mode` holds the deprecated string form.
+  oneof state {
+    Enabled enabled = 6;
+    Disabled disabled = 7;
+  }
+  // Deprecated: use enabled or disabled.
+  // CLEANUP(added 2026-12-17): step 2, producers write enabled/disabled once every Environments runs this release;
+  //   step 3, reserve mode, request_timeout(_s) and sync_interval(_s) and drop the identity_claims.limits rule.
   string mode = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "enabled",
@@ -78,9 +110,9 @@ message IdentityClaims {
   int32 request_timeout_s = 2 [deprecated = true];
   // Deprecated: use sync_interval. CLEANUP(added 2026-12-16): remove after producers write sync_interval (contract PRs).
   int32 sync_interval_s = 3 [deprecated = true];
-  // Bounds each claim call and a whole claim sync.
+  // Deprecated: use enabled.request_timeout. Bounds each claim call and a whole claim sync.
   google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
-  // Period of the claim sync that repairs drift.
+  // Deprecated: use enabled.sync_interval. Period of the claim sync that repairs drift.
   google.protobuf.Duration sync_interval = 5 [(buf.validate.field).duration.gt = {}];
 }
 

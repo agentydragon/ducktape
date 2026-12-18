@@ -81,22 +81,32 @@ func validateConfig(c config) error {
 func identityClaimsOwner(
 	settings *environmentsconfig.IdentityClaims, dial func() (identityclaims.Claims, error),
 ) (*sandboxclaims.Owner, error) {
-	switch settings.GetMode() {
-	case "disabled":
-		return sandboxclaims.Disabled(), nil
-	case "enabled":
-		claims, err := dial()
-		if err != nil {
-			return nil, err
-		}
-		requestTimeout, syncInterval := identityClaimsLimits(settings)
-		return sandboxclaims.New(claims, requestTimeout, syncInterval)
-	default:
-		return nil, errors.New("identity_claims.mode must be enabled or disabled")
+	requestTimeout, syncInterval, enabled, err := identityClaimsLimits(settings)
+	if err != nil {
+		return nil, err
 	}
+	if !enabled {
+		return sandboxclaims.Disabled(), nil
+	}
+	claims, err := dial()
+	if err != nil {
+		return nil, err
+	}
+	return sandboxclaims.New(claims, requestTimeout, syncInterval)
 }
 
-func identityClaimsLimits(settings *environmentsconfig.IdentityClaims) (requestTimeout, syncInterval time.Duration) {
-	return protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutS(), time.Second),
-		protosettings.Duration(settings.GetSyncInterval(), settings.GetSyncIntervalS(), time.Second)
+// identityClaimsLimits reads the enabled/disabled oneof, else the deprecated mode string and its flat limits.
+// CLEANUP(added 2026-12-17): read the oneof alone once mode is reserved.
+func identityClaimsLimits(settings *environmentsconfig.IdentityClaims) (requestTimeout, syncInterval time.Duration, enabled bool, err error) {
+	switch {
+	case settings.GetEnabled() != nil:
+		return settings.GetEnabled().GetRequestTimeout().AsDuration(), settings.GetEnabled().GetSyncInterval().AsDuration(), true, nil
+	case settings.GetDisabled() != nil || settings.GetMode() == "disabled":
+		return 0, 0, false, nil
+	case settings.GetMode() == "enabled":
+		return protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutS(), time.Second),
+			protosettings.Duration(settings.GetSyncInterval(), settings.GetSyncIntervalS(), time.Second), true, nil
+	default:
+		return 0, 0, false, errors.New("identity_claims must be enabled or disabled")
+	}
 }

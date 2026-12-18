@@ -62,6 +62,20 @@ def _enabled_claims(settings: config_pb2.Settings) -> None:
     )
 
 
+def _enabled_claims_message(settings: config_pb2.Settings) -> None:
+    settings.identity_claims.CopyFrom(
+        config_pb2.IdentityClaims(
+            enabled=config_pb2.IdentityClaims.Enabled(
+                request_timeout=duration_pb2.Duration(seconds=5), sync_interval=duration_pb2.Duration(seconds=60)
+            )
+        )
+    )
+
+
+def _disabled_claims_message(settings: config_pb2.Settings) -> None:
+    settings.identity_claims.CopyFrom(config_pb2.IdentityClaims(disabled=config_pb2.IdentityClaims.Disabled()))
+
+
 def _no_environment_service(settings: config_pb2.Settings) -> None:
     settings.ClearField("environment_service")
 
@@ -113,6 +127,8 @@ def test_runtime_gateway_settings() -> None:
     [
         pytest.param(lambda settings: None, id="svid caller"),
         _enabled_claims,
+        _enabled_claims_message,
+        _disabled_claims_message,
         _no_environment_service,
         _security_messages,
     ],
@@ -141,6 +157,18 @@ def _disabled_claims_with_a_limit(settings: config_pb2.Settings) -> None:
 
 def _enabled_claims_with_one_limit(settings: config_pb2.Settings) -> None:
     settings.identity_claims.CopyFrom(config_pb2.IdentityClaims(mode="enabled", request_timeout_s=5))
+
+
+def _claims_mode_beside_message(settings: config_pb2.Settings) -> None:
+    settings.identity_claims.disabled.SetInParent()
+
+
+def _claims_message_without_interval(settings: config_pb2.Settings) -> None:
+    settings.identity_claims.CopyFrom(
+        config_pb2.IdentityClaims(
+            enabled=config_pb2.IdentityClaims.Enabled(request_timeout=duration_pb2.Duration(seconds=5))
+        )
+    )
 
 
 def _pool_too_big(settings: config_pb2.Settings) -> None:
@@ -206,6 +234,8 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _policy_service_of_another_role,
         _disabled_claims_with_a_limit,
         _enabled_claims_with_one_limit,
+        _claims_mode_beside_message,
+        _claims_message_without_interval,
         _pool_too_big,
         _insecure_with_tls,
         _mtls_without_tls,

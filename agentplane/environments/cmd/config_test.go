@@ -329,8 +329,51 @@ func TestEnabledIdentityClaimsTakeBothLimits(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if requestTimeout, syncInterval := identityClaimsLimits(c.settings.GetIdentityClaims()); requestTimeout != 5*time.Second || syncInterval != time.Minute {
-				t.Fatalf("identity claim limits = %v, %v; want 5s, 1m", requestTimeout, syncInterval)
+			if requestTimeout, syncInterval, enabled, err := identityClaimsLimits(c.settings.GetIdentityClaims()); err != nil || !enabled || requestTimeout != 5*time.Second || syncInterval != time.Minute {
+				t.Fatalf("identity claim limits = %v, %v, enabled %t, %v; want 5s, 1m, enabled", requestTimeout, syncInterval, enabled, err)
+			}
+		})
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the mode forms once mode is reserved.
+func TestIdentityClaimsOneofReadsLikeTheModeString(t *testing.T) {
+	for name, tc := range map[string]struct {
+		claims  string
+		enabled bool
+	}{
+		"enabled":       {"  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n", true},
+		"mode enabled":  {"  mode: enabled\n  request_timeout: 5s\n  sync_interval: 60s\n", true},
+		"disabled":      {"  disabled: {}\n", false},
+		"mode disabled": {"  mode: disabled\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  mode: disabled\n", tc.claims, 1)))
+			c, err := loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			requestTimeout, syncInterval, enabled, err := identityClaimsLimits(c.settings.GetIdentityClaims())
+			if err != nil || enabled != tc.enabled || tc.enabled && (requestTimeout != 5*time.Second || syncInterval != time.Minute) {
+				t.Fatalf("identity claims = %v, %v, enabled %t, %v; want enabled %t", requestTimeout, syncInterval, enabled, err, tc.enabled)
+			}
+		})
+	}
+}
+
+func TestIdentityClaimsOneofRefusesBothFormsNeitherAndPartialLimits(t *testing.T) {
+	for claims, rule := range map[string]string{
+		"  mode: enabled\n  enabled:\n    request_timeout: 5s\n    sync_interval: 60s\n": "message.oneof",
+		"  {}\n":                                "message.oneof",
+		"  enabled:\n    request_timeout: 5s\n": "required",
+		"  enabled:\n    request_timeout: 0s\n    sync_interval: 60s\n": "duration.gt",
+		"  disabled: {}\n  sync_interval: 60s\n":                        "identity_claims.limits",
+	} {
+		t.Run(strings.TrimSpace(claims), func(t *testing.T) {
+			t.Setenv(configFileEnv, settingsFile(t, strings.Replace(validSettings, "  mode: disabled\n", claims, 1)))
+			_, err := loadConfig()
+			if rules := settingstest.RuleIDs(t, err); !slices.Contains(rules, rule) {
+				t.Fatalf("rule IDs %v, want %s", rules, rule)
 			}
 		})
 	}

@@ -367,7 +367,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   (`RunnerCredentialMismatch`), never resumed as the new identity; discarding the checkpoint for a
   cold start is not implemented yet.
 - A deleted Sandbox that must run once more to seal waits for a live Identity.
-- With `identity_claims.mode: enabled`, a Sandbox claims the Identity incarnation `spec.identity` names
+- With `identity_claims.enabled`, a Sandbox claims the Identity incarnation `spec.identity` names
   (claim key `namespace/name/uid`), for as long as it names it, whether or not it runs. PolicyService
   refuses to delete a claimed Identity. `CreateEnvironment` claims right after the Sandbox is created
   (the UID does not exist earlier) and deletes the Sandbox if the claim fails; `SetEnvironmentIdentity`
@@ -375,7 +375,7 @@ without proxy support, remove the setting and verify its ConfigMap and rollout.
   The controller repairs claims for the stored incarnation, releases
   when the binding is absent or unavailable, and releases after the Sandbox is gone, i.e. after its
   teardown. A claim that cannot be made (`IdentityClaimUnavailable`) starts nothing and never stops a
-  running workload. The leader syncs all claims at startup and every `sync_interval_s`. With `disabled`
+  running workload. The leader syncs all claims at startup and every `enabled.sync_interval`. With `disabled`
   no claim call is made. `identity_claims` is required; deployment configuration controls whether claims
   are enabled.
 
