@@ -224,47 +224,10 @@ func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.S
 	return subscription, err
 }
 
-// ListSubscriptions returns the owner's subscriptions in ID order after afterID, at most 128.
-func (s *Store) ListSubscriptions(ctx context.Context, owner Owner, afterID *uuid.UUID) ([]Subscription, error) {
-	viewedAt := now()
-	predicate, args := ownerPredicate(owner, "s.", 2)
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+subscriptionColumns+` FROM subscription s
-		WHERE s.id > $1 AND `+predicate+`
-		ORDER BY s.id LIMIT 128`, append([]any{startAfter(afterID)}, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	return readSubscriptions(ctx, s.db, rows, viewedAt)
-}
-
 // querier is the read surface a database and a transaction share.
 type querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-// readSubscriptions reads rows of subscriptionColumns to the end and closes them, then loads each subscription's
-// source status through q. The rows are closed first because a transaction has one connection.
-func readSubscriptions(ctx context.Context, q querier, rows *sql.Rows, viewedAt time.Time) ([]Subscription, error) {
-	defer rows.Close()
-	var subscriptions []Subscription
-	for rows.Next() {
-		subscription, _, err := scanSubscription(rows, viewedAt)
-		if err != nil {
-			return nil, err
-		}
-		subscriptions = append(subscriptions, subscription)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, err
-	}
-	for i := range subscriptions {
-		if err := subscriptions[i].loadSourceStatus(ctx, q); err != nil {
-			return nil, err
-		}
-	}
-	return subscriptions, nil
 }
 
 // GetSubscription returns one of the owner's subscriptions.

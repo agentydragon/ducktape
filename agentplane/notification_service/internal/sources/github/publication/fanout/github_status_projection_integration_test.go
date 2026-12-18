@@ -9,6 +9,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
 
@@ -24,13 +25,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 		t.Fatal(err)
 	}
 
-	listed, err := g.ListSubscriptions(t.Context(), g.owner, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(listed) != 2 || listed[0].SourceStatus == nil || listed[1].SourceStatus == nil {
-		t.Fatalf("listed %+v, want both subscriptions with a GitHub status", listed)
-	}
+	listed := []subscriptionstore.Subscription{g.get(t, first.ID), g.get(t, second.ID)}
 	requireEqual(t, listed[0].SourceStatus, listed[1].SourceStatus)
 	if kind := listed[0].SourceStatus.(sourceadapter.GitHubStatus).Status.Access[0].Failure.Kind; kind != model.FailureRateLimited {
 		t.Errorf("failure kind = %q, want %q", kind, model.FailureRateLimited)
