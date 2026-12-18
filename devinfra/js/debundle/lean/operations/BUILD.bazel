@@ -11353,6 +11353,37 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_guarded_seed",
+    testonly = True,
+    srcs = ["Operations/GuardedSeed.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+lean_proof_test(
+    name = "guarded_seed_axioms_test",
+    modules = ["Operations.GuardedSeed"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.GuardedSeed.Guard.distinct",
+        "EsmSplit.Approaches.Operations.GuardedSeed.evaluator",
+        "EsmSplit.Approaches.Operations.GuardedSeed.frame",
+        "EsmSplit.Approaches.Operations.GuardedSeed.machine",
+    ],
+    deps = [":operations_guarded_seed"],
+)
+
+executable_test(
+    name = "guarded_seed_test",
+    src = "Operations/GuardedSeedTest.lean",
+    module_system = True,
+    deps = [":operations_guarded_seed"],
+)
+
+lean_library(
     name = "operations_scalar_frames",
     testonly = True,
     srcs = ["Operations/ScalarFrames.lean"],

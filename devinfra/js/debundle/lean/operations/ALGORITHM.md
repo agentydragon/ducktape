@@ -238,6 +238,21 @@ index 0 in two regions, then redirects both names to the same cell. In the
 latter case the last initializer wins. The [cut fixture](Operations/SemanticCutTest.lean)
 shows why state-dependent actions also need checks after the prefix.
 
+For `var x = seed`, [GuardedSeed](Operations/GuardedSeed.lean) resolves both
+names to full addresses in the row's environment. At each cut enabling the
+row, `src` must hold the immutable, initialized seed and `dest` must be
+initialized and writable. A single cell cannot satisfy both conditions.
+Charge `R = {src, dest}` because the guard depends on the destination's
+permissions too, and `W = {dest}`.
+
+Under this guard the evaluator copies the seed in two ticks and the machine
+in four. Smaller bounds exhaust fuel. Both restore region 0 on success and
+preserve every other cell. The [fixture](Operations/GuardedSeedTest.lean)
+keeps the same addresses but removes the seed's initial value: both runners
+throw `ReferenceError` and leave `x` at 8. Redirecting `x` to the initialized
+immutable seed instead throws `TypeError`. This test-only proof covers one
+row. A schedule proof still has to establish the guard at every enabled cut.
+
 For example, suppose `mark` starts at 0 and an opaque call replaces
 `f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)
 { observe(e, mark) }`, moving the store ahead of `f()` changes the
