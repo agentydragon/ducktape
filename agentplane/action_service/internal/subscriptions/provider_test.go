@@ -27,12 +27,13 @@ func TestMain(m *testing.M) { os.Exit(postgres.RunIntegrationTests(m.Run, migrat
 
 type receiver struct {
 	pb.SessionDispatcherClient
-	requests []*pb.DeliverProviderObservationRequest
+	requests   []*pb.DeliverProviderObservationRequest
+	loseSecond bool
 }
 
 func (r *receiver) DeliverProviderObservation(_ context.Context, req *pb.DeliverProviderObservationRequest, _ ...grpc.CallOption) (*pb.DeliverProviderObservationResponse, error) {
 	r.requests = append(r.requests, req)
-	if len(r.requests) == 2 {
+	if len(r.requests) == 2 && r.loseSecond {
 		return nil, errors.New("lost reply")
 	}
 	return &pb.DeliverProviderObservationResponse{Deliveries: []*pb.ProviderDelivery{{SubscriptionId: req.SubscriptionIds[0], Outcome: pb.ProviderDelivery_OUTCOME_DELIVERED}}}, nil
@@ -42,9 +43,7 @@ func (r *receiver) ReportProviderStatus(context.Context, *npb.Subscription, ...g
 	return &pb.CaughtUp{}, nil
 }
 
-func TestOwnerAndLostReceipt(t *testing.T) {
-	ctx := t.Context()
-	reader := metrics.Global(t)
+func seedHistory(t *testing.T) (string, string, *pb.ProviderSubscription) {
 	dsn := database.Clone(t)
 	db := postgres.Open(t, dsn)
 	request := uuid.NewString()
@@ -55,7 +54,15 @@ func TestOwnerAndLostReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	watch := &pb.ProviderSubscription{SubscriptionId: uuid.NewString(), SourceSpec: source, Identity: &identitypb.Identity{Name: "owner", Uid: "other"}, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}
-	r := new(receiver)
+	return dsn, request, watch
+}
+
+func TestOwnerAndLostReceipt(t *testing.T) {
+	ctx := t.Context()
+	reader := metrics.Global(t)
+	dsn, request, watch := seedHistory(t)
+	db := postgres.Open(t, dsn)
+	r := &receiver{loseSecond: true}
 	p, err := newProvider(db, r)
 	if err != nil {
 		t.Fatal(err)
@@ -90,5 +97,44 @@ func TestOwnerAndLostReceipt(t *testing.T) {
 	}
 	if len(r.requests) != 3 || !proto.Equal(r.requests[1], r.requests[2]) || r.requests[1].SourceEventKey != request+":2" || r.requests[0].SourceEventKey != request+":1" {
 		t.Fatalf("unexpected replay %v", r.requests)
+	}
+}
+
+// Pause one replica after reading history. The other one advances to 2
+// before the stale worker writes 1 and loses the receipt for 2.
+func TestLateReplicaCannotRegressProgress(t *testing.T) {
+	ctx := t.Context()
+	dsn, _, watch := seedHistory(t)
+	watch.Identity.Uid = "uid"
+	watch.Accepted = true
+	slow, fast := &receiver{loseSecond: true}, new(receiver)
+	prepare := func(r *receiver) notificationprovider.Follow {
+		t.Helper()
+		p, err := newProvider(postgres.Open(t, dsn), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		follow, err := p.prepare(ctx, "actions", watch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return follow
+	}
+	late := prepare(slow)
+	if err := prepare(fast)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := late(ctx); err == nil {
+		t.Fatal("expected lost receipt")
+	}
+	if len(slow.requests) != 2 || len(fast.requests) != 2 || !proto.Equal(slow.requests[0], fast.requests[0]) || !proto.Equal(slow.requests[1], fast.requests[1]) {
+		t.Fatal("replicas must reuse identical observations")
+	}
+	restarted := new(receiver)
+	if err := prepare(restarted)(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(restarted.requests) != 0 {
+		t.Fatal("stale replica overwrote confirmed progress")
 	}
 }

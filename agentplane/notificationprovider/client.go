@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -31,6 +33,10 @@ type Prepare func(ctx context.Context, provider string, watch *pb.ProviderSubscr
 
 // Follow starts or restores local processing for an accepted subscription.
 type Follow func(context.Context) error
+
+// Work on independent subscriptions may overlap. Calls for the same subscription
+// are serialized, including across reconnects.
+const maxReconciles = 4
 
 // Run maintains the provider's current assignments from a fresh snapshot
 // on every connection.
@@ -59,6 +65,8 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 }
 
 func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare, m *watchMetrics) error {
+	var workers sync.WaitGroup
+	defer workers.Wait()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := c.Dispatcher.WatchProviderSubscriptions(ctx, &pb.WatchProviderSubscriptionsRequest{Provider: provider})
@@ -88,49 +96,88 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 	// without requesting a fresh snapshot from Dispatcher.
 	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
-	refresh := func(w *pb.ProviderSubscription) {
-		if !w.GetExpiresAt().AsTime().After(time.Now()) {
-			delete(active, w.SubscriptionId)
-			delete(deferred, w.SubscriptionId)
-			return
+	// A slow database or status RPC must not stop receipt of the rest of the
+	// snapshot, removals, or the end of a Dispatcher lease. Only this goroutine
+	// owns scheduling state. Queue IDs once and read their latest value at launch.
+	type result struct {
+		watch *pb.ProviderSubscription
+		err   error
+	}
+	completed := make(chan result, maxReconciles)
+	running := make(map[string]context.CancelFunc)
+	queued := make(map[string]bool)
+	var queue []string
+	enqueue := func(id string) {
+		if !queued[id] && running[id] == nil {
+			queued[id] = true
+			queue = append(queue, id)
 		}
-		if deferred[w.SubscriptionId] {
-			m.retries.Add(ctx, 1, m.labels)
-			delete(deferred, w.SubscriptionId)
-		}
-		call, end := context.WithTimeout(ctx, timeout)
-		defer end()
-		if err := c.Reconcile(call, provider, w, prepare); err != nil && ctx.Err() == nil {
-			deferred[w.SubscriptionId] = true
-			slog.WarnContext(ctx, "provider watch deferred", "provider", provider, "subscription", w.SubscriptionId, "error_type", fmt.Sprintf("%T", err))
+	}
+	remove := func(id string) {
+		delete(active, id)
+		delete(deferred, id)
+		if stop := running[id]; stop != nil {
+			stop()
 		}
 	}
 	for {
+		for len(queue) > 0 && len(running) < maxReconciles && ctx.Err() == nil {
+			id := queue[0]
+			queue = queue[1:]
+			delete(queued, id)
+			w := active[id]
+			if w == nil || !w.GetExpiresAt().AsTime().After(time.Now()) {
+				remove(id)
+				continue
+			}
+			if deferred[id] {
+				m.retries.Add(ctx, 1, m.labels)
+				delete(deferred, id)
+			}
+			call, end := context.WithTimeout(ctx, timeout)
+			running[id] = end
+			workers.Go(func() {
+				defer end()
+				completed <- result{w, c.Reconcile(call, provider, w, prepare)}
+			})
+		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		case err := <-failed:
 			return err
+		case r := <-completed:
+			id := r.watch.SubscriptionId
+			delete(running, id)
+			if current := active[id]; current == nil {
+				continue
+			} else if current != r.watch {
+				// An upsert arrived during the previous call.
+				enqueue(id)
+			} else if r.err != nil && ctx.Err() == nil {
+				deferred[id] = true
+				slog.WarnContext(ctx, "provider watch deferred", "provider", provider, "subscription", id, "error_type", fmt.Sprintf("%T", r.err), "grpc_code", status.Code(r.err))
+			}
 		case f := <-frames:
 			if w := f.GetUpsert(); w != nil {
 				active[w.SubscriptionId] = w
-				refresh(w)
+				enqueue(w.SubscriptionId)
 			} else if id := f.GetRemovedId(); id != "" {
-				delete(active, id)
-				delete(deferred, id)
+				remove(id)
 			} else if f.GetCaughtUp() != nil {
 				caughtUp = true
 				m.sample(ctx, active, time.Now())
 			}
-		case <-tick.C:
-			for _, w := range active {
-				if ctx.Err() != nil {
-					return ctx.Err()
+		case now := <-tick.C:
+			for id, w := range active {
+				if !w.GetExpiresAt().AsTime().After(now) {
+					remove(id)
+				} else {
+					enqueue(id)
 				}
-				refresh(w)
 			}
 			if caughtUp {
-				m.sample(ctx, active, time.Now())
+				m.sample(ctx, active, now)
 			}
 		}
 	}
