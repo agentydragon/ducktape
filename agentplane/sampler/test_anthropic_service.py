@@ -54,7 +54,7 @@ def native_config(base: config_pb2.Settings) -> config_pb2.Settings:
             exec_encoding="json",
             anthropic_messages=config_pb2.AnthropicMessages(
                 max_tokens=256,
-                thinking=config_pb2.AnthropicThinking(type="adaptive"),
+                thinking=config_pb2.AnthropicThinking(adaptive=config_pb2.AnthropicAdaptiveThinking()),
                 strict_tool_input=True,
                 eager_input_streaming=True,
                 compaction=config_pb2.AnthropicCompaction(max_tokens=128),

@@ -245,7 +245,9 @@ _STANDARD_RESPONSES = sampler_config.Responses(dialect="standard")
 _ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
     max_tokens=32_768,
     thinking=sampler_config.AnthropicThinking(
-        type="adaptive", block_binding=sampler_config.AnthropicBlockBinding(prefix_mismatch_behavior="error")
+        adaptive=sampler_config.AnthropicAdaptiveThinking(
+            block_binding=sampler_config.AnthropicBlockBinding(prefix_mismatch_behavior="error")
+        )
     ),
     prompt_cache=sampler_config.AnthropicPromptCache(ttl="5m"),
     cache_diagnostics=True,
