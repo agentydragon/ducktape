@@ -2828,12 +2828,34 @@ lean_library(
 )
 
 lean_library(
+    name = "operations_literal_writer_route",
+    testonly = False,
+    srcs = ["Operations/LiteralWriterRoute.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_const_writer_lowering",
+        "//devinfra/js/debundle/lean:corejs_constructed_output",
+    ],
+)
+
+lean_proof_test(
+    name = "literal_writer_route_axioms_test",
+    modules = ["Operations.LiteralWriterRoute"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.LiteralWriterRoute.account",
+        "EsmSplit.Approaches.Operations.LiteralWriterRoute.route?",
+    ],
+    deps = [":operations_literal_writer_route"],
+)
+
+lean_library(
     name = "operations_graph",
     testonly = False,
     srcs = ["Operations/Graph.lean"],
     module_system = True,
     deps = [
         ":operations_import_providers",
+        ":operations_literal_writer_route",
         ":operations_move",
         ":operations_placement_intent",
         ":operations_rename",
@@ -2942,6 +2964,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.literalWriterSite",
+        "EsmSplit.Approaches.Operations.GraphRealization.Checked.rawDecoded",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.strict",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.keepGoing",
         "EsmSplit.Approaches.Operations.GraphRealization.Realized.atOwner",

@@ -68,7 +68,7 @@ def discover (entry : GraphModule) (deps : List String) (root : System.FilePath)
         let dependencies ← IO.ofExcept (file.dependencies.mapError fun why => s!"{name}: {why}")
         pending := dependencies ++ pending
         layer := layer.push file
-  return result
+  return result.finishLowering entry.name
 
 end EsmSplit.Approaches.Operations
 

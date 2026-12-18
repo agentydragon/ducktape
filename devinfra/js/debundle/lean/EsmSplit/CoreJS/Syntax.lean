@@ -393,7 +393,10 @@ inductive SuperCall where
   | conditional (choice : Name) (consequent alternate : List Expr)
 inductive Target where
   | var (x : Name)
-    /-- A name that an `import` binds: it can be read and not assigned. -/
+    /-- PutValue must throw TypeError. Raw lowering uses this for imports.
+    ConstWriterLowering also uses it for a local literal writer after checking
+    its captured immutable cell is initialized before the writer can run.
+    Immutability alone is insufficient: a local TDZ write throws ReferenceError. -/
   | frozen (x : Name)
   | member (o k : Expr)
     /-- `super[k]`: the home object's prototype, read when the target is evaluated, with the active receiver. -/

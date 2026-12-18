@@ -349,11 +349,17 @@ private structure OutputLayout where
   /-- Original paths, where location-dependent units can stay. -/
   pinned : List String
   standIns : List CoreJS.Module := []
+  literalWriter : Option LiteralWriterRoute.Request := none
 
 private def OutputLayout.decode (layout : OutputLayout) (absentKeys : List String) (emptyMap : Bool)
     (files : ESTree.Files) : Except String CoreJS.Program :=
   CoreJS.ConstructedOutput.decodeConstructedOutput files layout.program layout.profile
     (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap
+
+/-- Restore the files of this particular physical readback. Its import-write
+reports and the raw program in the publication receipt refer to one tree. -/
+private def OutputLayout.restoredFiles (layout : OutputLayout) (tree : Readback) : ESTree.Files :=
+  tree.files.foldl (init := {}) fun files name p => files.insert name (layout.restore name p)
 
 private def publish (layout : OutputLayout) (out work : System.FilePath)
     (maxImportDepth : Option Nat) (absentKeys : List String)
@@ -361,23 +367,23 @@ private def publish (layout : OutputLayout) (out work : System.FilePath)
     (post : Readback → Except String CoreJS.Program → Prop)
     (checkReadback : (tree : Readback) → (actual : Except String CoreJS.Program) → actual = .ok layout.program →
       Except String (PLift (post tree actual))) :
-    IO (PLift (∃ tree files, post tree (layout.decode absentKeys emptyMap files))) := do
+    IO (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports layout.program layout.literalWriter ∧ post tree
+      (CoreJS.ConstructedOutput.decodeConstructedOutput (layout.restoredFiles tree) layout.program layout.profile
+        (some layout.nodes) layout.pinned layout.standIns absentKeys emptyMap))) := do
   let program := layout.program
   let parts := layout.parts
   let nodes := layout.nodes
-  let restore := layout.restore
   IO.ofExcept (checkImportDepth program maxImportDepth)
   let result ← certifyOutput parts out work
     (collectConstructorOffsets := frameMap.isSome)
     fun readback => do
-      let files := readback.files.foldl (init := {}) fun (files : ESTree.Files) name p =>
-        files.insert name (restore name p)
-      let verified : Except String (PLift (∃ tree files, post tree (layout.decode absentKeys emptyMap files))) := do
-        CoreJS.ConstructedOutput.checkNoWrittenImports readback.writtenImports
+      let files := layout.restoredFiles readback
+      let verified : Except String (PLift (∃ tree, LiteralWriterRoute.Accounted tree.writtenImports layout.program layout.literalWriter ∧ post tree (layout.decode absentKeys emptyMap (layout.restoredFiles tree)))) := do
         let actual := layout.decode absentKeys emptyMap files
         let ⟨same⟩ ← CoreJS.ConstructedOutput.checkDecodedOutput actual program
+        let ⟨writes⟩ ← LiteralWriterRoute.account layout.literalWriter readback.writtenImports program
         let ⟨evidence⟩ ← checkReadback readback actual same
-        return ⟨readback, files, evidence⟩
+        return ⟨readback, writes, evidence⟩
       if verified.isOk then
         if let some sink := frameMap then sink.set (some (← FrameMap.build parts nodes layout.pinned program readback files))
       pure verified
@@ -433,6 +439,7 @@ private def graphOutput (state : GraphState) (profile : CoreJS.HostProfile)
   return ⟨{
     profile
     program := graph.program
+    literalWriter := literalSplit? state.parts
     parts := parts.toList
     nodes := { nodes := graph.nodes, paths }
     restore
@@ -495,8 +502,8 @@ private def publishGraph (sink : ReportSink) (checked : ReportedGraph sink)
         let ⟨agreed, verified⟩ ← selected tree actual same report
         return ⟨⟨verified, verify verified⟩, agreed⟩
     return ⟨by
-      obtain ⟨_, files, evidence, _⟩ := both
-      exact ⟨files, evidence⟩⟩
+      obtain ⟨tree, _, evidence, _⟩ := both
+      exact ⟨layout.restoredFiles tree, evidence⟩⟩
   match selectedDeployment : sink.deployment.startup? with
   | some d =>
     have deploymentIsWindow : sink.deployment = .window d :=

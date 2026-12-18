@@ -3,6 +3,7 @@ module
 public import Operations.Schedule
 public import Operations.ScheduleReport
 public import Operations.Move
+public import Operations.LiteralWriterRoute
 public import Operations.PlacementIntent
 public import Operations.Rename
 import Operations.ImportProviders
@@ -434,10 +435,22 @@ structure GraphPart where
   /-- The `import.meta` keys a host promise makes absent in this module (`ModuleLocation.absentImportMetaKeys`). -/
   absent : List String := []
   emptyMap : Bool := false
+  literalOrigin : Option LiteralWriterRoute.Origin := none
   selectionRows : Option (SelectionRows (some file.nodes) ⟨file.name, emptyMap⟩ absent) := none
 
 private def GraphPart.location (part : GraphPart) : ModuleInput.Location :=
   ⟨part.file.name, part.emptyMap⟩
+
+/-- The planner can recognize the checked source row while it is still using
+file-local ordinals. The final provider and raw linked capture are checked again
+after import order is settled. -/
+private def GraphPart.literalRequest? (part : GraphPart) (m : CoreJS.Module) : Option LiteralWriterRoute.Request := do
+  let origin ← part.literalOrigin
+  let h := origin.localWriter.source
+  guard (!part.standIn && part.renames.isEmpty && m.name != part.file.name)
+  let _ ← SyntaxMatch.programEq origin.localWriter.program ⟨part.file.name, [part.original]⟩
+  guard (m.imports == [⟨part.file.name, [(h.x,h.x)]⟩])
+  return ⟨origin, m.name, part.file.name⟩
 
 /-- Plan `spec` inside the original lexical scope of `part` and build its
 modules. `priority` orders a module's imports unless the caller defers ordering
@@ -480,7 +493,10 @@ private def GraphPart.build (part : GraphPart) (spec : EsmSplit.ModuleAssignment
     let imported := imports.flatMap fun req => req.names.map Prod.snd
     for (id, _) in m.body do
       if let some name := (rowsOf.getD id default).assigns.find? imported.contains then
-        throw s!"unit {id} would introduce an assignment to imported binding {name}"
+        let admitted := (part.literalRequest? { m with imports }).any fun r =>
+          let h := r.localWriter.source
+          name == h.x && (GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat id)).toNat == h.writerId
+        unless admitted do throw s!"unit {id} would introduce an assignment to imported binding {name}"
     return { m with imports, body := m.body.map fun (i, stmt) =>
       ((GraphUnitId.forOrdinal part.base (FileUnitOrdinal.ofNat i)).toNat, stmt) }
   -- Keep every other unit that uses `import()` or `import.meta` at its original module path.
@@ -548,6 +564,7 @@ graph-wide identity space. Decoding a module as soon as it is read lets an
 unsupported unit refuse before the rest of the graph is parsed. -/
 structure GraphInput where
   files : Array (GraphModule × CoreJS.Module × List LinkedInput.TemplateSite) := #[]
+  literalOrigin : Option LiteralWriterRoute.Origin := none
   /-- Next graph-wide identity available when another file is decoded. -/
   nextUnit : GraphUnitId := GraphUnitId.ofNat 0
   /-- Names of the files that use stand-ins. -/
@@ -562,6 +579,17 @@ structure GraphInput where
   repeatSelections : Bool := false
   /-- Shared by every concrete module and the staged output decoder. -/
   profile : HostProfile := .openWorldReferences
+
+/-- Finish lowering after discovery. The original parsed module graph, rather
+than a proposed placement, determines the common representation. -/
+def GraphInput.finishLowering (input : GraphInput) (entry : String) : GraphInput := Id.run do
+  unless input.standIns.isEmpty do return input
+  let original : Program := ⟨entry, input.files.toList.map (·.2.1)⟩
+  let some h := ConstWriterLowering.check? original | return input
+  let modules := h.program
+  let files := input.files.map fun (file, raw, sites) =>
+    (file, (modules.find raw.name).getD raw, sites)
+  return { input with files, literalOrigin := some ⟨original, h⟩ }
 
 def GraphInput.push (input : GraphInput) (file : GraphModule) : Except String GraphInput := do
   let (original, sites) ← (LinkedInput.decodeOperationsModule file.name file.nodes input.nextUnit.toNat
@@ -719,6 +747,11 @@ private def GraphState.together (state : GraphState) (parts : Array GraphPart) :
 def GraphState.checked (state : GraphState) : CheckedGraph :=
   { program := state.together state.parts, parts := state.parts.toList, nodes := state.nodes }
 
+def literalSplit? (parts : Array GraphPart) : Option LiteralWriterRoute.Request := do
+  let [part] := parts.toList | none
+  let [a,b] := part.modules | none
+  part.literalRequest? (if a.name == part.file.name then b else a)
+
 theorem GraphState.checked_parts (state : GraphState) : state.checked.parts = state.parts.toList := by
   simp [GraphState.checked]
 
@@ -759,6 +792,7 @@ def GraphState.init (promises : List HostPromise) (entry : String) (input : Grap
     let absent := ModuleLocation.absentImportMetaKeys input.absentKeys file.nodes
     let part : GraphPart :=
       { file, base := GraphUnitId.ofNat nodes.size, original, modules := [original]
+        literalOrigin := input.literalOrigin
         standIn := input.standIns.contains file.name
         absent, emptyMap := input.emptyMap
         selectionRows := if input.repeatSelections then
@@ -1028,12 +1062,18 @@ private def AllOutcomesFailure.withSources (failure : AllOutcomesFailure) (nodes
     exchangeInventory := Thunk.mk fun _ => failure.exchangeInventory.get.map fun inventory =>
       { inventory with units := inventory.units.map (locateSource nodes) } }
 
+private def checkLiteralRoute (parts : Array GraphPart) (after : Program) : Except String Unit := do
+  if let some req := literalSplit? parts then
+    unless (LiteralWriterRoute.route? req after).isSome do
+      throw "cannot verify the imported writer and provider cell"
+
 /-- Check the layout `parts` against the original graph: the linked schedules
 and every original module's public live cells. A refusal names graph-wide units. -/
 private def GraphState.check (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
     Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
   let after := state.together parts
   named (checkGraph after)
+  named (checkLiteralRoute parts after)
   let requested := state.layout.moves ++ moves
   let ⟨_⟩ ← named (PlacementIntent.check state.before state.widths requested after)
   let candidate ← named (LinkedInput.installTemplates after state.templates)
