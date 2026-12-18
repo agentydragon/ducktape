@@ -4,11 +4,19 @@ import { runSpec } from "./cli_fixture.mjs";
 
 const fixture = "literals_order";
 
-test("extract a leading literal statement without changing the entry", async () => {
-  const { entry, importOutput } = runSpec(fixture, { entry: "first.mjs", ecmascript: true });
-  await importOutput("main/marker.mjs");
-  assert.deepEqual({ ...(await importOutput()) }, { ...(await import(entry)) });
-});
+for (const [source, expected] of [
+  ["first.mjs", { size: 4 }],
+  ["second.mjs", { size: 4 }],
+  ["entry.mjs", { size: 4, label: "tile", saved: 4 }],
+]) {
+  test(`extract the discarded number in ${source} without changing public values`, async () => {
+    const { entry, importOutput } = runSpec(fixture, { entry: source, ecmascript: true });
+    await importOutput("main/marker.mjs");
+    const original = { ...(await import(entry)) };
+    assert.deepEqual(original, expected);
+    assert.deepEqual({ ...(await importOutput()) }, original);
+  });
+}
 
 for (const [config, feature, owners] of [
   ["independent.yaml", "an independent string constant", ["title"]],
