@@ -409,6 +409,22 @@ An in-module proof missed an import failure: callers could not unfold
 with `transfer` to show that the known writers of each cell retain their
 order. `operations_schedule_frontier_axioms_test` audits both modules.
 
+**Scalar caller (test only).** [ScalarSchedule.check](Operations/ScalarSchedule.lean)
+aligns both links, ranks source occurrences by their actual target order
+and validates the literal writes. Every other row is a barrier. Since
+independent literal writes commute in every state, the cut invariant is
+`True`. The witness supplies evaluator equality through `exactLayout` and
+machine equality before jobs through `checkpoint`. Startup still needs a
+normal source run. This caller uses list lookups and the reference validator.
+
+Using the cell index alone falsely rejected the interleaved split:
+`b` and `c` both occupy slot 0, in regions 2 and 3 respectively. Use the
+full address to derive the conflict key. Equal addresses must always give
+equal keys. [The regression](Operations/ScalarScheduleTest.lean) compares
+both key choices on those same links. It also rejects a redirected import
+during alignment and a read moved before initialization during validation.
+Run `scalar_schedule_test` and `scalar_schedule_axioms_test`.
+
 ## Publication
 
 For startup, require a normal source execution and a transfer proof

@@ -11449,3 +11449,37 @@ lean_proof_test(
     ],
     deps = [":operations_projected_schedule"],
 )
+
+lean_library(
+    name = "operations_scalar_schedule",
+    testonly = True,
+    srcs = ["Operations/ScalarSchedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_projected_schedule",
+        ":operations_scalar_frames",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_schedule_axioms_test",
+    modules = ["Operations.ScalarSchedule"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
+    ],
+    deps = [":operations_scalar_schedule"],
+)
+
+executable_test(
+    name = "scalar_schedule_test",
+    src = "Operations/ScalarScheduleTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_scalar_schedule",
+    ],
+)
