@@ -12,6 +12,10 @@ The operator listed the directions without ranking them.
 
 ## Open plans and gates
 
+- [Control plane rollout](control_plane_rollout.md) — current deployment split, lifecycle
+  handoff and management consolidation. See [component boundaries](control_plane_components.md)
+  and [Runtime inventory](runtime_inventory.md).
+
 - [Central Anthropic follow-ups](../sampler/plans/anthropic.md) — deferred BuildBuddy
   credentials, dynamic tools and optional Langfuse export
 - [Background compaction](../sampler/plans/background_compaction.md) — summarize a prefix

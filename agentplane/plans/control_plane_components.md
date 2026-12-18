@@ -1,6 +1,6 @@
 # Control plane components and interfaces
 
-**Proposed design.** Keep Session delivery, placement, Environment lifecycle and storage
+**Target architecture.** Keep Session delivery, placement, Environment lifecycle and storage
 reservations in one control plane. Give the Runtime gateway its own deployment and drain
 schedule. Use ordinary Go calls inside the control plane. A backend describes what a
 particular installation can manage; its identity includes the cluster or daemon, not just
@@ -230,17 +230,12 @@ type Routes interface { // in-process authority, consulted by delivery
 }
 ```
 
-The [Runtime inventory API](runtime_inventory.md) exposes expected assignments to gateways
-and operators through Get, List and Watch. Each gateway initiates discovery and separately
-reports its own authenticated observations. The control plane joins those facts with
-lifecycle state for diagnostics. Never send traffic to replica B on the strength of
-replica A's connection.
-
-Clients choose the gateway for new work and retain the original channel for
-in-flight calls and operations tied to a held execution session. During migration
-the proxy reports active calls by service and call type. Moving traffic requires
-neither a replica admission switch nor a change to the Runtime's lifecycle state.
-See the [client rollout](control_plane_rollout.md#2-extract-the-runtime-gateway).
+The [Runtime inventory API](runtime_inventory.md) exposes expected assignments through
+EnvironmentService. Gateways watch assignments; the App lists and reads them. Each replica
+authenticates its own Runtime connections. Migration-only observation reports and route
+comparisons have been removed. The diagram's observation path is a target for the
+[lifecycle handoff](control_plane_rollout.md#2-extract-the-runtime-gateway).
+Never send traffic to replica B on the strength of replica A's connection.
 
 `Resolve` requires the assigned incarnation, boot and committed Session continuation.
 A new boot invalidates old calls and idle evidence. Preserve terminal bootstrap failure
@@ -272,11 +267,10 @@ Keep existing HarnessHost, Executor and EnvironmentRuntime RPCs and their fences
    Reclaim separately: mark deleting, reject new reservations, delete by UID precondition,
    verify disappearance, then retire. Preserve existing Sandbox-owned claim cleanup rules.
 
-Today `recordstore.EnsureClaim` holds a row lock over the create callback. Keep that
-serialization until a dedicated change introduces durable allocation-in-progress state:
-commit token and revision, perform I/O, then conditionally install the pin. Deletion
-must wait for or recover that attempt; reconcile a late successful create by token
-before retiring the row. Test crash before and after each commit and lost replies.
+[EnsureClaim](../environments/internal/recordstore/volumes.go) commits an allocation
+attempt before provider I/O. Retrying reuses the provision ID; an attempt revision fences
+late results. Deletion blocks while the attempt is active or its outcome uncertain.
+This protects allocation; moving a shared store still requires shutdown and release evidence.
 
 ## Resource queries and Mimir
 
@@ -304,20 +298,21 @@ replaced claims, old guest boots, unsupported CSI statistics and Mimir outages.
 
 ## Implementation order
 
-Each row is a reviewable change or a small series. Keep the existing reconciler as sole
-writer throughout. Begin with the normal Pod path and compare outputs before widening.
+Use the [rollout gates](control_plane_rollout.md) for live changes. These are the
+implementation milestones behind the original interface sketches:
 
-| Step | Change                                                                                                                                              | Evidence before moving on                                                                                                                               |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 6    | Introduce `Assignment`, `ComputeState` and a read-only observer. Translate existing Kubernetes evidence behind it.                                  | Compare old and new decisions on identical Pod, VM, launcher and deletion fixtures. Prove unknown cannot become absent                                  |
-| 7    | Move placement guarantees, wake eligibility and stop admission into lifecycle. Keep the existing writer behind the adapter.                         | Fake compute and enrolled-only cases; reject unsupported suspension before side effects                                                                 |
-| 8    | Introduce storage pins and attachment evidence at the boundary. Separate reservation policy from the PVC driver.                                    | Lost create, conflicting deletion, retained state, pending first consumer and transfer tests. Keep the row lock until the durable replacement is proven |
-| 9    | Move workload decisions and rendering into Kubernetes compute, first Pods, then VM/VMI and Firecracker. Connect `Reconcile` to the existing writer. | Recover creates and deletes by identity, preserve retained disks and checkpoint recovery. Verify credential rotation and late-writer fencing            |
-| 10   | Extract host attribution and guest sample lookup from the resource API. Can start after 6 and 8.                                                    | Compare detailed and batch results, warnings, query count and degraded sources                                                                          |
-| 11a  | Publish [Runtime assignments](runtime_inventory.md) and the operator inventory.                                                                     | Expected targets remain inspectable with every gateway down                                                                                             |
-| 11b  | Shadow assignment discovery in the existing proxy and report per-replica observations.                                                              | Verify parity, stale boot rejection, withdrawal, reconnect and operator diagnostics                                                                     |
-| 11c  | Switch discovery inside the proxy before moving traffic to another deployment.                                                                      | Old Runtime compatibility, leader loss, revocation, rollback and drain rehearsal                                                                        |
-| 12   | Extract the gateway and combine management, then migrate records.                                                                                   | Follow the [rollout gates](control_plane_rollout.md#2-extract-the-runtime-gateway) separately for each live switch                                      |
+- **6–9: backend boundaries.** [Compute and storage contracts](../environments/internal/compute/),
+  [workload observation](../environments/internal/kubeobserve/), [lifecycle](../environments/internal/lifecycle/)
+  and [claim handling](../environments/internal/volumebacking/) are in place. Verify parity
+  across Pod, VM and Firecracker before moving the writer. Failed reads must not imply absence.
+- **10: resource queries.** [Host attribution](../environments/internal/hostresources/) is
+  extracted. Preserve the distinction between host and guest readings and test stale samples,
+  replacements and source outages when moving the API.
+- **11: inventory and routing.** [Assignment discovery](runtime_inventory.md) is live.
+  Shadow comparison and canary routing were transitional and have been retired.
+- **12: deployment and data.** HarnessHost and Executor use the standalone gateway.
+  Complete the lifecycle handoff, combine management with Dispatcher, transfer reconciliation
+  and only then move the Environment records.
 
 The first acceptance test for the boundary runs lifecycle against a fake compute driver
 and storage provider, a real PostgreSQL repository and a local Runtime. Queue work on a

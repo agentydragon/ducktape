@@ -13,9 +13,8 @@ use service SVIDs. The App reads Session activity through `WatchSessions`; Dispa
 closes admission when it archives a Session. Sessions uses
 PostgreSQL leases for delivery and `spiffe://agentplane/sessions` for outbound HarnessHost calls.
 
-Environments serves EnvironmentService and, when configured, the [Runtime proxy and
-HarnessHost](#environment-control-and-native-sessions) at `environments:8082`. Executor requires
-its own caller grant. Each replica owns its routing watches. The elected Sandbox Controller
+Environments serves EnvironmentService and the [lifecycle proxy](#environment-control-and-native-sessions)
+at `environments:8082`. The elected Sandbox Controller
 independently watches Runtime lifecycle facts and uses the `agentplane-sandbox-controller`
 leader-election Lease. EnvironmentService answers Get, List and Watch from the `environments`
 database's Sandbox rows, woken by PostgreSQL notifications. Its mutations and the ownership checks
@@ -26,7 +25,9 @@ registration reads still serve Sandbox provisioning and the Environment identity
 Actions retains typed delegation. The App-only `GetRuntimeDiagnostics` reads through the
 replica-local Runtime transport with incarnation and boot fences and never wakes an environment.
 
-The standalone [Runtime Gateway](../environments/runtimegateway/SPEC.md) runs beside Environments in shadow mode. It watches assignments and reports authenticated observations for comparison with the same controller-published Environment, workload and boot IDs. Its listener serves health only; no client route switches in this stage.
+The standalone [Runtime Gateway](../environments/runtimegateway/SPEC.md) serves HarnessHost
+for Sessions and Executor for Central Sampler at `runtime-gateway:8082`. Each replica watches
+assignments from Environments and authenticates the assigned Runtime boots locally.
 
 Managed Sandbox CLIs use `AGENTPLANE_ENVIRONMENTS_URL` on the local platform listener. Its
 EnvironmentService route presents the Sandbox SVID through central CONNECT to
@@ -35,7 +36,7 @@ EnvironmentService route presents the Sandbox SVID through central CONNECT to
 
 Clients verify `spiffe://agentplane/session-dispatcher` for Sessions and
 `spiffe://agentplane/sandbox-controller` for Environments. OpenTelemetry retains the service names
-`runner-gateway` and `sandbox-controller`; the shadow observer uses `runtime-gateway`. The controller's metrics scrape targets the
+`runner-gateway` and `sandbox-controller`; the standalone gateway uses `runtime-gateway`. The controller's metrics scrape targets the
 `environments` Service on port `8080`.
 
 ```mermaid
@@ -48,8 +49,8 @@ flowchart LR
     subgraph services[Agentplane services]
         direction TB
         gw["Sessions TLS RPC :8080<br/>Dispatcher"]
-        sandboxctl["Environments TLS RPC :8082<br/>EnvironmentService, Runtime proxy, HarnessHost and Executor"]
-        runtimeGateway["Runtime Gateway TLS RPC<br/>health and shadow observation"]
+        sandboxctl["Environments TLS RPC :8082<br/>EnvironmentService and lifecycle proxy"]
+        runtimeGateway["Runtime Gateway TLS RPC :8082<br/>HarnessHost and Executor"]
         policy[Policy Controller]
         hs[History SVID-only TLS RPC :8080: readers and JournalIngress]
         notif[Notification TLS RPC :8080; signed webhook HTTP :8081]
@@ -145,7 +146,7 @@ flowchart LR
     samplerdb -->|NOTIFY: central_sampler_work| sampler
     samplerdb -->|NOTIFY: central_sampler_outbox| sampler
     sampler -.->|optional Action tools: service mTLS and Session delegation, gRPC| actions
-    sampler -->|Executor gRPC via environments:8082, sampler SVID mTLS| sandboxctl
+    sampler -->|Executor gRPC, sampler SVID mTLS| runtimeGateway
     sampler -->|mTLS sampler SVID + typed Session delegation: journal push| hs
     cleanup[Manual Sampler journal Job] -->|sampler SVID mTLS for prefix protection on apply| hs
     cleanup -->|monitor reads replication and archive statistics| primary[(PostgreSQL primary)]
@@ -169,12 +170,13 @@ flowchart LR
     sandboxctl --> k8s
     sandboxctl -->|Sandbox records: EnvironmentService writes them, the controller writes status, all read them, woken by NOTIFY| environmentsdb
     sandboxctl -->|Quiesce and suspend admission: service SVID mTLS to every-replica proxy| sandboxctl
-    gw -->|EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions via environments:8082, Sessions SVID mTLS| sandboxctl
-    sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
-    sandboxctl -->|proxy / Executor: runtime-proxy SVID; independent watches and fenced calls| vmruntime
-    runtimeGateway -->|RuntimeProxy SVID mTLS: assignment watch and observation reports| sandboxctl
-    runtimeGateway -->|authenticated WatchState observations; no client forwarding| runtime
-    runtimeGateway -->|authenticated WatchState observations; no client forwarding| vmruntime
+    gw -->|EnvironmentService inventory and WakeEnvironment| sandboxctl
+    gw -->|native HarnessHost| runtimeGateway
+    sandboxctl -->|lifecycle and diagnostics| runtime
+    sandboxctl -->|lifecycle and diagnostics| vmruntime
+    runtimeGateway -->|WatchRuntimeAssignments| sandboxctl
+    runtimeGateway -->|authenticated watch and fenced calls| runtime
+    runtimeGateway -->|authenticated watch and fenced calls| vmruntime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| vmruntime
     runner -->|local Codex JSON-RPC over WebSocket, isolated mode| podexec
@@ -240,7 +242,7 @@ flowchart LR
     click edge href "../mcp_edge/api/connection/connection_service.proto" "Connection API"
     click policy href "../policy_controller/internal/controller/controller.go" "Policy Controller"
     click sandboxctl href "../environments/internal/controller/controller.go" "Sandbox Controller"
-    click runtimeGateway href "../environments/runtimegateway/SPEC.md" "Runtime Gateway shadow observer"
+    click runtimeGateway href "../environments/runtimegateway/SPEC.md" "Runtime Gateway"
     click egress href "../egress/internal/proxy/proxy.go" "Egress proxy"
     click llm href "../llm_ingress/internal/server/server.go" "LLM ingress"
     click electric href "../../cluster/cdk8s/agentplane/electric.py" "Electric deployment"
@@ -257,7 +259,7 @@ sidecar only; workload containers have no mount. The KubeVirt launcher relay get
 through Kyverno injection after checking the VM and VMI against the controller's accepted-credential
 annotations. Staging and testing use the SVID hop; TLS mode never falls back to token mode.
 
-Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Environments proxy
+Sessions uses its caller SVID (`spiffe://agentplane/sessions`) to reach the Runtime Gateway
 and sampler. Environments uses `spiffe://agentplane/runtime-proxy` for outbound Runtime control,
 independent of the Controller's binding observer. The Sessions-to-Environments hop has its own
 network and method grants.
@@ -282,7 +284,7 @@ embeds files through an embedding endpoint and owns its own PostgreSQL database
   Sandbox UID, accepted workload Pod UID and observed Runtime boot ID. The Sandbox Controller's
   direct mTLS `observe_only` watch binds the workload UID before the first facts snapshot; the
   Controller keeps those facts in memory per Sandbox, incarnation and boot. Proxy watches cannot
-  select or replace that binding. Callers use `environments:8082`. Each proxy replica owns its
+  select or replace that binding. Gateway replicas verify assigned endpoints independently. Each proxy replica owns its
   Runtime calls through the live incarnation and boot fences.
   Loss of one observation does not revoke another proxy replica's calls or Runtime-owned admitted
   work. History push and ordinary Sandbox egress retain
@@ -339,7 +341,7 @@ flowchart LR
     relay[VM launcher relay]
     egress[Egress proxy]
     central[Sampler]
-    sandboxctl[Environments :8082: EnvironmentService, Runtime proxy, HarnessHost and Executor]
+    sandboxctl[Environments :8082: EnvironmentService and lifecycle proxy]
     k8s[Kubernetes API]
     app -->|Session creation + commands| dispatcher
     app -->|plain browser proxy: Dispatch, Session watches and archive mutations: gRPC| dispatcher
@@ -348,11 +350,14 @@ flowchart LR
     actions -->|sessions:8080; Actions SVID mTLS: Session commands; typed envelope for delegation| dispatcher
     actions -->|Actions SVID mTLS: Session reads; typed envelope for delegation| history
     app -->|EnvironmentService: inventory + on-demand diagnostics| sandboxctl
-    dispatcher -->|Sessions SVID mTLS: EnvironmentService inventory, uncached reads + WakeEnvironment; HarnessHost creation, commands + WatchSessions| sandboxctl
+    dispatcher -->|EnvironmentService inventory and WakeEnvironment| sandboxctl
+    dispatcher -->|native HarnessHost| gateway[Runtime Gateway :8082]
+    gateway -->|WatchRuntimeAssignments| sandboxctl
+    gateway -->|fenced HarnessHost calls| runtime
     dispatcher -->|central HarnessHost creation, commands + WatchSessions: Sessions SVID mTLS :8083| central
     sandboxctl -->|every-replica inventory and guarded desired-state writes| k8s
     sandboxctl -->|Controller SVID mTLS: Quiesce via every-replica proxy| sandboxctl
-    sandboxctl -->|every-replica proxy: runtime-proxy SVID; independent watches and fenced calls| runtime
+    sandboxctl -->|lifecycle and diagnostics| runtime
     sandboxctl -->|passive WatchState binds workload UID and observes facts: mTLS gRPC| runtime
     dispatcher -->|resolve workload credential, environment-policy watches: Sessions SVID mTLS| policy[PolicyService]
     sandboxctl -->|workload resolution: Sandbox Controller SVID mTLS| policy
@@ -408,8 +413,8 @@ uses no History bearer credential or projected audience token and adds no `reade
 
 ### Sessions and Environments admission
 
-Sessions admits exact service SVIDs for Dispatcher component calls. Environments grants Runtime
-proxy and Executor methods separately.
+Sessions admits exact service SVIDs for Dispatcher component calls. Runtime Gateway grants native
+HarnessHost to Sessions and Executor to Central Sampler.
 Dispatcher also admits live workload Identity SVIDs and configured service delegation.
 EnvironmentService has its own receiver and separate reader, manager, launcher and operator grants.
 App and Notifications have exact service-SVID automatic wake-broker grants, separately from
@@ -435,10 +440,11 @@ flowchart LR
     actions -->|service mTLS: direct orchestration reads or typed Identity envelope| history[History]
     actions -->|environments:8082; direct service mTLS: orchestration launcher and reader roles| environments
     actions -->|environments:8082; service mTLS + typed Identity envelope: session delegation| environments
-    sessions[Sessions service role] -->|service mTLS: Runtime Session methods| proxy[Runtime proxy role]
-    controller[Sandbox Controller service] -->|service mTLS: controller methods| proxy
-    sampler[Central sampler service] -->|service mTLS: Executor grant| executor[Executor]
-    proxy -->|runtime-proxy SVID, fenced mTLS| runtime[Native Runtime]
+    dispatcher -->|HarnessHost| gateway[Runtime Gateway]
+    controller[Sandbox Controller service] -->|controller methods| proxy[Environments lifecycle proxy]
+    sampler[Central sampler service] -->|Executor| gateway
+    gateway -->|fenced mTLS| runtime[Native Runtime]
+    proxy -->|fenced mTLS| runtime
 ```
 
 ## Central code-mode sampling (opt in)
@@ -448,7 +454,7 @@ flowchart LR
     dispatcher[Sessions Dispatcher]
     sampler[Central sampler and shared Codex host]
     db[(Sampler PostgreSQL)]
-    proxy[Environments Executor :8082]
+    proxy[Runtime Gateway :8082]
     runtime[Environment Runtime]
     execution[Execution Service]
     executor[Execution backend]
@@ -497,7 +503,7 @@ The separate `central_sampler_outbox` notification wakes History export. Notific
 Session or Pod routing, and startup scans, listener reconnect catch-up and periodic reconciliation
 cover missed signals.
 The Pod has aggregate CPU/memory limits, with no per-Session or per-cell kernel boundary today.
-Environments proxies the sandbox-owned [Executor service](../env/runtime/execution/executor.proto) through Environment Runtime to Execution Service,
+Runtime Gateway proxies the sandbox-owned [Executor service](../env/runtime/execution/executor.proto) through Environment Runtime to Execution Service,
 whose adapter uses typed gRPC with the native backend or JSON-RPC over WebSocket with Codex
 `exec-server`. A held `OpenSession` stream owns the backend session. Process and file operations use
 unary RPCs. The Codex adapter also returns native frames for the sampler's journal. No new persistence or operation receipts are introduced, and a lost
@@ -548,21 +554,16 @@ flowchart LR
 
 ## Environment control and native Sessions
 
-The [Runtime proxy](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
-runs on each Environments replica with `environment_service.runtime_proxy` enabled. Callers
-verify the Sandbox Controller server SVID. Independent method grants cover Sessions delivery,
-Controller lifecycle calls, optional Runtime readers and the central sampler's Executor.
-HarnessHost inventory admits both readers and Session callers. The
-[deployment chart](../../cluster/cdk8s/agentplane/chart.py) leaves the extra reader list empty.
-Pin the accepting image before enabling a caller. See the
-[receiver rollout](../environments/SPEC.md#optional-runtime-proxy-and-executor-receiver).
+The [method grants](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization)
+separate lifecycle operations on Environments from native HarnessHost and Executor calls on
+Runtime Gateway. The gateway watches assignments; the controller binds the workload.
 
 ```mermaid
 flowchart LR
     app[App service SVID] -->|EnvironmentService.GetRuntimeDiagnostics| sandboxctl
-    dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| sandboxctl
+    dispatcher[Sessions service SVID] -->|HarnessHost creation, commands and watches| runtimeGateway
     controller[Sandbox Controller SVID] -->|lifecycle operations| sandboxctl
-    sampler[Central sampler SVID] -->|Executor when granted| sandboxctl
+    sampler[Central sampler SVID] -->|Executor| runtimeGateway
     subgraph environment_runtime[Environment Runtime process]
       runtime[Runtime admission and lifecycle]
       sessions[Session manager, adapters and journals]
@@ -573,10 +574,10 @@ flowchart LR
       sessions -->|journal inventory| delivery
     end
     history[History ingress]
-    sandboxctl -->|lifecycle + diagnostics / HarnessHost / Executor: runtime-proxy SVID; independent watches and fenced calls| runtime
-    runtimeGateway[Standalone Runtime Gateway: health and shadow observations]
+    sandboxctl -->|lifecycle and diagnostics| runtime
+    runtimeGateway[Runtime Gateway :8082]
     runtimeGateway -->|RuntimeProxy SVID: WatchRuntimeAssignments| sandboxctl
-    runtimeGateway -->|authenticated WatchState for the assigned endpoint| runtime
+    runtimeGateway -->|authenticated WatchState and fenced calls| runtime
     policy_api[PolicyService]
     sandboxctl -->|watch PolicySets, PolicyBindings and Identities and report EnvironmentReady: service SVID mTLS| policy_api
     sandboxctl[Environments :8082: EnvironmentService and Runtime proxy]
@@ -890,7 +891,7 @@ flowchart LR
 
 ## Service definitions
 
-- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [Notification Service](../notification_service/api/notifications/notifications.proto) API (whose HTTP annotations generate the App browser facade; the service itself serves workload calls over gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments proxies the Environment Runtime, HarnessHost and Executor services over direct mTLS connections.
+- gRPC: [Actions](../action_service/api/contracts/action_service.proto), [operator Actions](../action_service/api/contracts/operator_action_service.proto), [Connections](../mcp_edge/api/connection/connection_service.proto), [Web Push](../action_service/api/web_push/web_push_service.proto), [Environment Service](../environments/v1/environment_service.proto), [Environment Runtime](../env/runtime/control/environment_runtime.proto), [HarnessHost](../harness_host/harness_host.proto), [Executor](../env/runtime/execution/executor.proto), [SessionJournalIngress](../history_service/api/ingress/session_ingress.proto), [Session Dispatcher](../session_dispatcher/dispatcher/api/session/session_dispatcher.proto), [History Service](../history_service/api/history/history_service.proto), and the [Notification Service](../notification_service/api/notifications/notifications.proto) API (whose HTTP annotations generate the App browser facade; the service itself serves workload calls over gRPC). Sessions serves Dispatcher and standard gRPC health, and Environments serves the lifecycle proxy. Runtime Gateway forwards HarnessHost and Executor over mTLS.
 - HTTP and streaming APIs: [Integration app](../app/) (Bazel target: `//agentplane/app/cmd:agentplane-app`), [Electric proxy](../app/internal/electricproxy/electric.go), [Action Service generated facade](../action_service/api/contracts/action_service.proto), [LLM ingress](../llm_ingress/internal/server/server.go), and [Git index](../x/indexing/app.py).
 - Controllers and egress: [Sandbox Controller](../environments/internal/controller/controller.go), [Policy Controller](../policy_controller/internal/controller/controller.go), [central egress proxy](../egress/internal/proxy/proxy.go), [Go sidecar](../egress/sidecar/cmd/main.go), and [sidecar settings schema](../egress/sidecar/config.proto).
 

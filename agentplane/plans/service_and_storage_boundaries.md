@@ -283,8 +283,8 @@ example, after a restore, an open Session should still block deletion of its Ide
 - [ ] **Actions — `actions`.** _Decision recorded._ Actions owns the accepted request and its outcome even after the submitting MCP Connection closes. Which writes belong in the approval transaction? Which executors need their own process or credentials? [Action boxes and Environments](#could-an-action-box-be-an-execution-only-environment)
 - [ ] **MCP edge — `mcp_edge`.** _Discussed._ External Connections, enrollment and OAuth client, authorization and token records. Should the public listener and Connection authority share a process or database with Actions?
 - [ ] **Egress proxy — `egress`.** _Decision recorded._ Admission decision logs live here. Rules and grants come from policy, and upstream credential references resolve to secret material. Agentplane owns the [credential definitions](#where-does-an-egress-credential-get-its-value). The proxy writes and [serves its decision history](#what-happens-if-the-proxy-cannot-record-a-decision). [Proxy placement](#where-should-the-proxy-run)
-- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** [Control plane direction](#control-plane-kubernetes-backend-and-runtime-gateway). Session identity and placement, commands, delivery leases, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
-- [ ] **Notifications — `notifications`.** _Direction recorded._ Today Notifications stores subscriptions, source receipts and checkpoints. [Subscription ownership](#who-matches-observations-and-who-delivers-them) would move subscription lifecycle to Dispatcher.
+- [ ] **Sessions / Session Dispatcher — `session_dispatcher`.** _Discussed._ Session identity and placement, commands, delivery leases, subscriptions, mailbox and acknowledgements. Which of these must share the Session's creation and deletion transaction?
+- [ ] **Notifications — `notifications`.** _Direction recorded._ Dispatcher owns [subscription lifecycle](#who-matches-observations-and-who-delivers-them). Notifications keeps GitHub observations and provider checkpoints; Actions follows its own events.
 - [ ] **History Service — `sandbox_service`.** _Discussed._ Retained events, settlements and derived Thread views. Which data needs durable retention, which can be rebuilt, and when should a deployment need History at all?
 - [ ] **Central sampler — `central_sampler`.** _Discussed._ Provider continuation, commands, leases and journal outbox. Which state must survive to resume sampling, and what belongs to the Session as a whole? Preserve the option to run native harnesses without the sampler.
 - [ ] **Integration app — `app`.** _Inventoried._ Thread titles and archive flags, operator browser sessions and UI acknowledgements. Launch presets come from app configuration. Which data is specific to the UI? If a backend needs a record, who should own it when the app is absent?
@@ -292,7 +292,7 @@ example, after a restore, an open Session should still block deletion of its Ide
 
 ### Environment execution, networking and provisioning
 
-- [ ] **Environments and Sandbox Controller.** [Target split](#control-plane-kubernetes-backend-and-runtime-gateway). Today one binary serves EnvironmentService, Runtime proxy, HarnessHost and Executor routes and reconciles Sandboxes. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
+- [ ] **Environments and Sandbox Controller.** _Decision recorded._ EnvironmentService and the elected controller share one deployment. A separate [Runtime Gateway](#which-deployment-routes-a-session) serves HarnessHost and Executor. Consider [how to represent an Environment across backends](#what-is-an-environment-across-backends). Review templates, placement, observed Pod/VM state and replica-local routing separately. Which need Kubernetes, and which belong in an environment-independent API?
 - [ ] **Environment Runtime and native harnesses.** _Inventoried._ The environment holds Runtime state, per-Session SQLite journals, harness continuation and workspace files on its state and workspace volumes. Which must stay near the process, survive suspension or be removable independently?
 - [ ] **Execution service and VM backends.** _Inventoried._ Runtime exposes process and filesystem operations. Pod executor companions, guest services and Firecracker host/guest helpers have different access to processes and disks. Where should the isolation boundary be for each backend?
 - [ ] **Egress sidecar and relay.** _Discussed._ Pod sidecars, VM launcher relays and the standing `haku-gitlab-ci-egress` relay present workload credentials and route traffic to central egress. Which pieces need to live beside a workload or outside a guest?
@@ -815,9 +815,36 @@ PolicyService saves a deployment; separating it would let the API run without th
 cluster credentials.
 [Expiry and recovery test](../policy_controller/internal/controller/kubernetes_intents_integration_test.go)
 
+### Which deployment routes a Session?
+
+**Implemented, December 18.** The [two-binary decision](../docs/adr_two_binaries.md)
+separated Session admission from Environment management. The subsequent gateway split
+moved native harness and execution traffic out of Environments. Staging runs three
+deployments for these roles, each with two replicas:
+
+- [Sessions](../session_dispatcher/README.md) (`sessions:8080`) runs Dispatcher.
+  It persists the Session, placement, inbox and queued commands in `session_dispatcher`.
+  A delivery worker resolves the placement under a lease. Dispatcher owns automatic
+  wake budgeting and asks EnvironmentService to wake the target.
+- [Environments](../environments/README.md) (`environments:8082`) serves the API on
+  every replica. Its `environments` database holds desired compute, templates and Volumes.
+  The elected controller reconciles Kubernetes workloads and binds their incarnations.
+  Environments publishes assignments and retains lifecycle calls such as quiescence
+  and diagnostics. Explicit resume does not depend on Dispatcher.
+- [Runtime Gateway](../environments/runtimegateway/SPEC.md) (`runtime-gateway:8082`)
+  watches assignments and verifies each Runtime connection locally. It forwards native
+  HarnessHost calls from Sessions and Executor calls from Central Sampler. It has no
+  placement database or provisioning authority. A withdrawal fences new calls immediately;
+  after watch loss the last complete assignment snapshot expires in 30 seconds by default.
+
+For a central Session, Dispatcher calls the sampler directly. Only an operation requiring
+the Environment goes through the gateway. For a hosted Session, the harness runs in the
+Environment. A gateway restart loses local connections; it does not move the Session or
+authorize replay of an uncertain command.
+
 ### Control plane, Kubernetes backend and Runtime gateway
 
-**Planning direction.** Today [two binaries](../docs/adr_two_binaries.md) use separate databases.
+**Planning direction.** The [three deployments above](#which-deployment-routes-a-session) use two databases.
 Target two independently deployable components for this part of Agentplane. Keep the existing
 gateway function throughout the transition. See the [rollout order and continuity gates](control_plane_rollout.md). See the [component diagram and proposed interfaces](control_plane_components.md).
 
@@ -855,16 +882,16 @@ Before reuse, reconcile Runtime shutdown evidence and the backend's storage rele
 
 After a commit, reconcile the latest desired generation against live resources.
 Recheck ownership and UID pins before mutations and resynchronize after watch gaps.
-A failed read never proves removal. Move Kubernetes retries outside SQL transactions only after replacing the current Volume row lock with [durable allocation recovery](control_plane_components.md#storage-and-recovery).
+A failed read never proves removal. Volume creation already uses [durable allocation recovery](control_plane_components.md#storage-and-recovery) across provider calls.
 
 Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
-and incarnation changes. Gateway replicas [watch assignments and report observations](runtime_inventory.md)
-independently. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
+and incarnation changes. Gateway replicas [watch assignments](runtime_inventory.md) independently. The migration-only
+observation reports have been retired; binding observation still belongs to the elected controller. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
 replacement and revocation before supporting Runtime-initiated connections.
 
 #### Provisioning and connection direction are independent
 
-Today Environments dials managed Runtimes. A future Docker backend could use the Docker
+Today Environments and the Runtime Gateway dial managed Runtimes. A future Docker backend could use the Docker
 API whether the gateway or Runtime dials. A user could instead enroll a
 laptop and start a process that authenticates to the gateway and announces its capabilities,
 with no provisioner at all. A name alone cannot claim an existing registration. Disconnecting
@@ -927,7 +954,7 @@ be deleted and let the operator keep either one. Consider whether the App can re
 each selected Volume's deletion after the Environment releases it, and how to report
 any Volume that remains because another Environment attached it.
 
-**Proposed storage contract.** Environments Postgres records the Volume ID, purpose,
+**[Independent Volumes](../environments/internal/service/SPEC.md#independent-volumes).** Environments Postgres records the Volume ID, purpose,
 desired configuration and exact backing reference. Kubernetes answers whether the
 referenced PVC still exists. Extend the [current claim UID and layout checks](../environments/SPEC.md#state-pvc)
 to independently managed Volumes. Show the last observation and its age separately

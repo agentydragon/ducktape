@@ -1,10 +1,10 @@
 # Runtime proxy connection and authorization contracts
 
-Environments replicas serve EnvironmentRuntime and HarnessHost on `environments:8082`.
-Executor registers when its own grant is configured. Callers pin
-`spiffe://agentplane/sandbox-controller`. The outbound proxy uses `spiffe://agentplane/runtime-proxy`,
-separate from the leader's incarnation-binding observer. Sessions reaches hosted HarnessHost
-through this proxy.
+Environments replicas serve EnvironmentRuntime on `environments:8082`. Callers pin
+`spiffe://agentplane/sandbox-controller`. The standalone [Runtime Gateway](../runtimegateway/SPEC.md)
+serves HarnessHost and Executor on `runtime-gateway:8082`. Clients pin
+`spiffe://agentplane/runtime-proxy`. Both deployments dial Runtimes, independently of the
+leader's binding observer.
 
 ## Runtime observation and independent replica connections
 
@@ -17,9 +17,9 @@ cannot establish or advance that binding. Each replica can then serve the Runtim
 locally.
 
 Each forwarded RPC is fenced by the current Sandbox UID, workload Pod UID and Runtime boot ID.
-Those values come from the proxy's live inventory (Kubernetes objects, with Sandboxes from their
-Environments database rows when those serve reads) and its authenticated Runtime observation, never
-from caller metadata. Runtime rejects a stale Sandbox, workload incarnation or
+Environments resolves the target from its inventory. The gateway uses a bounded assignment
+snapshot from EnvironmentService. Both verify the Runtime observation locally.
+Runtime rejects a stale Sandbox, workload incarnation or
 process boot before admitting work. Loss of one replica's observation closes that replica's local
 connection; it does not revoke another replica's connection or cancel Runtime-owned admitted work.
 An uncertain mutation is never replayed after reconnect or failover.
@@ -33,7 +33,7 @@ EnvironmentRuntime and HarnessHost callers name the environment by sending
 `x-agentplane-environment-uid` exactly once, with a non-empty value.
 
 The proxy returns `INVALID_ARGUMENT` for a missing, repeated or empty value, and `NOT_FOUND` when no
-environment has that UID. It resolves the UID through the Environments records, then checks for a
+environment has that UID. It checks the local inventory or assignment snapshot for a
 matching ready workload and callable local connection. Unavailable routing returns `UNAVAILABLE`.
 
 Callers can also supply one non-empty `x-agentplane-incarnation-uid`. An empty or duplicate
@@ -49,20 +49,11 @@ Admission uses exact service SVIDs with no TokenReview resolver or proxy bearer 
 Bearer metadata is refused even alongside an admitted service certificate. Workload Identity
 SVIDs and delegation grant no proxy admission.
 
-- `environment_service.runtime_proxy.session_callers` grants HarnessHost `CreateSession`, `FenceSession`, `SubmitInput`, `ChangeModel`,
-  `ChangeReasoningEffort`, `InterruptTurn`, `ListSessions` and `WatchSessions`,
-  to exact Sessions service actors. Dispatcher workers present their Sessions certificate across replicas; they replace
-  outgoing metadata and never forward a caller's credentials. There is no startup TokenReview or own-Pod authentication
-  read.
-- `environment_service.runtime_proxy.readers` grants EnvironmentRuntime `GetStatus`
-  process/lifecycle diagnostics, without command or wake authority. `HarnessHost.ListSessions` admits the union of `readers` and
-  `session_callers`, pairing the existing inventory readers with Sessions' watch grant.
-  `WatchState` remains private to proxy-to-Runtime observation.
-- `environment_service.runtime_proxy.controller_callers` grants `Quiesce`, `PrepareSuspend` and `ResumeAdmission`.
-- `environment_service.runtime_proxy.executor_callers` independently enables the Executor methods, including `OpenSession`.
-  This does not create a Runtime Session or enter Dispatcher admission.
-- Every grant defaults empty. Service roles carry no fabricated account UID or Pod identity.
-  Dispatcher delegation and lifecycle wake authorization remain separate boundaries.
+- The [gateway method grants](server.go) admit Sessions for HarnessHost (including
+  inspection and restore during handoff) and Central Sampler for Executor.
+- On Environments, `environment_service.runtime_proxy.readers` grants EnvironmentRuntime
+  `GetStatus`. The `controller_callers` list grants `Quiesce`, `PrepareSuspend` and
+  `ResumeAdmission`. `WatchState` remains private to Runtime observation.
 
 Runtime Session creation and commands, including queued interrupts, are writes: the proxy
 refuses forwarding once its inventory observes `Quiescing` or deletion. Diagnostics

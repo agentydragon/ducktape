@@ -4854,23 +4854,22 @@ Follow the [rollout plan](control_plane_rollout.md). Each live switch waits for 
 mixed-version rehearsal and the previous switch's continuity evidence. Implementation and
 rehearsal can overlap; the order below is for transferring authority.
 
-| Outcome           | State / prerequisite                                  | Exit evidence                                                                                                                   |
-| ----------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `CP_BACKEND`      | Initial extraction landed                             | [Steps 6–9](control_plane_components.md#implementation-order): typed observations, lifecycle policy, storage and compute parity |
-| `CP_READINGS`     | After observation and storage contracts               | Batch Mimir and guest sample attribution survives replacement and source outages                                                |
-| `CP_INVENTORY`    | After observation contract                            | [Runtime assignments](runtime_inventory.md) queryable and visible in the App during a gateway outage                            |
-| `CP_OBSERVATIONS` | After `CP_INVENTORY`                                  | Shadow discovery parity and per-replica connection diagnostics                                                                  |
-| `CP_ROUTES`       | After `CP_OBSERVATIONS` and backend contracts         | Existing proxy switches discovery with route fencing, reconnect, rollback and stop receipts                                     |
-| `CP_GATEWAY`      | Switch after `CP_BACKEND`, `CP_READINGS`, `CP_ROUTES` | Active streams finish, new traffic routes, observer takeover and rollback tested                                                |
-| `CP_PREPARE`      | Before management switch                              | Combined binary passes admission tests and read-only comparisons                                                                |
-| `CP_MANAGEMENT`   | After `CP_GATEWAY` and `CP_PREPARE`                   | Both APIs on existing stores; one reconciler adopts workloads without replacement                                               |
-| `CP_DATABASE`     | Switch after `CP_MANAGEMENT`                          | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                           |
-| `CP_RETIRE`       | After `CP_DATABASE`                                   | Restore verified and unused compatibility paths retired                                                                         |
+| Outcome           | State / prerequisite                | Exit evidence                                                                                                                      |
+| ----------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `CP_BACKEND`      | Backend interfaces extracted        | [Steps 6–9](control_plane_components.md#implementation-order): verify parity before transferring writes                            |
+| `CP_READINGS`     | Host attribution extracted          | Preserve batch Mimir and guest readings during management handoff                                                                  |
+| `CP_INVENTORY`    | Implemented                         | [Typed assignment inventory](runtime_inventory.md) available independently of gateway connections                                  |
+| `CP_OBSERVATIONS` | Migration comparisons retired       | Controller still binds the workload; verify fenced observer succession before transfer                                             |
+| `CP_ROUTES`       | Implemented for standalone gateway  | Complete assignment snapshots, local boot checks and bounded freshness                                                             |
+| `CP_GATEWAY`      | HarnessHost and Executor switched   | [Lifecycle and observer handoff](control_plane_rollout.md#2-extract-the-runtime-gateway), including quiescence through leader loss |
+| `CP_PREPARE`      | Before management switch            | Combined binary passes admission tests and read-only comparisons                                                                   |
+| `CP_MANAGEMENT`   | After `CP_GATEWAY` and `CP_PREPARE` | Both APIs on existing stores; one reconciler adopts workloads without replacement                                                  |
+| `CP_DATABASE`     | Switch after `CP_MANAGEMENT`        | Fenced migration, inventory parity, crash recovery and uninterrupted Session delivery                                              |
+| `CP_RETIRE`       | After `CP_DATABASE`                 | Restore verified and unused compatibility paths retired                                                                            |
 
 ### Existing Go layout work
 
-The [two binaries](../docs/adr_two_binaries.md), Sessions and Environments, serve under their
-canonical names. The
+The [original pair](../docs/adr_two_binaries.md), Sessions and Environments, now runs alongside Runtime Gateway. The
 [Go reorganization plan](https://agentydragon.github.io/ducktape/agentplane-organization/) holds the
 evidence and line-level steps for every track below; its stages are ordered by certainty. Stages 1,
 2 and 4 are done. The Nov 22 [published plan](https://github.com/agentydragon/ducktape/blob/gh-pages/agentplane-organization/go-plan.json)

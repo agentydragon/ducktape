@@ -1,125 +1,54 @@
 # Runtime assignments and gateway observations
 
-**Planned control-plane API.** An operator should be able to answer “where should this
-Runtime be?” even if every gateway is down. Publish the expected inventory from the
-control plane. Each gateway replica watches it and separately reports what it can reach.
+**Current contract.** Environments publishes expected Runtime endpoints even if all
+gateway replicas are down. The gateway watches assignments and authenticates each
+connection locally. The elected controller independently observes and binds workloads.
+The migration-only observation reports and comparison UI have been retired.
 
 ```mermaid
 flowchart LR
-  subgraph CP[Control plane]
-    L[Environment lifecycle] -->|transaction| A[(Runtime assignments)]
-    A --> D[Discovery]
-    D --> S[Runtime status]
-    L -->|desired lifecycle| S
-    O[Replica observations] --> S
-  end
-  G[Gateway replica] -->|WatchRuntimeAssignments| D
-  G -->|ReportRuntimeObservations| O
-  G <-->|authenticated WatchState and typed calls| R[Runtime]
-  UI[Operator App and CLI] -->|Get, List, Watch| D
-  UI -->|Get and Watch| S
+  App -->|List and Get| E[EnvironmentService]
+  E --> A[(Typed Runtime assignments)]
+  G[Runtime Gateway] -->|WatchRuntimeAssignments| E
+  G <-->|WatchState, HarnessHost and Executor| R[Runtime]
+  C[Elected controller] -->|observe and bind| R
+  C -->|publish accepted binding| A
 ```
 
 ## RPCs and authority
 
-The control plane serves all three services. Clients initiate the streams. Keep the
-existing [typed forwarding APIs](../environments/runtimeproxy/SPEC.md) on the gateway.
-
-```proto
-service RuntimeAssignmentService {
-  rpc GetRuntimeAssignment(GetRuntimeAssignmentRequest) returns (GetRuntimeAssignmentResponse);
-  rpc ListRuntimeAssignments(ListRuntimeAssignmentsRequest) returns (ListRuntimeAssignmentsResponse);
-  rpc WatchRuntimeAssignments(WatchRuntimeAssignmentsRequest) returns (stream WatchRuntimeAssignmentsResponse);
-}
-
-service RuntimeObservationService {
-  rpc ReportRuntimeObservations(stream ReportRuntimeObservationsRequest)
-      returns (stream ReportRuntimeObservationsResponse);
-}
-
-service RuntimeStatusService {
-  rpc GetRuntimeStatus(GetRuntimeStatusRequest) returns (GetRuntimeStatusResponse);
-  rpc WatchRuntimeStatuses(WatchRuntimeStatusesRequest) returns (stream WatchRuntimeStatusesResponse);
-}
-```
-
-- Gateways can discover assignments in their authorized scope. Authenticate each reporting
-  stream with mTLS and bind it to one replica process lifetime. A claimed instance ID
-  alone grants no authority. Revalidate stream grants and terminate on revocation.
-- Operators can inspect inventory and diagnostics through the App or CLI, including
-  internal addresses and expected peer URIs. Keep those fields out of ordinary agent
-  views. Read access never grants reporting, assignment writes or forwarding rights.
-- Only lifecycle management changes assignments. Keep discovery, reporting and existing
-  HarnessHost, Executor and EnvironmentRuntime method grants separate.
+[EnvironmentService](../environments/v1/environment_service.proto) serves all three
+assignment reads. The [App](../app/frontend/sandboxes/client.ts) pages through
+`ListRuntimeAssignments` and can fetch a single assignment by Environment UID.
+`WatchRuntimeAssignments` admits the gateway service identity. Discovery grants no
+permission to change a binding or submit work. See the [method grants](../environments/runtimeproxy/SPEC.md#environment-runtime-proxy-authorization).
 
 ## Expected inventory
 
-An assignment describes one authorized Runtime connection, distinct from the compute
-placement assignment. Get by Environment UID. List and Watch cover the authorized scope
-with an optional exact UID filter. A missing assignment means no endpoint is assigned;
-consult lifecycle status to distinguish an intentional suspension from a pending launch.
-
-```proto
-message RuntimeAssignment {
-  string environment_uid = 1;
-  uint64 generation = 2;
-  string incarnation_uid = 3;
-  string expected_peer_uri = 4;
-  oneof transport {
-    DialRuntime dial = 5;
-    AcceptRuntime accept = 6;
-  }
-  RuntimeAdmission admission = 7;
-  optional string accepted_boot_id = 8;
-}
-```
-
-Start with dial host and port. Defer inbound enrollment by registration UID. The gateway
-has enough information to authenticate its peer without database, Kubernetes or Secret
-access. Reject unspecified admission. Observe-only permits an authenticated handshake.
-Serving requires the exact accepted incarnation and boot. Draining rejects new work
-while preserving authorized shutdown calls and diagnostics. A new boot stops forwarding
-for the old boot and requires renewed authorization. Preserve the controller's binding
-authority during migration. A proxy observation alone cannot advance it.
-
-Move `sandbox_record.object.status.runtimeAssignment` into a PostgreSQL
-`runtime_assignment` table keyed by Environment UID. Use typed columns for generation,
-incarnation UID, host, port, expected peer URI, admission and accepted boot ID.
-Keep the row with its generation and clear the target on withdrawal. This distinguishes
-a withdrawn assignment from an Environment that has never had an assignment.
-
-Update the assignment in the same transaction as the corresponding Environment
-change, including closing wake admission and entering draining.
-Reapplying an identical generation is safe; reject older or conflicting values.
-
-During rollout, keep JSON authoritative while old writers exist. Have upgraded writers
-update both representations in the same transaction. After the last old writer exits,
-backfill under row locks and compare both reads, including withdrawals and boot changes.
-Switch reads to columns once they agree. Keep dual writes through the rollback window,
-then remove the JSON field and its custom admission codec.
+The [record store](../environments/internal/recordstore/) keeps typed `runtime_assignment`
+rows keyed by Environment UID. Each identifies a generation, incarnation, dial address,
+expected peer URI, admission mode and accepted boot. An empty incarnation withdraws a
+route while retaining its generation. An absent assignment supplies no endpoint.
+Neither case proves compute stopped or a disk is safe to move.
 
 ## Watch and failure handling
 
-Start with a complete snapshot on each connection. Subscribe before reading a consistent
-snapshot, buffer changed keys and reread them authoritatively afterwards. Emit
-`SnapshotBegin`, upserts, `SnapshotEnd`, then full upserts or removals carrying UID and
-generation. Stage the replacement until the end marker. A truncated snapshot cannot
-withdraw routes. On notification loss, overflow or reconnect, resynchronize. A fresh
-replica cannot forward before sync. Never infer deletion from stream failure.
-
-List is a point-in-time read. Use Watch with initial snapshot to avoid a List/Watch gap.
-Only add resume from a List revision with a commit-ordered change history and explicit
-expired-cursor recovery. A PostgreSQL sequence alone does not order commits. Keep
-inventory cursors separate from per-Environment assignment generations.
-
-Bound the validity of installed routes during control-plane outages. Set lease duration
-and renewal rules before live use; test revocation during a partition and rolling
-restarts. Expiry closes new admission. Preserve admitted work and never replay a
-possibly delivered mutation. Runtime-side Quiesce or PrepareSuspend evidence remains
-mandatory for the corresponding shutdown barrier, even after every replica acknowledges
-draining.
+The [watch](../environments/internal/service/runtime_assignments.go) sends complete
+replacement snapshots on changes and every five seconds. Publish the new set only
+on `snapshot_complete`. A partial snapshot neither withdraws a route nor renews it.
+A complete withdrawal fences new calls immediately. A disconnected replica can still
+admit calls until its last complete snapshot expires (30 seconds by default).
+Runtime heartbeat freshness is a separate check. See the [gateway contract](../environments/runtimegateway/SPEC.md)
+for generation checks and handling of already admitted work.
 
 ## Observed state and operator views
+
+An assignment tells an operator where a Runtime should be. It cannot attest that a
+particular replica has a working connection. Use local gateway evidence for reachability;
+never let one replica's observation authorize another's calls. The temporary report table
+was [removed](../environments/internal/recordstore/migrations/00017_drop_runtime_report.sql).
+The proposed reporting path below is a design option for [lifecycle handoff](control_plane_rollout.md#2-extract-the-runtime-gateway),
+not a deployed RPC. Reassess which observations must cross the boundary before implementing it.
 
 Each reporting stream starts with replica identity, version, sync state and a fresh
 snapshot. Send heartbeats, applied assignment generations, application errors and
