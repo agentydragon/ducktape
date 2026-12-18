@@ -491,10 +491,14 @@ program to realize `Q`. Transfer both proofs to that installation before
 renaming the directory into place.
 
 **Authored control (test only).** [ScalarAuthored](Operations/ScalarAuthored.lean)
-reads one [main.mjs](fixtures/cli/scalar_authored/main.mjs) directly and uses
-[`AuthoredSpec.loadTree`](Operations/SelectorSpecTree.lean) for the config and
-module YAML. It passes the same parsed source to the selector and graph.
-It does not resolve the input root or use `js-files.txt` to select the source.
+loads the config and module YAML with [`AuthoredSpec.loadTree`](Operations/SelectorSpecTree.lean).
+It requires the configured root `.` and list `js-files.txt` and passes them
+to [`load_js_chunks`](../../artifacts/js_chunk.rs). The list must describe
+one original [main.js](fixtures/cli/scalar_authored/main.js) with no path alias.
+The adapter uses those captured UTF-8 bytes as the model's `main.mjs`; both
+the selector and graph use the same parse. This correspondence is specific
+to this module-independent scalar body. The capture covers listed sources;
+it does not enumerate unlisted siblings.
 
 The executable inventory must be exactly 0–3. The selectors place 0 and 2
 in `pair` and 1 in `middle`, preserving the source and readable spellings
