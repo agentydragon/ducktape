@@ -171,7 +171,7 @@ async def test_session_receipt_page_preserves_scope_and_cursor(http: httpx.Async
         "/upstream/dispatcher/v1/sessions/test-session/dispatches", params={"limit": 4, "pageToken": "test-page"}
     )
     assert response.status_code == 200, response.text
-    assert response.json()["coverage"] == "RETAINED_DISPATCH_ROWS"
+    assert response.json()["coverage"] == "COVERAGE_RETAINED_DISPATCH_ROWS"
     assert response.json()["dispatches"][0]["receiptVersion"] == "9007199254740993"
     assert peer.service.receipt_pages == [
         session_dispatcher_pb2.ListSessionDispatchesRequest(session_id="test-session", limit=4, page_token="test-page")
@@ -413,7 +413,7 @@ async def test_session_watch_flushes_snapshot_and_updates_through_dispatcher_fac
         )
         async with asyncio.timeout(5):
             updated = json.loads(await anext(lines))["result"]
-        assert updated["session"]["status"]["materialization"] == "SESSION_MATERIALIZATION_FAILED"
+        assert updated["session"]["status"]["materialization"] == "MATERIALIZATION_FAILED"
         assert updated["resumeToken"] == "test-update-token"
         assert (await http.post("/auth/logout")).status_code == 303
         async with asyncio.timeout(5):

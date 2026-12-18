@@ -69,7 +69,7 @@ func TestOpenForwardsRecordedCallerAndReturnsTypedSession(t *testing.T) {
 	if err := json.Unmarshal(outcome.Result, &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Session.SessionID != serviceexectest.SessionID || result.Session.Placement.EnvironmentHosted.Environment.UID != "sandbox-uid-1" || result.Session.Status.Materialization != "SESSION_MATERIALIZATION_WAITING" {
+	if result.Session.SessionID != serviceexectest.SessionID || result.Session.Placement.EnvironmentHosted.Environment.UID != "sandbox-uid-1" || result.Session.Status.Materialization != "MATERIALIZATION_WAITING" {
 		t.Fatalf("opening result = %+v", result.Session)
 	}
 }

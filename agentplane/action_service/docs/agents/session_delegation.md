@@ -173,7 +173,7 @@ unique directory below the returned `workspace.root` in `cwd`:
 }
 ```
 
-`sessions__create` returns `{session: Session}`, the minimal Dispatcher projection. Its materialization status reports owner progress; `SESSION_MATERIALIZATION_ACCEPTED` means durable owner admission, not harness readiness or a completed model turn.
+`sessions__create` returns `{session: Session}`, the minimal Dispatcher projection. Its materialization status reports owner progress; `MATERIALIZATION_ACCEPTED` means durable owner admission, not harness readiness or a completed model turn.
 `additional_instructions` can add standing context without replacing the harness/provider prompt or
 configured platform guidance; it does not start a model turn. An optional `setup_script` may run during owner materialization but is not model input.
 

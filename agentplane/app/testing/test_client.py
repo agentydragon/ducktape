@@ -292,7 +292,7 @@ async def test_create_session_preserves_override_presence(
             json.dumps(
                 {
                     "sessionId": str(session_id),
-                    "status": {"materialization": "SESSION_MATERIALIZATION_WAITING"},
+                    "status": {"materialization": "MATERIALIZATION_WAITING"},
                     "placement": {"environmentHosted": {"environment": {"name": "demo", "uid": sandbox_uid}}},
                 }
             ).encode(),

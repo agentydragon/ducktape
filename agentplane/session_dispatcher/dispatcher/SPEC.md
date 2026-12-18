@@ -279,9 +279,9 @@ PolicyService derives the claim kind from the Sessions SVID (`claim_owner_kinds`
   process restart. A wake call's uncertainty is persisted before calling lifecycle; cancellation retains it.
 - `Dispatch` and `Session` keep materialization state separate from wake state. `Session.status.materialization`
   maps queued, delivering, admitted, failed and unknown outcomes to
-  `SESSION_MATERIALIZATION_WAITING`, `SESSION_MATERIALIZATION_IN_PROGRESS`,
-  `SESSION_MATERIALIZATION_ACCEPTED`, `SESSION_MATERIALIZATION_FAILED` and
-  `SESSION_MATERIALIZATION_UNKNOWN`; `reason`, `delivery_blocker` and the typed
+  `MATERIALIZATION_WAITING`, `MATERIALIZATION_IN_PROGRESS`,
+  `MATERIALIZATION_ACCEPTED`, `MATERIALIZATION_FAILED` and
+  `MATERIALIZATION_UNKNOWN`; `reason`, `delivery_blocker` and the typed
   `wake_assessment` are persisted with the receipt and published transactionally to active watches, including updates
   that leave delivery state and reason unchanged. Disabled, denied, rate-limited, failed and uncertain wake outcomes
   remain queued; only the existing post-request readiness deadline can terminally fail work. The assessment records
@@ -351,7 +351,7 @@ a new Session UUID. Placement-owner admission reserves a Session, not a running 
 
 A native Runtime `CreateSession` response of `INVALID_ARGUMENT` proves validation rejected the request before
 reservation; `ALREADY_EXISTS` reports a conflicting retained request. Dispatcher records these as
-`SESSION_MATERIALIZATION_FAILED` and, in the same transaction, fails commands still `QUEUED_IN_DISPATCHER` and never forwarded with
+`MATERIALIZATION_FAILED` and, in the same transaction, fails commands still `QUEUED_IN_DISPATCHER` and never forwarded with
 `session_rejected`; a previously attempted command becomes `UNKNOWN`. It does not alter delivering or admitted commands. Admission and
 settlement serialize on the Session ID, and settlement checks the current Session lease holder.
 A command admitted first is included; a later new queued command is refused with
@@ -421,7 +421,7 @@ Session and read scope. A physical deletion of one of this Session's Dispatch ro
 frontier returns `OUT_OF_RANGE`. So does pruning any tombstone newer than the frontier, which
 happens only once the traversal is older than tombstone retention. Discard the traversal and
 restart on that status. An empty `next_page_token` completes the retained-row enumeration.
-`coverage=RETAINED_DISPATCH_ROWS` excludes legacy tombstones, which can be read by known ID through
+`coverage=COVERAGE_RETAINED_DISPATCH_ROWS` excludes legacy tombstones, which can be read by known ID through
 `BatchGetDispatches` or observed through `WatchDispatches` until expiry. Absence cannot establish that a command was never accepted.
 Older servers return `UNIMPLEMENTED` for the RPC.
 
@@ -534,7 +534,7 @@ API.
 nested `SessionStatus` and the exact execution Identity incarnation (`identity`). It does not
 expose the immutable `SessionSpec` or instructions.
 `SessionStatus.materialization` is placement-owner progress, not harness state
-([values](#method-scope)): `SESSION_MATERIALIZATION_ACCEPTED` means the owner durably admitted the
+([values](#method-scope)): `MATERIALIZATION_ACCEPTED` means the owner durably admitted the
 logical Session, not that a harness is ready, a turn completed or History projected a Thread.
 
 **Gotcha:** each migration baseline adopts only a database whose previous chain has completed:
@@ -632,12 +632,12 @@ watch lease for renewed authorization (`reconnect_required` when idle); slow wri
 bound as Dispatch watches.
 
 `SessionStatus.activity` is shared by Get, List and Watch. It records a timestamp and either
-an observed HarnessHost Session verbatim, Unknown (`NOT_YET_OBSERVED` or `STREAM_LOST`), or
-EnvironmentDown (`SUSPENDED` or `DELETED`). A missing record reads as Unknown/NOT_YET_OBSERVED,
+an observed HarnessHost Session verbatim, Unknown (`REASON_NOT_YET_OBSERVED` or `REASON_STREAM_LOST`), or
+EnvironmentDown (`CAUSE_SUSPENDED` or `CAUSE_DELETED`). A missing record reads as Unknown/REASON_NOT_YET_OBSERVED,
 with the Session creation time as its timestamp. Hosted Sessions are observed through one HarnessHost watch per Sandbox, using the Environments
 proxy under the Sessions SVID. Central Sessions use one watch of the configured sampler under the same SVID. Without a configured sampler they remain Unknown.
 Stored records decode as protobuf with unknown fields preserved. Undecodable records and
-unrecognized future activity variants read as Unknown/STREAM_LOST, never idle.
+unrecognized future activity variants read as Unknown/REASON_STREAM_LOST, never idle.
 Activity updates use the same transactional Session versions and authorized publication path.
 
 ## HarnessHost activity observation
@@ -654,12 +654,12 @@ read Unknown; they cannot be interpreted as an idle Session. Connections use the
 routing and Sessions service SVID as native command delivery. No Sandbox restart is automatic.
 
 Every connection starts a fresh snapshot. Upserts are buffered through each CaughtUp before being
-stored verbatim as Observed. Missing Sessions remain Unknown. Stream loss publishes STREAM_LOST;
+stored verbatim as Observed. Missing Sessions remain Unknown. Stream loss publishes REASON_STREAM_LOST;
 reconnect uses bounded backoff and a fresh snapshot. There is no host polling or resume token.
 The forwarded stream ends when Environments' Runtime connection ends, fencing its incarnation.
 Each stream additionally gets a UUID epoch: activity transactions lock and check both the live
 PostgreSQL lease and its current epoch, so late callbacks cannot overwrite a newer stream.
-Reads project Observed or SUSPENDED without a matching live lease/epoch as Unknown/STREAM_LOST, even
+Reads project Observed or CAUSE_SUSPENDED without a matching live lease/epoch as Unknown/REASON_STREAM_LOST, even
 before takeover publishes the invalidation. Every stored activity update uses the existing
 transactional Session versions and authorized WatchSessions publication.
 
@@ -670,7 +670,7 @@ Sandbox observations do not write activity for central Sessions, even when they 
 
 A suspended Environment keeps the observer lease while the inventory watches for lifecycle changes.
 Lease renewal revalidates suspension with an uncached `GetEnvironment`; uncertainty ends the observation.
-DELETED is permanent for the exact UID and survives observer loss.
+CAUSE_DELETED is permanent for the exact UID and survives observer loss.
 
 Central observation reuses the same stream processing, wire-version guard, lease renewal and epoch
 fencing. The existing `central_sampler` target supplies its connection and Sessions SVID. Its
@@ -681,6 +681,6 @@ after lease expiry, with a new epoch and full snapshot. The sampler admits the S
 filters snapshots to the service owner's Sessions. Only locally recorded central Sessions are
 updated, and a central observation must carry the `central_sampler_v1` host variant. Central
 Sessions never read EnvironmentDown, including when their executor is suspended or deleted. A lost
-stream, incompatible wire shape, expired lease or stale epoch reads Unknown/STREAM_LOST. NULL remains
-Unknown/NOT_YET_OBSERVED. Get, List and Watch publish the host's Session verbatim, preserving fields
+stream, incompatible wire shape, expired lease or stale epoch reads Unknown/REASON_STREAM_LOST. NULL remains
+Unknown/REASON_NOT_YET_OBSERVED. Get, List and Watch publish the host's Session verbatim, preserving fields
 from newer writers.

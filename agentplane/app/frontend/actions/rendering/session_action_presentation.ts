@@ -21,8 +21,8 @@ export const sessionSpec: z.ZodObject<{
 
 export const materialization: z.ZodType<{ materialization?: string | undefined; reason?: string | undefined }> =
   z.object({ materialization: name.optional(), reason: z.string().optional() });
-// Stored Action results keep the name the dispatcher wrote: `SESSION_MATERIALIZATION_*`, or `MATERIALIZATION_*`
-// once the ENUM_VALUE_PREFIX roll's step 2 lands. Old results outlive step 3, so both prefixes stay.
+// Stored Action results keep the name the dispatcher wrote: `MATERIALIZATION_*`, or `SESSION_MATERIALIZATION_*`
+// before the ENUM_VALUE_PREFIX roll's step 2. Old results outlive step 3, so both prefixes stay.
 export function materializationLabel(value: string): string {
   return value.replace(/^(SESSION_)?MATERIALIZATION_/, "");
 }

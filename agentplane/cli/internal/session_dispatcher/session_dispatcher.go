@@ -415,7 +415,7 @@ func sessionLine(session *dispatcherpb.Session) (string, error) {
 	}
 	line := invocation.Fields(
 		session.GetSessionId(),
-		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "SESSION_MATERIALIZATION_"),
+		invocation.EnumSuffix(session.GetStatus().GetMaterialization().String(), "MATERIALIZATION_"),
 		target.GetName(),
 		"Kubernetes Sandbox UID "+target.GetUid(),
 	)

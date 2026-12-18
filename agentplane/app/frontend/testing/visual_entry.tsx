@@ -1997,7 +1997,7 @@ routes.push(
       queuedSessionId = request.session_id;
       return {
         sessionId: request.session_id,
-        status: { materialization: "SESSION_MATERIALIZATION_WAITING", reason: "waiting for owner" },
+        status: { materialization: "MATERIALIZATION_WAITING", reason: "waiting for owner" },
         placement: {
           environmentHosted: toJson(EnvironmentHostedPlacementSchema, spec.placement.kind.value),
         },
@@ -2193,7 +2193,7 @@ routes.push(
     "GET",
     /^\/upstream\/dispatcher\/v1\/sessions\/([0-9a-f-]+)\/dispatches$/,
     (match) => ({
-      coverage: "RETAINED_DISPATCH_ROWS",
+      coverage: "COVERAGE_RETAINED_DISPATCH_ROWS",
       dispatches: [...dispatchDetails.values()]
         .filter((row) => row.sessionId === match[1] && String(row.commandId).startsWith("4d396206-"))
         .reverse()
@@ -2500,13 +2500,13 @@ function defaultSessionActivity(sessionId: string): SessionActivity {
   if (sessionId === SUSPENDED_THREAD) {
     return fromJson(SessionActivitySchema, {
       recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-      environmentDown: { cause: "SUSPENDED" },
+      environmentDown: { cause: "CAUSE_SUSPENDED" },
     });
   }
   if (sessionId === DELETED_SANDBOX_THREAD) {
     return fromJson(SessionActivitySchema, {
       recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-      environmentDown: { cause: "DELETED" },
+      environmentDown: { cause: "CAUSE_DELETED" },
     });
   }
   if (sessionId === RUNNING_THREAD) return observedActivity(sessionId, { attached: true, activeTurnId: "t2" });
@@ -2516,7 +2516,7 @@ function defaultSessionActivity(sessionId: string): SessionActivity {
   if (sessionId === CODEX_ACTIVITY_RESTARTING_THREAD) {
     return fromJson(SessionActivitySchema, {
       recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-      unknown: { reason: "STREAM_LOST" },
+      unknown: { reason: "REASON_STREAM_LOST" },
     });
   }
   if (sessionId === IDLE_THREAD || sessionId === THREE_UNPROCESSED_THREAD || sessionId === ONE_UNPROCESSED_THREAD)
@@ -2525,7 +2525,7 @@ function defaultSessionActivity(sessionId: string): SessionActivity {
     return observedActivity(sessionId, { attached: false });
   return fromJson(SessionActivitySchema, {
     recordedAt: toJson(TimestampSchema, timestampFromDate(new Date(ago(1_000)))),
-    unknown: { reason: "NOT_YET_OBSERVED" },
+    unknown: { reason: "REASON_NOT_YET_OBSERVED" },
   });
 }
 
