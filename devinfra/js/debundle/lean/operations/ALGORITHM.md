@@ -768,8 +768,10 @@ To compare a schedule check with a refusal, call `GraphState.inspectBatch`
 with the same current graph, existing paths, moves, import declarations,
 order and retention flag. It uses the batch planner, order guard and
 `beforeMotion` above. It checks the entry cells on the resulting linked
-pair and then the other original exports independently of motion. A failure
-here is an inspection diagnostic. Production still checks motion first.
+pair and then the other original exports independently of motion. If both
+exports and motion fail, inspection can report an export mismatch while
+production reports the motion refusal first. Only successful inspection
+guarantees that resuming gives the same verdict as the ordinary check.
 
 [BatchAttemptTest](Operations/BatchAttemptTest.lean) changes just the order
 of two requests. Both layouts reach inspection; only one keeps the first
