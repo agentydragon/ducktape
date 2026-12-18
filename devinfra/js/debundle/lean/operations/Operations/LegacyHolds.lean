@@ -1,6 +1,7 @@
 module
 
 public import Operations.ConstantCallAudit
+public import Operations.ForwardedClosureAudit
 public import Operations.JointPlacement
 public import Operations.StringAppendAudit
 public import Operations.DenseAudit
@@ -60,6 +61,9 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | capture comparison => exact PropertyRead.Rows.runs ⟨comparison⟩
   | prefixedCapture rows => exact rows.runs
   | append comparison => exact fun w _ => comparison.runs w
+  | forwarded left right =>
+    intro w _ d n
+    rw [left.run, right.run]
   | lexical left right empty =>
     intro w _ d n
     rw [LexicalExchange.lexicalRun left, LexicalExchange.lexicalRun right, empty]

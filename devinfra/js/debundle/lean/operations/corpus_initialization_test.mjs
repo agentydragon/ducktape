@@ -84,6 +84,20 @@ test("lifting a binding captured by a stored callback preserves the later read",
   }
 });
 
+test("lifting later preserves a callback returned through a parameter", async () => {
+  const { entry, importOutput } = runSpec("initialization_early", { entry: "forward.mjs", config: "lift.yaml" });
+  assert.equal((await importOutput("main/values.mjs")).later, "later");
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.equal(api.early(), "later");
+  }
+});
+
+test("lifting later would remove the TDZ error when the helper invokes the callback", async () => {
+  const { entry, verdict } = runSpec("initialization_early", { entry: "invoke.mjs", config: "lift.yaml", expected: 1 });
+  await assert.rejects(import(entry), ReferenceError);
+  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange/);
+});
+
 for (const [entry, flags, value] of [
   ["argument.mjs", freeze, undefined],
   ["nested.mjs", [], 0],
