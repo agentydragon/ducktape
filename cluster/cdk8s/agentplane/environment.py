@@ -22,7 +22,7 @@ from agentplane.action_service.catalog import Key
 
 # Aliased: the LLM Ingress's config_pb2 below holds this module's other config messages.
 from agentplane.app import config_pb2 as app_config
-from agentplane.egress.config_pb2 import FeatureGates
+from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 
 # Aliased: the LLM ingress schema module is also `config_pb2`.
 from agentplane.env import config_pb2 as env_config
@@ -119,8 +119,7 @@ class EgressProps:
     standing_workload_namespaces: tuple[str, ...] = ()
 
     feature_gates: FeatureGates | None = None
-    github_author_timeout_seconds: int | None = None
-    github_stack_pr_lookup_parallelism: int | None = None
+    github_api: GitHubAPI | None = None
 
     def __post_init__(self) -> None:
         if outside := set(self.standing_workload_namespaces) - set(self.external_workload_namespaces):

@@ -41,7 +41,7 @@ from agentplane.action_service.sandbox.contract.actions import Action
 
 # Aliased: several packages name their schema module `config_pb2`; the unaliased one is the LLM ingress's.
 from agentplane.app import config_pb2 as app_config
-from agentplane.egress.config_pb2 import FeatureGates
+from agentplane.egress.config_pb2 import FeatureGates, GitHubAPI
 from agentplane.env import config_pb2 as env_config
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with the service config_pb2
 from agentplane.llm_ingress import config_pb2
@@ -1001,9 +1001,8 @@ def environment() -> Environment:
             basic_action_rules=(
                 AutoApproveIf.exact_actions(actions=_CALLER_ACTIONS, execution_profile_id=_CALLER_IDENTITY_PROFILE),
             ),
-            feature_gates=FeatureGates(git_smart_http=True, github_api=True),
-            github_author_timeout_seconds=5,
-            github_stack_pr_lookup_parallelism=4,
+            feature_gates=FeatureGates(git_smart_http=True),
+            github_api=GitHubAPI(author_timeout=duration_pb2.Duration(seconds=5), stack_pr_lookup_parallelism=4),
             ca_secret_name=public_coder_egress.CA_BUNDLE_NAME,
             credentials_namespace=STAGING_CREDENTIALS_NAMESPACE,
             replicas=ReplicaProfile(
