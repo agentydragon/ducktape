@@ -45,7 +45,6 @@ def test_gateway_listeners_and_ingress(scratch_app: App) -> None:
         {"fromEndpoints": [{"matchLabels": labels}], "toPorts": [{"ports": [{"port": port, "protocol": "TCP"}]}]}
         for port, labels in (
             ("18080", {**sync_labels, "k8s:io.kubernetes.pod.namespace": job["metadata"]["namespace"]}),
-            ("9100", {"app.kubernetes.io/name": "alloy-nixos", "k8s:io.kubernetes.pod.namespace": "monitoring"}),
         )
     ]
     assert len(policy["ingress"]) == len(expected)

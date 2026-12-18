@@ -39,7 +39,6 @@ from cluster.cdk8s.container_resources import container_resources
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine import container_disk_vm, domain_labels
 from cluster.cdk8s.manifest_roots import HAND_WRITTEN_ROOT
-from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.namespaces import Vpa
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, Entity, NetworkPolicy
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
@@ -253,8 +252,8 @@ def chart(app: App) -> Chart:
             namespace=NAMESPACE,
             annotations={
                 "description": (
-                    "Only monitoring Alloy node agents may scrape the CPAP guest filesystem metrics; "
-                    "the sync Job retains its existing card-bridge access."
+                    "Only the sync Job may connect, to the card bridge. The node-local Alloy scrapes "
+                    "the guest filesystem metrics as the local host."
                 )
             },
         ),
@@ -262,8 +261,9 @@ def chart(app: App) -> Chart:
         ingress=[
             # Adding ingress isolation to the virt-launcher also covers the existing
             # cpap-card Service path, whose only in-cluster client is the sync Job.
-            _SYNC.admit(_CARD.pod_port),
-            alloy_endpoints.NIXOS.admit(_GUEST_METRICS.number),
+            # No rule for metrics scraping: the gateway runs on optiplex (Talos), where
+            # alloy-talos reaches it as the local host.
+            _SYNC.admit(_CARD.pod_port)
         ],
     )
     PrometheusRule(
