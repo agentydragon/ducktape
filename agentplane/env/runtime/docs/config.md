@@ -70,17 +70,17 @@ Session hosted by this Environment Runtime. It takes effect at app-server initia
 restart Environment Runtime after changing it. When disabled, initialization opts out of
 that notification at Codex, before any frame reaches the Session journal or History.
 
-`codex_readiness` accepts these optional positive `int32` millisecond values. Omitted fields keep
-the listed defaults; each window is configured independently.
+`codex_readiness` accepts these optional positive Durations. Omitted fields keep the listed
+defaults; each window is configured independently.
 
-| Field                               | Default |
-| ----------------------------------- | ------: |
-| `exec_server_ready_timeout_ms`      | `20000` |
-| `exec_server_probe_timeout_ms`      |  `2000` |
-| `exec_server_probe_interval_ms`     |   `100` |
-| `exec_server_dependency_timeout_ms` | `30000` |
-| `app_server_start_timeout_ms`       | `90000` |
-| `app_server_initialize_timeout_ms`  | `60000` |
+| Field                            | Default |
+| -------------------------------- | ------: |
+| `exec_server_ready_timeout`      |   `20s` |
+| `exec_server_probe_timeout`      |    `2s` |
+| `exec_server_probe_interval`     | `100ms` |
+| `exec_server_dependency_timeout` |   `30s` |
+| `app_server_start_timeout`       |   `90s` |
+| `app_server_initialize_timeout`  |   `60s` |
 
 **Gotcha:** the executor readiness window starts before launch and covers the whole protocol probe; a
 failed generation is fenced and replaced. The app-server's dependency wait does not restart for that
