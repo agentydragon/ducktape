@@ -1980,6 +1980,7 @@ filegroup(
         "declarations",
         "captures",
         "abrupt",
+        "combinations",
     ]
 ]
 
