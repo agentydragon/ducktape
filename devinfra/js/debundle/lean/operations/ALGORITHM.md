@@ -612,8 +612,33 @@ execution separately. JavaScript startup has no general completion bound.
 
 ## Migration
 
-**Existing at afe81056.** [GraphState.check](Operations/Graph.lean)
-checks intent and links a candidate against the original installation.
+### One layout attempt
+
+[GraphState.check](Operations/Graph.lean) checks one settled set of
+parts at a time. The first failing guard determines the diagnostic.
+
+1. For a batch requesting preserved order, compare the proposed startup
+   sequence with the **current** layout before checking the candidate.
+2. `beforeMotion` checks graph reachability and literal routes, replays
+   placement for the accumulated moves against the original input,
+   installs templates and links the candidate with the cached original
+   link. Keep the programs, requests, parts and links from this attempt
+   together. A prepared layout carries no permission to publish.
+3. `PreparedLayout.finish` calls `checkMoveNaming` on that pair. Only
+   after it succeeds does `checkExports` use its entry comparison and
+   check the remaining original modules. A schedule refusal can therefore
+   come first even when an export also changed.
+4. The caller can retry with earlier requests retained when that changes
+   evaluation order. A retry gets its own checks. `preferRequests` compares
+   the results and proof strengths; preserve-order batches never retry.
+   A single move checks its exact target import order after selection.
+
+The [retained-request tests](retained_requests_test.mjs) exercise distinct
+failures on both attempts. Only the selected transition can advance the
+operation log. Startup and physical readback still check the final layout.
+
+### Existing proof routes
+
 [checkUnder](Operations/Schedule.lean) tries ordered placement
 or exact exchange, with additional dense, seed and linked-row routes.
 [MoveProof.holds](Operations/LegacyHolds.lean) interprets evidence.
