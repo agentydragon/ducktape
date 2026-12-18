@@ -143,8 +143,8 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
         blocked on protovalidate-py.
 - [ ] **MCP edge** (`mcp_edge/config.proto`): `*_seconds` → Duration: step 2, gate `5bfe00784e`.
 - [ ] **Policy Controller** (`policy_controller/config.proto`)
-  - [ ] `binding_sweep_interval_seconds`, `EnvironmentServicePeer.request_timeout_s` → Duration: step 2,
-        gate `edea63138b`.
+  - [ ] `binding_sweep_interval_seconds`, `EnvironmentServicePeer.request_timeout_s` → Duration: step 2 in
+        progress (#26154), gate `edea63138b`.
   - [ ] Flat Kubernetes fields (`kubernetes_enabled`, `subject_namespaces`, `accounts_namespace`,
         `environment_service`, `workload_issuer`, `workload_namespaces`) → `kubernetes`: step 2, gate `f7893cc200`.
   - [ ] `claim_owners` → `claim_owner_kinds`: step 2 in progress (#25618), gate `214209cd71`.
