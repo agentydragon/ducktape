@@ -509,7 +509,7 @@ func waitActionGroupAvailable(
 
 func actionPeer(leaf peertls.Config, address, serverURI string) map[string]any {
 	return map[string]any{
-		"target": address, "request_timeout_s": 5, "tls": *transporttesting.ClientTLS(leaf, peertls.ActionsURI, serverURI),
+		"target": address, "request_timeout": "5s", "tls": *transporttesting.ClientTLS(leaf, peertls.ActionsURI, serverURI),
 	}
 }
 

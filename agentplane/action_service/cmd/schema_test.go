@@ -22,7 +22,7 @@ const schemaBase = requiredFile + `execution_profiles:
 func svidPeer(field, server, client string) string {
 	return field + `:
   target: peer.test:8443
-  request_timeout_s: 5
+  request_timeout: 5s
   tls: {ca_file: /test/ca.pem, server_uri: "` + server + `", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "` + client + `"}
 `
 }
@@ -145,7 +145,7 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"peer presenting another service's SVID",
 			svidPeer("session_delegation_history", peertls.HistoryIngressURI, peertls.AppURI), "service_peer.caller",
 		},
-		{"peer without the Action Service SVID", "session_delegation_history: {target: \"p:1\", request_timeout_s: 5}\n", "service_peer.caller"},
+		{"peer without the Action Service SVID", "session_delegation_history: {target: \"p:1\", request_timeout: 5s}\n", "service_peer.caller"},
 		{
 			"profile selected for an Action that is not a direct tool", "action_groups:\n" + group("test-group", "mcp",
 				"    actions:\n      get: {allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"),
