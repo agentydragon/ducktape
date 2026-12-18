@@ -1301,6 +1301,55 @@ func TestAQuiescingRuntimeIsAskedAgainOnlyAtTheDeadline(t *testing.T) {
 	}
 }
 
+func restartController(r *Reconciler, c client.Client, q *fakeQuiescer) *Reconciler {
+	return &Reconciler{
+		Claims: sandboxclaims.Disabled(),
+		Kube:   NewKubernetesBackend(c, c, true), Quiescer: q,
+		States:      NewRuntimeStates(nil, r.Now),
+		Credentials: r.Credentials, Identities: r.Identities, Now: r.Now,
+		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
+	}
+}
+
+func TestLostQuiesceReplyAcrossLeaderChange(t *testing.T) {
+	r, c := runningWithRuntime(t)
+	setRunning(t, r, false)
+	first := r.Quiescer.(*fakeQuiescer)
+	first.err = context.DeadlineExceeded
+	reconcileOnce(t, r)
+	if first.calls != 1 || getSandbox(t, r).Status.QuiesceAttempt == nil {
+		t.Fatal("expected one outstanding quiesce attempt")
+	}
+	// Only the outgoing leader saw completion before losing leadership.
+	publishQuiesceStage(t, r, QuiesceQuiesced)
+
+	next := &fakeQuiescer{}
+	successor := restartController(r, c, next)
+	assertWaiting := func() {
+		t.Helper()
+		reconcileOnce(t, successor)
+		status := getSandbox(t, successor).Status
+		if status.QuiescedIncarnation != nil || status.QuiesceAttempt == nil || getPod(t, c) == nil {
+			t.Fatal("expected the successor to keep waiting for uid-pod")
+		}
+	}
+	assertWaiting()
+	publishSnapshot(t, successor, "other-pod", EnvironmentRuntimeFacts{Stage: QuiesceQuiesced})
+	assertWaiting()
+
+	// The clock has not advanced to the retry deadline.
+	publishSnapshot(t, successor, "uid-pod", EnvironmentRuntimeFacts{Stage: QuiesceQuiesced})
+	reconcileOnce(t, successor)
+	status := getSandbox(t, successor).Status
+	if sealed := status.QuiescedIncarnation; sealed == nil || *sealed != "uid-pod" || status.QuiesceAttempt != nil {
+		t.Fatal("fresh completion did not seal uid-pod and clear the attempt")
+	}
+	reconcileOnce(t, successor)
+	if getPod(t, c) != nil || next.calls != 0 {
+		t.Fatalf("expected Pod removal without replaying Quiesce, got %d successor calls", next.calls)
+	}
+}
+
 func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T) {
 	r, c := runningWithRuntime(t)
 	now := testNow
@@ -1338,13 +1387,7 @@ func TestFailedQuiesceWaitsAcrossNoStageEventsAndControllerRestart(t *testing.T)
 
 	// A controller restart and the status event from the attempt write both see the persisted deadline.
 	afterRestart := &fakeQuiescer{result: QuiesceResult{Quiescing: true}}
-	restarted := &Reconciler{
-		Claims: sandboxclaims.Disabled(),
-		Kube:   NewKubernetesBackend(c, c, true), Quiescer: afterRestart,
-		States:      NewRuntimeStates(nil, func() time.Time { return now }),
-		Credentials: r.Credentials, Identities: r.Identities, Now: func() time.Time { return now },
-		Rows: r.Rows, Namespace: r.Namespace, Templates: r.Templates,
-	}
+	restarted := restartController(r, c, afterRestart)
 	// A resume followed by another suspend continues this same Environment Runtime's quiesce operation; it does not
 	// make a new request intent that reopens the per-incarnation retry budget.
 	setRunning(t, r, true)
