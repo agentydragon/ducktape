@@ -59,7 +59,7 @@ Connection = Callable[[int, asyncio.StreamWriter], Awaitable[None]]
     ],
 )
 def test_thread_view_preserves_typed_or_historical_harness(
-    spec: dict[str, object], historical_harness: str | None, want: session_pb2.Harness.ValueType | None
+    spec: dict[str, object], historical_harness: str | None, want: session_pb2.Harness | None
 ) -> None:
     attachment: dict[str, object] = {"spec": spec}
     if historical_harness is not None:
@@ -369,7 +369,7 @@ async def test_app_config_client_decodes_generated_proto_json() -> None:
         presets_response = await client.presets()
 
     assert catalog.models[0].display_name == "Model A"
-    assert catalog.harnesses == {"HARNESS_CODEX": ["model-a"]}
+    assert catalog.harnesses == {session_pb2.HARNESS_CODEX: ["model-a"]}
     (preset,) = presets_response.presets
     thread = presets_response.thread_presets[preset.thread_preset]
     assert thread.harness == session_pb2.HARNESS_CODEX

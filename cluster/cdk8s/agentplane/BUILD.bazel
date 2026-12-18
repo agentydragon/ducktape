@@ -1876,6 +1876,7 @@ py_test(
         "//agentplane/proto:session_pb2",
         "//cluster/cdk8s/ollama:backend",
         "//model_catalog:catalog",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
