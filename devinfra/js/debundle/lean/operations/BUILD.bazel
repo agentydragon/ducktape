@@ -3107,6 +3107,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
+        "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.literalWriterSite",
