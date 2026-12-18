@@ -174,6 +174,20 @@ Known gaps from the API review:
 - "Exactly one" rules stated only in comments → `oneof`s.
 - Environment/Identity references in many shapes → resource names (AIP-122).
 
+## Agentplane service identities
+
+- [ ] **Rename the SPIFFE IDs to match the services that present them.** Gate: the ongoing service reshuffles are
+      done. Today the names have drifted:
+  - the Environments Service serves and dials as `spiffe://agentplane/sandbox-controller`;
+  - the Session Dispatcher serves as `session-dispatcher` but dials as `sessions`;
+  - `environments` and `runner-gateway` are in the Go URI list, but no Certificate carries them;
+  - the `agentplane.runner_gateway.dispatcher` proto package
+    (`session_dispatcher/dispatcher/api/session/session_dispatcher.proto`) is stale.
+
+  Then rename the IDs and update `net/peertls/service_id.proto`'s list, the `ClientTLS.server_uri` pattern
+  (`net/peertls/config.proto`), the `net/peertls/credentials.go` constants, and every pin (config CEL rules, cdk8s
+  Certificates and settings, tests).
+
 ## Forgejo leftovers
 
 Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
