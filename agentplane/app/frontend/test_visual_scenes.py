@@ -821,8 +821,31 @@ async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneF
     await view.page.wait_for_function("() => document.fullscreenElement !== null")
     full = view.page.locator(".ui-mermaid-stage:fullscreen img")
     await expect(full).to_be_visible()
-    assert await full.evaluate("img => img.getBoundingClientRect().width") == pytest.approx(sizes[0]["natural"], abs=1)
+    # fitOnInit scales the whole diagram into the viewport.
+    viewport_size = view.page.viewport_size
+    assert viewport_size is not None
+    fitted = await full.evaluate(
+        "img => { const r = img.getBoundingClientRect(); return {x: r.x, y: r.y, right: r.right, bottom: r.bottom}; }"
+    )
+    assert fitted["x"] >= -1
+    assert fitted["y"] >= -1
+    assert fitted["right"] <= viewport_size["width"] + 1
+    assert fitted["bottom"] <= viewport_size["height"] + 1
     await view.capture(name="full_size")
+    # Wheel zoom enlarges the diagram; dragging pans it.
+    center_x = (fitted["x"] + fitted["right"]) / 2
+    center_y = (fitted["y"] + fitted["bottom"]) / 2
+    await view.page.mouse.move(center_x, center_y)
+    await view.page.mouse.wheel(0, -120)
+    await view.page.wait_for_function(
+        "(width) => document.querySelector('.ui-mermaid-stage:fullscreen img').getBoundingClientRect().width > width + 1",
+        arg=fitted["right"] - fitted["x"],
+    )
+    panned_x = await full.evaluate("img => img.getBoundingClientRect().x")
+    await view.page.mouse.down()
+    await view.page.mouse.move(center_x - 120, center_y, steps=5)
+    await view.page.mouse.up()
+    assert await full.evaluate("img => img.getBoundingClientRect().x") < panned_x - 50
     await toggles.first.click()
     await view.page.wait_for_function("() => document.fullscreenElement === null")
 

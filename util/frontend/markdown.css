@@ -182,19 +182,14 @@
   position: absolute;
   top: 0.25rem;
   right: 0.25rem;
+  z-index: 1;
 }
 
-/* Fullscreen shows the diagram at natural size on the body background; margin auto centers it
-   while keeping oversized diagrams scrollable from their first pixel. */
+/* The fullscreen stage is only the backdrop; react-zoom-pan-pinch fits, pans and zooms
+   the diagram inside it. */
 .ui-mermaid-stage:fullscreen {
   background: var(--mantine-color-body);
-  display: flex;
-  overflow: auto;
-}
-
-.ui-mermaid-stage:fullscreen .ui-mermaid-image {
-  margin: auto;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .ui-mermaid-stage:fullscreen img {
