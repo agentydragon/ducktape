@@ -1,6 +1,6 @@
 # Lean debundler design review
 
-IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. Prioritize [practical validation](../operations/PLAN.md#task-dag). **D1** is a [research objective](../operations/PLAN.md#research-client-interaction-equivalence). Use the [small specs](../operations/PLAN.md#small-specs) to choose which model changes come next.
+IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. Follow the [plain library priorities](../operations/PLAN.md#current-priorities) and [feature ladder](../operations/FEATURE_LADDER.md). **D1** is a [research objective](../operations/PLAN.md#research-client-interaction-equivalence). Use the [small specs](../operations/PLAN.md#small-specs) to choose which model changes come next.
 
 ## Architecture and order of work
 
