@@ -429,10 +429,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /etc/agentplane-egress-ca/ca-certificates.crt
         auth:
-          mode: spiffe
           cert_file: /var/run/agentplane-svid/tls.crt
           key_file: /var/run/agentplane-svid/tls.key
       max_connect_refusal_body_bytes: 65536

@@ -296,8 +296,6 @@ def test_runner_clients_use_loopback_and_the_launcher_relay_accepts_guest_connec
         volume for volume in staging_runner_pod["volumes"] if volume["name"] == "egress-sidecar-settings"
     )
     assert sidecar_settings_volume["configMap"]["name"] == f"{runner_name}-postgres"
-    assert runner_settings["proxy"]["transport"]["mode"] == "tls"
-    assert runner_settings["proxy"]["transport"]["auth"]["mode"] == "spiffe"
     listener = runner_settings["platform_routes"]["listen_address"]
     assert listener == f"127.0.0.1:{PLATFORM_ROUTES_PORT}"
     assert launcher_settings["platform_routes"]["listen_address"] == f"0.0.0.0:{PLATFORM_ROUTES_PORT}"

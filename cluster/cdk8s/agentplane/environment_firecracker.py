@@ -89,10 +89,8 @@ class EnvironmentFirecrackerTemplate(Construct):
             platform_routes=platform_routes.listener(*platform_routes.runner_routes(namespace), listen_host="0.0.0.0"),
             workload_routes=workload_routes.sidecar_routes(namespace),
             proxy_transport=ProxyTransport(
-                mode="tls",
                 ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
                 auth=ProxyAuth(
-                    mode="spiffe",
                     cert_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt"),
                     key_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key"),
                 ),

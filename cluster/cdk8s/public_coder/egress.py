@@ -80,11 +80,8 @@ def add_relay_settings(scope: Construct) -> PodWiring:
             max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=GATEWAY.authority,
             transport=ProxyTransport(
-                mode="tls",
                 ca_file=str(_TRUST_DIR / egress.CA_BUNDLE_KEY),
-                auth=ProxyAuth(
-                    mode="spiffe", cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")
-                ),
+                auth=ProxyAuth(cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")),
             ),
         ),
         platform_routes=platform_routes.listener(platform_routes.egress_rules(GATEWAY.pods.namespace)),

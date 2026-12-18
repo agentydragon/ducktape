@@ -50,9 +50,7 @@ def sidecar_proxy(address: str, *, ca_file: Path, certificate: tuple[Path, Path]
     return Proxy(
         address=address,
         transport=ProxyTransport(
-            mode="tls",
-            ca_file=str(ca_file),
-            auth=ProxyAuth(mode="spiffe", cert_file=str(cert_file), key_file=str(key_file)),
+            ca_file=str(ca_file), auth=ProxyAuth(cert_file=str(cert_file), key_file=str(key_file))
         ),
         connect_handshake_timeout=Duration(seconds=10),
         max_connect_refusal_body_bytes=64 * 1024,
