@@ -54,10 +54,12 @@ provisioning, and the SeaweedFS tenant grant for the namespace are removed as we
 5. Restore the OpenClaw replica count, restore state from the Restic repository, and wire
    the backup back up.
 6. Restore the Authentik proxy route: the HTTPRoute in `authentik/proxy_routes.py` (600s
-   timeout), the `public-coder-agent-sso.yaml` blueprint and its embedded-outpost entry.
-7. Restore the Matrix bot: its password Secret and the provisioner's bot upsert, from the git
-   history of `cluster/provisioners/matrix_user_provisioner/`, and reactivate
-   `@public-coder-agent:allegedly.works` through the Synapse admin API.
+   timeout), and the `public-coder-agent-sso.yaml` blueprint (application and proxy provider)
+   from git history, with its embedded-outpost entry.
+7. Add a Matrix bot: a `Bot` in the provisioner's `BOTS`
+   (`cluster/provisioners/matrix_user_provisioner/`) and its password Secret on the Job.
+   `@public-coder-agent:allegedly.works` was deactivated and erased on 2026-12-18, and Synapse
+   does not reuse deactivated user IDs, so pick a new localpart.
 
 The OpenClaw image workflow and smoke script are parked in
 `cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`:
