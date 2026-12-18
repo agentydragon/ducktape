@@ -68,7 +68,11 @@ func actionDetail(action *action_servicepb.Action) (string, error) {
 		return "", err
 	}
 	validation := action.GetInputSchemaValidation()
-	status := actionEnumText(validation.GetStatus().String(), "INPUT_SCHEMA_VALIDATION_STATUS_")
+	// A missing InputSchemaValidation means Agentplane could not inspect the schema.
+	status := "unknown"
+	if validation != nil {
+		status = actionEnumText(validation.GetStatus().String(), "INPUT_SCHEMA_VALIDATION_STATUS_")
+	}
 	if validation.GetDetail() != "" {
 		status += ": " + validation.GetDetail()
 	}
