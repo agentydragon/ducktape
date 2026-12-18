@@ -70,7 +70,7 @@ async def run_runtime_with_history(
             observe_control=False,
             controller_credentials=environment_service.channel_credentials(SANDBOX_CONTROLLER_URI),
             incarnation_uid=sandbox.pod_uid,
+            on_bound=lambda: environment_service.wait_for_runner(sandbox_control, sandbox),
         ) as started,
     ):
-        await environment_service.wait_for_runner(sandbox_control, sandbox)
         yield started

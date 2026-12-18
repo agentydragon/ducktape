@@ -133,8 +133,8 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		t.Fatal("test inventory did not sync")
 	}
 	ca := transporttesting.NewCA(t)
-	certificate := ca.Issue(t, peertls.SessionDispatcherURI)
-	serverTLS, err := certificate.WorkloadServerTLSConfigWithServices(peertls.SessionDispatcherURI, true)
+	certificate := ca.Issue(t, peertls.RuntimeProxyURI)
+	serverTLS, err := certificate.WorkloadServerTLSConfigWithServices(peertls.RuntimeProxyURI, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func newDeliveryFixture(t *testing.T) *deliveryFixture {
 		catalog: &observedCatalog{Inventory: catalog},
 		sender: &dispatcher.HarnessHostClient{
 			Namespace: namespace, Timeout: 5 * time.Second, TargetTemplate: target,
-			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.SessionDispatcherURI),
+			GatewayTLS: ca.IssueClientTLS(t, peertls.SessionsURI, peertls.RuntimeProxyURI),
 		},
 	}
 }
