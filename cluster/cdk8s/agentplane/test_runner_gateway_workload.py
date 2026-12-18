@@ -59,6 +59,7 @@ def test_dispatcher_serves_and_dials_with_its_respective_identities(
     env = {entry["name"]: entry for entry in container["env"] if entry["name"].startswith("AGENTPLANE_SESSIONS_")}
     assert env.keys() <= {runner_gateway_workload.CONFIG_FILE_ENV, runner_gateway_workload.DATABASE_URL_ENV}
     settings = mounted_settings.sessions(docs)
+    assert settings["runtime_gateway_default"] is True
 
     rpc = settings["rpc"]
     auth = one(rpc["auth"])
