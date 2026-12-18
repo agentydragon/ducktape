@@ -11,18 +11,20 @@ Public Coder OpenClaw is paused while model-limit ownership is being simplified.
 Nothing of the app runs in the cluster. The KubeVirt devbox, its disposable Bazel
 cache, the devbox SSH route, the public-coder Iron proxy, and the Haku Kubernetes API
 proxy are retired. The namespace no longer holds the OpenClaw state, diagnostics or
-SSH audit-recording PVCs (checked 2026-12-18); the paused VolSync ReplicationSource for
-`public-coder-agent-state-v2` (`spec.paused`) still points at its Restic repository.
+SSH audit-recording PVCs (checked 2026-12-18). The last state snapshot (2026-10-09) is a Restic
+repository in the SeaweedFS bucket `public-coder-agent-backups`; the bucket, its IAM identity and
+key are retained outside Kubernetes, and the Restic password is `backup/repository.sops.yaml`.
 
 `public_coder/app.py` still renders the app into `cluster/parked/public-coder-agent/app`,
-but no Flux Kustomization applies it. The backup owner is suspended. The
+but no Flux Kustomization applies it; `public_coder/backup.py` likewise renders the retired
+backup into `backup/`. The
 `public-coder-agent-access` owner (`cluster/generated/agents/public-coder-agent/access/`)
 stays active: it owns the Namespace and Roles that Haku and Agentplane Sandboxes still read.
 
 To resume, move the app directory back under `cluster/k8s`, add a Flux Kustomization for
 it in `generate_manifests.py`, and drop the parked annotation, per `cluster/AGENTS.md`;
 restore the OpenClaw replica count, restore state from the Restic repository, and
-unsuspend the backup. The OpenClaw image workflow and smoke script are parked in
+wire the backup back up (its `Bucket` adopts the existing bucket). The OpenClaw image workflow and smoke script are parked in
 `cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`: port
 it to an entry in `devinfra/ci/nix_images.json` (smoke script as its `smoke`, its paths added to
 `.github/workflows/nix-images.yml`), then publish a fresh image before resuming. Ensure the rebuilt image contains the gRPC-capable `agentplane` CLI and verify
@@ -42,7 +44,7 @@ that Haku and Agentplane Sandboxes still use remain owned by `public-coder-agent
 | Directory | Contents                                                                                                             |
 | --------- | -------------------------------------------------------------------------------------------------------------------- |
 | `app/`    | Namespace, OpenClaw Deployment, config, state/diagnostics/retained-recordings PVCs, credentials, and NetworkPolicies |
-| `backup/` | Paused VolSync backup definition and retained repository                                                             |
+| `backup/` | Retired VolSync backup definition and the Restic password                                                            |
 
 The repository-owned tooling guide is <TOOLING.md>: which local, GitHub, AIQuota and ClickHouse
 surfaces to prefer, and how Agentplane egress mediates them.
