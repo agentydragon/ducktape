@@ -38,7 +38,7 @@ Session: the controller calls `EnvironmentRuntime.Quiesce` through the
 `status.quiescedIncarnation`. `runner_security` selects the Controller's own direct observer credentials;
 `runner_gateway_target` and `runner_gateway_tls` configure its outbound lifecycle call to
 Environments in staging.
-`identity_claims` is a required setting (`mode: disabled`, or `enabled` with `request_timeout_s` and `sync_interval_s`) for the Sandboxes' claims on their Identities; see [SPEC](SPEC.md#identity).
+`identity_claims` is a required setting (`disabled: {}`, or `enabled` with `request_timeout` and `sync_interval`; the deprecated `mode` string is still read) for the Sandboxes' claims on their Identities; see [SPEC](SPEC.md#identity).
 Storage layouts, compatible attachments and retained identities: [Sandbox storage](../docs/sandbox_storage.md).
 
 Each incarnation runs with the Sandbox's `WorkloadCredential`, which the controller requests
