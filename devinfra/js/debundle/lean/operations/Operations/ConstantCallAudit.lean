@@ -26,6 +26,17 @@ private theorem Write.step {s u next} (write : Write s u next) :
       if n < cost then .fuel else .ok .normal (linkState w d next) := by
   cases write with
   | lexical lex r value => exact ⟨2, LexicalExchange.postWrite r lex value⟩
+  | @varLiteral id env x rhs dest old v bound live lit =>
+    refine ⟨2, ?_⟩
+    intro w d n
+    match n with
+    | 0 | 1 => rfl
+    | k+2 =>
+      have active : ({linkState w d s with region := id+1}).cellAt dest = some ⟨some old, true⟩ := live
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
+        evalExpr_literalValue lit, pure_bind, modifyState, M.bind_apply, SharedPrefix.writeLive bound active,
+        show ¬k+2 < 2 by omega, ↓reduceIte]
+      rfl
   | @assign id env x rhs dest old v bound live lit =>
     refine ⟨3, ?_⟩
     intro w d n

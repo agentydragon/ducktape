@@ -15,6 +15,10 @@ inductive Write (s : State World.probe) : LinkedUnit → State World.probe → P
   | lexical {id : Nat} {kind : DeclKind} {x : Name} {e : Expr} {env : Env} (lex : kind ≠ .var) (r : SharedPrefix.ResolvedWrite env x e)
       {v} (value : SharedPrefix.Source.Value s r.source v) :
       Write s (id, .decl kind x e, env) {s.assign r.dest v with region := 0}
+  | varLiteral {id : Nat} {env : Env} {x : Name} {rhs : Expr} {dest : Addr} {old v : Val}
+      (bound : env.vars.lookup x = some dest) (live : s.cellAt dest = some ⟨some old, true⟩)
+      (lit : rhs.literalValue? = some v) :
+      Write s (id, .decl .var x rhs, env) {s.assign dest v with region := 0}
   | assign {id : Nat} {env : Env} {x : Name} {rhs : Expr} {dest : Addr} {old v : Val} (bound : env.vars.lookup x = some dest)
       (live : s.cellAt dest = some ⟨some old, true⟩) (lit : rhs.literalValue? = some v) :
       Write s (id, .expr (.assign (.var x) rhs), env) {s.assign dest v with region := 0}
@@ -64,6 +68,19 @@ private structure Row (s : State World.probe) (u : LinkedUnit) where
   write : Write s u budget.next
 
 private def row? (s : State World.probe) : (u : LinkedUnit) → Option (Row s u)
+  | (id, .decl .var x rhs, env) => do
+    let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+    let ⟨v, lit⟩ ← rhs.literalValue?.attach
+    match live : s.cellAt dest with
+    | some ⟨some old, true⟩ =>
+      return ⟨⟨4, {s.assign dest v with region := 0}, by
+        intro fuel w _ d
+        match fuel with
+        | 0 | 1 => rfl
+        | n+2 =>
+          simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
+          exact SharedPrefix.varLiteral (s := linkState w d s) bound live lit n⟩, .varLiteral bound live lit⟩
+    | _ => none
   | (id, .decl kind x e, env) => do
     let .isTrue lex := (inferInstance : Decidable (kind ≠ .var)) | none
     let r ← SharedPrefix.resolve? env x e
