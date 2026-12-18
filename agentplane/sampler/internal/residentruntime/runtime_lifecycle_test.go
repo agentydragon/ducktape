@@ -625,7 +625,7 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ShutdownDrain: durationpb.New(time.Duration(drainSeconds) * time.Second),
 		Executor:    &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)}},
-		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}}},
+		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
 		Models: map[string]*samplerconfig.Model{"fixture-model": {
 			Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")},
 			ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""},

@@ -179,7 +179,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `*_seconds`, `*_ms`, `*_s`, `Model.response_header_timeout_seconds` → Duration: step 2 in progress (#26162), gate `da2a898c4b`.
   - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
   - [ ] `keep_http_bodies_after_export`, `omit_http_body_capture` → `http_body_capture`: step 2, gate `3522117336`.
-  - [ ] `Auth.type`, `credential`, `credential_file` → method oneof: step 2 in progress (#26183), gate `aa11f5ed33`.
   - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] **Dispatcher API enum prefixes** (`session_dispatcher/dispatcher/api/session/session_dispatcher.proto`,

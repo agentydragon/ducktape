@@ -11,7 +11,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	delegationpb "github.com/agentydragon/ducktape/agentplane/proto/delegation"
 	identitypb "github.com/agentydragon/ducktape/agentplane/proto/identity"
-	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 )
@@ -23,9 +23,10 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 	if err := os.WriteFile(tokenFile, []byte("test-workload-token\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	connection := func(kind string) *samplerconfig.Connection {
-		return &samplerconfig.Connection{BaseUrl: proto.String("https://llm-ingress.test"), Auth: &samplerconfig.Auth{Type: proto.String(kind), CredentialFile: proto.String(tokenFile)}}
+	connection := func(auth *samplerconfig.Auth) *samplerconfig.Connection {
+		return &samplerconfig.Connection{BaseUrl: proto.String("https://llm-ingress.test"), Auth: auth}
 	}
+	ingress := testsupport.AgentplaneIngressAuthFile(tokenFile)
 	identity := &identitypb.Identity{Name: "test-session-identity", Uid: "test-identity-uid"}
 	const sessionID = "00000000-0000-4000-8000-000000000042"
 	attribution := providerAttribution{
@@ -33,7 +34,7 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 		StepID: "00000000-0000-4000-8000-000000000043", AttemptID: "00000000-0000-4000-8000-000000000044", AttemptNo: 2,
 	}
 
-	authorization, headers, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), attribution)
+	authorization, headers, err := providerAuthorization(connection(ingress), attribution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,14 +61,14 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 	}
 	incomplete := attribution
 	incomplete.AttemptNo = 0
-	if _, _, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), incomplete); err == nil {
+	if _, _, err := providerAuthorization(connection(ingress), incomplete); err == nil {
 		t.Fatal("Agentplane ingress accepted a call that does not name its attempt")
 	}
 
-	if _, _, err := providerAuthorization(connection(samplersettings.AuthTypeAgentplaneIngress), providerAttribution{SessionID: sessionID}); err == nil {
+	if _, _, err := providerAuthorization(connection(ingress), providerAttribution{SessionID: sessionID}); err == nil {
 		t.Fatal("Agentplane ingress accepted a Session without its execution Identity")
 	}
-	authorization, headers, err = providerAuthorization(connection(samplersettings.AuthTypeBearer), attribution)
+	authorization, headers, err = providerAuthorization(connection(testsupport.BearerAuthFile(tokenFile)), attribution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,7 @@ func TestProviderAuthorizationDelegatesOnlyForAnIdentityOnTheAgentplaneIngress(t
 func TestProviderAuthorizationUsesCentralSamplerSVIDAndRetainsTypedDelegation(t *testing.T) {
 	connection := &samplerconfig.Connection{
 		BaseUrl: proto.String("https://llm-ingress.test"),
-		Auth:    &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAgentplaneIngress)},
+		Auth:    testsupport.AgentplaneIngressAuth(),
 		Tls: &peertlsconfig.ClientTLS{
 			CaFile: proto.String("/run/agentplane/ca.pem"), ServerUri: proto.String(peertls.LLMIngressURI),
 			CertFile: proto.String("/run/agentplane/svid/tls.crt"), KeyFile: proto.String("/run/agentplane/svid/tls.key"), ClientUri: proto.String(peertls.CentralSamplerURI),

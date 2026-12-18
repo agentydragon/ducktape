@@ -20,7 +20,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/residentruntime"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
-	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/storetest"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/migrations"
@@ -425,7 +424,7 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 			const newModel = "chatgpt-sub/oai-responses/fixture-new"
 			connection := &samplerconfig.Connection{
 				BaseUrl: proto.String("https://ingress.example.test"),
-				Auth:    &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAgentplaneIngress)},
+				Auth:    testsupport.AgentplaneIngressAuth(),
 			}
 			old := cloneModel(settings.Models["test-model"])
 			old.Connection, old.ProviderModel = proto.String("fixture-ingress"), proto.String(oldModel)

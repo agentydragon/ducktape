@@ -2,6 +2,7 @@ package settings
 
 import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 )
@@ -13,10 +14,10 @@ func fixtureConfig() *samplerconfig.Settings {
 		EnvironmentNamespace: proto.String("fixture"),
 		Models:               map[string]*samplerconfig.Model{"test-model": responsesModel()},
 		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String("https://model.invalid"), Auth: &samplerconfig.Auth{Type: proto.String(AuthTypeBearer), Credential: proto.String("test-credential")}},
+			"provider": {BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential")},
 			"anthropic": {
 				BaseUrl: proto.String("https://anthropic.invalid"),
-				Auth:    &samplerconfig.Auth{Type: proto.String(AuthTypeAnthropicAPIKey), Credential: proto.String("test-anthropic-key")},
+				Auth:    testsupport.AnthropicAPIKeyAuth("test-anthropic-key"),
 			},
 		},
 		DatabaseUrl: proto.String("postgresql://fixture.invalid/sampler"),

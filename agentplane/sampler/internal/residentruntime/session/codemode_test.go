@@ -833,7 +833,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 	}
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
 		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String("https://provider.invalid"), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
+			"provider": {BaseUrl: proto.String("https://provider.invalid"), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
 		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {

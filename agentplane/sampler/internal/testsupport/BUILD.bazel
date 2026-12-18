@@ -6,6 +6,7 @@ go_library(
     name = "testsupport",
     srcs = [
         "anthropic.go",
+        "auth.go",
         "sampler.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport",

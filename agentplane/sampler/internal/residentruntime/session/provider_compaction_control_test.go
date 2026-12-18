@@ -54,7 +54,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			config.AnthropicMessages.Compaction = &samplerconfig.AnthropicCompaction{MaxTokens: proto.Int32(1000)}
 			connection := &samplerconfig.Connection{
 				BaseUrl: proto.String("https://provider.example.invalid"),
-				Auth:    &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAnthropicAPIKey), Credential: proto.String("fixture-key")},
+				Auth:    testsupport.AnthropicAPIKeyAuth("fixture-key"),
 			}
 			if api == protocol.APIStyleChatCompletions {
 				config = &samplerconfig.Model{
@@ -64,7 +64,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 						Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Handoff: {{.Summary}}")},
 					},
 				}
-				connection.Auth.Type = proto.String(samplersettings.AuthTypeBearer)
+				connection.Auth = testsupport.BearerAuth("fixture-key")
 			}
 			conversation, err := store.Read(t.Context(), owner)
 			if err != nil {

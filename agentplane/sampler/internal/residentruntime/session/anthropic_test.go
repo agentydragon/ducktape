@@ -144,7 +144,7 @@ func TestAnthropicRequestLoggingFailurePreventsDispatch(t *testing.T) {
 	config := testsupport.AnthropicTestConfig()
 	settings := fixtureSettings()
 	settings.Models = map[string]*samplerconfig.Model{session.Model: config}
-	settings.Connections = map[string]*samplerconfig.Connection{"anthropic": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeAnthropicAPIKey), Credential: proto.String("fixture-key")}}}
+	settings.Connections = map[string]*samplerconfig.Connection{"anthropic": {BaseUrl: proto.String(server.URL), Auth: testsupport.AnthropicAPIKeyAuth("fixture-key")}}
 	if _, err := store.DB().ExecContext(t.Context(), `ALTER TABLE sampler_intent ADD CONSTRAINT reject_test_intent CHECK (false)`); err != nil {
 		t.Fatal(err)
 	}

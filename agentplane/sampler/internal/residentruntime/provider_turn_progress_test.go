@@ -15,6 +15,7 @@ import (
 
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -141,7 +142,7 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		ProviderResponseHeaderTimeout: durationpb.New(time.Duration(headerSeconds) * time.Second),
 		ProviderIdleTimeout:           durationpb.New(time.Duration(idleSeconds) * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
+			"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
 		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
@@ -321,7 +322,7 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 	global, extended := 1, 5
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ProviderResponseHeaderTimeout: durationpb.New(time.Duration(global) * time.Second),
-		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}}},
+		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: testsupport.BearerAuth("fixture-credential")}},
 		Models:      map[string]*samplerconfig.Model{"fixture-model": {Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"), ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeout: durationpb.New(time.Duration(extended) * time.Second)}},
 	}}
 	runtime := New(store, settings, fakeCodeHost(t))

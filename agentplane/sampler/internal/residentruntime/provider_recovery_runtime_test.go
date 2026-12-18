@@ -36,7 +36,7 @@ func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettin
 	return samplersettings.Settings{Settings: &samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(int32(maxLiveSessions)), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
-			"provider": {BaseUrl: proto.String(baseURL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
+			"provider": {BaseUrl: proto.String(baseURL), Auth: testsupport.BearerAuth("fixture-credential")},
 		},
 		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
