@@ -157,6 +157,8 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2, gate `c2fcc2934d`.
 - [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2,
       gate `c97ee25c46`.
+- [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
+      (`sandbox_controller.py` writes `enabled`) once every `environments` pod runs step 1.
 - [ ] **History** (`history_service/config.proto`)
   - [ ] `*_s` → Duration: step 2 in progress (#26148), gate `da2a898c4b`.
   - [ ] `http_body_retention` → `retain_http_bodies`: step 2, gate `49d6ef864b`.
