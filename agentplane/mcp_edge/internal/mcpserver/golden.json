@@ -159,7 +159,7 @@
   },
   {
    "max_wait_seconds": 30.0,
-   "direct_wait_seconds": 60.0,
+   "direct_wait_seconds": 30.0,
    "core": [
     {
      "rpc": "GetActionPolicy",

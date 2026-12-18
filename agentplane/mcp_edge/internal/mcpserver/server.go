@@ -40,7 +40,7 @@ type Options struct {
 	// MaxWaitSeconds bounds wait.wait_seconds.
 	MaxWaitSeconds float64
 	// DirectWaitSeconds is how long a direct tool call waits for its Action to finish before answering with the
-	// request to wait on; at most MaxWaitSeconds.
+	// request to wait on; at most MaxWaitSeconds, which the settings validation enforces.
 	DirectWaitSeconds float64
 	// ResourceMetadataURL is the protected resource metadata a refused request's challenge names; empty names none.
 	ResourceMetadataURL string
@@ -58,7 +58,7 @@ func NewHandler(core pb.ActionServiceClient, verifier auth.TokenVerifier, option
 		docsURL:           options.DocsURL,
 		docsTimeout:       options.DocsTimeout,
 		maxWaitSeconds:    options.MaxWaitSeconds,
-		directWaitSeconds: min(options.DirectWaitSeconds, options.MaxWaitSeconds),
+		directWaitSeconds: options.DirectWaitSeconds,
 	}
 	schemaCache := mcp.NewSchemaCache()
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
