@@ -83,6 +83,13 @@ existing dispatched-request rules; continuation never replays a tool effect.
 
 ## WebSocket path
 
+**Model:** a provider call stays one request and its response: one `response.create` frame and its events
+through `response.completed`. The socket is transport, like a pooled HTTP connection: the resident Session's
+driver owns it outside any attempt, and one call runs on it at a time. A refused handshake counts as a refusal
+before the stream (one full resend); a socket lost during a call follows the dispatched-request rules for a
+transport loss, and the next call opens a new socket and sends in full. LiteLLM already logs each frame as its own
+call, so the pairing holds in Langfuse too.
+
 Every hop needs work:
 
 1. **Sampler:** WebSocket client per Session and connection; reconnect before the 60-minute
@@ -130,7 +137,7 @@ Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full
 1. HTTP continuation for stored routes: continuation rule, attempt record, fallback, tests
    against a fake provider. Exit: a tool round trip on a fake provider sends only new items,
    and `previous_response_not_found` recovers with one full request.
-2. Opt a direct API route in on staging; compare request bytes and LiteLLM's logged input.
+2. Opt the direct OpenAI API routes in on staging; compare request bytes and LiteLLM's logged input.
 3. WebSocket design review (attribution per frame, ingress relay), then sampler client, ingress
    relay and LiteLLM route config. Exit: a fake upstream behind real ingress and LiteLLM sees
    only new items, with Session and step attribution on each logged turn.
