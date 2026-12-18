@@ -10,8 +10,8 @@ go_library(
     srcs = [
         "compaction.go",
         "config.go",
-        "continuation.go",
         "context.go",
+        "continuation.go",
         "observations.go",
         "provider.go",
         "responses.go",
