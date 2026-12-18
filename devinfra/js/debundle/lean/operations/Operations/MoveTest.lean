@@ -898,22 +898,6 @@ open CoreJS.HoistedFunctionLink
 
 open PrivateRegistrationFixture
 
-/-- Inspect the real argument stack. Equal numeric inputs need not
-consume the same number of steps before the outer dispatch. -/
-private def numericRequest {p : Program} {link : CheckedLink p World.probe []}
-    (a : MachinePrivate.Request link 98) :
-    IO (Nat × Val × Val × State World.probe) := do
-  unless a.call.rest.length == 1 do throw (IO.userError "wrong numeric suffix length")
-  have _ending := a.program
-  let site := a.call.site
-  let fuel := a.call.spare
-  let t := a.state
-  let [arg] := site.args | throw (IO.userError "wrong numeric argument count")
-  let .ok value _ := Machine.call fuel site.callee .undef site.args t
-    | throw (IO.userError "identity call stopped at actual budget")
-  unless value == arg do throw (IO.userError "identity did not return its numeric argument")
-  return (fuel, site.callee, arg, t)
-
 private def hiddenCell (link : CheckedLink p World.probe []) : IO Addr := do
   let some row := (unitsOf link.linked).find? (fun u => u.stmt matches .decl .const "hidden" _)
     | throw (IO.userError "missing hidden declaration")
@@ -931,17 +915,18 @@ private def testNumericChain : IO Unit := do
     let actual ← IO.ofExcept (checkProbePair p moved.layout.installed)
     let l ← IO.ofExcept (MachinePrivate.request actual.before 98 1)
     let r ← IO.ofExcept (MachinePrivate.request actual.after 98 1)
-    let (n, f, x, s) ← numericRequest l
-    let (m, g, y, t) ← numericRequest r
-    unless f == g && x == .num 2 && y == expected && m < n do
-      throw (IO.userError "wrong numeric call, argument or residual budget")
+    unless l.call.site.callee == r.call.site.callee && r.call.spare < l.call.spare do
+      throw (IO.userError "wrong numeric callee or residual budget")
     let hidden ← hiddenCell actual.before
     unless (← hiddenCell actual.after) == hidden do throw (IO.userError "moved hidden cell")
     let before ← IO.ofExcept (MachinePrivate.ending (n := 85) l hidden)
     let after ← IO.ofExcept (MachinePrivate.ending (n := 85) r hidden)
+    unless l.call.site.args == [.num 2] && r.call.site.args == [expected] &&
+        before.value == .num 2 && after.value == expected do
+      throw (IO.userError "identity did not return its numeric argument at the reached budget")
     let paired := MachinePrivate.compare before after hidden (.bool true)
     if expected == .num 2 then
-      let some ⟨_⟩ := StateMatch.probe t (s.assign hidden (.bool true))
+      let some ⟨_⟩ := StateMatch.probe r.state (l.state.assign hidden (.bool true))
         | throw (IO.userError "numeric dispatch changed more than the private cell")
       let _paired ← IO.ofExcept paired
       let some roots := PrivateRoot.check actual hidden | throw (IO.userError "private numeric export")
