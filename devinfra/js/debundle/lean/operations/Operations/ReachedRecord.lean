@@ -15,10 +15,10 @@ inductive Input (env : Env) (s : State World.probe) : Expr → Val → Prop wher
   | binding {x v} (read : ∀ w d, readVar env x (linkState w d s) = .ok v (linkState w d s)) :
       Input env s (.var x) v
 
-private def input? (env : Env) (s : State World.probe) (e : Expr) : Option ((v : Val) × PLift (Input env s e v)) := do
-  match ← SharedPrefix.resolveSource? env e with
-  | .literal v hit => return ⟨v, ⟨.literal hit⟩⟩
-  | .alias x addr bound =>
+private def input? (env : Env) (s : State World.probe) :
+    (e : Expr) → Option ((v : Val) × PLift (Input env s e v))
+  | .var x => do
+    let ⟨addr, bound⟩ ← SharedPrefix.binding? env none x
     match live : s.cellAt addr with
     | some ⟨some v, _⟩ =>
       return ⟨v, ⟨.binding (by
@@ -27,6 +27,9 @@ private def input? (env : Env) (s : State World.probe) (e : Expr) : Option ((v :
         simp only [readVar, bound, M.bind_apply, getState, cell]
         rfl)⟩⟩
     | _ => none
+  | e => do
+    let ⟨v, hit⟩ ← e.literalValue?.attach
+    return ⟨v, ⟨.literal hit⟩⟩
 
 /-- Ordered definitions on one fresh object. A repeated name uses the state
 left by the preceding definition, as does the eventual descriptor lookup. -/
