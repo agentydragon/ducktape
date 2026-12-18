@@ -30,6 +30,7 @@ from cluster.cdk8s.agentplane import (
     platform_routes,
     runner_gateway,
     staging,
+    workload_tls,
 )
 from cluster.cdk8s.agentplane.egress import (
     BASIC_POLICY,
@@ -100,7 +101,7 @@ def test_staging_requires_the_tls_hop(staging_manifests: list[dict[str, Any]]) -
     assert admin(staging.ENV.namespace).pod_port in ports
     settings = mounted_settings.egress(staging_manifests)
     assert settings["forward"]["listen_address"] == f"0.0.0.0:{PROXY_PORT}"
-    assert {method["mode"] for method in settings["forward"]["auth"]} == {"spiffe"}
+    assert settings["forward"]["spiffe"]["ca_file"]
     api = admin(staging.ENV.namespace)
     assert api.authority in settings["tls_passthrough_targets"]
 
@@ -230,7 +231,7 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
 
     llm_settings = mounted_settings.llm_ingress(staging_manifests)
     assert llm_settings["rpc"]["listen_address"] == f"0.0.0.0:{llm_port}"
-    assert {mode["mode"] for mode in llm_settings["rpc"]["auth"]} == {"spiffe"}
+    assert llm_settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
 
     pod = find_resource(staging_manifests, "Deployment", "llm-ingress")["spec"]["template"]["spec"]

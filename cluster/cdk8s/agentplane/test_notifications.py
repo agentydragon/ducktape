@@ -7,7 +7,14 @@ import yaml
 from more_itertools import one
 from python.runfiles import Runfiles
 
-from cluster.cdk8s.agentplane import actions as action_service, mounted_settings, notifications, runner_gateway, staging
+from cluster.cdk8s.agentplane import (
+    actions as action_service,
+    mounted_settings,
+    notifications,
+    runner_gateway,
+    staging,
+    workload_tls,
+)
 from cluster.cdk8s.testing.manifests import find_resource
 
 
@@ -80,7 +87,7 @@ def test_notifications_export_metrics_through_otlp(staging_manifests: list[dict[
 def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.notifications(staging_manifests)
     assert not settings.get("operator_reader_services")
-    assert [auth["mode"] for auth in settings["rpc"]["auth"]] == ["spiffe"]
+    assert settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
     actions = action_service.service(staging.ENV.namespace)
     assert "actions" not in settings
     dispatcher = runner_gateway.sessions_service(staging.ENV.namespace)

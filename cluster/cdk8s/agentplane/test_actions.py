@@ -225,9 +225,7 @@ def test_action_service_allows_only_configured_service_callers(
     assert not staging_settings.get("service_readers")
     assert staging_settings["operator_services"] == [APP_URI]
     assert staging_settings["connection_delegation_service"] == MCP_EDGE_URI
-    assert {auth["mode"] for auth in staging_settings["rpc"]["auth"]} == {"spiffe"}
-    spiffe = one(auth for auth in staging_settings["rpc"]["auth"] if auth["mode"] == "spiffe")
-    assert spiffe["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
+    assert staging_settings["rpc"]["spiffe"]["ca_file"] == workload_tls.TRUST_BUNDLE_FILE
 
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
     mounted = {mount["mountPath"]: volumes[mount["name"]] for mount in container["volumeMounts"]}
