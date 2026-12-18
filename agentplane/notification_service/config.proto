@@ -56,8 +56,8 @@ message Settings {
   reserved 7;
   reserved actions;
   SessionDispatcher session_dispatcher = 8 [(buf.validate.field).required = true];
-  // Exact service SVIDs admitted to read-only Session diagnostics; they do not assert an agent Identity.
-  repeated string operator_reader_services = 9 [(buf.validate.field).repeated.unique = true];
+  reserved 9;
+  reserved operator_reader_services;
   Quotas quotas = 10;
   reserved 11;
   reserved request_timeout_s;

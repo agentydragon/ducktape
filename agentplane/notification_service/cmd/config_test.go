@@ -59,7 +59,6 @@ const deploymentFile = `rpc:
     cert_file: /test/tls.crt
     key_file: /test/tls.key
 namespace: test-agentplane
-operator_reader_services: [spiffe://agentplane/app]
 source_workers: 6
 database_max_open: 20
 database_max_idle: 0
@@ -124,7 +123,6 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 	if c.databaseURL == "" || s.GetNamespace() != "test-agentplane" ||
 		s.GetSourceWorkers() != 6 || s.GetDatabaseMaxOpen() != 20 || s.GetDatabaseMaxIdle() != 0 ||
 		app.GetWebhookQueueSize() != 16 || durations.AppWebhookQueueWait(app) != 175*time.Millisecond || durations.AppWebhookTimeout(app) != 9*time.Second ||
-		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
 		durations.FactRetention(github) != 85*time.Hour || durations.RawBodyRetention(github) != 3*time.Hour ||
 		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
 		durations.RequestTimeout(s) != 15*time.Second || app.GetApiVersion() != "2022-11-28" {

@@ -7,7 +7,6 @@ import yaml
 from more_itertools import one
 from python.runfiles import Runfiles
 
-from agentplane.net.peertls.config import APP_URI
 from cluster.cdk8s.agentplane import actions as action_service, mounted_settings, notifications, runner_gateway, staging
 from cluster.cdk8s.testing.manifests import find_resource
 
@@ -80,7 +79,7 @@ def test_notifications_export_metrics_through_otlp(staging_manifests: list[dict[
 
 def test_notifications_use_the_configured_backend_targets(staging_manifests: list[dict[str, Any]]) -> None:
     settings = mounted_settings.notifications(staging_manifests)
-    assert settings["operator_reader_services"] == [APP_URI]
+    assert not settings.get("operator_reader_services")
     assert [auth["mode"] for auth in settings["rpc"]["auth"]] == ["spiffe"]
     actions = action_service.service(staging.ENV.namespace)
     assert "actions" not in settings

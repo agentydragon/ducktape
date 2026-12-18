@@ -9,7 +9,7 @@ from google.protobuf.duration_pb2 import Duration
 from pydantic import AnyHttpUrl
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
-from agentplane.net.peertls.config import APP_URI, NOTIFICATIONS_URI, POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI
+from agentplane.net.peertls.config import NOTIFICATIONS_URI, POLICY_CONTROLLER_URI, SESSION_DISPATCHER_URI
 from agentplane.notification_service import config_pb2
 from cluster.cdk8s import cilium, node_scheduling
 from cluster.cdk8s.agentplane import database, policy_controller, workload_tls
@@ -20,7 +20,7 @@ from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.probes import TlsGrpcHealth
 from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
 from cluster.cdk8s.secret_ref import SecretRef
-from cluster.cdk8s.service_ref import Pods, Port, ServiceRef
+from cluster.cdk8s.service_ref import Port, ServiceRef
 from cluster.cdk8s.settings_file import SettingsFile
 
 NAME = "notifications"
@@ -54,7 +54,6 @@ class Notifications(Construct):
         *,
         database_url: EnvValue,
         dispatcher: ServiceRef,
-        callers: list[Pods],
         placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
         registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
         container_env: Mapping[str, EnvValue] | None = None,
@@ -64,7 +63,6 @@ class Notifications(Construct):
         """Service SVIDs and Sandbox workload SVIDs share one TLS gRPC listener."""
         super().__init__(scope, id)
         self.env = env
-        self.callers = callers
         self.dispatcher = dispatcher
         endpoint = service(env.namespace)
         http = webhook_service(env.namespace)
@@ -111,7 +109,6 @@ class Notifications(Construct):
             source_workers=4,
             database_max_open=16,
             database_max_idle=8,
-            operator_reader_services=[APP_URI],
             session_dispatcher=config_pb2.SessionDispatcher(
                 target=dispatcher.authority,
                 tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=NOTIFICATIONS_URI),
@@ -173,7 +170,7 @@ class Notifications(Construct):
             "network-policy",
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             endpoint_selector=endpoint.pods.selector,
-            ingress=[pods.admit(endpoint.pod_port) for pods in self.callers],
+            ingress=[],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),

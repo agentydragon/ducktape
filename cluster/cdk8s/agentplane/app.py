@@ -31,7 +31,6 @@ from cluster.cdk8s.agentplane import (
     egress,
     environment_service,
     history_service,
-    notifications,
     policy_controller,
     runner_gateway,
     workload_tls,
@@ -238,7 +237,6 @@ class App(Construct):
                 environment_service.environments_service(namespace).egress(),
                 history_service.service(namespace).egress(),
                 *([central_sampler.service(namespace).egress()] if self.env.central_sampler is not None else []),
-                notifications.service(namespace).egress(),
                 policy_controller.tls_service(namespace).egress(),
                 egress.admin(namespace).egress(),
                 # Separate BFF/operator transport boundary. The Action Service

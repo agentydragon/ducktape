@@ -35,13 +35,10 @@ Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open
 See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-credentials).
 Retry uncertain creations with the original idempotency key.
 
-The service logs JSON to stderr. `request_timeout` (default 15s) bounds backend work and each watch
-write. Watches revalidate credentials and, for workload callers, Session ownership every 15 seconds.
-
-The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
+The service logs JSON to stderr. `request_timeout` (default 15s) bounds backend work.
+The TLS listener (`rpc.listen_address`) serves only `grpc.health.v1`.
 `rpc.tls` supplies the server certificate and key, and `rpc.auth` configures SPIFFE client trust.
-`operator_reader_services` grants exact service SVIDs the
-[subscription diagnostic watch](docs/api.md#session-subscription-diagnostics).
+The App reads [subscription diagnostics](docs/api.md#session-subscription-diagnostics) from Dispatcher.
 Health probes need no bearer. Service `""` reports readiness (the LISTEN connection and a database
 query) and becomes unhealthy on shutdown. `livez` checks process liveness. The HTTP listener (`host`, `http_port`) serves only the signed `POST /v1/webhooks/github`
 when the provider is enabled. The App owns the browser facade.

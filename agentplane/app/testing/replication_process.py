@@ -44,7 +44,6 @@ from agentplane.net.peertls.config import (
     APP_URI,
     EGRESS_PROXY_URI,
     HISTORY_SERVICE_URI,
-    NOTIFICATIONS_URI,
     POLICY_CONTROLLER_URI,
     SANDBOX_CONTROLLER_URI,
     SESSION_DISPATCHER_URI,
@@ -242,7 +241,6 @@ def fixture_config() -> dict[str, object]:
         "session_dispatcher_target": "127.0.0.1:1",
         "history_service_target": "127.0.0.1:1",
         "policy_service_target": "127.0.0.1:1",
-        "notifications_url": unused,
         "egress_admin_url": unused,
         "connection_service_url": unused,
         "action_federation": {
@@ -272,7 +270,6 @@ def _unused_peers(directory: Path) -> dict[str, object]:
         "session_dispatcher_tls": _message_dict(_unused_peer_tls(directory, SESSION_DISPATCHER_URI)),
         "history_service_tls": _message_dict(_unused_peer_tls(directory, HISTORY_SERVICE_URI)),
         "policy_service_tls": _message_dict(_unused_peer_tls(directory, POLICY_CONTROLLER_URI)),
-        "notifications_tls": _message_dict(_unused_peer_tls(directory, NOTIFICATIONS_URI)),
         "egress_admin_tls": _message_dict(_unused_peer_tls(directory, EGRESS_PROXY_URI)),
         "environment_service": _message_dict(
             config_pb2.EnvironmentServicePeer(
