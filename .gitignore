@@ -10,7 +10,6 @@
 /.docker-certs/
 /bb-out
 # Symlinks to Nix-pinned protos, made by devinfra/precommit/buf_breaking.sh
-/.buf-deps/
 **/node_modules/
 **/.aspect/
 # Cargo/rust-analyzer target dirs (Bazel is the build system, not cargo)
