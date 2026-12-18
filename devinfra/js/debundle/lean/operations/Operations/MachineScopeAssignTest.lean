@@ -75,6 +75,9 @@ private def names : IO Unit := do
     | throw (IO.userError "missing compound result")
   unless n == 14 do throw (IO.userError "lost the saved value or the write")
   let fail := Expr.call (.func (.mk (.fixed "") .normal false [] [.throw (.num 17)])) []
+  -- SetMutableBinding checks initialization before it checks writability.
+  let .throw (.error .reference _) _ := run [.expr (set (.num 3)), .decl .const "x" (.num 1)]
+    | throw (IO.userError "a direct write to an uninitialized const must throw ReferenceError")
   let later := Stmt.decl .let_ "x" (.num 1)
   let .throw (.num _) _ := run [.expr (set fail), later]
     | throw (IO.userError "simple assignment read the target before the RHS")
