@@ -50,7 +50,7 @@ func newServer(t *testing.T) testServer {
 		t.Fatal(err)
 	}
 	server := testServer{
-		store:    subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}),
+		store:    subscriptionstore.New(db, transaction.New(db)),
 		github:   &fakeGitHub{access: githubstate.AccessKey{AppID: 11, InstallationID: 22, RepositoryID: 33}},
 		identity: &identitypb.Identity{Name: "test", Uid: "test-uid"},
 	}

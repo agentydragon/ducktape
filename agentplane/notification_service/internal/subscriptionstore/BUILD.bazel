@@ -15,6 +15,7 @@ go_library(
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore",
     deps = [
         "//agentplane/notification_service/internal/sourceadapter",
+        "//agentplane/notification_service/internal/subscriptionstore/internal/watchrow",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/model",
@@ -45,6 +46,8 @@ go_test(
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/sources/github/model",
         "//agentplane/notification_service/internal/sources/github/storagecodec",
+        "//agentplane/notification_service/internal/subscriptionstore/internal/watchrow",
+        "//agentplane/notification_service/internal/subscriptionstore/legacytest",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/migrations",

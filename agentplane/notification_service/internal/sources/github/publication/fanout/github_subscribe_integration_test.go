@@ -4,9 +4,10 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 
 	githubstate "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/state" // Distinguishes GitHub persistence from local state values.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -165,7 +166,7 @@ func TestFilterOrderAndDuplicatesDoNotChangeTheSubscriptionIdentity(t *testing.T
 		githubmodel.EventFilter{Event: githubmodel.EventIssueComment, Actions: []string{"deleted"}},
 		githubmodel.EventFilter{Event: githubmodel.EventCheckRun, Actions: []string{"completed"}},
 	))
-	if _, err := g.Subscribe(t.Context(), g.owner, changed, authorization); !errors.Is(err, subscriptionstore.ErrIdempotencyKeyReused) {
+	if _, err := g.Subscribe(t.Context(), g.owner, changed, authorization); !errors.Is(err, legacytest.ErrIdempotencyKeyReused) {
 		t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
 	}
 }

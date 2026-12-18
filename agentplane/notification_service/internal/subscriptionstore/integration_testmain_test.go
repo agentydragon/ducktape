@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/internal/watchrow"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -23,35 +26,36 @@ func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTestsWithCloneTemplate(m, migrations.Up, &integrationDatabase))
 }
 
-func defaultQuotas() Quotas {
-	return Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}
+func defaultQuotas() legacytest.Quotas {
+	return legacytest.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}
 }
 
 // fixture is a Store over the shared database, for an Identity no other test uses, so tests do not see each
 // other's subscriptions.
 type fixture struct {
 	*Store
+	*legacytest.Fixture
 	db        *sql.DB
 	identity  model.Identity
 	sessionID string
 }
 
-func newFixture(t *testing.T, quotas Quotas) fixture {
+func newFixture(t *testing.T, quotas legacytest.Quotas) fixture {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.URL)
 	return fixtureForDatabase(t, db, quotas)
 }
 
-func newIsolatedFixture(t *testing.T, quotas Quotas) fixture {
+func newIsolatedFixture(t *testing.T, quotas legacytest.Quotas) fixture {
 	t.Helper()
 	db := postgres.Open(t, integrationDatabase.Clone(t))
 	return fixtureForDatabase(t, db, quotas)
 }
 
-func fixtureForDatabase(t *testing.T, db *sql.DB, quotas Quotas) fixture {
+func fixtureForDatabase(t *testing.T, db *sql.DB, quotas legacytest.Quotas) fixture {
 	t.Helper()
 	return fixture{
-		Store: New(db, transaction.New(db), quotas), db: db,
+		Store: New(db, transaction.New(db)), Fixture: legacytest.New(db, transaction.New(db), quotas), db: db,
 		identity:  model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()},
 		sessionID: uuid.NewString(),
 	}
@@ -120,16 +124,16 @@ var ErrVersionChanged = errors.New("subscription version changed or subscription
 // Read mutable version, cancellation and expiry only after the lock is held.
 func lockSubscriptionSession(ctx context.Context, tx transaction.Tx, owner Owner, id uuid.UUID) (string, error) {
 	var sessionID string
-	predicate, args := ownerPredicate(owner, "s.", 2)
+	predicate, args := legacytest.OwnerPredicate(owner, "s.", 2)
 	err := tx.QueryRowContext(ctx, `SELECT s.session_id FROM subscription s WHERE s.id = $1 AND `+predicate,
 		append([]any{id}, args...)...).Scan(&sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
+		return "", legacytest.ErrNotFound
 	}
 	if err != nil {
 		return "", err
 	}
-	return sessionID, lockSession(ctx, tx, sessionID)
+	return sessionID, watchrow.LockSession(ctx, tx, sessionID)
 }
 
 // Renew extends a subscription to lifetimeDays from now. version must be the one last read: a changed version
@@ -144,7 +148,7 @@ func (s fixture) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, 
 	}
 	var renewed Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionWrite, func(tx transaction.Tx) error {
-		written := now()
+		written := watchrow.Now()
 		sessionID, err := lockSubscriptionSession(ctx, tx, owner, id)
 		if err != nil {
 			return err
@@ -159,19 +163,19 @@ func (s fixture) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, 
 			return err
 		}
 		if !expiresAt.After(written) {
-			if err := s.checkActiveSubscriptionQuota(ctx, tx, sessionID, written); err != nil {
+			if err := s.CheckActiveSubscriptionQuota(ctx, tx, sessionID, written); err != nil {
 				return err
 			}
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE subscription SET expires_at = $2, next_attempt = $3, version = version + 1 WHERE id = $1`,
-			id, expiry(written, lifetimeDays), written); err != nil {
+			id, legacytest.Expiry(written, lifetimeDays), written); err != nil {
 			return err
 		}
-		if err := notify(ctx, tx); err != nil {
+		if err := watchrow.Notify(ctx, tx); err != nil {
 			return err
 		}
-		renewed, err = getSubscription(ctx, tx, id, written)
+		renewed, err = legacytest.GetSubscriptionTx(ctx, tx, id, written)
 		return err
 	})
 	return renewed, err
@@ -182,7 +186,7 @@ func (s fixture) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, 
 func (s fixture) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
 	var cancelled Subscription
 	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionWrite, func(tx transaction.Tx) error {
-		written := now()
+		written := watchrow.Now()
 		if _, err := lockSubscriptionSession(ctx, tx, owner, id); err != nil {
 			return err
 		}
@@ -194,7 +198,7 @@ func (s fixture) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscri
 		if _, err := notifyIfChanged(ctx, tx, result); err != nil {
 			return err
 		}
-		cancelled, err = getSubscription(ctx, tx, id, written)
+		cancelled, err = legacytest.GetSubscriptionTx(ctx, tx, id, written)
 		return err
 	})
 	return cancelled, err

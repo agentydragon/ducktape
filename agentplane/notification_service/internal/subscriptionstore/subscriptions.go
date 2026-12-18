@@ -2,279 +2,18 @@ package subscriptionstore
 
 import (
 	"context"
-	"database/sql"
-	"errors"
-	"fmt"
 	"time"
+
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/internal/watchrow"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/google/uuid"
 )
 
-// Subscription is a subscription as it is read back.
-type Subscription struct {
-	ID uuid.UUID
-	// SessionID is the Session whose mailbox the subscription's events are appended to.
-	SessionID string
-	// SourceProvider is the stored provider discriminator used to route source work.
-	SourceProvider string
-	Source         sourceadapter.Source
-	IdempotencyKey string
-	// Version changes whenever the subscription does.
-	Version       int64
-	Cancelled     bool
-	ExpiresAt     time.Time
-	LastSuccessAt *time.Time
-	Failure       *model.SourceFailure
-	// RetryAt is when the service will retry the current failure of an active subscription.
-	RetryAt *time.Time
-	// NextSourceCheckAt is when the source is next reconciled, if scheduled.
-	NextSourceCheckAt *time.Time
-	// Expired is evaluated at the read's observation time.
-	Expired bool
-	// SourceStatus is the source-owned shared projection.
-	SourceStatus sourceadapter.SubscriptionStatus
-}
+type Subscription = watchrow.Subscription
 
-const subscriptionColumns = `s.id, s.session_id, s.creation_proto, s.source_provider,
-	s.idempotency_key, s.version, s.cancelled, s.expires_at,
-	s.last_success_at, s.error, s.error_kind, s.error_since, s.error_observed_at, s.next_attempt`
-
-type rowScanner interface{ Scan(...any) error }
-
-// scanSubscription returns both the current state and the immutable creation
-// used to compare retries. A renewal changes expiry but not the original lifetime.
-func scanSubscription(row rowScanner, viewedAt time.Time, extra ...any) (Subscription, sourceadapter.Subscribe, error) {
-	var subscription Subscription
-	var creationProto []byte
-	var sourceProvider string
-	var message, kind sql.NullString
-	var lastSuccess, since, observed, nextAttempt sql.NullTime
-	if err := row.Scan(append([]any{
-		&subscription.ID, &subscription.SessionID, &creationProto, &sourceProvider, &subscription.IdempotencyKey,
-		&subscription.Version, &subscription.Cancelled, &subscription.ExpiresAt, &lastSuccess, &message, &kind,
-		&since, &observed, &nextAttempt,
-	}, extra...)...); err != nil {
-		return Subscription{}, sourceadapter.Subscribe{}, err
-	}
-	body, err := sourceadapter.DecodeStoredSubscriptionCreation(subscription.ID, creationProto, sourceProvider, subscription.IdempotencyKey)
-	if err != nil {
-		return Subscription{}, sourceadapter.Subscribe{}, err
-	}
-	subscription.Source = body.Source
-	subscription.SourceProvider = sourceProvider
-	subscription.ExpiresAt = subscription.ExpiresAt.UTC()
-	subscription.Expired = !subscription.ExpiresAt.After(viewedAt)
-	if nextAttempt.Valid {
-		subscription.NextSourceCheckAt = utc(nextAttempt.Time)
-	}
-	if lastSuccess.Valid {
-		subscription.LastSuccessAt = utc(lastSuccess.Time)
-	}
-	if message.Valid {
-		parsed, err := model.ParseSourceFailureKind(kind.String)
-		if err != nil {
-			return Subscription{}, sourceadapter.Subscribe{}, fmt.Errorf("subscription %s: %w", subscription.ID, err)
-		}
-		subscription.Failure = &model.SourceFailure{
-			Kind: parsed, Message: message.String, Since: since.Time.UTC(), ObservedAt: observed.Time.UTC(),
-		}
-		if nextAttempt.Valid && !subscription.Cancelled && subscription.ExpiresAt.After(viewedAt) {
-			subscription.RetryAt = utc(nextAttempt.Time)
-		}
-	}
-	return subscription, body, nil
-}
-
-func utc(t time.Time) *time.Time {
-	t = t.UTC()
-	return &t
-}
-
-func (s *Subscription) loadSourceStatus(ctx context.Context, q querier) error {
-	status, err := sourceadapter.LoadSubscriptionStatus(ctx, q, s.ID, s.Source)
-	if err != nil {
-		return err
-	}
-	s.SourceStatus = status
-	return nil
-}
-
-func getSubscription(ctx context.Context, tx transaction.Tx, id uuid.UUID, viewedAt time.Time) (Subscription, error) {
-	subscription, _, err := scanSubscription(tx.QueryRowContext(ctx,
-		`SELECT `+subscriptionColumns+` FROM subscription s WHERE s.id = $1`, id), viewedAt)
-	if err != nil {
-		return Subscription{}, err
-	}
-	err = subscription.loadSourceStatus(ctx, tx)
-	return subscription, err
-}
-
-func expiry(from time.Time, lifetimeDays int64) time.Time {
-	return from.Add(time.Duration(lifetimeDays) * 24 * time.Hour)
-}
-
-// lockSession serializes changes to one Session's subscriptions, so the quota checks and ownership of its first
-// subscription cannot race.
-func lockSession(ctx context.Context, tx transaction.Tx, sessionID string) error {
-	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "subscription-session/"+sessionID)
-	return err
-}
-
-// sessionKnown reports whether the Session has any subscription, and fails with ErrNotFound if they were created
-// for another Identity: a Session ID is globally unique and its owner is not disclosed.
-func sessionKnown(ctx context.Context, tx transaction.Tx, owner Owner, sessionID string) (bool, error) {
-	var name, uid string
-	err := tx.QueryRowContext(ctx, `SELECT owner_identity_name, owner_identity_uid FROM subscription WHERE session_id = $1 LIMIT 1`,
-		sessionID).Scan(&name, &uid)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if name != owner.Identity.Name || uid != owner.Identity.UID {
-		return false, ErrNotFound
-	}
-	return true, nil
-}
-
-// checkActiveSubscriptionQuota checks capacity for one more active subscription of the Session, whose subscriptions
-// the caller holds locked, on creation and on the renewal of an expired one.
-func (s *Store) checkActiveSubscriptionQuota(ctx context.Context, tx transaction.Tx, sessionID string, at time.Time) error {
-	var count int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT count(*) FROM subscription WHERE session_id = $1 AND NOT cancelled AND expires_at > $2`,
-		sessionID, at).Scan(&count); err != nil {
-		return err
-	}
-	if count >= s.quotas.ActiveSubscriptionsPerSession {
-		return &QuotaError{Quota: ActiveSubscriptionsPerSession, Limit: s.quotas.ActiveSubscriptionsPerSession}
-	}
-	return nil
-}
-
-// Subscribe creates the owner's subscription. A creation whose idempotency key the Session already holds returns
-// that subscription, cancelled or not, if it was created with the same arguments, and fails with
-// ErrIdempotencyKeyReused if not.
-//
-// Authorization records the successful source authorization. A replay returns the subscription it made and writes no rows.
-func (s *Store) Subscribe(ctx context.Context, owner Owner, body sourceadapter.Subscribe, authorization sourceadapter.Authorization) (Subscription, error) {
-	prepared, err := sourceadapter.PrepareSubscription(body, authorization)
-	if err != nil {
-		return Subscription{}, err
-	}
-	var subscription Subscription
-	err = s.runner.RunNamed(ctx, transaction.OperationSubscribe, func(tx transaction.Tx) error {
-		if err := prepared.LockTx(ctx, tx); err != nil {
-			return err
-		}
-		if owner.Identity.Name == "" || owner.Identity.UID == "" {
-			return ErrNotFound
-		}
-		// Serialize creation per Identity to enforce its Session quota.
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, owner.Identity.Name+"/"+owner.Identity.UID); err != nil {
-			return err
-		}
-		if err := lockSession(ctx, tx, body.SessionID); err != nil {
-			return err
-		}
-		known, err := sessionKnown(ctx, tx, owner, body.SessionID)
-		if err != nil {
-			return err
-		}
-		written := now()
-		if known {
-			current, previous, err := scanSubscription(tx.QueryRowContext(ctx, `SELECT `+subscriptionColumns+`
-				FROM subscription s WHERE s.session_id = $1 AND s.idempotency_key = $2`,
-				body.SessionID, body.IdempotencyKey), written)
-			if err == nil {
-				if !previous.Equal(body) {
-					return ErrIdempotencyKeyReused
-				}
-				subscription = current
-				return subscription.loadSourceStatus(ctx, tx)
-			}
-			if !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-		} else {
-			var sessions int
-			if err := tx.QueryRowContext(ctx, `
-				SELECT count(DISTINCT session_id) FROM subscription WHERE session_id <> ('dispatcher:' || id::text) AND owner_identity_name = $1 AND owner_identity_uid = $2`,
-				owner.Identity.Name, owner.Identity.UID).Scan(&sessions); err != nil {
-				return err
-			}
-			if sessions >= s.quotas.SessionsPerAccount {
-				return &QuotaError{Quota: SessionsPerAccount, Limit: s.quotas.SessionsPerAccount}
-			}
-		}
-		if err := s.checkActiveSubscriptionQuota(ctx, tx, body.SessionID, written); err != nil {
-			return err
-		}
-		id := uuid.New()
-		if err := insertWatch(ctx, tx, id, owner, body, prepared, written, expiry(written, body.LifetimeDays)); err != nil {
-			return err
-		}
-		subscription, err = getSubscription(ctx, tx, id, written)
-		return err
-	})
-	return subscription, err
-}
-
-// querier is the read surface a database and a transaction share.
-type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}
-
-// GetSubscription returns one of the owner's subscriptions.
-func (s *Store) GetSubscription(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
-	predicate, args := ownerPredicate(owner, "s.", 2)
-	subscription, _, err := scanSubscription(s.db.QueryRowContext(ctx, `
-		SELECT `+subscriptionColumns+` FROM subscription s
-		WHERE s.id = $1 AND `+predicate, append([]any{id}, args...)...), now())
-	if errors.Is(err, sql.ErrNoRows) {
-		return Subscription{}, ErrNotFound
-	}
-	if err != nil {
-		return Subscription{}, err
-	}
-	err = subscription.loadSourceStatus(ctx, s.db)
-	return subscription, err
-}
-
-func insertWatch(ctx context.Context, tx transaction.Tx, id uuid.UUID, owner Owner, body sourceadapter.Subscribe, prepared sourceadapter.PreparedSubscription, written, expires time.Time) error {
-	binding, err := prepared.BindTx(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `
-			INSERT INTO subscription (id, session_id, idempotency_key, creation_proto, source_provider,
-				version, actions_after_sequence,
-				github_start_position, github_app_id, github_installation_id, github_repository_id, github_subject_kind,
-				github_subject_key, github_commit_after_sequence, github_pr_state_after_sequence,
-				github_mergeability_after_sequence, generation, cancelled, expires_at, next_attempt,
-				owner_identity_name, owner_identity_uid)
-			VALUES ($1, $2, $3, $4, $5, 1, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, false, $16, $17, $18, $19)`,
-		id, body.SessionID, body.IdempotencyKey, prepared.CreationProto, prepared.SourceProvider, binding.ActionsAfterSequence,
-		binding.GitHubStartPosition, binding.GitHubApp, binding.GitHubInstallation, binding.GitHubRepository,
-		binding.GitHubSubjectKind, binding.GitHubSubjectKey, binding.GitHubCommitAfterSequence,
-		binding.GitHubPRStateAfterSequence, binding.GitHubMergeabilityAfterSequence, expires, written,
-		owner.Identity.Name, owner.Identity.UID); err != nil {
-		return err
-	}
-	if err := prepared.InitializeTx(ctx, tx, id); err != nil {
-		return err
-	}
-	if err := notify(ctx, tx); err != nil {
-		return err
-	}
-
-	return nil
-}
+type Owner = watchrow.Owner
 
 // Follow binds a Dispatcher watch to the existing source worker's checkpoint.
 // Its local scheduling key is deliberately not a routable Session ID. Only
@@ -289,7 +28,7 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 		if err := prepared.LockTx(ctx, tx); err != nil {
 			return err
 		}
-		if err := lockSession(ctx, tx, body.SessionID); err != nil {
+		if err := watchrow.LockSession(ctx, tx, body.SessionID); err != nil {
 			return err
 		}
 		var existing bool
@@ -299,7 +38,7 @@ func (s *Store) Follow(ctx context.Context, id uuid.UUID, owner Owner, source so
 		if existing {
 			return nil
 		}
-		return insertWatch(ctx, tx, id, owner, body, prepared, now(), expires)
+		return watchrow.Insert(ctx, tx, id, owner, body, prepared, watchrow.Now(), expires)
 	})
 }
 

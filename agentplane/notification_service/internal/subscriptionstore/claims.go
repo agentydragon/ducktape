@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/internal/watchrow"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
@@ -60,7 +62,7 @@ func (s *Store) ClaimSource(ctx context.Context) (*Claim, error) {
 			return err
 		}
 		// Other replicas must account for this lease's expiry.
-		if err := notify(ctx, tx); err != nil {
+		if err := watchrow.Notify(ctx, tx); err != nil {
 			return err
 		}
 		claim = &found
@@ -115,7 +117,7 @@ func (s *Store) ReleaseSource(ctx context.Context, claim Claim) error {
 		if err := subscriptionLease.Release(ctx, tx, claim.held); err != nil {
 			return err
 		}
-		return notify(ctx, tx)
+		return watchrow.Notify(ctx, tx)
 	})
 }
 
@@ -136,7 +138,7 @@ func (s *Store) nextDeadline(ctx context.Context, query string) (*time.Time, err
 	if !deadline.Valid {
 		return nil, nil
 	}
-	return utc(deadline.Time), nil
+	return watchrow.UTC(deadline.Time), nil
 }
 
 // DueSubscription is a subscription whose source is due to be read.
@@ -153,11 +155,11 @@ type DueSubscription struct {
 func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, error) {
 	var afterSequence, app, installation, repository sql.NullInt64
 	var generation int64
-	subscription, _, err := scanSubscription(s.db.QueryRowContext(ctx, `
-		SELECT `+subscriptionColumns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
+	subscription, _, err := watchrow.Scan(s.db.QueryRowContext(ctx, `
+		SELECT `+watchrow.Columns+`, s.actions_after_sequence, s.generation, s.github_app_id, s.github_installation_id,
 			s.github_repository_id FROM subscription s
 		WHERE s.id = $1 AND NOT s.cancelled AND s.expires_at > now() AND s.next_attempt <= now()`, claim.SubscriptionID),
-		now(), &afterSequence, &generation, &app, &installation, &repository)
+		watchrow.Now(), &afterSequence, &generation, &app, &installation, &repository)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -178,7 +180,7 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retryAfter time.Duration) error {
 	var updated bool
 	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
-		failed := now()
+		failed := watchrow.Now()
 		result, err := tx.ExecContext(ctx, `
 			UPDATE subscription SET next_attempt = $4,
 				error_since = CASE WHEN error_kind IS DISTINCT FROM $5 THEN $3 ELSE error_since END,
@@ -223,5 +225,5 @@ func notifyIfChanged(ctx context.Context, tx transaction.Tx, result sql.Result) 
 	if err != nil || changed == 0 {
 		return false, err
 	}
-	return true, notify(ctx, tx)
+	return true, watchrow.Notify(ctx, tx)
 }

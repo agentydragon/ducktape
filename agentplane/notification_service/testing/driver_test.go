@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
@@ -27,7 +29,6 @@ import (
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
@@ -243,7 +244,7 @@ func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscr
 	db := postgres.Open(t, c.databaseURL)
 	requestID := uuid.New()
 	idempotencyKey := "notification-process-" + uuid.NewString()
-	created, err := subscriptionstore.New(db, transaction.New(db), c.quotas()).Subscribe(t.Context(), subscriptionstore.Owner{
+	created, err := legacytest.Default(db).Subscribe(t.Context(), subscriptionstore.Owner{
 		Identity: owner,
 	}, sourceadapter.Subscribe{
 		SessionID:      "notification-process-" + uuid.NewString(),

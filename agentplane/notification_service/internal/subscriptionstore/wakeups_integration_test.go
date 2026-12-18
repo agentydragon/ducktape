@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
 
@@ -33,7 +35,7 @@ func TestWritesThatChangeWhatWorkersFollowWakeThemAndOthersDoNot(t *testing.T) {
 	reused := creation
 	reused.LifetimeDays = 30
 	check("a refused creation", false, func() {
-		if _, err := f.Subscribe(t.Context(), f.incarnation(), reused, sourceadapter.ActionsAuthorization{}); !errors.Is(err, ErrIdempotencyKeyReused) {
+		if _, err := f.Subscribe(t.Context(), f.incarnation(), reused, sourceadapter.ActionsAuthorization{}); !errors.Is(err, legacytest.ErrIdempotencyKeyReused) {
 			t.Error(err)
 		}
 	})

@@ -8,7 +8,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
@@ -54,14 +53,6 @@ func loadConfig() (config, error) {
 // githubEnabled is whether the settings configure the GitHub App; a github block holding only retention does not.
 func (c config) githubEnabled() bool {
 	return c.githubApp != nil
-}
-
-func (c config) quotas() subscriptionstore.Quotas {
-	q := c.settings.GetQuotas()
-	return subscriptionstore.Quotas{
-		SessionsPerAccount:            int(q.GetSessionsPerAccount()),
-		ActiveSubscriptionsPerSession: int(q.GetActiveSubscriptionsPerSession()),
-	}
 }
 
 // validate holds the rules config.proto can't state: URL and date shapes, SPIFFE identities and the Secrets. Its

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
@@ -43,6 +45,7 @@ var (
 // that its subscriptions deliver to, and the shared GitHub state.
 type githubFixture struct {
 	*subscriptionstore.Store
+	*legacytest.Fixture
 	db                            *sql.DB
 	databaseURL                   string
 	runner                        *transaction.Runner
@@ -65,11 +68,11 @@ func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 	t.Helper()
 	db := postgres.Open(t, databaseURL)
 	runner := transaction.New(db)
-	store := subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
+	store := subscriptionstore.New(db, runner)
 	base := 1<<41 + rand.Int64N(1<<40)
 	mailbox := &mailboxtesting.Fake{}
 	return githubFixture{
-		Store: store, db: db, databaseURL: databaseURL, runner: runner,
+		Store: store, Fixture: legacytest.Default(db), db: db, databaseURL: databaseURL, runner: runner,
 		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
 		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
 		state:       githubstate.New(db, runner, testFreshness, publication.Adapter{}),

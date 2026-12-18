@@ -39,6 +39,7 @@ go_test(
         "//agentplane/notification_service:config_go_proto",
         "//agentplane/notification_service/internal/sourceadapter",
         "//agentplane/notification_service/internal/subscriptionstore",
+        "//agentplane/notification_service/internal/subscriptionstore/legacytest",
         "//agentplane/notification_service/internal/transaction",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",

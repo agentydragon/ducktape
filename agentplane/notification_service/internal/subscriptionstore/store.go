@@ -6,88 +6,20 @@
 package subscriptionstore
 
 import (
-	"context"
 	"database/sql"
-	"errors"
-	"fmt"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/wakeup"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
-	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"go.opentelemetry.io/otel/metric"
 )
 
-// Quotas bound what one owner or Session may hold.
-type Quotas struct {
-	// SessionsPerAccount is the most Sessions with subscriptions one execution Identity may have.
-	SessionsPerAccount int
-	// ActiveSubscriptionsPerSession is the most subscriptions of a Session that are neither cancelled nor expired.
-	ActiveSubscriptionsPerSession int
-}
-
-// Owner identifies the Session execution Identity.
-type Owner struct {
-	Identity model.Identity
-}
-
-// ownerPredicate selects subscriptions created for the exact execution Identity. A Sandbox is not part
-// of ownership: workloads running as the same Identity may manage the Session's subscriptions.
-func ownerPredicate(owner Owner, alias string, first int) (string, []any) {
-	// Provider scheduling rows have no legacy owner-facing management surface.
-	return fmt.Sprintf("%[1]ssession_id <> ('dispatcher:' || %[1]sid::text) AND %[1]sowner_identity_name = $%[2]d AND %[1]sowner_identity_uid = $%[3]d AND $%[2]d <> '' AND $%[3]d <> ''",
-			alias, first, first+1),
-		[]any{owner.Identity.Name, owner.Identity.UID}
-}
-
-// Errors the store distinguishes, one per gRPC status code a caller maps it to. Quota failures are *QuotaError.
-var (
-	// ErrNotFound is a missing resource, or one that belongs to another account.
-	ErrNotFound = errors.New("resource not found or not owned by this account")
-	// ErrIdempotencyKeyReused is a creation key that already names a subscription made with other arguments.
-	ErrIdempotencyKeyReused = errors.New("idempotency key already names another subscription")
-)
-
-// Quota names a limit in Quotas.
-type Quota int
-
-const (
-	SessionsPerAccount Quota = iota + 1
-	ActiveSubscriptionsPerSession
-)
-
-// QuotaError is a write that would pass a quota.
-type QuotaError struct {
-	Quota Quota
-	Limit int
-}
-
-func (e *QuotaError) Error() string {
-	switch e.Quota {
-	case SessionsPerAccount:
-		return fmt.Sprintf("%d Sessions with subscriptions per Identity", e.Limit)
-	case ActiveSubscriptionsPerSession:
-		return fmt.Sprintf("%d active subscriptions per Session", e.Limit)
-	}
-	return fmt.Sprintf("quota %d limit %d", e.Quota, e.Limit)
-}
-
 // Store reads and writes the Notification Service's database.
 type Store struct {
-	db             *sql.DB
-	runner         *transaction.Runner
-	quotas         Quotas
+	db     *sql.DB
+	runner *transaction.Runner
+
 	mailboxRetries metric.Int64Counter
 }
 
-func New(db *sql.DB, runner *transaction.Runner, quotas Quotas) *Store {
-	return &Store{db: db, runner: runner, quotas: quotas}
-}
-
-// now is the time a write records: PostgreSQL keeps microseconds, so a value read back equals the one written.
-func now() time.Time { return time.Now().UTC().Truncate(time.Microsecond) }
-
-func notify(ctx context.Context, tx transaction.Tx) error {
-	return postgres.Notify(ctx, tx, wakeup.WorkChannel, "")
+func New(db *sql.DB, runner *transaction.Runner) *Store {
+	return &Store{db: db, runner: runner}
 }

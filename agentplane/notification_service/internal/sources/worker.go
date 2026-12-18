@@ -135,16 +135,11 @@ func (w *Worker) ProcessOne(ctx context.Context) (worked bool, err error) {
 
 	var deferred *ProviderDeferred
 	var failure *ProviderError
-	var quota *subscriptionstore.QuotaError
 	switch {
 	case errors.As(processErr, &deferred):
 		return true, w.Store.SourceDeferred(ctx, *claim, *due, deferred.Until)
 	case errors.As(processErr, &failure):
 		return true, w.recordFailure(ctx, *claim, *due, failure)
-	case errors.As(processErr, &quota):
-		return true, w.recordFailure(ctx, *claim, *due, &ProviderError{
-			Kind: model.FailureProcessingError, Message: "QuotaError",
-		})
 	default:
 		return true, &UnclassifiedProviderError{SubscriptionID: due.ID, Err: processErr}
 	}
