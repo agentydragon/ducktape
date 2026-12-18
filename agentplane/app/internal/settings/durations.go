@@ -8,11 +8,6 @@ import (
 
 // The settings' durations, each from its Duration field or the deprecated bare-number field beside it.
 
-func (c Config) NotificationsRequestTimeout() time.Duration {
-	s := c.Settings
-	return protosettings.Duration(s.GetNotificationsRequestTimeout(), s.GetNotificationsRequestTimeoutS(), time.Second)
-}
-
 func (c Config) SessionDispatcherRequestTimeout() time.Duration {
 	s := c.Settings
 	return protosettings.Duration(s.GetSessionDispatcherRequestTimeout(), s.GetSessionDispatcherRequestTimeoutS(), time.Second)

@@ -54,7 +54,6 @@ type Dependencies struct {
 	ActionHTTP       Upstream
 	ConnectionHTTP   Upstream
 	HistoryHTTP      Upstream
-	NotificationHTTP Upstream
 	// Electric is the thread-sync shape relay; nil leaves thread sync unrouted.
 	Electric http.Handler
 	Console  *sandboxes.ConsoleConnector
@@ -69,7 +68,6 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 	history := generatedFacade("History facade", dependencies.HistoryHTTP, routes.historyFacade)
 	policy := generatedFacade("Policy Service", dependencies.PolicyHTTP, routes.appSVIDFacade)
 	egress := generatedFacade("Egress Service", dependencies.EgressHTTP, routes.appSVIDFacade)
-	notifications := generatedFacade("Notification Service", dependencies.NotificationHTTP, routes.appSVIDFacade)
 	actions := generatedFacade("Action facade", dependencies.ActionHTTP, routes.operatorFacade)
 	connections := generatedFacade("Connection facade", dependencies.ConnectionHTTP, routes.operatorFacade)
 
@@ -82,7 +80,6 @@ func RegisterRoutes(server httpapi.RouteRegistrar, drainDone <-chan struct{}, de
 		server.RegisterRawRoute(method+" /upstream/policy/{path...}", policy, true)
 	}
 	server.RegisterRawRoute("GET /upstream/egress/{path...}", egress, true)
-	server.RegisterRawRoute("GET /upstream/notifications/{path...}", notifications, true)
 	server.RegisterRawRoute("GET /environment-uids/{uid}/console/stream", http.HandlerFunc(routes.console), true)
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		server.RegisterRawRoute(method+" /upstream/dispatcher/{path...}", http.HandlerFunc(routes.dispatcher), true)

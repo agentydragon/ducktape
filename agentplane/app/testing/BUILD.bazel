@@ -289,17 +289,6 @@ py_test(
     ],
 )
 
-py_library(
-    name = "notifications",
-    srcs = ["notifications.py"],
-    deps = [
-        "//agentplane/notification_service/api/notifications:notifications_pb2",
-        "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
-        "@pypi//grpcio",
-        "@pypi//protobuf",
-    ],
-)
-
 py_test(
     name = "test_http2_proxy",
     size = "medium",

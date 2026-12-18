@@ -45,7 +45,6 @@ func TestSystemStatusUsesConnectionServiceAppSVID(t *testing.T) {
 		ActionFederation:     &appconfig.ActionFederation{ServiceUrl: plain},
 		ConnectionServiceUrl: proto.String("http://" + connectionTarget),
 		ConnectionServiceTls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.AppURI, peertls.MCPEdgeURI)),
-		NotificationsUrl:     plain,
 		EgressAdminUrl:       plain,
 	}}
 	checker, connections, err := newSystemStatus(config, &http.Client{}, nil)
@@ -98,7 +97,7 @@ func TestHTTPServerHealthAndReadiness(t *testing.T) {
 	}
 }
 
-func TestNonUUIDIDSegmentMatchesNoRoute(t *testing.T) {
+func TestUnmatchedAndAuthenticatedRoutes(t *testing.T) {
 	server := newHTTPServer(nil)
 	if err := (&sessionhttp.Handler{}).RegisterRoutes(server); err != nil {
 		t.Fatal(err)
@@ -110,6 +109,8 @@ func TestNonUUIDIDSegmentMatchesNoRoute(t *testing.T) {
 	handler := server.Handler(nil)
 	for _, request := range []struct{ method, path string }{
 		{http.MethodGet, "/threads/form/sync/v1/shape"},
+		{http.MethodGet, "/upstream/notifications/v1/sessions/example/subscriptions:watch"},
+		{http.MethodGet, "/upstream/notifications/v1/providerSubscriptions:watch"},
 		// uuid.Parse accepts this compact spelling; route converters do not.
 		{http.MethodGet, "/threads/9b6d568a225343d7a7d4190e98359594/sync/v1/shape"},
 		{http.MethodGet, "/threads/urn:uuid:9b6d568a-2253-43d7-a7d4-190e98359594/sync/v1/shape"},
@@ -123,7 +124,7 @@ func TestNonUUIDIDSegmentMatchesNoRoute(t *testing.T) {
 		})
 	}
 	for _, request := range []struct{ method, path string }{
-		{http.MethodGet, "/upstream/notifications/v1/sessions/example/subscriptions:watch"},
+		{http.MethodGet, "/upstream/dispatcher/v1/sessions/example/subscriptions:watch"},
 	} {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest(request.method, request.path, nil))

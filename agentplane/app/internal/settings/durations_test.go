@@ -29,7 +29,6 @@ func oidcSeconds(get func(Config) int) func(Config) time.Duration {
 }
 
 var durationFields = []durationField{
-	{"", "notifications_request_timeout", "notifications_request_timeout_s", "1.5s", 1.5, 1500 * time.Millisecond, Config.NotificationsRequestTimeout, "0s", "duration.gt"},
 	{"", "session_dispatcher_request_timeout", "session_dispatcher_request_timeout_s", "30s", 30, 30 * time.Second, Config.SessionDispatcherRequestTimeout, "-1s", "duration.gt"},
 	{"", "history_service_request_timeout", "history_service_request_timeout_s", "2.25s", 2.25, 2250 * time.Millisecond, Config.HistoryServiceRequestTimeout, "0s", "duration.gt"},
 	{"", "system_status_timeout", "system_status_timeout_s", "7s", 7, 7 * time.Second, Config.SystemStatusTimeout, "61s", "duration.gte_lte"},

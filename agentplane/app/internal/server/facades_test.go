@@ -20,7 +20,6 @@ func appFacadesForTest(t *testing.T, address string, s *appconfig.Settings) stre
 	origin := proto.String("http://" + address)
 	s.ActionFederation = &appconfig.ActionFederation{ServiceUrl: origin}
 	s.ConnectionServiceUrl = origin
-	s.NotificationsUrl = origin
 	s.EgressAdminUrl = origin
 	s.SessionDispatcherTarget = proto.String(address)
 	s.PolicyServiceTarget = proto.String(address)

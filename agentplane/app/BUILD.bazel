@@ -566,29 +566,6 @@ runtime_integration_test(
 )
 
 py_test(
-    name = "test_notifications_stream",
-    size = "medium",
-    srcs = ["test_notifications_stream.py"],
-    requires_docker = True,
-    deps = [
-        "//:conftest",
-        "//agentplane/app/testing:integration_fixtures",
-        "//agentplane/app/testing:notifications",
-        "//agentplane/app/testing:peer_tls",
-        "//agentplane/app/testing:replication_process",
-        "//agentplane/net/peertls:config",
-        "//agentplane/net/peertls:config_pb2",
-        "//agentplane/notification_service/api/notifications:notifications_pb2",
-        "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
-        "@pypi//grpcio",
-        "@pypi//httpx",
-        "@pypi//protobuf",
-        "@pypi//pytest",
-        "@pypi//pytest_bazel",
-    ],
-)
-
-py_test(
     name = "test_electric_window_traffic",
     size = "medium",
     srcs = ["test_electric_window_traffic.py"],
