@@ -15,7 +15,7 @@ const requiredFile = `sandbox_namespace: agentplane
 policy_namespace: agentplane
 identity_claims: disabled
 runner_control_target_template: 'environments.{namespace}.svc:8082'
-gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/session-dispatcher, ` + sessionsSVID + `}
+gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/sandbox-controller, ` + sessionsSVID + `}
 rpc:
   listen_address: ':8080'
   tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}
@@ -225,16 +225,15 @@ func TestCentralSamplerNeedsItsServerAndTheSessionsSVID(t *testing.T) {
 	}
 }
 
-func TestGatewayAcceptsEachCutoverReceiverWithTheSessionsSVID(t *testing.T) {
-	for _, uri := range []string{peertls.SessionDispatcherURI, peertls.SandboxControllerURI} {
-		file := strings.Replace(requiredFile, "server_uri: spiffe://agentplane/session-dispatcher", "server_uri: "+uri, 1)
-		c, err := loadTestConfig(t, file)
-		if err != nil || c.gatewayTLS().ServerURI != uri || c.gatewayTLS().ClientURI != peertls.SessionsURI {
-			t.Fatalf("Runtime proxy peer %q: %v", uri, err)
-		}
+func TestGatewayPinsTheEnvironmentsServiceWithTheSessionsSVID(t *testing.T) {
+	c, err := loadTestConfig(t, requiredFile)
+	if err != nil || c.gatewayTLS().ServerURI != peertls.SandboxControllerURI || c.gatewayTLS().ClientURI != peertls.SessionsURI {
+		t.Fatalf("Gateway peer %+v: %v", c.gatewayTLS(), err)
 	}
+	server := "server_uri: " + peertls.SandboxControllerURI
 	for name, file := range map[string]string{
-		"unrelated server identity": strings.Replace(requiredFile, peertls.SessionDispatcherURI, peertls.ActionsURI, 1),
+		"the Dispatcher's own SVID": strings.Replace(requiredFile, server, "server_uri: "+peertls.SessionDispatcherURI, 1),
+		"unrelated server identity": strings.Replace(requiredFile, server, "server_uri: "+peertls.ActionsURI, 1),
 		"another caller SVID":       strings.Replace(requiredFile, "client_uri: spiffe://agentplane/sessions}", "client_uri: spiffe://agentplane/app}", 1),
 	} {
 		t.Run(name, func(t *testing.T) {
