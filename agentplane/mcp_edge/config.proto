@@ -32,26 +32,6 @@ message Settings {
     message: "rpc_tls.listen must differ from http_port"
     expression: "this.rpc_tls.listen != this.host + ':' + string(this.http_port)"
   };
-  option (buf.validate.message).cel = {
-    id: "settings.docs_timeout.required"
-    message: "docs_timeout or docs_timeout_seconds is required"
-    expression: "has(this.docs_timeout) || has(this.docs_timeout_seconds)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.docs_timeout.one_form"
-    message: "set docs_timeout or docs_timeout_seconds, not both"
-    expression: "!(has(this.docs_timeout) && has(this.docs_timeout_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.max_wait.one_form"
-    message: "set max_wait or max_wait_seconds, not both"
-    expression: "!(has(this.max_wait) && has(this.max_wait_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.direct_wait.one_form"
-    message: "set direct_wait or direct_wait_seconds, not both"
-    expression: "!(has(this.direct_wait) && has(this.direct_wait_seconds))"
-  };
 
   agentplane.net.peertls.ClientTLS actions_tls = 1;
   // The gRPC listener using the edge's workload SVID.
@@ -66,15 +46,10 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Deprecated: use docs_timeout. CLEANUP(added 2026-12-16): remove after producers write docs_timeout (contract PRs).
-  double docs_timeout_seconds = 6 [
-    deprecated = true,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
+  google.protobuf.Duration docs_timeout = 17 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
   ];
-  google.protobuf.Duration docs_timeout = 17 [(buf.validate.field).duration.gt = {}];
   // Where Identities come from: PolicyService.WatchIdentities.
   agentplane.net.peertls.PolicyServicePeer policy_service = 7 [(buf.validate.field).required = true];
   reserved 8;
@@ -99,54 +74,20 @@ message Settings {
   ];
   agentplane.identity.operator.OperatorOidc operator_oidc = 12 [(buf.validate.field).required = true];
   IdentityClaims identity_claims = 13 [(buf.validate.field).required = true];
-  // Deprecated: use max_wait. CLEANUP(added 2026-12-16): remove after producers write max_wait (contract PRs).
-  double max_wait_seconds = 15 [
-    default = 30,
-    deprecated = true,
-    (buf.validate.field).double = {
-      gte: 0
-      finite: true
-    }
-  ];
-  // Bounds wait.wait_seconds.
+  // Bounds wait.wait_seconds; absent means 30s.
   google.protobuf.Duration max_wait = 18 [(buf.validate.field).duration.gte = {}];
-  // Deprecated: use direct_wait. CLEANUP(added 2026-12-16): remove after producers write direct_wait (contract PRs).
-  double direct_wait_seconds = 16 [
-    default = 30,
-    deprecated = true,
-    (buf.validate.field).double = {
-      gte: 0
-      finite: true
-    }
-  ];
   // How long a direct tool call waits for its Action to finish before answering with the request to wait on; at most
-  // max_wait.
+  // max_wait. Absent means 30s.
   google.protobuf.Duration direct_wait = 19 [(buf.validate.field).duration.gte = {}];
+
+  // Retired bare-number forms of docs_timeout, max_wait and direct_wait.
+  reserved 6, 15, 16;
+  reserved docs_timeout_seconds, max_wait_seconds, direct_wait_seconds;
 }
 
 // Whether Connections claim the Identity incarnation they are bound to with PolicyService, so it refuses to delete
 // that Identity. Every field is required, whatever the mode.
 message IdentityClaims {
-  option (buf.validate.message).cel = {
-    id: "identity_claims.call_timeout.required"
-    message: "call_timeout or call_timeout_seconds is required"
-    expression: "has(this.call_timeout) || has(this.call_timeout_seconds)"
-  };
-  option (buf.validate.message).cel = {
-    id: "identity_claims.call_timeout.one_form"
-    message: "set call_timeout or call_timeout_seconds, not both"
-    expression: "!(has(this.call_timeout) && has(this.call_timeout_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "identity_claims.sync_period.required"
-    message: "sync_period or sync_period_seconds is required"
-    expression: "has(this.sync_period) || has(this.sync_period_seconds)"
-  };
-  option (buf.validate.message).cel = {
-    id: "identity_claims.sync_period.one_form"
-    message: "set sync_period or sync_period_seconds, not both"
-    expression: "!(has(this.sync_period) && has(this.sync_period_seconds))"
-  };
 
   // `off` makes no claim call; `on` registers a claim before each bind and refuses the bind when it cannot.
   string mode = 1 [
@@ -158,26 +99,20 @@ message IdentityClaims {
       ]
     }
   ];
-  // Deprecated: use call_timeout. CLEANUP(added 2026-12-16): remove after producers write call_timeout (contract PRs).
-  double call_timeout_seconds = 2 [
-    deprecated = true,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
-  // Deprecated: use sync_period. CLEANUP(added 2026-12-16): remove after producers write sync_period (contract PRs).
-  double sync_period_seconds = 3 [
-    deprecated = true,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
   // Ends each claim call, and a whole sync, so an unresponsive PolicyService fails a bind closed.
-  google.protobuf.Duration call_timeout = 4 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration call_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
   // Time between syncs that repair a stray or missing claim.
-  google.protobuf.Duration sync_period = 5 [(buf.validate.field).duration.gt = {}];
+  google.protobuf.Duration sync_period = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
+  ];
+
+  // Retired bare-number forms of call_timeout and sync_period.
+  reserved 2, 3;
+  reserved call_timeout_seconds, sync_period_seconds;
 }
 
 // Explicit deployment pins for the external OAuth server; no default issuer, operator mapping, or ephemeral keys.

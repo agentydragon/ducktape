@@ -49,6 +49,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"gopkg.in/yaml.v3"
 )
 
@@ -566,7 +567,7 @@ func startEdge(
 				Listen: proto.String(grpcListener.Addr().String()), CertFile: proto.String(serving.CertFile),
 				KeyFile: proto.String(serving.KeyFile), ClientCaFile: proto.String(ca.RootFile),
 			},
-			ActionsTarget: proto.String(actionAddress), DocsUrl: proto.String(docs.URL), DocsTimeoutSeconds: proto.Float64(10),
+			ActionsTarget: proto.String(actionAddress), DocsUrl: proto.String(docs.URL), DocsTimeout: durationpb.New(10 * time.Second),
 			PolicyService: &peertlsconfig.PolicyServicePeer{Target: proto.String(policyPeer.Target), Tls: clientTLSSettings(&policyPeer.TLS)},
 			Host:          proto.String(host), HttpPort: proto.Int32(int32(port)),
 			OperatorOidc: &operatorconfig.OperatorOidc{
@@ -575,9 +576,9 @@ func startEdge(
 			},
 			OperatorServices: []string{peertls.AppURI},
 			IdentityClaims: &mcpedgeconfig.IdentityClaims{
-				Mode: proto.String(identityClaimsOn), CallTimeoutSeconds: proto.Float64(5), SyncPeriodSeconds: proto.Float64(1),
+				Mode: proto.String(identityClaimsOn), CallTimeout: durationpb.New(5 * time.Second), SyncPeriod: durationpb.New(time.Second),
 			},
-			MaxWaitSeconds: proto.Float64(30), DirectWaitSeconds: proto.Float64(30),
+			MaxWait: durationpb.New(30 * time.Second), DirectWait: durationpb.New(30 * time.Second),
 		},
 		oauth: &mcpedgeconfig.OAuth{
 			UpstreamClientId: proto.String(upstreamClientID), UpstreamClientSecretFile: proto.String(upstreamSecret),

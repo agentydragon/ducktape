@@ -39,25 +39,32 @@ func (c config) identityClaimsEnabled() bool {
 }
 
 func (c config) docsTimeout() time.Duration {
-	return protosettings.Duration(c.settings.GetDocsTimeout(), c.settings.GetDocsTimeoutSeconds(), time.Second)
+	return c.settings.GetDocsTimeout().AsDuration()
 }
 
+// defaultWait is max_wait's and direct_wait's when absent.
+const defaultWait = 30 * time.Second
+
 func (c config) maxWait() time.Duration {
-	return protosettings.Duration(c.settings.GetMaxWait(), c.settings.GetMaxWaitSeconds(), time.Second)
+	if c.settings.GetMaxWait() == nil {
+		return defaultWait
+	}
+	return c.settings.GetMaxWait().AsDuration()
 }
 
 func (c config) directWait() time.Duration {
-	return protosettings.Duration(c.settings.GetDirectWait(), c.settings.GetDirectWaitSeconds(), time.Second)
+	if c.settings.GetDirectWait() == nil {
+		return defaultWait
+	}
+	return c.settings.GetDirectWait().AsDuration()
 }
 
 func (c config) claimCallTimeout() time.Duration {
-	claims := c.settings.GetIdentityClaims()
-	return protosettings.Duration(claims.GetCallTimeout(), claims.GetCallTimeoutSeconds(), time.Second)
+	return c.settings.GetIdentityClaims().GetCallTimeout().AsDuration()
 }
 
 func (c config) claimSyncPeriod() time.Duration {
-	claims := c.settings.GetIdentityClaims()
-	return protosettings.Duration(claims.GetSyncPeriod(), claims.GetSyncPeriodSeconds(), time.Second)
+	return c.settings.GetIdentityClaims().GetSyncPeriod().AsDuration()
 }
 
 func (c config) policyService() identitycache.Peer {

@@ -35,42 +35,37 @@ identity_claims:
   sync_period: "60s"
 `
 
-// CLEANUP(added 2026-12-16): Delete the legacy case once config.proto drops the bare-second fields.
-const legacyForm = `docs_timeout_seconds: 10
-max_wait_seconds: 1.5
-direct_wait_seconds: 0.5
-identity_claims:
-  mode: "off"
-  call_timeout_seconds: 5
-  sync_period_seconds: 60
-`
+const claimsOnly = "identity_claims: {mode: \"off\", call_timeout: 5s, sync_period: 60s}\n"
 
-func TestDurationSettingsResolveTheSameFromEitherForm(t *testing.T) {
-	for name, form := range map[string]string{"Duration": durationForm, "legacy seconds": legacyForm} {
+func TestDurationSettingsRead(t *testing.T) {
+	for name, tc := range map[string]struct {
+		document string
+		want     []time.Duration
+	}{
+		"all set":           {durationForm, []time.Duration{10 * time.Second, 1500 * time.Millisecond, 500 * time.Millisecond, 5 * time.Second, time.Minute}},
+		"waits default 30s": {"docs_timeout: 10s\n" + claimsOnly, []time.Duration{10 * time.Second, 30 * time.Second, 30 * time.Second, 5 * time.Second, time.Minute}},
+	} {
 		t.Run(name, func(t *testing.T) {
-			settingsFile(t, durationBase+form)
+			settingsFile(t, durationBase+tc.document)
 			c, err := loadConfig()
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := []time.Duration{c.docsTimeout(), c.maxWait(), c.directWait(), c.claimCallTimeout(), c.claimSyncPeriod()}
-			want := []time.Duration{10 * time.Second, 1500 * time.Millisecond, 500 * time.Millisecond, 5 * time.Second, time.Minute}
-			if !slices.Equal(got, want) {
-				t.Fatalf("durations = %v, want %v", got, want)
+			if got := []time.Duration{c.docsTimeout(), c.maxWait(), c.directWait(), c.claimCallTimeout(), c.claimSyncPeriod()}; !slices.Equal(got, tc.want) {
+				t.Fatalf("durations = %v, want %v", got, tc.want)
 			}
 		})
 	}
 }
 
 func TestDurationSettingsRejections(t *testing.T) {
-	const claims = "identity_claims: {mode: \"off\", call_timeout: 5s, sync_period: 60s}\n"
 	for name, tc := range map[string]struct{ document, rule string }{
-		"Duration form is valid":   {durationForm, ""},
-		"both forms":               {durationForm + "max_wait_seconds: 3\n", "settings.max_wait.one_form"},
-		"both nested forms":        {legacyForm + "  call_timeout: 5s\n", "identity_claims.call_timeout.one_form"},
-		"required in neither form": {claims, "settings.docs_timeout.required"},
-		"zero timeout":             {"docs_timeout: 0s\n" + claims, "duration.gt"},
-		"negative wait":            {"docs_timeout: 10s\nmax_wait: -1s\n" + claims, "duration.gte"},
+		"valid":           {durationForm, ""},
+		"no docs_timeout": {claimsOnly, "required"},
+		"no call_timeout": {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", sync_period: 60s}\n", "required"},
+		"no sync_period":  {"docs_timeout: 10s\nidentity_claims: {mode: \"off\", call_timeout: 5s}\n", "required"},
+		"zero timeout":    {"docs_timeout: 0s\n" + claimsOnly, "duration.gt"},
+		"negative wait":   {"docs_timeout: 10s\nmax_wait: -1s\n" + claimsOnly, "duration.gte"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := &mcpedgeconfig.Settings{}
