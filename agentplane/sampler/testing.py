@@ -18,6 +18,7 @@ from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
 from agentplane.harness_host import harness_host_pb2, harness_host_pb2_grpc
+from agentplane.identity.auth import listener_pb2
 from agentplane.native.testing.model_endpoint import ModelEndpoint, ModelExchange
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import CENTRAL_SAMPLER_URI, GATEWAY_SESSIONS_URI
@@ -85,11 +86,10 @@ def settings(
 ) -> config_pb2.Settings:
     return config_pb2.Settings(
         environment_namespace="test",
-        listen_tls=peertls_config_pb2.ServerTLSListener(
-            listen="127.0.0.1:0",
-            cert_file="/fixture/tls.crt",
-            key_file="/fixture/tls.key",
-            client_ca_file="/fixture/ca.crt",
+        rpc=listener_pb2.Listener(
+            listen_address="127.0.0.1:0",
+            tls=listener_pb2.TLS(cert_file="/fixture/tls.crt", key_file="/fixture/tls.key"),
+            spiffe=listener_pb2.SpiffeAuth(ca_file="/fixture/ca.crt"),
         ),
         connections={
             "provider": config_pb2.Connection(
@@ -185,11 +185,10 @@ async def go_sampler(
         fd = bound.socket.fileno()
         values = json_format.MessageToDict(config, preserving_proto_field_name=True)
         values["health_listen"] = f"fd:{health_fd}"
-        values["listen_tls"] = {
-            "listen": f"fd:{fd}",
-            "cert_file": str(server_cert),
-            "key_file": str(server_key),
-            "client_ca_file": str(ca_file),
+        values["rpc"] = {
+            "listen_address": f"fd:{fd}",
+            "tls": {"cert_file": str(server_cert), "key_file": str(server_key)},
+            "spiffe": {"ca_file": str(ca_file)},
         }
         values["service_callers"] = [GATEWAY_SESSIONS_URI]
         for index, (connection, connection_config) in enumerate(config.connections.items()):

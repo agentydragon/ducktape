@@ -613,6 +613,7 @@ py_test(
         ":fixture_database",
         "//:conftest",
         "//agentplane/grpc:calls",
+        "//agentplane/identity/auth:listener_pb2",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy/v1:policy_service_pb2",

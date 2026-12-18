@@ -78,7 +78,7 @@ admission nor the continuation database.
 
 ## RPC listeners
 
-`listen_tls` serves both application services with the sampler's verified workload-CA server SVID. The
+`rpc` (or the deprecated `listen_tls`) serves both application services with the sampler's verified workload-CA server SVID. The
 separate plaintext `health_listen` listener defaults to `:8081` and serves only gRPC health, so
 kubelet probes do not require TLS. There is no plaintext application RPC listener.
 

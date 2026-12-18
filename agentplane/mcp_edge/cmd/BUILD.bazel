@@ -90,6 +90,7 @@ go_test(
         "//agentplane/environments/testing/inventory",
         "//agentplane/environments/v1:environment_service_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/identity/operator",
         "//agentplane/identity/operator:config_go_proto",
         "//agentplane/mcp_edge:config_go_proto",

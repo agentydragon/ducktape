@@ -36,14 +36,16 @@ const actionsSVIDSettings = `actions_tls:
   client_uri: spiffe://agentplane/mcp-edge
 `
 
+const rpcListener = `rpc:
+  listen_address: 0.0.0.0:8443
+  tls: {cert_file: /etc/agentplane/tls/tls.crt, key_file: /etc/agentplane/tls/tls.key}
+  spiffe: {ca_file: /etc/agentplane/tls/client-ca.crt}
+`
+
 const settingsWithoutPolicyService = `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout: 10s
-rpc_tls:
-  listen: 0.0.0.0:8443
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-operator_oidc:
+` + rpcListener + `operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks
@@ -108,39 +110,26 @@ operator_oidc:
   audience: edge
   jwks_uri: https://operator.example/jwks
 ` + identityClaimsOffSettings + policyServiceSettings
-	validTLS := `rpc_tls:
-  listen: 0.0.0.0:8082
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-  client_ca_file: /etc/agentplane/tls/client-ca.crt
-operator_services:
-  - spiffe://agentplane/app
-`
 	t.Run("allowlisted service", func(t *testing.T) {
-		settingsFile(t, baseSettings+validTLS)
+		settingsFile(t, baseSettings+rpcListener+"operator_services:\n  - spiffe://agentplane/app\n")
 		c, err := loadConfig()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s := c.settings; s.GetRpcTls().GetClientCaFile() == "" || len(s.GetOperatorServices()) != 1 || s.GetOperatorServices()[0] != "spiffe://agentplane/app" {
-			t.Fatalf("operator TLS settings = %v / %v", s.GetRpcTls(), s.GetOperatorServices())
+		if s := c.settings; s.GetRpc().GetSpiffe().GetCaFile() == "" || len(s.GetOperatorServices()) != 1 || s.GetOperatorServices()[0] != "spiffe://agentplane/app" {
+			t.Fatalf("operator TLS settings = %v / %v", s.GetRpc(), s.GetOperatorServices())
 		}
 	})
 	for name, settings := range map[string]string{
-		"no client CA": baseSettings + `rpc_tls:
+		"unsupported service": baseSettings + rpcListener + "operator_services: [spiffe://agentplane/not-a-service]\n",
+		// CLEANUP(added 2026-12-18): drop the rpc_tls cases once rpc_tls is reserved.
+		"legacy without client CA": baseSettings + `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
   key_file: /etc/agentplane/tls/tls.key
 operator_services: [spiffe://agentplane/app]
 `,
-		"unsupported service": baseSettings + `rpc_tls:
-  listen: 0.0.0.0:8082
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-  client_ca_file: /etc/agentplane/tls/client-ca.crt
-operator_services: [spiffe://agentplane/not-a-service]
-`,
-		"client CA without allowlist": baseSettings + `rpc_tls:
+		"legacy client CA without allowlist": baseSettings + `rpc_tls:
   listen: 0.0.0.0:8082
   cert_file: /etc/agentplane/tls/tls.crt
   key_file: /etc/agentplane/tls/tls.key

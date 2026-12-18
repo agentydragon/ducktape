@@ -25,6 +25,7 @@ import (
 
 	actionpb "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator/operatorconfig"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/mcpedgeconfig"
@@ -563,9 +564,10 @@ func startEdge(
 	c := config{
 		settings: &mcpedgeconfig.Settings{
 			ActionsTls: clientTLSSettings(transporttesting.ClientTLS(serving, peertls.MCPEdgeURI, peertls.ActionsURI)),
-			RpcTls: &peertlsconfig.ServerTLSListener{
-				Listen: proto.String(grpcListener.Addr().String()), CertFile: proto.String(serving.CertFile),
-				KeyFile: proto.String(serving.KeyFile), ClientCaFile: proto.String(ca.RootFile),
+			Rpc: &listenerconfig.Listener{
+				ListenAddress: proto.String(grpcListener.Addr().String()),
+				Tls:           &listenerconfig.TLS{CertFile: proto.String(serving.CertFile), KeyFile: proto.String(serving.KeyFile)},
+				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(ca.RootFile)},
 			},
 			ActionsTarget: proto.String(actionAddress), DocsUrl: proto.String(docs.URL), DocsTimeout: durationpb.New(10 * time.Second),
 			PolicyService: &peertlsconfig.PolicyServicePeer{Target: proto.String(policyPeer.Target), Tls: clientTLSSettings(&policyPeer.TLS)},

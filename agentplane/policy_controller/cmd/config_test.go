@@ -18,13 +18,19 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "database_max_connections": 8, "binding_sweep_interval": "60s",
-		"grpc_tls": map[string]any{
-			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
-		},
+		"rpc": rpcListener(),
 		"kubernetes": map[string]any{
 			"subject_namespaces": []string{"agents", "tools"}, "accounts_namespace": "accounts",
 			"environment_service": environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 5),
 		},
+	}
+}
+
+func rpcListener() map[string]any {
+	return map[string]any{
+		"listen_address": ":8083",
+		"tls":            map[string]any{"cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key"},
+		"spiffe":         map[string]any{"ca_file": "/run/client-ca/ca.crt"},
 	}
 }
 
@@ -60,9 +66,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 	settings := requiredSettings()
 	settings["metrics_bind_address"] = ":9090"
 	settings["health_probe_bind_address"] = ":9091"
-	settings["grpc_tls"] = map[string]any{
-		"listen": ":9092", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
-	}
+	settings["rpc"].(map[string]any)["listen_address"] = ":9092"
 	writeSettings(t, settings)
 	// Generic environment overrides cannot change file values.
 	t.Setenv("AGENTPLANE_POLICY_CONTROLLER_POLICY_NAMESPACE", "other")
@@ -72,7 +76,7 @@ func TestSettingsComeFromTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	if s, k := c.settings, c.settings.GetKubernetes(); s.GetPolicyNamespace() != "policies" || !slices.Equal(k.GetSubjectNamespaces(), []string{"agents", "tools"}) || k.GetAccountsNamespace() != "accounts" ||
-		s.GetMetricsBindAddress() != ":9090" || s.GetHealthProbeBindAddress() != ":9091" || s.GetGrpcTls().GetListen() != ":9092" {
+		s.GetMetricsBindAddress() != ":9090" || s.GetHealthProbeBindAddress() != ":9091" || s.GetRpc().GetListenAddress() != ":9092" {
 		t.Fatalf("settings were not read: %v", s)
 	}
 }
@@ -113,37 +117,27 @@ func TestNonGRPCBindAddressesDefaultWhenOmitted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := c.settings; s.GetMetricsBindAddress() != ":8080" || s.GetHealthProbeBindAddress() != ":8081" || s.GetGrpcTls().GetListen() != ":8083" {
+	if s := c.settings; s.GetMetricsBindAddress() != ":8080" || s.GetHealthProbeBindAddress() != ":8081" || s.GetRpc().GetListenAddress() != ":8083" {
 		t.Fatalf("defaults were lost: %v", s)
 	}
 }
 
-func TestRequiredGRPCTLSListenerUsesAbsoluteFiles(t *testing.T) {
+func TestRequiredRPCListenerUsesAbsoluteFiles(t *testing.T) {
 	settings := requiredSettings()
-	delete(settings, "grpc_tls")
+	delete(settings, "rpc")
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
-		t.Fatal("accepted missing grpc_tls")
+		t.Fatal("accepted a missing rpc listener")
 	}
 
-	settings = requiredSettings()
-	settings["grpc_tls"] = map[string]any{
-		"listen": ":8083", "cert_file": "/run/agentplane/workload-tls/tls.crt", "key_file": "/run/agentplane/workload-tls/tls.key",
-	}
-	writeSettings(t, settings)
-	c, err := loadConfig()
-	if err != nil || c.settings.GetGrpcTls().GetListen() != ":8083" {
-		t.Fatalf("TLS listener settings = %v, error %v", c.settings.GetGrpcTls(), err)
-	}
-
-	for name, tlsSettings := range map[string]map[string]any{
-		"missing key":          {"listen": ":8083", "cert_file": "/run/cert.pem"},
-		"relative certificate": {"listen": ":8083", "cert_file": "cert.pem", "key_file": "/run/key.pem"},
-		"same health listener": {"listen": ":8081", "cert_file": "/run/cert.pem", "key_file": "/run/key.pem"},
+	for name, change := range map[string]func(map[string]any){
+		"missing key":          func(l map[string]any) { delete(l["tls"].(map[string]any), "key_file") },
+		"relative certificate": func(l map[string]any) { l["tls"].(map[string]any)["cert_file"] = "cert.pem" },
+		"same health listener": func(l map[string]any) { l["listen_address"] = ":8081" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
-			settings["grpc_tls"] = tlsSettings
+			change(settings["rpc"].(map[string]any))
 			writeSettings(t, settings)
 			if _, err := loadConfig(); err == nil {
 				t.Fatal("accepted invalid TLS listener settings")
@@ -153,32 +147,21 @@ func TestRequiredGRPCTLSListenerUsesAbsoluteFiles(t *testing.T) {
 }
 
 func TestPolicyServiceServiceAllowlistRequiresExplicitClientCA(t *testing.T) {
-	for name, tlsSettings := range map[string]map[string]any{
-		"no client CA": {
-			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			settings := requiredSettings()
-			settings["reader_services"] = []string{"spiffe://agentplane/actions"}
-			settings["grpc_tls"] = tlsSettings
-			writeSettings(t, settings)
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("accepted service callers without grpc_tls.client_ca_file")
-			}
-		})
-	}
-
+	// CLEANUP(added 2026-12-18): drop with grpc_tls; rpc always names a client CA.
 	settings := requiredSettings()
 	settings["reader_services"] = []string{"spiffe://agentplane/actions"}
-	settings["writer_services"] = []string{"spiffe://agentplane/egress-proxy"}
-	settings["grpc_tls"] = map[string]any{
-		"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
-		"client_ca_file": "/run/client-ca/ca.crt",
+	useLegacyGRPCTLS(settings, false)
+	writeSettings(t, settings)
+	if _, err := loadConfig(); err == nil {
+		t.Fatal("accepted service callers without grpc_tls.client_ca_file")
 	}
+
+	settings = requiredSettings()
+	settings["reader_services"] = []string{"spiffe://agentplane/actions"}
+	settings["writer_services"] = []string{"spiffe://agentplane/egress-proxy"}
 	writeSettings(t, settings)
 	c, err := loadConfig()
-	if err != nil || c.settings.GetGrpcTls().GetClientCaFile() != "/run/client-ca/ca.crt" {
+	if err != nil || c.settings.GetRpc().GetSpiffe().GetCaFile() != "/run/client-ca/ca.crt" {
 		t.Fatalf("service caller settings = %v, error %v", c.settings, err)
 	}
 
@@ -197,7 +180,7 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 		trust, accept bool
 	}{
 		{"valid scope", scopedCaller, []any{"agents"}, true, true},
-		{"missing client CA", scopedCaller, []any{"agents"}, false, false},
+		{"legacy without client CA", scopedCaller, []any{"agents"}, false, false},
 		{"empty scope", scopedCaller, []any{}, true, false},
 		{"unknown namespace", scopedCaller, []any{"other"}, true, false},
 		{"non-string namespace", scopedCaller, []any{7}, true, false},
@@ -206,8 +189,8 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := issuing()
 			settings["workload_reader_scopes"] = map[string]any{tc.caller: map[string][]any{"namespaces": tc.namespaces}}
-			if tc.trust {
-				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
+			if !tc.trust {
+				useLegacyGRPCTLS(settings, false)
 			}
 			writeSettings(t, settings)
 			c, err := loadConfig()
@@ -226,7 +209,6 @@ func TestWorkloadReaderScopes(t *testing.T) {
 	const scopedCaller = "spiffe://agentplane/llm-ingress"
 	withReaders := func(readers map[string]any) map[string]any {
 		settings := issuing()
-		settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 		maps.Copy(settings, readers)
 		return settings
 	}
@@ -251,10 +233,6 @@ func TestWorkloadReaderScopes(t *testing.T) {
 }
 
 func TestIdentityRecordCallerSettings(t *testing.T) {
-	tls := map[string]any{
-		"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
-		"client_ca_file": "/run/client-ca/ca.crt",
-	}
 	for name, tc := range map[string]struct {
 		set func(map[string]any)
 		ok  bool
@@ -265,14 +243,13 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 		"unknown owner kind": {func(s map[string]any) {
 			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_POD"}
 		}, false},
-		"owners without client CA": {func(s map[string]any) {
-			s["grpc_tls"] = map[string]any{"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key"}
+		"legacy owners without client CA": {func(s map[string]any) {
+			useLegacyGRPCTLS(s, false)
 			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_SESSION"}
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := requiredSettings()
-			settings["grpc_tls"] = tls
 			tc.set(settings)
 			writeSettings(t, settings)
 			if _, err := loadConfig(); (err == nil) != tc.ok {
@@ -285,7 +262,6 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 func TestClaimOwnerKinds(t *testing.T) {
 	withOwners := func(owners map[string]string) map[string]any {
 		settings := requiredSettings()
-		settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 		settings["claim_owner_kinds"] = owners
 		return settings
 	}
@@ -310,7 +286,7 @@ func TestClaimOwnerKinds(t *testing.T) {
 		}
 	}
 	settings := withOwners(map[string]string{peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"})
-	delete(settings["grpc_tls"].(map[string]any), "client_ca_file")
+	useLegacyGRPCTLS(settings, false)
 	writeSettings(t, settings)
 	if got := settingstest.RuleIDs(t, func() error { _, err := loadConfig(); return err }()); !slices.Equal(got, []string{"settings.service_client_trust"}) {
 		t.Errorf("claim_owner_kinds without a client CA violated %v, want [settings.service_client_trust]", got)
@@ -438,11 +414,9 @@ func TestKubernetesRefusesIncompleteSettings(t *testing.T) {
 			s["kubernetes"].(map[string]any)["workload_issuance"].(map[string]any)["namespaces"] = []string{"Agents"}
 		}, "string.pattern"},
 		"readers outside issuance": {func(s map[string]any) {
-			s["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			s["workload_reader_scopes"] = map[string]any{peertls.LLMIngressURI: map[string][]string{"namespaces": {"other"}}}
 		}, "settings.workload_reader_scope"},
 		"writers outside issuance": {func(s map[string]any) {
-			s["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			s["workload_writer_namespaces"] = map[string]any{"sandbox_controller": []string{"other"}}
 		}, "settings.workload_writer_scope"},
 	} {
@@ -455,7 +429,6 @@ func TestKubernetesRefusesIncompleteSettings(t *testing.T) {
 		}
 	}
 	settings := issuing()
-	settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 	settings["workload_writer_namespaces"] = map[string]any{"sandbox_controller": []string{"agents"}}
 	settings["workload_reader_scopes"] = map[string]any{peertls.LLMIngressURI: map[string][]string{"namespaces": {"agents"}}}
 	writeSettings(t, settings)
@@ -496,7 +469,6 @@ func TestWorkloadWriterScopesAreIssuerNamespaces(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			settings := issuing()
 			settings["workload_writer_namespaces"] = test.writers
-			settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			writeSettings(t, settings)
 			c, err := loadConfig()
 			if (err == nil) != test.ok {

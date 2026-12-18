@@ -134,9 +134,7 @@ def _service_container(documents: list[Body], name: str) -> tuple[Body, dict[Pur
     return container, {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in container["volumeMounts"]}
 
 
-def _assert_mounted_tls(
-    documents: list[Body], mounts: dict[PurePosixPath, Body], tls: Body, uri: str, *, ca_field: str = "ca_file"
-) -> None:
+def _assert_mounted_tls(documents: list[Body], mounts: dict[PurePosixPath, Body], tls: Body, uri: str) -> None:
     secrets = set()
     for field, key in (("cert_file", "tls.crt"), ("key_file", "tls.key")):
         path = PurePosixPath(tls[field])
@@ -157,17 +155,17 @@ def _assert_mounted_tls(
         and doc["spec"]["secretName"] == secret
     )
     assert cert["spec"]["uris"] == [uri]
-    ca = PurePosixPath(tls[ca_field])
+    ca = PurePosixPath(tls["ca_file"])
     assert _bundle(mounts[ca.parent], ca.name) == cluster_ca.WORKLOAD_BUNDLE
 
 
 def test_mcp_tls_listener_uses_its_mounted_certificate_and_only_admits_app(staging_manifests: list[Body]) -> None:
     container, mounts = _service_container(staging_manifests, "mcp-edge")
     settings = mounted_settings.mcp_edge(staging_manifests)
-    tls = settings["rpc_tls"]
+    rpc = settings["rpc"]
     assert settings["operator_services"] == [APP_URI]
-    _assert_mounted_tls(staging_manifests, mounts, tls, MCP_EDGE_URI, ca_field="client_ca_file")
-    tls_port = int(tls["listen"].rsplit(":", 1)[1])
+    _assert_mounted_tls(staging_manifests, mounts, rpc["tls"] | rpc["spiffe"], MCP_EDGE_URI)
+    tls_port = int(rpc["listen_address"].rsplit(":", 1)[1])
     listeners = {"http": settings["http_port"], "grpc-tls": tls_port}
     service = find_resource(staging_manifests, "Service", "mcp-edge")
     assert {p["name"]: p["targetPort"] for p in service["spec"]["ports"]} == listeners
@@ -226,7 +224,7 @@ def test_service_reaches_policy_service_as_itself(
 def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: list[Body]) -> None:
     container, mounts = _service_container(staging_manifests, "policy-controller")
     settings = mounted_settings.policy_controller(staging_manifests)
-    tls = settings["grpc_tls"]
+    rpc = settings["rpc"]
     assert set(settings["reader_services"]) == {
         ACTIONS_URI,
         CROSSPLANE_PROVIDER_AGENTPLANE_URI,
@@ -239,9 +237,9 @@ def test_policy_service_exposes_its_tls_listener_to_the_app(staging_manifests: l
         SANDBOX_CONTROLLER_URI,
     }
     assert settings["writer_services"] == [ACTIONS_URI, APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI]
-    _assert_mounted_tls(staging_manifests, mounts, tls, POLICY_CONTROLLER_URI, ca_field="client_ca_file")
+    _assert_mounted_tls(staging_manifests, mounts, rpc["tls"] | rpc["spiffe"], POLICY_CONTROLLER_URI)
 
-    tls_port = int(tls["listen"].removeprefix(":"))
+    tls_port = int(rpc["listen_address"].rsplit(":", 1)[1])
     metrics = int(settings["metrics_bind_address"].removeprefix(":"))
     health = int(settings["health_probe_bind_address"].removeprefix(":"))
     exposed = {"metrics": metrics, "grpc-tls": tls_port}

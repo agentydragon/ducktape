@@ -16,11 +16,7 @@ import (
 // durationBase is a complete settings file but for the duration settings each case supplies.
 const durationBase = `actions_target: actions:8080
 docs_url: http://docs:8080
-rpc_tls:
-  listen: 0.0.0.0:8443
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-operator_oidc:
+` + rpcListener + `operator_oidc:
   issuer: https://operator.example
   audience: edge
   jwks_uri: https://operator.example/jwks

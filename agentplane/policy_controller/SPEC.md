@@ -100,7 +100,7 @@ New operator grants use `GrantIdentityPolicyBinding`. The legacy `RevokeSandboxP
 method remains available to revoke existing Sandbox-owned grants. `writer_services` lists the exact service SPIFFE IDs allowed to write;
 an empty list denies writes. `reader_services` independently lists the exact service SPIFFE IDs
 for the policy read methods. Neither role implies the other, and both require the gRPC listener to
-verify clients with `grpc_tls.client_ca_file`. Bearers, workload SVIDs and delegation envelopes
+verify clients against `rpc.spiffe.ca_file` (or the deprecated `grpc_tls.client_ca_file`). Bearers, workload SVIDs and delegation envelopes
 are refused. A service certificate proves only its listed service
 identity. Revoke requires the Sandbox UID and the
 binding's observed UID. The binding must belong to that Sandbox incarnation and name its acting
@@ -161,7 +161,7 @@ checks apply to every authorized writer.
 `claim_owner_kinds` maps exact service SPIFFE IDs to the claim kind they own (`CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`); only
 those services may call `RegisterIdentityClaim`, `ReleaseIdentityClaim` and `SyncIdentityClaims`, and a
 claim's owner kind is derived from the caller's entry, never from a request field, so an owner can neither
-register, release nor sync another kind's claims. It requires `grpc_tls.client_ca_file` and defaults to empty,
+register, release nor sync another kind's claims. It requires a client CA and defaults to empty,
 which denies the methods.
 
 - `RegisterIdentityClaim{identity_name, identity_uid, claim_key}`: `NOT_FOUND` unless a live Identity has that

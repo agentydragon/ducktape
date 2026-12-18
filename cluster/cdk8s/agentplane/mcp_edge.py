@@ -111,12 +111,7 @@ class McpEdge(Construct):
             self, env, container=workload.container, name=NAME, uri=MCP_EDGE_URI
         )
         settings_contract = config_pb2.Settings(
-            rpc_tls=peertls_config_pb2.ServerTLSListener(
-                listen=f"0.0.0.0:{self.tls.pod_port}",
-                cert_file=serving_tls.cert_file,
-                key_file=serving_tls.key_file,
-                client_ca_file=serving_tls.ca_file,
-            ),
+            rpc=serving_tls.spiffe_listener(self.tls.pod_port),
             operator_services=[APP_URI],
             actions_tls=serving_tls.client_tls(ACTIONS_URI, client_uri=MCP_EDGE_URI),
             actions_target=actions.service(env.namespace).authority,

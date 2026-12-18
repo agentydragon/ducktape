@@ -22,16 +22,10 @@ const legacyRPCTLS = `rpc_tls:
   key_file: /etc/agentplane/tls/tls.key
 `
 
-const rpcListener = `rpc:
-  listen_address: 0.0.0.0:8443
-  tls: {cert_file: /etc/agentplane/tls/tls.crt, key_file: /etc/agentplane/tls/tls.key}
-  spiffe: {ca_file: /etc/agentplane/tls/client-ca.crt}
-`
-
 func TestRPCListenerReadsEitherForm(t *testing.T) {
 	for name, block := range map[string]string{"rpc": rpcListener, "rpc_tls": legacyRPCTLS} {
 		t.Run(name, func(t *testing.T) {
-			settingsFile(t, strings.Replace(testSettings, legacyRPCTLS, block, 1))
+			settingsFile(t, strings.Replace(testSettings, rpcListener, block, 1))
 			c, err := loadConfig()
 			if err != nil {
 				t.Fatal(err)
@@ -55,7 +49,7 @@ func TestRPCListenerRefusesMixedMissingOrIncompleteForms(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := &mcpedgeconfig.Settings{}
-			if err := protosettings.Decode(configtest.WriteSettings(t, strings.Replace(testSettings, legacyRPCTLS, tc.block, 1)), settings); err != nil {
+			if err := protosettings.Decode(configtest.WriteSettings(t, strings.Replace(testSettings, rpcListener, tc.block, 1)), settings); err != nil {
 				t.Fatal(err)
 			}
 			rules := settingstest.RuleIDs(t, protovalidate.Validate(settings))

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	transporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
@@ -56,8 +56,10 @@ func fixtureSettings() samplersettings.Settings {
 		Connections: map[string]*samplerconfig.Connection{"provider": {
 			BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential"),
 		}},
-		ListenTls: &peertlsconfig.ServerTLSListener{
-			Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"), ClientCaFile: proto.String("/fixture/ca.crt"),
+		Rpc: &listenerconfig.Listener{
+			ListenAddress: proto.String("127.0.0.1:8083"),
+			Tls:           &listenerconfig.TLS{CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key")},
+			Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String("/fixture/ca.crt")},
 		},
 		ServiceCallers:       []string{peertls.SessionsURI},
 		PlatformInstructions: proto.String("Fixture Agentplane guidance."),

@@ -80,8 +80,8 @@ instructions point to the guide reader, while detailed workflows stay out of sta
 
 The MCP edge's admission gate protects the nine `ConnectionService` methods with the configured
 operator OIDC issuer. Native gRPC and the HTTP facade both require one valid operator bearer.
-When `rpc_tls.client_ca_file` and `operator_services` are configured, the listener admits only those
-service SVIDs as an additional peer check. Calls still require a valid operator bearer, which supplies
+When `operator_services` is configured, the listener admits only those
+service SVIDs, verified against `rpc.spiffe.ca_file`, as an additional peer check. Calls still require a valid operator bearer, which supplies
 the operator authority. Certificate-only calls, other service SVIDs and all delegation metadata are
 refused. `Health.Check`, `Health.List` and `Health.Watch` remain registered on the TLS listener;
 kubelet probes use the HTTP health routes. The gate
@@ -122,11 +122,10 @@ provider-owned settings file projected from the existing Authentik Secret, keepi
 provider bindings in Terraform. Inline and file-based OAuth settings cannot be combined. When both
 are absent, the Connection API remains available and external protocol routes are absent. The
 provider settings' `upstream_client_secret_file` names the separately mounted OAuth client Secret
-file. `rpc_tls` is required and configures the gRPC listener's `listen`, `cert_file` and `key_file`.
-Staging serves it on `0.0.0.0:8443`. The HTTP listener (`http_port`: the facade, `/mcp`, OAuth, health and metrics)
-defaults to `0.0.0.0:8081`. Setting `operator_services` requires `rpc_tls.client_ca_file`; those exact service
-SVIDs are checked in addition to the operator OIDC bearer. A configured client CA also requires a nonempty
-`operator_services` allowlist. The HTTP health routes map `GET /readyz` to the empty gRPC health service and
+file. `rpc` (a shared `listener.Listener`: `listen_address`, `tls`, `spiffe`) configures the gRPC
+listener; the deprecated `rpc_tls` is still read in its place. Staging serves it on `0.0.0.0:8443`. The HTTP listener
+(`http_port`: the facade, `/mcp`, OAuth, health and metrics) defaults to `0.0.0.0:8081`. `operator_services` SVIDs
+are checked in addition to the operator OIDC bearer; callers without a certificate still reach the bearer check. The HTTP health routes map `GET /readyz` to the empty gRPC health service and
 `GET /healthz` to `livez`; gRPC health is also available on the TLS listener. Readiness requires PostgreSQL,
 its notification listener and a synchronized live Identity view.
 

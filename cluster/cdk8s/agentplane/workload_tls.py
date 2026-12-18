@@ -79,6 +79,11 @@ def service_client_tls(server_uri: str, *, client_uri: str) -> config_pb2.Client
     return _SERVICE_CERTIFICATE.client_tls(server_uri, client_uri=client_uri)
 
 
+def service_listener(port: int) -> listener_pb2.Listener:
+    """Serve the service SVID mounted by `service_certificate` and verify client SVIDs."""
+    return _SERVICE_CERTIFICATE.spiffe_listener(port)
+
+
 def certificate(scope: Construct, id: str, env: Environment, *, name: str, secret_name: str, uri: str) -> Certificate:
     return certificate_in_namespace(scope, id, namespace=env.namespace, name=name, secret_name=secret_name, uri=uri)
 

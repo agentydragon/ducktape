@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
@@ -24,9 +23,7 @@ func fixtureConfig() *samplerconfig.Settings {
 				Auth:    testsupport.AnthropicAPIKeyAuth("test-anthropic-key"),
 			},
 		},
-		ListenTls: &peertlsconfig.ServerTLSListener{
-			Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"),
-		},
+		Rpc:                  rpcListener(),
 		PlatformInstructions: proto.String("Fixture Agentplane guidance."),
 		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
 		Executor: &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
@@ -36,7 +33,6 @@ func fixtureConfig() *samplerconfig.Settings {
 	}
 }
 
-// CLEANUP(added 2026-12-18): becomes fixtureConfig's listener once producers write rpc (step 2).
 func rpcListener() *listenerconfig.Listener {
 	return &listenerconfig.Listener{
 		ListenAddress: proto.String("127.0.0.1:8083"),

@@ -32,11 +32,13 @@ kubernetes:
   subject_namespaces: [agentplane-staging]
   accounts_namespace: agentplane-staging-k8s-accounts
   environment_service: { ... } # see EnvironmentServicePeer in config.proto
-grpc_tls:
-  listen: ":8083"
-  cert_file: /run/agentplane/workload-tls/tls.crt
-  key_file: /run/agentplane/workload-tls/tls.key
-  client_ca_file: /run/agentplane/workload-trust/ca.pem
+rpc:
+  listen_address: "0.0.0.0:8083"
+  tls:
+    cert_file: /run/agentplane/workload-tls/tls.crt
+    key_file: /run/agentplane/workload-tls/tls.key
+  spiffe:
+    ca_file: /run/agentplane/workload-trust/ca.pem
 reader_services: [spiffe://agentplane/app, spiffe://agentplane/crossplane-provider-agentplane]
 writer_services: [spiffe://agentplane/app]
 policy_manager_services: [spiffe://agentplane/crossplane-provider-agentplane]
@@ -67,7 +69,8 @@ Policy Controller server SVID. Its read watches run on every replica independent
 leader election. `reader_services` admits exact service SPIFFE IDs to read methods;
 `writer_services` admits callers to grant and Identity writes. `policy_manager_services`
 admits callers to create catalog records and to update or delete them by name and record UID.
-Each list requires `grpc_tls.client_ca_file`.
+The deprecated `grpc_tls` listener is still read in place of `rpc`; with it, each list requires
+`grpc_tls.client_ca_file`.
 `claim_owner_kinds` (service ID to `CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
 Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox

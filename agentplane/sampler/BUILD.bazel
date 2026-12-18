@@ -62,6 +62,7 @@ py_library(
         ":testing_store",
         "//agentplane/harness_host:harness_host_pb2",
         "//agentplane/harness_host:harness_host_pb2_grpc",
+        "//agentplane/identity/auth:listener_pb2",
         "//agentplane/native/testing:model_endpoint",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
