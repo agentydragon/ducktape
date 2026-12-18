@@ -42,8 +42,8 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 				"actions":  map[string]any{"list": map[string]any{"allowed_profiles": []string{callerProfile, serviceProfile}}},
 			}}
 			settings["execution_profiles"] = map[string]any{
-				callerProfile:  map[string]string{"mode": "caller_identity", "description": "Read caller-owned records"},
-				serviceProfile: map[string]string{"mode": "action_service", "description": "Read service inventory"},
+				callerProfile:  map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_CALLER_IDENTITY", "description": "Read caller-owned records"},
+				serviceProfile: map[string]string{"execution_mode": "EXECUTION_PROFILE_MODE_ACTION_SERVICE", "description": "Read service inventory"},
 			}
 			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
 			settings["operator_services"] = []string{peertls.AppURI}

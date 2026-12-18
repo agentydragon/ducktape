@@ -116,8 +116,8 @@ sessions:
     change: {description: Choose an authority, allowed_profiles: [caller, service]}
     single: {description: Use the configured authority, allowed_profiles: [caller]}
 `, map[string]*actionconfig.ExecutionProfile{
-		"caller":  {Mode: new("caller_identity"), Description: new("Use the submitting Identity.")},
-		"service": {Mode: new("action_service"), Description: new(serviceDescription)},
+		"caller":  {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use the submitting Identity.")},
+		"service": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new(serviceDescription)},
 	})
 	if err != nil {
 		t.Fatal(err)
