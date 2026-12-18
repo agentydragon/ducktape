@@ -7,7 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync/atomic"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy"
@@ -30,11 +33,12 @@ import (
 
 // Server observes assigned Runtimes and serves HarnessHost and Executor calls.
 type Server struct {
-	config   *environmentsconfig.RuntimeGatewaySettings
-	runtime  settings
-	observer *runtimeproxy.AssignmentObserver
-	rpc      *grpc.Server
-	health   *health.Server
+	config     *environmentsconfig.RuntimeGatewaySettings
+	runtime    settings
+	observer   *runtimeproxy.AssignmentObserver
+	reconnects atomic.Uint64
+	rpc        *grpc.Server
+	health     *health.Server
 }
 
 func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
@@ -53,8 +57,8 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 		return nil, fmt.Errorf("Runtime gateway listener TLS: %w", err)
 	}
 	observer, err := runtimeproxy.NewAssignmentObserver(runtimeproxy.AssignmentObserverConfig{
-		RunnerSecurity: validated.runnerSecurity, LivenessTimeout: validated.reportTimeout,
-		ReconnectDelay: validated.reportInterval,
+		RunnerSecurity: validated.runnerSecurity, AssignmentTimeout: validated.assignmentTimeout, LivenessTimeout: validated.runtimeHeartbeatTimeout,
+		ReconnectDelay: validated.reconnectDelay,
 	})
 	if err != nil {
 		return nil, err
@@ -105,7 +109,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	defer healthListener.Close()
 
-	metrics := &http.Server{Handler: observability.HTTPHandler(metricsRoutes()), ReadHeaderTimeout: 10 * time.Second}
+	metrics := &http.Server{Handler: observability.HTTPHandler(s.metricsRoutes()), ReadHeaderTimeout: 10 * time.Second}
 	probes := &http.Server{Handler: probeRoutes(s.Check), ReadHeaderTimeout: 10 * time.Second}
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() error { return serveGRPC(ctx, rpcListener, s.rpc) })
@@ -148,9 +152,10 @@ func (s *Server) watchAssignments(ctx context.Context) error {
 		if err := s.watchOnce(ctx, client); err != nil && ctx.Err() == nil {
 			slog.Warn("Runtime gateway assignment watch interrupted", "error", err)
 		}
-		if !wait(ctx, s.runtime.reportInterval) {
+		if !wait(ctx, s.runtime.reconnectDelay) {
 			break
 		}
+		s.reconnects.Add(1)
 	}
 	return nil
 }
@@ -217,9 +222,13 @@ func serveHTTP(ctx context.Context, listener net.Listener, server *http.Server) 
 	}
 }
 
-func metricsRoutes() http.Handler {
+func (s *Server) metricsRoutes() http.Handler {
+	registry := prometheus.NewRegistry()
+	registry.MustRegister(prometheus.NewCounterFunc(prometheus.CounterOpts{Name: "agentplane_runtime_gateway_watch_reconnects_total", Help: "Assignment watch reconnect attempts."}, func() float64 { return float64(s.reconnects.Load()) }))
+	registry.MustRegister(gatewayMetrics{s.observer})
+
 	mux := http.NewServeMux()
-	mux.Handle("/metrics", promhttp.Handler())
+	mux.Handle("/metrics", promhttp.HandlerFor(prometheus.Gatherers{prometheus.DefaultGatherer, registry}, promhttp.HandlerOpts{}))
 	return mux
 }
 
@@ -244,5 +253,32 @@ func wait(ctx context.Context, duration time.Duration) bool {
 		return false
 	case <-timer.C:
 		return true
+	}
+}
+
+type gatewayMetrics struct {
+	observer *runtimeproxy.AssignmentObserver
+}
+
+var (
+	snapshotAge        = prometheus.NewDesc("agentplane_runtime_gateway_snapshot_age_seconds", "Age of the last complete assignment snapshot.", nil, nil)
+	runtimeConnections = prometheus.NewDesc("agentplane_runtime_gateway_authenticated_connections", "Authenticated Runtime connections.", nil, nil)
+	rejections         = prometheus.NewDesc("agentplane_runtime_gateway_admission_rejections_total", "Rejected Runtime routes by reason.", []string{"reason"}, nil)
+)
+
+func (gatewayMetrics) Describe(ch chan<- *prometheus.Desc) {
+	ch <- snapshotAge
+	ch <- runtimeConnections
+	ch <- rejections
+}
+
+func (m gatewayMetrics) Collect(ch chan<- prometheus.Metric) {
+	age, connected, rejected := m.observer.Stats()
+	if age > 0 {
+		ch <- prometheus.MustNewConstMetric(snapshotAge, prometheus.GaugeValue, age.Seconds())
+	}
+	ch <- prometheus.MustNewConstMetric(runtimeConnections, prometheus.GaugeValue, float64(connected))
+	for reason, n := range rejected {
+		ch <- prometheus.MustNewConstMetric(rejections, prometheus.CounterValue, float64(n), reason)
 	}
 }

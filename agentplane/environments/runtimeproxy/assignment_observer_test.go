@@ -31,8 +31,8 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 		Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING, AcceptedBootId: "shared-runtime-boot",
 	}
 	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
-		RunnerSecurity:  peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		LivenessTimeout: 5 * time.Second, ReconnectDelay: 50 * time.Millisecond,
+		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		AssignmentTimeout: 5 * time.Second, LivenessTimeout: 5 * time.Second, ReconnectDelay: 50 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -109,8 +109,8 @@ func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T)
 func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 	f := newSandboxFixture(t)
 	observer, err := NewAssignmentObserver(AssignmentObserverConfig{
-		RunnerSecurity:  peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
-		LivenessTimeout: time.Second, ReconnectDelay: time.Second,
+		RunnerSecurity:    peertls.Security{Mode: peertls.MutualTLS, TLS: &f.serverTLS},
+		AssignmentTimeout: 5 * time.Second, LivenessTimeout: time.Second, ReconnectDelay: time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,5 +133,31 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 	}
 	if observer.Synchronized() {
 		t.Fatal("truncated snapshot became visible")
+	}
+}
+
+func TestRejectStaleSnapshotsAcrossWithdrawal(t *testing.T) {
+	o := &AssignmentObserver{config: AssignmentObserverConfig{AssignmentTimeout: time.Minute}}
+	snapshot := func(generation uint64, boot string) error {
+		return o.replaceSnapshot(t.Context(), map[string]*environmentpb.RuntimeAssignment{"a": {EnvironmentUid: "a", Generation: generation, AcceptedBootId: boot}})
+	}
+	if err := snapshot(5, "current"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := o.expires
+	if snapshot(4, "prior") == nil || snapshot(5, "different") == nil {
+		t.Fatal("accepted stale or conflicting assignment")
+	}
+	if o.expires != deadline || o.assignments["a"].AcceptedBootId != "current" {
+		t.Fatal("rejected snapshot changed inventory or freshness")
+	}
+	if err := o.replaceSnapshot(t.Context(), map[string]*environmentpb.RuntimeAssignment{}); err != nil {
+		t.Fatal(err)
+	}
+	if snapshot(5, "current") == nil {
+		t.Fatal("stale snapshot resurrected removed assignment")
+	}
+	if err := snapshot(6, "successor"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"maps"
 	"net"
 	"strconv"
 	"strings"
@@ -26,9 +27,10 @@ import (
 // AssignmentObserverConfig bounds authenticated Runtime observations driven only by the
 // controller-published assignment stream. It deliberately has no Kubernetes or record-store reader.
 type AssignmentObserverConfig struct {
-	RunnerSecurity  peertls.Security
-	LivenessTimeout time.Duration
-	ReconnectDelay  time.Duration
+	RunnerSecurity    peertls.Security
+	LivenessTimeout   time.Duration
+	AssignmentTimeout time.Duration
+	ReconnectDelay    time.Duration
 }
 
 type assignmentWorker struct {
@@ -48,6 +50,10 @@ type AssignmentObserver struct {
 	workers     map[string]assignmentWorker
 	expires     time.Time
 	workerToken uint64
+	// A complete snapshot omitting a UID withdraws it. Keep the generation floor
+	// across omissions so reconnecting to an older replica cannot resurrect it.
+	withdrawn map[string]uint64
+	rejected  map[string]uint64
 }
 
 func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver, error) {
@@ -64,7 +70,7 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 	if identity != peertls.RuntimeProxyURI {
 		return nil, fmt.Errorf("Runtime client identity must be %q", peertls.RuntimeProxyURI)
 	}
-	if config.LivenessTimeout <= 0 || config.ReconnectDelay <= 0 {
+	if config.AssignmentTimeout <= 0 || config.LivenessTimeout <= 0 || config.ReconnectDelay <= 0 {
 		return nil, fmt.Errorf("Runtime liveness timeout and reconnect delay must be positive")
 	}
 	return &AssignmentObserver{
@@ -77,7 +83,7 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 // recv is the Recv method of WatchRuntimeAssignments. A failed or truncated snapshot is never applied.
 func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) error {
 	staged := make(map[string]*environmentpb.RuntimeAssignment)
-	deadline := time.Now().Add(o.config.LivenessTimeout)
+	deadline := time.Now().Add(o.config.AssignmentTimeout)
 	for {
 		frame, err := receiveAssignmentFrame(time.Until(deadline), recv)
 		if err != nil {
@@ -104,7 +110,7 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 			if err := o.replaceSnapshot(ctx, staged); err != nil {
 				return err
 			}
-			deadline = time.Now().Add(o.config.LivenessTimeout)
+			deadline = time.Now().Add(o.config.AssignmentTimeout)
 			staged = make(map[string]*environmentpb.RuntimeAssignment)
 		default:
 			return status.Error(codes.InvalidArgument, "unexpected Runtime assignment frame")
@@ -137,6 +143,25 @@ func (o *AssignmentObserver) Close() {
 
 func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments map[string]*environmentpb.RuntimeAssignment) error {
 	o.mu.Lock()
+	// Validate the whole replacement before changing freshness or stopping any worker.
+	for uid, next := range assignments {
+		prev := o.assignments[uid]
+		if next.Generation <= o.withdrawn[uid] || prev != nil && (next.Generation < prev.Generation || next.Generation == prev.Generation && !proto.Equal(next, prev)) {
+			o.mu.Unlock()
+			return status.Error(codes.FailedPrecondition, "Runtime assignment generation regressed or conflicted")
+		}
+	}
+	for uid, prev := range o.assignments {
+		if assignments[uid] == nil {
+			if o.withdrawn == nil {
+				o.withdrawn = make(map[string]uint64)
+			}
+			o.withdrawn[uid] = prev.Generation
+		}
+	}
+	for uid := range assignments {
+		delete(o.withdrawn, uid)
+	}
 	var stopping []assignmentWorker
 	for uid, worker := range o.workers {
 		// An admission-only transition must not cancel a held session.
@@ -148,7 +173,7 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 		stopping = append(stopping, worker)
 	}
 	o.assignments = assignments
-	o.expires = time.Now().Add(o.config.LivenessTimeout)
+	o.expires = time.Now().Add(o.config.AssignmentTimeout)
 	o.mu.Unlock()
 
 	for _, worker := range stopping {
@@ -281,12 +306,30 @@ func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeCon
 	defer o.mu.Unlock()
 	a := o.assignments[uid]
 	c := o.live[uid]
-	if !time.Now().Before(o.expires) || a == nil || a.EnvironmentUid != uid || c == nil || !matchesEndpoint(a, c.destination) || a.AcceptedBootId != c.bootID ||
-		(a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING && !(held && a.Admission == environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING)) {
-		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
+	reason := ""
+	switch {
+	case !time.Now().Before(o.expires):
+		reason = "expired"
+	case a == nil || a.EnvironmentUid != uid:
+		reason = "unassigned"
+	case a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING && !(held && a.Admission == environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING):
+		reason = "admission"
+	case c == nil:
+		reason = "disconnected"
+	case !matchesEndpoint(a, c.destination) || a.AcceptedBootId != c.bootID:
+		reason = "identity"
+	case expected != "" && expected != c.podUID:
+		reason = "incarnation"
 	}
-	if expected != "" && expected != c.podUID {
-		return nil, status.Error(codes.Aborted, "Runtime incarnation changed")
+	if reason != "" {
+		if o.rejected == nil {
+			o.rejected = make(map[string]uint64)
+		}
+		o.rejected[reason]++
+		if reason == "incarnation" {
+			return nil, status.Error(codes.Aborted, "Runtime incarnation changed")
+		}
+		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	}
 	return c, nil
 }
@@ -315,4 +358,14 @@ func matchesEndpoint(a *environmentpb.RuntimeAssignment, d runtimeDestination) b
 	return a != nil && a.EnvironmentUid == d.identity.Uid && a.EnvironmentName == d.identity.Name &&
 		a.IncarnationUid != "" && a.IncarnationUid == d.podUID && a.ExpectedPeerUri != "" && a.ExpectedPeerUri == d.peerURI &&
 		net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) == d.target
+}
+
+// Stats returns a consistent view for the gateway metrics endpoint.
+func (o *AssignmentObserver) Stats() (age time.Duration, connected int, rejected map[string]uint64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.expires.IsZero() {
+		age = time.Since(o.expires.Add(-o.config.AssignmentTimeout))
+	}
+	return age, len(o.live), maps.Clone(o.rejected)
 }
