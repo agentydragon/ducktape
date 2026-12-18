@@ -101,7 +101,9 @@ func TestTranscriptUpgradeAndOldWriter(t *testing.T) {
 		postgres.Count(t, db, "SELECT count(*) FROM sampler_compaction_adoption") != 0 {
 		t.Fatal("upgrade lost a shared occurrence or invented compaction provenance")
 	}
-	if err := migratetest.Through(t, schema, 54).Up(t.Context(), db); err != nil {
+	old := migratetest.Through(t, schema, 54)
+	old.GoMigrations = nil // The pre-upgrade binary only registered SQL.
+	if err := old.Up(t.Context(), db); err != nil {
 		t.Fatalf("pre-upgrade binary restarting against upgraded schema: %v", err)
 	}
 	postgres.Exec(t, db, `INSERT INTO sampler_archived_call SELECT id,decode('6200','hex'),'freeform',1
@@ -290,6 +292,9 @@ func TestOnlineRecipeCaptureAndRestart(t *testing.T) {
 	if advance() {
 		t.Fatal("missed second batch")
 	}
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_request_recipe WHERE projection_key='late'") != 1 {
+		t.Fatal("a lower uncommitted queue sequence stalled the later request")
+	}
 	if err = writer.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -303,6 +308,14 @@ func TestOnlineRecipeCaptureAndRestart(t *testing.T) {
 	if _, err = advanceRecipes(ctx, tx); err != nil {
 		t.Fatal(err)
 	}
+	// The migration is still inside its batch transaction. A live writer
+	// must be able to lock the conversation and update a different intent.
+	postgres.Exec(t, db, `BEGIN;
+		SET LOCAL lock_timeout='500ms';
+		SELECT id FROM sampler_conversation FOR NO KEY UPDATE;
+		UPDATE sampler_intent SET provider_attempt_budget=5
+		WHERE id=(SELECT step_id FROM sampler_model_step ORDER BY step_id DESC LIMIT 1);
+		COMMIT`)
 	if err = tx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
@@ -311,6 +324,7 @@ func TestOnlineRecipeCaptureAndRestart(t *testing.T) {
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM sampler_provider_attempt") != 300 ||
 		postgres.Count(t, db, "SELECT count(*) FROM sampler_model_step WHERE budget=4") != 1 ||
+		postgres.Count(t, db, "SELECT count(*) FROM sampler_model_step WHERE budget=5") != 1 ||
 		postgres.Count(t, db, "SELECT count(*) FROM sampler_request_recipe WHERE projection_key='late'") != 1 {
 		t.Fatal("lost in-flight changes on resume")
 	}

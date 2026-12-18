@@ -20,13 +20,15 @@ WITH claimed AS (
     RETURNING step_id
 )
 INSERT INTO recipe_batch SELECT step_id FROM claimed ON CONFLICT DO NOTHING;
-ANALYZE recipe_batch;
 
+-- Materialize bounded key arrays so PostgreSQL can use the step indexes even
+-- while the destination tables have no statistics. A semi-join can scan the
+-- entire growing table on every batch.
 -- Rebuild a whole retry lineage from one snapshot, including its latest budget.
 -- A change after this snapshot enqueues another pass in the writer's transaction.
-DELETE FROM sampler_provider_attempt WHERE step_id IN (SELECT step_id FROM recipe_batch);
-DELETE FROM sampler_request_recipe WHERE step_id IN (SELECT step_id FROM recipe_batch);
-DELETE FROM sampler_model_step WHERE step_id IN (SELECT step_id FROM recipe_batch);
+DELETE FROM sampler_provider_attempt WHERE step_id = ANY (ARRAY(SELECT step_id FROM recipe_batch));
+DELETE FROM sampler_request_recipe WHERE step_id = ANY (ARRAY(SELECT step_id FROM recipe_batch));
+DELETE FROM sampler_model_step WHERE step_id = ANY (ARRAY(SELECT step_id FROM recipe_batch));
 
 -- Capture mutable fields in one statement. READ COMMITTED lets the subsequent
 -- FK checks follow concurrent lease renewals without invalidating the snapshot.
@@ -45,7 +47,7 @@ FROM sampler_intent i
 LEFT JOIN sampler_model_request mr ON mr.id = i.id
 LEFT JOIN sampler_intent p ON p.id = i.previous_provider_intent_id
 LEFT JOIN sampler_model_request pmr ON pmr.id = p.id
-WHERE i.provider_step_id IN (SELECT step_id FROM recipe_batch);
+WHERE i.provider_step_id = ANY (ARRAY(SELECT step_id FROM recipe_batch));
 ANALYZE recipe_lineage;
 
 INSERT INTO sampler_model_step (step_id, conversation_id, command_id, kind, budget)
@@ -59,7 +61,8 @@ SELECT b.step_id, b.id, i.request_json, mr.context_id, mr.profile_id, mr.source_
     mr.projection_key, mr.prefix_ids, mr.suffix_ids
 FROM recipe_lineage b
 JOIN sampler_intent i ON i.id = b.id AND i.provider_attempt_no = b.recipe_attempt_no
-JOIN sampler_model_request mr ON mr.id = b.id;
+JOIN sampler_model_request mr ON mr.id = b.id
+WHERE i.id = ANY (ARRAY(SELECT id FROM recipe_lineage));
 
 INSERT INTO sampler_provider_attempt (
     intent_id, step_id, conversation_id, attempt_no, predecessor_id, lease_until, retry_not_before,
