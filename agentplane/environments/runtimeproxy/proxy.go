@@ -44,7 +44,7 @@ func (g *Gateway) connection(ctx context.Context) (*runtimeConnection, error) {
 	if err != nil {
 		return nil, err
 	}
-	c, err := g.gatewayConnection(ctx, uid, expected, false)
+	c, err := g.observer.admit(uid, expected, false)
 	if err != nil {
 		return nil, unavailable(err)
 	}

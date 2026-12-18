@@ -23,7 +23,6 @@ from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
-from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, GATEWAY_SESSIONS_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
@@ -279,9 +278,9 @@ class TestGatewayContinuity:
 
             async def check_environment_a_gap() -> None:
                 assert gateway_service.environment_service.process.returncode is not None
-                short_a_client = gateway_service.environment_runtime_client(request_timeout_s=0.25)
-                with pytest.raises((ServiceError, TimeoutError)):
-                    await short_a_client.list_sessions(sandbox.destination)
+                await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                held = await resume(executor_a)
+                held.cancel()
                 await check_runtime(gateway_b_runner)
                 resumed = await resume(executor_b)
                 await output.expect_idle(executor_b)

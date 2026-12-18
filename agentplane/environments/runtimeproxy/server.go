@@ -107,12 +107,11 @@ func (g *Server) Methods() (auth.Methods, error) {
 // Gateway forwards calls only over connections admitted by the controller's assignments.
 type Gateway struct {
 	observer *AssignmentObserver
-	lookup   AssignmentLookup
 	timeout  time.Duration
 }
 
-func NewGatewayProxy(observer *AssignmentObserver, lookup AssignmentLookup) *Gateway {
-	return &Gateway{observer: observer, lookup: lookup, timeout: observer.config.LivenessTimeout}
+func NewGatewayProxy(observer *AssignmentObserver) *Gateway {
+	return &Gateway{observer: observer, timeout: observer.config.LivenessTimeout}
 }
 
 func (g *Gateway) Methods() (auth.Methods, error) {
