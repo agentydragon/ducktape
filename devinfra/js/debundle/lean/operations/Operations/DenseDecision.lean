@@ -236,9 +236,9 @@ private def value? (plain : Bool) (s : State World.probe) (env : Env) (tables : 
 private def step? (plain : Bool) (s : State World.probe) (tables : List Addr) :
     (u : LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) × List Addr ×
       Option (List JSString) × PLift (Step s u t n cost))
-  | u@(_, .decl .const _ (.obj _), _) => do
+  | (id, .decl .const x (.obj ps), env) => do
     guard plain
-    let ⟨t, _, ⟨built⟩⟩ ← ReachedRecord.build? s u
+    let ⟨t, _, ⟨built⟩⟩ ← ReachedRecord.build? s (id, .decl .const x (.obj ps), env)
     return ⟨t, _, _, [], none, ⟨.record built⟩⟩
   | (id, .decl .const x e, env) => do
     let some c := (env.vars.lookup x).attach | none
