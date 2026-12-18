@@ -5917,6 +5917,33 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_fixed_layout_contract",
+    testonly = True,
+    srcs = ["Operations/FixedLayoutContract.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_machine_startup_evidence",
+        ":operations_ordered_placement",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "fixed_layout_contract_axioms_test",
+    modules = ["Operations.FixedLayoutContract"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.FixedLayout.Exact.allOutcomes",
+        "EsmSplit.Approaches.Operations.FixedLayout.Exact.startup",
+        "EsmSplit.Approaches.Operations.FixedLayout.ordered",
+        "EsmSplit.Approaches.Operations.FixedLayout.orderedStartup",
+        "EsmSplit.Approaches.Operations.FixedLayout.published",
+    ],
+    deps = [":operations_fixed_layout_contract"],
+)
+
+lean_library(
     name = "operations_staged_layout",
     testonly = True,
     srcs = ["Operations/StagedLayout.lean"],
