@@ -80,8 +80,9 @@ Writes can't widen the gap anyway: a write into unmapped space raises both sides
   unmapped**, spread across the volume (per tenth: 15.5, 5.8, 12.8, 6.5, 4.7, 3.2, 11.2, 8.3, 0.9, 10.0 GiB). Not
   DRBD fragment zero-fill.
   Unmapped-but-used: 1088 blocks are reserved-GDT areas (never written, zeros correct); 1930 blocks (~120 MiB) are
-  neither reserved GDT nor journal (journal = ext4 blocks 65568768–65830911). Likely allocated between the two
-  snapshots (11 min apart, ~0.25 GiB/min writes); owner lookup via `debugfs icheck` did not finish.
+  neither reserved GDT nor journal (journal = ext4 blocks 65568768–65830911). Transient: allocated between the two
+  snapshots (11 min apart, ~0.25 GiB/min writes) — `debugfs icheck` later found no owning inode for sampled blocks
+  (ext4 blocks 69214451, 69214723), so they were freed again; not live data reading as zeros.
 
 ## The contradiction
 
@@ -96,10 +97,8 @@ completed fast, unmapped nothing, and those ranges are now mapped-but-free. One 
    then re-dump the map. Leak unmapped → thin honours discards on these blocks; earlier discards went elsewhere (check
    trace offsets vs leaked runs). Whole-block discards over leaked runs and nothing unmapped → dm-thin ignores discards
    in `rw`: kernel bug, report upstream with this evidence.
-2. Finish `debugfs icheck` on the 1930 unmapped-but-used blocks (e.g. thin block 4325903 → ext4 block 69214451) to
-   confirm they're post-snapshot allocations, not live data reading as zeros.
-3. Keep `kmsg` longer on Talos nodes (audit spam evicts it within hours) so the next onset is visible.
-4. If the leak keeps growing: periodic `fstrim` on Piraeus volumes reclaims it regardless of cause (and avoids online
+2. Keep `kmsg` longer on Talos nodes (audit spam evicts it within hours) so the next onset is visible.
+3. If the leak keeps growing: periodic `fstrim` on Piraeus volumes reclaims it regardless of cause (and avoids online
    discard's per-delete cost on busy HDDs).
 
 ## Procedures
