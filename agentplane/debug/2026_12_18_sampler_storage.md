@@ -1,6 +1,6 @@
 # Sampler storage after the transcript and request migrations
 
-Staging, December 18 UTC. Goose 55–57 were applied. The original 57 ran on retry.
+Staging, December 18 UTC. The early snapshots follow Goose migrations 0055–0057. The original 57 ran on retry.
 The [online replacement](https://github.com/agentydragon/ducktape/pull/26190) skipped the
 completed version on both replicas. This deployment does not measure its backfill speed.
 
@@ -44,6 +44,14 @@ the new writer before the route backfill.
 In separate read-only transactions the detached HTTP body tables were empty. Sampler
 allocated 2,301,952 bytes and History (migration 0036) allocated 339,574,784 bytes
 including indexes and TOAST. These checks say nothing about bodies inside journal entries.
+
+At 23:04 UTC the replica reported 69.18 GiB for the database. Event blocks (52.79 GiB)
+and intents (12.66 GiB) accounted for 94.6% of it. Their TOAST relations including indexes
+alone accounted for 61.66 GiB. Content occupied 1,993 MiB, contexts 720 MiB, recipes
+392 MiB, transcript records 135 MiB, attempts 115 MiB, steps 47 MiB and tool calls 37 MiB.
+Use `pg_database_size` for the denominator and `pg_total_relation_size` for each table
+and its TOAST breakdown. The totals already include TOAST. The snapshots include new
+traffic and space PostgreSQL can reuse. Their difference cannot measure migration savings.
 
 ## Evidence by API
 
@@ -231,5 +239,12 @@ maximum across replicas for the shared gauges and repeated recovery counter.
 At 06:57 UTC the read replica had three blocked Sessions out of 151. All three were
 stopped, with no active turn, pending intent or native recovery wait. Gauge values alone
 cannot identify the temporary fourth block or explain the historical ones. No effect
-was replayed. The remaining question for [locked reads](../plans/task_dag.md#sampler_read_locks--shorten-locked-reads)
-is whether a slow fetch actually delays a competing transaction on the same conversation.
+was replayed. The [December 17 lock waits](../sampler/debug/code_mode_host_loss/README.md)
+predate bounded transcript reads. The [locked reads follow-up](../plans/task_dag.md#sampler_read_locks--shorten-locked-reads)
+needs a current example of a fetch delaying a competing transaction on the same conversation.
+
+At 23:04 UTC the three blocked Sessions were stopped with no pending intent, active turn,
+active command or live lease. The one Session awaiting its first successful turn for
+13 h 23 min was unblocked, with none of those four signs of activity. The preceding
+14 hours of Mimir counters showed no repeat recovery or failed recovery operation.
+The wait marker alone does not establish a stuck execution.

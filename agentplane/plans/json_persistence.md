@@ -12,7 +12,9 @@ columns, not temporary JSONB expressions. Status is tracked in
 A read-only `pg_catalog` check at 2026-12-18 06:52 UTC found 25 `json` columns, the intended
 type for opaque payloads, and the 10 `jsonb` columns below across all ten staging Agentplane
 databases. It read column metadata only, no rows. It excludes JSON stored as `text` or `bytea`
-and temporary query expressions such as `jsonb_to_recordset`.
+and temporary query expressions such as `jsonb_to_recordset`. A Sampler-only recheck at
+23:04 UTC after migration 0065 found seven `json` columns and no `jsonb` columns. The
+typed recipe route adds four text columns.
 
 ### PostgreSQL `jsonb` columns (10)
 
