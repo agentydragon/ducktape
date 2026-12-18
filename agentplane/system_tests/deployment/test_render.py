@@ -900,7 +900,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
         controller["environment_service"]["runtime_proxy"]["executor_callers"]
     )
     history_config = mounted_settings.history(docs)
-    assert history_config["migration_timeout_s"] == 600
+    assert history_config["migration_timeout"] == "600s"
     assert history_config["fold_concurrency"] == 4
     assert history_config["native_frame_read_batch_size"] == 200
     assert not {"http_body_retention", "http_body_gc_batch_size", "http_body_gc_interval_s"}.intersection(

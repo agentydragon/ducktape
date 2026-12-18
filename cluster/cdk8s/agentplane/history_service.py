@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.history_service import config_pb2
 from agentplane.identity.auth import delegation_pb2
@@ -151,17 +152,17 @@ class HistoryService(Construct):
         settings = config_pb2.Settings(
             reader_service_callers=sorted(reader_service_callers),
             service_delegation=service_delegation,
-            request_timeout_s=15,
-            migration_timeout_s=600,
+            request_timeout=Duration(seconds=15),
+            migration_timeout=Duration(seconds=600),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             policy_namespace=env.namespace,
             policy_service=policy_service,
             ingress=ingress_settings,
             fold_concurrency=4,
             fold_page_size=1000,
-            fold_interval_s=2,
+            fold_interval=Duration(seconds=2),
             native_frame_read_batch_size=200,
-            watch_lease_s=300,
+            watch_lease=Duration(seconds=300),
         )
         config = SettingsFile(
             self,

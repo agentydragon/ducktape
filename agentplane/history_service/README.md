@@ -28,7 +28,7 @@ or `reader_service_callers` grant is needed for this path.
 The service binary embeds Goose migrations and applies them during normal startup before serving
 or starting the fold. `history-service --migrate-only` initializes fixture databases using the same
 lifecycle. Its runner ingress and fold are the runtime writers.
-The `migration_timeout_s` setting defaults to 600 seconds and includes advisory-lock waiting;
+The `migration_timeout` setting defaults to 600s and includes advisory-lock waiting;
 the startup probe must also cover connection retry and serving startup. Migration-only mode reads
 this setting from the same required settings file.
 
@@ -167,7 +167,7 @@ last received `through_cursor`: entries have no gaps or duplicates. The initial 
 committed tail of its read snapshot, including when every new entry was filtered out. Later
 `caught_up` frames follow cursor progress or a correction; an idle wake sends no frame. With
 `follow = false`, the stream ends successfully after its initial `caught_up`. With `follow = true`,
-an idle stream ends with `reconnect_required` when `watch_lease_s` expires or the replica drains;
+an idle stream ends with `reconnect_required` when `watch_lease` expires or the replica drains;
 reconnect with fresh authorization. If the lease or drain ends during a write, the stream ends
 without another frame. Bare EOF before either terminal frame is a failure.
 
@@ -193,7 +193,7 @@ reads the next; it holds no database transaction while sending. Each removal has
 position, drawn under the Session's history row lock so positions commit in order. A catch-up reads
 the removals after the last position the stream reported, stopping before the first one that starts
 past its cursor, so each stream reports each removal once. Backend reads and waiting for each stream `Send` to clear transport
-backpressure have `request_timeout_s` bounds. A bound does not guarantee when a queued frame reaches
+backpressure have `request_timeout` bounds. A bound does not guarantee when a queued frame reaches
 the peer.
 Each replica subscribes followers to the wakeup hub's
 `agentplane_session_history_changes`, keyed by Session ID, before the first read. A notification
@@ -501,7 +501,7 @@ each cycle claims the queued Sessions no other replica leases (`FOR UPDATE SKIP 
 per-Session projection lease) and folds a page of each, so work per cycle follows the Sessions that
 changed. A Session leaves the queue, and its lease is handed back, once a fold catches it up with no
 newer change. The fold writes only those tables and the queue. Cycles run back to back while any
-Session is behind, and committed history changes wake a caught-up fold. `fold_interval_s` bounds the wait when no history-change signal arrives, including while another
+Session is behind, and committed history changes wake a caught-up fold. `fold_interval` bounds the wait when no history-change signal arrives, including while another
 replica holds a Session lease. Each cycle logs
 how many Sessions it claimed and how many Sessions and events it left behind. A page that carries an item's completion
 carries its settlement, so the fold skips the settled cursors and drops evidence it recorded for
@@ -544,7 +544,7 @@ option set. An empty set, unknown paths, and paths through a repeated field are 
 `WatchSessionSummaries` tells a reader when to re-read: each fold commit NOTIFYs the history
 database, and every replica forwards that to its watchers as a payload-free `changed`. A stream opens
 with one `changed` to cover whatever the caller missed, and an idle stream ends with
-`reconnect_required` after `watch_lease_s` or a replica drain. A lease/drain during a write ends the
+`reconnect_required` after `watch_lease` or a replica drain. A lease/drain during a write ends the
 stream without another frame. A request with `recorded_after` also gets `session_recorded` for each
 Session History records at a later position, the backlog first and then each as its first push binds
 it, so the app can create a Thread view for Sessions it did not start. The binding draws the Session's

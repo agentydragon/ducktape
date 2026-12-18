@@ -32,7 +32,7 @@ const (
 	testNamespace = "test-sandbox-namespace"
 	// callDeadline only bounds a call that stopped making progress, so a hang fails the test.
 	callDeadline = 30 * time.Second
-	// admissionTimeout is History's default request_timeout_s. Every heartbeat's acknowledgement re-reads the
+	// admissionTimeout is History's default request_timeout. Every heartbeat's acknowledgement re-reads the
 	// caller's WorkloadCredential from the API server uncached; a tighter budget than production's turned
 	// a slow envtest read into a DeadlineExceeded refusal.
 	admissionTimeout = 15 * time.Second
