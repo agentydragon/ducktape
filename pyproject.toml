@@ -275,9 +275,9 @@ dependencies = [
     "mypy-protobuf>=3.6",
     # @protobuf's protoc embeds its Python version in generated _pb2 modules.
     "protobuf>=7.37.0,<8",
-    # Validates Agentplane settings protos when cdk8s renders them. 2.x targets Buf's
-    # protobuf-py runtime instead of google.protobuf messages.
-    "protovalidate>=1.2.0,<2",
+    # Validates Agentplane settings protos when cdk8s renders them. 2.x evaluates rules in Rust and
+    # accepts google.protobuf messages; it depends on Buf's protobuf-py runtime.
+    "protovalidate>=2.2.0,<3",
 
     # Type stubs for mypy
     "types-PyYAML",
