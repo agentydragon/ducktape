@@ -36,7 +36,10 @@ func TestContinuationSendsOnlyItemsAfterThePreviousResponse(t *testing.T) {
 		Store              bool              `json:"store"`
 		PreviousResponseID string            `json:"previous_response_id"`
 		ClientMetadata     map[string]string `json:"client_metadata"`
-		Input              []Item            `json:"input"`
+		Input              []struct {
+			Type   ItemType `json:"type"`
+			CallID string   `json:"call_id"`
+		} `json:"input"`
 	}
 	if err := json.Unmarshal(continued.Body, &body); err != nil {
 		t.Fatal(err)
