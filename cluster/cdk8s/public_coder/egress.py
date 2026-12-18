@@ -22,6 +22,7 @@ from agentplane_m_policyset_crds.works.allegedly.m.agentplane import (
 from cdk8s import ApiObjectMetadata
 from cdk8s_plus_34 import ServiceAccount, k8s
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 
 from agentplane.egress import sidecar_config
 from agentplane.egress.sidecar.config_pb2 import Proxy, ProxyAuth, ProxyTransport, Settings
@@ -72,10 +73,10 @@ _SETTINGS_PATH = "/etc/agentplane-egress-sidecar/settings.yaml"
 def add_relay_settings(scope: Construct) -> PodWiring:
     """The relay's settings ConfigMap, and what the Pod needs to mount it."""
     settings = Settings(
-        idle_timeout_seconds=egress.IDLE_TIMEOUT_SECONDS,
-        read_header_timeout_seconds=egress.READ_HEADER_TIMEOUT_SECONDS,
+        idle_timeout=Duration(seconds=egress.IDLE_TIMEOUT_SECONDS),
+        read_header_timeout=Duration(seconds=egress.READ_HEADER_TIMEOUT_SECONDS),
         proxy=Proxy(
-            connect_handshake_timeout_seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS,
+            connect_handshake_timeout=Duration(seconds=egress.CONNECT_HANDSHAKE_TIMEOUT_SECONDS),
             max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
             address=GATEWAY.authority,
             transport=ProxyTransport(

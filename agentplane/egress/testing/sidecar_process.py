@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import protovalidate
 import yaml
+from google.protobuf.duration_pb2 import Duration
 from google.protobuf.json_format import MessageToDict
 from python.runfiles import Runfiles
 
@@ -53,7 +54,7 @@ def sidecar_proxy(address: str, *, ca_file: Path, certificate: tuple[Path, Path]
             ca_file=str(ca_file),
             auth=ProxyAuth(mode="spiffe", cert_file=str(cert_file), key_file=str(key_file)),
         ),
-        connect_handshake_timeout_seconds=10,
+        connect_handshake_timeout=Duration(seconds=10),
         max_connect_refusal_body_bytes=64 * 1024,
     )
 
@@ -79,8 +80,8 @@ async def sidecar_process(
             platform_route_listener=listeners.enter_context(listen_tcp()),
         )
         settings = Settings(
-            idle_timeout_seconds=120,
-            read_header_timeout_seconds=30,
+            idle_timeout=Duration(seconds=120),
+            read_header_timeout=Duration(seconds=30),
             proxy=proxy,
             workload_routes=workload_routes,
             platform_routes=PlatformRoutes(
