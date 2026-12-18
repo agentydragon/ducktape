@@ -21,8 +21,10 @@ service EnvironmentRuntime {
   rpc GetStatus(agentplane.proto.GetStatusRequest)
       returns (agentplane.proto.EnvironmentRuntimeStatus);
   // Sandbox teardown: durably refuse new Sessions and execution, let setup/bootstrap finish, stop harnesses,
-  // and seal every journal at its final cursor. Idempotent: a repeat returns the same cursors with
-  // each Session's current `flushed`, so teardown repeats it until every Session is flushed.
+  // and seal every journal at its final cursor. Unary: it returns once teardown is requested, without waiting
+  // for it, with the current `QuiesceStage` (at least `DRAINING`); WatchState facts carry the same stage.
+  // Idempotent: a repeat reports the current stage and restarts a failed attempt, so teardown repeats it
+  // until `QUIESCED`.
   rpc Quiesce(agentplane.proto.QuiesceRequest) returns (agentplane.proto.QuiesceResponse);
   // Atomically close admission only if the Runtime is still in the observed idle period.
   // This preserves RAM and Sessions for a Firecracker checkpoint; it does not quiesce.
