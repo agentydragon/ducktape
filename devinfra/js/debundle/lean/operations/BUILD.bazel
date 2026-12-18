@@ -6986,6 +6986,46 @@ lean_proof_test(
     deps = [":operations_decision_sequence"],
 )
 
+lean_library(
+    name = "operations_scalar_authored",
+    testonly = True,
+    srcs = ["Operations/ScalarAuthored.lean"],
+    module_system = True,
+    deps = [
+        ":operations_resolved",
+        ":operations_selector_resolution",
+        ":operations_selector_spec_tree",
+        "//devinfra/js/debundle/lean/native_js:input",
+        "@lean4_hash//:fast",
+        "@lean4_hash//:hex",
+    ],
+)
+
+test_runner(
+    name = "scalar_authored_runner",
+    src = "Operations/ScalarAuthoredTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        ":operations_scalar_authored",
+    ],
+)
+
+js_test(
+    name = "scalar_authored_test",
+    data = [":scalar_authored_runner"] + glob(["fixtures/cli/scalar_authored/**"]),
+    entry_point = "scalar_authored_test.mjs",
+    env = {"SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)"},
+)
+
+lean_proof_test(
+    name = "scalar_authored_axioms_test",
+    modules = ["Operations.ScalarAuthored"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ScalarAuthored.Handoff.fixedLog"],
+    deps = [":operations_scalar_authored"],
+)
+
 test_runner(
     name = "selector_bindings_runner",
     src = "Operations/SelectorBindingsTest.lean",
