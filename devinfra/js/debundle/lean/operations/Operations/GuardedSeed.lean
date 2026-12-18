@@ -34,6 +34,19 @@ structure Guard {w : World} (s : State w) (v : Val) : Prop where
 
 variable {w : World} {s t : State w} {v : Val}
 
+/-- A checked copy can use the guard from a different linked row and world if
+its two resolved binding records at this cut agree. No fact about the rest of
+the store (or the display) is needed. -/
+theorem Guard.ofBindings {a : Row env x seed} {b : Row env' x' seed'} {u : World} {t : State u}
+    (g : Guard a s v) (src : t.cellAt b.src = s.cellAt a.src)
+    (dst : t.cellAt b.dest = s.cellAt a.dest) : Guard b t v :=
+  ⟨src.trans g.seedValue, by rw [dst]; exact g.writable⟩
+
+/-- Linking in another world and display preserves both resolved bindings. -/
+theorem Guard.forWorld {r : Row env x seed} {s : State World.probe} (g : Guard r s v)
+    (w : World) (d : Display) : Guard r (LinkedBehavior.linkState w d s) v :=
+  g.ofBindings rfl rfl
+
 /-- Resolving both names allows aliases. The reached cell cannot be both
 immutable and writable, so the guard excludes them. -/
 theorem Guard.distinct {r : Row env x seed} (g : Guard r s v) : r.src ≠ r.dest := by
