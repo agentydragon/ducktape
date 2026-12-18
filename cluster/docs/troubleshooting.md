@@ -290,8 +290,8 @@ previous Deployment revision, etc., query Loki instead of giving up on "pod not 
 
 In-cluster VMs should forward logs into a destination the cluster already collects. For
 KubeVirt, guest journald can write to the serial console; KubeVirt exposes that output as
-the `guest-console-log` stream under the `virt-launcher` pod, and the `alloy-node`
-DaemonSet ships it to Loki. The CPAP gateway uses this path (<../../cpap/README.md>).
+the `guest-console-log` stream under the `virt-launcher` pod, and the node-local Alloy
+ships it to Loki. The CPAP gateway uses this path (<../../cpap/README.md>).
 Keep credentials and application payloads out of guest logs, since serial output becomes
 queryable through Loki.
 

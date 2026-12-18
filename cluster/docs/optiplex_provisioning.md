@@ -171,8 +171,8 @@ tofu apply /tmp/optiplex.tfplan
 ```
 
 The shared `machine.logging` patch is one such live change. It assigns
-`node-vendor=talos` and streams JSON service logs to the local
-`vector-talos-logs` receiver at `127.0.0.1:13333`.
+`node-vendor=talos` and streams JSON service and kernel logs to the node-local
+`alloy-talos` receiver at `127.0.0.1:13333`.
 
 Talos v1.12.3's Linux 6.18 kernel can emit a non-fatal
 `REG INVARIANTS VIOLATION` warning while Cilium loads its BPF programs. This is
