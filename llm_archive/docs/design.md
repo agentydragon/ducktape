@@ -82,9 +82,34 @@ Rejected:
 
   Borg deduplicates against the whole repository, restores single files, and verifies every chunk.
 
-- **restic:** its chunk size can't be configured, and it measured 2.9×.
-- **Kopia:** native S3 with packed objects, but its smallest splitter averages ~128 KiB, which measured 11.4×.
-- **Borg 2.0** (S3 via borgstore): still a pre-release. As far as I know, borgstore keeps one object per chunk, which at ~4 KiB chunks would put tens of millions of tiny objects into SeaweedFS. Revisit when 2.0 is released ([TODO](../TODO.md)).
+- **Other deduplicating tools:** see § Alternatives with S3 repositories.
+
+### Alternatives with S3 repositories
+
+Wanted: S3 objects in, deduplicated compressed objects out, nothing staged on disk. A tool qualifies only if it has all of:
+
+1. **~4 KiB content-defined chunks:** larger chunks lose most of the deduplication (§ Measurements).
+2. **Chunks packed into large objects:** one object per ~4 KiB chunk would put tens of millions of tiny objects into SeaweedFS.
+3. **Streamed input:** `borg import-tar` takes a tar stream; tools that only read a directory need each day staged on disk (up to ~47 GB/day in December 2026).
+
+Checked 2026-12-18 against docs and source, not run unless a ratio is given:
+
+| Tool                  | S3                                       | ~4 KiB chunks                                                           | Packed                                                                                                | Streamed input                                                                                                                     | Status                                        |
+| --------------------- | ---------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Borg 1.4 (production) | no: local path or `borg serve` over SSH  | yes                                                                     | segments                                                                                              | `import-tar`                                                                                                                       | 48.5×                                         |
+| Borg 2.0              | borgstore `s3:`, also `sftp:`, `rclone:` | yes                                                                     | 50 MB packs (repository v5), only on master (2.0.0b26.dev); earlier betas stored one object per chunk | `import-tar`                                                                                                                       | pre-release; latest 2.0.0b25                  |
+| rustic 0.11           | yes (OpenDAL)                            | yes: `--set-chunk-size` (power of 2), min ≥ 64 B                        | 32 MiB data packs                                                                                     | one file from stdin only; rustic_core exports `ReadSource` but its archiver is `pub(crate)` and `backup()` takes only paths or `-` | candidate; ratio pending ([TODO](../TODO.md)) |
+| Plakar (Kloset)       | yes                                      | probably (its CDC library takes min/avg/max); repository knob not found | packfiles                                                                                             | not checked                                                                                                                        | candidate                                     |
+| Kopia 0.23            | yes                                      | no: smallest splitter ~128 KiB                                          | yes                                                                                                   | no                                                                                                                                 | 11.4×                                         |
+| restic 0.20           | yes                                      | no: fixed ~512 KiB–8 MiB                                                | yes                                                                                                   | one file from stdin                                                                                                                | 2.9×                                          |
+| Duplicacy             | yes                                      | settable, but small minimums reportedly raised to 1 MB                  | no: one object per chunk                                                                              | no                                                                                                                                 | out                                           |
+| desync / casync       | desync: yes                              | yes                                                                     | no: one object per chunk                                                                              | —                                                                                                                                  | out                                           |
+| Duplicati / Duplicity | yes                                      | fixed-size blocks / rsync deltas: miss shifted repeats                  | —                                                                                                     | —                                                                                                                                  | out                                           |
+
+Sources: [borgstore](https://github.com/borgbackup/borgstore), [Borg packs](https://borgbackup.readthedocs.io/en/master/internals/packs.html), [rustic_core `config.rs`](https://docs.rs/crate/rustic_core/latest/source/src/commands/config.rs), [rustic_core `backup.rs`](https://docs.rs/crate/rustic_core/latest/source/src/commands/backup.rs), [Plakar concepts](https://plakar.io/docs/main/concepts), [Duplicacy chunk size](https://github.com/gilbertchen/duplicacy/wiki/Chunk-Size).
+
+- **No direct Borg 1.x write cap:** `--upload-ratelimit` exists only in `RemoteRepository` (throttles the SSH pipe), so the archiver caps its S3 reads instead (§ Operation).
+- **rustic without staging** needs a `ReadSource` fed from S3 and a public entry point taking it: an upstream change or a fork.
 
 ### Layout: one archive per finished UTC day
 
