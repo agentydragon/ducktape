@@ -75,39 +75,28 @@ def resume (k : BindingSpec) (n : Nat) (a : Pending w n) (r : Response) : Option
   | .raise e => return .finish (.throw e.val a.state)
   | .done v => advance k n a v.val
   | .call receiver args =>
-    let request := CoreJS.Request.call (.handle k.slot) (.prim receiver) (args.map WVal.prim)
-    let .ok result t := attempt (perform (Machine.call fuel) (fun f => Machine.construct fuel f f) hostCode [] request) a.state | none
-    let .ok msg s := toldOf result t | none
+    let .ok msg s := reportedCall (Machine.call fuel) (fun f => Machine.construct fuel f f) hostCode []
+        (.handle k.slot) (.prim receiver) (args.map WVal.prim) a.state | none
     return .ask { a with msg, state := s, remaining := fuel }
 
-/-- Certify the exact next callback turn, including a callback which enqueues
-before throwing. Only a reported reply can open the next turn. -/
-def checkCallResponse (allow : HeapNode → Bool) (k : BindingSpec) (a : Pending w n)
-    (receiver : Primitive) (args : List Primitive) {fuel r R G} (ticks : a.remaining = fuel+1)
+/-- Inspect the already reached successor of a call response. -/
+def checkCallResponse (allow : HeapNode → Bool) {k : BindingSpec} {a b : Pending w n}
+    {receiver args fuel r R G} (ticks : a.remaining = fuel+1)
     (frame : CallFramed G r R [] (fun node => allow node) (Machine.call (W := w) fuel))
     (access : Access [] (fun node => allow node) a.state) (active : Runs G r a.state.region)
-    (roots : CheckpointRoots (fun node => allow node) a.state) :
-    Except String {b : Pending w n // resume k n a (.call receiver args) = some (.ask b) ∧
-      CheckpointRoots (fun node => allow node) b.state} := do
-  let m := perform (Machine.call (W := w) fuel) (fun f => Machine.construct fuel f f) hostCode []
-    (.call (.handle k.slot) (.prim receiver) (args.map WVal.prim))
-  let raw := m a.state
-  let ⟨safe⟩ ← CheckpointRoots.checkCall allow frame access active roots raw (show m a.state = raw from rfl)
-  -- Share the performed result when catching it and publishing the message.
-  match caught : attempt (fun _ => raw) a.state with
-  | .ok reply t =>
-    match said : toldOf reply t with
-    | .ok msg s =>
-      have actual : attempt m a.state = .ok reply t := caught
-      have final : CheckpointRoots (fun node => allow node) s := by
-        have held := CheckpointRoots.report (m := m) safe
-        simpa only [M.bind_apply, actual, said, Res.StateOutcome] using held
-      return ⟨{a with msg, state := s, remaining := fuel}, by
-        simp only [resume, ticks]
-        simp only [m] at actual
-        simp only [actual, said]; rfl, final⟩
-    | _ => throw "callback reply could not be published"
-  | _ => throw "callback request did not return or throw"
+    (roots : CheckpointRoots (fun node => allow node) a.state)
+    (edge : resume k n a (.call receiver args) = some (.ask b)) :
+    Except String (PLift (CheckpointRoots (fun node => allow node) b.state)) :=
+  roots.checkCall allow frame access active (show reportedCall _ (fun f => Machine.construct fuel f f) hostCode [] (.handle k.slot)
+      (.prim receiver) (args.map WVal.prim) a.state = .ok b.msg b.state by
+    simp only [resume, ticks] at edge
+    split at edge <;> try contradiction
+    cases edge; assumption)
+
+/-- Optional observation of a call edge already traversed by the checker. -/
+abbrev CallVisit (w : World) (n : Nat) (k : BindingSpec) :=
+  (a b : Pending w n) → (receiver : Primitive) → (args : List Primitive) →
+    resume k n a (.call receiver args) = some (.ask b) → Except String Unit
 
 /-- The closure roots the captured cell even at a throw. The message can
 also name a newly handed result, so expose the whole handed table. -/
@@ -139,6 +128,7 @@ def every {P : Response → Prop} (check : (r : Response) → Except String (PLi
 postcondition of every admitted successor, without resuming it again. -/
 structure Checks (k : BindingSpec) (choices : Choices) (o : Obj) (n : Nat)
     (P : Turn w n → Prop) where
+  visit : CallVisit w n k := fun _ _ _ _ _ => pure ()
   normal : ∀ {x s}, step k o n x = .finish (.ok () s) → Except String (PLift (P x))
   raised : ∀ {x v s}, step k o n x = .finish (.throw v s) → Except String (PLift (P x))
   ask : ∀ {x e roots s f}, step k o n x = .ask e roots s f →
@@ -171,6 +161,14 @@ def certifyWith {o : Obj} {P : Turn w n → Prop} (checks : Checks k choices o n
           match next : f r with
           | none => throw "unavailable response"
           | some y =>
+            match hx : x, hr : r, hy : y with
+            | .ask a, .call receiver args, .ask b =>
+              checks.visit a b receiver args (by
+                rw [hx] at hit; rw [hr, hy] at next
+                simp only [step] at hit
+                split at hit <;> cases hit
+                exact next)
+            | _, _, _ => pure ()
             let ⟨ok⟩ ← certifyWith checks depth y
             return ⟨y, next, ok⟩) (choices e)
       return ⟨by
@@ -269,12 +267,13 @@ theorem resume_close {a : Pending w n} {r : Response} {x : Turn w n}
     | call receiver args =>
       simp only [resume, fuel] at next
       split at next <;> try contradiction
-      next result t performed =>
-        split at next <;> try contradiction
-        next msg s told =>
-          cases next
-          simp only [close, fuel, Machine.converse, conversationStep, M.bind_apply, answer, Response.request,
-            performed, told]
+      next msg s reported =>
+        cases next
+        simp only [close, fuel, Machine.converse, conversationStep, M.bind_apply, answer, Response.request]
+        unfold reportedCall at reported
+        rw [M.bind_apply] at reported
+        split at reported <;> try contradiction
+        simp_all [M.bind_apply]
 
 def Covered (p q : Program) (w : World) (d : Display) (n : Nat) (op : String)
     (k : BindingSpec) (choices : Choices) (plan : Plan) : Prop :=

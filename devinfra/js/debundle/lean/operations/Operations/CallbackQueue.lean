@@ -250,10 +250,10 @@ def Checked (p q : Program) (w : World) (d : Display) (n : Nat) (op : String)
 
 def check (pair : CheckedProbePair p q) (w : World) [DecidableEq w.σ] (d : Display)
     (n count depth : Nat) (op : String) (k : BindingSpec) (e : Expect) (choices : Choices)
-    (plan : Plan) : Except String {r : Res w Unit // Checked p q w d n op k e choices plan ∧
+    (plan : Plan) (visit : CallVisit w n k := fun _ _ _ _ _ => pure ()) : Except String {r : Res w Unit // Checked p q w d n op k e choices plan ∧
       ∃ final, Execution w p q d (n + 15) k e r final} := do
   let ⟨o, x, source, target⟩ ← CallbackSimulation.root pair w d n count op k plan
-  let ⟨proof, safe⟩ ← certifyWith (branches k e o n choices) depth x
+  let ⟨proof, safe⟩ ← certifyWith { branches k e o n choices with visit } depth x
   have actual : ∃ final, Execution w p q d (n + 15) k e (close n x) final := by
     obtain ⟨final, done⟩ := safe.ending proof
     exact ⟨final, done, source.before, target.before, done.run source.before, done.run target.before⟩
