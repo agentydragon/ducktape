@@ -40,8 +40,8 @@ def finalize_fixture(
     backend = _backend(models)
     objects = list(Cdk8sTesting.synth(chart))
     fixture_chart.configure_port_forward_tls(objects)
-    # The retained test node is bare k3s, which has no Cilium controller.
-    objects = [document for document in objects if document["kind"] != "CiliumNetworkPolicy"]
+    # The retained test node is bare k3s, which has neither Cilium nor the Prometheus Operator.
+    objects = [document for document in objects if document["kind"] not in {"CiliumNetworkPolicy", "ServiceMonitor"}]
 
     browser_services = [app.browser_service] if app is not None else []
     if mcp_fixtures is not None:
