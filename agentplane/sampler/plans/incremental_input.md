@@ -1,11 +1,16 @@
-# Incremental Responses continuation
+# Incremental provider input
 
-Goal: a Responses route can send only the items added since the provider's previous response,
-the way Codex does, instead of the full context on every call. Route setting; default stays
-full HTTP. Implemented: [`responses.store`](../config.proto) and HTTP continuation for stored routes
-(`responses.continuation`, [SPEC](../SPEC.md)). Remaining: staging opt-in and the WebSocket transport.
+Goal: a route can send only what was added since the provider's previous response, the way Codex
+does, instead of the full context on every call. Route setting; default stays full HTTP.
 
-## What Codex does
+- **Responses:** implemented [`responses.store`](../config.proto) and HTTP continuation for stored
+  routes (`responses.continuation`, [SPEC](../SPEC.md)). Remaining: staging opt-in and the WebSocket
+  transport.
+- **Anthropic Messages:** [message threads](#anthropic-message-threads). Not started.
+
+## Responses
+
+### What Codex does
 
 Codex `rust-v0.171.0` (the `agentplane_codex_cli_linux_x64` pin):
 
@@ -43,7 +48,7 @@ per-frame metadata field. [Conversation state](https://developers.openai.com/api
 HTTP `previous_response_id` needs `store: true` (30-day retention), and the whole chain is
 billed as input either way. **The saving is request bytes and latency, not tokens.**
 
-## Routes
+### Routes
 
 | Route                           | Incremental path                                                                                                            |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -57,7 +62,7 @@ translator sets `store: false` as a required field
 hardcodes it (`core/src/client.rs`). Neither says whether the backend rejects `true`. The HTTP executor deletes
 `previous_response_id` (`internal/runtime/executor/codex_executor_execute.go`).
 
-## WebSocket setting and rule
+### WebSocket setting and rule
 
 `RESPONSES_CONTINUATION_WEBSOCKET` (proposed) for `models.<route>.responses.continuation`: one provider WebSocket
 per resident Session, `store` as configured. It reuses the HTTP continuation rule
@@ -65,7 +70,7 @@ per resident Session, `store` as configured. It reuses the HTTP continuation rul
 (`protocol.ProviderRequestContinuation`). Over WebSocket, `previous_response_not_found` arrives as an error event
 on the socket, not an HTTP status.
 
-## WebSocket path
+### WebSocket path
 
 **Model:** a provider call stays one request and its response: one `response.create` frame and its events
 through `response.completed`. The socket is transport, like a pooled HTTP connection: the resident Session's
@@ -105,7 +110,7 @@ Every hop needs work:
    (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`),
    so a continuation never crosses accounts. Unverified: that it forwards `client_metadata`.
 
-### Lanes and forks
+#### Lanes and forks
 
 Not in the first cut: one socket per resident Session, one default lane. OpenAI's named `stream_id` lanes
 could later carry a fork of the Session's last response, such as background compaction or a side call, while
@@ -113,7 +118,7 @@ the main lane continues. Sharing one socket between Sessions would save connecti
 LiteLLM takes `session_id` from the handshake and the ingress authenticates one delegation per socket.
 Whether LiteLLM 1.112.1 relays `stream_id` is unverified. DAG: `SAMPLER_RESPONSES_WS_LANES`.
 
-## Langfuse and attribution
+### Langfuse and attribution
 
 LiteLLM exports one Langfuse generation per call, HTTP or WebSocket turn, with the request's
 `input` as received (`litellm/utils.py` `function_setup`). A continued call's generation therefore
@@ -124,10 +129,74 @@ Session's generations in order hold the whole prompt. Session, Identity and (ove
 step/attempt attribution are unchanged. Decided (operator, 2026-12-18): new items only, grouped by
 Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full prompts.
 
-## Order
+### Responses order
 
 1. Opt the direct OpenAI API routes in on staging; compare request bytes and LiteLLM's logged input.
 2. WebSocket design review (attribution per frame, ingress relay), then sampler client, ingress
    relay and LiteLLM route config. Exit: a fake upstream behind real ingress and LiteLLM sees
    only new items, with Session and step attribution on each logged turn.
 3. Subscription route check once quota allows: CLIProxyAPI forwarding and the Lite flag.
+
+## Anthropic message threads
+
+Messages is stateless; its equivalent of `previous_response_id` is the
+[message threads beta](https://platform.claude.com/docs/en/build-with-claude/message-threads)
+(`anthropic-beta: message-threads-2026-08-12`, on the Claude API, not Bedrock or Vertex). The first
+request adds `"thread": {"type": "create"}` to the full request. Each later request sends
+`"thread": {"type": "continue", "previous_message_id": "<previous response id>"}` and only the
+messages after the previous response, without `system` and `tools` (a 400 even as `null`). The
+previous response itself is not sent again.
+
+Provider rules that shape the sampler side:
+
+- **Fixed fields:** `model`, `tool_choice`, `thinking`, `context_management`, `output_config`,
+  top-level `cache_control` and the set of betas must match the create request, or the request
+  fails with `thread_fingerprint_mismatch`. `max_tokens`, `stream`, `metadata` and fields the page
+  does not name may change per request.
+- **Lifetime:** plan for 5 minutes after the last stored response, at most 1 hour; no API reads,
+  lists or deletes a thread. Each response ID can be continued once; threads are append-only.
+- **Not stored:** a response ending in a tool call cut off by `max_tokens`, a fallback model's
+  response, a threshold-compaction response. The next continue returns 404.
+- **Errors before the model runs:** 404 `thread_not_found`; 400 `thread_already_continued`,
+  `thread_continue_in_flight`, `thread_fingerprint_mismatch`, `thread_unsupported_request`. No tokens
+  are used and the thread is unchanged; the documented recovery is a full create request.
+- **Unsupported:** on-demand compaction. A request with `thread` that sets `compaction` or carries a
+  signed `compaction` block is a 400. Threshold compaction only as `compact_20260112` with
+  `pause_after_compaction: true` and no `instructions`; context editing only
+  `clear_thinking_20251015` with `keep: "all"`.
+- **Cost and retention:** price, rate limits and prompt caching are unchanged; the saving is request
+  size and time to first token. Not ZDR eligible: held in memory, encrypted, deleted at most 1 hour
+  after last use. Staging already runs `claude-fable-5-2`, which requires 30-day retention.
+
+### Sampler fit
+
+Same call model as the Responses HTTP continuation: per resident Session, the driver keeps the last
+call's request digest and response ID. A call continues only if `system`, `tools` and every fixed
+field are unchanged and its messages are the previous messages, the previous response, then new
+messages; otherwise it creates. Share [`Continuation`](../providers/responses/continuation.go) and
+`protocol.ProviderRequestContinuation` rather than copying them.
+
+- **Setting:** `anthropic.message_threads` (proposed, bool) beside `per_message_effort`.
+- **Recovery:** any `thread_*` error resends in full in the same attempt, like a refused Responses
+  continuation. After a lost stream, the next call creates; it never retries the continue.
+- **Diagnostics:** `diagnostics.previous_message_id` already carries the previous response ID
+  ([`PreviousMessageID`](../providers/anthropic/anthropic.go)).
+- **Compaction:** staging Anthropic routes use on-demand compaction, whose signed block stays in the
+  Session's context, so no later create can carry a thread. Open decision (card, 2026-12-18): threads
+  until a Session's first compaction, or threshold compaction on thread routes, restarting the thread
+  from the summary block. The second replaces the sampler's compaction trigger on those routes and the
+  Anthropic part of [background compaction](background_compaction.md#anthropic-messages).
+- **Langfuse and attribution:** Anthropic calls go straight to the API with the mounted key, not
+  through LLM ingress or LiteLLM, so no Langfuse generation exists for them today. The retained
+  exchanges keep the whole context; the deferred [export](anthropic.md#optional-langfuse-export) reads
+  those, not the wire request.
+- **Unverified:** a continue whose new messages start with a per-message effort system message, and
+  `diagnostics` on a thread. Check both with [`messages_probe.py`](../x/context_compatibility/messages_probe.py)
+  under the staging beta set before opting a route in.
+
+### Anthropic order
+
+1. Probe the unverified points with the operator-authorized key.
+2. Sampler: setting, continue/create rule, recovery and evidence, tested against a fake Messages
+   upstream for a tool round trip, a 404 replay and a fingerprint change.
+3. Staging opt-in of the direct Anthropic routes once the image is pinned.

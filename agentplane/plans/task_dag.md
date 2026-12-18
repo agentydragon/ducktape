@@ -1333,7 +1333,7 @@ flowchart LR
     SAMPLER_OPENAI_INCREMENTAL_INPUT[In progress: send only new items on Responses routes]
     SAMPLER_OPENAI_INCREMENTAL_INPUT -->|WebSocket transport| SAMPLER_RESPONSES_WS_LANES[Unscheduled: evaluate WebSocket lanes and forks]
     SAMPLER_RESPONSES_WS_LANES -. a forked lane could carry it .-> CENTRAL_SAMPLER_BACKGROUND_COMPACTION
-    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[Unscheduled: evaluate Anthropic Message Threads]
+    SAMPLER_ANTHROPIC_INCREMENTAL_INPUT[In progress: send only new messages on Anthropic routes]
     BASALT_SESSION_AFFINITY[Unscheduled: route Basalt requests by Session]
     CENTRAL_SAMPLER_PROMPT_COMPACTION[Unscheduled: client-side compaction prompt for routes without server compaction]
     CENTRAL_SAMPLER_COMPACTION_HEADROOM[Unscheduled: compact long tool loops before output starvation]
@@ -1617,7 +1617,7 @@ no implementation or rollout is scheduled by this entry.
 
 ### `SAMPLER_OPENAI_INCREMENTAL_INPUT` — send only new items on Responses routes
 
-**In progress (operator request 2026-12-18).** [Plan](../sampler/plans/responses_continuation.md):
+**In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#responses):
 Codex-style continuation as a route setting. HTTP `previous_response_id` for stored direct API
 routes is implemented; next, opt the direct OpenAI routes in on staging, then WebSocket through LLM
 ingress and LiteLLM for the subscription route. Langfuse
@@ -1631,20 +1631,21 @@ resume from local context after connection loss without repeating a tool call.
 
 **Unscheduled (operator interest 2026-12-18).** OpenAI's WebSocket mode runs up to 16 responses at
 once on one connection, on named `stream_id` lanes, and forks a lane from a completed response
-([plan](../sampler/plans/responses_continuation.md#lanes-and-forks)). Decide where lanes fit: forks
+([plan](../sampler/plans/incremental_input.md#lanes-and-forks)). Decide where lanes fit: forks
 within one Session (background compaction, parallel side calls) or one socket shared by several
 Sessions, which LiteLLM's socket-owned `session_id` and the ingress's handshake delegation do not
 allow today. Exit: a chosen use with a fake-upstream test, or a recorded reason to drop it.
 
-### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — evaluate Anthropic Message Threads
+### `SAMPLER_ANTHROPIC_INCREMENTAL_INPUT` — send only new messages on Anthropic routes
 
-**Unscheduled. No prerequisites.** Check the [Message Threads beta](storage_representations.md#anthropic-message-threads)
-on Sampler's direct Messages route. Establish model support and provider retention terms
-before proposing an opt-in.
+**In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#anthropic-message-threads):
+message threads as a route setting on the direct Messages routes, sharing the Responses continuation
+rule. Open decision (card, 2026-12-18): keep on-demand compaction and stop threading after a
+Session's first compaction, or move thread routes to threshold compaction.
 
-**Exit.** Compare the request bytes for a streamed tool exchange with full history and with
-only the new messages. Record any incompatible beta or route restriction. Check signed
-thinking, tool pairing and safe recovery when the provider loses the thread.
+**Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
+new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
+thread.
 
 ### `BASALT_SESSION_AFFINITY` — route Basalt requests by Session
 
