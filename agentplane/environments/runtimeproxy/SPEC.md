@@ -121,30 +121,6 @@ Runtime. An old Runtime's `GetStatus` can still contain field 2 (Session rows); 
 only process, boot and lifecycle diagnostic fields before returning it, including through
 EnvironmentService.GetRuntimeDiagnostics. Unknown legacy Session data is not forwarded.
 
-## Assignment discovery canaries
-
-After checking per-replica shadow comparisons, set
-`environment_service.runtime_proxy.assignment_canary_uids` to the immutable Environment
-UIDs to exercise on an mTLS replica. The default list is empty. Remove a UID and roll
-the replica back to ordinary workload discovery to undo the opt-in.
-
-A canary requires a complete assignment snapshot. The same observer queue handles
-assignment and workload changes. Before dialing, the endpoint must agree with the
-independently verified workload address, incarnation and credential. New calls also
-require a synchronized watch, the generation from the current Sandbox read, and the
-authenticated serving boot. Draining permits controller operations and continuation of
-held execution sessions. RuntimeProxy receives periodic complete snapshots at the report
-interval; the proxy expires synchronization after the report timeout without a complete
-refresh, including when a watch silently stops delivering frames. Disconnects and control
-plane failover therefore close admission until a fresh complete snapshot arrives. An
-unsynchronized canary cannot start a new observer. Resync with an unchanged destination
-reuses the current observer and does not replay or redial held streams. A completed
-withdrawal stops the observer. No automatic fallback to the workload alone occurs during
-a watch outage. To roll back a canary, remove its UID from
-`environment_service.runtime_proxy.assignment_canary_uids` and roll the proxy; new calls
-then use ordinary workload discovery while admitted streams continue on their existing
-connection.
-
 ## Standalone forwarding
 
 Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. Central Sampler
@@ -158,7 +134,7 @@ assignment through GetRuntimeAssignment on every call using its RuntimeProxy SVI
 establishes a binding. Only the App receives comparisons.
 
 To diagnose availability, refresh **Sandboxes → Runtime assignments** across multiple
-report intervals. Require fresh synchronized reports from every replica of both deployments
-(`shadow/v1` and `runtime-gateway/shadow-v1`). For a serving target, check CONNECTED at the
+report intervals. Require fresh synchronized reports from every Runtime gateway replica.
+For a serving target, check CONNECTED at the
 same generation, incarnation, endpoint, peer and accepted boot. An empty assignment list
 or missing report is insufficient evidence.

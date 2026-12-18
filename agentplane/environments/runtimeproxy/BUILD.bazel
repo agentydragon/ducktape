@@ -4,7 +4,6 @@ go_library(
     name = "runtimeproxy",
     srcs = [
         "assignment_observer.go",
-        "canary.go",
         "connections.go",
         "diagnostics.go",
         "executor.go",
@@ -14,7 +13,6 @@ go_library(
         "runtime_observer.go",
         "sandboxes.go",
         "server.go",
-        "shadow.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/runtimeproxy",
     visibility = [
@@ -74,7 +72,6 @@ go_test(
         "proxy_test.go",
         "runtime_observer_test.go",
         "server_testmain_test.go",
-        "shadow_test.go",
     ],
     embed = [":runtimeproxy"],
     tags = ["requires_docker"],

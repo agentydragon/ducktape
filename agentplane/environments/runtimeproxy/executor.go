@@ -181,7 +181,7 @@ func (g *Server) executionRoute(ctx context.Context, scope *executorpb.Execution
 		return nil, err
 	}
 	connection, connectionErr := g.connections.holder(view.identity.Uid)
-	verified := connectionErr == nil && g.assignmentAdmits(view, connection, !newSession) && connection.matches(view.identity, view.incarnation.UID)
+	verified := connectionErr == nil && connection.matches(view.identity, view.incarnation.UID)
 	if scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != view.incarnation.UID {
 		if verified && view.identity.Uid != "" && view.incarnation.UID != "" {
 			return nil, incarnationChanged(view.identity.Uid, view.incarnation.UID)
