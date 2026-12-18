@@ -175,6 +175,8 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
   - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;
         `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration, gate `891959a90a`.
+        `Executor.owner.kind`, `socket` → `companion`/`systemd` oneof: step 1 in progress (#26170); step 2 waits for no
+        running Sandbox from before step 1.
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2,
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)
