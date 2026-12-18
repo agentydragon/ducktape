@@ -5656,13 +5656,6 @@ data:
         "key_file": "/run/agentplane/workload-tls/tls.key",
         "client_uri": "spiffe://agentplane/central-sampler"
       },
-      "gateway_tls": {
-        "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
-        "server_uri": "spiffe://agentplane/sandbox-controller",
-        "cert_file": "/run/agentplane/workload-tls/tls.crt",
-        "key_file": "/run/agentplane/workload-tls/tls.key",
-        "client_uri": "spiffe://agentplane/central-sampler"
-      },
       "actions": {
         "target": "actions.agentplane-staging.svc.cluster.local:8080",
         "tls": {
@@ -6160,8 +6153,6 @@ data:
       "executor_codex": "codex",
       "logs": "/var/log/central-sampler",
       "history_target": "history-service.agentplane-staging.svc.cluster.local:8080",
-      "gateway_target": "environments.agentplane-staging.svc.cluster.local:8082",
-      "direct_executor_insecure_localtest": false,
       "max_live_sessions": 32,
       "context_source_writes": true,
       "event_block_v2_writes": true,
@@ -6179,7 +6170,17 @@ data:
       "shutdown_drain_seconds": 40,
       "shutdown_budget_seconds": 55,
       "lease_seconds": 60,
-      "provider_retry_window": "600s"
+      "provider_retry_window": "600s",
+      "gateway": {
+        "target": "environments.agentplane-staging.svc.cluster.local:8082",
+        "tls": {
+          "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt",
+          "server_uri": "spiffe://agentplane/sandbox-controller",
+          "cert_file": "/run/agentplane/workload-tls/tls.crt",
+          "key_file": "/run/agentplane/workload-tls/tls.key",
+          "client_uri": "spiffe://agentplane/central-sampler"
+        }
+      }
     }
 immutable: false
 ---

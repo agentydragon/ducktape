@@ -102,10 +102,10 @@ class CentralSampler(Construct):
             history_target=self.history_ingress.authority,
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
             runtime_gateway_canary_uids=env.executor_gateway_canaries,
-            gateway_target=environment_service.environments_service(namespace).authority,
-            gateway_tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
-            # The sampler reads an unset flag as false; the file states it.
-            direct_executor_insecure_localtest=False,
+            gateway=config_pb2.Gateway(
+                target=environment_service.environments_service(namespace).authority,
+                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
+            ),
             max_live_sessions=props.max_live_sessions,
             context_source_writes=props.context_source_writes or None,
             event_block_v2_writes=props.event_block_v2_writes or None,
