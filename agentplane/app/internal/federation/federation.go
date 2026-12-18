@@ -25,7 +25,6 @@ import (
 )
 
 const (
-	modeExchange        = "exchange"
 	profileAuthentik    = "authentik"
 	profileDex          = "dex"
 	clientAssertionType = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
@@ -384,20 +383,9 @@ func tokenExpiry(token tokenResponse, now time.Time) (time.Time, error) {
 	return now.Add(time.Duration(expiresIn) * time.Second), nil
 }
 
-// exchangeEndpoint returns the token exchange URL, or "" in direct mode. It prefers the exchange/direct oneof over
-// the deprecated mode string.
-// CLEANUP(added 2026-12-17): drop the mode fallback once mode and token_endpoint are reserved.
+// exchangeEndpoint returns the token exchange URL, or "" in direct mode.
 func exchangeEndpoint(settings *appconfig.ActionFederation) string {
-	switch {
-	case settings.GetExchange() != nil:
-		return settings.GetExchange().GetTokenEndpoint()
-	case settings.GetDirect() != nil:
-		return ""
-	case settings.GetMode() == modeExchange:
-		return settings.GetTokenEndpoint()
-	default:
-		return ""
-	}
+	return settings.GetExchange().GetTokenEndpoint()
 }
 
 // validateConfig holds what config.proto can't state: URL shapes and the login OIDC inputs.
@@ -412,7 +400,7 @@ func validateConfig(settings *appconfig.ActionFederation, login auth.OIDCConfig)
 		return errors.New("action_federation.login_jwks_uri must be an HTTPS URL, or HTTP on loopback")
 	}
 	if endpoint := exchangeEndpoint(settings); endpoint != "" && !validTokenEndpoint(endpoint) {
-		return errors.New("action_federation.token_endpoint must be an HTTPS URL, or HTTP on loopback, without credentials, query, or fragment")
+		return errors.New("action_federation.exchange.token_endpoint must be an HTTPS URL, or HTTP on loopback, without credentials, query, or fragment")
 	}
 	maxDurationSeconds := int64(^uint64(0)>>1) / int64(time.Second)
 	if login.TokenRenewBeforeSeconds < 0 || int64(login.TokenRenewBeforeSeconds) > maxDurationSeconds {

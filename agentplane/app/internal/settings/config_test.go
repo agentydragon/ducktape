@@ -279,33 +279,6 @@ func TestCatalogAndPresetReferences(t *testing.T) {
 	}
 }
 
-func TestActionFederationTokenEndpointFollowsTheMode(t *testing.T) {
-	for name, test := range map[string]struct {
-		mode, endpoint string
-		ok             bool
-	}{
-		"exchange over HTTPS":         {"exchange", "https://login.example.test/token", true},
-		"exchange over loopback HTTP": {"exchange", "http://127.0.0.1:8080/token", true},
-		"exchange over remote HTTP":   {"exchange", "http://login.example.test/token", false},
-		"exchange without endpoint":   {"exchange", "", false},
-		"direct with endpoint":        {"direct", "https://login.example.test/token", false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			settings := requiredSettings()
-			federation := section(settings, "action_federation")
-			delete(federation, "direct")
-			federation["mode"] = test.mode
-			if test.endpoint != "" {
-				federation["token_endpoint"] = test.endpoint
-			}
-			writeSettings(t, settings)
-			if _, err := Load(); (err == nil) != test.ok {
-				t.Fatalf("Load() error = %v, want accepted %t", err, test.ok)
-			}
-		})
-	}
-}
-
 func TestActionFederationExchangeEndpointIsAnHTTPSOrLoopbackURL(t *testing.T) {
 	for endpoint, ok := range map[string]bool{
 		"https://login.example.test/token": true,
