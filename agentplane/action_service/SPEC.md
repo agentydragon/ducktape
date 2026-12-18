@@ -334,7 +334,7 @@ behavior keeps each watch's protocol: watches with a `reconnect_required` frame 
 is outstanding, while a drain that ends an outstanding write ends the stream without another frame.
 
 MCP tools retain their bounded `wait.wait_seconds` and `wait.wait_until` options. A receipt wait can
-return immediately or wait up to the MCP edge's configured `max_wait_seconds` (30 seconds by default)
+return immediately or wait up to the MCP edge's configured `max_wait` (30 seconds by default)
 for either a resolved Decision or an Execution outcome. Direct MCP tools initially wait for the edge's
 `direct_wait_seconds` (30 seconds by default), bounded by that same maximum, before returning a request
 ID for a still-running Action.
