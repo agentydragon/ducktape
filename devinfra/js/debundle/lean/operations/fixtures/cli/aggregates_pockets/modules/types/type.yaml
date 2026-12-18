@@ -1,0 +1,2 @@
+members:
+  - selector: { binding: { name: Pocket, kind: class_declaration } }
