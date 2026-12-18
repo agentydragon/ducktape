@@ -2,7 +2,7 @@
 
 ## What the libraries measure
 
-Can a small set of proved transformations recover useful modules and names
+Can a verified debundler recover useful modules and names
 from minified production bundles at practical cost? The libraries are test
 cases for that question. The author supplies the intended split. We need
 neither an automatic placement strategy nor a decision procedure for
@@ -16,7 +16,7 @@ with a counterexample, a missing proof or model operation, or a resource
 limit. A refusal alone does not establish that a move changes behavior.
 
 A successful consumer run tests practical usability and can reveal a
-modeling error. The proof for the composed operations supplies the stated
+modeling error. The proof relating input and emitted output supplies the stated
 guarantee. Report both, including checks that failed.
 
 ## Library standard
