@@ -158,3 +158,43 @@ commit. The short interval cannot establish a daily growth rate.
 The two journal write groups accounted for 78.76 of 161.13 MiB of attributed WAL.
 The intent groups added 41.06 MiB. The request cutover alone cannot address most of
 this traffic. Preserve the separate batching experiment and result-size comparison.
+
+## Restore and recovery rollout
+
+Both staging replicas ran [#26082](https://github.com/agentydragon/ducktape/pull/26082)
+by December 17 at 23:52 UTC (`09512b7`) and ran `ee32fc8` by December 18 at 00:03.
+Compare two 90-minute Mimir windows using the phase histograms above. Round counter
+increases to whole observations. The baseline ran `3817f6f`. The second window spans
+multiple restarts and includes the beginning of the next schema rollout.
+
+| UTC window          | Fetches | Reference p99 |  Fetch p50 / p99 | Restore p99 | Conversation lock p99 |
+| ------------------- | ------: | ------------: | ---------------: | ----------: | --------------------: |
+| Dec 17, 22:01–23:31 |     143 |        2.45 s | 4.63 s / 19.90 s |      4.83 s |                281 ms |
+| Dec 18, 00:04–01:34 |     201 |        0.51 s |  0.16 s / 5.04 s |      1.01 s |                198 ms |
+
+Execution accounted for about 105 then 73 fetches, reads for 23 then 84. The histograms
+combine initial restores before the first boundary write and later restores. They cannot
+isolate those cohorts or establish causality. The lock phase times acquisition and the
+locking query. It does not measure how long the transaction kept the lock.
+
+Five slow `sampler.next_command` restores in the first 16 minutes of `ee32fc8` fetched
+11,604–95,371 rows in 48–376 queries, with 16.2–105.2 MB of payload. Verification took
+464–2,568 ms within those fetches. The restore phase includes native decoding, reference
+expansion and assembly. All 71 dashboard query evaluations returned data in Mimir.
+A separate Tempo search found five sampler transaction traces, including a 1,423 ms
+`sampler.finish`. These checks establish telemetry coverage for the sampled operations.
+
+During the second window at most one Session awaited its first successful turn after
+automatic recovery. Its oldest observed wait was 2,725 s and the gauge returned to zero.
+The blocked gauge briefly reached four between 01:34 and 02:34. From 02:34 to 03:10,
+including the [online migration release](https://github.com/agentydragon/ducktape/pull/26190)
+on both replicas by 02:53, the maximum was three and no Session awaited recovery.
+Across these windows the counters showed no new repeated recoveries or failures recording
+execution failure or reconciling host loss. This includes deadline failures. Take the
+maximum across replicas for the shared gauges and repeated recovery counter.
+
+At 06:57 UTC the read replica had three blocked Sessions out of 151. All three were
+stopped, with no active turn, pending intent or native recovery wait. Gauge values alone
+cannot identify the temporary fourth block or explain the historical ones. No effect
+was replayed. The remaining question for [locked reads](../plans/task_dag.md#sampler_read_locks--shorten-locked-reads)
+is whether a slow fetch actually delays a competing transaction on the same conversation.
