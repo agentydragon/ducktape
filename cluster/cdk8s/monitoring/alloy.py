@@ -20,7 +20,7 @@ from prometheus_operator_crds.com.coreos.monitoring import (
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 from python.runfiles import Runfiles
 
-from cluster.cdk8s import node_scheduling, pod_policy
+from cluster.cdk8s import namespaces, node_scheduling, pod_policy
 from cluster.cdk8s.agentplane import telemetry
 from cluster.cdk8s.agentplane.namespaces import STAGING_NAMESPACE
 from cluster.cdk8s.container_resources import container_resources
@@ -37,10 +37,10 @@ from cluster.cdk8s.monitoring import (
     tempo,
 )
 from cluster.cdk8s.monitoring.namespace import NAMESPACE
-from cluster.cdk8s.namespaces import VPA_UPDATE_MODE_LABEL, Vpa
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.service_ref import Pods
+from cluster.cdk8s.vpa_policy import ContainerPolicy, ControlledValues
 
 OUTPUT_DIR = f"{GENERATED_ROOT}/monitoring/alloy"
 # One Alloy for every release. Chart 1.17.0's appVersion; keep `alloy_config` in
@@ -193,10 +193,18 @@ def _node_collector(
             name=name,
             namespace=NAMESPACE,
             labels=pods.selector,
-            # Requests and limits are sized by hand. The namespace's Initial-mode VPA would
-            # resize a new pod from whatever it last saw: after a crash loop that was a 300Mi
-            # limit, which pinned alloy-nixos in memory reclaim at ~20 cores.
-            annotations={VPA_UPDATE_MODE_LABEL: Vpa.RECOMMEND},
+            # The namespace default scales limits with requests: a VPA that had seen only a
+            # crash loop gave alloy-nixos a 300Mi limit, and it spent ~20 cores in reclaim.
+            # Size requests only, within bounds; the limit stays _NODE_RESOURCES'.
+            annotations=namespaces.initial_request_annotations(
+                ContainerPolicy(
+                    container_name="alloy",
+                    controlled_values=ControlledValues.REQUESTS_ONLY,
+                    controlled_resources=("cpu", "memory"),
+                    min_allowed={"cpu": "50m", "memory": "512Mi"},
+                    max_allowed={"cpu": "1", "memory": "1536Mi"},
+                )
+            ),
         ),
         spec=k8s.DaemonSetSpec(
             selector=k8s.LabelSelector(match_labels=pods.selector),

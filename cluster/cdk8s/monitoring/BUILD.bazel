@@ -141,6 +141,7 @@ py_library(
         "//cluster/cdk8s:node_scheduling",
         "//cluster/cdk8s:pod_policy",
         "//cluster/cdk8s:service_ref",
+        "//cluster/cdk8s:vpa_policy",
         "//cluster/cdk8s/agentplane:namespaces",
         "//cluster/cdk8s/agentplane:telemetry",
         "//cluster/cdk8s/providers/flux:kustomization",
