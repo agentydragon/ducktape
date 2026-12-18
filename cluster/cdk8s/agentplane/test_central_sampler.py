@@ -189,6 +189,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
         ]
     assert config["context_compatibility_groups"] == expected_context_groups
+    assert config["runtime_gateway_default"] is True
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
