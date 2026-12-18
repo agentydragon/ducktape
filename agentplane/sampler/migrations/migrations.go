@@ -18,7 +18,10 @@ var schema = migrate.Schema{
 	Files: migrationFiles, Dir: "schema", Table: "central_sampler_goose_version", LockID: 7241821,
 	// Keep the same Goose version and final schema for databases that already ran the SQL.
 	ExcludeNames: []string{recipesFile},
-	GoMigrations: []*goose.Migration{goose.NewGoMigration(57, &goose.GoFunc{RunDB: migrateRecipes}, nil)},
+	GoMigrations: []*goose.Migration{
+		goose.NewGoMigration(57, &goose.GoFunc{RunDB: migrateRecipes}, nil),
+		goose.NewGoMigration(61, &goose.GoFunc{RunDB: retireRecipeInputs}, nil),
+	},
 }
 
 // Up applies the sampler-owned Goose SQL migrations.

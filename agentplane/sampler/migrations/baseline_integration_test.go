@@ -303,6 +303,86 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	}
 }
 
+func TestRetireRecipeInputsResumesAndPreservesDifferentEvidence(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 59)
+	const conversation = "3d4a866a-c6eb-4d42-88f0-dfb5a160b4a2"
+	const request = `{"kind":"sampling","profile_id":"profile","source_control":{"opaque":"\u0000\ud800"}}`
+	const distinctRequest = `{"kind":"sampling","profile_id":"profile","source_control":{"opaque":"\u0000\ud801"}}`
+	ctx := t.Context()
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES($1,'responses')`, conversation)
+	postgres.Exec(t, db, `INSERT INTO sampler_content(id,kind,payload) VALUES('profile','profile','{}')`)
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		id,$1,1,'sampling',$2,id,1::smallint,1::smallint,60,NULL,'command',NULL,profile,NULL,'projection-v1','{}','{}')
+		FROM (
+			SELECT lpad(to_hex(n),32,'0')::uuid AS id, CASE WHEN n<130 THEN 'profile' END AS profile
+			FROM generate_series(1,130) n
+		) fixtures ORDER BY id`, conversation, request)
+	postgres.Exec(t, db, `UPDATE sampler_intent SET request_json=$1::json
+		WHERE id='00000000-0000-0000-0000-000000000081'`, distinctRequest)
+	migratetest.UpTo(t, db, schema, 60)
+	// The position and ID form the cursor. Split two attempts at the same
+	// position across the batch boundary.
+	postgres.Exec(t, db, `UPDATE sampler_provider_attempt SET request_position=(
+		SELECT request_position FROM sampler_provider_attempt WHERE intent_id='00000000-0000-0000-0000-000000000001'
+	) WHERE intent_id='00000000-0000-0000-0000-000000000002'`)
+
+	if _, err := recipeTransaction(ctx, db, initRecipeInputRetirement); err != nil {
+		t.Fatal(err)
+	}
+	if done, err := recipeTransaction(ctx, db, retireRecipeInputBatch); err != nil || done {
+		t.Fatalf("first batch = %v, %v", done, err)
+	}
+	cleared := func() int {
+		return postgres.Count(t, db, `SELECT count(*) FROM sampler_intent
+			WHERE request_json IS NULL`)
+	}
+	if got := cleared(); got != 127 {
+		t.Fatalf("first batch retired %d inputs, want 127", got)
+	}
+	owner, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Rollback()
+	if _, err := owner.ExecContext(ctx, `SELECT id FROM sampler_conversation WHERE id=$1 FOR UPDATE`, conversation); err != nil {
+		t.Fatal(err)
+	}
+	batch, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer batch.Rollback()
+	if _, err := batch.ExecContext(ctx, `SET LOCAL lock_timeout='20ms'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retireRecipeInputBatch(ctx, batch); err == nil {
+		t.Fatal("input retirement did not wait for the conversation owner")
+	}
+	if err := batch.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid=to_regclass('sampler_recipe_input_retirement')`) != 0 {
+		t.Fatal("completed backfill left a progress table")
+	}
+	if got := cleared(); got != 128 {
+		t.Fatalf("resumed retirement cleared %d inputs, want 128", got)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE request_json::text=$1`, request) != 129 ||
+		postgres.Count(t, db, `SELECT count(*) FROM sampler_intent WHERE
+			(id='00000000-0000-0000-0000-000000000082' AND request_json::text=$1)
+			OR (id='00000000-0000-0000-0000-000000000081' AND request_json::text=$2)`, request, distinctRequest) != 2 {
+		t.Fatal("retirement changed the frozen recipes, unfrozen input, or distinct legacy input")
+	}
+}
+
 func TestTranscriptBackfillRollsBackBrokenChain(t *testing.T) {
 	db := postgres.Open(t, integrationDatabase.Clone(t))
 	migratetest.UpTo(t, db, schema, 54)

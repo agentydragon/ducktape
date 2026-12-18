@@ -1102,7 +1102,9 @@ binary. Database triggers maintain recipes in that same transaction. The Store a
 use the attempt and recipe relations. After all writers and rollback images support 0059,
 [0060](migrations/schema/0060_provider_request_recipes.sql) replaces the writer entry point and removes
 `sampler_model_request`. A new recipe-backed intent resolves its input from the linked recipe.
-Attempts without recipes retain their original input.
+Attempts without recipes retain their original input. [0061](migrations/recipe_input.go) clears
+pre-0060 inputs in bounded transactions only when their bytes match the recipe.
+Reads preserve a distinct historical attempt's input through the generic intent.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
