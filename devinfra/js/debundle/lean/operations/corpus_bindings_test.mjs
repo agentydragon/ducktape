@@ -168,6 +168,22 @@ test("a single owner may take both bindings in a destructuring declaration", asy
   assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10, y: 20 });
 });
 
+test("moving the whole try places both initialized vars in the same owner", async () => {
+  const { entry, importOutput } = runSpec("bindings_owners", { entry: "block.mjs", config: "one.yaml" });
+  for (const mod of [await import(entry), await importOutput(), await importOutput("main/left.mjs")]) {
+    assert.deepEqual({ ...mod }, { x: 10, y: 20 });
+  }
+});
+
+test("moving the try ahead of a snapshot would replace undefined with 10", async () => {
+  const { entry, verdict } = runSpec("bindings_owners", { entry: "snapshot.mjs", config: "one.yaml", expected: 1 });
+  assert.deepEqual({ ...(await import(entry)) }, { snapshot: undefined, x: 10, y: 20 });
+  // Native dependency evaluation runs the guarded writes before the importer takes its snapshot.
+  const advanced = await import("./fixtures/cli/bindings_owners/advanced.mjs");
+  assert.deepEqual({ ...advanced }, { snapshot: 10, x: 10, y: 20 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
+});
+
 for (const entry of ["pattern.mjs", "block.mjs"]) {
   test(`two owners cannot divide one source unit in ${entry}`, async () => {
     const result = runSpec("bindings_owners", { entry, expected: 1 });
@@ -278,7 +294,7 @@ test("the calls select different helpers even though both arrows have the same b
   assert.deepEqual([api.first, api.second], ["bA?", "aB!"]);
 });
 
-for (const file of ["direct.mjs", "guard.mjs"]) {
+for (const file of ["direct.mjs", "guard.mjs", "entry.mjs"]) {
   for (const config of ["config.yaml", "together.yaml"]) {
     test(`read the initialized local Math in ${file} with ${config}`, async () => {
       const { entry, importOutput } = runSpec("bindings_hoist", { entry: file, config });

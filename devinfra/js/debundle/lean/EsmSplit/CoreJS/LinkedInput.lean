@@ -425,7 +425,13 @@ private partial def BodyFormat.lower (format : BodyFormat) (profile : HostProfil
       | .block _ => simpleBlockVars j
       | .if_ _ yes no => simpleBlockVars yes && no.all simpleBlockVars
       | .for_ (some (.variable { kind := .var, .. })) _ _ body => simpleBlockVars body
-      | .try_ .. | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
+      -- Module vars declared directly in the protected block have the same
+      -- binder as in a standalone block. In particular do not admit a var
+      -- initializer inside a catch: its parameter can shadow the hoisted name.
+      | .try_ stmts handler cleanup => simpleBlockVars (.block stmts) &&
+          handler.all (fun h => (Lower.varNames (.block h.body)).isEmpty) &&
+          cleanup.all (fun block => (Lower.varNames (.block block)).isEmpty)
+      | .for_ .. => (Lower.topDefs (.statement j)).isEmpty
       | _ => false)
     if !exported && (simpleControl || (j matches .switch .. | .labeled .. | .throw _)) then
       let contextCheck := checkOperationsDeclarationContext (.stmt j) (ESTree.Node.stmt j).type located format.absent
