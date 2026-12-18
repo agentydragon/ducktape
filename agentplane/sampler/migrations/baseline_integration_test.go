@@ -267,7 +267,7 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	}
 	bridge := schema
 	bridge.GoMigrations = bridge.GoMigrations[:1] // 0059 embeds only the 0057 Go migration.
-	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql")
+	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql", "0062_provider_control_writers.sql")
 	if err := bridge.Up(t.Context(), db); err != nil {
 		t.Fatalf("bridge binary could not start after the cutover: %v", err)
 	}
@@ -567,5 +567,35 @@ func TestCanonicalCallsPreserveLegacyConflictHandling(t *testing.T) {
 	}
 	if postgres.Count(t, db, "SELECT count(*) FROM sampler_tool_call") != 3 {
 		t.Fatal("canonical calls lost a legacy or current write")
+	}
+}
+
+func TestProviderControlWriterOverlap(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 61)
+	const (
+		conversation = "00000000-0000-4000-8000-000000000001"
+		step         = "00000000-0000-4000-8000-000000000002"
+		retry        = "00000000-0000-4000-8000-000000000003"
+	)
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES($1,'responses')`, conversation)
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		$1,$2,1,'sampling','{}',$1,1::smallint,2::smallint,60,NULL,'command',NULL,NULL,NULL,NULL,NULL,NULL)`, step, conversation)
+	migratetest.UpTo(t, db, schema, 62)
+	// A previous release can settle the first attempt and start a retry.
+	postgres.Exec(t, db, `UPDATE sampler_intent SET result_json='{}',provider_failure_class='transient',
+		provider_retry_not_before=clock_timestamp() WHERE id=$1`, step)
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		$1,$2,1,'sampling','{}',$3,2::smallint,2::smallint,60,$3,'command',NULL,NULL,NULL,NULL,NULL,NULL)`, retry, conversation, step)
+	postgres.Exec(t, db, `UPDATE sampler_budget_writer SET budget=3 WHERE step_id=$1`, step)
+	postgres.Exec(t, db, `UPDATE sampler_attempt_writer SET retry_not_before=NULL,retry_suppression='host_loss',
+		has_retry_suppression=TRUE WHERE intent_id=$1`, step)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt a
+		JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE a.intent_id=$1 AND s.budget=3 AND a.budget_at_retry=2 AND i.provider_attempt_budget=2
+			AND a.failure_class='transient' AND a.retry_suppression='host_loss'
+			AND i.provider_has_retry_suppression AND a.retry_not_before IS NULL`, step) != 1 ||
+		postgres.Count(t, db, `SELECT count(*) FROM sampler_intent WHERE id=$1 AND provider_attempt_budget=3`, retry) != 1 {
+		t.Fatal("mixed-version retry changed historical state or lost the budget grant")
 	}
 }

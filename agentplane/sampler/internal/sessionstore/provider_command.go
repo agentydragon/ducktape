@@ -96,7 +96,7 @@ func (s *Store) FailProviderCommand(ctx context.Context, owner Owner, sessionID,
 		if unresolved {
 			return protocol.ErrPrecondition
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET provider_retry_not_before=NULL WHERE id=$1`, intentID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE sampler_attempt_writer SET retry_not_before=NULL WHERE intent_id=$1`, intentID); err != nil {
 			return err
 		}
 

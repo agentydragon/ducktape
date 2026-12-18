@@ -133,9 +133,9 @@ func lockProviderEvidenceSession(ctx context.Context, tx *sql.Tx, conversation *
 			AND i.result_json IS NULL AND i.effect_kind=$4
 			AND a.lease_until > clock_timestamp()
 	), renewed AS (
-		UPDATE sampler_intent i SET provider_attempt_lease_until=live.deadline
-		FROM live WHERE i.id=live.id AND live.lease_until<>live.deadline
-		RETURNING i.id
+		UPDATE sampler_attempt_writer a SET lease_until=live.deadline
+		FROM live WHERE a.intent_id=live.id AND live.lease_until<>live.deadline
+		RETURNING a.intent_id
 	), checked AS MATERIALIZED (
 		SELECT EXISTS(SELECT 1 FROM live) AS attempt_live,
 			(SELECT count(*) FROM renewed) AS renewals

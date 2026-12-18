@@ -464,10 +464,11 @@ func (s *Store) AcknowledgeInterrupt(ctx context.Context, owner Owner, requestID
 		// A user interrupt ends the current command's retry chain. Keep its attempt
 		// ancestry and failure evidence, but never leave transient retry work runnable.
 		if session.ActiveCommand != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent
-				SET provider_retry_not_before=NULL,
-					provider_retry_suppression='interrupted',provider_has_retry_suppression=TRUE
-				WHERE conversation_id=$1 AND provider_command_id=$2 AND provider_retry_not_before IS NOT NULL`, conversation.ID, *session.ActiveCommand); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_attempt_writer a
+				SET retry_not_before=NULL,retry_suppression='interrupted',has_retry_suppression=TRUE
+				FROM sampler_model_step s WHERE a.step_id=s.step_id
+					AND s.conversation_id=$1 AND s.command_id=$2
+					AND a.retry_not_before IS NOT NULL`, conversation.ID, *session.ActiveCommand); err != nil {
 				return err
 			}
 		}
