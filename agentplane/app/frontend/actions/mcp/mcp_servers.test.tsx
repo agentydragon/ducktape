@@ -7,13 +7,13 @@ import { ACTION_GROUP_WATCH, answerApi, mount, reopen, send, sendUpserts } from 
 import { actionGroupUpsertProtoJson, actionGroupsSnapshotProtoJson } from "../testing/proto_fixtures";
 import {
   ActionGroupSchema,
-  ExecutorKind,
   InputSchemaValidationStatus,
   InputSchemaValidationReason,
   McpLifecycle,
   McpUnavailableReason,
   type ActionGroup,
 } from "../../../../action_service/api/contracts/action_service_pb";
+import { ExecutorKind } from "../../../../action_service/api/contracts/executor_kind_pb";
 import {
   McpLinkageStatus,
   McpRefreshAction,

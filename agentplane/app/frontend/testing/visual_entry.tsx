@@ -97,7 +97,6 @@ import {
   ExecutionProfileSchema,
   ListActionRequestHistoryResponseSchema,
   ActionState,
-  ExecutorKind,
   InputSchemaValidationStatus,
   InputSchemaValidationReason,
   McpLifecycle,
@@ -108,6 +107,7 @@ import {
   type ActionGroup,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { ExecutorKind } from "../../../action_service/api/contracts/executor_kind_pb";
 import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import {
   McpLinkageStatus,

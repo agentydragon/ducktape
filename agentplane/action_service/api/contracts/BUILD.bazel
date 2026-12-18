@@ -11,6 +11,7 @@ proto_library(
     srcs = ["action_service.proto"],
     deps = [
         ":execution_profile_mode_proto",
+        ":executor_kind_proto",
         "//agentplane/proto:delegation_proto",
         "//agentplane/proto:environment_lifecycle_proto",
         "//agentplane/proto:identity_proto",
@@ -50,10 +51,11 @@ go_proto_library(
         "//devinfra/go:grpc_gateway",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb",
-    # One Go package for both files, so callers keep `action_servicepb.ExecutionProfileMode`.
+    # One Go package for all three files, so callers keep `action_servicepb.ExecutionProfileMode` and `ExecutorKind`.
     protos = [
         ":action_service_proto",
         ":execution_profile_mode_proto",
+        ":executor_kind_proto",
     ],
     deps = [
         "//agentplane/proto:delegation_go_proto",
@@ -72,6 +74,7 @@ ts_proto_library(
     protoc_gen_options = {"rewrite_imports": "./google/rpc/*_pb.js:./agentplane/proto"},
     deps = [
         ":execution_profile_mode_pb",
+        ":executor_kind_pb",
         "//agentplane/proto:code_pb",
         "//agentplane/proto:delegation_pb",
         "//agentplane/proto:environment_lifecycle_pb",
@@ -99,6 +102,27 @@ ts_proto_library(
     copy_files = False,
     node_modules = "//:node_modules",
     proto = ":execution_profile_mode_proto",
+)
+
+proto_library(
+    name = "executor_kind_proto",
+    srcs = ["executor_kind.proto"],
+)
+
+py_proto_library_with_mypy_stubs(
+    name = "executor_kind_pb2",
+    visibility = [
+        "//agentplane:__subpackages__",
+        "//cluster/cdk8s:__subpackages__",
+    ],
+    deps = [":executor_kind_proto"],
+)
+
+ts_proto_library(
+    name = "executor_kind_pb",
+    copy_files = False,
+    node_modules = "//:node_modules",
+    proto = ":executor_kind_proto",
 )
 
 proto_library(
