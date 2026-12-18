@@ -65,11 +65,16 @@ func (c Client) Run(ctx context.Context, provider string, timeout time.Duration,
 
 func (c Client) watch(ctx context.Context, provider string, timeout time.Duration, prepare Prepare, m *watchMetrics) error {
 	var workers sync.WaitGroup
+	caughtUp := false
 	defer workers.Wait()
 	// A cancelled worker can take time to drain. The snapshot is no longer
 	// current as soon as the stream ends, even while that work is outstanding.
 	defer func() {
-		m.ready.Record(context.WithoutCancel(ctx), 0, m.labels)
+		end := context.WithoutCancel(ctx)
+		m.ready.Record(end, 0, m.labels)
+		if caughtUp {
+			slog.InfoContext(end, "provider watch ended", "provider", provider)
+		}
 	}()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -93,7 +98,6 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 			}
 		}
 	}()
-	caughtUp := false
 	deferred := make(map[string]bool)
 	active := make(map[string]*pb.ProviderSubscription)
 	// Refresh the provider's short local leases and retry transient failures
@@ -172,7 +176,6 @@ func (c Client) watch(ctx context.Context, provider string, timeout time.Duratio
 				if !caughtUp {
 					caughtUp = true
 					slog.InfoContext(ctx, "provider watch ready", "provider", provider)
-					defer slog.InfoContext(context.WithoutCancel(ctx), "provider watch ended", "provider", provider)
 				}
 				m.sample(ctx, active, time.Now())
 			}
