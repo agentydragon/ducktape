@@ -16,9 +16,6 @@ import (
 
 const (
 	configFileEnv = "AGENTPLANE_EGRESS_SIDECAR_CONFIG_FILE"
-
-	platformRoutePlaintext  = "plaintext"
-	platformRouteTLSConnect = "tls_connect"
 )
 
 // loadConfig reads the only settings source used by the process and fills the listener defaults; validate checks
@@ -57,7 +54,7 @@ func validate(settings *sidecarconfig.Settings) error {
 		if err := validateAuthority(route.GetUpstream()); err != nil {
 			return fmt.Errorf("platform route %q upstream: %w", name, err)
 		}
-		if tlsConnect := routeTransport(route.GetTransport()).GetTlsConnect(); tlsConnect != nil {
+		if tlsConnect := route.GetTransport().GetTlsConnect(); tlsConnect != nil {
 			if err := validateSPIFFEID(tlsConnect.GetServerUri()); err != nil {
 				return fmt.Errorf("platform route %q: %w", name, err)
 			}
@@ -74,22 +71,6 @@ func validate(settings *sidecarconfig.Settings) error {
 		}
 	}
 	return nil
-}
-
-// routeTransport is transport in its oneof form, converting the deprecated mode form; the schema refuses mixing them.
-// CLEANUP(added 2026-12-17): return transport as is once RouteTransport.mode is reserved.
-func routeTransport(transport *sidecarconfig.RouteTransport) *sidecarconfig.RouteTransport {
-	switch transport.GetMode() {
-	case platformRoutePlaintext:
-		return &sidecarconfig.RouteTransport{Kind: &sidecarconfig.RouteTransport_Plaintext_{
-			Plaintext: &sidecarconfig.RouteTransport_Plaintext{TokenFile: transport.TokenFile},
-		}}
-	case platformRouteTLSConnect:
-		return &sidecarconfig.RouteTransport{Kind: &sidecarconfig.RouteTransport_TlsConnect_{
-			TlsConnect: &sidecarconfig.RouteTransport_TlsConnect{ServerUri: transport.ServerUri},
-		}}
-	}
-	return transport
 }
 
 func validateSPIFFEID(uri string) error {

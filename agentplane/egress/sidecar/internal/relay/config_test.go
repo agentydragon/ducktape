@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -31,7 +30,7 @@ platform_routes:
     Control.Route:
       service_prefixes: [/agentplane.test.Service/]
       upstream: gateway:80
-      transport: {mode: plaintext, token_file: /var/run/control/token}
+      transport: {plaintext: {token_file: /var/run/control/token}}
 listen_address: 127.0.0.1:0
 postgres_listen_address: 127.0.0.1:15432
 `)
@@ -64,7 +63,7 @@ postgres_listen_address: 127.0.0.1:15432
 	}
 	route := config.GetPlatformRoutes().GetRoutes()["Control.Route"]
 	if config.GetPlatformRoutes().GetListenAddress() != "127.0.0.1:3130" || route.GetUpstream() != "gateway:80" ||
-		route.GetTransport().GetMode() != platformRoutePlaintext || route.GetTransport().GetTokenFile() != "/var/run/control/token" ||
+		route.GetTransport().GetPlaintext().GetTokenFile() != "/var/run/control/token" ||
 		len(route.GetServicePrefixes()) != 1 || route.GetServicePrefixes()[0] != "/agentplane.test.Service/" {
 		t.Fatalf("platform route = %v", route)
 	}
@@ -183,7 +182,7 @@ platform_routes:
     egress-rules:
       service_prefixes: [/agentplane.egress.v1.RulesService/]
       upstream: egress-admin.agentplane.svc.cluster.local:8081
-      transport: {mode: tls_connect, server_uri: spiffe://agentplane/egress-proxy}
+      transport: {tls_connect: {server_uri: spiffe://agentplane/egress-proxy}}
 workload_routes:
   'notifications.agentplane.svc.cluster.local:8080':
     upstream: notifications.agentplane.svc.cluster.local:8443
@@ -203,7 +202,7 @@ workload_routes:
 		len(route.GetServicePrefixes()) != 1 || route.GetServicePrefixes()[0] != "/agentplane.egress.v1.RulesService/" {
 		t.Fatalf("Rules route = %v", route)
 	}
-	if transport := route.GetTransport(); transport.GetMode() != platformRouteTLSConnect || transport.GetServerUri() != peertls.EgressProxyURI {
+	if transport := route.GetTransport(); transport.GetTlsConnect().GetServerUri() != peertls.EgressProxyURI {
 		t.Fatalf("Rules route transport = %v, want TLS CONNECT pinned to %q", transport, peertls.EgressProxyURI)
 	}
 	workloadRoute := config.GetWorkloadRoutes()["notifications.agentplane.svc.cluster.local:8080"]
@@ -233,54 +232,6 @@ func TestProxyTransportAndAuthModesAreOptional(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy forms once RouteTransport.mode is reserved.
-func TestRouteTransportReadsEitherFormButNotBoth(t *testing.T) {
-	route := func(transport string) string {
-		return requiredSidecarSettings + "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: " + transport + "}}}\n"
-	}
-	load := func(t *testing.T, transport string) (*sidecarconfig.RouteTransport, error) {
-		t.Helper()
-		config, err := loadConfig(configtest.WriteSettings(t, route(transport)))
-		if err == nil {
-			err = validate(config)
-		}
-		return routeTransport(config.GetPlatformRoutes().GetRoutes()["rules"].GetTransport()), err
-	}
-	for _, forms := range [][2]string{
-		{"{mode: plaintext}", "{plaintext: {}}"},
-		{"{mode: plaintext, token_file: /token}", "{plaintext: {token_file: /token}}"},
-		{"{mode: tls_connect, server_uri: " + peertls.EgressProxyURI + "}", "{tls_connect: {server_uri: " + peertls.EgressProxyURI + "}}"},
-	} {
-		legacy, err := load(t, forms[0])
-		if err != nil {
-			t.Fatalf("%s: %v", forms[0], err)
-		}
-		current, err := load(t, forms[1])
-		if err != nil {
-			t.Fatalf("%s: %v", forms[1], err)
-		}
-		if !proto.Equal(legacy, current) {
-			t.Errorf("%s read as %v, %s as %v", forms[0], legacy, forms[1], current)
-		}
-	}
-	for transport, rule := range map[string]string{
-		"{}":                                  "route_transport.one_form",
-		"{mode: plaintext, plaintext: {}}":    "route_transport.one_form",
-		"{plaintext: {}, token_file: /token}": "route_transport.one_form",
-		"{tls_connect: {}, server_uri: " + peertls.EgressProxyURI + "}": "route_transport.one_form",
-		"{tls_connect: {}}":                "required",
-		"{plaintext: {token_file: token}}": "string.prefix",
-	} {
-		_, err := load(t, transport)
-		if got := settingstest.RuleIDs(t, err); !slices.Contains(got, rule) {
-			t.Errorf("%s violated rules %v, want %s", transport, got, rule)
-		}
-	}
-	if _, err := load(t, "{tls_connect: {server_uri: 'https://rules.test'}}"); err == nil {
-		t.Error("accepted a TLS CONNECT route whose server_uri is not a SPIFFE ID")
-	}
-}
-
 func TestSidecarIgnoresUnknownSettingsAtEveryLevel(t *testing.T) {
 	content := `
 future_listener: {address: 127.0.0.1:15432}
@@ -304,7 +255,7 @@ platform_routes:
       service_prefixes: [/rules.Service/]
       upstream: rules.test:8081
       future_route: true
-      transport: {mode: plaintext, future_transport: true}
+      transport: {plaintext: {}, future_transport: true}
 workload_routes:
   'rules.test:443': {upstream: 'rules.test:8443', server_uri: 'spiffe://agentplane/egress-proxy', future_workload: true}
 `
@@ -324,8 +275,8 @@ workload_routes:
 
 func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 	required := requiredSidecarSettings
-	validRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {mode: plaintext}}}}\n"
-	tlsRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {mode: tls_connect, server_uri: " + peertls.EgressProxyURI + "}}}}\n"
+	validRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {plaintext: {}}}}}\n"
+	tlsRoute := "platform_routes: {listen_address: 127.0.0.1:3130, routes: {rules: {service_prefixes: [/rules.Service/], upstream: 'rules.test:8081', transport: {tls_connect: {server_uri: " + peertls.EgressProxyURI + "}}}}}\n"
 	for name, content := range map[string]string{
 		"extra YAML document":                      required + "---\n{}\n",
 		"malformed trailing YAML":                  required + "---\n[\n",
@@ -349,17 +300,16 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 		"not an object":                            "- proxy\n",
 		"empty":                                    "",
 		"routes not an object":                     required + "platform_routes: {routes: [rules]}\n",
-		"route missing transport":                  required + strings.Replace(validRoute, ", transport: {mode: plaintext}", "", 1),
-		"unknown route mode":                       required + strings.Replace(validRoute, "mode: plaintext", "mode: http", 1),
-		"plaintext route token relative":           required + strings.Replace(validRoute, "mode: plaintext", "mode: plaintext, token_file: token", 1),
-		"plaintext route rejects server URI":       required + strings.Replace(validRoute, "mode: plaintext", "mode: plaintext, server_uri: spiffe://agentplane/egress-proxy", 1),
-		"TLS route rejects token":                  required + strings.Replace(tlsRoute, "server_uri: spiffe://agentplane/egress-proxy", "server_uri: spiffe://agentplane/egress-proxy, token_file: /token", 1),
-		"TLS route requires server URI":            required + strings.Replace(tlsRoute, ", server_uri: spiffe://agentplane/egress-proxy", "", 1),
+		"route missing transport":                  required + strings.Replace(validRoute, ", transport: {plaintext: {}}", "", 1),
+		"route transport without kind":             required + strings.Replace(validRoute, "{plaintext: {}}", "{}", 1),
+		"plaintext route token relative":           required + strings.Replace(validRoute, "plaintext: {}", "plaintext: {token_file: token}", 1),
+		"route sets both kinds":                    required + strings.Replace(tlsRoute, "{tls_connect:", "{plaintext: {}, tls_connect:", 1),
+		"TLS route requires server URI":            required + strings.Replace(tlsRoute, "server_uri: spiffe://agentplane/egress-proxy", "", 1),
 		"TLS route server URI is SPIFFE":           required + strings.Replace(tlsRoute, "spiffe://agentplane/egress-proxy", "https://rules.test", 1),
 		"route missing upstream":                   required + strings.Replace(validRoute, "upstream: 'rules.test:8081', ", "", 1),
 		"route missing service prefix":             required + strings.Replace(validRoute, "service_prefixes: [/rules.Service/], ", "", 1),
 		"route invalid service prefix":             required + strings.Replace(validRoute, "/rules.Service/", "rules.Service", 1),
-		"duplicate service prefix":                 required + "platform_routes: {listen_address: 127.0.0.1:3130, routes: {a: {service_prefixes: [/same.Service/], upstream: 'a:1', transport: {mode: plaintext}}, b: {service_prefixes: [/same.Service/], upstream: 'b:2', transport: {mode: plaintext}}}}\n",
+		"duplicate service prefix":                 required + "platform_routes: {listen_address: 127.0.0.1:3130, routes: {a: {service_prefixes: [/same.Service/], upstream: 'a:1', transport: {plaintext: {}}}, b: {service_prefixes: [/same.Service/], upstream: 'b:2', transport: {plaintext: {}}}}}\n",
 		"routes missing listener":                  required + strings.Replace(validRoute, "listen_address: 127.0.0.1:3130, ", "", 1),
 		"workload routes not an object":            required + "workload_routes: [rules]\n",
 		"workload route requires server URI":       required + "workload_routes: {'rules.test:443': {upstream: 'rules.test:8443'}}\n",
