@@ -61,9 +61,9 @@ func sandboxGroups(t *testing.T, namespace, directTools string) *catalog.Catalog
 	refusing := listenertest.RefusingAddress(t)
 	return newCatalog(t, `{
 		"test-sandbox": {"title": "t", "description": "d", "direct_tools": `+directTools+`,
-			"executor": {"kind": "pod", "description": "e", "namespace": "`+namespace+`",
+			"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "`+namespace+`",
 				"templates": {"test-template": "the test box"}}},
-		"test-mcp": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e",
+		"test-mcp": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e",
 			"config": {"transport": "streamable-http", "url": "http://`+refusing+`/mcp", "auth": "none"}}}
 	}`)
 }

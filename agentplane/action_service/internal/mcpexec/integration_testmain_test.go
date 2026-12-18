@@ -40,7 +40,7 @@ const testGroup = "test-group"
 func mcpGroup(t *testing.T, config string) *catalog.Catalog {
 	t.Helper()
 	document := `{"` + testGroup + `": {"title": "t", "description": "d",
-		"executor": {"kind": "mcp", "description": "e", "config": ` + config + `}}}`
+		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "config": ` + config + `}}}`
 	settings, err := settingstest.ActionGroups(document, nil)
 	if err != nil {
 		t.Fatal(err)

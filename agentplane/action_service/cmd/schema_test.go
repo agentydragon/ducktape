@@ -28,18 +28,18 @@ func svidPeer(field, server, client string) string {
 }
 
 func group(key, executor string, extra ...string) string {
-	return "  " + key + ":\n    title: Test group\n    description: A test group.\n    executor: {kind: " + executor +
+	return "  " + key + ":\n    title: Test group\n    description: A test group.\n    executor: {executor_kind: EXECUTOR_KIND_" + strings.ToUpper(executor) +
 		", description: A test executor.}\n" + strings.Join(extra, "")
 }
 
 func podGroup(key, extra string) string {
 	return "  " + key + ":\n    title: Test group\n    description: A test group.\n" +
-		"    executor: {kind: pod, description: A test executor., namespace: test-boxes" + extra + "}\n"
+		"    executor: {executor_kind: EXECUTOR_KIND_POD, description: A test executor., namespace: test-boxes" + extra + "}\n"
 }
 
 const (
 	orchestrationGroup = "action_groups:\n  orchestration_v1:\n    title: Test group\n    description: A test group.\n" +
-		"    executor: {kind: orchestration_v1, description: A test executor., namespace: test-agentplane}\n"
+		"    executor: {executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: A test executor., namespace: test-agentplane}\n"
 	directTool   = "    actions:\n      get: {description: A direct tool., allowed_profiles: [test-caller, test-service]}\n    direct_tools: [get]\n"
 	testServer   = "mcp_servers:\n  test-server: {server_id: test-server, server_url: \"https://mcp.test/mcp\", redirect_uri: \"https://app.test/callback\""
 	testMetadata = "mcp_client_metadata: {url: \"https://actions.test/oauth/client-metadata.json\", client_name: Test}\n"
@@ -84,7 +84,7 @@ func TestTheSchemaAcceptsEachKindOfConfiguration(t *testing.T) {
 			group("environments", "environments"),
 		"mcp, pod and direct tools": "action_groups:\n" +
 			"  test-mcp:\n    title: Test group\n    description: A test group.\n" +
-			"    executor: {kind: mcp, description: A test executor., presentation_binding_id: test-binding, presentation_contracts: {get: family.get}}\n" +
+			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding, presentation_contracts: {get: family.get}}\n" +
 			podGroup("test-pod", ", templates: {test-box: A box.}") +
 			group("test-direct", "mcp", "    actions:\n"+
 				"      get: {description: Get., allowed_profiles: [test-caller], direct_tool_profile_id: test-caller}\n"+
@@ -169,12 +169,12 @@ func TestTheSchemaRefusesInconsistentConfiguration(t *testing.T) {
 			"executor.mcp_fields",
 		},
 		{"presentation binding without contracts", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
-			"    executor: {kind: mcp, description: A test executor., presentation_binding_id: test-binding}\n", "executor.presentation"},
+			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., presentation_binding_id: test-binding}\n", "executor.presentation"},
 		{"pod executor without templates", "action_groups:\n" + podGroup("test-group", ""), "executor.pod_fields"},
 		{"mcp executor with a pod limit", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
-			"    executor: {kind: mcp, description: A test executor., max_output_bytes: 10}\n", "executor.pod_fields"},
+			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., max_output_bytes: 10}\n", "executor.pod_fields"},
 		{"mcp executor with a namespace", "action_groups:\n  test-group:\n    title: Test group\n    description: A test group.\n" +
-			"    executor: {kind: mcp, description: A test executor., namespace: test-boxes}\n", "executor.namespace"},
+			"    executor: {executor_kind: EXECUTOR_KIND_MCP, description: A test executor., namespace: test-boxes}\n", "executor.namespace"},
 		{
 			"pod executor with presets", "action_groups:\n" + podGroup("test-group", ", templates: {test-box: A box.}, presets: {test-preset: {}}"),
 			"executor.presets",

@@ -52,13 +52,13 @@ func TestExternalConnectionCannotControlAnotherIdentityEnvironment(t *testing.T)
 			group := func(kind, title string, tools ...string) map[string]any {
 				return map[string]any{
 					"title": title, "description": title + " through caller delegation", "direct_tools": tools,
-					"executor": map[string]string{"kind": kind, "description": "Use the authenticated caller"},
+					"executor": map[string]string{"executor_kind": kind, "description": "Use the authenticated caller"},
 				}
 			}
 			settings["action_groups"] = map[string]any{
-				"environments": group("environments", "Environments", "list", "get"),
-				"sessions":     group("session_dispatcher", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
-				"history":      group("history", "History", "read_turns", "wait_for_turn"),
+				"environments": group("EXECUTOR_KIND_ENVIRONMENTS", "Environments", "list", "get"),
+				"sessions":     group("EXECUTOR_KIND_SESSION_DISPATCHER", "Sessions", "create", "submit_input", "get_session", "get_dispatch", "cancel_input", "interrupt_turn"),
+				"history":      group("EXECUTOR_KIND_HISTORY", "History", "read_turns", "wait_for_turn"),
 			}
 			settings["environment_service"] = actionPeer(leaf, environments, peertls.SandboxControllerURI)
 			settings["session_delegation_dispatcher"] = actionPeer(leaf, dispatcherAddress, peertls.SessionDispatcherURI)
