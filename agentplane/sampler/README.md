@@ -127,7 +127,7 @@ Go checks in `internal/settings` reject invalid settings, and unknown keys are l
 The service reads credential files before each request so projected service-account tokens can
 rotate. `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`
 overrides `database_url` in the JSON settings, so database credentials can stay in a Secret-backed
-environment variable. Gateway mode requires `gateway_target` and the sampler service SVID in `gateway_tls`. The sampler uses one generated `Executor` client for its Gateway and direct
+environment variable. Gateway mode requires `gateway.target` and the sampler service SVID in `gateway.tls`. The sampler uses one generated `Executor` client for its Gateway and direct
 local-test targets. It keeps one `OpenSession` gRPC stream to Runner and sends process and file
 operations as typed unary RPCs. Runner owns the connection to Codex's exec-server; the gRPC stream
 is not the Codex session itself. Closing the stream releases that adapter connection without
@@ -166,12 +166,12 @@ Deploy the sampler image before
 adding `actions` to its settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
-Set `gateway_target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;
+Set `gateway.target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;
 each call names its environment by UID. Each Environments replica observes Runtimes independently, so the
 load-balanced Service works with multiple replicas. A fixed
-`direct_executor_target` supports standalone fixtures without the proxy only when
-`direct_executor_insecure_localtest` is explicitly true and the target is a loopback IP address.
-Choose exactly one proxy or direct execution target. Proxy service-SVID mode verifies the
+`insecure_localtest_direct_executor.target` supports standalone fixtures without the proxy only
+when the target is a loopback IP address.
+Choose exactly one of `gateway` and `insecure_localtest_direct_executor`. Proxy service-SVID mode verifies the
 receiver and sends no bearer. Optional `history_target` enables retained History export with the sampler service SVID in
 `history_tls`.
 
@@ -414,7 +414,7 @@ sampler actor only. LLM ingress uses the same service SVID and typed Identity/Se
 Gateway and History callers have no bearer option.
 
 - Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
-  The sampler's `gateway_tls` presents its own SVID and verifies the Gateway server for Executor calls.
+  The sampler's `gateway.tls` presents its own SVID and verifies the Gateway server for Executor calls.
   The Environments Runtime proxy's `environment_service.runtime_proxy.executor_callers` allowlist authorizes
   access to the same `Executor` API the Runner serves inside the Sandbox. Default empty settings preserve
   native operation and do not enable the new transport.

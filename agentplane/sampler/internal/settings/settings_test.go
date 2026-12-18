@@ -59,11 +59,11 @@ func svid(server string) *peertlsconfig.ClientTLS {
 	}
 }
 
-func useGateway(c *samplerconfig.Settings) {
-	c.DirectExecutorTarget = nil
-	c.DirectExecutorInsecureLocaltest = nil
-	c.GatewayTarget = proto.String("runner-gateway.fixture.invalid:8080")
-	c.GatewayTls = svid(peertls.SessionDispatcherURI)
+func useGateway(c *samplerconfig.Settings) *samplerconfig.Gateway {
+	c.Executor = &samplerconfig.Settings_Gateway{
+		Gateway: &samplerconfig.Gateway{Target: proto.String("runner-gateway.fixture.invalid:8080"), Tls: svid(peertls.SessionDispatcherURI)},
+	}
+	return c.GetGateway()
 }
 
 func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
@@ -82,8 +82,7 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			c.HistoryTls = svid(peertls.HistoryIngressURI)
 		},
 		"Gateway through the Environments Runtime proxy": func(c *samplerconfig.Settings) {
-			useGateway(c)
-			c.GatewayTls = svid(peertls.SandboxControllerURI)
+			useGateway(c).Tls = svid(peertls.SandboxControllerURI)
 		},
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
 		"ingress with a bearer token": func(c *samplerconfig.Settings) {
@@ -148,10 +147,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"no models", func(c *samplerconfig.Settings) { c.Models = nil }, "models", "map.min_pairs"},
 		{"no capacity", func(c *samplerconfig.Settings) { c.MaxLiveSessions = proto.Int32(0) }, "max_live_sessions", "int32.gt"},
 		{"short lease", func(c *samplerconfig.Settings) { c.LeaseSeconds = proto.Int32(30) }, "lease_seconds", "int32.gt"},
-		{"gateway placeholder", func(c *samplerconfig.Settings) {
-			useGateway(c)
-			c.GatewayTarget = proto.String("runner-gateway.{namespace}.svc:8080")
-		}, "gateway_target", "string.pattern"},
 		{"zero turn timeout", func(c *samplerconfig.Settings) { c.TurnTimeoutSeconds = proto.Int32(0) }, "turn_timeout_seconds", "int32.gt"},
 		{"zero reconnect timeout", func(c *samplerconfig.Settings) { c.ExecutorReconnectTimeoutSeconds = proto.Int32(0) }, "executor_reconnect_timeout_seconds", "int32.gt"},
 		{"negative retry window", func(c *samplerconfig.Settings) { c.ProviderRetryWindowSeconds = proto.Int32(-1) }, "provider_retry_window_seconds", "int32.gte"},
@@ -206,20 +201,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.HistoryTarget = proto.String("history.fixture.invalid:8080")
 			c.HistoryTls = svid(peertls.GatewayURI)
 		}, "", "settings.history_server"},
-		{"Gateway TLS without target", func(c *samplerconfig.Settings) { c.GatewayTls = svid(peertls.SessionDispatcherURI) }, "", "settings.gateway_target"},
-		{"Gateway wrong caller", func(c *samplerconfig.Settings) {
-			useGateway(c)
-			c.GatewayTls.ClientUri = proto.String(peertls.AppURI)
-		}, "", "settings.gateway_caller"},
-		{"Gateway wrong server", func(c *samplerconfig.Settings) {
-			useGateway(c)
-			c.GatewayTls = svid(peertls.GatewayURI)
-		}, "", "settings.gateway_server"},
-		{"two executor transports", func(c *samplerconfig.Settings) {
-			c.GatewayTarget = proto.String("runner-gateway.fixture.invalid:8080")
-			c.GatewayTls = svid(peertls.SessionDispatcherURI)
-		}, "", "settings.execution_target"},
-		{"direct target without localtest mode", func(c *samplerconfig.Settings) { c.DirectExecutorInsecureLocaltest = nil }, "", "settings.direct_executor_insecure_localtest"},
 		{"initial backoff above maximum", func(c *samplerconfig.Settings) { c.ProviderRetryInitialBackoffSeconds = proto.Int32(31) }, "", "settings.provider_retry_backoff"},
 		{"drain leaves no cleanup", func(c *samplerconfig.Settings) { c.ShutdownDrainSeconds = proto.Int32(41) }, "", "settings.shutdown_cleanup"},
 		{"initial backoff above maximum, as Durations", func(c *samplerconfig.Settings) {
@@ -316,7 +297,7 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 		return func(c *samplerconfig.Settings) { c.Models["test-model"].ExtraHeaders = map[string]string{name: value} }
 	}
 	directTarget := func(target string) func(*samplerconfig.Settings) {
-		return func(c *samplerconfig.Settings) { c.DirectExecutorTarget = proto.String(target) }
+		return func(c *samplerconfig.Settings) { c.GetInsecureLocaltestDirectExecutor().Target = proto.String(target) }
 	}
 	groups := func(members map[string]*structpb.ListValue) func(*samplerconfig.Settings) {
 		return func(c *samplerconfig.Settings) {
@@ -337,9 +318,9 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 		"header value padded":          {header("option", " padded"), "extra_headers"},
 		"header value empty":           {header("option", ""), "extra_headers"},
 		"header value with CRLF":       {header("option", "a\r\nb: c"), "extra_headers"},
-		"direct target hostname":       {directTarget("localhost:4501"), "direct_executor_target"},
-		"direct target remote":         {directTarget("192.0.2.1:4501"), "direct_executor_target"},
-		"direct target named port":     {directTarget("127.0.0.1:grpc"), "direct_executor_target"},
+		"direct target hostname":       {directTarget("localhost:4501"), "insecure_localtest_direct_executor.target"},
+		"direct target remote":         {directTarget("192.0.2.1:4501"), "insecure_localtest_direct_executor.target"},
+		"direct target named port":     {directTarget("127.0.0.1:grpc"), "insecure_localtest_direct_executor.target"},
 		"chat replacement without summary": {func(c *samplerconfig.Settings) {
 			c.Models["chat"] = chatModel()
 			c.Models["chat"].ChatCompaction.Replacement.Template = proto.String("Earlier context elided.")
@@ -512,76 +493,24 @@ func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy forms once gateway_target and direct_executor_target are reserved.
-func TestExecutorTargetForms(t *testing.T) {
-	gateway := func() *samplerconfig.Gateway {
-		return &samplerconfig.Gateway{Target: proto.String("runner-gateway.fixture.invalid:8080"), Tls: svid(peertls.SessionDispatcherURI)}
-	}
-	useNewGateway := func(c *samplerconfig.Settings) *samplerconfig.Gateway {
-		c.DirectExecutorTarget, c.DirectExecutorInsecureLocaltest = nil, nil
-		c.Executor = &samplerconfig.Settings_Gateway{Gateway: gateway()}
-		return c.GetGateway()
-	}
-	useNewDirect := func(c *samplerconfig.Settings) {
-		c.DirectExecutorTarget, c.DirectExecutorInsecureLocaltest = nil, nil
-		c.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
-			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
-		}
-	}
-	for form, mutate := range map[string]func(*samplerconfig.Settings){"legacy": useGateway, "gateway": func(c *samplerconfig.Settings) { useNewGateway(c) }} {
-		s, err := newSettings(mutate)
-		if err != nil {
-			t.Fatalf("%s gateway: %v", form, err)
-		}
-		if got := s.ExecutorGateway(); !proto.Equal(got, gateway()) || s.DirectExecutorAddress() != "" {
-			t.Errorf("%s gateway read as %v, direct %q", form, got, s.DirectExecutorAddress())
-		}
-	}
-	for form, mutate := range map[string]func(*samplerconfig.Settings){"legacy": func(*samplerconfig.Settings) {}, "direct": useNewDirect} {
-		s, err := newSettings(mutate)
-		if err != nil {
-			t.Fatalf("%s direct executor: %v", form, err)
-		}
-		if s.ExecutorGateway() != nil || s.DirectExecutorAddress() != "127.0.0.1:4501" {
-			t.Errorf("%s direct executor read as gateway %v, direct %q", form, s.ExecutorGateway(), s.DirectExecutorAddress())
-		}
-	}
+func TestExecutorRules(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		mutate func(*samplerconfig.Settings)
 		rules  []string
 	}{
-		{"no executor", func(c *samplerconfig.Settings) {
-			c.DirectExecutorTarget, c.DirectExecutorInsecureLocaltest = nil, nil
-		}, []string{"settings.execution_target"}},
-		{"gateway beside gateway_target", func(c *samplerconfig.Settings) {
-			useNewGateway(c)
-			c.GatewayTarget, c.GatewayTls = proto.String("runner-gateway.fixture.invalid:8080"), svid(peertls.SessionDispatcherURI)
-		}, []string{"settings.execution_target"}},
-		{"gateway beside gateway_tls", func(c *samplerconfig.Settings) {
-			useNewGateway(c)
-			c.GatewayTls = svid(peertls.SessionDispatcherURI)
-		}, []string{"settings.gateway_target"}},
-		{"direct executor beside direct_executor_target", func(c *samplerconfig.Settings) {
-			useNewDirect(c)
-			c.DirectExecutorTarget = proto.String("127.0.0.1:4501")
-		}, []string{"settings.execution_target", "settings.direct_executor_insecure_localtest"}},
-		{"direct executor beside direct_executor_insecure_localtest", func(c *samplerconfig.Settings) {
-			useNewDirect(c)
-			c.DirectExecutorInsecureLocaltest = proto.Bool(true)
-		}, []string{"settings.direct_executor_insecure_localtest"}},
-		{"gateway without TLS", func(c *samplerconfig.Settings) { useNewGateway(c).Tls = nil }, []string{"gateway.caller", "gateway.server", "required"}},
+		{"no executor", func(c *samplerconfig.Settings) { c.Executor = nil }, []string{"required"}},
+		{"gateway without TLS", func(c *samplerconfig.Settings) { useGateway(c).Tls = nil }, []string{"gateway.caller", "gateway.server", "required"}},
 		{"gateway wrong caller", func(c *samplerconfig.Settings) {
-			useNewGateway(c).Tls.ClientUri = proto.String(peertls.AppURI)
+			useGateway(c).Tls.ClientUri = proto.String(peertls.AppURI)
 		}, []string{"gateway.caller"}},
 		{"gateway wrong server", func(c *samplerconfig.Settings) {
-			useNewGateway(c).Tls = svid(peertls.GatewayURI)
+			useGateway(c).Tls = svid(peertls.GatewayURI)
 		}, []string{"gateway.server"}},
 		{"gateway target placeholder", func(c *samplerconfig.Settings) {
-			useNewGateway(c).Target = proto.String("runner-gateway.{namespace}.svc:8080")
+			useGateway(c).Target = proto.String("runner-gateway.{namespace}.svc:8080")
 		}, []string{"string.pattern"}},
 		{"direct executor without target", func(c *samplerconfig.Settings) {
-			useNewDirect(c)
 			c.GetInsecureLocaltestDirectExecutor().Target = nil
 		}, []string{"required"}},
 	} {
@@ -589,13 +518,6 @@ func TestExecutorTargetForms(t *testing.T) {
 		if _, rules := validationError(t, err); !slices.Equal(rules, tc.rules) {
 			t.Errorf("%s: violated rules %v, want %v", tc.name, rules, tc.rules)
 		}
-	}
-	_, err := newSettings(func(c *samplerconfig.Settings) {
-		useNewDirect(c)
-		c.GetInsecureLocaltestDirectExecutor().Target = proto.String("192.0.2.1:4501")
-	})
-	if fields, _ := validationError(t, err); !slices.Equal(fields, []string{"insecure_localtest_direct_executor.target"}) {
-		t.Errorf("remote direct executor violated %v", fields)
 	}
 }
 
