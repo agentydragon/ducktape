@@ -2,7 +2,6 @@ package environmentruntimeclient
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -105,40 +104,11 @@ func TestExpandTarget(t *testing.T) {
 	}
 }
 
-func TestLiveCanaryRollback(t *testing.T) {
-	path := t.TempDir() + "/environment-uid"
-	embedded := &peertls.ClientTLS{ServerURI: "original"}
-	checkEmbedded := func() {
-		t.Helper()
-		addr, tls, err := selectProxy("one", false, nil, "embedded", embedded, path)
-		if err != nil || addr != "embedded" || tls != embedded {
-			t.Fatalf("expected embedded route, got %q, %v", addr, err)
-		}
+func TestGatewayRejectsMissingRoutingIdentity(t *testing.T) {
+	if _, _, err := SelectProxy("", true, "embedded", &peertls.ClientTLS{}); err == nil {
+		t.Fatal("accepted an empty Environment UID")
 	}
-	write := func(value string) {
-		t.Helper()
-		if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	checkEmbedded()
-	write("two")
-	checkEmbedded()
-	write("one\ntwo")
-	checkEmbedded()
-	write("one\n")
-	addr, pinned, err := selectProxy("one", false, nil, "embedded", embedded, path)
-	if err != nil || addr != "runtime-gateway:8082" || pinned == nil {
-		t.Fatalf("expected live canary, got %q, %v", addr, err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	checkEmbedded()
-	if pinned.ServerURI != peertls.RuntimeProxyURI || embedded.ServerURI != "original" {
-		t.Fatal("changed a pinned server identity")
-	}
-	if _, _, err := selectProxy("one", false, []string{"one"}, "embedded", nil, path); err == nil {
-		t.Fatal("static canary accepted without TLS")
+	if _, _, err := SelectProxy("one", true, "embedded", nil); err == nil {
+		t.Fatal("accepted a gateway connection without TLS")
 	}
 }

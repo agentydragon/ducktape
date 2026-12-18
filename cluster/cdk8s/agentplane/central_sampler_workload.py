@@ -102,8 +102,7 @@ class CentralSampler(Construct):
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
-            runtime_gateway_default=env.executor_gateway_default or None,
-            runtime_gateway_canary_uids=env.executor_gateway_canaries,
+            runtime_gateway_default=True,
             gateway=config_pb2.Gateway(
                 target=environment_service.environments_service(namespace).authority,
                 tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
@@ -185,8 +184,6 @@ class CentralSampler(Construct):
             go_memory_limit=True,
         )
         settings_file.mount_into(workload.container, env=central_sampler.CONFIG_FILE_ENV)
-        if env.executor_gateway_access:
-            workload.mount_runtime_canary("runtime-gateway-executor-canary")
         workload.container.mount(_LOGS_PATH, Volume.from_empty_dir(self, "logs-volume", "logs"))
         workload_tls.service_certificate(
             self, env, container=workload.container, name=central_sampler.NAME, uri=CENTRAL_SAMPLER_URI
@@ -229,7 +226,6 @@ class CentralSampler(Construct):
             cilium.dns_egress(),
             EgressRule.to_entities(Entity.KUBE_APISERVER),
             database.egress(self.env),
-            environment_service.environments_service(namespace).egress(),
             history_service.service(namespace).egress(),
             llm_ingress.service(namespace).egress(),
         ]

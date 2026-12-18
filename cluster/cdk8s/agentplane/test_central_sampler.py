@@ -263,24 +263,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert baggage[prefix + "attempt_no"]["claim"] == "VERIFIED_CLAIM_ATTEMPT_NO"
 
     environments = find_resource(staging_manifests, "CiliumNetworkPolicy", "environments")["spec"]
-    assert _admits(environments, source=central_sampler.NAME, port=8082)
-    sampler_environments = find_resource(
-        staging_manifests, "CiliumNetworkPolicy", "environments-client-central-sampler"
-    )["spec"]
-    assert sampler_environments["endpointSelector"]["matchLabels"] == {"app.kubernetes.io/name": central_sampler.NAME}
-    assert sampler_environments["egress"] == [
-        {
-            "toEndpoints": [
-                {
-                    "matchLabels": {
-                        "app.kubernetes.io/name": "environments",
-                        "k8s:io.kubernetes.pod.namespace": namespace,
-                    }
-                }
-            ],
-            "toPorts": [{"ports": [{"port": "8082", "protocol": "TCP"}]}],
-        }
-    ]
+    assert not _admits(environments, source=central_sampler.NAME, port=8082)
+    runtime = find_resource(staging_manifests, "CiliumNetworkPolicy", "runtime-gateway")["spec"]
+    assert _admits(runtime, source=central_sampler.NAME, port=8082)
 
     sampler_policy = find_resource(staging_manifests, "CiliumNetworkPolicy", central_sampler.NAME)["spec"]
     assert not _admits(sampler_policy, source=runner_gateway.NAME, port=8080)

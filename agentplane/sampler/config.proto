@@ -18,13 +18,8 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/sampler
 message Settings {
   // Route all new Executor sessions through the standalone Runtime gateway, including for future Environments.
   bool runtime_gateway_default = 86;
-  // Select the standalone Runtime gateway for new Executor calls to these exact Environment UIDs.
-  repeated string runtime_gateway_canary_uids = 85 [(buf.validate.field).repeated = {
-    unique: true
-    items: {
-      string: {uuid: true}
-    }
-  }];
+  reserved 85;
+  reserved runtime_gateway_canary_uids;
 
   option (buf.validate.message).cel = {
     id: "settings.listeners"

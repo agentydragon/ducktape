@@ -260,8 +260,7 @@ class RunnerGateway(Construct):
             ),
             rpc=serving_tls.spiffe_listener(endpoint.pod_port),
             gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
-            runtime_gateway_default=self.env.harness_gateway_default or None,
-            runtime_gateway_canary_uids=self.env.harness_gateway_canaries,
+            runtime_gateway_default=True,
             runner_control_target_template=environment_service.environments_service(namespace).authority,
             dispatcher_service_callers=sorted(dispatcher_service_callers),
             dispatcher_service_delegation=dispatcher_service_delegation,
@@ -288,8 +287,6 @@ class RunnerGateway(Construct):
             content=yaml_config(sessions_settings),
             path="/etc/agentplane-sessions/settings/settings.yaml",
         ).mount_into(sessions_workload.container, env=CONFIG_FILE_ENV)
-        if self.env.harness_gateway_access:
-            sessions_workload.mount_runtime_canary("runtime-gateway-harness-canary")
 
     def add_platform_resources(self) -> None:
         """Add the fleet Cilium fences around the shared Gateway listeners."""

@@ -18,7 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// HarnessHostClient reaches Environment-hosted harnesses through the Environments proxy.
+// HarnessHostClient reaches Environment-hosted harnesses through the Runtime gateway.
 type HarnessHostClient struct {
 	Namespace string
 	Timeout   time.Duration
@@ -28,7 +28,6 @@ type HarnessHostClient struct {
 	// be a fixed target for host-process integration tests.
 	TargetTemplate string
 	GatewayDefault bool
-	CanaryUIDs     []string
 }
 
 func (r *HarnessHostClient) target() string {
@@ -52,7 +51,7 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	address, tls, err := environmentruntimeclient.SelectProxy(sandbox.UID, r.GatewayDefault, r.CanaryUIDs, r.target(), r.GatewayTLS)
+	address, tls, err := environmentruntimeclient.SelectProxy(sandbox.UID, r.GatewayDefault, r.target(), r.GatewayTLS)
 	if err != nil {
 		return harnessHostTarget{}, err
 	}

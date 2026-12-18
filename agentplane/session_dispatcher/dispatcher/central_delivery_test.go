@@ -267,26 +267,6 @@ func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
 	}
 }
 
-func TestHostRouteRollbackPreservesResolvedWatch(t *testing.T) {
-	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "embedded:8082", CanaryUIDs: []string{"selected"}}
-	watch, err := host.proxyTarget(SandboxSnapshot{UID: "selected"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := host.proxyTarget(SandboxSnapshot{UID: "other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	host.CanaryUIDs = nil
-	after, err := host.proxyTarget(SandboxSnapshot{UID: "selected"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if watch.tls.ServerURI != peertls.RuntimeProxyURI || watch.address == after.address || after.address != other.address || after.tls.ServerURI != peertls.SandboxControllerURI || other.tls.ServerURI != peertls.SandboxControllerURI {
-		t.Fatal("canary route leaked across targets or rollback")
-	}
-}
-
 func TestGatewayDefaultCoversNewEnvironmentsAndReconnects(t *testing.T) {
 	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "embedded:8082", GatewayDefault: true}
 	for _, uid := range []string{"existing", "new", "existing"} {
