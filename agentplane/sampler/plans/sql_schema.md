@@ -20,12 +20,7 @@ signed blocks, opaque reasoning and source identity.
    status, TTY flag, exit code and model session ID. The query still includes exited handles with
    unread output; output stays on the keyed process read path. No index was added. Inspect the
    query plan before considering one because the existing blocking-process index excludes those
-   handles. [Model changes](../internal/rpc/service.go) still need distinct historical routes under
-   the admission lock. Migration 0057 stores recipes and projection keys in
-   `sampler_request_recipe`, but route identity remains in opaque request JSON. PostgreSQL field
-   extraction can decode unrelated escaped surrogate values and fail, so route metadata needs typed
-   columns populated without SQL JSON extraction. Revisit that migration after the writer cutover;
-   keep removed routes and historical projection keys in admission checks.
+   handles.
 
 ## Retire compatibility storage
 

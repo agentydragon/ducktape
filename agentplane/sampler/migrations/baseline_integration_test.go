@@ -697,3 +697,43 @@ func TestProviderRecipeRoutesAcrossWriterRoll(t *testing.T) {
 		t.Fatal("writer entry points did not record their routes")
 	}
 }
+
+func TestRecipeRouteBackfillDecodesOpaqueRequests(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 65)
+	const (
+		conversation = "00000000-0000-4000-8000-000000000001"
+		current      = "00000000-0000-4000-8000-00000000ffff"
+		// PostgreSQL JSON field extraction rejects the escapes in source_control.
+		request = `{"kind":"sampling","api":"responses","connection":"fixture-retired","provider_model":"fixture-original","url":"https://old.example/v1/responses","profile_id":"profile","source_control":{"opaque":"\u0000\ud800"}}`
+	)
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES($1,'responses')`, conversation)
+	postgres.Exec(t, db, `INSERT INTO sampler_content(id,kind,payload) VALUES('profile','profile','{}')`)
+	// One more than a batch from 0064 replicas, then one from a 0065 replica.
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		id,$1,1,'sampling',$2,id,1::smallint,1::smallint,60,NULL,'command',NULL,'profile',NULL,'projection-v1','{}','{}')
+		FROM (SELECT lpad(to_hex(n),32,'0')::uuid AS id FROM generate_series(1,513) n) fixtures ORDER BY id`,
+		conversation, request)
+	postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+		$1,$2,1,'sampling','{}',$1,1::smallint,1::smallint,60,NULL,'command',NULL,'profile',NULL,'projection-v1','{}','{}',
+		'responses','fixture-current','fixture-model','https://provider.example/v1/responses')`, current, conversation)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE (api,connection,provider_model,url)=
+			('responses','fixture-retired','fixture-original','https://old.example/v1/responses')`) != 513 ||
+		postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE recipe_id=$1 AND (api,connection,provider_model,url)=
+			('responses','fixture-current','fixture-model','https://provider.example/v1/responses')`, current) != 1 {
+		t.Fatal("backfill lost or changed a recorded route")
+	}
+	for _, query := range []string{
+		`SELECT sampler_begin_provider_attempt(id,conversation_id,1,'sampling','{}',id,1::smallint,1::smallint,60,NULL,
+			'command',NULL,'profile',NULL,'projection-v1','{}','{}') FROM (
+				SELECT gen_random_uuid() AS id, id AS conversation_id FROM sampler_conversation) fixtures`,
+		`UPDATE sampler_request_recipe SET url=NULL`,
+	} {
+		if _, err := db.ExecContext(t.Context(), query); err == nil {
+			t.Fatalf("accepted a recipe without a route: %s", query)
+		}
+	}
+}

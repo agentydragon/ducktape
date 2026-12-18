@@ -1129,6 +1129,11 @@ rollback image before applying 0064.
 [0065](migrations/schema/0065_provider_recipe_routes.sql) adds the route (API, connection,
 provider model and URL) to each recipe as typed columns, written by a new Store entry point.
 The 0063 entry point remains for 0064 replicas and rollback; their recipes leave the route NULL.
+Deploy 0065 on every replica and make it the oldest supported rollback image before applying
+[0066](migrations/schema/0066_require_recipe_routes.sql), which drops the route-less entry point
+and rejects new recipes without a route. [0067](migrations/recipe_route.go) fills older routes in
+bounded transactions by decoding the request JSON in Go, then makes the columns `NOT NULL`.
+Model-change admission reads every distinct recorded route from these columns.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain

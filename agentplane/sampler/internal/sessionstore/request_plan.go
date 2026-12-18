@@ -88,10 +88,9 @@ func previousRequest(ctx context.Context, tx *sql.Tx, conversationID string, kin
 	return request, err
 }
 
-// providerRoutes reads one saved recipe per preparation, including retired routes.
-// Decode in Go so unrelated opaque fields cannot fail PostgreSQL Unicode conversion.
+// providerRoutes reads every route the conversation's recipes recorded, including retired routes.
 func providerRoutes(ctx context.Context, tx *sql.Tx, conversationID string) ([]ProviderRequest, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.request_json,r.projection_key
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT r.api,r.connection,r.provider_model,r.url,r.projection_key
 		FROM sampler_model_step step
 		JOIN sampler_request_recipe r ON r.step_id=step.step_id
 		WHERE step.conversation_id=$1`, conversationID)
@@ -99,23 +98,13 @@ func providerRoutes(ctx context.Context, tx *sql.Tx, conversationID string) ([]P
 		return nil, err
 	}
 	defer rows.Close()
-	seen := make(map[[5]string]bool)
 	var routes []ProviderRequest
 	for rows.Next() {
-		var raw []byte
-		var key providerrequest.ProjectionKey
-		if err := rows.Scan(&raw, &key); err != nil {
+		var route ProviderRequest
+		if err := rows.Scan(&route.API, &route.Connection, &route.ProviderModel, &route.URL, &route.ProjectionKey); err != nil {
 			return nil, err
 		}
-		var request ProviderRequest
-		if err := json.Unmarshal(raw, &request); err != nil {
-			return nil, err
-		}
-		routeKey := [5]string{string(request.API), request.Connection, request.ProviderModel, request.URL, string(key)}
-		if !seen[routeKey] {
-			seen[routeKey] = true
-			routes = append(routes, ProviderRequest{API: request.API, Connection: request.Connection, ProviderModel: request.ProviderModel, URL: request.URL, ProjectionKey: key})
-		}
+		routes = append(routes, route)
 	}
 	return routes, rows.Err()
 }
