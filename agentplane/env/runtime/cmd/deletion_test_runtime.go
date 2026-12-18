@@ -39,13 +39,18 @@ func newRuntime(config coordinator.Config) (*coordinator.Runtime, error) {
 		if err := os.WriteFile(filepath.Join(directory, "entered"), []byte(command.CommandId), 0600); err != nil {
 			return nil, status.Error(codes.Internal, err.Error())
 		}
-		bounded, cancel := context.WithTimeout(ctx, 120*time.Second)
+		// Assignment withdrawal can cancel the gateway RPC. Simulate a command already
+		// delivered to Runtime that cannot be recalled, with a separate test deadline.
+		bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), 120*time.Second)
 		defer cancel()
 		ticker := time.NewTicker(10 * time.Millisecond)
 		defer ticker.Stop()
 		for {
 			if _, err := os.Stat(filepath.Join(directory, "release")); err == nil {
-				response, result := handler(ctx, request)
+				response, result := handler(bounded, request)
+				if err := os.WriteFile(filepath.Join(directory, "details"), []byte(status.Convert(result).Message()), 0600); err != nil {
+					return nil, status.Error(codes.Internal, err.Error())
+				}
 				// Persist the actual handler result so a transport rejection cannot satisfy the test.
 				if err := os.WriteFile(filepath.Join(directory, "result"), []byte(status.Code(result).String()), 0600); err != nil {
 					return nil, status.Error(codes.Internal, err.Error())

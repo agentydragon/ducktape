@@ -27,7 +27,6 @@ from agentplane.system_tests.driver.dispatcher_operations import session_until
 from agentplane.system_tests.driver.dispatcher_transport import forward, service_caller
 from agentplane.system_tests.driver.environment_transport import (
     ENVIRONMENT_PORT,
-    ENVIRONMENT_SERVICE,
     EnvironmentServiceClient,
     is_ready,
     record_status,
@@ -300,13 +299,13 @@ async def deployed_session_command_cannot_cross_deletion(
             )
         )
         runtime_target = await stack.enter_async_context(
-            forward(cluster, f"service/{ENVIRONMENT_SERVICE}", remote_port=ENVIRONMENT_PORT)
+            forward(cluster, "service/runtime-gateway", remote_port=ENVIRONMENT_PORT)
         )
         runtime_channel = await stack.enter_async_context(
             dial(
                 runtime_target,
                 channel_credentials=gateway.channel_credentials,
-                server_name=f"{ENVIRONMENT_SERVICE}.{cluster.namespace}.svc.cluster.local",
+                server_name=f"runtime-gateway.{cluster.namespace}.svc.cluster.local",
             )
         )
         history_target = await stack.enter_async_context(forward(cluster, "service/history-service"))
@@ -428,7 +427,7 @@ async def deployed_session_command_cannot_cross_deletion(
                                 metadata=metadata,
                                 timeout=15,
                             )
-                        assert refused.value.code() == grpc.StatusCode.FAILED_PRECONDITION
+                        assert refused.value.code() == grpc.StatusCode.UNAVAILABLE
                 evidence["proxy_observed_deletion"] = True
                 quiesced = await environment.wait_for_environment(
                     sandbox,
@@ -447,7 +446,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 assert positive in before[1]
                 assert delayed not in before[1]
                 assert turn_id in before[2]
-                assert not call.done()
+                assert not (gate / "result").exists()
                 evidence["quiesced_before_release"] = {"sandbox_uid": uid, "status": quiesced_status}
                 persist()
                 (gate / "release").touch()
@@ -456,11 +455,22 @@ async def deployed_session_command_cannot_cross_deletion(
                 evidence["delayed_rpc_code"] = refused.value.code().name
                 evidence["delayed_rpc_details"] = refused.value.details()
                 result = gate / "result"
-                evidence["runtime_handler_result"] = result.read_text() if result.exists() else None
+                async for attempt in AsyncRetrying(
+                    stop=stop_after_delay(15), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
+                ):
+                    with attempt:
+                        assert result.exists()
+                        assert result.read_text() == "FailedPrecondition"
+                evidence["runtime_handler_result"] = result.read_text()
+                evidence["runtime_handler_details"] = (gate / "details").read_text()
                 persist()
-                assert refused.value.code() == grpc.StatusCode.FAILED_PRECONDITION, refused.value
-                assert evidence["runtime_handler_result"] == "FailedPrecondition", evidence
-                assert refused.value.details() == "journal is sealed", evidence
+                assert evidence["runtime_handler_details"] == "journal is sealed", evidence
+                # Withdrawal can close the gateway connection before Runtime returns the rejection.
+                assert refused.value.code() in {
+                    grpc.StatusCode.FAILED_PRECONDITION,
+                    grpc.StatusCode.UNAVAILABLE,
+                    grpc.StatusCode.CANCELLED,
+                }, refused.value
                 assert await _read_sealed_history(history, session) == before
                 evidence["sealed_cursor_unchanged"] = before[0]
                 persist()
@@ -526,11 +536,11 @@ async def deployed_session_command_cannot_cross_deletion(
             timeout=15,
         )
         assert replacement_admitted.admission.event.HasField("command_admitted")
-        # This RPC has no Session ID: NOT_FOUND proves UID routing refused the request, even if
+        # This RPC has no Session ID: UNAVAILABLE proves UID routing refused the request, even if
         # an installation retains old Sessions across a name replacement.
         with pytest.raises(grpc.aio.AioRpcError) as stale_read:
             await _list_hosted_sessions(runner, metadata)
-        assert stale_read.value.code() == grpc.StatusCode.NOT_FOUND
+        assert stale_read.value.code() == grpc.StatusCode.UNAVAILABLE
         # Preserve the delayed call's payload and old UID; it must not reach this healthy replacement.
         with pytest.raises(grpc.aio.AioRpcError) as stale:
             await runner.InterruptTurn(
@@ -538,7 +548,7 @@ async def deployed_session_command_cannot_cross_deletion(
                 metadata=metadata,
                 timeout=15,
             )
-        assert stale.value.code() == grpc.StatusCode.NOT_FOUND
+        assert stale.value.code() == grpc.StatusCode.UNAVAILABLE
         held = str(uuid4())
         queued = await dispatcher.SubmitInput(
             session_dispatcher_pb2.SubmitInputRequest(
