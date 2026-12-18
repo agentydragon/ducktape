@@ -27,6 +27,12 @@ modules and names. Prove that the files actually emitted realize the
 requested split and preserve observable behavior under the stated contract.
 Verbose YAML is an acceptable cost.
 
+The practical milestone covers the requested modules and names, synchronous
+`all-outcomes` equivalence and [certified startup](lean/SPEC.md#what-success-must-mean).
+Equivalence under arbitrary subsequent client interactions is a
+[research objective](lean/operations/PLAN.md#research-client-interaction-equivalence).
+Test real consumers now, and extend the guarantee one observation at a time.
+
 A sequence of individually proved operations is one implementation choice.
 The checker can also compare the original and final linked programs
 directly or prove a group of changes together. Neither the CLI nor the

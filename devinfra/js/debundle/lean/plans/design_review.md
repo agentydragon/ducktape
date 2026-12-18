@@ -1,6 +1,6 @@
 # Lean debundler design review
 
-IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. Start with **D1** on the [Operations path](../operations/PLAN.md#the-first-theorem). Use the [small specs](../operations/PLAN.md#small-specs) to choose which model changes come next.
+IDs follow the [original review](https://github.com/agentydragon/ducktape/blob/0b14a9905b188d16e8c9c0aadca29c256cd14ba3/devinfra/js/debundle/lean/plans/design_review.md). Check off an item with its evidence. Prioritize [practical validation](../operations/PLAN.md#task-dag). **D1** is a [research objective](../operations/PLAN.md#research-client-interaction-equivalence). Use the [small specs](../operations/PLAN.md#small-specs) to choose which model changes come next.
 
 ## Architecture and order of work
 
@@ -39,20 +39,17 @@ Work across these boundaries in small steps:
    State which objects have escaped, how callbacks can reenter, and which
    replies each assumption permits. Prove that a missing answer blocks the
    claim; an absent property and a JavaScript throw have their own behavior.
-4. **The proof relates continuations (D1–D4).** First handle equal linked
-   schedules with an arbitrary host interaction in the prefix. Then let
-   unrelated private state differ across an exchange. Expose lemmas for
-   requests, sequencing and abrupt exits so changing an evaluator result
-   does not require editing every move proof. Reuse the same theorem for a
-   small input and the editor.
+4. **Extend proofs incrementally (D1–D4).** Start with one export read
+   after certified startup, then one modeled call. Study repeated calls
+   and reentry separately. Keep arbitrary client interactions off the
+   critical path for practical splits.
 
-Retire the recorded startup requirement when that proof covers publication.
-Do not expand the tape to reach the next package. Track replay consumers,
-older proof paths and the Rust comparison separately under E.
+Use recordings for diagnostics. Track replay consumers, older proof
+paths and the Rust comparison separately under E.
 
 ## D. Proof
 
-- [ ] **D1. Behavior.** Prove that accepted CoreJS moves and renames preserve interactions and endings for every admissible reply. Apply the result to the actual installed programs. Reject a test mutation that changes only the branch a recording missed. Two evaluator stops prove nothing about that branch.
+- [ ] **D1. Behavior (research).** Prove that accepted CoreJS moves and renames preserve interactions and endings for every admissible reply. Apply the result to the actual installed programs. Reject a test mutation that changes only the branch a recording missed. Two evaluator stops prove nothing about that branch.
       For certified startup, [`ReportSink.check`](../operations/Operations/Main.lean) requires `.allOutcomes` and a normal source run in an admitted world. [`certifiedStartup`](../operations/Operations/UnitTrace.lean) gives the candidate’s own normal unit trace at the same fuel and final state. [The `certifiedThrow` test](https://github.com/agentydragon/ducktape/pull/23903) checks object identity and writes around a throw; [the CLI still rejects throwing startup](../operations/certified_startup_test.mjs). Neither example covers every reply.
 - [ ] **D2. Unknown calls.** [`OrderedLinks.openCall`](https://github.com/agentydragon/ducktape/pull/23636) matches a reached direct initializer call with identical state and continuation. It does not prove progress through the suffix. Extend to `f(2)` versus `f(1 + 1)` with equal receiver, arguments, reachable state (including globals and handed objects) and interaction history. Allow unrelated private rows to differ. Test a callback that exposes a difference.
       [GraphTraceTest](../operations/Operations/GraphTraceTest.lean) reaches a second call after saving a callback. [MoveTest](../operations/Operations/MoveTest.lean) uses `GraphState.apply_orderedLinks` to follow a reply into a moved export. These are proof clients in tests; the CLI does not require an open-call witness.
@@ -94,7 +91,7 @@ older proof paths and the Rust comparison separately under E.
 
 ## E. Retire or retain with evidence
 
-- [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../operations/Operations/DeploymentStartup.lean). Move recordings to differential tests as D1 replaces the publication requirement. Check what `GraphTraceTest` still exercises before renaming it.
+- [ ] **E1. Replay.** Inventory sort plans, clocks, entropy and [deployment startup](../operations/Operations/DeploymentStartup.lean). Keep differential tests separate from the publication requirements. Check what `GraphTraceTest` still exercises before renaming it.
       With deployment `checkStartup` enabled, [the CLI](../operations/Operations/Main.lean) requires a fully lowered atomic placement and checks the witness against output readback. [Deployment startup](../operations/Operations/DeploymentStartup.lean) still replays both programs, even with `--placement-only`. [`publicationTest`](../operations/Operations/GraphTraceTest.lean) rejects stand-ins and a mismatched installed program.
 - [ ] **E2. Concrete worlds.** List CLI, model and integration consumers of the ECMAScript and Window worlds. Keep the implementations needed for diagnostics and comparisons.
 - [ ] **E3. Old paths.** Check consumers before retiring weaker guarantees. Audit [stand-ins](../operations/README.md#untouched-modules-as-opaque-stand-ins) separately: account for opaque callbacks or require full lowering for D1.

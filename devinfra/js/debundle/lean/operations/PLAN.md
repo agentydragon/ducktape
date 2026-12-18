@@ -141,8 +141,9 @@ For every successful certified publication, the decoded output realizes
 the retained intent **and** has the same observable behavior as the source
 under the stated contract and accepted naming policy. Parameterize the
 claim by permitted entries, worlds, observations and client actions.
-The [interaction theorem](#the-first-theorem) below is the longer-term
-target. A startup certificate covers a smaller contract.
+The practical milestone covers placement, synchronous equivalence and
+normal startup. The stronger [interaction theorem](#research-client-interaction-equivalence)
+is a research objective. The following state relation describes that goal.
 
 Use a relation between states rooted at public live bindings, pending
 jobs, the continuations and values the client can reach. Preserve sharing
@@ -203,11 +204,10 @@ client, follow both executions far enough to find the first observable
 difference or prove the next matching step. Preserve existing stronger
 results as sufficient conditions.
 
-## Current priorities (2026-12-17)
+## Current priorities
 
-The CLI already checks the files it stages. The largest remaining proof
-gap is the step from initialization to subsequent interaction. Keep these
-three claims distinct:
+Prioritize useful splits of complete bundles under the current contract.
+Validate these three claims independently:
 
 | Claim                         | Evidence in the ordinary authored CLI                                                                                                                                                                    |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -269,13 +269,13 @@ flowchart LR
   R6 --> R4
   F3 --> R3
   R3 --> R4
-  H1[H1 Production interaction cursor] --> H2[H2 Installed client theorem]
+  H1[H1 Research: interaction cursor] --> H2[H2 Research: installed client]
   L1 --> H2
   F4 --> H2
   R7 --> H2
   L3 --> V[V Recheck full workloads]
   R4 --> V
-  H2 --> V
+  F4 --> V
 ```
 
 ### Parallel work
@@ -314,14 +314,14 @@ only in the [checklist](#deletion-checklist).
 | R2           | 13         | Bridges, R7, R8                 | Migrate universal publication and host clients. Account for every remaining audit in `LegacyHolds`.                     |
 | R4           | 6          | R2, R6                          | Remove the old evaluator and bridges. Re-run the inventory and axiom audit on the combined tree.                        |
 | H2           | 12         | Retention, H1, R7, F4           | Compose the installed reader/writer proof with the reached callback, drain and next call.                               |
-| V            | Integrator | A1, A2, L3, R4, H2              | Recheck the integrated revision against the baseline and fresh holdouts below.                                          |
+| V            | Integrator | A1, A2, L3, R4, F4              | Recheck the integrated revision against the baseline and fresh holdouts below.                                          |
 
-Prioritize H1 → H2 and the two independent inputs to R4. Keep one writer
-per shared interface: 17 integrates the reply proof in `CallbackSimulation`,
-18 supplies the queue consumer in `CallbackQueue`, and 13 integrates the
-universal proofs. Land the queue result first and retest the reply
-proof on top. Review the statement and a failing control together
-before changing callers. The integrator checks the combined revision
+V validates the practical milestone. H1 → H2 is a separate research
+branch. Neither V nor publication waits for it. Keep one writer per shared
+interface: 13 integrates the universal proofs, 17 the reply proof in
+`CallbackSimulation` and 18 the queue consumer in `CallbackQueue`.
+Review the statement and a failing control together before changing
+callers. The integrator checks the combined revision
 after each join, including refusals, proof assumptions and net code size.
 
 If a control disproves a premise, pass both cases to the consumer.
@@ -540,7 +540,7 @@ other callers of each law.
       and body lowering, or show transfer directly on the full domain.
       A successful sample cannot justify excluding accepted inputs.
 
-**H · Prove interaction after publication.**
+**H · Research: interaction after publication.**
 
 - [ ] **H1** Connect [Interaction.Layer](../EsmSplit/CoreJS/Interaction.lean)
       to the actual continuation, job phase and production execution.
@@ -553,7 +553,7 @@ other callers of each law.
       [pending jobs differ](ENGINEERING_LOG.md#2026-12-17-roots-across-a-reply)
       between a real throw and a supplied throw. Preserve effects across
       suspension and require progress for each admitted reply.
-- [ ] **H2** Prove the [interaction law](#the-first-theorem) for a reader
+- [ ] **H2** Prove the [interaction law](#research-client-interaction-equivalence) for a reader
       and writer sharing a cell. Resume a job and call again. Cover
       retained aliases and reentrant normal and throwing replies. Derive
       the client's roots from actual acquisitions, including callbacks
@@ -1162,9 +1162,36 @@ passed. These tests ask different questions:
   on `"top" in window`. Track the rename guard separately so an earlier
   refusal cannot hide a startup regression. See [scope and next steps](../integration/excalidraw/README.md#active-spec-and-deferred-placements).
 
-## The first theorem
+## Research: client-interaction equivalence
 
-Prove [D1 in the design review](../plans/design_review.md#d-proof) for the CoreJS programs that Operations actually checks. Extend the private frame result to observable continuations across a host call that can return or throw. The prefix may already have called the host.
+Start from the installed programs and the common state after certified
+startup and its job drain. Try to reuse exact equality before introducing
+a more general relation between heaps. Each step is a separate research
+question. Stop at the last proved claim if the next one needs substantial
+new machinery.
+
+1. **One export read.** Show that a specified public name resolves to the
+   same live cell on both sides. Equal stores alone do not identify the
+   export. Try redirecting the name to another cell with the same value.
+2. **One call.** Invoke a corresponding exported function with the same
+   receiver, arguments and modeled host. Start with a synchronous call
+   without reentry. Compare the result or throw and the successor state.
+3. **Repeated calls.** Use the successor state for a second call, such as
+   a read after a write. Generalize to finite sequences only once each
+   step reestablishes the premises for the next.
+4. **Interaction.** Add queued work, retained callbacks and reentry one
+   at a time. A callback during initialization needs evidence from the
+   interrupted prefix. The final startup state alone cannot supply it.
+
+Before extending a guarantee, state its assumptions, connect the proof
+to installed output and test a nearby observable difference. Rerun the
+affected library splits and record the cost and any loss of coverage.
+Decide separately whether to offer that guarantee.
+
+### Long-term question: arbitrary clients
+
+[D1 in the design review](../plans/design_review.md#d-proof) asks for the
+following stronger result.
 
 For every admissible environment, match the interaction trace in both directions. At each request, match the operation, receiver, arguments and observable identities. For **every** permitted reply, relate the continuations, including exceptions, callbacks and reentry. Match normal completion and uncaught throws, including their observable values, effects and live public bindings. Cover finite prefixes of ongoing interactions without assuming termination.
 
@@ -1257,7 +1284,7 @@ importer with a request list the planner can extend.
 
 ## Small specs
 
-Keep one bundle, spec, expected verdict and near-miss refusal per step. Start in [fixtures](fixtures/). Exercise the emitted code with Node and record the first missing proof or model operation. A step passes when the accepted transformations have D1 and the independent output checks pass. Use steps 2 and 3 to test the reply semantics early.
+Keep one bundle, spec, expected verdict and near-miss refusal per step. Start in [fixtures](fixtures/). Exercise the emitted code with Node and record the first missing proof or model operation. Check each example against its stated guarantee and the independent output checks. Record any stronger interaction result separately. Use steps 2 and 3 to test the reply semantics early.
 
 0. Move and rename without changing execution order. Try a capturing rename.
 1. Exchange pure initializers. Try crossing a declaration needed by the initializer.
@@ -1366,7 +1393,7 @@ also carries the normal startup witness under the accepted display.
 `--placement-only` can emit a preview without that witness. Neither mode
 proves parser correctness.
 
-**Target.** Keep the gate until D1 covers the accepted operations and installed output. Treat [recordings](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof) and `--placement-only` results as diagnostics. Report observed name reads separately from the normal-startup decision.
+**Scope.** Keep these checks independent of the interaction research. Treat [recordings](../docs/lessons_learned.md#keep-recorded-startup-out-of-the-publication-proof) and `--placement-only` results as diagnostics. Report observed name reads separately from the normal-startup decision.
 
 Keep paired [CLI](certified_startup_test.mjs) and [Bazel action](materialize_publication_test.py) tests: a failed publication check leaves no output tree.
 
