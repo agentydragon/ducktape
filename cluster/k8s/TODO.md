@@ -64,6 +64,14 @@ needs.
       a dependency of the wyrm2 VM and `true` puts an SSH-to-Proxmox check and
       a `nix build` in the graph.
 
+## OpenTofu full plans
+
+- [ ] **Unblock clean full OpenTofu plans.** Targeted Talos plans converge, but a
+      no-target `tofu plan` still stalls during provider refresh even after regenerating the
+      ignored `terraform/main/kubeconfig` with `https://api.allegedly.works:6443`. Identify the
+      blocking provider and restore a bounded full-plan path before relying on global drift
+      output for a rollout gate.
+
 ## Missing CiliumNetworkPolicy
 
 Most services lack network policies. Tracked in <../docs/plan.md> § "CiliumNetworkPolicy Rollout".
@@ -168,20 +176,13 @@ Authentik route work; these tighten them (operator-approved as follow-ups):
       retry churn, then failure-test runner node loss. RCA and recovery matrix:
       `cluster/docs/lessons_learned/2026_07_11_tofu_pg_orphaned_session_lock.md`.
 
-## Ship node logs to Loki (not just pod logs)
+## Ship atlas's host journal to Loki
 
-Talos service and kernel logs are streamed to Loki through Alloy; NixOS node journals
-are shipped by `alloy-nixos`. This supersedes the earlier claim that guest-node
-kernel/service messages stay local. The remaining host-log gap is Atlas's Proxmox/PVE
-journal, tracked below. Talos boot-id/source attribution remains open in
+Every k8s node already ships its host logs: Talos service and kernel logs and NixOS journals
+(<../cdk8s/monitoring/docs/alloy.md>). Talos boot-id/source labels remain open in
 <../docs/plan.md> § "Host log capture". Broader GPU detect/quantify plan:
 <../../debug/atlas/gpu_lockup_20260718/followups.md>.
 
-- [ ] **Unblock clean full OpenTofu plans.** Targeted Talos plans converge, but a
-      no-target `tofu plan` still stalls during provider refresh even after regenerating the
-      ignored `terraform/main/kubeconfig` with `https://api.allegedly.works:6443`. Identify the
-      blocking provider and restore a bounded full-plan path before relying on global drift
-      output for a rollout gate.
 - [ ] **atlas host journal** — the remaining log gap. atlas is the Proxmox/PVE hypervisor,
       **not a k8s node**, so no in-cluster DaemonSet can reach its journal. Ship it with a
       host-level Alloy systemd unit on atlas pushing to Loki over the Nebula mesh

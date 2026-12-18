@@ -46,7 +46,8 @@ disabling it; Alloy 1.21.1 and 1.22.0), while Talos 1.12.3 and 1.14.0 notice a c
 only after a failed write, so the next event is lost. Each raw line reaches Loki as
 `{job="talos-node", node}` at receipt time; no JSON field becomes a label, so filter with `| json`,
 and Talos's own time stays in `talos-time`. Kernel messages arrive the same way, as
-`talos-service="kernel"`. The maximum line size is the `tcplog` default of 1 MiB.
+`talos-service="kernel"`: on 2026-12-18 one hour of `talosctl dmesg` on ovh-ns103656 and Loki
+both held 336 lines, so Talos's `KmsgLogConfig` would only duplicate them. The maximum line size is the `tcplog` default of 1 MiB.
 
 Delivery is best effort. Talos resends what it buffered once the receiver is back: an 8 s
 receiver restart on 2026-12-17 lost no audit record. Its buffer holds about 5000 lines per
