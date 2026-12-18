@@ -143,7 +143,7 @@ export class HistoryViewport {
 
   private refresh(): void {
     if (this.disposed || this.inCommit || !this.committed) return;
-    this.commit(this.committed.plan, this.entities, this.presentations);
+    this.verify(this.committed.plan, this.entities, this.presentations);
   }
 
   range(plan: LayoutPlan, entities: ReadonlyMap<string, string>): ReturnType<typeof mountedRange> {
@@ -156,7 +156,7 @@ export class HistoryViewport {
       if (box.kind === "tail") top = Math.max(0, plan.total + inset - offset);
       else {
         const key = entities.get(box.entity) ?? box.entity;
-        const row = plan.rows.find((candidate) => candidate.key === key);
+        const row = plan.byKey.get(key);
         if (row) {
           retained.add(row.key);
           top = Math.max(0, row.start + inset - offset);
@@ -172,13 +172,21 @@ export class HistoryViewport {
     entities: ReadonlyMap<string, string>,
     presentations: ReadonlyMap<string, { kind: string; entityCount: number }>
   ): void {
+    // React handled the requested redraw. A ResizeObserver refresh between the request and
+    // this commit goes through verify() directly, so the request stays queued until here.
+    this.requested = false;
+    this.verify(plan, entities, presentations);
+  }
+
+  private verify(
+    plan: LayoutPlan,
+    entities: ReadonlyMap<string, string>,
+    presentations: ReadonlyMap<string, { kind: string; entityCount: number }>
+  ): void {
     const element = this.element;
     const content = this.content;
     if (this.disposed || !element || !content) return;
     this.inCommit = true;
-    // A ResizeObserver refresh can recheck the same plan before React handles
-    // its pending redraw; keep that request queued until a new plan commits.
-    if (plan !== this.committed?.plan) this.requested = false;
     try {
       this.entities = entities;
       this.presentations = presentations;
@@ -209,7 +217,7 @@ export class HistoryViewport {
         return { key, height: rect.height, width: rect.width };
       });
       for (const observation of observations) {
-        const row = plan.rows.find((candidate) => candidate.key === observation.key);
+        const row = plan.byKey.get(observation.key);
         if (!row) throw new Error(`Mounted history row is absent from committed plan: ${observation.key}`);
         if (row.height.kind === "estimate" || row.height.pixels !== observation.height) {
           this.diagnostics?.mark({
@@ -229,7 +237,7 @@ export class HistoryViewport {
       }
       if (
         observations.some((observation) => {
-          const row = plan.rows.find((candidate) => candidate.key === observation.key)!;
+          const row = plan.byKey.get(observation.key)!;
           return (
             row.height.kind !== "observed" || row.height.pixels !== observation.height || observation.width !== width
           );

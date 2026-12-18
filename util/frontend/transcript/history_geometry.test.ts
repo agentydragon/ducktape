@@ -105,6 +105,30 @@ describe("HistoryGeometry", () => {
     expect(geometry.plan([descriptor("row")], 440).rows[0].height).toEqual({ kind: "observed", pixels: 101 });
   });
 
+  it("reuses a plan for the same rows only until something that shapes it changes", () => {
+    const rows = [descriptor("first"), descriptor("second")];
+    const geometry = new HistoryGeometry("geometry-plan-reuse");
+    const initial = geometry.plan(rows, 400);
+    expect(geometry.plan(rows, 400)).toBe(initial);
+    expect(geometry.plan(rows, 401)).not.toBe(initial);
+
+    const committed = geometry.commit(geometry.plan(rows, 400));
+    expect(geometry.commit(committed.plan)).toBe(committed);
+    geometry.observe(committed, [{ key: "first", width: 400, height: 60 }]);
+    const observed = geometry.plan(rows, 400);
+    expect(observed.rows[0].height).toEqual({ kind: "observed", pixels: 60 });
+    expect(observed.byKey.get("second")).toMatchObject({ index: 1, start: 60 });
+    expect(geometry.plan(rows, 400)).toBe(observed);
+
+    geometry.invalidate(["first"]);
+    expect(geometry.plan(rows, 400).rows[0].height).toEqual({ kind: "estimate", pixels: 60, remembered: true });
+
+    // Another view of the same thread reading a height changes this view's hint for an unseen row.
+    const other = new HistoryGeometry("geometry-plan-reuse");
+    other.observe(other.commit(other.plan([descriptor("second")], 400)), [{ key: "second", width: 400, height: 75 }]);
+    expect(geometry.plan(rows, 400).rows[1].height).toEqual({ kind: "estimate", pixels: 75, remembered: true });
+  });
+
   it("keeps every prefix and total consistent through a seeded prepend and reorder", () => {
     let state = 0x5eed1234;
     const nextRandom = (): number => {
