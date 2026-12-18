@@ -667,11 +667,7 @@ def add_backend_services(
     )
     database_env = {"PGSSLMODE": EnvValue.from_value("disable")}
     session_receivers = (
-        [
-            history_service.service(env.namespace),
-            llm_ingress.service(env.namespace),
-            notifications.service(env.namespace),
-        ]
+        [history_service.service(env.namespace), llm_ingress.service(env.namespace)]
         if include_history_and_notifications
         else [llm_ingress.service(env.namespace)]
     )

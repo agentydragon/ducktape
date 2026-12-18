@@ -124,7 +124,6 @@ def test_firecracker_native_grpc_urls_use_the_guest_relay_gateway(
         harness["AGENTPLANE_EGRESS_GRPC_URL"],
         harness["AGENTPLANE_HISTORY_URL"],
         harness["AGENTPLANE_ENVIRONMENTS_URL"],
-        harness["AGENTPLANE_NOTIFICATIONS_GRPC_URL"],
         f"//{runtime['model_config_target']}",
     ):
         target = urlsplit(url)

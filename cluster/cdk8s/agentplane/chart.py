@@ -122,7 +122,6 @@ def environment_chart(
         tls_passthrough_services=[
             history_service.service(env.namespace),
             llm_ingress.service(env.namespace),
-            notifications.service(env.namespace),
             runner_gateway.sessions_service(env.namespace),
             environment_service.environments_service(env.namespace),
             actions.service(env.namespace),

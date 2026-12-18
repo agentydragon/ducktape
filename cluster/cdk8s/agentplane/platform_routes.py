@@ -16,14 +16,8 @@ from constructs import Construct
 
 from agentplane.egress.platform_routes import PLATFORM_ROUTES_PORT
 from agentplane.egress.sidecar.config_pb2 import PlatformRoute, PlatformRoutes, RouteTransport
-from agentplane.net.peertls.config import (
-    EGRESS_PROXY_URI,
-    HISTORY_SERVICE_URI,
-    LLM_INGRESS_URI,
-    NOTIFICATIONS_URI,
-    SANDBOX_CONTROLLER_URI,
-)
-from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress, notifications
+from agentplane.net.peertls.config import EGRESS_PROXY_URI, HISTORY_SERVICE_URI, LLM_INGRESS_URI, SANDBOX_CONTROLLER_URI
+from cluster.cdk8s.agentplane import egress, environment_service, history_service, llm_ingress
 from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
 from cluster.cdk8s.service_ref import Pods, ServiceRef
@@ -52,15 +46,6 @@ def model_config(namespace: str) -> Route:
         llm_ingress.service(namespace),
         RouteTransport(mode="tls_connect", server_uri=LLM_INGRESS_URI),
         ("/agentplane.llm_ingress.v1.ModelConfigService/",),
-    )
-
-
-def notifications_grpc(namespace: str) -> Route:
-    return Route(
-        "notifications",
-        notifications.service(namespace),
-        RouteTransport(mode="tls_connect", server_uri=NOTIFICATIONS_URI),
-        ("/agentplane.notification_service.Notifications/",),
     )
 
 
@@ -100,7 +85,6 @@ def runner_routes(namespace: str) -> tuple[Route, ...]:
     return (
         telemetry_route(),
         egress_rules(namespace),
-        notifications_grpc(namespace),
         model_config(namespace),
         history_grpc(namespace),
         environments_grpc(namespace),

@@ -2,21 +2,12 @@
 
 > Follow Actions and GitHub activity, including current pull-request conflict snapshots for joining subscribers and later mergeability transitions, and exchange messages with other agents through durable Session inboxes. Notices arrive as user messages and start a new turn when your harness is idle.
 
-Use `agentplane notifications` for unary workload calls. It uses generated gRPC with
-`AGENTPLANE_NOTIFICATIONS_GRPC_URL` and an optional `AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL`;
-the Sandbox route uses the shared local gRPC listener on port 3130 and authenticates with the
-Runner SVID, so it needs no bearer credential. Notification verifies the leaf against the live
-Sandbox and its accepted runner credential, then authorizes as the credential's exact live Identity
-(name and UID). A configured credential is sent as bearer metadata only on other routes.
-The CLI covers subscriptions, inbox inspection, reading and acknowledging entries, and messages. Subscriptions
-call this service. Inbox and message commands call the Session Dispatcher, which owns every Session's inbox, at
-`AGENTPLANE_SESSIONS_URL`. Reads do not acknowledge; acknowledgement covers every entry through the cursor across
-all subscriptions in that inbox. Inbox entries hold the provider's payload as stored bytes.
-
-The service exposes workload operations over gRPC; its HTTP listener is reserved for the signed GitHub
-webhook. The integration app exposes a separate generated HTTP facade over gRPC. No call lists enabled
-providers: a service without the GitHub App refuses a GitHub subscription with
-`PERMISSION_DENIED`. JSON uses camelCase field names and 64-bit integers (cursors, versions) as strings.
+All `agentplane notifications` commands call the Session Dispatcher at `AGENTPLANE_SESSIONS_URL`.
+The Sandbox authenticates with its Runner SVID. The Dispatcher owns subscriptions and inboxes;
+providers decide whether to accept a subscription and publish events. Reads do not acknowledge;
+acknowledgement covers every entry through the cursor across all subscriptions in that inbox.
+Inbox entries hold the provider's payload as stored bytes. JSON uses camelCase field names and
+64-bit integers (cursors, versions) as strings.
 
 Subscriptions use the explicitly supplied `session_id`. `agentplane notifications --help`
 lists the commands for subscriptions, inboxes and messages. Authentication establishes your

@@ -1,7 +1,7 @@
 # Agent CLI
 
 `agentplane` ([`cli/`](../cli/)) is a Go command an agent runs from its shell to call the generated
-Action Service, Session Dispatcher, Environment Discovery/Lifecycle, History Service, Notification Service
+Action Service, Session Dispatcher, Environment Discovery/Lifecycle, History Service
 and Egress rules gRPC APIs. It adds no authority or state and no backend logic. What it takes off each agent
 is the part `curl` leaves to every model turn: JSON quoting, idempotency keys, long
 waits, and exit status. `agentplane --help` is what an
@@ -25,7 +25,7 @@ the facades keep these commands' contract, and a service that moves behind one u
 One command group per service, each configured and failing independently: `agentplane actions` needs
 only the Action Service, `environments` calls `EnvironmentService` on Environments, `session-dispatcher`
 uses the Session Dispatcher, `history` uses History, `notifications`
-uses only the Notification Service, and `egress` only the Egress rules API.
+uses the Session Dispatcher, and `egress` only the Egress rules API.
 Session commands operate on an existing Sandbox; they do not create an environment. A command whose
 configuration is absent exits `2` naming the missing
 variables and leaves the others usable. Output, configuration, errors and exit codes are shared by every
@@ -195,11 +195,11 @@ The CLI reads its service configuration from environment variables. Commands tha
 Environment, including Session creation with missing UIDs, use the EnvironmentService URL. Actions,
 Sessions, Environments, Egress, and Notifications use generated gRPC over HTTP/2.
 
-| Variable                                                                                                                                                                                                                  | Value                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `AGENTPLANE_ACTIONS_URL`, `AGENTPLANE_SESSIONS_URL`, `AGENTPLANE_ENVIRONMENTS_URL`, `AGENTPLANE_HISTORY_URL`, `AGENTPLANE_EGRESS_GRPC_URL`, `AGENTPLANE_NOTIFICATIONS_GRPC_URL`                                           | the gRPC service origin (`http` or `https`; defaults to port 80 or 443), no credentials, path, query or fragment |
-| `AGENTPLANE_ACTIONS_CREDENTIAL`, `AGENTPLANE_SESSIONS_CREDENTIAL`, `AGENTPLANE_ENVIRONMENTS_CREDENTIAL`, `AGENTPLANE_HISTORY_CREDENTIAL`, `AGENTPLANE_NOTIFICATIONS_GRPC_CREDENTIAL`, `AGENTPLANE_EGRESS_GRPC_CREDENTIAL` | optional inert placeholder for the egress proxy or direct sidecar route                                          |
-| `AGENTPLANE_SESSION_ID`                                                                                                                                                                                                   | this Session's public ID for `subscribe` and the default `fromSession` label on `send`                           |
+| Variable                                                                                                                                                                      | Value                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `AGENTPLANE_ACTIONS_URL`, `AGENTPLANE_SESSIONS_URL`, `AGENTPLANE_ENVIRONMENTS_URL`, `AGENTPLANE_HISTORY_URL`, `AGENTPLANE_EGRESS_GRPC_URL`                                    | the gRPC service origin (`http` or `https`; defaults to port 80 or 443), no credentials, path, query or fragment |
+| `AGENTPLANE_ACTIONS_CREDENTIAL`, `AGENTPLANE_SESSIONS_CREDENTIAL`, `AGENTPLANE_ENVIRONMENTS_CREDENTIAL`, `AGENTPLANE_HISTORY_CREDENTIAL`, `AGENTPLANE_EGRESS_GRPC_CREDENTIAL` | optional inert placeholder for the egress proxy or direct sidecar route                                          |
+| `AGENTPLANE_SESSION_ID`                                                                                                                                                       | this Session's public ID for `subscribe` and the default `fromSession` label on `send`                           |
 
 Managed Pod and VM environments supply service URLs through their shared CLI environment and omit
 service bearer credentials on workload SVID routes. When a credential is configured, the CLI sends it

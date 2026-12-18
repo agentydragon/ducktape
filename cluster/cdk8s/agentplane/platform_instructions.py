@@ -49,6 +49,5 @@ def agent_cli_environment(urls: ServiceUrls) -> dict[str, str]:
         "AGENTPLANE_SESSIONS_URL": urls.sessions,
         "AGENTPLANE_ENVIRONMENTS_URL": urls.platform_routes,
         "AGENTPLANE_HISTORY_URL": urls.platform_routes,
-        "AGENTPLANE_NOTIFICATIONS_GRPC_URL": urls.platform_routes,
         "AGENTPLANE_EGRESS_GRPC_URL": urls.platform_routes,
     }

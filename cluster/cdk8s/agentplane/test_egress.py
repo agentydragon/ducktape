@@ -203,7 +203,7 @@ def test_basic_has_no_projected_workload_token_route(staging_manifests: list[dic
     )
 
 
-def test_notifications_verify_svids_behind_an_opaque_tunnel(staging_manifests: list[dict[str, Any]]) -> None:
+def test_no_workload_route_to_notifications(staging_manifests: list[dict[str, Any]]) -> None:
     policy = find_resource(staging_manifests, "PolicySet", BASIC_POLICY)
     assert all(
         notifications.service(staging.ENV.namespace).fqdn not in rule.get("hosts", [])
@@ -215,7 +215,7 @@ def test_notifications_verify_svids_behind_an_opaque_tunnel(staging_manifests: l
     )
     proxy_settings = mounted_settings.egress(staging_manifests)
     endpoint = notifications.service(staging.ENV.namespace)
-    assert endpoint.authority in proxy_settings["tls_passthrough_targets"]
+    assert endpoint.authority not in proxy_settings["tls_passthrough_targets"]
     notification_settings = mounted_settings.notifications(staging_manifests)
     assert notification_settings["rpc"]["listen_address"] == f"0.0.0.0:{endpoint.pod_port}"
 

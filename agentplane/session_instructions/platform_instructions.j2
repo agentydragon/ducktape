@@ -36,10 +36,9 @@ automatically:
 | Docs | {{ docs_service_url }} |
 
 `agentplane` uses configured `AGENTPLANE_*` settings; check `agentplane --help` and command help
-for available operations and exit meanings. Notification commands use the local gRPC route in
-`AGENTPLANE_NOTIFICATIONS_GRPC_URL` on port 3130, authenticated with the Sandbox Runner SVID and no
-bearer credential. The Notification Service HTTP listener is reserved for the signed GitHub webhook;
-the Session Dispatcher exposes gRPC only.
+for available operations and exit meanings. Notification commands use the Session Dispatcher at
+`AGENTPLANE_SESSIONS_URL`, authenticated with the Sandbox Runner SVID. The Notification Service
+HTTP listener is reserved for the signed GitHub webhook.
 
 Use `agentplane guide PATH` only when you need help with a task. Pass the path as printed.
 Omit PATH for the index if you are unsure where to look.
