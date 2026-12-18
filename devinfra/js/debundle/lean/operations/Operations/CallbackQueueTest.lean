@@ -92,31 +92,22 @@ private def stage (text : String) (world : World)
       pure (.ok ())
     IO.ofExcept result
 
-/-- Exercise the real callback turn, then substitute a framed hook that
-returns normally after enqueueing a callback outside the allowed region. -/
-private def callbackRoots (k : BindingSpec) : CallVisit w n k := fun a next receiver args edge => do
-  let fuel+1 := a.remaining | throw "missing callback budget"
-  let .isTrue ticks := (inferInstance : Decidable (a.remaining = fuel+1)) | throw "wrong budget"
+/-- A framed hook may still enqueue a forbidden payload from an admitted checkpoint. -/
+private def forbiddenHook (k : BindingSpec) (s : State w) : Except String Unit := do
   let allow := CallIsolation.outside 999
-  let .isTrue ok := (inferInstance : Decidable (accessOk a.state [] allow = true)) | throw "unsafe input"
-  let .isTrue outside := (inferInstance : Decidable (a.state.region ≠ 999)) | throw "inside region"
-  let ⟨roots⟩ ← CheckpointRoots.check allow a.state
+  let .isTrue ok := (inferInstance : Decidable (accessOk s [] allow = true)) | throw "unsafe input"
+  let .isTrue outside := (inferInstance : Decidable (s.region ≠ 999)) | throw "inside region"
+  let ⟨roots⟩ ← CheckpointRoots.check allow s
   let access := accessOk_sound ok
-  have active : Runs (fun _ => True) 999 a.state.region := ⟨outside, trivial⟩
-  have frame : CallFramed (fun _ => True) 999 (fun _ => False) [] (fun node => allow node)
-      (Machine.call (W := w) fuel) := by
-    simpa only [allow, Machine.outside_iff] using (Machine.outsideRowFrames w (r := 999) (by decide) fuel).calls [] (by simp)
-  let ⟨_⟩ ← checkCallResponse allow ticks frame access active roots edge
-  unless (next.msg matches .threw (.prim (.str "delivery"))) && next.state.jobs.size == a.state.jobs.size + 2 do
-    throw "lost effects of the caught callback"
+  have active : Runs (fun _ => True) 999 s.region := ⟨outside, trivial⟩
   let bad : Call w := fun _ _ _ => do enqueueJobs [.microtask (.obj ⟨999,0⟩)]; return .undef
   have badFrame : CallFramed (fun _ => True) 999 (fun _ => False) [] (fun node => allow node) bad := by
     intro _ _ _ _ _ _
     exact (reachFrame_enqueueJobs _).bind fun _ _ => reachFrame_pure _ _ _ _ _ (fun _ h => by cases h)
-  let issue := reportedCall bad (fun f => Machine.construct fuel f f) hostCode [] (.handle k.slot) (.prim receiver) (args.map WVal.prim)
-  match ran : issue a.state with
+  let issue := reportedCall bad (fun f => Machine.construct 85 f f) hostCode [] (.handle k.slot) (.prim .undef) []
+  match ran : issue s with
   | .ok msg t =>
-    let check := CheckpointRoots.checkCall allow badFrame access active roots (show issue a.state = .ok msg t from ran)
+    let check := CheckpointRoots.checkCall allow badFrame access active roots (show issue s = .ok msg t from ran)
     unless check matches .error "queued job exposes private state" do throw "accepted hidden callback"
   | _ => throw "bad hook did not report"
 
@@ -143,20 +134,20 @@ public def main : IO Unit := do
           let .obj address := site.argument | throw (IO.userError "missing callback")
           let k : BindingSpec := ⟨address, 0, "live", cell, "live", "current"⟩
           let ⟨alias⟩ ← IO.ofExcept (CallbackDelivery.aliases k cells)
-          let expected : Expect := ⟨"decide", .num 1, [.num 12, .num 123]⟩
+          let expected : Expect := ⟨CallIsolation.outside 999, "decide", .num 1, [.num 12, .num 123]⟩
           let inspect := fun binding e protocol =>
             @CallbackQueue.check _ _ pair w (inferInstanceAs (DecidableEq Unit)) d 85 count 5
-              "register" binding e protocol [(0, "decide")] (callbackRoots binding)
-          let ⟨exit, all, _⟩ ← IO.ofExcept (inspect k expected replies)
+              "register" binding e protocol [(0, "decide")]
+          let ⟨(exit, final), all, _⟩ ← IO.ofExcept (inspect k expected replies)
           have _installed := all.installed files.certified pair (List.mem_of_find?_eq_some found) resolved alias
-          match decision, exit with
-          | .accept, .ok () paused =>
-            let .ok () s := Machine.drainJobs 100 100 paused | throw (IO.userError "did not finish drain")
+          match decision, exit, final with
+          | .accept, .ok () _, .ok () s =>
             let ⟨_⟩ ← IO.ofExcept (CallbackQueue.read cell (.num 123) s)
             unless s.jobs.isEmpty do throw (IO.userError "did not drain")
-          | .deny, .throw (.str "denied") s | .propagate, .throw (.str "delivery") s =>
+          | .deny, .throw (.str "denied") _, .throw (.str "denied") s
+          | .propagate, .throw (.str "delivery") _, .throw (.str "delivery") s =>
             let ⟨_⟩ ← IO.ofExcept (pending k expected s)
-          | _, _ => throw (IO.userError "wrong machine result")
+          | _, _, _ => throw (IO.userError "wrong machine result")
           if decision == .deny then
             let acceptOnly : Choices := fun e =>
               if e.operation == "decide" then [.done .null] else replies e
@@ -165,6 +156,9 @@ public def main : IO Unit := do
           if decision == .accept then
             let .ok () paused := exit
               | throw (IO.userError "missing machine checkpoint")
+            IO.ofExcept (forbiddenHook k paused)
+            unless inspect k { expected with allow := fun _ => false } replies matches .error "queued job exposes private state" do
+              throw (IO.userError "accepted a forbidden queued callback")
             let some originalCallback := site.atCall.objAt address
               | throw (IO.userError "missing registration closure")
             let ⟨value, _⟩ ← IO.ofExcept (k.retainedValue originalCallback paused)
@@ -176,6 +170,12 @@ public def main : IO Unit := do
               throw (IO.userError "accepted exhausted FIFO")
             -- A previous callback error survives both successful writes.
             let reported := { paused with microtaskErrors := #[.str "earlier"] }
+            let ⟨initial⟩ ← IO.ofExcept (CheckpointRoots.checkSince expected.allow none reported)
+            let prior : CheckpointRoots.Prior expected.allow w := some ⟨reported, initial.roots⟩
+            unless CheckpointRoots.checkSince expected.allow prior paused matches .error "lost error prefix" do
+              throw (IO.userError "lost an earlier report")
+            unless CheckpointRoots.checkSince expected.allow prior {reported with jobs := #[]} matches .error "lost queued prefix" do
+              throw (IO.userError "lost an earlier job")
             unless CallbackQueue.drain 100 k expected.writes reported matches .error "callback error" do
               throw (IO.userError "accepted an empty FIFO with an earlier error")
             let .unknown _ stopped := Machine.drainJobs 100 2 reported
