@@ -1823,14 +1823,17 @@ private theorem GraphState.batch_sources {state next : GraphState} {existing mov
     rename_i declared
     have start := declare_sources (of_mapError_ok declared)
     cases prepared
-    split at plan <;> try contradiction
-    rename_i planned
-    have moved := (planAll_sources (of_mapError_ok planned)).trans start
-    repeat' first | contradiction | split at plan
-    all_goals cases plan
-    all_goals
-      exact (settle_sources (of_mapError_ok (by assumption))).trans
-        ((declare_sources (of_mapError_ok (by assumption))).trans moved)
+    dsimp only at plan
+    generalize hit : Except.mapError _ (state.planAll _ _ _ _ _) = attempt at plan
+    cases attempt with
+    | error => contradiction
+    | ok result =>
+      have moved := (planAll_sources (of_mapError_ok hit)).trans start
+      repeat' first | contradiction | split at plan
+      all_goals cases plan
+      all_goals
+        exact (settle_sources (of_mapError_ok (by assumption))).trans
+          ((declare_sources (of_mapError_ok (by assumption))).trans moved)
   obtain ⟨_, _, rfl, _⟩ := checkBatch_checked ok
   exact same
 
