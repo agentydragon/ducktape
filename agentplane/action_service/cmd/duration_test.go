@@ -26,7 +26,7 @@ func durationTestPod(timeout string) string {
 	return "action_groups:\n" + podGroup("test-pod", ", templates: {test-box: A box.}, "+timeout)
 }
 
-func TestDurationSettingsReadEitherForm(t *testing.T) {
+func TestDurationSettingsRead(t *testing.T) {
 	podTimeout := func(c *config) time.Duration {
 		group, _ := c.actionGroups.Group("test-pod")
 		return time.Duration(group.Executor.(catalog.PodBinding).MaxTimeoutSeconds) * time.Second
@@ -38,13 +38,17 @@ func TestDurationSettingsReadEitherForm(t *testing.T) {
 		effective     func(*config) time.Duration
 		want          time.Duration
 	}{
-		{"direct wait", "direct_wait_seconds: 1.5\n", "direct_wait: 1.5s\n", (*config).directWait, 1500 * time.Millisecond},
-		{"argument pattern budget", "argument_pattern_budget_seconds: 0.25\n", "argument_pattern_budget: 0.25s\n", (*config).argumentPatternBudget, 250 * time.Millisecond},
-		{"peer request timeout", durationTestPeer("request_timeout_s: 1.5"), durationTestPeer(`request_timeout: "1.5s"`), peerTimeout, 1500 * time.Millisecond},
+		{"direct wait", "", "direct_wait: 1.5s\n", (*config).directWait, 1500 * time.Millisecond},
+		{"argument pattern budget", "", "argument_pattern_budget: 0.25s\n", (*config).argumentPatternBudget, 250 * time.Millisecond},
+		{"peer request timeout", "", durationTestPeer(`request_timeout: "1.5s"`), peerTimeout, 1500 * time.Millisecond},
+		// CLEANUP(added 2026-12-17): drop the legacy form once max_timeout_seconds is reserved.
 		{"pod max timeout", durationTestPod("max_timeout_seconds: 30"), durationTestPod(`max_timeout: "30s"`), podTimeout, 30 * time.Second},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			for _, document := range []string{test.legacy, test.typed} {
+				if document == "" {
+					continue
+				}
 				c, err := loadTestConfig(t, requiredFile+document)
 				if err != nil {
 					t.Fatalf("%s: %v", document, err)
@@ -57,14 +61,11 @@ func TestDurationSettingsReadEitherForm(t *testing.T) {
 	}
 }
 
-func TestDurationSettingsRefuseBothFormsAndOutOfRangeValues(t *testing.T) {
+func TestDurationSettingsRefuseInvalidValues(t *testing.T) {
 	for _, test := range []struct{ name, document, rule string }{
-		{"direct wait both forms", "direct_wait_seconds: 1\ndirect_wait: 1s\n", "settings.direct_wait.one_form"},
 		{"negative direct wait", "direct_wait: -1s\n", "duration.gte"},
-		{"argument pattern budget both forms", "argument_pattern_budget_seconds: 1\nargument_pattern_budget: 1s\n", "settings.argument_pattern_budget.one_form"},
 		{"zero argument pattern budget", "argument_pattern_budget: 0s\n", "duration.gt"},
-		{"peer timeout both forms", durationTestPeer("request_timeout_s: 1, request_timeout: 1s"), "service_peer.request_timeout.one_form"},
-		{"peer without a timeout", strings.Replace(durationPeer("session_dispatcher", "test-dispatcher:8080", "request_timeout_s: 1"), "request_timeout_s: 1, ", "", 1), "service_peer.request_timeout.required"},
+		{"peer without a timeout", strings.Replace(durationPeer("session_dispatcher", "test-dispatcher:8080", "request_timeout: 1s"), "request_timeout: 1s, ", "", 1), "required"},
 		{"zero peer timeout", durationTestPeer("request_timeout: 0s"), "duration.gt"},
 		{"pod max timeout both forms", durationTestPod("max_timeout_seconds: 30, max_timeout: 30s"), "executor.max_timeout.one_form"},
 		{"pod max timeout over an hour", durationTestPod("max_timeout: 3601s"), "duration.gte_lte"},

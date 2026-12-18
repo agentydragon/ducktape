@@ -20,16 +20,6 @@ option go_package = "github.com/agentydragon/ducktape/agentplane/action_service/
 // profiled Action needs live in the service's Go validation.
 message Settings {
   option (buf.validate.message).cel = {
-    id: "settings.direct_wait.one_form"
-    message: "set direct_wait or direct_wait_seconds, not both"
-    expression: "!(has(this.direct_wait) && has(this.direct_wait_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.argument_pattern_budget.one_form"
-    message: "set argument_pattern_budget or argument_pattern_budget_seconds, not both"
-    expression: "!(has(this.argument_pattern_budget) && has(this.argument_pattern_budget_seconds))"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the Action Service's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/actions'"
@@ -112,29 +102,10 @@ message Settings {
   // Namespaces whose workload SVIDs may be resolved through PolicyService; empty accepts only service SVIDs and
   // delegated service calls. It grants no Action approval.
   repeated string caller_service_account_namespaces = 8 [(buf.validate.field).repeated.unique = true];
-  // Deprecated: use direct_wait. CLEANUP(added 2026-12-16): remove after producers write direct_wait (contract PRs).
-  double direct_wait_seconds = 9 [
-    deprecated = true,
-    default = 30,
-    (buf.validate.field).double = {
-      gte: 0
-      finite: true
-    }
-  ];
-  // Bounds orchestration_v1 Session operations; 30s when neither form is set.
+  // Bounds orchestration_v1 Session operations; 30s when unset.
   google.protobuf.Duration direct_wait = 31 [(buf.validate.field).duration.gte = {}];
-  // Deprecated: use argument_pattern_budget. CLEANUP(added 2026-12-16): remove after producers write
-  // argument_pattern_budget (contract PRs).
-  double argument_pattern_budget_seconds = 10 [
-    deprecated = true,
-    default = 1,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
   // Bounds the regex matches of one Action argument-schema validation; waiting behind other validations of the same
-  // schema is not counted. 1s when neither form is set.
+  // schema is not counted. 1s when unset.
   google.protobuf.Duration argument_pattern_budget = 32 [(buf.validate.field).duration.gt = {}];
   // Absent, no operator is admitted.
   agentplane.identity.operator.OperatorOidc operator_oidc = 11;
@@ -176,6 +147,9 @@ message Settings {
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, resolve_workloads_via_policy_service;
+  // Retired seconds forms of direct_wait and argument_pattern_budget.
+  reserved 9, 10;
+  reserved direct_wait_seconds, argument_pattern_budget_seconds;
 }
 
 // A gRPC service this one calls as its workload.
@@ -185,38 +159,25 @@ message ServicePeer {
     message: "a service peer's tls.client_uri must be spiffe://agentplane/actions"
     expression: "this.tls.client_uri == 'spiffe://agentplane/actions'"
   };
-  option (buf.validate.message).cel = {
-    id: "service_peer.request_timeout.required"
-    message: "request_timeout or request_timeout_s is required"
-    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
-  };
-  option (buf.validate.message).cel = {
-    id: "service_peer.request_timeout.one_form"
-    message: "set request_timeout or request_timeout_s, not both"
-    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
-  };
 
   // gRPC host:port.
   string target = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
-  // PRs).
-  double request_timeout_s = 3 [
-    deprecated = true,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
+  google.protobuf.Duration request_timeout = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
   ];
-  google.protobuf.Duration request_timeout = 5 [(buf.validate.field).duration.gt = {}];
   // Verifies the peer's SVID and presents the Action Service's.
   agentplane.net.peertls.ClientTLS tls = 4 [(buf.validate.field).required = true];
 
   // Retired bearer caller credential; a file still carrying it gets the unknown-key warning.
   reserved 2;
   reserved token_file;
+  // Retired seconds form of request_timeout.
+  reserved 3;
+  reserved request_timeout_s;
 }
 
 // The discovery and ownership unit: one executor binding, many Actions.

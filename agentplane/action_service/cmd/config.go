@@ -83,15 +83,21 @@ func loadConfig() (config, error) {
 }
 
 func (c *config) argumentPatternBudget() time.Duration {
-	return protosettings.Duration(c.settings.GetArgumentPatternBudget(), c.settings.GetArgumentPatternBudgetSeconds(), time.Second)
+	if budget := c.settings.GetArgumentPatternBudget(); budget != nil {
+		return budget.AsDuration()
+	}
+	return time.Second
 }
 
 func (c *config) directWait() time.Duration {
-	return protosettings.Duration(c.settings.GetDirectWait(), c.settings.GetDirectWaitSeconds(), time.Second)
+	if wait := c.settings.GetDirectWait(); wait != nil {
+		return wait.AsDuration()
+	}
+	return 30 * time.Second
 }
 
 func requestTimeout(p *actionconfig.ServicePeer) time.Duration {
-	return protosettings.Duration(p.GetRequestTimeout(), p.GetRequestTimeoutS(), time.Second)
+	return p.GetRequestTimeout().AsDuration()
 }
 
 func (c *config) policyService() identitycache.Peer {

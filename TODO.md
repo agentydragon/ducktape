@@ -136,8 +136,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `login_token_profile`, `token_profile` → `login_profile`, `profile` (also `OperatorOidc.token_profile` in
         `identity/operator/config.proto`): step 3, gate step 2 `f09677bde3` (#25605) deployed.
 - [ ] **Action Service** (`action_service/config.proto`)
-  - [ ] `direct_wait_seconds`, `argument_pattern_budget_seconds`, `ServicePeer.request_timeout_s` → Duration:
-        step 2 in progress (#26153), gate `edea63138b`.
   - [ ] `Executor.max_timeout_seconds` → `max_timeout`: blocked on protovalidate-py — no both-set rule, since
         `has()` reads an unset field of a map value as set (comment on `ActionGroup`).
   - [ ] `Executor.kind` → `executor_kind`: step 1 in progress (#26159).
