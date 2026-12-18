@@ -62,7 +62,7 @@ func TestActivityClientGuardsWireVersionAndRoutes(t *testing.T) {
 				serverURI := peertls.CentralSamplerURI
 				if !central {
 					host.sandbox = &sandbox
-					serverURI = peertls.SandboxControllerURI
+					serverURI = peertls.RuntimeProxyURI
 				}
 				addr, tls := serveSessionsTLS(t, serverURI, host)
 				applied := 0

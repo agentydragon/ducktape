@@ -9,18 +9,23 @@ package(
 py_library(
     name = "environment_service_process",
     srcs = ["environment_service_process.py"],
-    data = ["//agentplane/environments/testing/serving_fixture"],
+    data = [
+        "//agentplane/environments/runtimegateway/cmd:runtime-gateway",
+        "//agentplane/environments/testing/serving_fixture",
+    ],
     deps = [
         ":environment_service_endpoint",
+        "//agentplane/environments:config_pb2",
         "//agentplane/grpc:calls",
         "//agentplane/net/peertls:config",
         "//agentplane/net/peertls:config_pb2",
         "//agentplane/policy_controller/testing:policy_controller_process",
-        "//agentplane/proto:identity_pb2",
+        "//agentplane/sandboxes/testing:kubernetes",
         "//agentplane/session_dispatcher:client",
         "//agentplane/testing:go_process",
         "//agentplane/testing:postgres_url",
         "//agentplane/testing:tls",
+        "//util:net",
         "@pypi//grpcio",
         "@pypi//protobuf",
         "@pypi//types_protobuf",  # keep: mypy follows generated SandboxDestination stubs

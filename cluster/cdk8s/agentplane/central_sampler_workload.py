@@ -25,9 +25,9 @@ from google.protobuf import duration_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
-    SANDBOX_CONTROLLER_URI,
 )
 from agentplane.sampler import config_pb2
 from agentplane.session_instructions.platform_instructions import SessionRuntime
@@ -36,9 +36,9 @@ from cluster.cdk8s.agentplane import (
     actions,
     central_sampler,
     database,
-    environment_service,
     history_service,
     llm_ingress,
+    runtime_gateway,
     workload_tls,
 )
 from cluster.cdk8s.agentplane.environment import Environment
@@ -102,10 +102,9 @@ class CentralSampler(Construct):
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
-            runtime_gateway_default=True,
             gateway=config_pb2.Gateway(
-                target=environment_service.environments_service(namespace).authority,
-                tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=CENTRAL_SAMPLER_URI),
+                target=runtime_gateway.service(namespace).authority,
+                tls=workload_tls.service_client_tls(GATEWAY_RUNTIME_PROXY_URI, client_uri=CENTRAL_SAMPLER_URI),
             ),
             max_live_sessions=props.max_live_sessions,
             context_source_writes=props.context_source_writes or None,

@@ -50,6 +50,8 @@ from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
     CENTRAL_SAMPLER_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
+    GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     SANDBOX_CONTROLLER_URI,
 )
@@ -275,10 +277,11 @@ async def gateway_stack(
             ):
                 remote = SandboxControlClient(
                     control_target=environments.target,
+                    host_target=environments.runtime_target,
                     request_timeout_s=10,
-                    channel_credentials=environments.channel_credentials(APP_URI),
+                    channel_credentials=environments.channel_credentials(GATEWAY_SESSIONS_URI),
                 )
-                await environments.wait_for_runner(remote, sandbox.destination)
+                await environments.wait_for_runner(remote, sandbox)
                 sampler_settings = settings(
                     database_url,
                     endpoint.origin,
@@ -287,7 +290,8 @@ async def gateway_stack(
                     code_mode_host,
                     undeclared_outputs_dir(),
                     gateway=sampler_config_pb2.Gateway(
-                        target=environments.target, tls=environments.tls_for(CENTRAL_SAMPLER_URI)
+                        target=environments.runtime_target,
+                        tls=environments.tls_for(CENTRAL_SAMPLER_URI, server_uri=GATEWAY_RUNTIME_PROXY_URI),
                     ),
                     history_target=history.ingress_target,
                     history_tls=history.history_tls,
@@ -418,7 +422,7 @@ async def test_gateway_shell_patch_and_history_survive_executor_loss(
             await turn_completed(stub, session_id, "shell-and-patch", timeout_s=20)
         ).status == event_pb2.TURN_STATUS_COMPLETED
         async with dial(
-            environments.target, channel_credentials=environments.channel_credentials(CENTRAL_SAMPLER_URI)
+            environments.runtime_target, channel_credentials=environments.channel_credentials(CENTRAL_SAMPLER_URI)
         ) as gateway_channel:
             stale_stream = executor_pb2_grpc.ExecutorStub(gateway_channel).OpenSession(
                 executor_pb2.OpenSessionRequest(

@@ -47,7 +47,6 @@ import (
 type Server struct {
 	settings     *environmentsconfig.EnvironmentService
 	server       *grpc.Server
-	methods      auth.Methods
 	watches      *reader.Watches
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
@@ -189,7 +188,7 @@ func New(
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
 	return &Server{
-		settings: settings, server: server, methods: allMethods, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
+		settings: settings, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
 	}, nil
 }
 

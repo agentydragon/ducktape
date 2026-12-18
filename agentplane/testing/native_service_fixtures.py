@@ -144,7 +144,7 @@ async def start_runtime(
             process = RunnerProcess(container)
             processes.push_async_callback(stop, process)
             await bind_incarnation(control, sandbox.uid, sandbox.pod_uid, controller_credentials)
-            await gateway_service.environment_service.wait_for_runner(remote, sandbox.destination)
+            await gateway_service.environment_service.wait_for_runner(remote, sandbox)
             return process
 
         yield start

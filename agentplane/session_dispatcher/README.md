@@ -42,7 +42,7 @@ are independent of Dispatcher scheduling ownership. See the
 [Dispatcher contract](dispatcher/SPEC.md) and [Runtime proxy contract](../environments/runtimeproxy/SPEC.md).
 
 The required `rpc` block configures TLS and SPIFFE trust. Sessions uses `gateway_tls`
-for EnvironmentService calls. With `runtime_gateway_default` enabled, HarnessHost calls
+for EnvironmentService calls. HarnessHost calls
 reuse the client credentials but pin the Runtime gateway identity independently.
 
 ## Replica ownership decision

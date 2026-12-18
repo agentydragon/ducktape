@@ -24,16 +24,15 @@ type HarnessHostClient struct {
 	Timeout   time.Duration
 	// GatewayTLS pins the Environments server SVID and presents the Sessions role SVID.
 	GatewayTLS *peertls.ClientTLS
-	// A template of `{namespace}`, defaulting to the stable Environments Service when empty. It can also
+	// A template of `{namespace}`, defaulting to the Runtime gateway when empty. It can also
 	// be a fixed target for host-process integration tests.
 	TargetTemplate string
-	GatewayDefault bool
 }
 
 func (r *HarnessHostClient) target() string {
 	template := r.TargetTemplate
 	if template == "" {
-		template = environmentruntimeclient.TargetTemplate()
+		template = "runtime-gateway.{namespace}.svc:8082"
 	}
 	return environmentruntimeclient.ExpandTarget(template, r.Namespace)
 }
@@ -51,12 +50,10 @@ func (r *HarnessHostClient) proxyTarget(sandbox SandboxSnapshot) (harnessHostTar
 	if sandbox.UID == "" {
 		return harnessHostTarget{}, errors.New("environment UID is required for HarnessHost proxy")
 	}
-	address, tls, err := environmentruntimeclient.SelectProxy(sandbox.UID, r.GatewayDefault, r.target(), r.GatewayTLS)
-	if err != nil {
-		return harnessHostTarget{}, err
-	}
+	tls := *r.GatewayTLS
+	tls.ServerURI = peertls.RuntimeProxyURI
 	return harnessHostTarget{
-		address: address, tls: tls,
+		address: r.target(), tls: &tls,
 		metadata: metadata.Pairs(environmentruntimeclient.EnvironmentUIDMetadataKey, sandbox.UID), timeout: r.Timeout,
 	}, nil
 }

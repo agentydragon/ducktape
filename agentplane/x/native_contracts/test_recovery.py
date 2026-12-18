@@ -111,7 +111,7 @@ async def test_runtime_admission_is_idempotent_after_restart_without_dispatcher_
     command_id = str(uuid4())
     request = harness_host_pb2.SubmitInputRequest(session_id=session_id, command_id=command_id, text="Reply ORIGINAL")
     with pytest.raises(ServiceError) as unauthorized:
-        await gateway_service.environment_runtime_client().harness_host_unary(
+        await gateway_service.environment_runtime_client("spiffe://agentplane/app").harness_host_unary(
             sandbox.destination, lambda host: host.SubmitInput, request
         )
     assert unauthorized.value.code == grpc.StatusCode.PERMISSION_DENIED

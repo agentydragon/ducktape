@@ -22,33 +22,46 @@ type environmentRuntimeProxy struct {
 
 // connection is this replica's authenticated Runtime connection for the environment the call names. Server.Methods
 // admitted the caller.
-func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (*runtimeConnection, error) {
+func routingHeaders(ctx context.Context) (string, string, error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	environmentUIDs := md.Get(environmentruntimeclient.EnvironmentUIDMetadataKey)
 	if len(environmentUIDs) != 1 || environmentUIDs[0] == "" {
-		return nil, status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", environmentruntimeclient.EnvironmentUIDMetadataKey)
+		return "", "", status.Errorf(codes.InvalidArgument, "exactly one non-empty %s header is required", environmentruntimeclient.EnvironmentUIDMetadataKey)
 	}
 	expectedIncarnationUIDs := md.Get(environmentruntimeclient.IncarnationUIDMetadataKey)
 	if len(expectedIncarnationUIDs) > 1 || len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] == "" {
-		return nil, status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
+		return "", "", status.Errorf(codes.InvalidArgument, "%s header must be non-empty and appear at most once", environmentruntimeclient.IncarnationUIDMetadataKey)
 	}
-	if g.observer != nil {
-		var expected string
-		if len(expectedIncarnationUIDs) == 1 {
-			expected = expectedIncarnationUIDs[0]
-		}
-		c, err := g.gatewayConnection(ctx, environmentUIDs[0], expected, false)
-		if err != nil {
-			return nil, unavailable(err)
-		}
-		return c, nil
+	var expected string
+	if len(expectedIncarnationUIDs) == 1 {
+		expected = expectedIncarnationUIDs[0]
 	}
-	view, err := g.sandboxes.destination(ctx, environmentUIDs[0], writes, allowSuspending)
+	return environmentUIDs[0], expected, nil
+}
+
+func (g *Gateway) connection(ctx context.Context) (*runtimeConnection, error) {
+	uid, expected, err := routingHeaders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := g.gatewayConnection(ctx, uid, expected, false)
+	if err != nil {
+		return nil, unavailable(err)
+	}
+	return c, nil
+}
+
+func (g *Server) connection(ctx context.Context, allowSuspending bool) (*runtimeConnection, error) {
+	uid, expected, err := routingHeaders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	view, err := g.sandboxes.destination(ctx, uid, false, allowSuspending)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "destination_unavailable"))
 		return nil, unavailable(err)
 	}
-	if len(expectedIncarnationUIDs) == 1 && expectedIncarnationUIDs[0] != view.incarnation.UID {
+	if expected != "" && expected != view.incarnation.UID {
 		trace.SpanFromContext(ctx).SetAttributes(attribute.String("runtime.proxy.route", "expected_incarnation_mismatch"))
 		return nil, status.Error(codes.Aborted, "Sandbox Environment Runtime incarnation changed")
 	}
@@ -66,7 +79,7 @@ func (g *Server) connection(ctx context.Context, writes, allowSuspending bool) (
 }
 
 func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessionpb.GetStatusRequest) (*sessionpb.EnvironmentRuntimeStatus, error) {
-	connection, err := p.server.connection(ctx, false, false)
+	connection, err := p.server.connection(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +93,7 @@ func (p *environmentRuntimeProxy) GetStatus(ctx context.Context, request *sessio
 func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionpb.QuiesceRequest) (*sessionpb.QuiesceResponse, error) {
 	// The controller may have published Quiescing while this Server still caches the preceding
 	// SuspendPending phase. Only this controller-authorized control call can use that phase.
-	connection, err := p.server.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +101,7 @@ func (p *environmentRuntimeProxy) Quiesce(ctx context.Context, request *sessionp
 }
 
 func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *environmentruntimepb.PrepareSuspendRequest) (*emptypb.Empty, error) {
-	connection, err := p.server.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +109,7 @@ func (p *environmentRuntimeProxy) PrepareSuspend(ctx context.Context, request *e
 }
 
 func (p *environmentRuntimeProxy) ResumeAdmission(ctx context.Context, request *environmentruntimepb.ResumeAdmissionRequest) (*emptypb.Empty, error) {
-	connection, err := p.server.connection(ctx, false, true)
+	connection, err := p.server.connection(ctx, true)
 	if err != nil {
 		return nil, err
 	}

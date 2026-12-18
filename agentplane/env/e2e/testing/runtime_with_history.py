@@ -72,5 +72,5 @@ async def run_runtime_with_history(
             incarnation_uid=sandbox.pod_uid,
         ) as started,
     ):
-        await environment_service.wait_for_runner(sandbox_control, sandbox.destination)
+        await environment_service.wait_for_runner(sandbox_control, sandbox)
         yield started

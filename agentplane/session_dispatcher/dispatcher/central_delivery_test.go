@@ -172,7 +172,7 @@ func checkDelivery(t *testing.T, kind placement.SessionPlacement) {
 	}
 	spec := &sessionpb.SessionSpec{Placement: sessionplacement.ForHarness(harness, env)}
 	host := &HarnessHostClient{Namespace: sandbox.Namespace, Timeout: time.Second}
-	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.SessionDispatcherURI, proxy)
+	host.TargetTemplate, host.GatewayTLS = serveSessionsTLS(t, peertls.RuntimeProxyURI, proxy)
 	target, tls := serveSessionsTLS(t, peertls.CentralSamplerURI, sampler)
 	central := centralSampler(target, tls)
 	var guard *harnesshostpb.DeliveryGuard
@@ -267,8 +267,8 @@ func TestCentralDeliveryRequiresConfiguredTarget(t *testing.T) {
 	}
 }
 
-func TestGatewayDefaultCoversNewEnvironmentsAndReconnects(t *testing.T) {
-	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "embedded:8082", GatewayDefault: true}
+func TestHarnessHostPinsRuntimeGateway(t *testing.T) {
+	host := HarnessHostClient{GatewayTLS: &peertls.ClientTLS{ServerURI: peertls.SandboxControllerURI}, TargetTemplate: "runtime-gateway:8082"}
 	for _, uid := range []string{"existing", "new", "existing"} {
 		target, err := host.proxyTarget(SandboxSnapshot{UID: uid})
 		if err != nil {

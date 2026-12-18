@@ -103,12 +103,3 @@ func TestExpandTarget(t *testing.T) {
 		t.Fatalf("target = %q", got)
 	}
 }
-
-func TestGatewayRejectsMissingRoutingIdentity(t *testing.T) {
-	if _, _, err := SelectProxy("", true, "embedded", &peertls.ClientTLS{}); err == nil {
-		t.Fatal("accepted an empty Environment UID")
-	}
-	if _, _, err := SelectProxy("one", true, "embedded", nil); err == nil {
-		t.Fatal("accepted a gateway connection without TLS")
-	}
-}

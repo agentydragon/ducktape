@@ -53,16 +53,6 @@ go_library(
     ],
 )
 
-go_library(
-    name = "fixture_serving",
-    testonly = True,
-    srcs = ["fixture_gateway.go"],
-    embed = [":serving"],
-    importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/serving",
-    visibility = ["//agentplane/environments/testing/serving_fixture:__pkg__"],
-    deps = ["//agentplane/environments/runtimeproxy"],
-)
-
 go_test(
     name = "serving_test",
     size = "medium",

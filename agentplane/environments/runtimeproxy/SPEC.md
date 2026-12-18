@@ -126,8 +126,7 @@ EnvironmentService.GetRuntimeDiagnostics. Unknown legacy Session data is not for
 Sessions sends HarnessHost commands and watches to `runtime-gateway:8082`. Central Sampler
 opens Executor sessions there and keeps the same transport for operations on their handles.
 Both clients verify the Runtime proxy SVID. They do not retry a failed RPC on another route.
-The chart sets `runtime_gateway_default: true` for both clients, including during rolling
-upgrades. Clearing it would select the embedded listener used by integration fixtures.
+Both clients dial the configured Runtime gateway address.
 
 Environments owns lifecycle calls and binding observation. The gateway checks the current
 assignment through GetRuntimeAssignment on every call using its RuntimeProxy SVID. It never
