@@ -765,8 +765,8 @@ async def test_session_mermaid_diagrams(view: VisualPage, app: AgentplaneFixture
     await view.page.wait_for_function(
         "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
     )
-    # The fullscreen toggle is offered even when the diagram already fits at natural size.
-    await expect(view.page.locator(".ui-mermaid-fullscreen-toggle")).to_have_count(2)
+    # The full-page toggle is offered even when the diagram already fits at natural size.
+    await expect(view.page.locator(".ui-mermaid-expand")).to_have_count(2)
     # A loaded SVG can still lose its labels during sanitization.
     labels = await diagrams.evaluate_all(
         """images => images.map(img => {
@@ -800,7 +800,7 @@ async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneF
         "() => [...document.querySelectorAll('.ui-mermaid img')].every(img => img.complete && img.naturalWidth > 0)"
     )
     # Both overflow their natural size: the wide one the message, the tall one the viewport height.
-    toggles = view.page.locator(".ui-mermaid-fullscreen-toggle")
+    toggles = view.page.locator(".ui-mermaid-expand")
     await expect(toggles).to_have_count(2)
     sizes = await view.page.locator(".ui-mermaid-image").evaluate_all(
         """frames => frames.map(frame => {
@@ -817,37 +817,48 @@ async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneF
         if size["scrolls"]:
             assert size["shown"] == pytest.approx(size["natural"] * 0.6, abs=1), size
     await view.capture(name="inline", target=view.page.get_by_test_id("history-row-frame"))
+    # The entry button opens an in-page full-page view, not browser fullscreen.
     await toggles.first.click()
-    await view.page.wait_for_function("() => document.fullscreenElement !== null")
-    full = view.page.locator(".ui-mermaid-stage:fullscreen img")
+    dialog = view.page.get_by_role("dialog")
+    await expect(dialog).to_be_visible()
+    full = dialog.locator(".ui-mermaid-fullstage img")
     await expect(full).to_be_visible()
-    # fitOnInit scales the whole diagram into the viewport.
+    # fitOnInit scales the whole diagram into the view; the wide diagram fills the width.
     viewport_size = view.page.viewport_size
     assert viewport_size is not None
     fitted = await full.evaluate(
-        "img => { const r = img.getBoundingClientRect(); return {x: r.x, y: r.y, right: r.right, bottom: r.bottom}; }"
+        "img => { const r = img.getBoundingClientRect(); "
+        "return {x: r.x, y: r.y, width: r.width, right: r.right, bottom: r.bottom}; }"
     )
     assert fitted["x"] >= -1
     assert fitted["y"] >= -1
     assert fitted["right"] <= viewport_size["width"] + 1
     assert fitted["bottom"] <= viewport_size["height"] + 1
+    assert fitted["width"] >= viewport_size["width"] * 0.9
+    await view.capture(name="full_page", target=dialog)
+    # The view's own button enters browser fullscreen; Esc leaves fullscreen but keeps the view.
+    await dialog.get_by_role("button", name="View diagram fullscreen").click()
+    await view.page.wait_for_function("() => document.fullscreenElement !== null")
     await view.capture(name="full_size")
+    await view.page.keyboard.press("Escape")
+    await view.page.wait_for_function("() => document.fullscreenElement === null")
+    await expect(dialog).to_be_visible()
     # Wheel zoom enlarges the diagram; dragging pans it.
     center_x = (fitted["x"] + fitted["right"]) / 2
     center_y = (fitted["y"] + fitted["bottom"]) / 2
     await view.page.mouse.move(center_x, center_y)
     await view.page.mouse.wheel(0, -120)
     await view.page.wait_for_function(
-        "(width) => document.querySelector('.ui-mermaid-stage:fullscreen img').getBoundingClientRect().width > width + 1",
-        arg=fitted["right"] - fitted["x"],
+        "(width) => document.querySelector('.ui-mermaid-fullstage img').getBoundingClientRect().width > width + 1",
+        arg=fitted["width"],
     )
     panned_x = await full.evaluate("img => img.getBoundingClientRect().x")
     await view.page.mouse.down()
     await view.page.mouse.move(center_x - 120, center_y, steps=5)
     await view.page.mouse.up()
     assert await full.evaluate("img => img.getBoundingClientRect().x") < panned_x - 50
-    await toggles.first.click()
-    await view.page.wait_for_function("() => document.fullscreenElement === null")
+    await dialog.get_by_role("button", name="Close diagram").click()
+    await expect(dialog).to_have_count(0)
 
 
 async def test_session_mermaid_untrusted_link(view: VisualPage, app: AgentplaneFixture, viewport: Viewport) -> None:
