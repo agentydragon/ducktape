@@ -6019,6 +6019,39 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_scalar_startup",
+    testonly = True,
+    srcs = ["Operations/ScalarStartup.lean"],
+    module_system = True,
+    deps = [
+        ":operations_fixed_layout_contract",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_startup_axioms_test",
+    modules = ["Operations.ScalarStartup"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarStartup.source",
+        "EsmSplit.Approaches.Operations.ScalarStartup.transfer",
+    ],
+    deps = [":operations_scalar_startup"],
+)
+
+executable_test(
+    name = "scalar_startup_test",
+    src = "Operations/ScalarStartupTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_legacy_holds",
+        ":operations_scalar_startup",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "operations_staged_layout",
     testonly = True,
     srcs = ["Operations/StagedLayout.lean"],
