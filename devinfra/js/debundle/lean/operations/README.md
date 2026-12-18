@@ -1487,6 +1487,25 @@ even if a private binding has that name. To change the readable name, set
 `name` beside `selector`. Select only one alias per local binding. The same
 declaration, ownership and coverage checks apply as for `selector.binding`.
 
+To select a private helper by its use in a particular public factory,
+end a `bindings` pattern with a local export list:
+
+```yaml
+source_matches:
+  - match: "function plain() { return apply(arg); } export {plain as second};"
+    bindings: [arg]
+```
+
+Here `second` is the public name in the input chunk. The template declares
+`plain`; renaming it consistently has no effect. The clause constrains the
+matched declaration without claiming it or requiring an adjacent export
+statement in the input. If `arg` itself is public, use an export selector.
+
+Earlier versions ignored the specifiers in export lists. Omit the list for
+an unconstrained match. Only a nonempty trailing list of local declarations
+is supported. Missing or conflicting anchors, re-exports, and export lists
+in `claim_statement` patterns are rejected.
+
 Use lowercase owner paths for portability. The YAML reader lowercases ASCII
 letters in owner paths, including `import_order` and `imports`. For example,
 `Core/Base.yaml` under a module root for chunk `main` defines `core/base`.

@@ -58,11 +58,18 @@ structure Identity where
   comment : Option String := none
   deriving Repr, Inhabited
 
+/-- Explicit local template declarations paired with their source identities. -/
+structure ExportGuard where
+  pairs : List (String × String) := []
+  publicNames : Std.HashSet String := {}
+  deriving Inhabited
+
 /-- Replay context for a source-match whose AST_CONTAINS_BINDING anchor has not
 settled yet. Keeping the projected pattern and template here lets resolution
 re-run the original matcher after the named binding becomes concrete. -/
 structure DeferredReplay where
   anchors : Array String
+  exports : ExportGuard := {}
   template : Program
   pattern : Selector.Match.Pattern
   targets : Array Target
@@ -99,6 +106,7 @@ structure ModuleSpec where
   /-- Canonical path from the spec reader, when available. -/
   canonicalPath : Option String := none
   spec : Module
+  sourceExports : List (String × String) := []
   deriving Inhabited
 
 /-- One parsed source program per chunk, shared by every logical module in it.
@@ -398,14 +406,21 @@ private def oneDeclaratorTemplate (template : Program) (parts : Array (Selector.
      additional group targets are free references into other declarators. -/
   return true
 
-private def appendRowsForState (context : SourceContext) (targets : Array Target)
+private def appendRowsForState (context : SourceContext) (targets : Array Target) (exports : ExportGuard)
     (state : Selector.Alpha.State) (rows : Array Selector.Resolution.Row)
-    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Array Selector.Resolution.Row := Id.run do
+    (claim : Option Selector.Source.SourceUnitOrdinal := none) : Except String (Array Selector.Resolution.Row) := do
+  for (name, binding) in exports.pairs do
+    if bindingInRoot state name != some binding then return rows
   let placeRows : Array (Array Selector.Resolution.Place) := match claim with
     | some unit => #[#[{ unit, binding := none }]]
     | none => targetCombinations (targets.map (targetPlaceOptions context state))
   let mut result := rows
   for placeRow in placeRows do
+    if !exports.pairs.isEmpty then
+      for place in placeRow do
+        if let some binding := place.binding then
+          if exports.publicNames.contains binding then
+            throw s!"projected binding {binding} is public; select it by export"
     let free := (Selector.Alpha.freeBindings state).filter fun (name, _) =>
       !(targets.any fun target => target.binding == some name)
     let row : Selector.Resolution.Row := { places := placeRow, free }
@@ -430,7 +445,8 @@ private def positionsForParts (index : SubjectPositionIndex)
 
 private def makeRows (context : SourceContext) (template : Program) (targets : Array Target)
     (freeNames : Array String) (patternParts : Array (Selector.Align.Part Selector.Match.Pattern))
-    (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool) : Except String (Array Selector.Resolution.Row) := do
+    (mode : Selector.Alpha.Mode) (budget : Nat) (claim useIndex : Bool)
+    (exports : ExportGuard) : Except String (Array Selector.Resolution.Row) := do
   checkedPatterns patternParts
   let mut rows : Array Selector.Resolution.Row := #[]
   let mut initial : Selector.Alpha.State := {}
@@ -466,14 +482,14 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         work := work + 1
         match ← Selector.Match.matchTree itemPattern context.subjects[statementNat]! mode initial with
         | none => pure ()
-        | some state => rows := appendRowsForState context targets state rows
+        | some state => rows ← appendRowsForState context targets exports state rows
       else
         for ordinal in matchingUnitsByStatement.getD statement #[] do
           if work >= budget then throw "selector single-declarator match budget exhausted"
           work := work + 1
           match ← Selector.Match.matchTree itemPattern context.unitSubjects[Selector.Source.SourceUnitOrdinal.toNat ordinal]! mode initial with
           | none => pure ()
-          | some state => rows := appendRowsForState context targets state rows
+          | some state => rows ← appendRowsForState context targets exports state rows
   else
     if claim && !(patternParts.back? matches some (.item _)) then
       throw "claim_statement requires a fixed final statement"
@@ -488,8 +504,35 @@ private def makeRows (context : SourceContext) (template : Program) (targets : A
         "selector top-level alignment budget exhausted"
     for alignment in alignments do
       let unit ← if claim then some <$> claimUnit context alignment.positions else pure none
-      rows := appendRowsForState context targets alignment.state rows unit
+      rows ← appendRowsForState context targets exports alignment.state rows unit
   return rows
+
+/-- A trailing local export list constrains identity, not statement position.
+Handle it before pattern projection, which erases export specifiers. -/
+private def exportGuard (template : Program) (source : List (String × String)) (claim : Bool) :
+    Except String (Program × ExportGuard) := do
+  for (node, i) in template.body.zipIdx do
+    match node.item with
+    | .exportAll _ => throw "re-export in selector template"
+    | .exportNamed d =>
+      if d.source.isSome then throw "re-export in selector template"
+      if d.declaration.isSome then continue
+      if claim || i + 1 != template.body.size || d.specifiers.isEmpty then
+        throw "expected a nonempty trailing local export list in a bindings selector"
+      let body := template.body.pop
+      let declared := body.toList.flatMap fun n => Lower.topDefs n.item
+      let mut pairs := []
+      for spec in d.specifiers do
+        let .identifier id := spec.local_ | throw "expected local identifier in export constraint"
+        unless declared.contains id.name do throw s!"export constraint requires a declaration of {id.name}"
+        let pub := Lower.specName spec.exported
+        let some binding := source.lookup pub | throw s!"missing public export {repr pub}"
+        if pairs.any (fun (x, y) => x == id.name || y == binding) then
+          throw s!"conflicting export constraints for {id.name} as {pub}"
+        pairs := (id.name, binding) :: pairs
+      return ({ template with body }, { pairs, publicNames := Std.HashSet.ofList (source.map Prod.snd) })
+    | _ => pure ()
+  return (template, {})
 
 private def makeDraft (chunk : String) (context : SourceContext) (module : ModuleSpec)
     (selectorIndex : Nat) (sourceMatch : SourceMatch) (budget : Nat) (useIndex : Bool) : Except String (Option Draft) := do
@@ -499,6 +542,8 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   let template ← (NativeJs.parse sourceMatch.matchSource
     (allowUninitializedDeclarator := Selector.Project.allowsUninitializedDeclarator)).mapError (fun why =>
     s!"{module.path}: source_matches[{selectorIndex}] match parse: {why}")
+  let (template, exports) ← (exportGuard template module.sourceExports claimStatement).mapError fun why =>
+    s!"{module.path}: source_matches[{selectorIndex}] {why}"
   if claimStatement && template.body.size > 1 &&
       !(Lower.topDefs template.body[template.body.size - 1]!.item).isEmpty then
     throw s!"{module.path}: source_matches[{selectorIndex}] anonymous claim ends in a binding declaration"
@@ -527,6 +572,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
   let anchors := Selector.Project.bindingAnchors pattern
   let deferred := if anchors.isEmpty then none else some {
     anchors
+    exports
     template
     pattern
     targets
@@ -537,7 +583,7 @@ private def makeDraft (chunk : String) (context : SourceContext) (module : Modul
     claim := claimStatement
   }
   let rows ← if anchors.isEmpty then
-    makeRows context template targets freeNames parts mode budget claimStatement useIndex
+    makeRows context template targets freeNames parts mode budget claimStatement useIndex exports
   else pure #[]
   let targets := if claimStatement then
     #[{ exportName := String.singleton '\u0000' ++ s!"claim:{chunk}:{module.path}:{selectorIndex}", binding := none }]
@@ -774,7 +820,7 @@ def settleWithEntities (chunk : ChunkCandidates) :
     let boundPattern ← Selector.Project.bindAnchors data.pattern bindings
     let parts ← patternParts boundPattern
     makeRows context data.template data.targets data.freeNames parts data.mode data.budget
-      data.claim data.useIndex
+      data.claim data.useIndex data.exports
   Selector.Deferred.settleWithEntities (chunk.entities.map (·.entity)) deferred resolveAnchor replay
 
 def settleCandidates (chunk : ChunkCandidates) : Except String (Array Selector.Resolution.Result) :=
