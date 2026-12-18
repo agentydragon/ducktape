@@ -5,7 +5,6 @@ package(default_visibility = ["//agentplane/notification_service:__subpackages__
 go_library(
     name = "subscriptionstore",
     srcs = [
-        "actions.go",
         "claims.go",
         "mailbox_metrics.go",
         "source_schedule.go",
@@ -32,12 +31,10 @@ go_test(
     name = "store_integration_test",
     size = "medium",
     srcs = [
-        "actions_integration_test.go",
         "claims_integration_test.go",
         "creation_contract_integration_test.go",
         "integration_testmain_test.go",
         "mailbox_metrics_integration_test.go",
-        "status_integration_test.go",
         "subscriptions_integration_test.go",
         "wakeups_integration_test.go",
     ],

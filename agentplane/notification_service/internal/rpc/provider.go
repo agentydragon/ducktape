@@ -28,11 +28,11 @@ func (s *Notifications) RunProvider(ctx context.Context, client pb.SessionDispat
 		if err != nil {
 			return nil, err
 		}
-		rows, _, err := s.store.ProviderSubscriptions(ctx, []uuid.UUID{id})
-		if err != nil || len(rows) == 0 {
+		sub, err := s.store.ProviderSubscription(ctx, id)
+		if err != nil || sub == nil {
 			return nil, err
 		}
-		view, err := providerStatusView(rows[0])
+		view, err := providerStatusView(*sub)
 		if err != nil {
 			return nil, err
 		}

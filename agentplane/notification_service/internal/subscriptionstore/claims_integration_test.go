@@ -62,10 +62,12 @@ func (f fixture) source(t *testing.T, claim Claim) *DueSubscription {
 	return due
 }
 
-// makeDue makes the subscription claimable now, as the passing of its deadline does.
-func (f fixture) makeDue(t *testing.T, subscriptionID uuid.UUID) {
-	t.Helper()
-	postgres.Exec(t, f.db, `UPDATE subscription SET next_attempt = now() - interval '1 second', claim_until = now() - interval '1 second' WHERE id = $1`, subscriptionID)
+func TestProviderStatusOmitsLegacySubscription(t *testing.T) {
+	f := newFixture(t, defaultQuotas())
+	legacy := f.subscribe(t, f.body("legacy"))
+	if sub, err := f.ProviderSubscription(t.Context(), legacy.ID); err != nil || sub != nil {
+		t.Fatalf("legacy subscription visible as Dispatcher status: %v, %v", sub, err)
+	}
 }
 
 func requireBetween(t *testing.T, name string, got *time.Time, earliest, latest time.Time) {
