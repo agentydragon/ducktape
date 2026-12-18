@@ -26,6 +26,14 @@ class _Source(BaseSettings):
             "are its deduplicated, compressed input."
         ),
     )
+    max_gets_per_second: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Cap on object GETs started; unset means no cap. Small objects cost the source disk "
+            "seeks more than bytes, which the byte cap barely slows."
+        ),
+    )
 
     @field_validator("prefix")
     @classmethod

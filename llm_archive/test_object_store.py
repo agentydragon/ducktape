@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 import pytest_bazel
 
-from llm_archive.object_store import ByteRateLimiter
+from llm_archive.object_store import RateLimiter
 
 RATE = 1000
 
@@ -27,18 +27,18 @@ def clock() -> FakeClock:
 
 
 @pytest.fixture
-def limiter(clock: FakeClock) -> ByteRateLimiter:
-    return ByteRateLimiter(bytes_per_second=RATE, clock=clock.time, sleep=clock.sleep)
+def limiter(clock: FakeClock) -> RateLimiter:
+    return RateLimiter(per_second=RATE, clock=clock.time, sleep=clock.sleep)
 
 
-def test_holds_reads_to_the_rate_after_a_one_second_burst(clock: FakeClock, limiter: ByteRateLimiter) -> None:
+def test_holds_amounts_to_the_rate_after_a_one_second_burst(clock: FakeClock, limiter: RateLimiter) -> None:
     # The second acquire overdraws the bucket by more than its capacity.
-    for size in (RATE // 2, 3 * RATE, RATE // 2):
-        limiter.acquire(size)
+    for amount in (RATE // 2, 3 * RATE, RATE // 2):
+        limiter.acquire(amount)
     assert clock.slept == pytest.approx(3.0)
 
 
-def test_idle_time_refills_at_most_one_second(clock: FakeClock, limiter: ByteRateLimiter) -> None:
+def test_idle_time_refills_at_most_one_second(clock: FakeClock, limiter: RateLimiter) -> None:
     clock.now += 10
     limiter.acquire(3 * RATE)
     assert clock.slept == pytest.approx(2.0)
