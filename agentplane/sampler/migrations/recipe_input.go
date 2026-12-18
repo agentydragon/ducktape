@@ -51,7 +51,7 @@ func retireRecipeInputBatch(ctx context.Context, tx *sql.Tx) (bool, error) {
 		WHERE a.conversation_id=p.conversation_id AND a.request_position IS NOT NULL
 			AND a.request_position<=COALESCE(p.before_position,p.through_position)
 			AND (a.request_position IS DISTINCT FROM p.before_position OR a.intent_id<p.before_intent)
-		ORDER BY a.request_position DESC,a.intent_id DESC LIMIT 128
+		ORDER BY a.request_position DESC,a.intent_id DESC LIMIT 512
 	) a
 	JOIN sampler_intent i ON i.id=a.intent_id
 	JOIN sampler_request_recipe r USING (step_id,recipe_id);
