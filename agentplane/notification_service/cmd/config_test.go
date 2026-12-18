@@ -440,20 +440,11 @@ func TestReceiverRequiresSVIDTrust(t *testing.T) {
 	}
 }
 
-func TestPolicyServiceIsRequiredWithMutualTLSAsNotificationsToThePolicyController(t *testing.T) {
-	c, err := loadTestConfig(t, requiredFile)
-	if err != nil {
+func TestStartupWithoutRetiredPolicyPeer(t *testing.T) {
+	base, _, _ := strings.Cut(requiredFile, "policy_service:")
+	if _, err := loadTestConfig(t, base); err != nil {
 		t.Fatal(err)
 	}
-	if peer := c.policyService(); peer.Target != "test-policy.invalid:8443" ||
-		peer.TLS.ServerURI != peertls.PolicyControllerURI || peer.TLS.ClientURI != peertls.NotificationsURI {
-		t.Errorf("policy_service was not read: %+v", peer)
-	}
-	base, _, _ := strings.Cut(requiredFile, "policy_service:")
-	configtest.CheckPolicyService(t, peertls.NotificationsURI, peertls.ActionsURI, func(t *testing.T, block string) (string, error) {
-		c, err := loadTestConfig(t, base+block)
-		return c.settings.GetPolicyService().GetTarget(), err
-	})
 }
 
 func TestSettingsIgnoreAdditionsAndRetiredKeys(t *testing.T) {
