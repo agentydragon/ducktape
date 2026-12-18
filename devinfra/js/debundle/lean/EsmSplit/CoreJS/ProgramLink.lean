@@ -150,7 +150,9 @@ theorem Module.scope_eq_indexedScope : @Module.scope = @Module.indexedScope := b
   funext frames m
   simp only [Module.scope, Module.indexedScope, frameIndex_lookup]
 
-def Program.resolveImportCell (P : Program) (frames : List (Nat × List (Name × Addr))) :
+/-- Follow local export aliases through imports until the declaring module supplies
+the live cell. The specification and compiled linker differ only in scope lookup. -/
+def Program.resolveImportCellWith (P : Program) (scope : Module → List (Name × Addr)) :
     Nat → String → Name → Except Abort Addr
   | 0, _, _ => .error (.error .syntax "cyclic re-export of an imported binding")
   | fuel + 1, source, name => do
@@ -158,7 +160,7 @@ def Program.resolveImportCell (P : Program) (frames : List (Nat × List (Name ×
       P.find source | throw (.unknown "model: an import of a module that is not in the program")
     let some x :=
       m.exports.lookup name | throw (.error .syntax s!"the module {source} does not export {name}")
-    if let some a := (m.scope frames).lookup x then
+    if let some a := (scope m).lookup x then
       return a
     let request :=
       m.imports.findSome? fun i =>
@@ -166,7 +168,11 @@ def Program.resolveImportCell (P : Program) (frames : List (Nat × List (Name ×
           (i.source, publicName)
     let some (provider, publicName) :=
       request | throw (.error .syntax s!"the export {name} of {source} is unbound")
-    P.resolveImportCell frames fuel provider publicName
+    P.resolveImportCellWith scope fuel provider publicName
+
+def Program.resolveImportCell (P : Program) (frames : List (Nat × List (Name × Addr))) :
+    Nat → String → Name → Except Abort Addr :=
+  P.resolveImportCellWith (Module.scope frames)
 
 /-- Named imports and local export lists alias the original declaration's cell. A resolution
 can visit each (module, public name) at most once before repeating the same request forever.
@@ -180,7 +186,7 @@ theorem Program.importCell_local {P : Program} {frames : List (Nat × List (Name
     {source : String} {name x : Name} {m : Module} {a : Addr} (hmod : P.find source = some m)
     (hexp : m.exports.lookup name = some x) (hcell : (m.scope frames).lookup x = some a) :
     P.importCell frames source name = .ok a := by
-  simp only [Program.importCell, Program.resolveImportCell, hmod, hexp, hcell]
+  simp only [Program.importCell, Program.resolveImportCell, Program.resolveImportCellWith, hmod, hexp, hcell]
   rfl
 
 def Program.importCells (P : Program) (frames : List (Nat × List (Name × Addr))) (source : String) :
@@ -222,30 +228,12 @@ private theorem Module.scope_eq_scopeIn (frames : List (Nat × List (Name × Add
   simp only [Module.scope, Module.scopeIn, frameIndex_lookup]
 
 def Program.resolveImportCellIn (P : Program) (index : Std.HashMap Nat (List (Name × Addr))) :
-    Nat → String → Name → Except Abort Addr
-  | 0, _, _ => .error (.error .syntax "cyclic re-export of an imported binding")
-  | fuel + 1, source, name => do
-    let some m :=
-      P.find source | throw (.unknown "model: an import of a module that is not in the program")
-    let some x :=
-      m.exports.lookup name | throw (.error .syntax s!"the module {source} does not export {name}")
-    if let some a := (m.scopeIn index).lookup x then
-      return a
-    let request :=
-      m.imports.findSome? fun i =>
-        (i.names.find? (fun (_, localName) => localName == x)).map fun (publicName, _) =>
-          (i.source, publicName)
-    let some (provider, publicName) :=
-      request | throw (.error .syntax s!"the export {name} of {source} is unbound")
-    P.resolveImportCellIn index fuel provider publicName
+    Nat → String → Name → Except Abort Addr :=
+  P.resolveImportCellWith (Module.scopeIn index)
 
 private theorem Program.resolveImportCell_eq_in (P : Program) (frames : List (Nat × List (Name × Addr))) :
-    ∀ fuel source name,
-      P.resolveImportCell frames fuel source name = P.resolveImportCellIn (frameIndex frames) fuel source name
-  | 0, _, _ => rfl
-  | fuel + 1, source, name => by
-    simp only [Program.resolveImportCell, Program.resolveImportCellIn, Module.scope_eq_scopeIn,
-      Program.resolveImportCell_eq_in P frames fuel] <;> rfl
+    P.resolveImportCell frames = P.resolveImportCellIn (frameIndex frames) :=
+  congrArg P.resolveImportCellWith (funext (Module.scope_eq_scopeIn frames))
 
 def Program.importCellsIn (P : Program) (index : Std.HashMap Nat (List (Name × Addr)))
     (fuel : Nat) (source : String) : List (Name × Name) → Except Abort (List (Name × Addr))
