@@ -19,14 +19,6 @@ pytest_plugins = ("agentplane.system_tests.deployment.pytest_plugin", "agentplan
 
 @pytest.mark.scripted_model
 @pytest.mark.timeout(600)
-async def test_dispatcher_central_setup_tool_and_retained_answer(cluster: Cluster, scripted: ScriptedUpstream) -> None:
-    await central_sampler.dispatcher_central_setup_tool_and_retained_answer(
-        cluster, scripted, Executor(template=POD_TEMPLATE, cwd="/state/workspaces/central-acceptance")
-    )
-
-
-@pytest.mark.scripted_model
-@pytest.mark.timeout(600)
 async def test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume(
     cluster: Cluster, native_platform: NativePlatformClients, scripted: ScriptedUpstream
 ) -> None:

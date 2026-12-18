@@ -2,35 +2,23 @@
 
 import asyncio
 import json
-from contextlib import aclosing
-from pathlib import Path
 from uuid import uuid4
-
-import pytest
 
 from agentplane.environments.v1 import environment_service_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.native.codex.testing import responses_sse
 from agentplane.proto import event_pb2, identity_pb2, session_pb2
 from agentplane.session_dispatcher.dispatcher.api.session import session_dispatcher_pb2
-from agentplane.system_tests.driver.central_sampler import (
-    MODEL,
-    CentralStack,
-    capture_sampler_diagnostics,
-    central_stack,
-)
+from agentplane.system_tests.driver.central_sampler import MODEL, capture_sampler_diagnostics, central_stack
 from agentplane.system_tests.driver.cluster import Cluster
-from agentplane.system_tests.driver.environment_records import sandbox_record
 from agentplane.system_tests.driver.environment_transport import EnvironmentServiceClient
 from agentplane.system_tests.driver.executor import Executor
 from agentplane.system_tests.driver.native_sandbox import wait_until_running
 from agentplane.system_tests.driver.sandbox import SANDBOX_READY_SECONDS
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
-from agentplane.system_tests.driver.tracing import tracer
 from agentplane.system_tests.scenarios.session import (
     assert_single_command_settlement,
     create_exact_codex_session,
-    follow_history_entries,
     read_thread_entities,
     start_codex_turn,
     submit_exact_input,
@@ -40,299 +28,8 @@ from agentplane.system_tests.scenarios.session import (
     wait_for_turn_status,
 )
 from agentplane.testing.codex_model import CodexModel
-from agentplane.testing.scripted_model import Reasoning, ShellCall, Text
+from agentplane.testing.scripted_model import ShellCall, Text
 from devinfra.testing.undeclared_outputs import undeclared_outputs_dir
-
-
-def _verify_pod_executor(output: str) -> None:
-    assert "prepared-on-executor\n" in output
-    assert "tool-on-executor\n" in output
-    assert "CENTRAL_EXECUTOR_OK\n" in output
-
-
-async def _capture_session_diagnostics(
-    cluster: Cluster, deployed: CentralStack, session_id: str, command_id: str, admission: str, *, phase: str
-) -> None:
-    """Retain sampler, History, Sandbox, and full event evidence for a Session."""
-    with tracer.start_as_current_span("system_test.sampler.diagnostics"):
-        diagnostic: dict[str, object] = {
-            "phase": phase,
-            "session_id": session_id,
-            "command_id": command_id,
-            "dispatcher_admission": admission,
-        }
-        try:
-            pod_artifacts = await capture_sampler_diagnostics(cluster)
-            diagnostic["sampler_pod_artifacts"] = str(pod_artifacts.relative_to(undeclared_outputs_dir()))
-        except Exception as error:
-            diagnostic["sampler_pod_artifacts_error"] = repr(error)
-        try:
-            diagnostic["sampler_session"] = str(await deployed.sampler_session_status(session_id))
-        except Exception as error:
-            diagnostic["sampler_session_error"] = repr(error)
-        try:
-            summary = await deployed.history.get_session_summary(session_id)
-            diagnostic["history_summary"] = str(summary)
-        except Exception as error:
-            diagnostic["history_summary_error"] = repr(error)
-        try:
-            events = await deployed.history.read_session_events(session_id, limit=1000)
-            diagnostic["history_events"] = [
-                {
-                    "cursor": entry.cursor,
-                    "source_id": entry.origin.source_id,
-                    "sequence": entry.origin.sequence,
-                    "kind": entry.event.WhichOneof("observation"),
-                    "event": str(entry.event),
-                }
-                for entry in events.entries
-            ]
-
-        except Exception as error:
-            diagnostic["history_events_error"] = repr(error)
-        try:
-            sandbox_state = await sandbox_record(cluster, deployed.sandbox)
-            assert sandbox_state is not None, f"{deployed.sandbox} has no record"
-            diagnostic["sandbox"] = {
-                "name": sandbox_state["metadata"]["name"],
-                "uid": sandbox_state["metadata"]["uid"],
-                "status": sandbox_state.get("status", {}),
-            }
-        except Exception as error:
-            diagnostic["sandbox_error"] = repr(error)
-        try:
-            diagnostic["cluster_services_endpoints_pods"] = json.loads(
-                await cluster.kubectl("get", "services,endpointslices,pods", "-o", "json")
-            )
-        except Exception as error:
-            diagnostic["cluster_services_endpoints_pods_error"] = repr(error)
-        for component in ("sessions", "history-service"):
-            try:
-                diagnostic[f"{component}_logs"] = await cluster.kubectl(
-                    "logs", f"deployment/{component}", "--all-containers", "--tail=100", "--since=10m"
-                )
-            except Exception as error:
-                diagnostic[f"{component}_logs_error"] = repr(error)
-        (undeclared_outputs_dir() / f"central-sampler-session-diagnostics-{session_id}.json").write_text(
-            json.dumps(diagnostic, indent=2) + "\n"
-        )
-
-
-async def _sampler_code_mode_host_pid(cluster: Cluster, deployed: CentralStack) -> tuple[Path, str]:
-    """Read the shared host PID through the sampler Pod's existing diagnostic EmptyDir."""
-    pod = json.loads(await cluster.kubectl("get", "pod", deployed.sampler_pod_name, "-o", "json"))
-    pod_uid = pod["metadata"]["uid"]
-    pid_file = Path(f"/var/lib/kubelet/pods/{pod_uid}/volumes/kubernetes.io~empty-dir/logs/code-mode-host.pid")
-    pid = await asyncio.to_thread(pid_file.read_text)
-    pid = pid.strip()
-    assert pid.isdecimal(), f"invalid code-mode host PID {pid!r}"
-    return pid_file, pid
-
-
-async def _read_code_mode_host_pid(pid_file: Path) -> str:
-    return (await asyncio.to_thread(pid_file.read_text)).strip()
-
-
-async def dispatcher_central_setup_tool_and_retained_answer(
-    cluster: Cluster, scripted: ScriptedUpstream, executor: Executor
-) -> None:
-    template, cwd = executor.template, executor.cwd
-    session_id, command_id = str(uuid4()), str(uuid4())
-    interrupted_session_id, interrupted_command_id = str(uuid4()), str(uuid4())
-    prompt = "Read the setup marker and report the result."
-    reasoning = "I will read the marker created during setup."
-    answer = "The executor returned prepared-on-executor."
-    async with central_stack(cluster, template=template) as deployed:
-        model = scripted.session_model(session_id, session_pb2.HARNESS_CODEX)
-        assert isinstance(model, CodexModel)
-        interrupted_model = scripted.session_model(interrupted_session_id, session_pb2.HARNESS_CODEX)
-        assert isinstance(interrupted_model, CodexModel)
-        interrupted_created = await create_exact_codex_session(
-            deployed, interrupted_session_id, cwd=cwd, setup_script=":\n"
-        )
-        assert interrupted_created.session.placement.central_sampler_v1.executor_environment.uid == deployed.sandbox_uid
-        interrupted_input = await submit_exact_input(
-            deployed,
-            interrupted_session_id,
-            command_id=interrupted_command_id,
-            text="Start a long-running executor command and keep this turn active.",
-        )
-        assert interrupted_input.dispatch.command_id == interrupted_command_id
-        await wait_for_setup(deployed, interrupted_session_id)
-        interrupted_request = await interrupted_model.request()
-        assert interrupted_request.native.client_metadata.session_id == interrupted_session_id
-        assert interrupted_request.native.code_mode
-        async with interrupted_request._exchange as exchange:
-            await exchange.send(
-                *responses_sse.response_stream(
-                    [
-                        responses_sse.Reasoning(
-                            "I will keep this executor command running until the turn is interrupted.",
-                            "test-opaque-interrupted-session-reasoning",
-                        ),
-                        responses_sse.CustomToolCall(
-                            "long-lived-executor-cell",
-                            "exec",
-                            # exec_command yields after at most 30s; keep polling so the cell
-                            # stays live for the whole command.
-                            '// @exec: {"yield_time_ms": 1}\n'
-                            'let result = await tools.exec_command({"cmd":"sleep 120"});\n'
-                            "while (result.session_id !== undefined) {\n"
-                            "  result = await tools.write_stdin("
-                            '{"session_id": result.session_id, "yield_time_ms": 300000});\n'
-                            "}",
-                        ),
-                    ],
-                    model=MODEL,
-                ).events
-            )
-        await wait_for_execution_progress(
-            deployed,
-            interrupted_session_id,
-            event_pb2.ExecutionProgress.KIND_CELL,
-            event_pb2.ExecutionProgress.PHASE_LIVE,
-        )
-        host_pid_file, host_pid = await _sampler_code_mode_host_pid(cluster, deployed)
-        # Hold A's yielded continuation while B runs through its separate Session queue.
-        continuation = await interrupted_model.request()
-        assert continuation.native.client_metadata.session_id == interrupted_session_id
-        await interrupted_model.hold(continuation)
-
-        created = await create_exact_codex_session(
-            deployed,
-            session_id,
-            cwd=cwd,
-            setup_script="printf 'prepared-on-executor\\n' > prepared.txt\nprintf 'setup-on-executor\\n'\n",
-        )
-        assert created.session.placement.central_sampler_v1.executor_environment.uid == deployed.sandbox_uid
-        submitted = await submit_exact_input(deployed, session_id, command_id=command_id, text=prompt)
-        assert submitted.dispatch.command_id == command_id
-        changes = deployed.dispatcher.WatchDispatches(
-            session_dispatcher_pb2.WatchDispatchesRequest(
-                filter=session_dispatcher_pb2.DispatchFilter(session_id=session_id)
-            ),
-            timeout=60,
-        )
-        admission = ""
-        try:
-            async for change in changes:
-                if not change.HasField("dispatch"):
-                    continue
-                delivery = change.dispatch
-                if delivery.state not in session_dispatcher_pb2.DeliveryState.values():
-                    delivery.state = session_dispatcher_pb2.DELIVERY_STATE_UNKNOWN
-                assert delivery.state not in (
-                    session_dispatcher_pb2.DELIVERY_STATE_FAILED,
-                    session_dispatcher_pb2.DELIVERY_STATE_UNKNOWN,
-                ), delivery
-                if delivery.state == session_dispatcher_pb2.DELIVERY_STATE_RUNNER_ADMITTED:
-                    assert delivery.admission.event.command_admitted.command.submit_input.text == prompt
-                    assert delivery.environment_uid == deployed.sandbox_uid
-                    admission = str(delivery)
-                    break
-            else:
-                pytest.fail("Dispatcher watch ended before central admission")
-        finally:
-            changes.cancel()
-        try:
-            await wait_for_setup(deployed, session_id)
-            request = await model.request()
-        except Exception:
-            await _capture_session_diagnostics(
-                cluster, deployed, session_id, command_id, admission, phase="setup_or_initial_model_request"
-            )
-            raise
-        assert request.model == MODEL
-        assert request.native.client_metadata.session_id == session_id
-        assert prompt in request.user_texts
-        tool_command = (
-            "set -eu; sleep 10; cat prepared.txt; printf 'tool-on-executor\\n' | tee result.txt; "
-            "printf 'CENTRAL_EXECUTOR_OK\\n'"
-        )
-        try:
-            await model.reply(request, Reasoning(reasoning), ShellCall("read-prepared-marker", tool_command))
-            # Require the executor process to be running before interrupting Session A; B's shell
-            # command sleeps for ten seconds so it can finish and return its real-executor output.
-            await wait_for_execution_progress(
-                deployed,
-                session_id,
-                event_pb2.ExecutionProgress.KIND_PROCESS,
-                event_pb2.ExecutionProgress.PHASE_RUNNING,
-            )
-            assert await _read_code_mode_host_pid(host_pid_file) == host_pid
-            interruption = await deployed.dispatcher.InterruptTurn(
-                session_dispatcher_pb2.InterruptTurnRequest(
-                    command_id=str(uuid4()), session_id=interrupted_session_id, turn_id=interrupted_command_id
-                ),
-                timeout=15,
-            )
-            assert interruption.dispatch.state == session_dispatcher_pb2.DELIVERY_STATE_QUEUED_IN_DISPATCHER
-            await wait_for_turn_status(
-                deployed, interrupted_session_id, interrupted_command_id, event_pb2.TURN_STATUS_INTERRUPTED
-            )
-            assert await _read_code_mode_host_pid(host_pid_file) == host_pid
-            request = await model.request()
-            (tool_output,) = request.tool_outputs
-            output = "\n".join(tool_output.blocks)
-            assert "CENTRAL_EXECUTOR_OK" in output
-            _verify_pod_executor(output)
-            assert any(item.encrypted_content for item in request.native.reasoning)
-            await model.reply(request, Text(answer))
-        except Exception as error:
-            try:
-                await _capture_session_diagnostics(
-                    cluster, deployed, session_id, command_id, admission, phase="tool_result_model_request"
-                )
-            except Exception as diagnostic_error:
-                error.add_note(f"Could not capture central sampler diagnostics: {diagnostic_error!r}")
-            raise
-        async with asyncio.timeout(30), aclosing(follow_history_entries(deployed, session_id)) as entries:
-            async for terminal in entries:
-                if terminal.event.HasField("turn_completed"):
-                    assert terminal.event.turn_completed.turn_id == command_id
-                    assert terminal.event.turn_completed.status == event_pb2.TURN_STATUS_COMPLETED
-                    break
-            else:
-                pytest.fail("History stream ended before completion")
-        host_status = await deployed.sampler_session_status(session_id)
-        assert host_status.central_sampler_v1.setup == session_pb2.SETUP_STATE_SUCCEEDED
-        summary = await wait_for_history_fold(deployed, session_id, terminal.cursor)
-        assert summary.environment_uid == deployed.sandbox_uid
-        assert summary.attached.session_id == session_id
-        assert summary.last_turn_status == event_pb2.TURN_STATUS_COMPLETED
-        retained = await deployed.history.read_session_events(session_id, limit=1000)
-        assert retained.feed_state.attached.incarnation_uid == deployed.incarnation_uid
-        assert any(entry.origin == terminal.origin and entry.event == terminal.event for entry in retained.entries)
-        finished = [entry for entry in retained.entries if entry.event.HasField("setup_finished")]
-        assert len(finished) == 1
-        assert finished[0].event.setup_finished.exit_code == 0
-        setup_stdout = b"".join(entry.event.setup_output.stdout for entry in retained.entries)
-        if setup_stdout != b"setup-on-executor\n":
-            await _capture_session_diagnostics(
-                cluster, deployed, session_id, command_id, admission, phase="setup_stdout_assertion"
-            )
-        assert setup_stdout == b"setup-on-executor\n"
-        (undeclared_outputs_dir() / "central-sampler-k3s.json").write_text(
-            json.dumps(
-                {
-                    "session_id": session_id,
-                    "command_id": command_id,
-                    "sandbox": deployed.sandbox,
-                    "sandbox_uid": deployed.sandbox_uid,
-                    "incarnation_uid": deployed.incarnation_uid,
-                    "template": template,
-                    "tool_output": output,
-                    "gateway_target": deployed.gateway_target,
-                    "source_id": terminal.origin.source_id,
-                    "terminal_cursor": terminal.cursor,
-                    "folded_through": summary.folded_through,
-                    "setup_state": session_pb2.SetupState.Name(host_status.central_sampler_v1.setup),
-                    "passed": True,
-                },
-                indent=2,
-            )
-            + "\n"
-        )
 
 
 async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
@@ -461,23 +158,12 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
             )
         request = await model.request()
         assert request.native.client_metadata.session_id == session_id
-        resumed_tool_outputs = [output for output in request.tool_outputs if output.call_id == "run-resumed-process"]
+        exec_output = next(output for output in request.tool_outputs if output.call_id == "run-resumed-process")
         await model.reply(request, Text("The resumed executor retained the workspace and completed the new command."))
         terminal = await wait_for_turn_status(deployed, session_id, resumed_command_id, event_pb2.TURN_STATUS_COMPLETED)
 
         host_status = await deployed.sampler_session_status(session_id)
-        # A rebind before the model call emits a developer notice. During the call
-        # the same notice follows its result as an additional tool output.
-        exec_output, *later_outputs = resumed_tool_outputs
         exec_output_text = "\n".join(exec_output.blocks)
-        prefix = "The execution Sandbox changed incarnation"
-        notices = [line for line in request.system_text.splitlines() if line.startswith(prefix)]
-        notices.extend("\n".join(output.blocks) for output in later_outputs)
-        assert len(notices) == 1, notices
-        assert notices[0].startswith(
-            f"{prefix} from {previous_incarnation} to {resumed.kubernetes_diagnostics.pod.uid} "
-            f"while retaining Sandbox UID {deployed.sandbox_uid}"
-        ), notices
         assert exec_output_text.startswith("Script completed\n"), exec_output_text
         _, separator, result_json = exec_output_text.partition("Output:\n")
         assert separator, f"exec result omitted the output envelope: {exec_output_text!r}"
@@ -508,7 +194,6 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
                     "resumed_incarnation_uid": resumed.kubernetes_diagnostics.pod.uid,
                     "first_command_id": first_command_id,
                     "resumed_command_id": resumed_command_id,
-                    "model_visible_notice": "The execution Sandbox changed incarnation",
                     "workspace_output": result["output"],
                     "passed": True,
                 },

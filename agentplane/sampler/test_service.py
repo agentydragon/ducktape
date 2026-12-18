@@ -1478,6 +1478,57 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
         assert (await turn_completed(stub, request.session_id, "notify")).status == event_pb2.TURN_STATUS_COMPLETED
 
 
+async def test_interrupt_preserves_another_sessions_live_command(
+    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
+) -> None:
+    first = create_request(tmp_path)
+    second = create_request(tmp_path)
+    second.session_id = "ad901ef2-5cf6-443a-b456-f15fa74c9b07"
+    async with service(config) as stub:
+        for request in (first, second):
+            await stub.harness_host.CreateSession(request, timeout=10)
+        await submit_input(stub, session_id=first.session_id, command_id="first", text="Start a long cell.")
+        async with await endpoint.next() as exchange:
+            source = '// @exec: {"yield_time_ms": 10}\nawait new Promise(() => {});'
+            await exchange.send(
+                *response_stream([CustomToolCall("pending", "exec", source)], model="test-model").events
+            )
+
+        # Hold the first Session's next sampling step while the second starts a command.
+        async with await endpoint.next() as held:
+            assert "Script running" in json.dumps(tool_outputs(held.request.body))
+            await submit_input(stub, session_id=second.session_id, command_id="second", text="Wait for release.")
+            async with await endpoint.next() as exchange:
+                source = (
+                    '// @exec: {"yield_time_ms": 30000}\n'
+                    'const result = await tools.exec_command({cmd: "touch started; '
+                    'while [ ! -e release ]; do sleep 0.05; done; echo survived", yield_time_ms: 30000});\n'
+                    "text(result.output);"
+                )
+                await exchange.send(
+                    *response_stream([CustomToolCall("live", "exec", source)], model="test-model").events
+                )
+            try:
+                async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+                    with attempt:
+                        assert (tmp_path / "started").exists()
+                await stub.harness_host.InterruptTurn(
+                    harness_host_pb2.InterruptTurnRequest(
+                        session_id=first.session_id, command_id="stop", turn_id="first"
+                    ),
+                    timeout=10,
+                )
+                assert (
+                    await turn_completed(stub, first.session_id, "first")
+                ).status == event_pb2.TURN_STATUS_INTERRUPTED
+            finally:
+                (tmp_path / "release").touch()
+        async with await endpoint.next() as exchange:
+            assert "survived" in json.dumps(dict(tool_outputs(exchange.request.body))["live"])
+            await exchange.send(*response_stream([Message("done")], model="test-model").events)
+        assert (await turn_completed(stub, second.session_id, "second")).status == event_pb2.TURN_STATUS_COMPLETED
+
+
 async def test_interrupt_discards_queued_notify_output(
     endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:

@@ -76,18 +76,15 @@ py_library(
         "//agentplane/session_dispatcher/dispatcher/api/session:session_dispatcher_pb2",
         "//agentplane/system_tests/driver:central_sampler",
         "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:environment_records",
         "//agentplane/system_tests/driver:environment_transport",
         "//agentplane/system_tests/driver:executor",
         "//agentplane/system_tests/driver:native_sandbox",
         "//agentplane/system_tests/driver:sandbox",
         "//agentplane/system_tests/driver:scripted_upstream",
-        "//agentplane/system_tests/driver:tracing",
         "//agentplane/testing:codex_model",
         "//agentplane/testing:scripted_model",
         "//devinfra/testing:undeclared_outputs",
         "@pypi//protobuf",
-        "@pypi//pytest",
     ],
 )
 
@@ -482,29 +479,6 @@ py_library(
         "//agentplane/system_tests/driver:tls",
         "//agentplane/system_tests/driver:workload_registrations",
         "@pypi//protobuf",
-    ],
-)
-
-py_library(
-    name = "runtime_proxy",
-    srcs = ["runtime_proxy.py"],
-    deps = [
-        "//agentplane/app/testing:client",
-        "//agentplane/env/runtime/control:environment_runtime_pb2_grpc",
-        "//agentplane/environments/v1:environment_service_pb2",
-        "//agentplane/environments/v1:environment_service_pb2_grpc",
-        "//agentplane/grpc:calls",
-        "//agentplane/harness_host:harness_host_pb2",
-        "//agentplane/harness_host:harness_host_pb2_grpc",
-        "//agentplane/proto:session_pb2",
-        "//agentplane/session_dispatcher:api",
-        "//agentplane/system_tests/driver:cluster",
-        "//agentplane/system_tests/driver:dispatcher_transport",
-        "//agentplane/system_tests/driver:native_auth",
-        "//agentplane/system_tests/driver:tls",
-        "@pypi//grpcio",
-        "@pypi//protobuf",
-        "@pypi//pytest",
     ],
 )
 

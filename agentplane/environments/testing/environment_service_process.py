@@ -131,6 +131,7 @@ async def run_environment_service(
     runtime_proxy: bool = True,
     assignment_timeout_s: int = 30,
     actions_delegation: bool = False,
+    runtime_proxy_readers: Sequence[str] = (APP_URI, GATEWAY_SESSIONS_URI),
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
 ) -> AsyncIterator[EnvironmentServiceProcess]:
@@ -167,7 +168,6 @@ async def run_environment_service(
         # The Session Dispatcher reads its Sandbox inventory here, and the Policy Controller its Sandbox checks, as in
         # deployment.
         service_readers = tuple(dict.fromkeys((*service_callers, GATEWAY_SESSIONS_URI, POLICY_CONTROLLER_URI)))
-        runtime_proxy_readers = (APP_URI, GATEWAY_SESSIONS_URI)
         runtime_callers = tuple(
             dict.fromkeys(
                 (

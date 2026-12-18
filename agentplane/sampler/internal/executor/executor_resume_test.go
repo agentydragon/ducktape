@@ -105,7 +105,8 @@ func TestExecutorContinuesAfterSameSandboxResumes(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if strings.Count(string(wire), "execution Sandbox changed incarnation") != 1 {
+				const notice = "The execution Sandbox changed incarnation from original to replacement while retaining Sandbox UID sandbox-uid"
+				if strings.Count(string(wire), "execution Sandbox changed incarnation") != 1 || !strings.Contains(string(wire), notice) {
 					t.Fatalf("expected one model notice: %s", wire)
 				}
 				if retained {
