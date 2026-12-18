@@ -129,12 +129,15 @@ spec:
             - matchers:
                 - alertname =~ "CDIStorageProfilesIncomplete|KubeVersionMismatch|NodeFilesystemAlmostOutOfSpace|TanaMcpFacadeProbeStale|CPUThrottlingHigh|KubeQuotaFullyUsed|KubeContainerWaiting|NodeMemoryMajorPagesFaults"
               receiver: "null"
+            - matchers:
+                - alertname = KubeJobFailed
+              receiver: "null"
             - group_by:
                 - alertname
                 - namespace
               group_interval: 1h
               matchers:
-                - alertname =~ "KubeJobFailed|KubePodNotReady|KubePodCrashLooping"
+                - alertname =~ "KubePodNotReady|KubePodCrashLooping"
               receiver: ntfy
             - matchers:
                 - alertname =~ "AlertmanagerClusterFailedToSendAlerts|AlertmanagerFailedToSendAlerts"
