@@ -71,3 +71,18 @@ tests:
         exp_samples:
           - labels: ALERTS{alertname="AlloyNodeUnavailable",alertstate="firing",node="rugged",severity="warning"}
             value: 1
+
+  - name: isolated sync failure clears but repeated five-minute failures alert
+    interval: 1m
+    input_series:
+      - series: mimir_rules_events_failed_total{job="alloy",type="sync-mimir"}
+        values: 0 1+0x14 2+0x4 3+0x4 4+0x4 5+0x4
+    promql_expr_test:
+      - expr: ALERTS{alertname="AlloyRuleSyncFailing",alertstate="firing"}
+        eval_time: 16m
+        exp_samples: []
+      - expr: ALERTS{alertname="AlloyRuleSyncFailing",alertstate="firing"}
+        eval_time: 32m
+        exp_samples:
+          - labels: ALERTS{alertname="AlloyRuleSyncFailing",alertstate="firing",severity="warning"}
+            value: 1

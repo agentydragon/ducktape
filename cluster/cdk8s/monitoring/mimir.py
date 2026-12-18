@@ -142,6 +142,9 @@ def _values() -> dict[str, object]:
                     # only symptom was a 5-minutely error in the Alloy log.
                     # Headroom, not unlimited (0 disables), so a runaway group still trips.
                     "ruler_max_rules_per_rule_group": 60,
+                    # Alloy now syncs 73 groups. The default 70 rejects new groups even
+                    # when every group is below the individual rule count limit.
+                    "ruler_max_rule_groups_per_tenant": 120,
                 },
             }
         },

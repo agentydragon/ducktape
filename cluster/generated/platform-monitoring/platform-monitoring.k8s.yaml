@@ -886,6 +886,14 @@ spec:
             severity: none
     - name: roaming-node-workload-alerts
       rules:
+        - alert: AlloyRuleSyncFailing
+          annotations:
+            description: PrometheusRules may be missing from the ruler. Check Alloy mimir.rules.kubernetes errors and Mimir tenant limits.
+            summary: Alloy repeatedly failed to synchronize rules to Mimir
+          expr: sum(increase(mimir_rules_events_failed_total{job="alloy",type="sync-mimir"}[10m])) > 0
+          for: 15m
+          labels:
+            severity: warning
         - alert: AlloyNodeUnavailable
           annotations:
             description: This Ready node has no Ready alloy-node pod successfully scraping and forwarding its own metrics. Offline nodes are excluded.
