@@ -17616,24 +17616,6 @@ data:
       - spiffe://agentplane/crossplane-provider-agentplane
     policy_manager_services:
       - spiffe://agentplane/crossplane-provider-agentplane
-    workload_reader_namespaces:
-      spiffe://agentplane/actions:
-        - agentplane-staging
-        - haku-sandbox
-      spiffe://agentplane/egress-proxy:
-        - agentplane-staging
-        - haku-gitlab-ci
-        - haku-sandbox
-      spiffe://agentplane/history-ingress:
-        - agentplane-staging
-      spiffe://agentplane/llm-ingress:
-        - agentplane-staging
-      spiffe://agentplane/notifications:
-        - agentplane-staging
-      spiffe://agentplane/sandbox-controller:
-        - agentplane-staging
-      spiffe://agentplane/sessions:
-        - agentplane-staging
     workload_writer_namespaces:
       sandbox_controller:
         - agentplane-staging
@@ -17648,6 +17630,31 @@ data:
       spiffe://agentplane/mcp-edge: CLAIM_OWNER_KIND_CONNECTION
       spiffe://agentplane/sandbox-controller: CLAIM_OWNER_KIND_SANDBOX
       spiffe://agentplane/sessions: CLAIM_OWNER_KIND_SESSION
+    workload_reader_scopes:
+      spiffe://agentplane/actions:
+        namespaces:
+          - agentplane-staging
+          - haku-sandbox
+      spiffe://agentplane/egress-proxy:
+        namespaces:
+          - agentplane-staging
+          - haku-gitlab-ci
+          - haku-sandbox
+      spiffe://agentplane/history-ingress:
+        namespaces:
+          - agentplane-staging
+      spiffe://agentplane/llm-ingress:
+        namespaces:
+          - agentplane-staging
+      spiffe://agentplane/notifications:
+        namespaces:
+          - agentplane-staging
+      spiffe://agentplane/sandbox-controller:
+        namespaces:
+          - agentplane-staging
+      spiffe://agentplane/sessions:
+        namespaces:
+          - agentplane-staging
     kubernetes:
       subject_namespaces:
         - agentplane-staging
