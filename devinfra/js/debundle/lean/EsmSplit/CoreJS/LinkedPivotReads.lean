@@ -190,31 +190,17 @@ theorem CheckedReads.prefix {W : World} {ready : State W} {pre crossed : List Li
     {pivot : LinkedUnit} {reads : List Addr} {A : HeapNode → Prop}
     (checks : CheckedReads ready pre crossed pivot reads A)
     (n : Nat) : ∀ t, runUnits n pre ready = .ok () t → ReadsAccess reads A t := by
-  have prefixKeep :
-      ∀ us : List LinkedUnit, (∀ u ∈ us, u ∈ pre) →
-        ∀ (s t : State W), ReadsAccess reads A s → runUnits n us s = .ok () t →
-          ReadsAccess reads A t := by
-    intro us
-    induction us with
-    | nil =>
-      intro _ s t hs run
-      cases run
-      exact hs
-    | cons u us ih =>
-      intro inPre s t hs run
-      obtain ⟨flow, mid, step, tail⟩ := bind_ok run
-      have hu := inPre u List.mem_cons_self
-      refine ih (fun v hv => inPre v (List.mem_cons_of_mem _ hv)) mid t ?_ tail
-      refine ⟨(checks.pivot.step (List.mem_append_left _ hu) hs.1 step).1, fun a ha => ?_⟩
-      let region := checks.regions a ha
-      rcases region.pre u hu with isolated | ⟨owner, owns⟩
-      · exact isolated_access region.nonzero isolated (hs.2 a ha) step
-      · have before := hs.2 a ha
-        rw [← owner] at before ⊢
-        exact owns.access before step
-  exact fun t run =>
-    prefixKeep pre (fun _ h => h) ready t
-      ⟨checks.pivot.access, fun a ha => (checks.regions a ha).access⟩ run
+  intro t run
+  refine runUnits_preserve (P := ReadsAccess reads A) n pre ?_
+    ⟨checks.pivot.access, fun a ha => (checks.regions a ha).access⟩ run
+  intro u hu s next f hs step
+  refine ⟨(checks.pivot.step (List.mem_append_left _ hu) hs.1 step).1, fun a ha => ?_⟩
+  let region := checks.regions a ha
+  rcases region.pre u hu with isolated | ⟨owner, owns⟩
+  · exact isolated_access region.nonzero isolated (hs.2 a ha) step
+  · have before := hs.2 a ha
+    rw [← owner] at before ⊢
+    exact owns.access before step
 
 /-- A crossed unit leaves the pivot's region and the read bindings as they are. -/
 theorem CheckedReads.frame {W : World} {ready : State W} {pre crossed : List LinkedUnit}

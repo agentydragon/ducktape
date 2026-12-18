@@ -5,13 +5,13 @@ import Operations.Graph
 import Operations.GraphRealization
 import Operations.GraphTrace
 import Operations.RegistrationReadback
+import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.ConstructedOutput
 import EsmSplit.ESTreeEmit
 import EsmSplit.ModuleFiles
 import Operations.NormalExport
 import Operations.RegistrationFrame
 import Operations.MachineLocalThrow
-import EsmSplit.CoreJS.ExactProjectedSwap
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations

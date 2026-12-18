@@ -3,6 +3,7 @@ module
 import Operations.PropertyReadAudit
 import Operations.StartupTransfer
 import Operations.JointPlacement
+import EsmSplit.CoreJS.AppendExchangeReplay
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

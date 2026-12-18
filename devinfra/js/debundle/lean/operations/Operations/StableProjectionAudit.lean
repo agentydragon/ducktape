@@ -2,6 +2,7 @@ module
 
 public import Operations.StableRead
 import Operations.LexicalExchange
+import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.StableIntrinsic
 
 public section

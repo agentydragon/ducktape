@@ -5,7 +5,6 @@ public import EsmSplit.CoreJS.ClassAliasOwnerShape
 public import EsmSplit.CoreJS.ClassBindingAccess
 public import EsmSplit.CoreJS.ClassMethodFrame
 public import EsmSplit.CoreJS.LinkedPivotInit
-public import EsmSplit.CoreJS.ReadArgumentFrame
 public import EsmSplit.CoreJS.ThrowPivot
 
 public section
@@ -56,6 +55,55 @@ theorem classBinding_access {r source} {s t : State W} {v : Val} (nz : r ≠ 0)
   | succ n =>
     exact classBinding_request_access nz (evalExpr n) (evalMembers n) env name self ctor ms hm safe access allocated hr
       (fun e he p c hp hc => methodsFrame nz e he c p hc hp n ms hm) run
+
+/-- The real expression statement's reached-state frame. Both live values and
+the captures of the *remaining* arguments must be safe. In particular, a class
+method that closes over the protected receiver binding invalidates the envelope.
+Callbacks, host calls and abrupt outcomes use the same evaluator as the move checker. -/
+theorem readArgumentCall_frame {s : State W} {G : Nat → Prop} {R : Addr → Prop}
+    {A : HeapNode → Prop} {r : Nat} (env : Env) (fn x : Name) (tail : List Expr)
+    {f v : Val} (callee : ArgumentRead r s env fn f) (receiver : ArgumentRead r s env x v)
+    (hf : SafeVal A f) (hv : SafeVal A v) (hs : ∀ node ∈ (env.capture (freeExprs tail)).nodes, A node)
+    (away : Away r R A) (fresh : ∀ a : Addr, Runs G r a.region → A (.obj a) ∧ A (.cell a))
+    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (access : Access [] A s) (runs : Runs G r s.region) (n : Nat) :
+    let step := execStmt n env (.expr (.call (.var fn) (.var x :: tail)))
+    FramesAt r R step s ∧ (step s).Accessible [] A (FlowSafe A) := by
+  match n with
+  | 0 | 1 | 2 => exact ⟨⟨fun _ _ => rfl, trivial⟩, trivial⟩
+  | 3 =>
+    refine ⟨⟨fun H C => ?_, ?_⟩, ?_⟩ <;>
+      simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, M.bind_apply, callee.live, callee.put] <;>
+      first | rfl | trivial
+  | n + 4 =>
+    dsimp only
+    let finish : M W Flow := do
+      let args ← evalArgs (n + 1) env tail
+      let _ ← callFn (n + 2) f .undef (v :: args)
+      pure .normal
+    have enter (t : State W) (fnRead : readVar env fn t = .ok f t) (firstRead : readVar env x t = .ok v t) :
+        execStmt (n + 4) env (.expr (.call (.var fn) (.var x :: tail))) t = finish t := by
+      simp only [finish, execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, bind_assoc, pure_bind,
+        M.bind_apply, fnRead, firstRead, List.cons_append, List.nil_append]
+      simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
+      cases evalArgs (W := W) (n + 1) env tail t <;> rfl
+    have frame : ReachFrame G r R [] A (FlowSafe A) finish := by
+      have argsFrame := (evaluatorFramesIn W away fresh intrinsic (n + 1)).args []
+        (env.capture (freeExprs tail)) tail hs
+      rw [(same (n + 1)).args _ _ tail (Agree.capture env (freeExprs tail))] at argsFrame
+      apply argsFrame.bind
+      intro args hargs
+      apply ((evaluatorFramesIn W away fresh intrinsic (n + 2)).call [] f .undef (v :: args) hf
+        (by simp [SafeVal, Val.nodes]) (by simpa only [List.forall_mem_cons] using And.intro hv hargs)).bind
+      intro _ _
+      exact reachFrame_pure r R [] A Flow.normal (P := FlowSafe A) (FlowSafe.normal A)
+    have orig := enter s callee.live receiver.live
+    refine ⟨⟨fun H C => ?_, ?_⟩, ?_⟩
+    · rw [orig, enter _ (callee.put H C) (receiver.put H C)]
+      exact (frame.framesAt s access runs).replace H C
+    · rw [orig]
+      exact (frame.framesAt s access runs).preserves
+    · rw [orig]
+      exact frame.accessible s access runs
 
 end CoreJS
 
@@ -191,15 +239,6 @@ private def keep? (r : Nat) (src : Addr) (nz : r ≠ 0) (foreign : src.region �
   let ⟨row⟩ ← classAliasOwner? r src u.unit
   return ⟨owner nz row⟩
 
-private theorem keepPrefix {r src} {n : Nat} {us : List LinkedUnit}
-    (h : ∀ u ∈ us, Keep r src u) {s t : State W} (hs : Holds r src s)
-    (run : runUnits n us s = .ok () t) : Holds r src t := by
-  induction us generalizing s with
-  | nil => cases run; exact hs
-  | cons u us ih =>
-    obtain ⟨f, mid, step, rest⟩ := bind_ok run
-    exact ih (fun v hv => h v (List.mem_cons_of_mem _ hv)) ((h u List.mem_cons_self) _ n s mid f hs step) rest
-
 /-- A reading move carries its state invariant for each world and display. -/
 @[expose] def FramedReads (ready : State World.probe) (pre crossed : List LinkedUnit) (pivot : LinkedUnit)
     (reads : List Addr := foreignReads pivot) : Prop :=
@@ -223,12 +262,14 @@ private theorem classAliasWindow_sound {ready : State World.probe} {pre crossed 
   intro w display
   let origin := linkState w display ready
   have initial : Holds (alias.id + 1) src origin := ⟨Access.linkState hs.1, hs.2⟩
+  have held {n : Nat} {t : State w} (run : runUnits n pre origin = .ok () t) : Holds (alias.id + 1) src t :=
+    runUnits_preserve n pre (fun u hu => before u hu w n) initial run
   let own := kept.forWorld w display
   refine ⟨B, fun s => Access [] B s ∧ Holds (alias.id + 1) src s, ?_, ?_⟩
   · refine ⟨own, fun _ h => h.1, ?_, ?_, ?_⟩
     · intro n t run
       exact ⟨(own.prefix _ (fun u hu => List.mem_append_left _ hu) origin t own.access run).1,
-        keepPrefix before initial run⟩
+        held run⟩
     · intro n u hu t t' f h run
       exact ⟨(own.step (List.mem_append_right _ hu) h.1 run).1,
         (crossing u hu).keep w n t t' f h.2 run⟩
@@ -237,7 +278,7 @@ private theorem classAliasWindow_sound {ready : State World.probe} {pre crossed 
   · intro n t run a ha
     rw [reads, List.mem_singleton] at ha
     subst a
-    obtain ⟨b, val, hc, hv, _⟩ := (keepPrefix before initial run).2
+    obtain ⟨b, val, hc, hv, _⟩ := (held run).2
     exact ⟨⟨b, val, hc, hv⟩, by simp [keys]⟩
 
 /-- Validate the linked initial heap and every prefix step. The class and

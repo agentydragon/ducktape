@@ -1,7 +1,7 @@
 module
 
 import Operations.GraphRealization
-import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.LinkWorld
 import EsmSplit.CoreJS.Machine
 import EsmSplit.CoreJS.SyntaxMatch

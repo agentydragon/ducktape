@@ -1,6 +1,7 @@
 module
 
 import Operations.Graph
+import EsmSplit.CoreJS.AppendExchangeReplay
 import EsmSplit.CoreJS.LinkedBehavior
 import EsmSplit.CoreJS.Run
 import NativeJs.Input
