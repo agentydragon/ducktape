@@ -21,6 +21,7 @@ py_library(
     ],
     deps = [
         "//agentplane/action_service/api/contracts:executor_kind_pb2",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pydantic",
     ],
 )

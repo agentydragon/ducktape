@@ -85,6 +85,7 @@ py_test(
         ":config",
         ":conftest",
         "//:conftest",
+        "//agentplane/action_service/api/contracts:executor_kind_pb2",
         "//cluster/cdk8s:agent_rbac_test_support",
         "//cluster/cdk8s:conftest",
         "//cluster/cdk8s/agentplane:staging",
@@ -92,6 +93,7 @@ py_test(
         "//cluster/scripts:nebula_mesh",
         "@pypi//cdk8s",
         "@pypi//more_itertools",
+        "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces
         "@pypi//pytest",
         "@pypi//pytest_bazel",
     ],
