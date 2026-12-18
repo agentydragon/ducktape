@@ -219,7 +219,6 @@ func TestDurationSettingsRejectInvalidForms(t *testing.T) {
 		{"missing", strings.Replace(validSettings, "read_header_timeout: 19s\n", "", 1), "required"},
 		{"missing postgres", validSettings + strings.Replace(postgresSettings, "  drain_grace: 3.0s\n", "", 1), "required"},
 		{"below range", validSettings + "decision_retention: 3600s\n", "duration.gte_lte"},
-		{"zero", validSettings + "github_author_timeout: 0s\n", "duration.gt"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, tc.contents))
@@ -282,58 +281,26 @@ func TestPostgresSettingsAreOptionalButComplete(t *testing.T) {
 	}
 }
 
-func TestGitHubStackPRLookupParallelism(t *testing.T) {
-	const key = "github_stack_pr_lookup_parallelism"
-	const settings = validSettings + "feature_gates:\n  github_api: true\n"
-	for _, value := range []string{"", "0", "17", "2.5"} {
-		contents := settings
-		if value != "" {
-			contents += key + ": " + value + "\n"
-		}
-		if _, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, contents)); err == nil || !strings.Contains(err.Error(), key) {
-			t.Errorf("expected an error for %s with value %q, got %v", key, value, err)
-		}
-	}
-	c, err := configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, settings+key+": 4\n"))
-	if err != nil || c.settings.GetGithubStackPrLookupParallelism() != 4 {
-		t.Fatalf("loadConfig parallelism = %d, %v; want 4", c.settings.GetGithubStackPrLookupParallelism(), err)
-	}
-}
-
-// CLEANUP(added 2026-12-17): drop the legacy forms once github_api's old fields are reserved.
-func TestGitHubAPIReadsEitherFormButNotBoth(t *testing.T) {
+func TestGitHubAPI(t *testing.T) {
 	load := func(t *testing.T, contents string) (config, error) {
 		t.Helper()
 		return configtest.Load(t, "AGENTPLANE_EGRESS_", loadConfig, environment(t, validSettings+contents))
 	}
-	const legacyGate = "feature_gates:\n  github_api: true\ngithub_stack_pr_lookup_parallelism: 3\n"
-	want := githubAPI{enabled: true, authorTimeout: 4 * time.Second, stackPRLookupParallelism: 3}
-	for _, contents := range []string{
-		legacyGate + "github_author_timeout_seconds: 4\n",
-		legacyGate + "github_author_timeout: 4s\n",
-		"github_api:\n  author_timeout: 4s\n  stack_pr_lookup_parallelism: 3\n",
-	} {
-		c, err := load(t, contents)
-		if err != nil || c.githubAPI != want {
-			t.Errorf("%q read as %+v, %v; want %+v", contents, c.githubAPI, err, want)
-		}
-	}
 	for contents, want := range map[string]githubAPI{
 		"":                    {},
 		"feature_gates: {}\n": {},
+		"github_api:\n  author_timeout: 4s\n  stack_pr_lookup_parallelism: 3\n": {
+			enabled: true, authorTimeout: 4 * time.Second, stackPRLookupParallelism: 3,
+		},
 		"github_api: {stack_pr_lookup_parallelism: 2}\n": {enabled: true, stackPRLookupParallelism: 2},
 	} {
 		if c, err := load(t, contents); err != nil || c.githubAPI != want {
 			t.Errorf("%q read as %+v, %v; want %+v", contents, c.githubAPI, err, want)
 		}
 	}
-	const current = "github_api: {stack_pr_lookup_parallelism: 2}\n"
 	for contents, rule := range map[string]string{
-		current + "feature_gates: {github_api: true}\ngithub_stack_pr_lookup_parallelism: 2\n": "settings.github_api_once",
-		current + "github_author_timeout: 4s\n":                                                "settings.github_api_once",
-		current + "github_author_timeout_seconds: 4\n":                                         "settings.github_api_once",
-		current + "github_stack_pr_lookup_parallelism: 2\n":                                    "settings.github_api_once",
 		"github_api: {}\n": "required",
+		"github_api: {stack_pr_lookup_parallelism: 0}\n":                     "int32.gte_lte",
 		"github_api: {stack_pr_lookup_parallelism: 17}\n":                    "int32.gte_lte",
 		"github_api: {stack_pr_lookup_parallelism: 2, author_timeout: 0s}\n": "duration.gt",
 	} {
