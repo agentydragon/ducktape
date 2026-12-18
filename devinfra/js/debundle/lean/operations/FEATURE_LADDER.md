@@ -65,17 +65,16 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
     After startup, `early()` returns `"later"`. If the helper
     [invokes it immediately](fixtures/cli/initialization_early/invoke.mjs),
     the same move would suppress a `ReferenceError`.
-11. [bindings](corpus_bindings_test.mjs): Separate the declarators in a
+11. [bindings](corpus_bindings_test.mjs): In [bindings_owners](fixtures/cli/bindings_owners/),
+    `structural.yaml` gives `x` to `left` and `y` to `right` for both
+    `export const x = 10, y = 20;` and separate declarations. The entry
+    exports both values. Separate the declarators in a
     [packed export](fixtures/cli/bindings_owners/dependent.mjs) without
     reading `y` before initialization. With a [guarded initializer](fixtures/cli/bindings_hoist/guard.mjs),
     the eager reader keeps its snapshot and the lazy reader sees later writes.
 
 ## Safe layouts still to certify
 
-- In [bindings_owners](fixtures/cli/bindings_owners/), `structural.yaml`
-  should match each declarator of `export const x = 10, y = 20;` in
-  `entry.mjs`, just as it does for separate declarations in `unpacked.mjs`.
-  Expect `left.x === 10`, `right.y === 20` and both exports on the entry.
 - Moving a whole top-level `try` must preserve the bindings it initializes.
   With `bindings_owners/block.mjs` and `one.yaml`, both `x = 10` and
   `y = 20` belong to `left`. In [bindings_hoist](fixtures/cli/bindings_hoist/),

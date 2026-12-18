@@ -129,18 +129,34 @@ test("a relay must forward the original public binding after a provider rename",
 
 for (const [file, config] of [
   ["entry.mjs", "config.yaml"],
+  ["entry.mjs", "structural.yaml"],
   ["unpacked.mjs", "structural.yaml"],
   ["dependent.mjs", "config.yaml"],
 ]) {
-  test(`give x and y distinct owners in ${file}`, async () => {
-    const { entry, importOutput } = runSpec("bindings_owners", { entry: file, config });
+  test(`give x and y distinct owners in ${file} with ${config}`, async () => {
+    const { entry, importOutput, ast } = runSpec("bindings_owners", { entry: file, config });
     const original = { ...(await import(entry)) };
     assert.deepEqual(original, { x: 10, y: 20 });
     assert.deepEqual({ ...(await importOutput()) }, original);
-    assert.deepEqual({ ...(await importOutput("main/left.mjs")) }, { x: 10 });
-    assert.deepEqual({ ...(await importOutput("main/right.mjs")) }, { y: 20 });
+    for (const [owner, name] of [
+      ["left", "x"],
+      ["right", "y"],
+    ]) {
+      const path = `main/${owner}.mjs`;
+      assert.deepEqual({ ...(await importOutput(path)) }, { [name]: original[name] });
+      const declarations = ast(path).body.flatMap((node) => (node.declaration ?? node).declarations ?? []);
+      assert.deepEqual(
+        declarations.map((decl) => decl.id.name),
+        [name]
+      );
+    }
   });
 }
+
+test("a structural selector cannot choose between identical initializers in a packed export", () => {
+  const { verdict } = runSpec("bindings_owners", { entry: "ambiguous.mjs", config: "structural.yaml", expected: 1 });
+  assert.equal(verdict.selectorFailure.counts.ambiguous, 1, verdict.reason);
+});
 
 test("extracting x alone would read y before its initializer in the packed export", () => {
   const { verdict } = runSpec("bindings_owners", { entry: "dependent.mjs", config: "one.yaml", expected: 1 });
