@@ -7,7 +7,8 @@ modules:
     excludes:
       # Imports `policy_types.proto`, which Bazel generates.
       - agentplane/policy/v1
-  # Imported protos: the hook links these to the Nix-pinned copies (nix/packages/agentplane-buf-breaking.nix).
+  # Imported protos: the hook links these to the Nix-pinned copies in its temporary workspace
+  # (nix/packages/agentplane-buf-breaking.nix); they never exist in the checkout.
   - path: .buf-deps/protovalidate
   - path: .buf-deps/googleapis
 breaking:
