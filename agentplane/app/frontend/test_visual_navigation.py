@@ -42,7 +42,7 @@ async def test_dispatcher_sessions_without_history(view: VisualPage, app: Agentp
                     }
                 },
                 "status": {
-                    "materialization": f"SESSION_MATERIALIZATION_{materialization}",
+                    "materialization": f"MATERIALIZATION_{materialization}",
                     "requiredEnvironment": "REQUIRED_ENVIRONMENT_AVAILABLE",
                 },
             }
