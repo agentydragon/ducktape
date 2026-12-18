@@ -105,21 +105,22 @@ theorem Witness.checkpoint (h : Witness pair) (w : World) (d : Display) (n : Nat
     exact ProjectedSchedule.machine n (h.cuts (linkState w d pair.before.ready) (Machine.runUnits n)
       (fun x y ne => x.machine y ne n)))
 
-/-- Keep the index and the source schedule outside the per-slot lookup.
-Inlining their construction here can rebuild both for every effect. -/
-@[noinline] def scanPrepared (x : ScheduleIndex) (rows : List LinkedUnit) : Bool :=
-  ScheduleFrontier.scan (fun i => effect (rowAt rows (ScheduleIndex.slot x.sourceKeys i)))
+/-- Translate each dense slot to its occurrence ID before consulting the
+same source lookup used by both alignment checks. -/
+@[noinline] def scanPrepared (x : ScheduleIndex) (lookup : Nat → LinkedUnit) : Bool :=
+  ScheduleFrontier.scan (fun i => effect (lookup (ScheduleIndex.slot x.sourceKeys i)))
     x.rank {} x.source
 
 def check (pair : CheckedProbePair p q) : Except String (PLift (Witness pair)) := do
   let x := slots pair
-  let ⟨⟨a, keys⟩⟩ ← checkWith pair (C := x.check = true) fun _ => do
+  let prepared ← checkWith pair (C := x.check = true) fun _ => do
     let ⟨ok⟩ ← x.checkKeys
     have cov := ScheduleIndex.coverage ok
     return ⟨⟨ok, by simpa [x, slots, ScheduleIndex.ofKeys] using cov.distinct,
       by simpa [x, slots, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
-  if ok : scanPrepared x (sourceRows pair) then
-    return ⟨⟨a, ScheduleIndex.validated keys ok⟩⟩
+  if ok : scanPrepared x prepared.lookup then
+    have scanned : scanPrepared x (row pair) = true := prepared.agrees ▸ ok
+    return ⟨⟨prepared.aligned, ScheduleIndex.validated prepared.coverage scanned⟩⟩
   else throw "conflicting schedule"
 
 end EsmSplit.Approaches.Operations.ScalarSchedule
