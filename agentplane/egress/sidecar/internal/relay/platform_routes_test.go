@@ -434,9 +434,10 @@ func waitRouteSignal(t *testing.T, signal <-chan struct{}, failure string) {
 }
 
 func plaintextRoute(prefix, upstream, tokenFile string) *sidecarconfig.PlatformRoute {
-	transport := &sidecarconfig.RouteTransport{Mode: proto.String(platformRoutePlaintext)}
+	plaintext := &sidecarconfig.RouteTransport_Plaintext{}
 	if tokenFile != "" {
-		transport.TokenFile = proto.String(tokenFile)
+		plaintext.TokenFile = proto.String(tokenFile)
 	}
+	transport := &sidecarconfig.RouteTransport{Kind: &sidecarconfig.RouteTransport_Plaintext_{Plaintext: plaintext}}
 	return &sidecarconfig.PlatformRoute{ServicePrefixes: []string{prefix}, Upstream: proto.String(upstream), Transport: transport}
 }

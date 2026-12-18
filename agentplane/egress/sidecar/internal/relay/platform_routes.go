@@ -71,7 +71,7 @@ func (s *sidecar) bindPlatformRoutesWithKeepalive(
 		var tokenFile string
 		var dialOptions []grpc.DialOption
 		transportCredentials := credentials.TransportCredentials(insecure.NewCredentials())
-		transport := routeTransport(route.GetTransport())
+		transport := route.GetTransport()
 		switch {
 		case transport.GetPlaintext() != nil:
 			tokenFile = transport.GetPlaintext().GetTokenFile()
