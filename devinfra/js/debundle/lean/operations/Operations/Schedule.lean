@@ -232,6 +232,12 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
       (.machine checked)
+  if let some ⟨rows⟩ := ArithmeticPlacement.check? pair.before.ready work.left work.right then
+    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+        (fun w _ d n => rows.machine w d (n+2)) then
+      let machine := saved.checked.unconditional
+      return .exchanged swap (.ordinary ⟨.allOutcomes, machine.sameExports,
+        .placed ⟨saved, .arithmetic rows⟩ (fun _ _ => trivial)⟩) none (.machine machine)
   if let some placed := JointDecision.regexp? promises work (Thunk.mk fun _ => compact.get.map (·.take 3)) savedBoundary then
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none

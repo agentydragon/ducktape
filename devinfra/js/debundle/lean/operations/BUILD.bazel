@@ -2292,11 +2292,36 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_arithmetic_placement",
+    testonly = False,
+    srcs = ["Operations/ArithmeticPlacement.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_prefix",
+        ":operations_machine_projection",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
+    name = "operations_arithmetic_audit",
+    testonly = True,
+    srcs = ["Operations/ArithmeticAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_arithmetic_placement",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+        "//devinfra/js/debundle/lean:corejs_linked_step",
+    ],
+)
+
+lean_library(
     name = "operations_joint_decision",
     testonly = False,
     srcs = ["Operations/JointDecision.lean"],
     module_system = True,
     deps = [
+        ":operations_arithmetic_placement",
         ":operations_constant_call_placement",
         ":operations_dense_decision",
         ":operations_forwarded_closure",
@@ -2842,6 +2867,7 @@ lean_library(
     srcs = ["Operations/LegacyHolds.lean"],
     module_system = True,
     deps = [
+        ":operations_arithmetic_audit",
         ":operations_constant_call_audit",
         ":operations_dense_audit",
         ":operations_forwarded_closure_audit",

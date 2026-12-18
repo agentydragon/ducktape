@@ -4,6 +4,7 @@ public import Operations.ConstantCallAudit
 public import Operations.ForwardedClosureAudit
 public import Operations.JointPlacement
 public import Operations.StringAppendAudit
+public import Operations.ArithmeticAudit
 public import Operations.DenseAudit
 public import Operations.RecordRotationAudit
 public import Operations.RecordScalarAudit
@@ -52,6 +53,7 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   | aggregates left right =>
     intro w _ d n
     rw [left.run, right.run]
+  | arithmetic rows => exact fun w _ => rows.runs w
   | recordScalar witness => exact fun w _ => witness.runs w
   | record comparison => exact comparison.runs
   | directReader rows => exact rows.directRuns

@@ -8,6 +8,7 @@ public import Operations.MachineStringAppendPlacement
 public import Operations.RecordScalar
 public import Operations.RecordRotation
 public import Operations.MachineCapture
+public import Operations.ArithmeticPlacement
 public import Operations.PropertyRead
 
 public section
@@ -27,6 +28,8 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
   | aggregates {last n cost}
       (left : DenseDecision.Trace work.pair.before.ready work.left last n cost)
       (right : DenseDecision.Trace work.pair.before.ready work.right last n cost) :
+      Prefix work (fun _ => True)
+  | arithmetic (rows : ArithmeticPlacement.Comparison work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | recordScalar (rows : RecordScalar.Witness work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
