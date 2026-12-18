@@ -21,6 +21,7 @@ from cdk8s_plus_34 import (
     k8s,
 )
 from constructs import Construct
+from google.protobuf import duration_pb2
 
 from agentplane.identity.auth import delegation_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
@@ -251,8 +252,8 @@ class RunnerGateway(Construct):
             policy_namespace=namespace,
             # The gateway Sessions SVID maps to the `session` claim kind in claim_owner_kinds (policy_controller.py).
             identity_claims="enabled",
-            identity_claim_sync_interval_seconds=60,
-            identity_claim_timeout_seconds=5,
+            identity_claim_sync_interval=duration_pb2.Duration(seconds=60),
+            identity_claim_timeout=duration_pb2.Duration(seconds=5),
             policy_service=peertls_config_pb2.PolicyServicePeer(
                 target=policy_controller.tls_service(namespace).authority,
                 tls=client.client_tls(POLICY_CONTROLLER_URI, client_uri=GATEWAY_SESSIONS_URI),
@@ -266,12 +267,12 @@ class RunnerGateway(Construct):
             dispatcher_service_delegation=dispatcher_service_delegation,
             # The defaults the file has always spelled out.
             max_queued_per_session=1000,
-            dispatcher_watch_lease_seconds=300,
+            dispatcher_watch_lease=duration_pb2.Duration(seconds=300),
             mailbox_message_body_limit_bytes=32 * 1024,
-            mailbox_notice_quiet_seconds=2,
-            mailbox_notice_max_wait_seconds=10,
+            mailbox_notice_quiet=duration_pb2.Duration(seconds=2),
+            mailbox_notice_max_wait=duration_pb2.Duration(seconds=10),
             unacknowledged_mailbox_messages_per_sender=128,
-            runner_request_timeout_seconds=10,
+            runner_request_timeout=duration_pb2.Duration(seconds=10),
             central_sampler=central_sampler_target,
             handoff_history=config_pb2.HandoffHistory(
                 target=handoff_history_target,
