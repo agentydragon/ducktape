@@ -116,9 +116,11 @@ READER_TABLES: dict[Database, tuple[str, ...]] = {
         "sampler_intent_source",
         "sampler_intent_started_item",
         "sampler_interrupt",
-        "sampler_model_request",
+        "sampler_model_step",
         "sampler_notification",
         "sampler_process",
+        "sampler_provider_attempt",
+        "sampler_request_recipe",
         "sampler_session",
     ),
     Database.POLICY: (

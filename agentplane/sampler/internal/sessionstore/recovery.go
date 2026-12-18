@@ -83,8 +83,8 @@ func (intent lostIntent) describe() string {
 
 // lostIntents lists the unresolved intents, oldest first, with what each dispatched.
 func lostIntents(ctx context.Context, tx *sql.Tx, conversationID string) ([]lostIntent, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id::text,generation,request_json FROM sampler_intent
-		WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id FOR UPDATE`, conversationID)
+	rows, err := tx.QueryContext(ctx, `SELECT i.id::text,i.generation,`+intentInput+` FROM `+intentInputRows+`
+		WHERE i.conversation_id=$1 AND i.result_json IS NULL ORDER BY i.id FOR UPDATE OF i`, conversationID)
 	if err != nil {
 		return nil, err
 	}
@@ -490,8 +490,8 @@ func (s *Store) RecoverSession(ctx context.Context, id, ownerKey string, expecte
 			id   string
 			kind IntentKind
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT id::text,request_json FROM sampler_intent
-			WHERE conversation_id=$1 AND result_json IS NULL ORDER BY id FOR UPDATE`, conversation.ID)
+		rows, err := tx.QueryContext(ctx, `SELECT i.id::text,`+intentInput+` FROM `+intentInputRows+`
+			WHERE i.conversation_id=$1 AND i.result_json IS NULL ORDER BY i.id FOR UPDATE OF i`, conversation.ID)
 		if err != nil {
 			return err
 		}

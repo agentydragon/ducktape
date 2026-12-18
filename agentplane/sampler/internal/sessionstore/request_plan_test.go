@@ -79,7 +79,8 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 				var first string
 				if err := store.transaction(t.Context(), "sampler.test_fixture", func(ctx context.Context, tx *sql.Tx) error {
 					var source string
-					if err := tx.QueryRowContext(ctx, `SELECT source_context_id FROM sampler_model_request WHERE id=$1`, id).Scan(&source); err != nil {
+					if err := tx.QueryRowContext(ctx, `SELECT r.source_context_id FROM sampler_provider_attempt a
+						JOIN sampler_request_recipe r USING (step_id,recipe_id) WHERE a.intent_id=$1`, id).Scan(&source); err != nil {
 						return err
 					}
 					ids, err := newContentDB(ctx, tx).LoadContext(source)

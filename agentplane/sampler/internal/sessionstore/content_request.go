@@ -92,15 +92,6 @@ func (s *Store) renderStartedProviderRequest(ctx context.Context, owner Owner, i
 	return id, body, nil
 }
 
-func saveProviderRequest(ctx context.Context, tx *sql.Tx, id, conversationID string, request *ProviderRequest) error {
-	if request == nil {
-		return nil
-	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_model_request(id,conversation_id,context_id,profile_id,source_context_id,projection_key,prefix_ids,suffix_ids) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, conversationID, nullableContextID(request.ContextID), request.ProfileID,
-		nullableContextID(request.SourceContextID), request.ProjectionKey, contentIDArray(request.PrefixIDs), contentIDArray(request.SuffixIDs))
-	return err
-}
-
 func nullableContextID(id string) any {
 	if id == "" {
 		return nil
@@ -126,7 +117,8 @@ func (s *Store) LoadProviderRequest(ctx context.Context, sessionID, ownerKey, re
 	var result *StoredProviderRequest
 	err := s.transaction(ctx, "sampler.load_provider_request", func(ctx context.Context, tx *sql.Tx) error {
 		var raw []byte
-		if err := tx.QueryRowContext(ctx, `SELECT r.request_json FROM sampler_provider_attempt a
+		if err := tx.QueryRowContext(ctx, `SELECT `+intentInput+` FROM sampler_provider_attempt a
+			JOIN sampler_intent i ON i.id=a.intent_id
 			JOIN sampler_request_recipe r ON (r.step_id,r.recipe_id)=(a.step_id,a.recipe_id)
 			JOIN sampler_model_step step ON step.step_id=a.step_id
 			JOIN sampler_session s ON s.conversation_id=step.conversation_id

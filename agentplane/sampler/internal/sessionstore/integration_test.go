@@ -2434,7 +2434,7 @@ func intentResultForDB(t *testing.T, store *Store, id string) (map[string]any, e
 func intentRequestForDB(t *testing.T, store *Store, id string) (map[string]any, error) {
 	t.Helper()
 	var raw []byte
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
 		return nil, err
 	}
 	var request map[string]any
