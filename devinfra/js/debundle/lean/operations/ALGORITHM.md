@@ -63,6 +63,29 @@ compiled checker, runtime, file operations and loader. Reusing the frontend
 can repeat a mistake. Check public behavior independently in Node. Neither a
 trace, a digest nor a serialized graph establishes a premise.
 
+**[Stage C](PLAN.md#stage-c) · Partial.** The proof-only
+[FixedLayout.Exact](Operations/FixedLayoutContract.lean) starts from two
+installed programs and their checked links. Agreement on the actual linked
+rows at every common display and bound gives `all-outcomes`. Its
+`SameExports` premise compares the selected entries' public name/address
+pairs. A snapshot can start at the same value as a live export and still
+refer to a different cell. The [ordered test](Operations/OrderedAliasTest.lean)
+rejects this substitution and exercises the ordered instance on a split
+with a suspended call.
+
+`published` takes a successful operation log and a supplied checked readback.
+The log preserves resolved name/address pairs for each original module
+whose exports resolve in the source link. This says nothing about starting
+those modules as separate entries.
+The readback supplies scanned sites, import-write accounting, placement and
+template reinstallation. Equal fuel stops alone cannot certify startup:
+the caller supplies normal source execution and checkpoint equality at
+`final.startupDisplay` in the same admitted world and at the same machine
+bound. The theorem recovers the candidate states before and after the drain.
+The strict CLI still needs to instantiate this interface, enforce the flags
+and deployment above, and bind the frozen intent and verified paths and
+bytes to that readback. Changes to source lowering need their own proof.
+
 ## Representation
 
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
