@@ -1445,10 +1445,9 @@ private theorem discardNumber {ready : State World.probe} (pre : List LinkedUnit
 
 private def discardNumber? (ready : State World.probe) (pre : List LinkedUnit) :
     (a b : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a])))
-  | (id, .expr (.num v), env), b@(_, .expr (.num _), _)
-  | (id, .expr (.num v), env), b@(_, .decl .const _ _, _) =>
-    some ⟨discardNumber pre id v env b (by
-      subst b
+  | (id, .expr (.num v), env), (_, .expr (.num _), _)
+  | (id, .expr (.num v), env), (_, .decl .const _ _, _) =>
+    some ⟨discardNumber pre id v env _ (by
       intro w n s low
       match n with | 0 | 1 => rfl | n+2 => omega)⟩
   | _, _ => none
