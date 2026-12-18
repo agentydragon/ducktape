@@ -1,7 +1,7 @@
 # Session lifecycle: stopped and restartable Sessions
 
 > Closing a Session is reversible. The [subscription policy](#2-what-does-stop-do-to-subscriptions)
-> is decided and awaits implementation.
+> is implemented.
 > Other lifecycle decisions remain open. Status and dependencies live in the
 > [task DAG](task_dag.md#session_and_inbox_lifetime--decide-session-and-inbox-lifetimes)
 > (`SESSION_AND_INBOX_LIFETIME`). Implemented behavior is in the
@@ -15,8 +15,15 @@ proposed having a state of a session where we retain it but don't allow further 
 restarted, and we iirc also unsub it" and "Generally the stopped state and restart should be possible
 to do from the web ui".
 
-This file walks through what a Session's lifecycle is today (devel `29712d2e`), proposes a model for
-stopped Sessions, and lists the open questions, each with a suggested default.
+This file walks through what a Session's lifecycle was on devel `29712d2e` (2026-12-05), proposes a
+model for stopped Sessions, and lists the open questions, each with a suggested default.
+
+**Since then:** close cancels subscriptions, and a deleted Sandbox detaches its native Sessions
+instead of ending them: queued input stays in position, owners can submit or cancel input while
+detached, and a detached Session keeps its Identity claim until closed or archived
+([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)). Recheck the tables
+below, [A deleted Sandbox stops its Sessions](#a-deleted-sandbox-stops-its-sessions) and
+[question 5](#5-deleting-a-sandbox-with-open-sessions) against that.
 
 ## Today
 
@@ -35,7 +42,7 @@ A Session has no single lifecycle field. Six independent facts describe it:
 
 Outside the Session row: the Sandbox (`operatingMode` Running or Suspended, `stopStage`, deletion),
 the Runtime's per-incarnation seal (suspending a Sandbox seals its Sessions' journals; the next
-incarnation reopens them), and Notification Service subscriptions (active, cancelled, expired).
+incarnation reopens them), and its Dispatcher subscriptions (active, cancelled, expired).
 
 ### Reachable states
 
@@ -71,7 +78,7 @@ The thread's ⋮ menu offers "Close Session (stops the current turn)" and "Reope
 | Mailbox appends, acks  | Accepted                             | `FAILED_PRECONDITION`; reads and watches work                                                   | Accepted                                                                                   |
 | Inbox notices          | Debounced `SubmitInput`              | None; announced after reopen                                                                    | None; entries wait unannounced (the notice scan skips these Sessions: a band-aid, for now) |
 | Identity claim         | Held                                 | Held                                                                                            | Released                                                                                   |
-| Provider subscriptions | Active                               | Active; each append is refused and recorded as `processing_error`, retried after 60 s           | Active; appends accepted                                                                   |
+| Provider subscriptions | Active                               | Cancelled at close; one summary entry, announced after reopen                                   | Active; appends accepted                                                                   |
 
 Three findings:
 
@@ -206,18 +213,9 @@ Reopening leaves these subscriptions cancelled. The agent uses the existing
 subscription commands with fresh idempotency keys. Reusing an old key returns the cancelled record.
 GitHub may omit events from the gap. No separate `resubscribe` command is needed.
 
-**Preferred implementation.** With [Dispatcher owning subscriptions](service_and_storage_boundaries.md#who-matches-observations-and-who-delivers-them),
-close admission, cancel active subscriptions and record any cancellation summary in the
-mailbox in one transaction. No provider needs to be online. Keep ordinary mailbox appends
-blocked while closed. On reopen, the usual inbox notice can start a turn automatically.
-
-- Key cancellation and the summary by Session and close generation. Reject creation and renewal
-  while closed. Check that a provider delivering against an old subscription ID after
-  reopen cannot reach the new subscription.
-- Verify that retries and service restarts neither duplicate the message nor cancel new
-  subscriptions. Closing an already closed Session and unarchiving it produce no extra notice.
-- Plan a separate catch-up pass for Sessions already closed at rollout. Recheck that each is
-  still closed before cancelling its subscriptions and retaining its summary.
+**Implemented** ([#24743](https://github.com/agentydragon/ducktape/pull/24743); [Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-admission-state)).
+Concurrency coverage remains in
+[`SESSION_CLOSE_SUBSCRIPTIONS`](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
 
 Reconciliation of future managed agents' declared subscriptions remains open in question 4.
 
@@ -291,5 +289,4 @@ agent CLI for an agent's own child Sessions is a later question.
 1. Stop releases the Identity claim and Restart re-registers it; fix the SPEC's claims section.
    Follows from decision 4 if Stopped is today's `CLOSED`.
 2. `EndSandbox` closes admission; a separate data PR closes Sessions already open on a deleted Sandbox.
-3. [Cancel subscriptions on close and notify on reopen](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
-4. Restart refuses a Session that cannot continue; the UI shows Stop, Restart and the derived reason.
+3. Restart refuses a Session that cannot continue; the UI shows Stop, Restart and the derived reason.

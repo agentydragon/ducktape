@@ -280,26 +280,6 @@ repo, the GitHub options include:
 See [ruleset availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
 and [branch push restrictions](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches#restrict-who-can-push-to-matching-branches).
 
-### Git push gateway: rough size estimate
-
-Estimate **600–1,200 added lines** for a narrow gateway integrated into the existing Agentplane
-egress proxy, including tests and configuration; not measured implementation work:
-
-| Work                                                       |   Lines |
-| ---------------------------------------------------------- | ------: |
-| Parse and validate push commands; reject unsupported forms | 150–300 |
-| Proxy integration and repo/ref policy configuration        | 100–250 |
-| Tests, including real Git pushes and refusal cases         | 350–650 |
-
-Assumes one GitHub repo, HTTPS Git, shared identity, and allowing updates only under
-`refs/heads/agent/`. It excludes the API/PR-ownership gate. The existing egress proxy supplies
-authentication, credential substitution, and HTTP forwarding; inspect every ref command before
-forwarding, then stream the packfile. Reject unsupported encodings and protocol forms. Test create,
-update, delete, tags, malformed input, and a mixed allowed/disallowed push that changes no refs.
-
-The estimate predates the typed policy rule. It excludes that rule and its integration with
-PolicyService, the REST handler, and any local ancestry checking. Estimate those separately.
-
 ## Other access models
 
 These are alternatives to the pilot. All preserve repo privacy.

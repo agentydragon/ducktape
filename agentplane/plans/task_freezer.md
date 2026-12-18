@@ -117,14 +117,6 @@ SA to inspect or acknowledge a Sandbox's inbox entries. V1 keeps read/ack owner-
 defines no delegable operations for either. If promoted, evaluate reading and acknowledgement as
 independent grants at Sandbox granularity, separate from send and transcript-read authority.
 
-### `NOTIFICATION_DISPATCHER_OWNERSHIP` — review notification and Dispatcher ownership
-
-Revisit source ownership when a concrete coordination or maintenance problem warrants it. The
-Dispatcher owns mailbox storage, read and acknowledgement, notice batching and command admission.
-Notification Service owns provider subscriptions and observation. Compare moving any remaining
-responsibilities with keeping the services independent. Preserve provenance, retention and
-retry and receipt semantics. Keep one command queue and preserve independent backend use.
-
 ### `SANDBOX_EVENT_WAKE_POLICY` — event-specific automatic wake
 
 Revisit when wake cost or a concrete source/event distinction warrants it. V1 retains the
@@ -136,20 +128,6 @@ No per-event switches, per-peer wake grants or owner move are selected or requir
 ### `NOTIFICATION_WORKER_ISOLATION` — separate notification API and delivery workers
 
 Only if worker deaths cause actual operational trouble. Keep workers in-process; first address the specific failure with current supervision/claims/retries.
-
-### `NOTIFICATION_ACTION_FEED` — remove idle Action-history polling
-
-Only if idle Action-history polling cost matters. Evaluate using the existing read-authorized
-`WatchActionRequests` as an invalidation source before adding another feed. It sends a snapshot and
-changes, has no resume cursor, and can be unbounded without a state filter; verify the Notification
-service's actual read scope, cost and whether every relevant transition invalidates. Use one shared
-feed per replica without granting operator authority or cross-service database access; drain canonical
-events from persisted `actions_after_sequence` on startup, reconnect, subscription creation and
-invalidation. Register before catch-up reads,
-fence racing invalidations and commit progress with inbox entries. Waiting on the feed must not
-hold an inbox lease or occupy a delivery worker. Reconnect with rotating credentials and bounded
-backoff; preserve delivery retries and retention scheduling. Test missed signals, reconnect,
-concurrent events, subscription creation, ownership and idle-worker availability.
 
 ### `NOTIFICATION_SOURCE_DISCOVERY` — discover App-accessible sources
 
@@ -180,10 +158,6 @@ lifecycle contracts; existing inbox ownership is not authority to provision, res
 ### `NOTIFICATION_NOTICE_PACING` — stage-aware batching before another notice
 
 When redundant busy-turn notices are a measured problem. Start with bounded, durable timers and uncovered cursor ranges; distinguish prepared, admitted, confirmed and acknowledged. Reuse progress/status for the sidebar, but do not block its initial view on new pacing.
-
-### `NOTIFICATION_SOURCE_WIRING` — extract shared wiring as sources accumulate
-
-Extract from concrete repeated source implementations, not a hypothetical universal plugin API.
 
 ### `HOME_ASSISTANT_NOTIFICATIONS` — entity and event subscriptions
 
@@ -549,12 +523,6 @@ On confirmed eligible subscription-linked credit use. Review provider route, ide
 ### `AIQUOTA_ANTHROPIC_API_CREDIT` — show API credit in aiquota
 
 When reporting that credit is useful and its data source exists. Keep it distinct from Claude Code usage; do not invent quota evidence.
-
-### `HISTORY_SESSION_REKEY` — key History by Sandbox UID and Session ID
-
-Only if the globally unique public Session ID contract changes. History and the app keep the global
-Session UUID as their key and record the Sandbox UID beside it (operator, 2026-10-24; #11835); a
-`(sandbox_uid, session_id)` key is reconsidered only then.
 
 ### `API_AGGREGATION` — serve agent-facing records as a Kubernetes aggregated API
 

@@ -20,7 +20,7 @@ boundaries with comparable reliability, security and performance. For example, o
 The [21-entry checklist](#service-and-database-review-checklist) marks the coverage of each boundary
 in this document. The following parts still need a data or process decision.
 
-- **Notifications, History and the central sampler.** The Dispatcher owns Session mailboxes, notices and acknowledgements. Notifications owns provider subscriptions and checkpoints. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
+- **Notifications, History and the central sampler.** The Dispatcher owns Session mailboxes, notices, acknowledgements and subscriptions. The GitHub observation service owns provider checkpoints. The retention and transaction boundaries for subscriptions, mailboxes, raw History, projections and sampler continuation still need a review together. [Delete one Session by ID](#delete-one-session-by-id)
 - **Runtime, executors and relays.** Review which workspace and harness state survives losing its Environment, where Pod and VM process isolation belongs, and which relay duties must stay beside a workload. [Environment execution, networking and provisioning](#environment-execution-networking-and-provisioning)
 - **Integration app, frontend, CLI and Electric.** Review ownership of app-only records, frontend hosting, CLI operation with the app absent and the lifetime of Electric's shape cache. The launch form already has a narrower [Identity grant UI question](../app/frontend/TODO.md#identity-grants-in-the-sandbox-launch-form).
 - **Agent delegation.** Trace a worker launch, assignment and reply across Identities, Sandboxes and Sessions. [Who may delegate work to another agent?](#who-may-delegate-work-to-another-agent)
@@ -37,10 +37,10 @@ in this document. The following parts still need a data or process decision.
 | Inference                 | The combined binary is on `devel`. Staging serves standalone inference.                                                                                                                                                                                                            | Land the opt-in endpoint, verify the hosted and sampler paths through staging cutover and rollback, then retire the standalone deployment. [Inference cutover](#should-llm-ingress-run-in-the-central-egress-proxy)                                                        |
 | Command execution         | Dispatcher checks the execution Identity UID at admission and again before delivering queued Session commands. Standalone shell Actions run in Action boxes.                                                                                                                       | Choose the API for running a standalone command in an Environment. Enforce its Identity binding when accepting the command and again before executing queued work. [Command authorization](#who-can-run-commands-in-an-environment)                                        |
 | Kubernetes-free operation | An external MCP client completes a remote Action without an API server in the integration test.                                                                                                                                                                                    | Choose which other workflows a cluster-free installation must support and exercise their full paths. [Deployment examples and evidence](#which-capabilities-can-run-on-their-own)                                                                                          |
-| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue use UIDs. Environment records and policy references also hold UID pins, with selected names and legacy set projections retained during rollout.                                                     | Finish the direct-reference client and rollback-image rollout, then retire the binding/grant set projections and migrate remaining name references such as attribution. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                  |
+| Canonical UIDs            | Sessions, Connections, Action requests, subscriptions and the Dispatcher queue use UIDs. Environment records and policy references hold UID pins; policy migration 23 removed the name projections.                                                                                | Migrate the remaining name references, such as mail attribution. [Names and UIDs](#where-does-agentplane-use-names-and-where-uids)                                                                                                                                         |
 | Database migrations       | Services run versioned Goose migrations at startup.                                                                                                                                                                                                                                | Squash the migrations after the cutovers settle. Verify fresh and already-deployed schemas. [Later database cleanup](#what-the-review-can-change)                                                                                                                          |
 
-For completed work, see the [Identity and policy migrations](#boundaries-discussed-so-far), [Kubernetes account and grant migration](#who-owns-requests-for-kubernetes-accounts-and-access) and [egress credential migration](#where-does-an-egress-credential-get-its-value). Git-provisioned Identities already follow Crossplane → PolicyService → PostgreSQL. Deleting an Identity is still refused while workload registrations reference it; the guard reads the PolicyService database, as do the registrations themselves.
+Deleting an Identity is still refused while workload registrations reference it; the guard reads the PolicyService database, as do the registrations themselves.
 
 ### Open design questions
 
@@ -140,14 +140,6 @@ on their own belong in rollout notes when relevant.
 **Later database cleanup.** Once the cutovers have settled, squash the accumulated Goose
 migrations in a separate change. Verify both a fresh database and startup against the schema
 and Goose version already deployed in staging. [Goose migration contract](../postgres/migrate/README.md)
-
-**Git-provisioned Identities.** Keep the Crossplane `Identity` managed resource. Crossplane
-watches the declaration and calls PolicyService's ordinary Identity API. PolicyService writes
-the authoritative Identity and its UID to PostgreSQL. Crossplane copies that UID into status.
-Kubernetes belongs on the Crossplane side of this path. Agentplane must be able to create, read
-and delete an Identity through the same API with Crossplane and Kubernetes absent.
-[Crossplane Identity reconciler](../../cluster/providers/agentplane/internal/identity/identity.go) ·
-[API-only catalog](../policy_controller/README.md#running-the-catalog-without-kubernetes)
 
 Each extra deployment has startup, configuration, migration or service-identity costs. A shared
 process also shares its privileges and failures. An Identity and its grants can share a transaction
@@ -302,8 +294,8 @@ example, after a restore, an open Session should still block deletion of its Ide
 
 ### Who matches observations and who delivers them?
 
-**Preferred design.** Dispatcher owns the subscription, its destination Session, expiry
-and cancellation. Each provider reads the active subscriptions for its sources, interprets
+**Dispatcher owns the subscription** ([subscription management](../session_dispatcher/README.md#subscription-management)),
+its destination Session, expiry and cancellation. Each provider reads the active subscriptions for its sources, interprets
 their typed specifications and decides which observations match. It submits a stable
 observation key, payload and matching subscription IDs. Dispatcher resolves the inboxes,
 checks the provider's authority and each subscription's current eligibility, and
@@ -319,11 +311,6 @@ A rejection explains why the provider cannot start watching.
 Use the subscription ID to deduplicate that first decision. Retrying after a lost reply
 must not append a second entry. A temporary provider outage leaves the request pending.
 If cancellation or expiry wins the race, a late acknowledgment cannot activate it.
-
-**Staging cutover.** Start Dispatcher with no subscriptions. Once the new path works
-end to end, retire the old watches and preserve existing inbox entries.
-Sessions should check current source state when resubscribing because they may miss
-updates during the gap.
 
 Suppose A and B watch comments on a PR and C watches only mergeability. GitHub's worker
 selects A and B for a comment. If B closes before delivery, Dispatcher can report delivery
@@ -432,9 +419,8 @@ what would we lose by erasing it? Use these cases to decide which operations to 
 - **Close a Session.** The [decided policy](session_lifecycle.md#2-what-does-stop-do-to-subscriptions)
   ends active subscriptions on close while preserving the Session, unread mail and underlying
   Actions. On reopen, the agent gets one summary of any cancellations and chooses what to
-  follow again. Test the service boundary with a quick close and reopen while Notifications
-  is down: how does it learn about the close without cancelling subscriptions created afterward?
-  [Implementation is pending](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
+  follow again. Cancellation is implemented in the Dispatcher;
+  [concurrency coverage remains](task_dag.md#session_close_subscriptions--cancel-subscriptions-on-close).
 - **Purge Session data.** If the goal is to erase sensitive content or reclaim space, specify
   which [stored copies](#which-records-can-stay-as-stubs-and-which-data-needs-a-real-delete)
   must go, when, and what evidence of the Session can remain.
@@ -521,10 +507,10 @@ while both parties exist, and how to keep a same-name replacement from inheritin
 
 ### Stuck Sessions and Sandboxes
 
-[Staging evidence and prior incidents](staging_wedges.md)
+[Staging evidence and prior incidents](../debug/2026_12_12_staging_wedges.md)
 
 On 2026-12-11 the operator reported several stuck Sessions and Sandboxes in the app.
-The [one-off cleanup](staging_wedges.md#one-off-cleanup) found two failed Sessions still open
+The [one-off cleanup](../debug/2026_12_12_staging_wedges.md#one-off-cleanup) found two failed Sessions still open
 on a deleted Sandbox and no pending Sandbox deletion. For each example, compare what the app
 offers with the state each service reports. Identify the requested transition, what prevents
 progress, who can retry it and what the operator can safely do if that owner never returns.
@@ -787,12 +773,6 @@ A candidate split, for review:
 
 ## Boundaries discussed so far
 
-Git-provisioned Identities, PolicySets and PolicyBindings go from Crossplane managed resources
-through PolicyService to PostgreSQL. PolicyService owns the records and preserves Identity UIDs.
-The native Identity CRD, implementation and storage selector have been retired. The Crossplane
-Identity CRD remains the Git declaration and reports reconciliation status.
-[Policy records](https://github.com/agentydragon/ducktape/pull/21170) · [Native Identity retirement](https://github.com/agentydragon/ducktape/pull/21783) · [Selector removal](https://github.com/agentydragon/ducktape/pull/21848)
-
 ### Who owns requests for Kubernetes accounts and access?
 
 **Scope for the ownership review.** The [staging inventory](../../cluster/k8s/agentplane-staging/kubernetes-account-cutover.md)
@@ -801,12 +781,9 @@ declares each native ServiceAccount, ServiceAccountGrant, EgressCredential and a
 PolicySet directly. Staging Git declares no `ManagedServiceAccount`. The `k8s-account-` prefix
 is shared by both paths and does not establish ownership.
 
-**Temporary accounts retired.** The former `ManagedServiceAccount` worker provisioned a
-native ServiceAccount and used an exclusive controller reference for the generated credential
-and PolicySet. At expiry it withdrew that pair in the database before retrying native cleanup.
-If temporary accounts return, use the common ownership model and preserve that ordering.
-Before rollout check for ad hoc declarations and pending cleanup. Migration 24 refuses
-to proceed with managed accounts still in PolicyService. Drain them with the old worker first.
+**Temporary accounts retired** ([#24432](https://github.com/agentydragon/ducktape/pull/24432)).
+If they return, use the common ownership model, and at expiry withdraw the generated credential
+and PolicySet in the database before retrying native cleanup.
 
 PolicyService stores `ServiceAccountGrant` and `KubernetesRoleSet` intent in PostgreSQL.
 Crossplane reconciles Git declarations through that API. Grant expiry commits independently
@@ -885,7 +862,7 @@ Recheck ownership and UID pins before mutations and resynchronize after watch ga
 A failed read never proves removal. Volume creation already uses [durable allocation recovery](control_plane_components.md#storage-and-recovery) across provider calls.
 
 Use authenticated gRPC for the Runtime gateway. The control plane authorizes registration
-and incarnation changes. Gateway replicas [watch assignments](runtime_inventory.md) independently. The migration-only
+and incarnation changes. Gateway replicas [watch assignments](../environments/internal/service/SPEC.md#runtime-assignments) independently. The migration-only
 observation reports have been retired; binding observation still belongs to the elected controller. Operators can inspect expected endpoints even when all replicas are down. Losing a connection proves neither shutdown nor safe takeover. Define
 replacement and revocation before supporting Runtime-initiated connections.
 
@@ -911,22 +888,13 @@ targeting the same UID after the runtime disconnects or restarts.
 The runtime reports readiness when it attaches. A request to start or stop compute is optional.
 A locally started process should be able to attach without a Kubernetes object.
 
-**Storage direction agreed, December 2; implemented.** Sandbox records live in the Environments
-database, including for environments whose compute runs on Kubernetes. Kubernetes owns the concrete
-Pods or VMs and reports their state. A Crossplane declaration could let GitOps operators manage an
-Environment through the Agentplane API.
-
-**Record shape and sequencing decided, December 4.** The operator chose to start with the monolithic
-Environment as one record and revisit granularity after the move to the database. Splitting
-registration, credential binding, attachment and provisioning intent remains open. On December 5
-the operator added that Environments should "probably" also get Crossplane declarations that
-write through the EnvironmentService API.
-
-**Templates, December 4 and 5.** The operator decided that "Sandbox templates should move
-into database like sandboxes are going" and that "the move of those templates ... should come with
-xplane CRs that configure them in DB, that's how the current ones should be managed". Git-authored
-`EnvironmentTemplate` declarations now write through the EnvironmentService API into the Environments
-database, as Identities write through PolicyService. [Environments](../environments/README.md)
+**Records.** Sandbox records and templates are rows in the Environments database
+([Environments](../environments/README.md)); Kubernetes owns the concrete Pods or VMs and reports
+their state. Git-authored `EnvironmentTemplate` declarations write through EnvironmentService; an
+Environment kind is [`ENVIRONMENT_DECLARATIONS`](task_dag.md#environment_declarations--declare-environments-through-crossplane).
+The operator chose (December 4) to start with today's monolithic record and revisit granularity
+after the move. Splitting registration, credential binding, attachment and provisioning intent
+remains open.
 
 **Open design question.** Which parts need their own records? For example, an optional field on
 the Environment could express the desire to run managed compute. Giving a provisioning request
@@ -1101,7 +1069,7 @@ who can recover after a crash. This review leaves the object boundaries and prot
 
 The rows illustrate responsibilities in two example workflows. They can share API objects,
 tables and services. The operator registers an Environment once. Sessions target its UID even
-when there is no runtime connected. [Environment record task](task_dag.md#sandbox_record_db--move-the-durable-sandbox-record-into-an-agentplane-database)
+when there is no runtime connected. [Environment record task](task_dag.md#environment_record_granularity--reconsider-the-environment-records-granularity)
 
 | Concept                         | Example fields                                                                                            | Source of truth                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -1480,10 +1448,10 @@ Most of these come from Kubernetes, where namespace and name are an object's key
 
 #### Where callers must already hold a UID
 
-EnvironmentService refuses a read or change without namespace, name and UID, and offers no lookup
-by name; a caller lists Environments to find the UID. To create a Session, the CLI requires
-`--sandbox-uid` and `--identity-uid`. Getting an Environment takes `NAMESPACE NAME UID`. Identity
-and policy records can be read by name, and the web UI's `/sandboxes/:name` and `/identities/:name`
+EnvironmentService selects an Environment by UID; `GetEnvironmentByName` discovers a live one by
+name for the caller to use its UID. The CLI's `sessions create` fills in missing Sandbox and
+Identity UIDs from EnvironmentService, or pins them with `--sandbox-uid` and `--identity-uid`.
+Identity and policy records can be read by name, and the web UI's `/sandboxes/:name` and `/identities/:name`
 routes take a name for lookup and display. Identity deletion targets the UID. The Sandbox cleanup
 helper matches Sessions by `identity.uid`; a retained Session without a UID is labeled unknown and
 may conservatively match by name. It does not treat a known prior same-name UID as the current
@@ -1527,8 +1495,7 @@ and the [attachment key](#where-does-workload-registration-end-and-provisioning-
 Environment UID and credential ID. The [decided Environment move](#what-is-an-environment-across-backends)
 keeps names as declarations or projections beside canonical UIDs. Migrate each reference
 independently. Gate direct-only writers and wire-field removal on client and supported rollback-image
-compatibility; schedule physical drops after all versions that dual-write the binding/grant set
-projections, including rollback images, have retired.
+compatibility.
 [Task](task_dag.md#uid_canonical_references--use-uids-as-canonical-references-and-names-for-lookup)
 
 ### When is a distributed Identity claim worth keeping?
@@ -1748,8 +1715,7 @@ to judge whether grouping Session records would simplify their lifetime.
 ### Where does an egress credential get its value?
 
 Credential definitions live in PostgreSQL. Crossplane writes static definitions through
-PolicyService; the managed-account controller creates and revokes each account's definition and
-PolicySet together. Kubernetes still holds the referenced Secrets, and the Crossplane credential
+PolicyService. Kubernetes still holds the referenced Secrets, and the Crossplane credential
 kind is the only credential kind the API serves.
 
 Use the OpenClaw workload without a Kubernetes cluster as a design check: adding another
@@ -2041,14 +2007,8 @@ policy _change_ says nothing about freshness: unchanged grants can remain valid 
 
 ## Where does workload registration end and provisioning begin?
 
-**Decision, implemented 2026-12-05.** PolicyService owns workload registrations in PostgreSQL.
-Staging started fresh: nothing was imported from the retired `WorkloadCredential` CRs, so a
-Sandbox started before the switch needs a restart to get a credential. All seven receivers verify the peer certificate over mTLS
-and ask PolicyService which Identity and workload binding it proves. Only a separately authorized
-writer may create or change that binding. Certificate issuance, renewal and key delivery on
-Kubernetes remain with the issuer and cert-manager. An external MCP-only installation can omit
-workload registration and issuance.
-[Verifier contract](../docs/workload_authentication.md#policyservice-lookup)
+PolicyService owns workload registrations in PostgreSQL; receivers ask it which Identity and
+workload binding a peer certificate proves ([verifier contract](../docs/workload_authentication.md#policyservice-lookup)).
 
 **Decision, December 4: key registrations by the Environment attachment.** A registration will
 name an Environment UID and a credential ID and resolve to that Environment's current acting

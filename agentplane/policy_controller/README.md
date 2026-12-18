@@ -166,8 +166,9 @@ using its original grant evidence. Never repair it by looking up the name.
 
 After migration 23 the following query must return no rows. Verify policy
 watches advance, reader conditions remain current and realized RBAC is unchanged.
-A rollback must still read and write direct references alone. A dual writer
-could restore the old fields after the migration has already run.
+A rollback must still read and write direct references alone; `8eb639d` is the
+earliest supported rollback image. A dual writer could restore the old fields after
+the migration has already run.
 
 ```sql
 SELECT kind, name FROM policy_object

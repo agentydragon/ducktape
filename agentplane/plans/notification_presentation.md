@@ -10,10 +10,10 @@ without requiring an Environment. The Dispatcher owns durable command records ([
 ## Goal and boundaries
 
 Give user inputs typed metadata that the harness and model never see. Initially, identify
-Notification Service notices so the frontend can render them compactly, with full text available
+Dispatcher mailbox notices so the frontend can render them compactly, with full text available
 on expansion. The agent continues receiving the existing actionable notice text.
 
-- Notifications owns subscriptions and source progress. It appends matched events to the Dispatcher.
+- Dispatcher owns subscriptions; the GitHub observation service owns source progress and delivers matched observations to the Dispatcher.
 - Dispatcher owns mailbox entries and creates the notice command. It can attach the inbox and covered cursor range when creating that command.
 - The native Runner journals the metadata with the input. For a central Session, the sampler passes
   it through to History with the input. Each owner remains responsible for its own admission and
@@ -36,8 +36,8 @@ presentation, not full provider payloads or a single misleading source label for
 ## Trusted provenance
 
 Dispatcher can identify its own notice command when scheduling it. Only that path should attach
-the mailbox reference; an ordinary submitter cannot mark input as a trusted notice. Notifications
-continues to authenticate when appending matched events. Provider text remains untrusted even
+the mailbox reference; an ordinary submitter cannot mark input as a trusted notice. Providers
+continue to authenticate when delivering matched observations. Provider text remains untrusted even
 when its containing notice is genuine. Never infer provenance from text prefixes. Metadata is excluded from model input, but is not thereby secret:
 read APIs must enforce session access and return only authorized fields.
 

@@ -60,7 +60,7 @@ covers the Gateway/Runtime UID fence.
 
 **Decision for review; no permission change is selected here.** The existing
 `session_inbox_access` rules target a live Sandbox by name/UID, inbox tag or all Sandboxes.
-Notification resolves the target Session's exact placement and reads that Sandbox before applying
+The Dispatcher resolves the target Session's exact placement and reads that Sandbox before applying
 those rules. When it is deleted, there is no Sandbox object or current tag set to evaluate. An
 existing subscription authorizes reading its source, not sending messages. The selected Session and
 inbox lifetime does not itself grant a sender access, and an unknown or unavailable policy view must

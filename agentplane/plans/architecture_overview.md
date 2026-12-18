@@ -1,16 +1,15 @@
 # Architecture overview: where Agentplane's objects and data live
 
-Status: **no whole-system direction chosen.** Written at the operator's request for one overview
+Status: **the store axis is settled kind by kind; the rest stays open.** Every Agentplane record
+kind is now a PostgreSQL row behind its owning service: Identities, policy, account and egress
+credential definitions and workload registrations in PolicyService, Sandboxes and templates in
+EnvironmentService (since 2026-12-05). GitOps declares them as Crossplane kinds in
+`agentplane.m.allegedly.works`, and Kubernetes only realizes workloads, accounts and Secrets. The
+operator has not adopted D4 as a stated target (2026-11-26). The lifetime axis, collection
+membership and read grants remain open. Written at the operator's request for one overview
 before the design lanes go further (01:12 UTC: "some kind of unified idea/overview/plan"), about
-"where do what objects live" (01:37), including "should we run on k8s, should our cp be the same as
-the outer cluster's cp, or should we have some database for our objects that just reconciles via
-e.g. tofu or something" (01:58). The operator is "uncomfortable with making definite decisions" about
-this cluster of questions and wants "to go towards some point where i'll be comfortable picking a
-direction" (02:14). So this file asks for no pick. It lays out whole directions, walks the
-operator's workflows through each, prices building and backing out, and lists the moves that are
-right under every direction and the experiments that would narrow the choice. Per-kind decisions
-that have landed are summarized in [the map today](#the-map-today) and their owning docs; this file
-keeps the wider alternatives open.
+"where do what objects live" (01:37). Per-kind decisions are summarized in
+[the map today](#the-map-today) and their owning docs.
 
 ## Why the questions are one cluster
 
@@ -80,8 +79,8 @@ D1 and D2 differ only in lifetime; D3 and D4 change the store.
 | Inspect records with `kubectl`                                                                                                   | Yes                                                                                                                                     | Live ones; retained data through History's API                           | Yes, with the second plane's kubeconfig                                                                               | No; the records service's HTTP API                                                           |
 | 100 Sandboxes a day for a year (the operator, 09:50)                                                                             | 36,500 retired ones stay in the cluster's etcd, about 365 MB, each with its state PVC ([below](#keeping-finished-sandboxes-as-records)) | Only live ones stay                                                      | Off the cluster's etcd, still in every watcher's cache                                                                | Off the cluster's etcd                                                                       |
 
-The 365 MB is arithmetic from staging's object sizes ([size today](#size-today)): a Sandbox with its
-`PolicyBinding` and ServiceAccount, `managedFields` included, is about 10 KB. It is not a
+The 365 MB is arithmetic from staging's object sizes on 2026-10-18: a Sandbox with its
+`PolicyBinding` and ServiceAccount, `managedFields` included, was about 10 KB. It is not a
 measurement.
 
 ## What each costs, how hard it is to back out of, and what it bets on
@@ -91,7 +90,7 @@ measurement.
 | D1  | A delete cascades, held by the Sandbox Controller's finalizer: a History delete RPC (none exists) keyed by a recorded Sandbox UID, Notification's inboxes and entries, and app Threads from the app's own watch, since no service calls the app. History's and the app's documented promise that history outlives the Sandbox changes                                                                    | Cheap: stop cascading. History deleted meanwhile is gone          | The operator never wants a deleted Sandbox's history back, and retired Sandboxes stay affordable in the cluster's etcd and their state PVCs on disk |
 | D2  | The Sandbox UID recorded in History; a membership table with a git reconciler; archive grants apart from live grants; possibly the History re-key, which touches 11 of its 12 tables and the Electric shapes                                                                                                                                                                                             | Moderate: membership and grants move back into Kubernetes objects | Kubernetes and the databases stay consistent through UID keys and a reconciler                                                                      |
 | D3  | A control plane per environment to run. Children deleted explicitly, since ownership does not cross apiservers. A new Pod-to-Sandbox binding for the Gateway and the launcher relay policy. Token authentication through the primary (not tried). A second client in services that read records and touch cluster objects, such as the app, both controllers, the Gateway, egress and the Action Service | Moderate: the protocol is the same; owner references come back    | Running a control plane costs less than what it buys: a separate etcd, CRDs per environment, CNPG backups                                           |
-| D4  | The records service with a resumable watch, status, conflict checks, cascade deletion, authorization and audit, the watch being the hard piece ([below](#record-machinery-and-what-d3-and-d4-do-with-it)); every reader ported; a tofu provider or importer. Reverses the [2026-10-14 decision](../docs/adr_sandbox_session_control.md#decisions) that there is no Sandbox Service                       | Expensive: re-create the CRDs and port every reader back          | Rebuilding the Kubernetes record machinery pays for itself in lifetime and schema freedom                                                           |
+| D4  | The records service with a resumable watch, status, conflict checks, cascade deletion, authorization and audit, the watch being the hard piece; every reader ported; a tofu provider or importer. Reverses the [2026-10-14 decision](../docs/adr_sandbox_session_control.md#decisions) that there is no Sandbox Service                                                                                  | Expensive: re-create the CRDs and port every reader back          | Rebuilding the Kubernetes record machinery pays for itself in lifetime and schema freedom                                                           |
 
 D3 does not by itself keep records out of memory: the
 [kube-apiserver reference](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/)
@@ -131,93 +130,10 @@ exploration (#10990, closed after this section absorbed it).
   Secrets and SOPS, listed and watched by the egress proxy.
 - **KubeVirt.** virt-controller and virt-handler on KVM nodes, the VM on the same apiserver as the
   Sandbox's other children, and the console through the `subresources.kubevirt.io` aggregated API.
-- **Admission.** The Kyverno policy `<namespace>-launcher-relay` authenticates a launcher Pod by
-  walking its owner chain, launcher Pod to VMI to VM to Sandbox to ServiceAccount, by UID, and
-  injects the relay (`cluster/cdk8s/agentplane/launcher_relay.py`).
-
-### Record machinery, and what D3 and D4 do with it
-
-Historical baseline: this comparison priced D3 and D4 before Sandbox records moved to PostgreSQL. In particular, Kubernetes no longer garbage-collects children of a Sandbox CR. [Environments reconciles and deletes them by Sandbox UID](../environments/README.md). Use [the current per-kind map](#the-map-today) when estimating remaining work.
-
-| Behavior                                                                                                                                                                                                                                                                                                                                                                                                | D3                                                                                                                                                                              | D4                                                                                                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Five CRD kinds with schema, defaults and CEL rules (idle-suspend consistency, name length, exactly one of Pod or VM), tested against a real apiserver (`crds/test_sandbox_admission.py`)                                                                                                                                                                                                                | Same, with CRDs per plane                                                                                                                                                       | Port or drop each rule at the API edge; medium                                                                                                                                                                                                                       |
-| Conflict-checked writes: exclusive create, `uid` and `resourceVersion` preconditions (`environments/internal/service/management/access.go`, the Dispatcher's wake), server-side apply with one field manager per reader on `PolicyBinding` status (`policy/reader/readiness.go`). The idle-suspend wake race relies on `resourceVersion` being object-wide (`environments/internal/controller/idle.go`) | Same                                                                                                                                                                            | A version column; low                                                                                                                                                                                                                                                |
-| Status subresource with its own RBAC verb, conditions with `observedGeneration`, a per-reader condition on each `PolicyBinding`                                                                                                                                                                                                                                                                         | Same                                                                                                                                                                            | A separate write path and authorization for status; medium                                                                                                                                                                                                           |
-| List-then-watch: client-go informers and controller-runtime caches in the Go app and services (the Action Service, both controllers, the Gateway with the Dispatcher, egress)                                                                                                                                                                                                                           | Same, with a second client per plane                                                                                                                                            | A resumable watch with a "gone, relist" signal; high, the one hard piece, since Postgres watches here send a snapshot then changes and cannot resume ([API aggregation](task_freezer.md#api_aggregation--serve-agent-facing-records-as-a-kubernetes-aggregated-api)) |
-| Leases: Runtime lifecycle facts reach the leader-elected Controller through direct observe-only `WatchState` and stay in memory; Dispatcher delivery holds a PostgreSQL lease per Session; leader election for both controllers                                                                                                                                                                         | Same                                                                                                                                                                            | None: delivery already holds a PostgreSQL lease. Runtime routing uses Sandbox, workload and boot identity without a per-Sandbox connection Lease                                                                                                                     |
-| Ownership and deletion: the Sandbox owns every child, a finalizer holds deletion until the runner has quiesced, garbage collection removes the rest; the Gateway (`environments/runtimeproxy/sandboxes.go`) and the relay policy identify a Pod by its owner chain                                                                                                                                      | Ownership does not cross apiservers (general Kubernetes behavior, not tried): the controller deletes each child kind itself, and the Pod-to-Sandbox check needs another binding | A sweeper per child kind and a held deletion; medium to high                                                                                                                                                                                                         |
-| Provenance in the app: the Flux and Identity UID labels plus Sandbox owner references classify displayed bindings (`app/frontend/policy/table.tsx`); `managedFields` records writers                                                                                                                                                                                                                    | Same                                                                                                                                                                            | A writer column; low to medium                                                                                                                                                                                                                                       |
-| Clients: `kubectl`, Flux, `kubernetes_asyncio` in four remaining non-test Python modules, client-go and controller-runtime in the Go services                                                                                                                                                                                                                                                           | Kept, with a second kubeconfig                                                                                                                                                  | Lost                                                                                                                                                                                                                                                                 |
-
-D3's apiserver would be [kine](https://github.com/k3s-io/kine) on the CNPG cluster, which per its
-README implements the etcd API subset the apiserver needs over SQLite, MySQL, Postgres, NATS or T4,
-or its own etcd. A nodeless apiserver with the Agentplane CRDs already runs in tests
-(`testing/kubernetes_apiserver.py`). Accepting the primary's tokens on it is webhook token
-authentication to the primary, not tried, and its RBAC is a separate set of Roles. It is one more
-control plane to run: certificates, HA, upgrades, backups, monitoring.
-
-### Which kinds could move in D3
-
-A kind stays on the primary when it owns primary objects, is owned by them, or protects them.
-
-- **The Sandbox family** (`Sandbox` and its `PolicyBinding`) moves together: the binding and workload
-  children follow Sandbox ownership. The Policy Controller already keys native RoleBindings by
-  binding UID in an annotation. The family grows with Sandbox count; its cost is its ownership of
-  the workload children.
-- **The catalog** (`PolicySet`, `EgressCredential`, `SandboxTemplate`, the static `PolicyBinding`s)
-  owns nothing and is owned by nothing, so it moves cheaply, and gains nothing from moving except
-  that a reader then watches one plane.
-- **Never:** Pods, VMs, PVCs, Services, EndpointSlices, ServiceAccounts, Secrets, RBAC and admission.
-
-The kinds with a reason to move are tied down by ownership; the kinds that move freely have no reason
-to.
-
-### GitOps glue for D3 and D4
-
-Only the Flux-written kinds that move need glue. Presets need none: they are app settings
-(`cluster/cdk8s/agentplane/app_settings.py`), and a Sandbox carries only a `preset` label. The shared
-permission sets are `PolicySet`s: 39 in staging and 11 in testing, plus one in each delivery
-manifest. Today Flux applies them with the rest of `agentplane-staging`, and the cluster-scoped CRDs
-sit in `agentplane-crds` with `prune: false`, shared by staging and testing.
-
-1. **Flux applies to the second plane.** `spec.kubeConfig` makes a Kustomization apply, health check,
-   prune and delete on the cluster its kubeconfig names; its `secretRef` must be in the
-   Kustomization's namespace, and with `serviceAccountName` Flux impersonates that account on the
-   target ([Flux Kustomization reference](https://fluxcd.io/flux/components/kustomize/kustomizations/)).
-   The typed wrapper has the field (`cluster/cdk8s/providers/flux`), `flux_kustomization` has no
-   keyword for it yet (`cluster/cdk8s/flux.py`), and no manifest sets it. The reference does not say
-   how `dependsOn` or SOPS decryption behave across clusters. Pairs with D3 moving the catalog.
-2. **A mirror reconciler.** Flux keeps applying the catalog to the primary, which stays the reviewed
-   source; a controller copies labelled objects to the second plane with server-side apply and
-   prunes by label. The second plane is a disposable replica, at the cost of one more controller and
-   a staleness window.
-3. **Readers watch both planes.** The catalog stays on the primary and the Sandbox family goes to the
-   second; each reader holds two sources and a freshness gate per source. Pairs with D3 moving only
-   the Sandbox family.
-4. **A git-to-API importer, for D4.** tofu-controller (`tf/gitops/`: Authentik providers, Forgejo
-   tokens) is the precedent, with its state in CNPG; a new target means a provider or an apply job
-   with its own prune rule.
-
-### Size today
-
-Read on staging on 2026-10-18 with `kubectl` as `claude-ai` in a build Sandbox, as list JSON
-including `managedFields`:
-
-| Kind              | Objects | Bytes   |
-| ----------------- | ------- | ------- |
-| `Sandbox`         | 3       | 16.7 KB |
-| `SandboxTemplate` | 3       | 46.2 KB |
-| `PolicySet`       | 40      | 91.7 KB |
-| `PolicyBinding`   | 7       | 20.2 KB |
-| `Lease`           | 9       | 11.9 KB |
-
-That is about 190 KB in staging and about 50 KB in `agentplane-testing`. `claude-ai` cannot list
-`EgressCredential`s; the generator renders 22 for staging. etcd itself was not read. The Leases were
-the records written continuously. At that reading the three staging runner Leases had last renewed
-17 to 25 hours earlier, and the three Dispatcher Leases every 10 s. Dispatcher delivery now holds a
-PostgreSQL lease per Session and no runner connection Lease is published, so a Sandbox writes no
-Lease update.
+- **Admission.** Kyverno policies admit a VM Sandbox's launcher Pod only for a live VMI of a
+  VirtualMachine labelled as a Sandbox's, whose controller recorded that VMI and its credential as
+  accepted, and inject the relay (`cluster/cdk8s/agentplane/launcher_relay.py`). They read no
+  Sandbox record.
 
 ### Keeping finished Sandboxes as records
 
@@ -314,7 +230,9 @@ need the operator's go.
   [design](sandbox_tags.md). D1 deletes by the recorded UID, D2 keys grants by it, and D3 and D4
   still identify a Sandbox by it.
 - **Drop a Sandbox's workspace without deleting the Sandbox.** Deferred by the operator, "not needed
-  for this plan" (23:32). The Sandbox owns `<sandbox>-workspace`, and a missing one blocks the next
+  for this plan" (23:32). [Independent Volumes](../environments/internal/service/SPEC.md#independent-volumes)
+  now exist and can be attached when an Environment is created; dropping a live Sandbox's
+  workspace is still not built. The Sandbox owns `<sandbox>-workspace`, and a missing one blocks the next
   start with `VolumeLayoutMismatch` (`environments/internal/controller/workspace.go`), so deleting the Sandbox is
   the only way to free its workspace, and that takes the state PVC with the runner's journals and
   native resume files. A request in the Sandbox's spec, acted on while it is suspended, would delete
@@ -331,21 +249,11 @@ need the operator's go.
 The operator: "one way to make things no-regret might also be to make the 'what lives where'
 configurable, or configurable within sane options" (02:19).
 
-- **Which apiserver holds the records.** The outer cluster and an Agentplane-owned apiserver speak the
-  same protocol, so each service could take a records connection apart from its cluster connection,
-  both pointing at the cluster by default. Two things must first stop assuming one apiserver: the
-  Sandbox Controller deletes a Sandbox's children itself instead of leaving them to garbage
-  collection, and the Gateway (`environments/runtimeproxy/sandboxes.go`) and the launcher relay policy
-  (`cluster/cdk8s/agentplane/launcher_relay.py`) tie a Pod to its Sandbox by something other than an
-  owner reference. D3 then becomes a deployment setting that testing can try first.
 - **Whether history outlives its Sandbox.** The delete cascade can be a setting, per Sandbox or per
   environment. Membership and grants are the catch: Sandbox-owned CRs work only when history dies
   with the Sandbox, while rows keyed by Sandbox UID, or history tags that History keeps once a
   Sandbox is archived, work under both settings.
-- **Not a setting: database-backed records (D4).** It is a second backend for every record; offering
-  both means building both.
-
-Each setting is another mode to test and keep working, so configurability stays at these two.
+  Each setting is another mode to test and keep working, so configurability stays at this one.
 
 ## Moves that pick a direction
 
@@ -353,24 +261,7 @@ Held until one is chosen:
 
 - deleting history with its Sandbox (D1), or archive grants apart from live grants (D2);
 - a retired state that watchers treat specially (D1, D3);
-- the History re-key by Sandbox UID (D2);
-- any second-plane or records-service work (D3, D4).
-
-## Experiments that would narrow it
-
-- **Agentplane's share of the cluster's control plane.** Read Agentplane's object counts and request
-  rates from the staging apiserver's metrics, with a read-only RBAC PR first if `claude-ai` cannot.
-  Separates D1 from D3 at scale; the [size reading](#size-today) did not read etcd.
-- **A nodeless apiserver on Postgres.** k3s, already pinned for the system tests' stack (`system_tests/k3s`), can keep its datastore in
-  Postgres through kine. Install the Agentplane CRDs and try what D3 leaves untried: token
-  authentication through a primary, the watch cache turned off for custom resources, and a Flux
-  `spec.kubeConfig` apply.
-- **The price of a retired Sandbox.** On `agentplane-testing`, stop one with
-  `spec.wakeOnSend: false`, count its records and watcher cache entries, weigh its state PVC, and
-  confirm none of its Sessions holds a Dispatcher delivery lease once no work remains. Checks D1's
-  arithmetic.
-- **D4's git glue without a provider of our own.** Whether a generic REST Terraform provider can
-  drive a records API. Not tried.
+- the History re-key by Sandbox UID (D2).
 
 ## The map today
 
@@ -423,8 +314,8 @@ Held until one is chosen:
   Sandbox's deletion marked `required_environment=DELETED`; dispatch rows do not
   ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#deletion-admission-fence)). Independent
   Session-lifetime work is in the [Session/environment plan](session_environment_model.md).
-- **Inbox entries, peer messages and notices** live in Dispatcher Session mailboxes. Notification
-  subscriptions and provider processing state live in the Notification database.
+- **Inbox entries, peer messages, notices and subscriptions** live in the Dispatcher database.
+  GitHub observations and provider processing state live in the Notification database.
 - **Action requests and Decisions** (Actions database), **Connections and external OAuth state**
   (MCP edge database), **egress admission decisions** (egress database), **launch presets** (app configuration, with a label and a compact annotation on
   the Sandbox). Nothing proposed.
@@ -448,40 +339,40 @@ Held until one is chosen:
 
 ## What the operator has said
 
-| Date (UTC)       | Operator                                                                                                                                                         | Consequence                                                                                                                                                                                         |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-10-17 03:30 | Sender receipts that tell "was this acked" from "did a notice cover this"                                                                                        | Receipts in v1                                                                                                                                                                                      |
-| 2026-10-17 03:41 | OAuth callers get an SA through an Actions connection and send from an actions-sandbox                                                                           | No separate OAuth sender path                                                                                                                                                                       |
-| 2026-10-17 04:12 | Messages come with the Sandbox; wake-on-send does not look it up from a Session                                                                                  | No Session-to-Sandbox registry                                                                                                                                                                      |
-| 2026-10-17 05:58 | `allSandboxes` in v1, "under some kind of scope of the controller"                                                                                               | Bounded to the PolicySet's namespace                                                                                                                                                                |
-| 2026-10-17 10:56 | Keep read-permission decisions held "for now"                                                                                                                    | Read grants stay held                                                                                                                                                                               |
-| 2026-10-18 22:39 | Agent traces and archives should not go into the control-plane etcd                                                                                              | Per-Session data stays out of Kubernetes records                                                                                                                                                    |
-| 2026-10-18 22:46 | Sending and reading transcripts are "really separate capabilities we probably don't need to bundle"                                                              | The send rule carries sending only                                                                                                                                                                  |
-| 2026-10-18 23:19 | No need to name a different namespace                                                                                                                            | Direct targets are same-namespace                                                                                                                                                                   |
-| 2026-10-18 23:33 | Collections keep covering Sandboxes no longer alive                                                                                                              | Rules out live-members-only collections for reads                                                                                                                                                   |
-| 2026-10-19 01:37 | Python and Go ports can be sequenced in any order relative to the other things                                                                                   | Ports are not part of this map                                                                                                                                                                      |
-| 2026-10-19 02:14 | No definite pick yet on where data and objects live                                                                                                              | No direction chosen                                                                                                                                                                                 |
-| 2026-10-19 09:42 | The workspace PVC "should be disposable without history disappearing"                                                                                            | A workspace drop is right under every direction                                                                                                                                                     |
-| 2026-10-19 09:50 | Dropping the workspace "should still in principle let a harness start and continue"                                                                              | The drop keeps the Sandbox resumable                                                                                                                                                                |
-| 2026-10-19 09:53 | No restoring a Sandbox from history records alone                                                                                                                | An archive need not be resumable                                                                                                                                                                    |
-| 2026-10-19 10:24 | Freezing an archived Sandbox's collections "would be a bit inconvenient"                                                                                         | Archived Sandboxes' tags stay editable                                                                                                                                                              |
-| 2026-10-19 10:43 | Retagging an archived Sandbox can wait, but must stay possible, from the app                                                                                     | No importer; tags stored once, matched at read time                                                                                                                                                 |
-| 2026-10-19 23:27 | Tags must not need History: sending checks them without it                                                                                                       | Tags stay on the Sandbox CR                                                                                                                                                                         |
-| 2026-10-19 23:29 | History may read Sandbox tags                                                                                                                                    | History mirrors history tags for read grants                                                                                                                                                        |
-| 2026-10-19 23:32 | The workspace drop "can be deferred, not needed for this plan"                                                                                                   | Deferred                                                                                                                                                                                            |
-| 2026-10-19 23:33 | No history purge operation yet                                                                                                                                   | Purge deferred; history outlives its Sandbox as documented                                                                                                                                          |
-| 2026-10-19 23:48 | Tags could split into sendability and readability tags; a Sandbox's record could be its own k8s object whose finalizer purges                                    | Split adopted at 00:21; record object declined at 00:12                                                                                                                                             |
-| 2026-10-20 00:12 | History keeps its own records in its database, with a reconciler against live Sandboxes if needed                                                                | No Kubernetes record object; the tag watch is that reconciler                                                                                                                                       |
-| 2026-10-20 00:21 | Recipient tags and history reader tags are separate gates for different services; recipient tags are not archived                                                | Two tag sets; only history tags outlive the CR                                                                                                                                                      |
-| 2026-10-20 00:32 | History tags as a second set on the Sandbox CR that History watches                                                                                              | History's watch reads only history tags; git can declare them                                                                                                                                       |
-| 2026-10-20 00:36 | Tags as set-typed spec lists rather than labels                                                                                                                  | `spec.inboxTags` and `spec.historyTags`, like `spec.policySets`                                                                                                                                     |
-| 2026-10-20 01:17 | Only Flux and the app may set tags                                                                                                                               | Flux and the app are the tag writers                                                                                                                                                                |
-| 2026-10-20 01:29 | No webhook for tag writes; Sandbox RBAC is enough                                                                                                                | No admission rule                                                                                                                                                                                   |
-| 2026-10-20 04:04 | Name each tag kind after its service: "inbox tags" and "history tags"                                                                                            | `spec.inboxTags` and `spec.historyTags`                                                                                                                                                             |
-| 2026-10-20 04:05 | Consider "transcript tags", with History renamed to a transcript service                                                                                         | `HISTORY_SERVICE_RENAME` on the task DAG                                                                                                                                                            |
-| 2026-10-21 03:36 | Accepted the 30-day payload expiry, the cap of 128 unacknowledged messages per sender and inbox, and the idempotency key                                         | The peer message contract is agreed                                                                                                                                                                 |
-| 2026-10-21 03:43 | Send rule `session_inbox_access` with `send_message`; reads take "a different kind of rule", like their tags                                                     | Reads get a rule type of their own                                                                                                                                                                  |
-| 2026-11-09       | Asked whether identity, policy and grants should live in Kubernetes authoritatively, given Session-bound identity lifetimes; CRs could stay as reconciled inputs | Evidence for D4; the identity track is constrained to name-and-UID references ([identity plan](identity_and_kubernetes_accounts.md#open-questions-and-tricky-bits), "Authority outside Kubernetes") |
+| Date (UTC)       | Operator                                                                                                                                                         | Consequence                                                                                 |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| 2026-10-17 03:30 | Sender receipts that tell "was this acked" from "did a notice cover this"                                                                                        | Receipts in v1                                                                              |
+| 2026-10-17 03:41 | OAuth callers get an SA through an Actions connection and send from an actions-sandbox                                                                           | No separate OAuth sender path                                                               |
+| 2026-10-17 04:12 | Messages come with the Sandbox; wake-on-send does not look it up from a Session                                                                                  | No Session-to-Sandbox registry                                                              |
+| 2026-10-17 05:58 | `allSandboxes` in v1, "under some kind of scope of the controller"                                                                                               | Bounded to the PolicySet's namespace                                                        |
+| 2026-10-17 10:56 | Keep read-permission decisions held "for now"                                                                                                                    | Read grants stay held                                                                       |
+| 2026-10-18 22:39 | Agent traces and archives should not go into the control-plane etcd                                                                                              | Per-Session data stays out of Kubernetes records                                            |
+| 2026-10-18 22:46 | Sending and reading transcripts are "really separate capabilities we probably don't need to bundle"                                                              | The send rule carries sending only                                                          |
+| 2026-10-18 23:19 | No need to name a different namespace                                                                                                                            | Direct targets are same-namespace                                                           |
+| 2026-10-18 23:33 | Collections keep covering Sandboxes no longer alive                                                                                                              | Rules out live-members-only collections for reads                                           |
+| 2026-10-19 01:37 | Python and Go ports can be sequenced in any order relative to the other things                                                                                   | Ports are not part of this map                                                              |
+| 2026-10-19 02:14 | No definite pick yet on where data and objects live                                                                                                              | No direction chosen                                                                         |
+| 2026-10-19 09:42 | The workspace PVC "should be disposable without history disappearing"                                                                                            | A workspace drop is right under every direction                                             |
+| 2026-10-19 09:50 | Dropping the workspace "should still in principle let a harness start and continue"                                                                              | The drop keeps the Sandbox resumable                                                        |
+| 2026-10-19 09:53 | No restoring a Sandbox from history records alone                                                                                                                | An archive need not be resumable                                                            |
+| 2026-10-19 10:24 | Freezing an archived Sandbox's collections "would be a bit inconvenient"                                                                                         | Archived Sandboxes' tags stay editable                                                      |
+| 2026-10-19 10:43 | Retagging an archived Sandbox can wait, but must stay possible, from the app                                                                                     | No importer; tags stored once, matched at read time                                         |
+| 2026-10-19 23:27 | Tags must not need History: sending checks them without it                                                                                                       | Tags stay on the Sandbox CR                                                                 |
+| 2026-10-19 23:29 | History may read Sandbox tags                                                                                                                                    | History mirrors history tags for read grants                                                |
+| 2026-10-19 23:32 | The workspace drop "can be deferred, not needed for this plan"                                                                                                   | Deferred                                                                                    |
+| 2026-10-19 23:33 | No history purge operation yet                                                                                                                                   | Purge deferred; history outlives its Sandbox as documented                                  |
+| 2026-10-19 23:48 | Tags could split into sendability and readability tags; a Sandbox's record could be its own k8s object whose finalizer purges                                    | Split adopted at 00:21; record object declined at 00:12                                     |
+| 2026-10-20 00:12 | History keeps its own records in its database, with a reconciler against live Sandboxes if needed                                                                | No Kubernetes record object; the tag watch is that reconciler                               |
+| 2026-10-20 00:21 | Recipient tags and history reader tags are separate gates for different services; recipient tags are not archived                                                | Two tag sets; only history tags outlive the CR                                              |
+| 2026-10-20 00:32 | History tags as a second set on the Sandbox CR that History watches                                                                                              | History's watch reads only history tags; git can declare them                               |
+| 2026-10-20 00:36 | Tags as set-typed spec lists rather than labels                                                                                                                  | `spec.inboxTags` and `spec.historyTags`, like `spec.policySets`                             |
+| 2026-10-20 01:17 | Only Flux and the app may set tags                                                                                                                               | Flux and the app are the tag writers                                                        |
+| 2026-10-20 01:29 | No webhook for tag writes; Sandbox RBAC is enough                                                                                                                | No admission rule                                                                           |
+| 2026-10-20 04:04 | Name each tag kind after its service: "inbox tags" and "history tags"                                                                                            | `spec.inboxTags` and `spec.historyTags`                                                     |
+| 2026-10-20 04:05 | Consider "transcript tags", with History renamed to a transcript service                                                                                         | `HISTORY_SERVICE_RENAME` on the task DAG                                                    |
+| 2026-10-21 03:36 | Accepted the 30-day payload expiry, the cap of 128 unacknowledged messages per sender and inbox, and the idempotency key                                         | The peer message contract is agreed                                                         |
+| 2026-10-21 03:43 | Send rule `session_inbox_access` with `send_message`; reads take "a different kind of rule", like their tags                                                     | Reads get a rule type of their own                                                          |
+| 2026-11-09       | Asked whether identity, policy and grants should live in Kubernetes authoritatively, given Session-bound identity lifetimes; CRs could stay as reconciled inputs | Evidence for D4; Identities later moved to PolicyService ([ADR](../docs/adr_identities.md)) |
 
 Tentative words, not decisions: archive permissions "in a possibly separate universe" (2026-10-18
 22:31), suspending instead of deleting Sandboxes as "one consistent way" (23:29), a second control

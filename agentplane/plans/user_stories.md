@@ -26,9 +26,7 @@ Standing under it:
   Decision, automatic at-most-one Execution, a namespaced Action catalog with MCP executors, and
   Action policies that auto-approve within reviewed scope.
 - Submission is non-blocking. Agents can follow Decision/result events through an SA-authorized
-  runner-session inbox and machine notices from the [notification service](../notification_service/README.md).
-  Replacing the source's idle Action-history polling remains
-  [`NOTIFICATION_ACTION_FEED`](task_freezer.md#notification_action_feed--remove-idle-action-history-polling).
+  Session mailbox and machine notices from the [Dispatcher](../session_dispatcher/dispatcher/SPEC.md#dispatcher-owned-mailboxes).
 - [External access](task_freezer.md#access--delegated-versus-brokered-external-access) (deferred): delegated identity where the target's RBAC can
   express the boundary, brokered credential where it cannot, agent-requested grants, and the
   revocation gate (placeholder token, substitution only while the ledger and the apiserver agree).
