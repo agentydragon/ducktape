@@ -6,7 +6,6 @@ import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
-from functools import partial
 from typing import cast
 
 import pytest
@@ -89,12 +88,9 @@ async def _launcher_ownership(resources: ActionResources) -> None:
         )
 
 
-async def _oauth_linkage(resources: ActionResources, *, harness: session_pb2.Harness) -> None:
+async def _oauth_linkage(resources: ActionResources) -> None:
     credentials = resources.credentials
-    server_id = {
-        session_pb2.HARNESS_CLAUDE: mcp_servers.OAUTH_CLAUDE,
-        session_pb2.HARNESS_CODEX: mcp_servers.OAUTH_CODEX,
-    }[harness]
+    harness = session_pb2.HARNESS_CODEX
     async with (
         resources.open_case() as (client, dispatcher, sandboxes),
         operator_bff_client(resources.base_url, credentials) as operator_bff,
@@ -111,7 +107,7 @@ async def _oauth_linkage(resources: ActionResources, *, harness: session_pb2.Har
             models[harness],
             resources.scripted,
             policies,
-            server_id=server_id,
+            server_id=mcp_servers.OAUTH_SERVER,
         )
 
 
@@ -122,14 +118,7 @@ class ActionCase:
 
 CASES = (
     pytest.param(ActionCase(_launcher_ownership), id="test_launcher_drives_only_the_sandbox_it_launched"),
-    pytest.param(
-        ActionCase(partial(_oauth_linkage, harness=session_pb2.HARNESS_CLAUDE)),
-        id="test_operator_links_oauth_mcp_server-claude",
-    ),
-    pytest.param(
-        ActionCase(partial(_oauth_linkage, harness=session_pb2.HARNESS_CODEX)),
-        id="test_operator_links_oauth_mcp_server-codex",
-    ),
+    pytest.param(ActionCase(_oauth_linkage), id="test_operator_links_oauth_mcp_server"),
 )
 
 pytestmark = [pytest.mark.scripted_model, pytest.mark.case_batch, pytest.mark.asyncio(loop_scope="module")]

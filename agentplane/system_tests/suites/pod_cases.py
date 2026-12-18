@@ -24,12 +24,8 @@ type Scenario = Callable[[Worker], Awaitable[None]]
 
 async def an_agent_messages_another_which_reads_and_acknowledges_it(worker: Worker) -> None:
     async with worker.fresh_sandboxes() as case:
-        await run_harness_pair_in_own_sandboxes(
-            worker.cluster,
-            case.client,
-            lambda harness, model, sandboxes: agent_messaging.an_agent_messages_another_which_reads_and_acknowledges_it(
-                worker.cluster, case.client, worker.dispatcher, sandboxes, harness, model, worker.scripted
-            ),
+        await agent_messaging.an_agent_messages_another_which_reads_and_acknowledges_it(
+            worker.cluster, case.client, worker.dispatcher, case.sandboxes, worker.scripted
         )
 
 

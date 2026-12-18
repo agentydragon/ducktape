@@ -32,6 +32,7 @@ from agentplane.system_tests.deployment import send_grant
 from agentplane.system_tests.driver.agent import Agent
 from agentplane.system_tests.driver.cluster import Cluster
 from agentplane.system_tests.driver.identity import get_identity
+from agentplane.system_tests.driver.offered_models import models_offered_for
 from agentplane.system_tests.driver.sandbox import Sandboxes
 from agentplane.system_tests.driver.scripted_upstream import ScriptedUpstream
 from agentplane.system_tests.driver.tracing import tracer
@@ -91,24 +92,28 @@ async def an_agent_messages_another_which_reads_and_acknowledges_it(
     client: Client,
     dispatcher: SessionDispatcherClient,
     sandbox: Sandboxes,
-    harness: session_pb2.Harness,
-    offered_model: str,
     scripted: ScriptedUpstream,
 ) -> None:
+    # One exchange exercises both harnesses and two independent Pod identities.
+    sender_harness = session_pb2.HARNESS_CODEX
+    recipient_harness = session_pb2.HARNESS_CLAUDE
+    models = await models_offered_for(client, [sender_harness, recipient_harness])
     async with asyncio.TaskGroup() as starting:
-        recipient_started = starting.create_task(
-            sandbox(f"systest-msg-to-{harness}", inbox_tags=[send_grant.INBOX_TAG])
-        )
-        sender_started = starting.create_task(sandbox(f"systest-msg-from-{harness}", policies=[send_grant.POLICY_SET]))
+        recipient_started = starting.create_task(sandbox("systest-msg-to", inbox_tags=[send_grant.INBOX_TAG]))
+        sender_started = starting.create_task(sandbox("systest-msg-from", policies=[send_grant.POLICY_SET]))
     recipient, sender = recipient_started.result(), sender_started.result()
     assert recipient.kubernetes_diagnostics.HasField("pod")
     assert sender.kubernetes_diagnostics.HasField("pod")
     assert sender.identity_name
     sender_identity_uid = (await get_identity(cluster, sender.identity_name)).uid
-    recipient_model = scripted.model(recipient.kubernetes_diagnostics.pod.name, harness)
-    sender_model = scripted.model(sender.kubernetes_diagnostics.pod.name, harness)
-    recipient_agent = await Agent.create(client, dispatcher, sandbox=recipient, harness=harness, model=offered_model)
-    sender_agent = await Agent.create(client, dispatcher, sandbox=sender, harness=harness, model=offered_model)
+    recipient_model = scripted.model(recipient.kubernetes_diagnostics.pod.name, recipient_harness)
+    sender_model = scripted.model(sender.kubernetes_diagnostics.pod.name, sender_harness)
+    recipient_agent = await Agent.create(
+        client, dispatcher, sandbox=recipient, harness=recipient_harness, model=models[recipient_harness]
+    )
+    sender_agent = await Agent.create(
+        client, dispatcher, sandbox=sender, harness=sender_harness, model=models[sender_harness]
+    )
 
     send = (
         f"agentplane --json notifications send {recipient_agent.thread_id}"
