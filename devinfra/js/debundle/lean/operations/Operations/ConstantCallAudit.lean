@@ -131,7 +131,7 @@ private theorem Replayed.eval {s u t m e} (h : Replayed s u t m e) (w : World) (
       simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, evalExpr,
         directExprCall, args, M.bind_apply, modifyState, read, pure_bind, run]
       by_cases low : k+2 < call.evalCost
-      · simp only [low, ite_eq_left (show k+4 < max 4 (call.evalCost+2) by omega), ↓reduceIte]; rfl
+      · simp only [low, ite_eq_left (show k+4 < max 4 (call.evalCost+2) by omega), ↓reduceIte]
       · simp only [low, ite_eq_right (show ¬k+4 < max 4 (call.evalCost+2) by omega), ↓reduceIte, initVar, target]; rfl
 
 /-- Interpret the saved resolved call, writes and orientation at the evaluator's own fuel. -/
