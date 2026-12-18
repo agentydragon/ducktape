@@ -108,6 +108,23 @@ theorem Exchange.runs {s us vs} (exchange : Exchange s us vs) : ∀ w d n,
     refine StableRead.swapWith peer (w := w) (by simp [HostPromise.Worlds]) j d n
       sep.2.2.1 sep.2.2.2 (callRow c target i n) ⟨fun _ _ => rfl, c.found⟩ ?_
     exact ⟨fun a mem => (linkState w d s).cellAt_assign_other _ _ a fun h => sep.2.1 (h ▸ mem), c.found⟩
+  | @calls ready i j env other f g x y dst mark a ax b by_ sep =>
+    intro w d n
+    let s := linkState w d ready
+    have startA : Held a s := ⟨fun _ _ => rfl, a.found⟩
+    have startB : Held b s := ⟨fun _ _ => rfl, b.found⟩
+    have keptA : Held a {s.assign mark b.summary.value with region := 0} :=
+      ⟨fun c mem => s.cellAt_assign_other _ _ c fun h => sep.2.1 (h ▸ mem), a.found⟩
+    have keptB : Held b {s.assign dst a.summary.value with region := 0} :=
+      ⟨fun c mem => s.cellAt_assign_other _ _ c fun h => sep.2.2 (h ▸ mem), b.found⟩
+    change runUnits n _ s = runUnits n _ s
+    rcases callRow (w := w) a ax i n with miss | done <;> rcases callRow (w := w) b by_ j n with low | ok
+    · simp only [runUnits_cons_apply, miss s startA, low s startB]
+    · simp only [runUnits_cons_apply, miss s startA, ok s startB, miss _ keptA]
+    · simp only [runUnits_cons_apply, done s startA, low s startB, low _ keptB]
+    · simp only [runUnits_cons_apply, done s startA, ok s startB, ok _ keptB, done _ keptA]
+      simpa only [State.assign] using congrArg (fun t : State w => runUnits n [] {t with region := 0})
+        (s.assign_comm dst mark a.summary.value b.summary.value sep.1)
   | reverse step ih => exact fun w d n => (ih w d n).symm
   | @prepend s u next us vs write rest ih =>
     obtain ⟨cost, step⟩ := write.step

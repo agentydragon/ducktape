@@ -32,6 +32,12 @@ inductive Exchange : State World.probe → List LinkedUnit → List LinkedUnit �
       (sep : callee.src ≠ dst ∧ peer.dest ∉ callee.src :: callee.summary.cells ∧ dst ≠ peer.dest ∧ dst ∉ peer.source.cells) :
       Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl kind y rhs, other)]
         [(j, .decl kind y rhs, other), (i, .decl .const x (.call (.var f) []), env)]
+  | calls {s : State World.probe} {i j : Nat} {env other : Env} {f g x y : Name} {dst mark : Addr}
+      (a : SharedPrefix.Callee s env f) (ax : env.vars.lookup x = some dst)
+      (b : SharedPrefix.Callee s other g) (by_ : other.vars.lookup y = some mark)
+      (sep : dst ≠ mark ∧ mark ∉ a.src :: a.summary.cells ∧ dst ∉ b.src :: b.summary.cells) :
+      Exchange s [(i, .decl .const x (.call (.var f) []), env), (j, .decl .const y (.call (.var g) []), other)]
+        [(j, .decl .const y (.call (.var g) []), other), (i, .decl .const x (.call (.var f) []), env)]
   | reverse {s us vs} (step : Exchange s us vs) : Exchange s vs us
   | prepend {s u next us vs} (write : Write s u next) (rest : Exchange next us vs) :
       Exchange s (u :: us) (u :: vs)
@@ -59,8 +65,22 @@ private def direct? (ready : State World.probe) : (a b : LinkedUnit) → Option 
         split <;> simp [sep.2.2.1, sep.2.2.2]⟩⟩
   | _, _ => none
 
+private def calls? (s : State World.probe) : (a b : LinkedUnit) → Option (PLift (Runs s [a,b] [b,a]))
+  | (i, .decl .const x (.call (.var f) []), env), (j, .decl .const y (.call (.var g) []), other) => do
+    let a ← SharedPrefix.callee? s env f
+    let b ← SharedPrefix.callee? s other g
+    let ⟨dst, ax⟩ ← (env.vars.lookup x).attach
+    let ⟨mark, by_⟩ ← (other.vars.lookup y).attach
+    let .isTrue sep := (inferInstance : Decidable (dst ≠ mark ∧ mark ∉ a.src :: a.summary.cells ∧
+      dst ∉ b.src :: b.summary.cells)) | none
+    return ⟨⟨.calls a ax b by_ sep, fun w d n =>
+      MachineExchange.Framed.commute
+        (MachineExchange.Framed.constantCall a ax i (linkState w d s) (fun _ _ => rfl) a.found)
+        (MachineExchange.Framed.constantCall b by_ j _ (fun _ _ => rfl) b.found) sep (n+2)⟩⟩
+  | _, _ => none
+
 private def pair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (Runs s [a,b] [b,a])) :=
-  direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
+  calls? s a b <|> direct? s a b <|> (direct? s b a).map fun ⟨r⟩ =>
     ⟨⟨.reverse r.exchange, fun w d n => (r.machine w d n).symm⟩⟩
 
 private structure Row (s : State World.probe) (u : LinkedUnit) where
