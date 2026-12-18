@@ -24,7 +24,6 @@ import (
 	workloadapi "github.com/agentydragon/ducktape/agentplane/identity/credentials/api/v1alpha1"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/workloadid"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	peertlstesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
@@ -32,7 +31,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/migrations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy_controller/testing/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/kubeapiserver"
@@ -59,12 +57,11 @@ type processConfig struct {
 	Namespace   string `json:"namespace"`
 	// The Go test owns a live PolicyService so it can rotate the caller's credential.
 	// The Python test asks the child to register the URI from its caller certificate in a local PolicyService.
-	PolicyService    identitycache.Peer `json:"policy_service"`
-	Owner            model.Identity     `json:"owner"`
-	LocalWorkloadURI string             `json:"local_workload_uri,omitempty"`
-	ServerCertFile   string             `json:"server_cert_file"`
-	ServerKeyFile    string             `json:"server_key_file"`
-	ClientCAFile     string             `json:"client_ca_file"`
+	Owner            model.Identity `json:"owner"`
+	LocalWorkloadURI string         `json:"local_workload_uri,omitempty"`
+	ServerCertFile   string         `json:"server_cert_file"`
+	ServerKeyFile    string         `json:"server_key_file"`
+	ClientCAFile     string         `json:"client_ca_file"`
 }
 
 type seededSubscription struct {
@@ -120,7 +117,6 @@ func TestProductionNotificationProcessRejectsLegacyWatches(t *testing.T) {
 	encodedConfig, err := json.Marshal(processConfig{
 		DatabaseURL:    databaseURL,
 		Namespace:      testNamespace,
-		PolicyService:  policy.Peer(),
 		ServerCertFile: serverTLS.CertFile,
 		ServerKeyFile:  serverTLS.KeyFile,
 		ClientCAFile:   ca.RootFile,
@@ -194,11 +190,10 @@ func TestNotificationProcessDriver(t *testing.T) {
 
 	// Dispatcher connects lazily. The seeded row is not due for delivery.
 	peers := peertlstesting.NewCA(t)
-	policyService, owner := input.PolicyService, input.Owner
+	owner := input.Owner
 	if input.LocalWorkloadURI != "" {
-		policyService, owner = localProcessPolicyService(t, input.Namespace, input.LocalWorkloadURI)
+		owner = localProcessOwner(t, input.Namespace, input.LocalWorkloadURI)
 	}
-	policyTLS := policyService.TLS
 	c := config{
 		settings: &notificationconfig.Settings{
 			Namespace: proto.String(input.Namespace),
@@ -210,14 +205,6 @@ func TestNotificationProcessDriver(t *testing.T) {
 			SessionDispatcher: &notificationconfig.SessionDispatcher{
 				Target: proto.String("127.0.0.1:1"),
 				Tls:    peertlstesting.ClientTLSConfig(peers.IssueClientTLS(t, peertls.NotificationsURI, peertls.SessionDispatcherURI)),
-			},
-			PolicyService: &peertlsconfig.PolicyServicePeer{
-				Target: proto.String(policyService.Target),
-				Tls: &peertlsconfig.ClientTLS{
-					CaFile: proto.String(policyTLS.CAFile), ServerUri: proto.String(policyTLS.ServerURI),
-					CertFile: proto.String(policyTLS.CertFile), KeyFile: proto.String(policyTLS.KeyFile),
-					ClientUri: proto.String(policyTLS.ClientURI),
-				},
 			},
 		},
 		databaseURL: input.DatabaseURL,
@@ -274,7 +261,7 @@ func seedSubscription(t *testing.T, c config, owner model.Identity) seededSubscr
 	return seededSubscription{ID: created.ID.String(), IdempotencyKey: created.IdempotencyKey, RequestID: requestID.String()}
 }
 
-func localProcessPolicyService(t *testing.T, namespace, uri string) (identitycache.Peer, model.Identity) {
+func localProcessOwner(t *testing.T, namespace, uri string) model.Identity {
 	t.Helper()
 	id, err := workloadid.Parse(uri)
 	if err != nil {
@@ -297,7 +284,7 @@ func localProcessPolicyService(t *testing.T, namespace, uri string) (identitycac
 		},
 	}
 	policy.RegisterWorkload(t, workload)
-	return policy.Peer(), model.Identity{Name: identity.Name, UID: identity.UID}
+	return model.Identity{Name: identity.Name, UID: identity.UID}
 }
 
 type childProcess struct {

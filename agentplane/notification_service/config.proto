@@ -19,11 +19,6 @@ message Settings {
     message: "database_max_idle cannot exceed database_max_open"
     expression: "this.database_max_idle <= this.database_max_open"
   };
-  option (buf.validate.message).cel = {
-    id: "settings.policy_service_caller"
-    message: "policy_service.tls.client_uri must be the Notification Service's"
-    expression: "!has(this.policy_service) || this.policy_service.tls.client_uri == 'spiffe://agentplane/notifications'"
-  };
 
   // Workload credential, Identity and destination Sandbox namespace.
   string namespace = 1 [
@@ -76,8 +71,8 @@ message Settings {
       lte: 65535
     }
   ];
-  // Accepted while existing manifests still supply this retired peer.
-  agentplane.net.peertls.PolicyServicePeer policy_service = 15;
+  reserved 15;
+  reserved policy_service;
   // GitHub retention settings and, under github.app, the GitHub App. Retention alone does not enable the source.
   GitHub github = 16;
 

@@ -39,14 +39,6 @@ session_dispatcher:
     cert_file: /test/notifications.crt
     key_file: /test/notifications.key
     client_uri: spiffe://agentplane/notifications
-policy_service:
-  target: test-policy.invalid:8443
-  tls:
-    ca_file: /test/ca.pem
-    server_uri: spiffe://agentplane/policy-controller
-    cert_file: /test/notifications.crt
-    key_file: /test/notifications.key
-    client_uri: spiffe://agentplane/notifications
 `
 
 // deploymentFile is the settings file cluster/cdk8s/agentplane/notifications.py writes, in the keys it sets.
@@ -70,14 +62,6 @@ session_dispatcher:
     key_file: /test/notifications.key
     client_uri: spiffe://agentplane/notifications
   target: test-dispatcher.invalid:8080
-policy_service:
-  target: test-policy.invalid:8443
-  tls:
-    ca_file: /test/ca.pem
-    server_uri: spiffe://agentplane/policy-controller
-    cert_file: /test/notifications.crt
-    key_file: /test/notifications.key
-    client_uri: spiffe://agentplane/notifications
 github:
   retention: {facts: {duration: 85h}, raw_bodies: {duration: 3h}}
   app:
@@ -437,13 +421,6 @@ func TestGitHubRetentionWindows(t *testing.T) {
 func TestReceiverRequiresSVIDTrust(t *testing.T) {
 	if _, err := loadTestConfig(t, strings.Replace(requiredFile, "mode: spiffe\n      ca_file: /test/ca.pem", "mode: kubernetes_bearer\n      audiences: [agentplane-notifications]", 1)); err == nil {
 		t.Fatal("bearer-only listener accepted")
-	}
-}
-
-func TestStartupWithoutRetiredPolicyPeer(t *testing.T) {
-	base, _, _ := strings.Cut(requiredFile, "policy_service:")
-	if _, err := loadTestConfig(t, base); err != nil {
-		t.Fatal(err)
 	}
 }
 
