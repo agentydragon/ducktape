@@ -172,7 +172,10 @@ func (g *Server) RegisterGateway(server *grpc.Server) {
 // RegisterProxy installs the per-Sandbox Environment Runtime proxy.
 func (g *Server) RegisterProxy(server *grpc.Server) {
 	environmentruntimepb.RegisterEnvironmentRuntimeServer(server, &environmentRuntimeProxy{server: g})
-	harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
+	// Runtime readers also have access to HarnessHost.ListSessions.
+	if len(g.config.SessionServices) != 0 || len(g.config.RuntimeReaders) != 0 {
+		harnesshostpb.RegisterHarnessHostServer(server, &harnessHostProxy{server: g})
+	}
 }
 
 // RegisterExecutor enables the typed execution path only when its own caller allowlist is
