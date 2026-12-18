@@ -21,20 +21,6 @@ theorem writeLive {env : Env} {x : Name} {dest : Addr} {s : State w} {old : Val}
   simp only [writeVar, lookup, M.bind_apply, getState, active]
   rfl
 
-private theorem constant {s : State w} {a : Addr} {o : Obj} {name : DisplayName}
-    {site : Option (Nat × Nat)} {self : Bool} {value : Float} {closed : Env}
-    (found : s.objAt a = some o) (plain : o.proxy = none)
-    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
-    (fuel : Nat) :
-    Machine.call fuel (.obj a) .undef [] s =
-      if fuel < 7 then .fuel else .ok (.num value) s := by
-  cases fuel with
-  | zero => rfl
-  | succ n =>
-    rw [Machine.call_local found plain code rfl rfl n .undef []]
-    match n with
-    | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
-
 /-- A lexical callee resolved in the reached store. Declare its cell and object once,
 so prefix execution and exchange use the very same dispatch check. -/
 structure ConstantCallee (s : State w) (env : Env) (f : Name) where
@@ -64,6 +50,17 @@ def constantCallee? (s : State w) (env : Env) (f : Name) : Option (ConstantCalle
     | _, _ => none
   | _ => none
 
+/-- Dispatch through the same closure even after an independent binding write. -/
+theorem ConstantCallee.dispatch {ready : State w₀} {env f} (c : ConstantCallee ready env f)
+    {s : State w} (found : s.objAt c.fn = some c.obj) (fuel : Nat) :
+    Machine.call fuel (.obj c.fn) .undef [] s = if fuel < 7 then .fuel else .ok (.num c.value) s := by
+  cases fuel with
+  | zero => rfl
+  | succ n =>
+    rw [Machine.call_local found c.plain c.code rfl rfl n .undef []]
+    match n with
+    | 0 | 1 | 2 | 3 | 4 | 5 | _ + 6 => rfl
+
 /-- Once the initializer returns, the declaration frame performs the binding
 operation and propagates its outcome, including a failed assignment. -/
 theorem finish (env : Env) (kind : DeclKind) (x : Name) (v : Val) (n : Nat) :
@@ -86,55 +83,41 @@ theorem value_ok {s : State w} {m : M w Val} {v : Val} (ok : m s = .ok v s)
   simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, ok]
   rfl
 
-/-- The suspending machine itself performs just this initialization, even
-with jobs pending. The proof inspects the live callee at the call site. -/
-theorem constantBudget {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
-    {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
-    (linked : env.vars.lookup f = some src)
-    (cell : s.cellAt src = some ⟨some (.obj a), mutable⟩)
-    (found : s.objAt a = some o) (plain : o.proxy = none)
-    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
+/-- A lexical call with no arguments spends six ticks reaching dispatch. A pure
+reply at its cutoff can initialize the destination if three resume ticks remain. -/
+theorem callBudget {s : State w} {src : Addr} {env : Env} {f : Name} {callee v : Val} {mutable : Bool}
+    {cost : Nat} (enough : 3 ≤ cost) (linked : env.vars.lookup f = some src)
+    (cell : s.cellAt src = some ⟨some callee, mutable⟩)
+    (dispatch : ∀ k, Machine.call k callee .undef [] s = if k < cost then .fuel else .ok v s)
     (x : Name) (fuel : Nat) :
     Machine.execStmt fuel env (.decl .const x (.call (.var f) [])) s =
-      if fuel < 13 then .fuel else (initVar env x (.num value) >>= fun _ => pure .normal) s := by
-  have read : readVar env f s = .ok (.obj a) s := by
+      if fuel < cost + 6 then .fuel else (initVar env x v >>= fun _ => pure .normal) s := by
+  have read : readVar env f s = .ok callee s := by
     simp only [readVar, linked, M.bind_apply, getState, cell]
     rfl
   let stack := [Frame.declStmt env .const x]
   match fuel with
-  | 0 | 1 | 2 => rfl
+  | 0 | 1 | 2 => rw [if_pos (by omega)]; rfl
   | n + 3 =>
     change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
       Machine.run n >>= Ret.flow?) s = _
     simp only [M.bind_apply, value_ok read]
     match n with
-    | 0 | 1 | 2 => rfl
+    | 0 | 1 | 2 => rw [if_pos (by omega)]; rfl
     | k + 3 =>
-      change ((Next.over stack <$> guarded (do give (.val (← Machine.call k (.obj a) .undef [])))) >>=
+      change ((Next.over stack <$> guarded (do give (.val (← Machine.call k callee .undef [])))) >>=
         Machine.run k >>= Ret.flow?) s = _
-      have called := constant found plain code k
-      by_cases low : k < 7
+      have called := dispatch k
+      by_cases low : k < cost
       · rw [ite_eq_left low] at called
         simp only [map_eq_pure_bind, guarded, attempt, M.bind_apply, called,
-          ite_eq_left (show k+3+3 < 13 by omega)]
+          ite_eq_left (show k+3+3 < cost + 6 by omega)]
       · rw [ite_eq_right low] at called
-        simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < 13 by omega)]
-        have done := congrFun (finish (w := w) env .const x (.num value) (k-3)) s
+        simp only [M.bind_apply, value_ok called, ite_eq_right (show ¬k+3+3 < cost + 6 by omega)]
+        have done := congrFun (finish (w := w) env .const x v (k-3)) s
         rw [show k-3+3 = k by omega] at done
         simpa only [stack, show (DeclKind.const == DeclKind.var) = false by decide,
           Bool.false_eq_true, ↓reduceIte, M.bind_apply] using done
-
-theorem constantInitializer {s : State w} {a src : Addr} {o : Obj} {env : Env} {f : Name}
-    {name : DisplayName} {site : Option (Nat × Nat)} {self mutable : Bool} {value : Float} {closed : Env}
-    (linked : env.vars.lookup f = some src)
-    (cell : s.cellAt src = some ⟨some (.obj a), mutable⟩)
-    (found : s.objAt a = some o) (plain : o.proxy = none)
-    (code : o.code = some (.closure (.mk name .normal self [] [.ret (.num value)] site) closed []))
-    (x : Name) (n : Nat) :
-    Machine.execStmt (n+16) env (.decl .const x (.call (.var f) [])) s =
-      (initVar env x (.num value) >>= fun _ => pure .normal) s := by
-  simpa only [ite_eq_right (show ¬n+16 < 13 by omega)] using
-    constantBudget linked cell found plain code x (n+16)
 
 /-- PutValue on a live writable binding, followed by the expression
 statement and final return. A terminal fuel result carries no partial store. -/

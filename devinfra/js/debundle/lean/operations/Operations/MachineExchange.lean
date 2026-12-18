@@ -365,8 +365,8 @@ introduce any new object into the destination. -/
       change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
       rw [heap]
       exact found
-    have run := SharedPrefix.constantBudget (s := {t with region := i+1})
-      c.linked cell obj c.plain c.code x fuel
+    have run := SharedPrefix.callBudget (s := {t with region := i+1})
+      (cost := 7) (by decide) c.linked cell (c.dispatch obj) x fuel
     simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
     by_cases low : fuel < 13 <;> simp only [low, ↓reduceIte] <;> rfl⟩
 
