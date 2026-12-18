@@ -45,6 +45,7 @@ let
     pkgs.statix
     ruffLatest
     pkgs.shfmt
+    pkgs.buf
     pkgs.buildifier
     pkgs.keep-sorted
     pkgs.gofumpt

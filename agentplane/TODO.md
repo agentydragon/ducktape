@@ -23,10 +23,6 @@
       stopped reading them, then drop them a release later. Stages and gates: the `CLEANUP` at
       `notification_service/internal/subscriptionstore/internal/watchrow/watchrow.go` (`Insert`).
 
-- [ ] Check settings protos (`agentplane/*/config.proto`) for breaking changes in CI: `buf breaking`
-      with the `WIRE_JSON` rules against `devel`, since settings files are keyed by field name. Needs
-      `buf` in the repository first.
-
 - [ ] Stop persisting ProtoJSON. It is keyed by field names: any proto field rename or removal breaks
       strict `protojson.Unmarshal` of stored rows and needs a data migration (e.g. History 00033 strips
       `ExactEnvironment.name` from `thread_history_summary.attached`). Binary is tag-based, so renames
