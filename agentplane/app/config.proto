@@ -22,41 +22,6 @@ message Settings {
     expression: "'HARNESS_CLAUDE' in this.models.harnesses && 'HARNESS_CODEX' in this.models.harnesses"
   };
   option (buf.validate.message).cel = {
-    id: "settings.notifications_request_timeout.one_form"
-    message: "set notifications_request_timeout or notifications_request_timeout_s, not both"
-    expression: "!(has(this.notifications_request_timeout) && has(this.notifications_request_timeout_s))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.session_dispatcher_request_timeout.one_form"
-    message: "set session_dispatcher_request_timeout or session_dispatcher_request_timeout_s, not both"
-    expression: "!(has(this.session_dispatcher_request_timeout) && has(this.session_dispatcher_request_timeout_s))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.history_service_request_timeout.one_form"
-    message: "set history_service_request_timeout or history_service_request_timeout_s, not both"
-    expression: "!(has(this.history_service_request_timeout) && has(this.history_service_request_timeout_s))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.system_status_timeout.one_form"
-    message: "set system_status_timeout or system_status_timeout_s, not both"
-    expression: "!(has(this.system_status_timeout) && has(this.system_status_timeout_s))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.http_read_header_timeout.one_form"
-    message: "set http_read_header_timeout or http_read_header_timeout_s, not both"
-    expression: "!(has(this.http_read_header_timeout) && has(this.http_read_header_timeout_s))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.egress_admin_request_timeout.one_form"
-    message: "set egress_admin_request_timeout or egress_admin_timeout, not both"
-    expression: "!(has(this.egress_admin_request_timeout) && has(this.egress_admin_timeout))"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.shutdown_drain_timeout.one_form"
-    message: "set shutdown_drain_timeout or shutdown_timeout, not both"
-    expression: "!(has(this.shutdown_drain_timeout) && has(this.shutdown_timeout))"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.sandbox_preset_thread"
     message: "every Sandbox preset names a configured ThreadPreset"
     expression: "this.sandbox_preset_list.all(preset, preset.thread_preset in this.thread_presets)"
@@ -178,63 +143,16 @@ message Settings {
   // The Notification Service's endpoint; its host and port serve the operator gRPC API.
   // Accepted but unused while older manifests still configure the retired facade.
   string notifications_url = 23;
-  // Deprecated: use notifications_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
-  // notifications_request_timeout (contract PRs).
-  double notifications_request_timeout_s = 25 [
-    deprecated = true,
-    default = 5,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
-  google.protobuf.Duration notifications_request_timeout = 41 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use session_dispatcher_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
-  // session_dispatcher_request_timeout (contract PRs).
-  double session_dispatcher_request_timeout_s = 27 [
-    deprecated = true,
-    default = 20,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
+  // Absent means 20s.
   google.protobuf.Duration session_dispatcher_request_timeout = 42 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use history_service_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
-  // history_service_request_timeout (contract PRs).
-  double history_service_request_timeout_s = 29 [
-    deprecated = true,
-    default = 20,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
+  // Absent means 20s.
   google.protobuf.Duration history_service_request_timeout = 43 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use system_status_timeout. CLEANUP(added 2026-12-16): remove after producers write system_status_timeout
-  // (contract PRs).
-  int32 system_status_timeout_s = 30 [
-    deprecated = true,
-    default = 5,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 60
-    }
-  ];
+  // Bounds status probes. Absent means 5s.
   google.protobuf.Duration system_status_timeout = 44 [(buf.validate.field).duration = {
     gte: {seconds: 1}
     lte: {seconds: 60}
   }];
-  // Deprecated: use http_read_header_timeout. CLEANUP(added 2026-12-16): remove after producers write
-  // http_read_header_timeout (contract PRs).
-  int32 http_read_header_timeout_s = 31 [
-    deprecated = true,
-    default = 10,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 60
-    }
-  ];
+  // Bounds reading an incoming request's headers, not a streaming response. Absent means 10s.
   google.protobuf.Duration http_read_header_timeout = 45 [(buf.validate.field).duration = {
     gte: {seconds: 1}
     lte: {seconds: 60}
@@ -253,27 +171,10 @@ message Settings {
   string kubeconfig = 34;
   // Electric replicating the History Service fold; omit to disable authenticated thread-sync routes.
   string electric_url = 35;
-  // Deprecated: use egress_admin_request_timeout. CLEANUP(added 2026-12-16): remove after producers write
-  // egress_admin_request_timeout (contract PRs).
-  double egress_admin_timeout = 37 [
-    deprecated = true,
-    default = 5,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
-  // How long to wait for the proxy's initial decision snapshot.
+  // How long to wait for the proxy's initial decision snapshot. Absent means 5s.
   google.protobuf.Duration egress_admin_request_timeout = 46 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use shutdown_drain_timeout. CLEANUP(added 2026-12-16): remove after producers write
-  // shutdown_drain_timeout (contract PRs).
-  int32 shutdown_timeout = 38 [
-    deprecated = true,
-    default = 5,
-    (buf.validate.field).int32.gte = 0
-  ];
   // How long the HTTP server waits after SIGTERM for open requests and streams before cancelling them; the rest of the
-  // Deployment's grace period stops Session creation and closes the database.
+  // Deployment's grace period stops Session creation and closes the database. Absent means 5s.
   google.protobuf.Duration shutdown_drain_timeout = 47 [(buf.validate.field).duration.gte = {}];
   // Static OIDC relying-party settings; credentials arrive through Secret inputs.
   Oidc oidc = 39;
@@ -290,6 +191,13 @@ message Settings {
   // Retired per-logger map; log_level replaces it.
   reserved 32;
   reserved log_levels;
+  // Retired bare-number timeouts; the Duration fields replace them.
+  reserved 27, 29, 30, 31, 37, 38;
+  reserved session_dispatcher_request_timeout_s, history_service_request_timeout_s, system_status_timeout_s;
+  reserved http_read_header_timeout_s, egress_admin_timeout, shutdown_timeout;
+  // Retired with the app's Notifications facade.
+  reserved 25, 41;
+  reserved notifications_request_timeout_s, notifications_request_timeout;
 }
 
 // Operator-action federation: how a login token becomes an Action Service token.
@@ -345,14 +253,9 @@ message EnvironmentServicePeer {
     expression: "this.tls.client_uri == 'spiffe://agentplane/app'"
   };
   option (buf.validate.message).cel = {
-    id: "environment_service.request_timeout.one_form"
-    message: "set request_timeout or request_timeout_s, not both"
-    expression: "!(has(this.request_timeout) && has(this.request_timeout_s))"
-  };
-  option (buf.validate.message).cel = {
     id: "environment_service.request_timeout.required"
     message: "request_timeout is required"
-    expression: "has(this.request_timeout) || has(this.request_timeout_s)"
+    expression: "has(this.request_timeout)"
   };
 
   // Sandbox Controller gRPC host:port for EnvironmentService.
@@ -360,17 +263,12 @@ message EnvironmentServicePeer {
     (buf.validate.field).required = true,
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract
-  // PRs).
-  double request_timeout_s = 2 [
-    deprecated = true,
-    (buf.validate.field).double = {
-      gt: 0
-      finite: true
-    }
-  ];
   google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
   agentplane.net.peertls.ClientTLS tls = 3 [(buf.validate.field).required = true];
+
+  // Retired bare-number form of request_timeout.
+  reserved 2;
+  reserved request_timeout_s;
 }
 
 // The Central Sampler's journal statistics and health, reached with the app SVID.
@@ -395,65 +293,23 @@ message SamplerStatsPeer {
 
 // Static OIDC relying-party settings. The issuer may pin keys only under the reserved .test domain (checked in Go).
 message Oidc {
-  option (buf.validate.message).cel = {
-    id: "oidc.session_max.one_form"
-    message: "set session_max or session_max_seconds, not both"
-    expression: "!(has(this.session_max) && has(this.session_max_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "oidc.session_idle.one_form"
-    message: "set session_idle or session_idle_seconds, not both"
-    expression: "!(has(this.session_idle) && has(this.session_idle_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "oidc.session_activity_step.one_form"
-    message: "set session_activity_step or session_activity_step_seconds, not both"
-    expression: "!(has(this.session_activity_step) && has(this.session_activity_step_seconds))"
-  };
-  option (buf.validate.message).cel = {
-    id: "oidc.token_renew_before.one_form"
-    message: "set token_renew_before or token_renew_before_seconds, not both"
-    expression: "!(has(this.token_renew_before) && has(this.token_renew_before_seconds))"
-  };
   // The provider's exact HTTPS issuer identifier; compared unnormalized.
   string issuer = 1 [(buf.validate.field).required = true];
   // The app's public origin used to build the redirect URI.
   string public_base_url = 2 [(buf.validate.field).required = true];
-  // Deprecated: use session_max. CLEANUP(added 2026-12-16): remove after producers write session_max (contract PRs).
-  int32 session_max_seconds = 3 [
-    deprecated = true,
-    default = 604800,
-    (buf.validate.field).int32.gt = 0
-  ];
-  // How long a login lasts at most, however it is used.
+  // How long a login lasts at most, however it is used. Absent means 7 days.
   google.protobuf.Duration session_max = 8 [(buf.validate.field).duration.gte = {seconds: 1}];
-  // Deprecated: use session_idle. CLEANUP(added 2026-12-16): remove after producers write session_idle (contract PRs).
-  int32 session_idle_seconds = 4 [
-    deprecated = true,
-    default = 86400,
-    (buf.validate.field).int32.gt = 0
-  ];
-  // How long a login lasts without an authenticated request.
+  // How long a login lasts without an authenticated request. Absent means 1 day.
   google.protobuf.Duration session_idle = 9 [(buf.validate.field).duration.gte = {seconds: 1}];
-  // Deprecated: use session_activity_step. CLEANUP(added 2026-12-16): remove after producers write session_activity_step
-  // (contract PRs).
-  int32 session_activity_step_seconds = 5 [
-    deprecated = true,
-    default = 300,
-    (buf.validate.field).int32.gt = 0
-  ];
-  // Activity moves the idle deadline only once it would move by more than this.
+  // Activity moves the idle deadline only once it would move by more than this. Absent means 5 minutes.
   google.protobuf.Duration session_activity_step = 10 [(buf.validate.field).duration.gte = {seconds: 1}];
-  // Deprecated: use token_renew_before. CLEANUP(added 2026-12-16): remove after producers write token_renew_before
-  // (contract PRs).
-  int32 token_renew_before_seconds = 6 [
-    deprecated = true,
-    default = 30,
-    (buf.validate.field).int32.gte = 0
-  ];
-  // Renew the login access token once it is this close to expiry.
+  // Renew the login access token once it is this close to expiry. Absent means 30s.
   google.protobuf.Duration token_renew_before = 11 [(buf.validate.field).duration.gte = {}];
   // Unpadded base64url Ed25519 public keys verifying bearer ID tokens in place of the issuer's discovered keys; empty
   // uses discovery.
   repeated string static_ed25519_keys = 7 [(buf.validate.field).repeated.unique = true];
+
+  // Retired bare-number forms of the session and token durations.
+  reserved 3, 4, 5, 6;
+  reserved session_max_seconds, session_idle_seconds, session_activity_step_seconds, token_renew_before_seconds;
 }

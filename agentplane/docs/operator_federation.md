@@ -23,15 +23,15 @@ Login requires a verified signature, the exact configured issuer, a single audie
 login client (string or singleton list), a matching `azp` when present, and valid state/nonce/expiry.
 Pending login expires after at most ten minutes. Authentication rotates the handle, deletes the
 pending row, and consumes all OAuth state. A login then lasts until the mounted `app-config` YAML's
-`oidc.session_idle_seconds` (default a day) pass without a request presenting it, and at most
-`oidc.session_max_seconds` (default a week) from login; token lifetimes do not bound it. The row's `expires_at` is the earlier
+`oidc.session_idle` (default a day) pass without a request presenting it, and at most
+`oidc.session_max` (default a week) from login; token lifetimes do not bound it. The row's `expires_at` is the earlier
 of the two deadlines, and the cookie lasts until the absolute one. A request moves the idle deadline
 only when it would move by more than five minutes, so the idle timeout holds to within that and a
 burst of requests costs one row write. A request never waits on the row's lock to move it: while
 another transaction holds the row, a later request moves it instead.
 
 The login asks for `offline_access`, so Authentik issues a refresh token beside its ten-minute access
-token. When an exchange needs the access token and it expires within `oidc.token_renew_before_seconds`
+token. When an exchange needs the access token and it expires within `oidc.token_renew_before`
 (30 seconds by default), the app renews it
 with the refresh token and stores the new tokens, holding the session row's lock across the renewal:
 Authentik rotates the refresh token on every use and refuses the one it replaced, so a second replica
