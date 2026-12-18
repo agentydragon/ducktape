@@ -1,6 +1,14 @@
 @README.md
 
-The operations CLI is the product: extend its checker with reusable, local proof obligations (one rule per move shape, checked against the actual linked schedule), and add a committed fixture plus a near-miss refusal for each. New work goes to [`operations/PLAN.md`](operations/PLAN.md). Contract: [SPEC.md](SPEC.md).
+Use the [Operations plan](operations/PLAN.md#current-priorities) for dependencies
+and [SPEC.md](SPEC.md) for the contract. Check reusable proof obligations
+on the actual linked schedule. Pair each rule with a fixture and a nearby
+unsafe control.
+
+When changing a rule or assumption, refactoring the checker, or reporting
+a counterexample or failed proof, update `operations/ALGORITHM.md` in the
+same PR. Follow the [verification roadmap](operations/VERIFICATION_ROADMAP.md#recheck-after-a-change)
+to record the affected proof, caller and evidence.
 
 For a JavaScript regression, identify the underlying [ECMAScript operation](README.md#modeling-an-ecmascript-algorithm)
 and the other callers that share its law. Use the spec's vocabulary. Keep
