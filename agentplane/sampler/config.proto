@@ -68,16 +68,6 @@ message Settings {
     expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (has(model.responses.api_dialect) ? (model.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE ? 'lite' : 'standard') : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
   };
   option (buf.validate.message).cel = {
-    id: "settings.omit_http_body_capture"
-    message: "omit_http_body_capture requires keep_http_bodies_after_export=false"
-    expression: "!this.omit_http_body_capture || !this.keep_http_bodies_after_export"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.http_body_capture"
-    message: "http_body_capture replaces keep_http_bodies_after_export and omit_http_body_capture; set only one form"
-    expression: "!has(this.http_body_capture) || !has(this.keep_http_bodies_after_export) && !has(this.omit_http_body_capture)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.history_target"
     message: "history_tls requires history_target"
     expression: "has(this.history_target) || !has(this.history_tls)"
@@ -102,7 +92,6 @@ message Settings {
     message: "the shutdown budget must leave at least 15 seconds after the shutdown drain for cleanup"
     expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration('55s')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration('40s')) >= duration('15s')"
   };
-  option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
 
   // Namespace of executor environments.
   string environment_namespace = 1 [
@@ -173,40 +162,10 @@ message Settings {
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // What happens to raw provider bodies. Unset reads the deprecated keep_http_bodies_after_export and
-  // omit_http_body_capture, whose defaults keep bodies.
-  HttpBodyCapture http_body_capture = 81 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
-  // Deprecated: use http_body_capture. True is HTTP_BODY_CAPTURE_KEEP; false is HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT,
-  // or HTTP_BODY_CAPTURE_OMIT with omit_http_body_capture.
-  // CLEANUP(added 2026-12-17): reserve this and omit_http_body_capture once the producers write http_body_capture
-  // (step 2 of the roll) and step 2 is deployed.
-  bool keep_http_bodies_after_export = 17 [
-    default = true,
-    deprecated = true
-  ];
-  // Maximum sampler HTTP body rows deleted per transaction. Defaults to history_export_page_entries.
-  int32 http_body_gc_batch_size = 18 [(buf.validate.field).int32 = {
-    gte: 1
-    lte: 4096
-  }];
-  // Periodically rescan pending History exports for a missed notification while body release is enabled.
-  google.protobuf.Duration http_body_gc_interval = 59 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 86400}
-  }];
-  // Deprecated: use http_body_gc_interval. CLEANUP(added 2026-12-16): remove after producers write http_body_gc_interval (contract PRs).
-  int32 http_body_gc_interval_s = 19 [
-    deprecated = true,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 86400
-    }
-  ];
-  // Deprecated: use http_body_capture HTTP_BODY_CAPTURE_OMIT. See keep_http_bodies_after_export.
-  bool omit_http_body_capture = 20 [deprecated = true];
+  // Retired raw HTTP body capture settings.
+  reserved 17 to 20, 59, 81;
+  reserved keep_http_bodies_after_export, http_body_gc_batch_size, http_body_gc_interval_s, omit_http_body_capture,
+    http_body_gc_interval, http_body_capture;
   string history_target = 21 [(buf.validate.field).string.min_len = 1];
   reserved 3, 22 to 26;
   reserved history_token_file, gateway_token_file, gateway_target, gateway_tls, direct_executor_target,
@@ -337,18 +296,6 @@ message Settings {
     interrupt_cleanup_timeout_seconds, history_export_timeout_seconds, code_mode_observation_timeout_seconds,
     executor_initialize_timeout_seconds, executor_reconnect_timeout_seconds, shutdown_drain_seconds,
     shutdown_budget_seconds, lease_seconds;
-}
-
-// What the Sampler does with raw provider HTTP bodies.
-enum HttpBodyCapture {
-  HTTP_BODY_CAPTURE_UNSPECIFIED = 0;
-  // Capture bodies and keep the Sampler's copy.
-  HTTP_BODY_CAPTURE_KEEP = 1;
-  // Capture bodies and delete the Sampler's copy once History acknowledges the handoff. Without a History target,
-  // skip capture.
-  HTTP_BODY_CAPTURE_RELEASE_AFTER_EXPORT = 2;
-  // Skip capture. Set only when History also discards bodies.
-  HTTP_BODY_CAPTURE_OMIT = 3;
 }
 
 // The Gateway or Environments Runtime proxy that relays executor RPCs.

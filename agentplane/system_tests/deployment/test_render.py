@@ -832,12 +832,6 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     database_env = next(entry for entry in container["env"] if entry["name"] == central_sampler.DATABASE_URL_ENV)
     assert database_env["valueFrom"]["secretKeyRef"]["name"] == "postgres-central-sampler"
     sampler_settings = mounted_settings.central_sampler_json(docs)
-    assert not {
-        "keep_http_bodies_after_export",
-        "http_body_gc_batch_size",
-        "http_body_gc_interval_s",
-        "omit_http_body_capture",
-    }.intersection(json.loads(sampler_settings))
     settings = json_format.Parse(sampler_settings, sampler_config.Settings())
     assert not settings.HasField("executor_reconnect_timeout")
     assert settings.health_listen == f"0.0.0.0:{container_ports['health']}"
@@ -900,9 +894,6 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert history_config["migration_timeout"] == "600s"
     assert history_config["fold_concurrency"] == 4
     assert history_config["native_frame_read_batch_size"] == 200
-    assert not {"http_body_retention", "http_body_gc_batch_size", "http_body_gc_interval_s"}.intersection(
-        history_config["ingress"]
-    )
     assert "database_url" not in history_config
     assert "log_levels" not in history_config
     assert sampler_certificate["uris"] == [history_config["ingress"]["sampler_service_actor"]]
