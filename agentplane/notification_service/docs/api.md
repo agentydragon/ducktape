@@ -1,22 +1,15 @@
 # Notification Service API
 
-The API is defined by [`notifications.proto`](../api/notifications/notifications.proto). Its HTTP annotations generate the App
-browser facade under `/upstream/notifications`; the Notification Service itself serves workload calls over gRPC only.
-The App facade rejects request fields absent from the protobuf contract. Setup and configuration belong in the
+The [Session Dispatcher](../../session_dispatcher/dispatcher/api/session/session_dispatcher.proto)
+owns subscriptions and mailboxes. [notifications.proto](../api/notifications/notifications.proto)
+defines the shared source and status messages. Setup and configuration belong in the
 [service README](../README.md); internal delivery and storage design is in [architecture](architecture.md).
 
 ## Agent API
 
-The route and JSON examples below describe the App browser facade; agents use the `agentplane notifications` CLI,
-which calls native gRPC directly. Sandbox calls present the Runner SVID through the service-owned TLS
-listener and opaque proxy tunnel. The service verifies the certificate chain, explicit clientAuth EKU and
-validity, then checks that the leaf names the live Sandbox and its current accepted runner credential.
-It resolves the principal to the credential's exact live Identity name and UID; caller
-headers cannot select another Identity. The listener rejects bearer credentials and delegation metadata,
-including alongside a valid SVID. Exact service SVID grants admit only diagnostic readers and do not
-confer an Identity or Session ownership. Dispatcher owns subscription management. The CLI uses the Sessions route.
-Legacy Notification Service management calls return `FAILED_PRECONDITION` for admitted workloads.
-The Notification Service continues to serve [diagnostics](#session-subscription-diagnostics).
+Agents use `agentplane notifications`, which calls the Dispatcher over gRPC with the Runner SVID.
+The App reads subscription lifecycle and source diagnostics through the same Dispatcher stream
+at `/upstream/dispatcher/v1/sessions/{session_id}/subscriptions:watch?include_provider_status=true`.
 
 Use the last subscription version as the list cursor. The caller-chosen creation key is scoped
 to the Session. Repeating a creation request with the same key returns the original subscription
@@ -24,8 +17,7 @@ even after cancellation. Cancelling a watch preserves the Action and earlier inb
 
 Subscription creation and views use a `source` that is a oneof: `actions` or `github`. The common envelope
 owns session, idempotency, and lifetime. Actions owns its request ID and starting sequence.
-The App facade maps the annotated `/v1/...` routes under `/upstream/notifications`; it writes JSON field names
-in camelCase and 64-bit integers as strings, and accepts either spelling in requests (`notifications.proto` is the contract):
+The CLI accepts this JSON with `notifications subscribe create --request-file`:
 
 ```json
 {
@@ -251,40 +243,9 @@ guarantee. A changed installation/repository identity requires explicit subscrip
 
 ## Session subscription diagnostics
 
-`WatchSubscriptions` identifies the Session by ID and reports subscription state. It starts with current
-state and then sends changes. A Session with no subscription is an empty snapshot. Reconnecting starts from
-fresh state. Quiet watches revalidate authorization every 15 seconds and do not end on a fixed lease.
-Workloads can watch only when running as the Identity recorded by the Session Dispatcher; the configured
-exact `operator_reader_services` SVIDs can inspect any Session's subscriptions in the namespace. Service SVID
-admission is restricted to this read-only method and never asserts an agent Identity.
-
-PR observations retain GitHub's lifecycle states `OPEN`, `CLOSED` (without merging), and `MERGED`
-separately from mergeability states `MERGEABLE`, `CONFLICTING`, and `UNKNOWN`. Only open PRs generate
-mergeability notifications or schedule mergeability rechecks; terminal lifecycle states do neither.
-`UNKNOWN` gets four settling retries after 5, 15, 45 and 60 seconds. `CONFLICTING` gets three
-early rechecks after 5, 15 and 45 seconds. These are successive delays. When the short retries run out,
-[periodic PR repair](../README.md#periodic-pull-request-repair) continues. An invalidating
-event can trigger an earlier read.
-The attempt counter and deadline survive worker restarts. A changed observed ref/state tuple resets
-the counter; repeated invalidations of an unchanged tuple do not. Access failures and rate limits
-use the existing source-error backoff. Rechecks improve detection latency without proving negative
-freshness or recovering changes that revert between reads. Each open-PR read adds a base-ref request;
-a positive result also needs a test-commit request, in addition to the PR request.
-
-## Dispatcher watch diagnostics
-
-`WatchProviderSubscriptionStatus` (`GET /v1/providerSubscriptions:watch?subscription_ids=…`): source status of
-Dispatcher-owned watches by Dispatcher subscription ID, 1–64 distinct UUIDs. Same snapshot-then-delta
-`WatchSubscriptionsResponse` frames and 15s revalidation as `WatchSubscriptions`; wakes on each row's
-`dispatcher:<id>` key.
-
-- Shows only provider rows (`session_id = 'dispatcher:' || id`); legacy subscriptions never, even by ID. An ID
-  not yet scanned is absent, not an error.
-- Omits `session_id`, `idempotency_key`, `version`, `expires_at`: the provider doesn't know the destination
-  Session, and its expiry is a 2-minute scheduling lease. `cancelled`/`expired` describe that lease; the
-  Dispatcher record owns lifecycle.
-- Callers: exact `operator_reader_services` SVIDs only. Workload Identities are refused — ownership proof lives
-  in the Dispatcher.
+The Dispatcher sends subscription upserts by version and provider status snapshots keyed by
+subscription ID. Use the Dispatcher record for expiry, cancellation and acceptance. An absent
+provider report does not mean that the subscription is cancelled.
 
 ## Current source-processing observations
 
