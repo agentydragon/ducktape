@@ -30,10 +30,16 @@ Codex `rust-v0.171.0` (the `agentplane_codex_cli_linux_x64` pin):
   `ws_request_header_x_openai_internal_codex_responses_lite`. Handshake headers carry the
   session and thread.
 
-[OpenAI's WebSocket mode guide](https://developers.openai.com/api/docs/guides/websocket-mode):
-the cache keeps the latest response per lane, in memory only; with `store: false` an uncached
-ID returns `previous_response_not_found`; a closed connection loses the cache; connections
-last up to 60 minutes. [Conversation state](https://developers.openai.com/api/docs/guides/conversation-state):
+[OpenAI's WebSocket mode guide](https://developers.openai.com/api/docs/guides/websocket-mode)
+documents the mode for the OpenAI API; the ChatGPT subscription backend is documented only by Codex's
+source. The cache keeps the latest response per lane, in memory only; with `store: false` an
+uncached ID returns `previous_response_not_found`, with `store: true` the service may load it from
+stored state; a 4xx or 5xx on a continuation evicts the ID; a closed connection loses the cache;
+connections last up to 60 minutes. One connection runs up to 16 responses at once on named
+`stream_id` lanes (FIFO within a lane), and a new lane can fork from a completed response.
+`generate: false` prepares state without output. OpenAI reports up to about 40% faster end-to-end
+runs with 20+ tool calls. `openai-go` v3.111.0 supports the mode natively. The guide shows no
+per-frame metadata field. [Conversation state](https://developers.openai.com/api/docs/guides/conversation-state):
 HTTP `previous_response_id` needs `store: true` (30-day retention), and the whole chain is
 billed as input either way. **The saving is request bytes and latency, not tokens.**
 
@@ -41,7 +47,7 @@ billed as input either way. **The saving is request bytes and latency, not token
 
 | Route                           | Incremental path                                                                                                            |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Direct OpenAI API (via LiteLLM) | HTTP with `store: true` + `previous_response_id`, or WebSocket                                                              |
+| Direct OpenAI API (via LiteLLM) | HTTP with `store: true` + `previous_response_id`; later WebSocket for latency, with any `store`                             |
 | ChatGPT subscription (Codex)    | WebSocket only: CLIProxyAPI forces `store: false` on every Codex request and its HTTP executor drops `previous_response_id` |
 | Third-party standard Responses  | None until a provider documents support                                                                                     |
 
