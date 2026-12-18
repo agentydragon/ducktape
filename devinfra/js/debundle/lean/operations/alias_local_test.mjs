@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
 
@@ -61,4 +62,28 @@ test("a moved call must not read the other call's result before initialization",
   const { entry } = runSpec("alias_local/pair", { entry: "dependent.mjs", flags: ["--renames=off"], expected: 1 });
   const api = await import(entry);
   assert.deepEqual([api.first, api.second], [7, 9]);
+});
+
+test("the order of suspended launches determines which alias value the reader returns", async () => {
+  const fixture = "alias_local/suspended";
+  const options = { ecmascript: true, flags: ["--renames=off"] };
+  const { entry, importOutput, out } = runSpec(fixture, { ...options, config: "safe.yaml" });
+  assert.equal(await (await import(entry)).result, 7);
+  assert.equal(await (await importOutput()).result, 7);
+
+  // Use the same checked module bodies in a fresh loader. Static imports start both calls
+  // within one evaluation job; putting reader first lets it resume before the writer.
+  const early = `
+    import "./main/reader.mjs";
+    import "./main/writer.mjs";
+    import { result } from "./entry.mjs";
+    process.stdout.write(String(await result));
+  `;
+  assert.equal(
+    execFileSync(process.execPath, ["--input-type=module", "--eval", early], { cwd: out, encoding: "utf8" }),
+    "34"
+  );
+
+  const { verdict } = runSpec(fixture, { ...options, config: "early.yaml", expected: 1 });
+  assert.ok(verdict.refusal.scheduleFailure, verdict.reason);
 });
