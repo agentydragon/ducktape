@@ -108,7 +108,9 @@ uses current-incarnation samples no older than 30 seconds. A raw image's backing
 separately from its guest filesystem; block workspaces only have an in-guest reading.
 Follow-ups are tracked in [TODO.md](../TODO.md).
 
-## Optional Runtime proxy and Executor receiver
+<a id="optional-runtime-proxy-and-executor-receiver"></a>
+
+## Optional Runtime lifecycle and diagnostics receiver
 
 `environment_service.runtime_proxy` enables [Runtime forwarding](runtimeproxy/SPEC.md) on the
 same every-replica listener. It is omitted in deployment configuration until
@@ -119,9 +121,9 @@ requires a synchronized, healthy routing inventory, but no connected Runtime. In
 supervisor failure stops the process. Losing a Runtime watch removes only that replica's callable
 connection; calls retain Sandbox UID, Pod UID and boot-ID fencing and no automatic mutation replay.
 
-Sessions delivery, central sampler Executor and Controller lifecycle calls use the proxy.
-App diagnostics use `EnvironmentService.GetRuntimeDiagnostics`. Before reverting to an image
-without proxy support, remove the setting and verify its ConfigMap and rollout.
+Controller lifecycle calls use this proxy. App diagnostics use
+`EnvironmentService.GetRuntimeDiagnostics`. Sessions delivery and central sampler Executor
+use the separate [Runtime Gateway](runtimegateway/SPEC.md).
 
 ## State PVC
 

@@ -21,8 +21,7 @@ History eventually.
 commands, and Session rows retained with `required_environment=DELETED` after their required
 Environment is deleted ([Dispatcher SPEC](../session_dispatcher/dispatcher/SPEC.md#session-binding)).
 Environment deletion also retains [commands and their receipts](../session_dispatcher/dispatcher/SPEC.md#possible-command-forwarding-and-deletion-outcomes);
-[Notification](../notification_service/docs/api.md) retains inboxes and subscriptions and retries
-delivery. The [sampler](../sampler/SPEC.md#identity-and-admission) already acts for the recorded
+Dispatcher owns inboxes and subscription lifecycle. The [sampler](../sampler/SPEC.md#identity-and-admission) already acts for the recorded
 Session Identity on delegated service calls.
 
 **Still require design:** admission of central Sessions with no required environment, setup
@@ -41,49 +40,24 @@ Identity incarnation ([current contract](identity_and_kubernetes_accounts.md#cut
 
 ## Session placement rollout
 
-**Current native recovery.** See [Moving a shared HarnessStore](#moving-a-shared-harnessstore)
-for the implemented per-Session handoff after host deletion and the proposed
-Environment-level move. The generation-one checks below describe the earlier
-fixed-host rollout; they no longer apply after the first transfer.
+**Implemented native path.** See [shared HarnessStore moves](#moving-a-shared-harnessstore) for the proposed group operation. Dispatcher records the exact Environment and placement
+generation separately from the Runtime incarnation. Delivery resolves placement under a
+lease and checks the generation before forwarding. The continuation records the
+HarnessStore Volume UID, harness kind and native Session ID; readiness is a live observation.
 
-**Fixed-host rollout.** The Dispatcher creates a generation-one placement with each
-Session and validates it against the immutable creation receipt. A delivery lease captures
-that generation. The worker resolves the host after acquisition and the router checks
-the generation again before forwarding. The Runtime incarnation check is independent.
-Native delivery carries the generation and Environment UID. A missing guard is
-compatible only with an unfenced generation-one record. Before changing placement a
-future writer must stop routing, obtain a successful `FenceSession` response from the
-current Runtime and drain or reconcile already admitted work. The barrier serializes
-with creation and journal admission and survives restart. It does not cancel an
-existing turn. Failure or an unsupported RPC must block handoff. No writer calls
-this irreversible retirement operation during fixed-host service.
+[Environment deletion](../session_dispatcher/dispatcher/SPEC.md#session-binding)
+detaches an eligible open, materialized native Session. Its owner can submit or cancel
+queued input. Potentially forwarded commands with uncertain outcomes cannot simply be replayed.
 
-The Dispatcher records the managed HarnessStore Volume UID and harness from a
-lease-fenced Runtime watch, then fills in the native ID after handshake. These fields
-survive loss of the watch and are omitted from public activity. `harness_ready` reports
-live attachment separately from admission; absence means no live native observation.
-A command cannot substitute a different store or native conversation for a saved one.
-
-Replication is asynchronous. A store lost before the watch reports a successful
-handshake can leave the Dispatcher without a complete reference. Treat incomplete
-references and legacy unmanaged Sessions as ineligible for moves. Never infer an old
-store from a Sandbox name. A future destination must validate the complete reference,
-restore the original state and install a new generation before accepting delivery.
-
-**Deployment checks.** Before enabling a placement writer, verify that all serving
-replicas enforce the generation and that the following query returns zero:
-
-```sql
-SELECT count(*) FROM session s LEFT JOIN session_placement p USING (session_id)
-WHERE p.generation IS DISTINCT FROM 1
-   OR p.environment_uid IS DISTINCT FROM s.sandbox_uid
-   OR p.environment_name IS DISTINCT FROM s.sandbox_name;
-```
-
-For rollback while hosts are fixed, roll back the delivery and reader changes first.
-Keep placement rows and the insert trigger. Preserve launch metadata for any Runtime
-that can read pinned records. Check Session creation, pending delivery and restart of
-an existing native Session before removing the rollback hold.
+[AttachSession](../session_dispatcher/dispatcher/attach.go) takes the expected generation
+and an exact destination. Dispatcher checks the execution Identity and continuation,
+inspects the seal through the destination HarnessHost, transfers the sealed History writer,
+restores the harness and commits the next generation. Retry with the same destination and
+generation after an uncertain reply. The [CLI](../cli/internal/session_dispatcher/session_dispatcher.go)
+and [Action](../action_service/session_dispatcher/executor.go) expose this operation.
+The [deletion scenario](../system_tests/scenarios/session_deletion.py) exercises reattachment.
+This does not establish live migration, automatic provisioning or coordinated movement of all
+Sessions sharing a host.
 
 **Target behavior.** An open Session should remain addressable by Session ID
 through the Dispatcher even when no Environment is attached or no harness is running.
@@ -91,26 +65,10 @@ For native Sessions, the mutable part of placement is the execution host. The ha
 kind, HarnessStore Volume and native Session ID still identify the same conversation.
 For central Sessions, the sampler can receive input independently of executor readiness.
 
-1. **Separate placement from Session identity.** Move the Environment association out
-   of the immutable creation spec into an optional, versioned placement record in
-   Dispatcher PostgreSQL. Backfill existing Sessions with their exact Environment UIDs
-   and preserve current routing during migration.
-2. **Identify resumable native state.** Record the HarnessStore Volume UID and
-   harness-native Session ID. If the original store is unavailable, block resumption
-   instead of silently starting a new conversation.
-3. **Route at delivery time.** The Dispatcher resolves placement; the Environment
-   Service resolves the current Runtime incarnation. Expose harness readiness as
-   observed status, separate from command acceptance. Fence stale deliveries by
-   placement generation and Runtime incarnation.
-4. **Support detached Sessions.** Define authorization without a live Environment.
-   Detach automatically on Environment deletion, preserving history, notifications,
-   messages and queued work. Keep work that requires a host pending while detached.
-5. **Allow explicit attachment and reassignment.** Stop or fence the previous harness,
-   check authorization, Identity and storage compatibility, then resume on the chosen
-   Environment. Never adopt a same-name replacement implicitly.
-6. **Expose and verify the lifecycle.** Add management operations to the API, CLI,
-   frontend and Actions. Pass the staging test below before retiring fixed-placement
-   code. Defer automatic scheduling and provisioning.
+**Next review.** Check the operator workflow for replacing a shared host, including
+unavailable storage, incomplete continuations, interrupted handoffs and partial success.
+Treat changing the execution Identity and supporting optional central executor attachments
+as separate decisions. Defer automatic scheduling.
 
 **Staging acceptance:** Start a native Session on A, have a conversation and create
 files. Delete A and send another message to the same Session ID while detached.
@@ -385,7 +343,7 @@ or environment-free operation.
 
 ## Identify globally; resolve placement
 
-Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. The [fixed-host rollout](#session-placement-rollout) records generation one and checks it during delivery.
+Selected direction: callers name a Session by one globally unique, unscoped public UUID. A durable Session directory resolves it to the current Session owner and placement. Dispatcher PostgreSQL owns that directory and live Session records, separate from History’s database; the directory does not require a separate Deployment. The [placement generation](#session-placement-rollout) starts at one and advances on successful handoff.
 
 Every Session-targeted command requires a Dispatcher Session record; the record establishes the
 Session to address but is not itself permission to send or wake. When deletion races accepted work,
@@ -703,9 +661,9 @@ declaratively managed one.
 
 ## Keep authority at the boundary that can enforce it
 
-Today two binaries split Session-facing and environment-facing responsibilities: Sessions (Dispatcher)
-and Environments (Sandbox Controller, EnvironmentService, Runtime proxy, Executor), decided in
-[the two-binary decision](../docs/adr_two_binaries.md). The [target control plane](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway)
+[Three deployments](service_and_storage_boundaries.md#which-deployment-routes-a-session) now
+serve Dispatcher, Environment management with Kubernetes reconciliation, and Runtime Gateway.
+The [target control plane](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway)
 combines Dispatcher and Environment management in one binary and PostgreSQL database.
 Kubernetes reconciliation runs in that binary. The separate Runtime gateway uses
 authenticated gRPC. Dispatcher still owns the
@@ -715,7 +673,7 @@ usable Session route; Environment management owns the Volume reservation.
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Session owner                   | Harness continuation, native execution and relevant observations; coordinates with Dispatcher Session admission, placement and desired attachments. Placement changes require an explicit fenced handoff. | Another environment's process lifecycle or permission policy. A stored binding is not a durable grant. |
 | Session Dispatcher / directory  | Caller-facing admission, live Session records and desired attachments, durable queue/receipts where offered, and authoritative lookup from Session UUID to assigned owner and placement generation.       | Harness state, environment connection ownership, or proof that the model saw an admitted input.        |
-| Environment Gateway             | Authorized routing to an exact environment and verified current endpoint/incarnation.                                                                                                                     | Session continuation, changing a binding's desired target, or turning identity into authorization.     |
+| Runtime Gateway                 | Authorized routing to an exact environment and verified current endpoint/incarnation.                                                                                                                     | Session continuation, changing a binding's desired target, or turning identity into authorization.     |
 | Environment Runtime / Execution | Local process and filesystem effects, execution lifetimes, native fences, environment-local harness hosting and quiesce.                                                                                  | A central Session's conversation lifecycle or other environments' state.                               |
 | History                         | Retained source evidence and derived conversation views, with actor and environment attribution.                                                                                                          | Harness continuation, scheduling, or a claim that its projection is a replayable harness store.        |
 

@@ -13,11 +13,9 @@ Environments-to-Sessions call. `wake_executors` grants `WakeEnvironment` to exac
 Enabling `environment_service` requires the accepting Controller image to be pinned first; remove
 that configuration before rolling back to an image that cannot decode it.
 
-`environment_service.runtime_proxy` enables the Runtime proxy and Executor on the same listener
-([receiver contract](SPEC.md#optional-runtime-proxy-and-executor-receiver),
-[proxy contract](runtimeproxy/SPEC.md)). App diagnostics use `EnvironmentService.GetRuntimeDiagnostics`;
-the App has no raw-proxy grant. The Sessions binary serves neither EnvironmentService nor the proxy
-and Executor, and starts no direct Runtime watches.
+`environment_service.runtime_proxy` enables lifecycle and diagnostic forwarding on the
+EnvironmentService listener ([receiver contract](SPEC.md#optional-runtime-proxy-and-executor-receiver)).
+The App uses `EnvironmentService.GetRuntimeDiagnostics`. Sessions starts no direct Runtime watches.
 
 The standalone [Runtime Gateway](runtimegateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
 

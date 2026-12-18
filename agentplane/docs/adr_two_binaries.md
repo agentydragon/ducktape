@@ -1,5 +1,10 @@
 # Two binaries: Sessions and Environments
 
+**Partially superseded.** The [current deployment split](../plans/service_and_storage_boundaries.md#which-deployment-routes-a-session)
+retains Sessions and Environments. A third binary, Runtime Gateway, now serves hosted HarnessHost
+and Executor. Environments keeps lifecycle and binding authority. Both dial Runtime; the old
+Runner Gateway has not returned.
+
 The operator adopted two binaries in place of `runner-gateway` and `sandbox-controller` on
 2026-11-14 (05:29 UTC, card "Adopt it"); the Runner Gateway disappears.
 

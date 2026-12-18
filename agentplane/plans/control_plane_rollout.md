@@ -1,10 +1,10 @@
 # Control plane rollout with active Sessions
 
 Execution order for the [deployment split](service_and_storage_boundaries.md#control-plane-kubernetes-backend-and-runtime-gateway).
-Start with the [two running binaries](../docs/adr_two_binaries.md). End with two binaries in
-two deployments and one PostgreSQL database for this scope. Keep the Sessions database in
-place so the queue, command receipts, mailboxes, leases and handoffs never change databases.
-Move the smaller responsibility first: who forwards the next RPC. Move persistent data last.
+**December 18 baseline.** [Three deployments](service_and_storage_boundaries.md#which-deployment-routes-a-session)
+now run against two databases. The target is two deployments and one PostgreSQL database
+for this scope. Keep the Sessions database in place so the queue, command receipts,
+mailboxes, leases and handoffs never change databases. Move persistent data last.
 
 ## Continuity gate for every switch
 
@@ -27,50 +27,32 @@ owner and rollback evidence for each switch before starting the next.
 
 ## 1. Isolate Kubernetes behavior inside Environments
 
-The first five implementation changes landed on devel. They isolate operations, but
-the controller still interprets native workload types. Follow the [component plan and
-interface sketches](control_plane_components.md) for the remaining steps. Start with
-read-only translation and parity checks; move lifecycle policy and then storage and
-compute behind those interfaces. Keep one live writer and the existing database.
-Require resource query parity, including Mimir outages, and test route authority
-behind the existing proxy before extracting a service.
+[Backend work](control_plane_components.md#implementation-order) now includes typed compute
+and storage contracts, Kubernetes observation, workload decisions, PVC recovery and host
+resource attribution. Verify remaining parity and authorization before transferring management.
+Keep the existing controller as sole writer.
 
 ## 2. Extract the Runtime gateway
 
-First change discovery in the existing deployment. Follow the [Runtime inventory
-contract](runtime_inventory.md) and verify each stage independently:
+**Landed for HarnessHost and Executor.** The [standalone gateway](../environments/runtimegateway/SPEC.md)
+watches [typed Runtime assignments](runtime_inventory.md) and serves both clients.
+Sessions uses it for hosted harnesses; Central Sampler uses it for execution. The old
+Environments listener no longer registers either service. Shadow comparisons, observation
+reports and canary routing were removed. Do not plan a rollback that assumes those paths
+are still present. For a gateway rollout, drain held execution sessions on their original
+channels and verify new calls and reconnects without replaying uncertain work.
 
-1. Publish Get, List and Watch for assignments. Populate them alongside lifecycle
-   changes. Show expected endpoints in the operator App even with no observations.
-2. Have each existing proxy replica watch in shadow mode. Compare its expected endpoint,
-   incarnation, peer and admission against the current inventory without opening duplicate
-   Runtime connections. Report observations from existing connections and expose differences
-   per replica in the App. Exercise a partial snapshot and withdrawal during reconnect.
-3. Switch discovery for canary targets after parity. Test assignment expiry, stale boots,
-   revocation, control-plane failover and fallback to current discovery. Keep each target
-   on one source at a time and preserve admitted streams. Retain the old path for rollback.
+**Remaining lifecycle handoff.** Environments still serves lifecycle and diagnostics.
+Its elected controller observes the Runtime directly and binds the workload.
+The target calls for gateway transport of lifecycle operations such as `Quiesce`.
+Specify how the control plane authenticates fresh observation evidence and retains
+binding authority before moving this path. Do not treat an assignment or a local
+gateway connection as a shutdown receipt.
 
-4. Measure active HarnessHost and Executor handlers on each replica with
-   `agentplane_runtime_proxy_active_calls`, split by service and unary or streaming call.
-   Start the gateway alongside Environments. Compare authenticated observations for
-   the same Environment, workload and boot IDs. Keep the controller's
-   [incarnation binding](../environments/README.md); a proxy watch cannot establish it.
-5. Switch callers for canary targets, first HarnessHost, then Executor. Select the
-   gateway when starting a new call or execution session, even when a client has a
-   cached channel to the old proxy. Let existing watches and held execution sessions
-   finish on their original path, including follow-up operations on live handles.
-   Rehearse rollback by routing new work back without replaying a dispatched command.
-6. Verify every caller has switched, including reconnect paths. A zero gauge between
-   calls cannot prove this. Check that all old replicas still report metrics and
-   both services have zero active handlers. Keep the old path available while a
-   client still needs it. Retire proxy methods only after their callers have moved;
-   other services on the shared listener may still be in use. Use graceful gRPC
-   shutdown for ordinary replica retirement.
-
-Transfer binding observation and lifecycle RPCs last. Fence the old observer before accepting
-a successor's reports and require a fresh authenticated snapshot before enabling idle shutdown.
-Test leader loss and reconnect during Quiesce. Reverting observation requires the same fenced
-handover. Keep the existing dial direction; reverse connections are separate work.
+Fence the old observer before accepting a successor's evidence. Require a fresh
+authenticated snapshot before enabling idle shutdown. Test leader loss and reconnect
+during quiescence, including a lost reply. Reverting observation requires the same
+fenced handover. Keep the existing dial direction; reverse connections are separate work.
 
 ## 3. Prepare the combined control plane
 
