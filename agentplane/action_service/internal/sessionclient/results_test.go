@@ -154,6 +154,29 @@ func TestReadTurnsPagesAtCompletedTurnsAndPinsTheInitialHistoryTail(t *testing.T
 	}
 }
 
+func TestReadTurnsSkipsUnrelatedEventsWithoutLosingGaps(t *testing.T) {
+	history := &resultHistoryStub{read: func(req *historypb.ReadSessionEventsRequest) (*historypb.ReadSessionEventsResponse, error) {
+		page := &historypb.ReadSessionEventsResponse{LastCursor: 4000}
+		if req.GetLimit() == 1 {
+			return page, nil
+		}
+		for _, kind := range req.GetKinds() {
+			switch kind {
+			case historypb.EventKind_EVENT_KIND_TURN_STARTED:
+				page.Entries = append(page.Entries, turnEntry(10, &eventpb.Event{Observation: &eventpb.Event_TurnStarted{TurnStarted: &eventpb.TurnStarted{TurnId: "turn"}}}))
+			case historypb.EventKind_EVENT_KIND_TURN_COMPLETED:
+				page.Entries = append(page.Entries, turnEntry(3000, completedTurn("turn", eventpb.TurnStatus_TURN_STATUS_COMPLETED, "")))
+			}
+		}
+		page.Removed = []*historypb.CursorRange{{First: 3500, Last: 3501}}
+		return page, nil
+	}}
+	page, err := ReadTurns(context.Background(), history, ReadTurnsRequest{SessionID: resultSessionID, Count: 2})
+	if err != nil || page.Error != nil || page.ThroughCursor != "4000" || len(page.Turns) != 1 || len(page.Gaps) != 1 || page.Gaps[0].First != 3500 || page.Gaps[0].Last != 3501 {
+		t.Fatalf("sparse turn page = %+v, %v", page, err)
+	}
+}
+
 func TestHistoryCursorRangeRoundTripsProtoJSONUint64Boundaries(t *testing.T) {
 	coverage := HistoryCoverage{
 		Source: SourceHistory, ThroughCursor: strconv.FormatUint(math.MaxUint64, 10),
