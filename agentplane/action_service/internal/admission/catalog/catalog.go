@@ -355,9 +355,24 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 	return g, nil
 }
 
-// binding is the executor settings as the Binding of their kind.
+// settingKinds names each executor_kind setting by its string kind form.
+// CLEANUP(added 2026-12-17): switch on executor_kind alone once kind is reserved.
+var settingKinds = map[action_servicepb.ExecutorKind]string{
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:   "orchestration_v1",
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       Environments,
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: SessionDispatcher,
+	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            History,
+}
+
+// binding is the executor settings as the Binding of their kind: executor_kind, else the deprecated kind string.
 func binding(key string, s *actionconfig.Executor) (Binding, error) {
-	switch kind := s.GetKind(); kind {
+	kind := s.GetKind()
+	if s.ExecutorKind != nil {
+		kind = settingKinds[s.GetExecutorKind()]
+	}
+	switch kind {
 	case "mcp":
 		// The operator settings page joins a group to its MCP server's linkage by this key.
 		if serverID, set := s.GetConfig().GetFields()["server_id"]; set {

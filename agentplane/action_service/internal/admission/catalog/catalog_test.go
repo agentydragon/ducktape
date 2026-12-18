@@ -3,12 +3,14 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
+	protosettingstest "github.com/agentydragon/ducktape/agentplane/protosettings/settingstest" // collides with the Action Service settingstest
 )
 
 // parse decodes document, the `action_groups` setting, as the service decodes and checks its settings file, and builds
@@ -112,6 +114,49 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
 		"executor": {"kind": "session_delegation", "description": "forward caller identity"}}}`); err == nil {
 		t.Fatal("accepted the retired shared executor kind")
+	}
+}
+
+// CLEANUP(added 2026-12-17): drop the kind string forms once the field is reserved.
+func TestExecutorKindReadsEitherFormButNotBoth(t *testing.T) {
+	group := func(key, executor string) string {
+		return `{"` + key + `": {"title": "t", "description": "d", "executor": ` + executor + `, "actions": {"a": {"description": "an action"}}}}`
+	}
+	for _, tc := range []struct {
+		executor string
+		want     Binding
+	}{
+		{`{"kind": "session_dispatcher", "description": "e"}`, ServiceBinding{Kind: SessionDispatcher, Description: "e"}},
+		{`{"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "e"}`, ServiceBinding{Kind: SessionDispatcher, Description: "e"}},
+	} {
+		c, err := parse(group("sessions", tc.executor))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.executor, err)
+		}
+		if got, _, _ := c.Resolve("sessions", "a"); got.Executor != tc.want {
+			t.Errorf("%s read as %#v, want %#v", tc.executor, got.Executor, tc.want)
+		}
+	}
+	for _, kind := range []string{`"kind": "pod"`, `"executor_kind": "EXECUTOR_KIND_POD"`} {
+		c, err := parse(group("boxes", `{`+kind+`, "description": "e", "namespace": "test-boxes", "templates": {"box": "test-box"}}`))
+		if err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if got, _, _ := c.Resolve("boxes", "a"); got.Executor.(PodBinding).Namespace != "test-boxes" {
+			t.Errorf("%s read as %#v", kind, got.Executor)
+		}
+	}
+	for _, tc := range []struct{ key, executor, rule string }{
+		{"sessions", `{"kind": "session_dispatcher", "executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "e"}`, "executor.kind.one_form"},
+		{"sessions", `{"description": "e"}`, "executor.kind.one_form"},
+		{"sessions", `{"executor_kind": "EXECUTOR_KIND_SESSION_DELEGATION", "description": "e"}`, "enum.in"},
+		{"boxes", `{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-boxes"}`, "executor.pod_fields"},
+		{"sessions", `{"executor_kind": "EXECUTOR_KIND_ENVIRONMENTS", "description": "e"}`, "settings.service_group"},
+	} {
+		_, err := parse(group(tc.key, tc.executor))
+		if got := protosettingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {
+			t.Errorf("%s violated %v, want [%s]", tc.executor, got, tc.rule)
+		}
 	}
 }
 
