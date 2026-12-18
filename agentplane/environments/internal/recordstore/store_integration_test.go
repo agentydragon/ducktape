@@ -6,7 +6,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
@@ -270,44 +269,6 @@ func TestRuntimeAssignmentMigrationBackfillsAssignmentsAndWithdrawals(t *testing
 		items[2].Status.RuntimeAssignment.Host != "" || items[2].Status.RuntimeAssignment.AcceptedBootID != "" {
 		t.Fatalf("assignment discovery list = %+v, %v", items, err)
 	}
-}
-
-func TestGatewayReportsWakeOtherReplicas(t *testing.T) {
-	writer := openMigrated(t)
-	ctx := t.Context()
-	reader, err := Open(ctx, writer.databaseURL, 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
-	if err := reader.Listen(ctx); err != nil {
-		t.Fatal(err)
-	}
-	changed, stop, err := reader.SubscribeReports()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stop()
-	check := func(stale bool) {
-		t.Helper()
-		select {
-		case <-changed:
-		case <-time.After(5 * time.Second):
-			t.Fatal("missing report wakeup")
-		}
-		reports, err := reader.RuntimeReports(ctx, DefaultReportTiming())
-		if err != nil || len(reports) != 1 || reports[0].Stale != stale || string(reports[0].Snapshot) != "snapshot" {
-			t.Fatalf("report: %v, %v", reports, err)
-		}
-	}
-	if ok, err := writer.WriteReport(ctx, "proxy", 1, true, []byte("snapshot"), DefaultReportTiming()); err != nil || !ok {
-		t.Fatalf("register: %v, %v", ok, err)
-	}
-	check(false)
-	if err := writer.DisconnectReport(ctx, "proxy", 1); err != nil {
-		t.Fatal(err)
-	}
-	check(true)
 }
 
 func TestAssignmentContractRefusesDriftAndLegacyWrites(t *testing.T) {

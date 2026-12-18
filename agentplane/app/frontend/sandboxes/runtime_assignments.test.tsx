@@ -6,12 +6,7 @@ import { create } from "@bufbuild/protobuf";
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sandboxClient from "./client";
 import { RuntimeAssignments } from "./runtime_assignments";
-import {
-  RuntimeAssignmentSchema,
-  RuntimeAdmission,
-  RuntimeDiagnostic,
-  RuntimeConnectionState,
-} from "../../../environments/v1/environment_service_pb";
+import { RuntimeAssignmentSchema, RuntimeAdmission } from "../../../environments/v1/environment_service_pb";
 
 afterEach(async () => {
   await cleanupMounted();
@@ -28,16 +23,9 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
     port: 7443,
     expectedPeerUri: "spiffe://agentplane.test/ns/sandboxes/sa/worker",
     admission: RuntimeAdmission.SERVING,
-    comparisons: [
-      {
-        replicaId: "replica",
-        diagnostic: RuntimeDiagnostic.CONNECTION_FAILED,
-        observed: { state: RuntimeConnectionState.AUTHENTICATION_FAILED },
-      },
-    ],
     acceptedBootId: "runtime-boot-42",
   });
-  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [assignment], gateways: [] });
+  vi.spyOn(sandboxClient, "listRuntimeAssignments").mockResolvedValue({ items: [assignment] });
   const onOpen = vi.fn();
   const container = await renderWithMantine(<RuntimeAssignments onOpen={onOpen} />);
 
@@ -45,8 +33,6 @@ it("shows the EnvironmentService Runtime assignment fields and opens its Sandbox
   expect(container.textContent).toContain("environment-uid");
   expect(container.textContent).toContain("42");
   expect(container.textContent).toContain("SERVING");
-  expect(container.textContent).toContain("replica: CONNECTION_FAILED");
-  expect(container.textContent).toContain("AUTHENTICATION_FAILED");
   expect(container.textContent).toContain("10.0.0.24:7443");
   expect(container.textContent).toContain("spiffe://agentplane.test/ns/sandboxes/sa/worker");
   expect(container.textContent).toContain("runtime-boot-42");
