@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor/transport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
@@ -420,7 +421,16 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				changes = live.executor.ProcessChanges()
 			}
 			if live.executor != nil && changes != reconciled {
-				progressed, err := live.executor.ReconcileProcesses(ctx, r.settings.RPCTimeout())
+				reconcileCtx := ctx
+				if !drainContinued {
+					// Resuming the executor session has no tool effect. The drain stops its retries so
+					// drainReleases can hand the Session to a successor, which resumes it.
+					reconcileCtx = transport.WithResumeStop(ctx, r.slot.Drain())
+				}
+				progressed, err := live.executor.ReconcileProcesses(reconcileCtx, r.settings.RPCTimeout())
+				if errors.Is(err, transport.ErrResumeStopped) {
+					continue
+				}
 				if err != nil {
 					return activeCommand, err
 				}

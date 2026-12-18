@@ -430,6 +430,23 @@ func isExecutorConnectionFailure(err error) bool {
 	return FindFailure(err, FailureTransport, FailureEnvironment, FailureRejected, FailureIncarnationReplaced, FailureSessionReplaced) != nil
 }
 
+// ErrResumeStopped reports a retained-session resume that stopped between attempts because its
+// caller's stop channel closed. The session stays retained for the next resume.
+var ErrResumeStopped = errors.New("executor session resume stopped")
+
+type resumeStopContextKey struct{}
+
+// WithResumeStop stops a retained-session resume between attempts once stop closes. A resume has
+// no tool effect, so an owner handing its Session over can leave it to the successor.
+func WithResumeStop(ctx context.Context, stop <-chan struct{}) context.Context {
+	return context.WithValue(ctx, resumeStopContextKey{}, stop)
+}
+
+func resumeStopFromContext(ctx context.Context) <-chan struct{} {
+	stop, _ := ctx.Value(resumeStopContextKey{}).(<-chan struct{})
+	return stop
+}
+
 func (e *Transport) reconnectLocked(ctx context.Context, notDispatchedProcessID string) error {
 	e.setReconnectRequired(true)
 	retainedSession, found, err := e.bindings.CurrentSession(ctx)
@@ -464,10 +481,16 @@ func (e *Transport) reconnectLocked(ctx context.Context, notDispatchedProcessID 
 	// its session has disappeared.
 	deadline := time.Now().Add(e.reconnectTimeout)
 	backoff := 100 * time.Millisecond
+	stop := resumeStopFromContext(ctx)
 	var lastTransport error
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
+		}
+		select {
+		case <-stop:
+			return ErrResumeStopped
+		default:
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
@@ -510,6 +533,9 @@ func (e *Transport) reconnectLocked(ctx context.Context, notDispatchedProcessID 
 		case <-ctx.Done():
 			timer.Stop()
 			return ctx.Err()
+		case <-stop:
+			timer.Stop()
+			return ErrResumeStopped
 		}
 		backoff = min(backoff*2, time.Second)
 	}
