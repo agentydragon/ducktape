@@ -118,7 +118,6 @@ py_library(
         ":backend",
         "//cluster/cdk8s:cilium",
         "//cluster/cdk8s:service_ref",
-        "//cluster/cdk8s/monitoring:alloy_endpoints",
         "@pypi//cdk8s_plus_34",
         "@pypi//constructs",
     ],

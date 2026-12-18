@@ -4,11 +4,12 @@ Every node runs one node-local Alloy DaemonSet, chosen by NFD's
 `feature.node.kubernetes.io/system-os_release.ID` label (`node_scheduling.{TALOS,NIXOS}_NODE_SELECTOR`).
 Both collect pod stdout/stderr, kubelet/cAdvisor metrics and the ServiceMonitor/PodMonitor
 targets backed by pods on their node ([`node.alloy`](../node.alloy), [`pod-logs.alloy`](../pod-logs.alloy)).
+Both run in `hostNetwork`.
 
-| DaemonSet     | Network | Also collects                                                                                          |
-| ------------- | ------- | ------------------------------------------------------------------------------------------------------ |
-| `alloy-talos` | host    | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`) |
-| `alloy-nixos` | pod     | the systemd journal ([`journal.alloy`](../journal.alloy))                                              |
+| DaemonSet     | Also collects                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------ |
+| `alloy-talos` | Talos service and kernel logs ([`talos.alloy`](../talos.alloy)); containerd's cgroup (`talos-runtime`) |
+| `alloy-nixos` | the systemd journal ([`journal.alloy`](../journal.alloy))                                              |
 
 The node-local DaemonSets are written in `alloy.py`; the central Alloy (cluster-wide scrapes,
 Kubernetes events, OTLP) and the syslog Alloy (home switch and gateway) are Helm releases of the
@@ -21,16 +22,18 @@ their logs can only be recovered while the source files/journal still retain the
 `alloy-nixos` tolerates the roaming laptops' taint but not `out-of-service`, so an offline
 laptop leaves its desired count (`cluster/roaming_node_controller/README.md`).
 
-## Talos: the host network
+## The host network
 
-Talos streams its logs to host loopback, so `alloy-talos` runs in `hostNetwork`.
+Talos streams its logs to host loopback, and the host network reaches the node's host-network
+exporters (Cilium, node-exporter) without host-firewall exceptions, so both collectors run in
+`hostNetwork`. Workload NetworkPolicies need no scrape rule for them.
 **Gotchas:**
 
 - Cilium admits traffic from the local host to the node's own pods despite their
   NetworkPolicies (`allow-localhost` default; checked 2026-12-17 against NetworkPolicy and
-  CiliumNetworkPolicy targets on OVH workers, control-plane nodes and `optiplex`). Pods on
-  other nodes stay blocked; `node.alloy` scrapes only its own node. Setting `allow-localhost`
-  to `policy` would silently stop every Talos scrape.
+  CiliumNetworkPolicy targets on OVH workers, control-plane nodes and `optiplex`, and
+  2026-12-18 from wyrm2's host). Pods on other nodes stay blocked; `node.alloy` scrapes only
+  its own node. Setting `allow-localhost` to `policy` would silently stop every node-local scrape.
 - Talos's host firewall (`host-ingress-canary`) admits `world`, so nothing may listen on
   `0.0.0.0`. Alloy's HTTP server binds the node's Nebula address (`$(HOST_IP)`), the
   receiver and the `talos-runtime` exporter bind `127.0.0.1`. There is no config-reloader

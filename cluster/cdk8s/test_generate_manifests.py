@@ -189,7 +189,7 @@ def test_kvm_worker_pool_members_are_selected_fenced_and_given_their_own_ssd_dis
     assert all(not rule.get("toEntities") and not rule.get("toCIDR") for rule in fence["egress"])
 
 
-def test_kvm_worker_network_fence_admits_alloy_on_the_scraped_ports(
+def test_kvm_worker_metrics_are_monitored_and_ingress_is_isolated(
     documents: list[dict[str, Any]], worker_pool: dict[str, Any]
 ) -> None:
     service = find_resource(documents, "Service", "buildbuddy-kvm-worker-metrics")
@@ -206,16 +206,8 @@ def test_kvm_worker_network_fence_admits_alloy_on_the_scraped_ports(
         and doc["metadata"].get("namespace") == worker_pool["metadata"]["namespace"]
         and doc["metadata"]["name"].startswith("buildbuddy-kvm-worker")
     ):
-        (rule,) = policy["ingress"]
-        assert not rule.get("fromEntities")
-        assert not rule.get("fromCIDR")
-        assert rule["fromEndpoints"] == [
-            {"matchLabels": {"app.kubernetes.io/name": "alloy-nixos", "k8s:io.kubernetes.pod.namespace": "monitoring"}}
-        ]
-        assert all(group.get("ports") for group in rule["toPorts"])
-        assert {(p["port"], p["protocol"]) for group in rule["toPorts"] for p in group["ports"]} == {
-            (str(port["targetPort"]), port["protocol"]) for port in ports.values()
-        }
+        # Isolated: only the local host, where node-local Alloy runs, reaches the workers.
+        assert policy["ingress"] == [{}]
 
 
 def test_kvm_worker_keeps_privileged_actions_inside_the_guest(

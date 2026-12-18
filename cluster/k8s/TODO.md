@@ -216,21 +216,11 @@ already shows replays, the marginal-link canary), ECC, thermal/power violations.
       optional; a small textfile/exporter DaemonSet reading `aer_dev_*` would add the raw
       AER counts.
 
-## Alloy: host network for every node-local collector?
+## Alloy: syslog on the host network
 
-`alloy-talos` runs in `hostNetwork`; Cilium's `allow-localhost` admits it to its node's pods, so
-their policies need no scrape rule. `alloy-nixos` is on the pod network, so every workload that
-can run on a NixOS node must admit it (`alloy_endpoints.NIXOS`: KVM workers, Piraeus LVM
-exporters, Loki canary, Ollama GPU). Workloads that never do carry no rule and stop being
-scraped if they move there.
-
-- [ ] Consider `hostNetwork` for `alloy-nixos` too, bound to the node's Nebula address like
-      `alloy-talos`; then drop every `alloy_endpoints.NIXOS` rule. Check the NixOS host firewall
-      admits Alloy's own scrape port, and that every node-local scrape relying on
-      `allow-localhost` is acceptable.
-- [ ] If so, make the syslog path symmetric too: fold `alloy-syslog` (optiplex `hostPort`
-      514/1514 into a pod-network Deployment) into `alloy-talos` on optiplex, listening on the
-      LAN address on the host network.
+- [ ] Fold `alloy-syslog` (optiplex `hostPort` 514/1514 into a pod-network Deployment) into
+      `alloy-talos` on optiplex, listening on the LAN address on the host network like the other
+      node-local collectors.
 
 ## Alloy `allow_arbitrary_file_access`: decide the residual components
 

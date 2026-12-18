@@ -2172,7 +2172,7 @@ spec:
             - run
             - /etc/alloy/node.alloy
             - --storage.path=/var/lib/alloy-node
-            - --server.http.listen-addr=0.0.0.0:12345
+            - --server.http.listen-addr=$(HOST_IP):12345
             - --stability.level=generally-available
             - --disable-reporting
           env:
@@ -2184,6 +2184,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
           image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
           name: alloy
           ports:
@@ -2222,8 +2226,8 @@ spec:
             - mountPath: /etc/machine-id
               name: machine-id
               readOnly: true
-      dnsPolicy: ClusterFirst
-      hostNetwork: false
+      dnsPolicy: ClusterFirstWithHostNet
+      hostNetwork: true
       nodeSelector:
         feature.node.kubernetes.io/system-os_release.ID: nixos
       securityContext:

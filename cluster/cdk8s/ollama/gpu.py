@@ -4,7 +4,6 @@ from cdk8s_plus_34 import k8s
 from constructs import Construct
 
 from cluster.cdk8s import cilium
-from cluster.cdk8s.monitoring import alloy_endpoints
 from cluster.cdk8s.ollama.backend import NAMESPACE
 from cluster.cdk8s.service_ref import Pods, ServiceRef
 
@@ -71,12 +70,7 @@ def ingress(scope: Construct, service: ServiceRef) -> k8s.KubeNetworkPolicy:
                             ),
                             pod_selector=k8s.LabelSelector(match_labels=peer.selector),
                         )
-                        for peer in (
-                            Pods.for_app(namespace="litellm", name="litellm"),
-                            cilium.PROBER,
-                            # The GPU node, wyrm2, runs NixOS.
-                            alloy_endpoints.NIXOS,
-                        )
+                        for peer in (Pods.for_app(namespace="litellm", name="litellm"), cilium.PROBER)
                     ],
                     ports=[k8s.NetworkPolicyPort(port=k8s.IntOrString.from_number(service.pod_port), protocol="TCP")],
                 )
