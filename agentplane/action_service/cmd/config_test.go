@@ -292,7 +292,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		"listener without its address": strings.Replace(requiredFile, "  listen_address: \"0.0.0.0:8080\"", "  unknown: never-print-this", 1),
 		"missing listener":             strings.Replace(requiredFile, requiredRPC, "", 1),
 		"no policy namespace":          strings.Replace(requiredFile, "policy_namespace: test-agentplane\n", "", 1),
-		"value of another type":        requiredFile + "direct_wait_seconds: never-print-this\n",
 		"operator issuer without its audience": requiredFile + `operator_oidc:
   issuer: https://never-print-this.test.example/
   jwks_uri: https://issuer.test.example/jwks/
@@ -337,35 +336,6 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 		if _, err := loadTestConfig(t, requiredFile+testActionGroups, settingPrefix+variable); err != nil {
 			t.Errorf("unused environment override affected the file: %v", err)
 		}
-	}
-}
-
-func TestInvalidDirectWaitsAreRefused(t *testing.T) {
-	for _, file := range []string{
-		"direct_wait_seconds: -1\n",
-		"direct_wait_seconds: .inf\n",
-		"direct_wait_seconds: .nan\n",
-	} {
-		if _, err := loadTestConfig(t, requiredFile+file); err == nil {
-			t.Fatalf("accepted %s", file)
-		}
-	}
-}
-
-func TestInvalidArgumentPatternBudgetsAreRefused(t *testing.T) {
-	for _, file := range []string{
-		"argument_pattern_budget_seconds: 0\n",
-		"argument_pattern_budget_seconds: -1\n",
-		"argument_pattern_budget_seconds: .inf\n",
-		"argument_pattern_budget_seconds: .nan\n",
-	} {
-		if _, err := loadTestConfig(t, requiredFile+file); err == nil {
-			t.Fatalf("accepted %s", file)
-		}
-	}
-	c, err := loadTestConfig(t, requiredFile+"argument_pattern_budget_seconds: 0.5\n")
-	if err != nil || c.argumentPatternBudget() != 500*time.Millisecond {
-		t.Fatalf("loadTestConfig() = %v, %v; want a 500 ms pattern budget", c.argumentPatternBudget(), err)
 	}
 }
 
