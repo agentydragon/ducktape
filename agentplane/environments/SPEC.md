@@ -86,8 +86,8 @@ The staging configuration uses these values.
 ```yaml
 resource_metrics:
   url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
-  request_timeout_seconds: 3
-  max_sample_age_seconds: 150
+  request_timeout: 3s
+  max_sample_age: 150s
 ```
 
 The URL is the Prometheus API base, including any deployment-specific path prefix. The

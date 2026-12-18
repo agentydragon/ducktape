@@ -15,6 +15,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestCurrentKeepsOriginalScrapeTimeAndDropsUnusableSamples(t *testing.T) {
@@ -35,7 +36,7 @@ func TestCurrentKeepsOriginalScrapeTimeAndDropsUnusableSamples(t *testing.T) {
 	}))
 	defer server.Close()
 	client := New(&environmentsconfig.ResourceMetrics{
-		Url: proto.String(server.URL + "/prometheus/"), RequestTimeoutSeconds: proto.Int32(2), MaxSampleAgeSeconds: proto.Int32(120),
+		Url: proto.String(server.URL + "/prometheus/"), RequestTimeout: durationpb.New(2 * time.Second), MaxSampleAge: durationpb.New(2 * time.Minute),
 	})
 	got, err := client.Current(t.Context(), "staging")
 	if err != nil {

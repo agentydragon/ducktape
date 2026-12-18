@@ -11557,8 +11557,8 @@ data:
           - spiffe://agentplane/central-sampler
       resource_metrics:
         url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
-        request_timeout_seconds: 3
-        max_sample_age_seconds: 150
+        request_timeout: 3s
+        max_sample_age: 150s
       runtime_catalog:
         models:
           models:
@@ -11779,8 +11779,8 @@ data:
         client_uri: spiffe://agentplane/sandbox-controller
     identity_claims:
       mode: enabled
-      request_timeout_s: 5
-      sync_interval_s: 60
+      request_timeout: 5s
+      sync_interval: 60s
     namespace: agentplane-staging
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
