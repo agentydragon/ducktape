@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from google.protobuf import duration_pb2
+
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import POLICY_CONTROLLER_URI, SANDBOX_CONTROLLER_URI
 from agentplane.policy_controller import config_pb2
@@ -15,7 +17,7 @@ from util.net import Listener, listen_tcp
 # The generated stubs' own stub chain, which the mypy aspect resolves for direct deps only.
 # gazelle:include_dep @pypi//protobuf
 
-_REQUEST_TIMEOUT_SECONDS = 10
+_REQUEST_TIMEOUT = duration_pb2.Duration(seconds=10)
 
 
 @dataclass(frozen=True)
@@ -39,7 +41,7 @@ class EnvironmentServiceEndpoint:
         cert_file, key_file = issue_workload_leaf(self.ca, POLICY_CONTROLLER_URI, client_dir)
         return config_pb2.EnvironmentServicePeer(
             target=self.target,
-            request_timeout_s=_REQUEST_TIMEOUT_SECONDS,
+            request_timeout=_REQUEST_TIMEOUT,
             tls=peertls_config_pb2.ClientTLS(
                 ca_file=str(self.ca_file),
                 server_uri=SANDBOX_CONTROLLER_URI,

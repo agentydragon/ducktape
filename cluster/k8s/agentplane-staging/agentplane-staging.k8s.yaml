@@ -17764,15 +17764,15 @@ data:
       - haku-sandbox
     environment_service:
       target: environments.agentplane-staging.svc.cluster.local:8082
-      request_timeout_s: 15
       tls:
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         server_uri: spiffe://agentplane/sandbox-controller
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
         client_uri: spiffe://agentplane/policy-controller
+      request_timeout: 15s
     database_max_connections: 8
-    binding_sweep_interval_seconds: 60
+    binding_sweep_interval: 60s
     claim_owner_kinds:
       spiffe://agentplane/mcp-edge: CLAIM_OWNER_KIND_CONNECTION
       spiffe://agentplane/sandbox-controller: CLAIM_OWNER_KIND_SANDBOX

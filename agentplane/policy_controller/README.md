@@ -41,7 +41,7 @@ reader_services: [spiffe://agentplane/app, spiffe://agentplane/crossplane-provid
 writer_services: [spiffe://agentplane/app]
 policy_manager_services: [spiffe://agentplane/crossplane-provider-agentplane]
 database_max_connections: 8
-binding_sweep_interval_seconds: 60
+binding_sweep_interval: 60s
 ```
 
 ```bash
@@ -71,7 +71,7 @@ Each list requires `grpc_tls.client_ca_file`.
 `claim_owner_kinds` (service ID to `CLAIM_OWNER_KIND_{SANDBOX,SESSION,CONNECTION}`) selects the callers of the
 [claim methods](SPEC.md#policy-resource-watches).
 Sandbox grants, launcher grants and the Sandbox Controller's registrations check the live Sandbox
-through EnvironmentService (`target`, `request_timeout_s`, and `tls` presenting the Policy Controller
+through EnvironmentService (`target`, `request_timeout`, and `tls` presenting the Policy Controller
 SVID to Environments). Kubernetes mode requires `environment_service`. In API-only mode, Sandbox
 checks return `UNAVAILABLE` if it is not configured.
 PolicyService refuses bearer credentials, workload SVIDs and delegation envelopes.
