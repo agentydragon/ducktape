@@ -8,22 +8,20 @@ own GitHub account and pushes to its own forks.
 ## Paused
 
 Public Coder OpenClaw is paused while model-limit ownership is being simplified.
-OpenClaw has zero replicas. The KubeVirt devbox, its disposable Bazel cache, the
-devbox SSH route, the public-coder Iron proxy, and the Haku Kubernetes API proxy are
-retired. OpenClaw state, diagnostics, and the retained SSH audit-recording PVC remain;
-the UI is unavailable while paused.
+Nothing of the app runs in the cluster. The KubeVirt devbox, its disposable Bazel
+cache, the devbox SSH route, the public-coder Iron proxy, and the Haku Kubernetes API
+proxy are retired. The namespace no longer holds the OpenClaw state, diagnostics or
+SSH audit-recording PVCs (checked 2026-12-18); the paused VolSync ReplicationSource for
+`public-coder-agent-state-v2` (`spec.paused`) still points at its Restic repository.
 
-Keep the namespace and existing Flux owners. OpenClaw PVC names and specs remain
-unchanged. The VolSync backup's ReplicationSource is paused (`spec.paused`); its
-Restic repository and controller-owned cache PVC are kept. The
-`public-coder-agent-app` Flux owner is annotated `ducktape.org/parked`, suspended, and
-set to `deletionPolicy: Orphan` with its artifact omitted, so the declared PVCs survive. The
-backup owner is suspended too. The `public-coder-agent-access` owner
-(`cluster/generated/agents/public-coder-agent/access/`) stays active: it owns the
-Namespace and Roles that Haku and Agentplane Sandboxes still read.
+`public_coder/app.py` still renders the app into `cluster/parked/public-coder-agent/app`,
+but no Flux Kustomization applies it. The backup owner is suspended. The
+`public-coder-agent-access` owner (`cluster/generated/agents/public-coder-agent/access/`)
+stays active: it owns the Namespace and Roles that Haku and Agentplane Sandboxes still read.
 
-To resume, move the app directory back under `cluster/k8s` and drop the parked
-annotation, per `cluster/AGENTS.md`; restore the OpenClaw replica count and
+To resume, move the app directory back under `cluster/k8s`, add a Flux Kustomization for
+it in `generate_manifests.py`, and drop the parked annotation, per `cluster/AGENTS.md`;
+restore the OpenClaw replica count, restore state from the Restic repository, and
 unsuspend the backup. The OpenClaw image workflow and smoke script are parked in
 `cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`: port
 it to an entry in `devinfra/ci/nix_images.json` (smoke script as its `smoke`, its paths added to

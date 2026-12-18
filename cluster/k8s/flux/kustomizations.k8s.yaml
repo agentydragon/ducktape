@@ -284,26 +284,6 @@ spec:
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
 metadata:
-  annotations:
-    ducktape.org/parked: "true"
-  name: gecko-namespace
-  namespace: ducktape-flux
-spec:
-  interval: 10m
-  path: ./cluster/parked/gecko/namespace
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: gecko-namespace
-    namespace: ducktape-flux
-  suspend: true
-  timeout: 2m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
   name: reflector
   namespace: ducktape-flux
 spec:
@@ -1555,33 +1535,6 @@ spec:
     kind: ExternalArtifact
     name: kube-system
     namespace: ducktape-flux
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    ducktape.org/parked: "true"
-  name: docker-ci
-  namespace: ducktape-flux
-spec:
-  dependsOn:
-    - name: claude-rbac
-      namespace: ducktape-flux
-    - name: cert-manager
-      namespace: ducktape-flux
-    - name: kyverno
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/parked/docker-ci
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: docker-ci
-    namespace: ducktape-flux
-  suspend: true
-  timeout: 5m
-  wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -3052,68 +3005,6 @@ spec:
     name: clickhouse-grafana
     namespace: ducktape-flux
   timeout: 5m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    ducktape.org/parked: "true"
-  name: agent-box
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  dependsOn:
-    - name: kubevirt
-      namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: kyverno
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/parked/agent-box
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: agent-box
-    namespace: ducktape-flux
-  suspend: true
-  timeout: 30m
-  wait: true
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    ducktape.org/parked: "true"
-  name: gecko
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  dependsOn:
-    - name: gecko-namespace
-      namespace: ducktape-flux
-    - name: kubevirt
-      namespace: ducktape-flux
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-  interval: 10m
-  path: ./cluster/parked/gecko/app
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: gecko
-    namespace: ducktape-flux
-  suspend: true
-  timeout: 30m
   wait: true
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
@@ -4729,41 +4620,6 @@ spec:
     kind: ExternalArtifact
     name: public-coder-agent-access
     namespace: ducktape-flux
----
-apiVersion: kustomize.toolkit.fluxcd.io/v1
-kind: Kustomization
-metadata:
-  annotations:
-    description: OpenClaw coder agent application; its state and retained SSH audit recordings stay in the parked namespace. Backups reconcile separately.
-    ducktape.org/parked: "true"
-  name: public-coder-agent-app
-  namespace: ducktape-flux
-spec:
-  decryption:
-    provider: sops
-    secretRef:
-      name: sops-age-cluster-secrets
-  deletionPolicy: Orphan
-  dependsOn:
-    - name: external-secrets-operator
-      namespace: ducktape-flux
-    - name: agentplane-staging
-      namespace: ducktape-flux
-  healthChecks:
-    - apiVersion: apps/v1
-      kind: Deployment
-      name: public-coder-agent
-      namespace: public-coder-agent
-  interval: 10m
-  path: ./cluster/parked/public-coder-agent/app
-  prune: true
-  retryInterval: 1m
-  sourceRef:
-    kind: ExternalArtifact
-    name: public-coder-agent-app
-    namespace: ducktape-flux
-  suspend: true
-  timeout: 5m
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization

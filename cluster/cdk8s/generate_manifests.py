@@ -395,8 +395,6 @@ def generate_manifests(root: Path) -> None:
     nvidia_runtimeclass.nvidia_runtimeclass(
         flux_chart, write_directory(root, nvidia_runtimeclass_artifact, nvidia_runtimeclass.chart)
     )
-    gecko_namespace_artifact = artifact("gecko-namespace", f"{PARKED_ROOT}/gecko/namespace")
-    gecko_namespace_kustomization = parked_flux_kustomizations.gecko_namespace(flux_chart, gecko_namespace_artifact)
     reflector_artifact = artifact("reflector", reflector.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart, reflector.NAME, write_directory(root, reflector_artifact, reflector.chart), timeout="5m"
@@ -980,10 +978,6 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, kube_system_artifact, kube_system.chart, hubble_ui.chart),
         kyverno_kustomization,
     )
-    docker_ci_artifact = artifact("docker-ci", f"{PARKED_ROOT}/docker-ci")
-    parked_flux_kustomizations.docker_ci(
-        flux_chart, docker_ci_artifact, claude_rbac_kustomization, cert_manager_kustomization, kyverno_kustomization
-    )
     atuin_artifact = artifact("atuin", atuin_server.OUTPUT_DIR)
     atuin_kustomization = atuin_server.atuin(
         flux_chart,
@@ -1546,22 +1540,6 @@ def generate_manifests(root: Path) -> None:
         timeout="5m",
         # The GrafanaDashboard and GrafanaDatasource CRDs.
         depends_on=flux.flux_kustomization_depends_on_many(grafana_operator_kustomization),
-    )
-    agent_box_artifact = artifact("agent-box", f"{PARKED_ROOT}/agent-box")
-    parked_flux_kustomizations.agent_box(
-        flux_chart,
-        agent_box_artifact,
-        kubevirt_kustomization,
-        external_secrets_operator_kustomization,
-        kyverno_kustomization,
-    )
-    gecko_artifact = artifact("gecko", f"{PARKED_ROOT}/gecko/app")
-    parked_flux_kustomizations.gecko(
-        flux_chart,
-        gecko_artifact,
-        gecko_namespace_kustomization,
-        kubevirt_kustomization,
-        external_secrets_operator_kustomization,
     )
     activitywatch_artifact = artifact("activitywatch", activitywatch_app.OUTPUT_DIR)
     activitywatch_kustomization = flux.flux_kustomization(
@@ -2205,13 +2183,6 @@ def generate_manifests(root: Path) -> None:
         write_directory(
             root, public_coder_agent_access_artifact, public_coder_app.namespace_chart, public_coder_app.rbac_chart
         ),
-    )
-    public_coder_agent_app_artifact = artifact("public-coder-agent-app", public_coder_app.APP_DIR)
-    public_coder_app.public_coder_agent_app(
-        flux_chart,
-        public_coder_agent_app_artifact,
-        external_secrets_operator_kustomization,
-        agentplane_staging_kustomization,
     )
     namespace_dependencies = {
         "activitywatch": activitywatch_kustomization,
