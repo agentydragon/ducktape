@@ -2,7 +2,7 @@
 import { Accordion, Divider, Drawer, Group, Paper, ScrollArea, Select, Stack, Text } from "@mantine/core";
 import { toJson } from "@bufbuild/protobuf";
 import { TimestampSchema, timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { useEffect, useMemo, useState, type JSX } from "react";
+import { useEffect, useState, type JSX } from "react";
 import {
   SourceFailureKind,
   type GitHubAccessStatus,
@@ -22,25 +22,14 @@ import {
 import { clockTime, isoTime, timeAgo } from "../ui/format_time";
 import type { StreamConnection } from "../transport/stream_reader";
 import {
-  useWatchDeltaCollection,
-  type CollectionConfig,
-  type CollectionWatchHandlers,
-  type DeltaCollectionFrame,
-} from "../transport/watch_collection";
-import {
   dispatcherSubscriptionState,
   followDispatcherSubscriptions,
   hasProviderStatus,
 } from "./dispatcher_subscriptions";
-import { followNotificationWatch } from "./inbox_watch";
 import { followMailboxEntries, followMailboxStatus } from "./mailbox_watch";
 
 type SubscriptionFilter = "not-cancelled" | "active" | "expired" | "cancelled" | "all";
 
-const SUBSCRIPTIONS: Pick<CollectionConfig<Subscription, never>, "kind" | "key"> = {
-  kind: "Notification subscription",
-  key: (subscription) => subscription.id,
-};
 function iso(value: Timestamp | undefined): string | undefined {
   return value ? (toJson(TimestampSchema, value) as string) : undefined;
 }
@@ -101,8 +90,6 @@ function isPullRequestSubscription(subscription: Subscription): boolean {
   return subject?.subject.case === "pullRequest";
 }
 function subscriptionLabel(sub: Subscription): string {
-  if (sub.cancelled) return "cancelled";
-  if (sub.expired) return "expired";
   const failure =
     sub.errorKind ??
     sub.github?.access.find((access) => access.errorKind !== undefined)?.errorKind ??
@@ -111,20 +98,16 @@ function subscriptionLabel(sub: Subscription): string {
   if (sub.github?.access.some((access) => !access.currentlyValid)) return "GitHub access not validated";
   return "no current source error";
 }
-/**
- * A subscription's source health as the Notification Service reports it. `expiry` leads the schedule line; a provider
- * status for a Dispatcher watch has none, since the Dispatcher owns its lifecycle.
- */
-function SourceHealth({ sub, expiry }: { sub: Subscription; expiry: string | null }): JSX.Element {
+function SourceHealth({ sub }: { sub: Subscription }): JSX.Element {
   const check = sub.nextSourceCheckAt
     ? `${sub.error ? "retry" : "next source check"} ${time(sub.nextSourceCheckAt)}`
     : null;
-  const schedule = [expiry, check].filter((part) => part !== null).join(" · ");
+
   return (
     <>
-      {schedule !== "" && (
+      {check && (
         <Text size="xs" c="dimmed">
-          {schedule.charAt(0).toUpperCase() + schedule.slice(1)}
+          {check.charAt(0).toUpperCase() + check.slice(1)}
         </Text>
       )}
       <Text size="xs" c="dimmed">
@@ -235,27 +218,13 @@ function InboxDetails({
   const [dispatcherSubscriptions, setDispatcherSubscriptions] = useState<ReadonlyMap<string, MailboxSubscription>>(
     new Map()
   );
-  // Without Dispatcher subscriptions (legacy phase) its retrying watch does not count as a disconnection.
+  // An absent mailbox is not a disconnection.
   const [dispatcherNone, setDispatcherNone] = useState(false);
   const [dispatcherConnection, setDispatcherConnection] = useState<StreamConnection>(() => ({
     phase: "connecting",
     since: Date.now(),
   }));
   const [now, setNow] = useState(Date.now);
-  const subscriptionsFollow = useMemo(
-    () => (handlers: CollectionWatchHandlers<DeltaCollectionFrame<Subscription>>) =>
-      followNotificationWatch(sessionId, handlers),
-    [sessionId]
-  );
-  const { items: subscriptionItems, connection: subscriptionsConnection } = useWatchDeltaCollection(
-    SUBSCRIPTIONS,
-    subscriptionsFollow,
-    false
-  );
-  const subscriptions = useMemo(
-    () => new Map((subscriptionItems ?? []).map((subscription) => [subscription.id, subscription] as const)),
-    [subscriptionItems]
-  );
   useEffect(() => {
     setStatus(undefined);
     setEntriesAfter(null);
@@ -316,7 +285,6 @@ function InboxDetails({
   }, [dispatcherSubscriptions, now]);
   const connections = [
     statusConnection,
-    subscriptionsConnection,
     ...(status ? [entriesConnection] : []),
     ...(dispatcherNone ? [] : [dispatcherConnection]),
   ];
@@ -335,9 +303,6 @@ function InboxDetails({
     .sort((a, b) => (a.cursor < b.cursor ? -1 : a.cursor > b.cursor ? 1 : 0));
   const ordered = afterAcknowledgement.slice(0, ENTRIES_SHOWN);
   const more = afterAcknowledgement.length > ENTRIES_SHOWN;
-  const shown = [...subscriptions.values()].filter((sub) =>
-    matchesFilter(filter, sub.cancelled ? "cancelled" : sub.expired ? "expired" : "active")
-  );
   const shownDispatcher = [...dispatcherSubscriptions.values()]
     .map((sub) => ({ sub, state: dispatcherSubscriptionState(sub, now) }))
     .filter(({ state }) =>
@@ -432,28 +397,21 @@ function InboxDetails({
           </Text>
         )}
         <Divider label="Subscriptions" />
-        {shown.length === 0 && shownDispatcher.length === 0 && <Text size="sm">No subscriptions to show</Text>}
-        {shown.map((sub) => (
-          <Stack gap={2} key={sub.id}>
-            <Text size="sm">
-              {sourceLabel(sub.source)} · {subscriptionLabel(sub)}
-            </Text>
-            <SourceHealth sub={sub} expiry={`Expires ${time(sub.expiresAt)}`} />
-          </Stack>
-        ))}
+        {shownDispatcher.length === 0 && <Text size="sm">No subscriptions to show</Text>}
         {shownDispatcher.map(({ sub, state }) => {
           const health = providerStatus.get(sub.subscriptionId);
           return (
             <Stack gap={2} key={`dispatcher/${sub.subscriptionId}`}>
               <Text size="sm">
                 {sourceLabel(sub.source)} · {state}
+                {health && hasProviderStatus(state) && ` · ${subscriptionLabel(health)}`}
               </Text>
               <Text size="xs" c="dimmed">
                 Dispatcher watch · {state === "expired" ? "expired" : "expires"} {time(sub.expiresAt)}
               </Text>
               {hasProviderStatus(state) &&
                 (health ? (
-                  <SourceHealth sub={health} expiry={null} />
+                  <SourceHealth sub={health} />
                 ) : (
                   <Text size="xs" c="dimmed">
                     Provider has not picked this up yet

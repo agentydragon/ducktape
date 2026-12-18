@@ -116,7 +116,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     page = view.page
     await page.get_by_role("button", name="Notifications", exact=True).click()
     await expect(
-        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · no current source error")
+        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · accepted · no current source error")
     ).to_be_visible()
     cancelled = page.get_by_text("test-owner/test-repository · pull request 42 · cancelled")
     await expect(cancelled).to_have_count(0)
@@ -146,14 +146,14 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await expect(dispatcher_accepted).to_be_in_viewport()
     await expect(provider_access).to_be_in_viewport()
     await view.capture(name="notification_dispatcher_subscriptions_all")
-    await expect(page.get_by_text("owner/repo · pull request 1 · rate limited")).to_be_visible()
-    await expect(page.get_by_text("owner/repo · pull request 2 · access denied")).to_be_visible()
-    await page.get_by_text("owner/repo · pull request 2 · access denied").scroll_into_view_if_needed()
+    await expect(page.get_by_text("owner/repo · pull request 1 · accepted · rate limited")).to_be_visible()
+    await expect(page.get_by_text("owner/repo · pull request 2 · accepted · access denied")).to_be_visible()
+    await page.get_by_text("owner/repo · pull request 2 · accepted · access denied").scroll_into_view_if_needed()
     conversation_comments = page.get_by_text("Shared conversation comments: Conversation comments denied (HTTP 403)")
     inline_comments = page.get_by_text("Shared inline review comments: last success", exact=False)
     await expect(conversation_comments).to_be_visible()
     await expect(inline_comments).to_be_visible()
-    await conversation_comments.scroll_into_view_if_needed()
+    await inline_comments.scroll_into_view_if_needed()
     await expect(conversation_comments).to_be_in_viewport()
     await expect(inline_comments).to_be_in_viewport()
     await view.capture(name="notification_subscriptions_all")
@@ -164,7 +164,7 @@ async def test_subscription_filter_shows_cancelled_only_on_request(view: VisualP
     await expect(dispatcher_cancelled).to_be_visible()
     await expect(dispatcher_accepted).to_have_count(0)
     await expect(
-        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · no current source error")
+        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · accepted · no current source error")
     ).to_have_count(0)
 
 
@@ -188,7 +188,7 @@ async def test_sandbox_notifications(view: VisualPage, app: AgentplaneFixture) -
     await expect(page.get_by_text("Notice covered through #1 · 2 awaiting notice below")).to_be_visible()
     await expect(page.get_by_text("runner unavailable", exact=False)).to_be_visible()
     await expect(page.get_by_text("Notice: debounce · eligible in 1 min", exact=False)).to_be_visible()
-    # These Sessions' Dispatcher refuses subscription reads while it is disabled; that is not a disconnection.
+    # A mailbox with no subscription history is not a disconnection.
     await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
     await view.capture()
 
@@ -215,7 +215,7 @@ async def test_notification_service_reconnect(view: VisualPage, app: AgentplaneF
     # The drawer's three watches open afresh, and any of them can land before the others.
     await expect(page.get_by_text("Notice covered through #7 · 2 awaiting notice below")).to_be_visible()
     await expect(
-        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · no current source error")
+        page.get_by_text("Action d49b85b5-849f-4e7d-a644-d4a8b8c16127 · accepted · no current source error")
     ).to_be_visible()
     await expect(page.get_by_text("Disconnected; showing last snapshot")).to_have_count(0)
     # The sidebar's and topbar's inbox watches were left retrying through the outage. Each comes back

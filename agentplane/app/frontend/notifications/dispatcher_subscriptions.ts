@@ -10,9 +10,7 @@ import { HttpError } from "../transport/client";
 import { dispatcherSessionPath } from "../transport/session_dispatcher_client";
 import { followWatch, WatchStreamError, type WatchHandlers } from "../transport/watch_stream";
 
-/** gRPC codes meaning the Dispatcher has no subscriptions to show: an unknown Session, one without a mailbox, or
- * subscription management disabled (`UNAVAILABLE` while the Notification Service still owns watches). */
-const NO_SUBSCRIPTION_CODES: ReadonlySet<number> = new Set([5, 9, 14]);
+const NO_SUBSCRIPTION_CODES: ReadonlySet<number> = new Set([5, 9]);
 
 export type DispatcherSubscriptionState = "pending decision" | "accepted" | "rejected" | "cancelled" | "expired";
 
@@ -50,7 +48,7 @@ export function providerStatusIds(subscriptions: Iterable<MailboxSubscription>, 
 /**
  * A Session's Dispatcher subscriptions from `WatchSubscriptions`: current rows in version order, then changes, each an
  * upsert by `subscription_id`. A reconnect resumes after the last version received. `onNone` reports a Dispatcher with
- * nothing to show; the watch keeps retrying, so enabling subscription management later fills the list.
+ * nothing to show; the watch keeps retrying, so a mailbox created later fills the list.
  */
 export function followDispatcherSubscriptions(
   sessionId: string,
