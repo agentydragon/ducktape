@@ -3,6 +3,7 @@ import IconArrowsMaximize from "@tabler/icons-react/dist/esm/icons/IconArrowsMax
 import IconArrowsMinimize from "@tabler/icons-react/dist/esm/icons/IconArrowsMinimize.mjs";
 import DOMPurify from "dompurify";
 import { type CSSProperties, type JSX, useEffect, useId, useRef, useState } from "react";
+import { TransformComponent, TransformWrapper } from "react-zoom-pan-pinch";
 
 import { CodeBlock } from "./code_block";
 
@@ -107,7 +108,15 @@ export function MermaidDiagram({ text }: { text: string }): JSX.Element {
           >
             {fullscreen ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
           </ActionIcon>
-          <div className="ui-mermaid-image">{img}</div>
+          {fullscreen ? (
+            // fitOnInit scales the whole diagram into the stage; the default minScale of 1
+            // would stop it from shrinking diagrams wider than the screen.
+            <TransformWrapper fitOnInit minScale={0.05}>
+              <TransformComponent wrapperStyle={{ width: "100%", height: "100%" }}>{img}</TransformComponent>
+            </TransformWrapper>
+          ) : (
+            <div className="ui-mermaid-image">{img}</div>
+          )}
         </div>
       ) : (
         <div role={current?.error ? "status" : undefined}>
