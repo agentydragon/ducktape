@@ -478,13 +478,20 @@ renaming the directory into place.
 
 **Authored control (test only).** [ScalarAuthored](Operations/ScalarAuthored.lean)
 loads the config and module YAML with [`AuthoredSpec.loadTree`](Operations/SelectorSpecTree.lean).
-It requires the configured root `.` and list `js-files.txt` and passes them
-to [`load_js_chunks`](../../artifacts/js_chunk.rs). The list must describe
-one original [main.js](fixtures/cli/scalar_authored/main.js) with no path alias.
-The adapter uses those captured UTF-8 bytes as the model's `main.mjs`; both
-the selector and graph use the same parse. This correspondence is specific
-to this module-independent scalar body. The capture covers listed sources;
-it does not enumerate unlisted siblings.
+It requires root `.`, list `js-files.txt` and no embedded loaders. The
+[capture adapter](scalar_authored_capture.rs) calls
+[`load_js_chunks`](../../artifacts/js_chunk.rs) and requires one chunk
+(`main`) with one file. Both the load path and the original source path
+must normalize to [main.js](fixtures/cli/scalar_authored/main.js).
+Unlisted siblings are outside the inventory.
+
+The selector and graph share one parse of the captured UTF-8 text under
+the model entry name `main.mjs`. This name is fixed for this scalar body,
+which has no imports or path-dependent expressions. The adapter neither
+loads an input `main.mjs` nor establishes that changing extensions preserves
+module resolution in general. In the [decoy test](scalar_authored_test.mjs),
+changing only the listed `main.js` from `a = 2` to `a = 5` changes the emitted
+entry's result from 14 to 17 even with the old text in an unlisted `main.mjs`.
 
 The executable inventory must be exactly 0–3. The selectors place 0 and 2
 in `pair` and 1 in `middle`, preserving the source and readable spellings
