@@ -33,6 +33,7 @@ import (
 
 	executorpb "github.com/agentydragon/ducktape/agentplane/env/runtime/execution/executorpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/codemode"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executionstate"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/executor"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -568,6 +569,95 @@ func TestDrainDuringHostOpenHandsOffActiveCommand(t *testing.T) {
 	}
 	if _, err := f.store.NextCommand(t.Context(), owner, f.session.ID); err != nil {
 		t.Fatalf("successor cannot continue: %v", err)
+	}
+}
+
+// backgroundExecutorServer reports each process as still running with no new output.
+type backgroundExecutorServer struct {
+	drainExecutorServer
+}
+
+func (*backgroundExecutorServer) ReadProcess(context.Context, *executorpb.ReadProcessRequest) (*executorpb.ReadProcessResponse, error) {
+	return &executorpb.ReadProcessResponse{Status: &executorpb.ExecutionStatus{Outcome: executorpb.ExecutionStatus_OUTCOME_COMPLETED}}, nil
+}
+
+// An idle Session whose only work is a background process handle leaves a drain nothing to wait
+// for: a successor sees the same handle. Its owner releases when the drain starts, not at the
+// drain deadline. A Sandbox deleted under the process leaves its handle abandoned.
+func TestDrainReleasesIdleSessionWithBackgroundProcess(t *testing.T) {
+	for _, test := range []struct {
+		status        executionstate.ProcessStatus
+		liveProcesses int
+	}{
+		{status: executionstate.ProcessRunning, liveProcesses: 1},
+		{status: executionstate.ProcessAbandoned, liveProcesses: 0},
+	} {
+		t.Run(string(test.status), func(t *testing.T) {
+			store, session, seed := storetest.ClaimedSession(t, integrationDatabase)
+			const processID = "background-process"
+			if err := store.RegisterProcess(t.Context(), seed, processID, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.ProcessResult(t.Context(), seed, processID, nil, executionstate.ProcessRunning, nil, false); err != nil {
+				t.Fatal(err)
+			}
+			if test.status == executionstate.ProcessAbandoned {
+				if err := store.AbandonProcess(t.Context(), seed, processID, nil, nil, sessionstore.NestedUnknown, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := store.Release(t.Context(), seed); err != nil {
+				t.Fatal(err)
+			}
+
+			executorServer := grpc.NewServer()
+			executorpb.RegisterExecutorServer(executorServer, &backgroundExecutorServer{})
+			settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
+				MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(time.Minute),
+				// Far beyond waitRuntimeDone, which fails if the owner waits for the deadline.
+				ShutdownDrain: durationpb.New(30 * time.Second),
+				Executor: &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{
+					Target: proto.String(grpcserver.Serve(t, executorServer)),
+				}},
+			}}
+			manager, _, _ := newFakeCodeModeManagerWithLogDirectory(t, 2*time.Second, 300*time.Second)
+			runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil))
+			hostOpened := make(chan struct{}, 1)
+			open := runtime.openCodeSession
+			runtime.openCodeSession = func(ctx context.Context, conversationID string, owner sessionstore.Owner, exec *executor.Executor) (*residentsession.CodeMode, error) {
+				code, err := open(ctx, conversationID, owner, exec)
+				if err == nil {
+					select {
+					case hostOpened <- struct{}{}:
+					default:
+					}
+				}
+				return code, err
+			}
+			released := make(chan sessionstore.LiveWork, 1)
+			runtime.releaseLease = func(ctx context.Context, owner sessionstore.Owner) error {
+				work, err := store.LiveWork(ctx, owner)
+				if err != nil {
+					return err
+				}
+				released <- work
+				return store.Release(ctx, owner)
+			}
+
+			cancel, done := startRuntimeForTest(t, runtime)
+			defer cancel()
+			runtime.Wake(session.ID)
+			select {
+			case <-hostOpened:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the owner did not connect a host for the background process")
+			}
+			cancel()
+			waitRuntimeDone(t, done)
+			if work := <-released; work.LiveProcesses != test.liveProcesses || work.KeepsOwner(false) {
+				t.Fatalf("drain released live work %+v, want %d live processes and nothing in flight", work, test.liveProcesses)
+			}
+		})
 	}
 }
 
