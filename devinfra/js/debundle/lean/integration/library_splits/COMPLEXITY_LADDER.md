@@ -44,7 +44,9 @@ directly. Keep the regression assertions out of the library test.
    Do not generate specs from source maps, even as a one-time step.
    Run [Operations](../../operations/README.md#moves-from-authored-selector-ownership)
    on the bundle with `--spec-config`, `--modules-root`, the chunk bindings and
-   `--renames=on`. Declare the deployment assumptions. The split must work
+   an explicit renaming mode. Prefer `--renames=off` to isolate the behavior
+   of a split. Use `--renames=on` when the test also exercises name recovery.
+   Declare the deployment assumptions. The split must work
    without source maps, upstream sources, a generated operation log or a
    package-specific program deciding placement or names.
 3. **Write [portable selectors](../../../docs/selectors.md).** Use the smallest
@@ -116,7 +118,7 @@ bbr test --test_output=all \
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                             | Sort, group, bin and intersect data            |
 | [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files    | Render block and inline Markdown               |
 | [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules | Parse and stringify a configuration            |
-| [Zod 4.6.7](zod/)           |     462,048 | Partial: 12 core files, five classic files and three locales             | Parse values and format validation errors      |
+| [Zod 4.6.7](zod/)           |     462,048 | 95 contributing distribution files plus runtime helpers                  | Parse values and format validation errors      |
 
 The [shared harness](library_split_test.mjs) and [D3, Marked and yaml replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
@@ -135,15 +137,14 @@ match many bindings. Check both `body_index` and `binding`: several names
 can share a statement. [Pin the intended binding by a use site](../../operations/README.md#disambiguate-a-selector-by-its-use-site)
 such as a public getter.
 
-The [Zod layout](zod/MULTIFILE_LAYOUT.md) places 531 of 1,070 executable
-units outside the catchall, including four namespace registrations and two
-bundle helpers. The remaining 539 share the `body` runs. Both classic error
-constructors now live with their initializer, method installer and shared set.
-The [strict test](https://app.buildbuddy.io/invocation/acf20ff0-9fc6-415f-948e-cc184dfc7bf7)
-checks startup with the Zod realm assumptions and renames off, then compares
-public behavior through the original and split entries. With only the
-ECMAScript promise, [reference startup stopped](https://app.buildbuddy.io/invocation/d87f6d35-e180-4fef-ac3d-7d64dc3badcd)
-at `Error.captureStackTrace`.
+The [Zod layout](zod/MULTIFILE_LAYOUT.md) assigns all 1,070 units on this
+pin. The [source-map audit](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
+accounts for 1,068 units from 95 distribution files plus two bundler helpers.
+The classic schemas registration runs separately from its implementations.
+The [strict test](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
+uses the Zod realm assumptions with renames off. Node compares validation,
+locale messages and a JSON Schema round trip. With just the ECMAScript
+promise, reference startup stopped at `Error.captureStackTrace`.
 
 [Lodash](lodash/README.md) still stops during startup. Its separate preview
 compares public behavior but cannot count as a certified split.
