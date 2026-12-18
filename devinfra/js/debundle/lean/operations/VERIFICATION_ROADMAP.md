@@ -19,7 +19,7 @@ Record every additional realm assumption.
    owners. `import_order` alone gives priority and can leave a dependency
    that forces a different traversal.
 2. **Live bindings.** [Graph construction](Operations/Graph.lean) rejects
-   assignments that would target imports. The [schedule](Operations/Schedule.lean)
+   unaccounted assignments to imports. The [schedule](Operations/Schedule.lean)
    checks the entry namespace. `checkPublicExports` covers the other
    original modules. `GraphState.preservesPublicExports` preserves the
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
@@ -40,7 +40,8 @@ Record every additional realm assumption.
 5. **Physical publication.** [`certifyOutput`](../EsmSplit/ModuleFiles.lean)
    checks the staged file set, compares verbatim bytes before reusing a
    parse and reparses changed files. [`publish`](Operations/Main.lean)
-   rejects written imports and checks the [restored program](../EsmSplit/CoreJS/ConstructedOutput.lean).
+   accounts for [written imports](Operations/LiteralWriterRoute.lean) and checks the
+   [restored program](../EsmSplit/CoreJS/ConstructedOutput.lean).
    With no stand-ins, [`SelectorRealization.stage`](Operations/SelectorRealization.lean)
    ties the same decoder result to original and printed declaration slots,
    freshness and routes. [`NamedSlices.deliver`](Operations/SlicePlacement.lean)
@@ -57,6 +58,12 @@ survive both passes. Use independent parsing and native public behavior to
 test those assumptions.
 
 ## What to investigate first
+
+**Check the [contract](PLAN.md#stage-c).** Run `fixed_layout_contract_axioms_test`
+and `ordered_alias_test` in this package. The [ordered test](Operations/OrderedAliasTest.lean)
+instantiates [Exact](Operations/FixedLayoutContract.lean) and checks the
+empty versus inert schedule, one-tick cutoff and redirected entry export.
+This exercises the proof interface; the CLI still uses the callers above.
 
 **Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact
 YAML, flags, first differing observation and emitted owner. Determine
