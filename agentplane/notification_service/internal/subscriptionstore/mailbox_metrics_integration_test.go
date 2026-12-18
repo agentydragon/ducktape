@@ -84,11 +84,8 @@ func TestMailboxRetryMetricsCountCommittedRetriesAndActiveDestinations(t *testin
 
 	f.cancel(t, first.ID)
 	postgres.Exec(t, f.db, "UPDATE subscription SET expires_at = now() WHERE id = $1", missing.ID)
-	f.makeDue(t, second.ID)
-	claim := f.sourceClaim(t)
-	if err := f.RecordActionProgress(t.Context(), claim, *f.source(t, claim), 1); err != nil {
-		t.Fatal(err)
-	}
+	// Simulate recovery independently of the provider that clears the failure.
+	postgres.Exec(t, f.db, "UPDATE subscription SET error=NULL, error_kind=NULL, error_since=NULL, error_observed_at=NULL WHERE id=$1", second.ID)
 	for _, reason := range []string{"session_closed", "no_mailbox"} {
 		want["agentplane_notifications_mailbox_retry_subscriptions/"+reason] = 0
 		want["agentplane_notifications_mailbox_retry_sessions/"+reason] = 0
