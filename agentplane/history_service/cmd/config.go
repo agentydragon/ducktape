@@ -101,13 +101,14 @@ func (c config) watchLease() time.Duration {
 	return protosettings.Duration(c.settings.GetWatchLease(), c.settings.GetWatchLeaseS(), time.Second)
 }
 
-// eventBlockCodec reads compression, else the deprecated codec string.
-// CLEANUP(added 2026-12-17): read compression alone once codec is reserved.
+// eventBlockCodec names the eventblock codec for compression; absent means zstd.
 func eventBlockCodec(file *historyconfig.EventBlockProfile) string {
-	if file.GetCompression() == historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD {
+	switch compression := file.GetCompression(); compression {
+	case historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_UNSPECIFIED, historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD:
 		return "zstd"
+	default:
+		return compression.String()
 	}
-	return file.GetCodec()
 }
 
 func eventPackers(settings *historyconfig.Ingress) (map[historypb.EventKind]*eventblock.Packer, error) {

@@ -161,7 +161,6 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
 - [ ] **History** (`history_service/config.proto`)
   - [ ] `*_s` → Duration: step 2, gate `da2a898c4b`.
   - [ ] `http_body_retention` → `retain_http_bodies`: step 2, gate `49d6ef864b`.
-  - [ ] `EventBlockProfile.codec` → `compression`: step 3, gate step 2 `2e1f8f3621` (#25638) deployed.
 - [ ] **LLM ingress** (`llm_ingress/config.proto`)
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
   - [ ] `Field.source` → `claim`: step 2 in progress (#25637), gate `268c740512`.

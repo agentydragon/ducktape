@@ -163,9 +163,9 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"event block level", func(c *samplerconfig.Settings) {
 			c.EventBlockProfile = &historyconfig.EventBlockProfile{Level: proto.Int32(5)}
 		}, "event_block_profile.level", "int32.gte_lte"},
-		{"event block codec", func(c *samplerconfig.Settings) {
-			c.EventBlockProfile = &historyconfig.EventBlockProfile{Codec: proto.String("gzip")}
-		}, "event_block_profile.codec", "string.in"},
+		{"event block compression", func(c *samplerconfig.Settings) {
+			c.EventBlockProfile = &historyconfig.EventBlockProfile{Compression: historyconfig.EventBlockCompression(99).Enum()}
+		}, "event_block_profile.compression", "enum.defined_only"},
 		{"model header timeout", func(c *samplerconfig.Settings) { c.Models["test-model"].ResponseHeaderTimeoutSeconds = proto.Int32(0) }, "models.response_header_timeout_seconds", "int32.gt"},
 		{"unsupported api", func(c *samplerconfig.Settings) { c.Models["test-model"].Api = proto.String("unknown") }, "models.api", "string.in"},
 		{"unsupported dialect", func(c *samplerconfig.Settings) { c.Models["test-model"].Responses.Dialect = proto.String("unknown") }, "models.responses.dialect", "string.in"},
@@ -496,8 +496,6 @@ func TestPackingProfileUsesTheSamplerEntryDefault(t *testing.T) {
 		{"unset", nil, 64 << 10, 128, 3},
 		{"partial", &historyconfig.EventBlockProfile{TargetBytes: proto.Int32(32 << 10), Level: proto.Int32(2)}, 32 << 10, 128, 2},
 		{"explicit entries", &historyconfig.EventBlockProfile{TargetEntries: proto.Int32(96)}, 64 << 10, 96, 3},
-		// CLEANUP(added 2026-12-17): drop the codec case once the field is reserved.
-		{"legacy codec", &historyconfig.EventBlockProfile{Codec: proto.String("zstd")}, 64 << 10, 128, 3},
 		{"compression", &historyconfig.EventBlockProfile{Compression: historyconfig.EventBlockCompression_EVENT_BLOCK_COMPRESSION_ZSTD.Enum()}, 64 << 10, 128, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
