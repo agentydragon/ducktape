@@ -21,54 +21,40 @@ func mtls(files *peertlsconfig.TLS) *peertlsconfig.Security {
 	return &peertlsconfig.Security{Transport: &peertlsconfig.Security_Mtls{Mtls: files}}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy column once Security.mode and tls are reserved.
-func TestSecurityReadsEitherFormAlike(t *testing.T) {
-	files := &peertls.Config{CertFile: "/run/test/tls.crt", KeyFile: "/run/test/tls.key", CAFile: "/run/test/ca.crt"}
+func TestSecurityFromConfig(t *testing.T) {
 	for _, tc := range []struct {
-		name            string
-		legacy, current *peertlsconfig.Security
-		want            peertls.Security
+		name     string
+		settings *peertlsconfig.Security
+		want     peertls.Security
 	}{
 		{
-			name:    "mutual TLS",
-			legacy:  &peertlsconfig.Security{Mode: new("mtls"), Tls: testFiles()},
-			current: mtls(testFiles()),
-			want:    peertls.Security{Mode: peertls.MutualTLS, TLS: files},
+			name:     "mutual TLS",
+			settings: mtls(testFiles()),
+			want: peertls.Security{Mode: peertls.MutualTLS, TLS: &peertls.Config{
+				CertFile: "/run/test/tls.crt", KeyFile: "/run/test/tls.key", CAFile: "/run/test/ca.crt",
+			}},
 		},
 		{
-			name:    "insecure",
-			legacy:  &peertlsconfig.Security{Mode: new("insecure")},
-			current: &peertlsconfig.Security{Transport: &peertlsconfig.Security_Insecure_{Insecure: &peertlsconfig.Security_Insecure{}}},
-			want:    peertls.Security{Mode: peertls.Insecure},
+			name:     "insecure",
+			settings: &peertlsconfig.Security{Transport: &peertlsconfig.Security_Insecure_{Insecure: &peertlsconfig.Security_Insecure{}}},
+			want:     peertls.Security{Mode: peertls.Insecure},
 		},
+		{name: "absent never reads as insecure", settings: nil, want: peertls.Security{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for form, settings := range map[string]*peertlsconfig.Security{"legacy": tc.legacy, "current": tc.current} {
-				if err := protovalidate.Validate(settings); err != nil {
-					t.Fatalf("%s form invalid: %v", form, err)
-				}
-				if got := peertls.SecurityFromConfig(settings); !reflect.DeepEqual(got, tc.want) {
-					t.Errorf("%s form read as %+v, want %+v", form, got, tc.want)
-				}
+			if got := peertls.SecurityFromConfig(tc.settings); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("read as %+v, want %+v", got, tc.want)
 			}
 		})
 	}
 }
 
-func TestSecurityRefusesMixedOrMissingForms(t *testing.T) {
+func TestSecurityRefusesMissingOrIncompleteTransport(t *testing.T) {
 	for name, tc := range map[string]struct {
 		settings *peertlsconfig.Security
 		rules    []string
 	}{
-		"neither form": {&peertlsconfig.Security{}, []string{"security.one_form"}},
-		"mode beside mtls": {
-			&peertlsconfig.Security{Mode: new("mtls"), Tls: testFiles(), Transport: &peertlsconfig.Security_Mtls{Mtls: testFiles()}},
-			[]string{"security.one_form"},
-		},
-		"tls beside mtls": {
-			&peertlsconfig.Security{Tls: testFiles(), Transport: &peertlsconfig.Security_Mtls{Mtls: testFiles()}},
-			[]string{"security.tls"},
-		},
+		"neither transport": {&peertlsconfig.Security{}, []string{"required"}},
 		"incomplete mtls files": {
 			mtls(&peertlsconfig.TLS{CertFile: new("/run/test/tls.crt")}),
 			[]string{"tls.one_source"},

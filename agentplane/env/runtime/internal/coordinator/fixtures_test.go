@@ -71,13 +71,15 @@ func lifecycleConfig(t *testing.T, workspace string, bootstrap *string, binary s
 
 // mtlsSecurity is the settings form of mTLS control security with a test certificate.
 func mtlsSecurity(tls environmentruntimetransport.Config) *peertlsconfig.Security {
-	return &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+	return &peertlsconfig.Security{Transport: &peertlsconfig.Security_Mtls{Mtls: &peertlsconfig.TLS{
 		CertFile: proto.String(tls.CertFile), KeyFile: proto.String(tls.KeyFile), CaFile: proto.String(tls.CAFile),
-	}}
+	}}}
 }
 
 func insecureControl() *envconfig.EnvironmentRuntimeControl {
-	return &envconfig.EnvironmentRuntimeControl{ListenAddress: proto.String("127.0.0.1:0"), Security: &peertlsconfig.Security{Mode: proto.String("insecure")}}
+	return &envconfig.EnvironmentRuntimeControl{ListenAddress: proto.String("127.0.0.1:0"), Security: &peertlsconfig.Security{
+		Transport: &peertlsconfig.Security_Insecure_{Insecure: &peertlsconfig.Security_Insecure{}},
+	}}
 }
 
 // The fixture exercises the production Runtime and its shared component controllers.

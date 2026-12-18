@@ -130,9 +130,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Action Service** (`action_service/config.proto`)
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → a oneof: shape undecided (TODO on
         `McpServer`).
-- [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
-  - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2 in progress,
-        gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)
   - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
   - [ ] `exec_encoding`, `Responses.dialect` → `exec_tool_encoding`, `api_dialect`: blocked on protovalidate-py

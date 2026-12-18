@@ -18,7 +18,7 @@ _FILES = peertls_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.
 
 def _settings() -> config_pb2.Settings:
     return config_pb2.Settings(
-        runner_security=peertls_pb2.Security(mode="insecure"),
+        runner_security=peertls_pb2.Security(insecure=peertls_pb2.Security.Insecure()),
         policy_service=peertls_pb2.PolicyServicePeer(
             target="policy-controller:8443",
             tls=peertls_pb2.ClientTLS(
@@ -51,7 +51,7 @@ def _settings() -> config_pb2.Settings:
             service_delegation=delegation_pb2.ServiceDelegation(
                 actors=[delegation_pb2.ServiceDelegator(spiffe_id="spiffe://agentplane/actions")], methods=[_RESUME]
             ),
-            runtime_proxy=config_pb2.RuntimeProxy(runner_security=peertls_pb2.Security(mode="mtls", tls=_FILES)),
+            runtime_proxy=config_pb2.RuntimeProxy(runner_security=peertls_pb2.Security(mtls=_FILES)),
         ),
     )
 
@@ -155,42 +155,29 @@ def _pool_too_big(settings: config_pb2.Settings) -> None:
     settings.record_store.database_max_connections = 101
 
 
-def _insecure_with_tls(settings: config_pb2.Settings) -> None:
-    settings.runner_security.CopyFrom(peertls_pb2.Security(mode="insecure", tls=_FILES))
+def _runner_security_without_transport(settings: config_pb2.Settings) -> None:
+    settings.runner_security.ClearField("insecure")
 
 
 def _mtls_without_tls(settings: config_pb2.Settings) -> None:
-    settings.runner_security.CopyFrom(peertls_pb2.Security(mode="mtls"))
+    settings.runner_security.mtls.SetInParent()
 
 
 def _incomplete_tls_files(settings: config_pb2.Settings) -> None:
     settings.runner_security.CopyFrom(
-        peertls_pb2.Security(
-            mode="mtls", tls=peertls_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key")
-        )
+        peertls_pb2.Security(mtls=peertls_pb2.TLS(cert_file="/run/test/tls.crt", key_file="/run/test/tls.key"))
     )
 
 
 def _files_and_socket(settings: config_pb2.Settings) -> None:
-    settings.runner_security.tls.workload_api_socket = "unix:///run/test/spire.sock"
-    settings.runner_security.mode = "mtls"
-    settings.runner_security.tls.MergeFrom(_FILES)
-
-
-def _runtime_proxy_without_files(settings: config_pb2.Settings) -> None:
-    settings.environment_service.runtime_proxy.runner_security.tls.CopyFrom(
-        peertls_pb2.TLS(workload_api_socket="unix:///run/test/spire.sock")
-    )
+    settings.runner_security.mtls.CopyFrom(_FILES)
+    settings.runner_security.mtls.workload_api_socket = "unix:///run/test/spire.sock"
 
 
 def _runtime_proxy_mtls_without_files(settings: config_pb2.Settings) -> None:
     settings.environment_service.runtime_proxy.runner_security.CopyFrom(
         peertls_pb2.Security(mtls=peertls_pb2.TLS(workload_api_socket="unix:///run/test/spire.sock"))
     )
-
-
-def _mode_beside_insecure(settings: config_pb2.Settings) -> None:
-    settings.runner_security.insecure.SetInParent()
 
 
 def _foreign_delegated_method(settings: config_pb2.Settings) -> None:
@@ -215,13 +202,11 @@ def _repeated_service_caller(settings: config_pb2.Settings) -> None:
         _claims_without_state,
         _claims_message_without_interval,
         _pool_too_big,
-        _insecure_with_tls,
+        _runner_security_without_transport,
         _mtls_without_tls,
         _incomplete_tls_files,
         _files_and_socket,
-        _runtime_proxy_without_files,
         _runtime_proxy_mtls_without_files,
-        _mode_beside_insecure,
         _foreign_delegated_method,
         _unknown_service_caller,
         _repeated_service_caller,

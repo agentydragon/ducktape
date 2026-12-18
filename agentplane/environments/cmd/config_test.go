@@ -31,8 +31,7 @@ runner_gateway_target: "environments.{namespace}.svc:8082"
 identity_claims:
   disabled: {}
 runner_security:
-  mode: mtls
-  tls:
+  mtls:
     cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt
     key_file: /run/agentplane/sandbox-controller-client-tls/tls.key
     ca_file: /run/agentplane/workload-trust/ca.crt
@@ -86,11 +85,11 @@ func TestLoadConfigReadsYAMLAndIgnoresPerSettingEnvironment(t *testing.T) {
 			ClientUri: proto.String(peertls.SandboxControllerURI),
 		},
 		RecordStore: &environmentsconfig.RecordStore{DatabaseMaxConnections: proto.Int32(4)},
-		RunnerSecurity: &peertlsconfig.Security{Mode: proto.String("mtls"), Tls: &peertlsconfig.TLS{
+		RunnerSecurity: &peertlsconfig.Security{Transport: &peertlsconfig.Security_Mtls{Mtls: &peertlsconfig.TLS{
 			CertFile: proto.String("/run/agentplane/sandbox-controller-client-tls/tls.crt"),
 			KeyFile:  proto.String("/run/agentplane/sandbox-controller-client-tls/tls.key"),
 			CaFile:   proto.String("/run/agentplane/workload-trust/ca.crt"),
-		}},
+		}}},
 	}
 	if !proto.Equal(c.settings, want) || c.databaseURL != testDatabaseURL {
 		t.Fatalf("unexpected settings: %v", c.settings)
@@ -131,7 +130,7 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 		"runner_gateway_target": "runner_gateway_target: \"environments.{namespace}.svc:8082\"\n",
 		"runner_gateway_tls":    runnerGatewayTLSSettings,
 		"identity_claims":       "identity_claims:\n  disabled: {}\n",
-		"runner_security":       "runner_security:\n  mode: mtls\n  tls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
+		"runner_security":       "runner_security:\n  mtls:\n    cert_file: /run/agentplane/sandbox-controller-client-tls/tls.crt\n    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n    ca_file: /run/agentplane/workload-trust/ca.crt\n",
 	}
 	cases := map[string]string{
 		"malformed YAML":     "namespace: [unclosed\n",
@@ -142,8 +141,8 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 		"empty health probe bind address": strings.Replace(
 			validSettings, "health_probe_bind_address: \":9091\"\n", "health_probe_bind_address: \"\"\n", 1,
 		),
-		"missing runner security mode": strings.Replace(
-			validSettings, "  mode: mtls\n", "", 1,
+		"missing runner security transport": strings.Replace(
+			validSettings, missing["runner_security"], "runner_security: {}\n", 1,
 		),
 		"incomplete runner security TLS": strings.Replace(
 			validSettings, "    key_file: /run/agentplane/sandbox-controller-client-tls/tls.key\n", "", 1,
@@ -209,7 +208,7 @@ var policyServiceSettings = configtest.PolicyServiceSettings(peertls.SandboxCont
 
 const environmentRuntimeProxySettings = `  runtime_proxy:
     runner_security:
-      mode: insecure
+      insecure: {}
 `
 
 func TestEnvironmentServiceIsOptInAndStrict(t *testing.T) {
@@ -260,14 +259,14 @@ func TestEnvironmentRuntimeProxyIsOptionalAndStrict(t *testing.T) {
 	}
 	runtimeProxy := c.settings.GetEnvironmentService().GetRuntimeProxy()
 	if runtimeProxy == nil ||
-		runtimeProxy.GetRunnerSecurity().GetMode() != string(peertls.Insecure) || len(runtimeProxy.GetReaders()) != 0 ||
+		runtimeProxy.GetRunnerSecurity().GetInsecure() == nil || len(runtimeProxy.GetReaders()) != 0 ||
 		len(runtimeProxy.GetControllerCallers()) != 0 {
 		t.Fatalf("runtime_proxy defaults or settings were lost: %v", runtimeProxy)
 	}
 
 	invalid := map[string]string{
 		"missing runner security": "  runtime_proxy:\n    readers: [spiffe://agentplane/app]\n",
-		"invalid security mode":   strings.Replace(environmentRuntimeProxySettings, "      mode: insecure", "      mode: unknown", 1),
+		"empty runner security":   strings.Replace(environmentRuntimeProxySettings, "      insecure: {}", "      {}", 1),
 	}
 	for _, field := range []string{"readers", "controller_callers"} {
 		invalid[field+" service ID"] = environmentRuntimeProxySettings + "    " + field + ": [spiffe://agentplane/unknown]\n"
