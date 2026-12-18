@@ -526,9 +526,8 @@ For checked batches, `settle` already groups imports in declared order. Skipping
 the stable sort preserves order within each provider and among missing providers,
 so the same missing dependency is reported first. Inferred batches still need
 the provisional order because `inferEdges` reads it before `settle`. -/
-private def GraphPart.moveAll (part : GraphPart) (requests : List MoveOperation) (order : BatchOrder) :
-    Except String GraphPart := do
-  let current ← part.current
+private def GraphPart.moveAll (part : GraphPart) (current : Program) (requests : List MoveOperation)
+    (order : BatchOrder) : Except String GraphPart := do
   let moved : Std.HashSet FileUnitOrdinal := requests.foldl (fun s r =>
     s.insertMany (r.units.map FileUnitOrdinal.ofNat)) {}
   let spec : EsmSplit.ModuleAssignment :=
@@ -1230,10 +1229,11 @@ private def inFile (part : GraphPart) (request : MoveOperation) (why : String) :
   if part.file.name == request.source then why else s!"{part.file.name}: {why}"
 
 /-- Validate a move against a layout before constructing it. The batch planner
-also supplies the targets taken by preceding moves it has not built yet. -/
+also supplies the targets taken by preceding moves and any local programs
+already converted from these same parts. -/
 private def GraphState.validateMove (state : GraphState) (parts : Array GraphPart)
-    (existing : List String) (taken : String → Bool) (request : MoveOperation) :
-    Except String ValidatedMove := do
+    (existing : List String) (taken : String → Bool) (request : MoveOperation)
+    (currentAt? : Nat → Option Program := fun _ => none) : Except String ValidatedMove := do
   validateModulePaths [request.target]
   unless request.target.endsWith ".mjs" do throw "expected an .mjs graph output module"
   if taken request.target then
@@ -1244,7 +1244,9 @@ private def GraphState.validateMove (state : GraphState) (parts : Array GraphPar
     throw s!"the operation source `{request.source}` does not name a current module"
   if part.standIn then
     throw s!"the operation source `{request.source}` was read as an opaque stand-in"
-  let current ← part.current.mapError fun why => s!"{part.file.name}: {why}"
+  let current ← match currentAt? index with
+    | some current => pure current
+    | none => part.current.mapError fun why => s!"{part.file.name}: {why}"
   (request.checkSelection current part.location (some part.file.nodes) part.absent).mapError
     (inFile part request)
   return { part, index, current, units := request.units.map fun unit =>
@@ -1323,11 +1325,13 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
   let mut taken : Std.HashSet String := Std.HashSet.ofList
     ((state.together parts).modules.map (·.name))
   let mut moved : Std.HashSet (Nat × FileUnitOrdinal) := {}
-  let mut byPart : Std.HashMap Nat (Array MoveOperation) := {}
+  -- All selections see the same parts until the construction loop below.
+  let mut byPart : Std.HashMap Nat (Program × Array MoveOperation) := {}
   let mut selected := #[]
   for request in moves do
     guard (request.importOrder matches .declared _)
-    let ⟨part, index, _, units⟩ ← (state.validateMove parts existing taken.contains request).toOption
+    let ⟨part, index, current, units⟩ ← (state.validateMove parts existing taken.contains request
+      (fun i => byPart[i]?.map Prod.fst)).toOption
     guard (request.source == part.file.name)
     guard (part.modules.all fun m => part.declared.contains m.name)
     -- The original layout shows every unit-local condition; a unit an earlier
@@ -1337,12 +1341,13 @@ private def GraphState.planDeclared? (state : GraphState) (parts : Array GraphPa
     moved := request.units.foldl (fun s unit =>
       s.insert (index, FileUnitOrdinal.ofNat unit)) moved
     taken := taken.insert request.target
-    byPart := byPart.insert index ((byPart.getD index #[]).push request)
+    let requests := (byPart.getD index (current, #[])).2
+    byPart := byPart.insert index (current, requests.push request)
     selected := selected.push units
   let mut parts := parts
-  for (index, requests) in byPart.toList do
+  for (index, current, requests) in byPart.toList do
     let part ← parts[index]?
-    parts := parts.set! index (← (part.moveAll requests.toList order).toOption)
+    parts := parts.set! index (← (part.moveAll current requests.toList order).toOption)
   return (parts, selected.toList)
 
 private abbrev BatchPlan := Array GraphPart × List (List GraphUnitId)
@@ -1767,7 +1772,7 @@ private theorem GraphState.planDeclared_sources {state : GraphState} {parts exis
   simp only [GraphState.planDeclared?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at done
   obtain ⟨_, _, _, loop, rfl⟩ := done
   refine declaredLoop_sources loop ?_
-  rintro ⟨index, requests⟩ ps r h
+  rintro ⟨index, current, requests⟩ ps r h
   simp only [Option.bind_eq_some_iff, Option.some.injEq] at h
   obtain ⟨p, found, q, moved, rfl⟩ := h
   refine ⟨_, rfl, sourceRows_set found ?_⟩
