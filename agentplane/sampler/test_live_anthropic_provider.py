@@ -93,7 +93,7 @@ def anthropic_settings(
                 connection="anthropic",
                 provider_model=model,
                 api="anthropic_messages",
-                exec_encoding="json",
+                exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
                 reasoning_efforts=["high", "low"],
                 anthropic_messages=provider_config,
                 auto_compact_tokens=auto_compact_tokens,

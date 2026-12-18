@@ -51,7 +51,7 @@ def native_config(base: config_pb2.Settings) -> config_pb2.Settings:
             provider_model="claude-fixture",
             reasoning_efforts=["high", "low"],
             api="anthropic_messages",
-            exec_encoding="json",
+            exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
             anthropic_messages=config_pb2.AnthropicMessages(
                 max_tokens=256,
                 thinking=config_pb2.AnthropicThinking(adaptive=config_pb2.AnthropicAdaptiveThinking()),

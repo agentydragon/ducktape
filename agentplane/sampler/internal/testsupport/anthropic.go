@@ -9,7 +9,7 @@ import (
 func AnthropicTestConfig() *samplerconfig.Model {
 	return &samplerconfig.Model{
 		Connection: proto.String("anthropic"), ProviderModel: proto.String("claude-test"), Api: proto.String("anthropic_messages"),
-		ExecEncoding: proto.String("json"), ReasoningEfforts: []string{"low", "high"},
+		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{"low", "high"},
 		AnthropicMessages: &samplerconfig.AnthropicMessages{
 			MaxTokens: proto.Int32(4096),
 			Thinking: &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Adaptive{Adaptive: &samplerconfig.AnthropicAdaptiveThinking{

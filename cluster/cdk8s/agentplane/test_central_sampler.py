@@ -393,16 +393,25 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert (model.api, model.provider_model, model.connection) == ("responses", route.id, "llm-ingress")
             assert model.HasField("responses")
             if route.upstream.provider == Provider.CHATGPT:
-                assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
+                assert (model.responses.api_dialect, model.exec_tool_encoding) == (
+                    config_pb2.RESPONSES_DIALECT_LITE,
+                    config_pb2.EXEC_ENCODING_FREEFORM,
+                )
                 # CLIProxyAPI drops `previous_response_id`, so a continued request would lose its context.
                 assert not model.responses.HasField("continuation")
                 assert model.auto_compact_tokens == compact_thresholds[route]
             elif route.upstream.provider == Provider.OPENAI:
-                assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
+                assert (model.responses.api_dialect, model.exec_tool_encoding) == (
+                    config_pb2.RESPONSES_DIALECT_LITE,
+                    config_pb2.EXEC_ENCODING_JSON,
+                )
                 assert model.auto_compact_tokens == 829_800
                 assert set(model.reasoning_efforts) == {"", *route.reasoning_efforts}
             else:
-                assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
+                assert (model.responses.api_dialect, model.exec_tool_encoding) == (
+                    config_pb2.RESPONSES_DIALECT_STANDARD,
+                    config_pb2.EXEC_ENCODING_JSON,
+                )
                 assert not model.HasField("auto_compact_tokens")
     assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
         OPENAI_API_ROUTES

@@ -43,8 +43,8 @@ async def test_agent_runs_a_nested_command_and_continues(
                 provider_model=model,
                 reasoning_efforts=[EFFORT],
                 api="responses",
-                responses=config_pb2.Responses(dialect="lite"),
-                exec_encoding="freeform",
+                responses=config_pb2.Responses(api_dialect=config_pb2.RESPONSES_DIALECT_LITE),
+                exec_tool_encoding=config_pb2.EXEC_ENCODING_FREEFORM,
             )
         },
         connections={
