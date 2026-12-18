@@ -46,7 +46,7 @@ var durationFields = []durationField{
 	{"oidc", "token_renew_before", "token_renew_before_seconds", "45s", 45, 45 * time.Second, oidcSeconds(func(c Config) int { return c.OIDC.TokenRenewBeforeSeconds }), "-1s", "duration.gte"},
 }
 
-// durationSettings is requiredSettings with an oidc section and its Secret inputs, and f's section unset.
+// durationSettings is requiredSettings with an oidc section and its Secret inputs, and both of f's forms unset.
 func durationSettings(t *testing.T, f durationField) (settings, section map[string]any) {
 	t.Helper()
 	t.Setenv("AGENTPLANE_OIDC_CLIENT_ID", "client")
@@ -59,6 +59,7 @@ func durationSettings(t *testing.T, f durationField) (settings, section map[stri
 	if f.section != "" {
 		section = settings[f.section].(map[string]any)
 	}
+	delete(section, f.field)
 	delete(section, f.legacy)
 	return settings, section
 }
