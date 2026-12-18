@@ -35,9 +35,18 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
    owners and run the caller from the entry or a third module. After
    `reverse()`, `run(4)` must change from 10 to 6. Calls can cross module
    boundaries, but a function and its writer must stay together here.
+   In the [startup replacement](fixtures/cli/functions_pipeline/startup.mjs)
+   case, `saved(4)` returns 5 and `after(4)` returns 3. Moving the second
+   snapshot before the replacement would make both return 5.
 5. [captures](corpus_captures_test.mjs): A dispatcher follows replacements
    while saved functions retain earlier values. Separating the mutable
    binding from its writer would make the writer assign to an import.
+   In [startup calls](fixtures/cli/captures_startup/), moving `twice(21)`
+   past an independent marker preserves the result: 42 for doubling alone,
+   45 when adding a captured 3. The two versions that increment `calls`
+   (`twice()` and `twice(21)`) preserve `snapshot = 0`, `calls = 1` and
+   `answer = 42` across the marker. Moving either call before the snapshot
+   would change the snapshot to 1.
 6. [exports](corpus_exports_test.mjs): After `advance()`, a default expression
    still exports 0 while a live default binding exports 1. Preserve the
    initial `undefined` snapshot when a `var` initializer runs later.
@@ -51,6 +60,15 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
 9. [combinations](corpus_combinations_test.mjs): A counter created and called
    during startup keeps its private write even when a later call throws.
    A second counter shares only the live call count.
+10. [initialization](corpus_initialization_test.mjs): Moving `later` into a
+    dependency is safe when a helper [returns the callback](fixtures/cli/initialization_early/forward.mjs).
+    After startup, `early()` returns `"later"`. If the helper
+    [invokes it immediately](fixtures/cli/initialization_early/invoke.mjs),
+    the same move would suppress a `ReferenceError`.
+11. [bindings](corpus_bindings_test.mjs): Separate the declarators in a
+    [packed export](fixtures/cli/bindings_owners/dependent.mjs) without
+    reading `y` before initialization. With a [guarded initializer](fixtures/cli/bindings_hoist/guard.mjs),
+    the eager reader keeps its snapshot and the lazy reader sees later writes.
 
 ## Safe layouts still to certify
 
@@ -64,13 +82,8 @@ Run each group with `bbr test //devinfra/js/debundle/lean/operations:corpus_<gro
   use `entry.mjs` with `config.yaml` and `together.yaml`. As in `guard.mjs`,
   `replace("changed")` should change `lazy()` from `"primary"` to `"changed"`
   while `eager` stays `"primary-read"`.
-
 - Given `const initial = 1; function write() { initial = 3; } export { initial, write };`,
   move only `write`. After startup the assignment already throws `TypeError`
   and leaves `initial` at 1. Preserve both observations. With a mutable
   binding, the original write succeeds, so making it write to an import
   would change behavior.
-- In `function id(f) { return f; } export const early = id(() => later); export const later = "later";`,
-  move only `later`. Returning the callback does not read its capture.
-  After startup, `early()` must return `"later"`. Calling the callback
-  inside `id` instead would access an uninitialized binding.
