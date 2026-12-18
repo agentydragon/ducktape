@@ -32,46 +32,61 @@ the [feature ladder](FEATURE_LADDER.md) and [known cases](debug/KNOWN_CASES.md)
 as evidence for these gates. Keep the [75 passing targets](ENGINEERING_LOG.md#2026-12-17-strict-splits-and-the-isolated-writer)
 as a baseline. They establish no new proof.
 
+The scalar examples below are test-only. A partial stage has evidence
+for specific inputs or callers. It cannot unblock migration on its own.
+
 <a id="stage-c"></a>
 
 **C · Semantic contract · Semantics owner · Partial.** The
-[linked contract](Operations/FixedLayoutContract.lean) derives `all-outcomes`
-and separates normal startup from equal stops. The [ordered instance](Operations/OrderedAliasTest.lean)
-exercises both obligations. Check a [live alias and snapshot](corpus_exports_test.mjs).
+[linked contract](Operations/FixedLayoutContract.lean) derives evaluator
+`all-outcomes`. Normal machine startup needs separate evidence.
+`SameExports` compares the selected entry's live export cells.
+`PreservesPublicExports` covers resolved names and cells of each original
+module. Neither check proves startup from another entry.
+See the [ordered instance](Operations/OrderedAliasTest.lean) and
+[live alias and snapshot](corpus_exports_test.mjs).
 The strict caller still needs to supply the [contract premises](ALGORITHM.md#contract)
 for the captured input and staged files.
 
 <a id="stage-r"></a>
 
 **R · Checked representation and fixed layout · Frontend owner · Partial.**
-Given C, prove that the two linked graphs account for every source unit,
-retained declaration and generated edge, including cycles. [Selector coverage](Operations/SelectorCoverage.lean)
+[ScalarAuthored](Operations/ScalarAuthored.lean) checks one captured inventory,
+its owners and effective requests. Generalize the link from frozen intent
+to both graphs, accounting for each source unit, retained declaration and
+generated edge across entries and cycles. [Selector coverage](Operations/SelectorCoverage.lean)
 alone leaves cell identity open. Check the [packed export](corpus_bindings_test.mjs)
 and reject a [redirected capture](Operations/GraphTraceTest.lean).
 
 <a id="stage-e"></a>
 
-**E · Effects and frames · Local proof owner · Partial.** Given C, prove
-summary soundness and preservation of the untouched state and peer guards
+**E · Effects and frames · Local proof owner · Partial.**
+[GuardedSeedPair](Operations/GuardedSeedPair.lean) exchanges copies given
+both guards at one cut. [LinkedSeedCopies](Operations/LinkedSeedCopies.lean)
+establishes them just after a particular producer in the probe world.
+Prove the classifier sound and preserve the untouched state and peer guards
 at reachable prefixes. Cover calls, throws and pending jobs. Block exchanges
 with missing evidence. Test the [counter update](corpus_captures_test.mjs)
 on each side of its snapshot. A read set alone misses the write.
 
 <a id="stage-v"></a>
 
-**V · Schedule validator · Composition owner · Blocked on R and E.**
-Require a Lean theorem that the validator covers the complete permutation,
-preserves conflict order and composes justified exchanges through their
-prefixes and suffixes under C. Independent move proofs leave composition
-open. Check the [arithmetic layouts](corpus_arithmetic_test.mjs) that
+**V · Schedule validator · Composition owner · Partial.**
+[ScalarSchedule.check](Operations/ScalarSchedule.lean) checks occurrence
+slots on both links and scans conflicts. Its witness composes independent
+literal writes for both runners. Other rows are barriers, including the
+guarded copies in E. Extending the scan requires R's alignment and E's
+guards at every cut the new exchanges reach.
+Check the [arithmetic layouts](corpus_arithmetic_test.mjs) that
 preserve the snapshot or change it from 10 to 15.
 
 <a id="stage-s"></a>
 
-**S · Linked startup · Machine proof owner · Blocked on V.** Connect V to
-[StartupTransfer](Operations/StartupTransfer.lean) for the complete linked
-pair. Equal stops cannot witness success. Require an admitted normal run,
-the pre-drain checkpoint and matching post-drain state at the same bound.
+**S · Linked startup · Machine proof owner · Partial.**
+[ScalarJoined.verify](Operations/ScalarJoined.lean) combines V's checkpoint
+equality with an admitted normal source run. The reinstalled program
+reaches the same pre-drain and post-drain states at the same world,
+display and fuel bound. The authored receipt below uses this check.
 Exercise [startup guards](certified_startup_test.mjs).
 
 The [queued startup test](Operations/ScalarJoinedQueueTest.lean) exercises
@@ -81,13 +96,11 @@ checker. This covers one staged split and adds no rule for async motion.
 
 <a id="stage-a"></a>
 
-**A · Actual readback · Publication owner · Blocked on V.** Prove that
-the staged files realize V's target after fresh parsing, resolution and
-template installation. Require provenance, physical owner and slot checks.
-Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
-a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
-The [scalar staging control](Operations/ScalarTreeTest.lean) checks a
-hardcoded batch. The [authored receipt](Operations/ScalarAuthoredReceipt.lean)
+**A · Actual readback · Publication owner · Partial.**
+The [standalone test](Operations/ScalarTreeTest.lean) checks V and S
+before promoting a hardcoded split. The [generic authored test](Operations/ScalarAuthoredTest.lean)
+stages the resolved batch and checks reinstallation against the accepted
+layout. The [authored receipt](Operations/ScalarAuthoredReceipt.lean)
 joins V, S and A for one test fixture. It binds the supplied reference
 bytes, resolved log and staged readback to a bounded normal run with
 live `result` equal to 14. It still requires strict legacy graph acceptance.
@@ -96,20 +109,31 @@ for the [contract and limits](ALGORITHM.md#publication). A stays open for
 general authored layouts. This test neither authenticates the input's
 history nor changes the [CLI publication gates](#publication-gates).
 
+Next, bind the candidate and parts prepared before motion checking to
+the actual emitted slots. Prove that reinstalling the checked readback
+yields that candidate without assuming legacy `applyAll` succeeded.
+Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
+a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
+
 <a id="stage-m"></a>
 
 **M · Differential migration · Integration owner · Blocked on S and A.**
+The [private preparation step](ALGORITHM.md#one-layout-attempt) links
+one candidate before the existing motion check. It runs no comparison.
 Bind both proofs to the same published graph. Run old and new routes on
-identical inputs and assumptions. Compare verdicts, refusal reasons,
-owners, emitted files and native observations across the [controls and
+identical inputs and assumptions for every attempt, including refusals
+and retries. Check which attempt wins. Compare verdicts, refusal reasons,
+owners, emitted files, native observations and cost across the [controls and
 libraries](#test-inputs). Require a reviewed report explaining every delta
 before switching callers. A wrong acceptance blocks migration immediately.
 
 <a id="stage-d"></a>
 
 **D · Delete superseded routes · Checker maintainer · Blocked on M.**
-Trace each [legacy proof](PROOF_INVENTORY.md) to its callers. Remove the
-old route and fallback only after each caller consumes the replacement
+The scalar tests still rely on `applyAll` for placement, installation
+and export preservation. Trace each [legacy proof](PROOF_INVENTORY.md)
+to all its callers, including startup and publication. Remove each old
+route and fallback only after all callers consume the replacement
 theorem. Require a reference audit and [passing checks](VERIFICATION_ROADMAP.md#recheck-after-a-change)
 including axiom audits and rejection without output after deletion.
 
