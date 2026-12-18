@@ -313,7 +313,7 @@ func (s *Store) Reject(ctx context.Context, owner Owner, intentID string, failur
 		if err != nil {
 			return err
 		}
-		if err := settleIntentResult(ctx, tx, intentID, wire); err != nil {
+		if err := settleEffectResult(ctx, tx, intentID, intent.Kind, wire); err != nil {
 			return err
 		}
 
