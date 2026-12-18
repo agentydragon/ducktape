@@ -6,11 +6,13 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // PolicyNamespace is the settings' policy_namespace unless an orchestration_v1 group names another.
@@ -62,5 +64,5 @@ func svid(server string) *peertlsconfig.ClientTLS {
 }
 
 func peer(target, server string) *actionconfig.ServicePeer {
-	return &actionconfig.ServicePeer{Target: new(target), RequestTimeoutS: new(5.0), Tls: svid(server)}
+	return &actionconfig.ServicePeer{Target: new(target), RequestTimeout: durationpb.New(5 * time.Second), Tls: svid(server)}
 }

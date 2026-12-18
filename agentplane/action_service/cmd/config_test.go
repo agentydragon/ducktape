@@ -398,22 +398,22 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 	const dispatcher = `session_dispatcher:
   target: test-dispatcher:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 15
+  request_timeout: 15s
 `
 	const history = `history_service:
   target: test-history:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 10
+  request_timeout: 10s
 `
 	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher+history)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if peer := c.settings.GetSessionDispatcher(); peer.GetTarget() != "test-dispatcher:8080" || peer.GetRequestTimeoutS() != 15 ||
+	if peer := c.settings.GetSessionDispatcher(); peer.GetTarget() != "test-dispatcher:8080" || requestTimeout(peer) != 15*time.Second ||
 		peer.GetTls().GetServerUri() != peertls.SessionDispatcherURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Errorf("session_dispatcher = %v", peer)
 	}
-	if peer := c.settings.GetHistoryService(); peer.GetTarget() != "test-history:8080" || peer.GetRequestTimeoutS() != 10 ||
+	if peer := c.settings.GetHistoryService(); peer.GetTarget() != "test-history:8080" || requestTimeout(peer) != 10*time.Second ||
 		peer.GetTls().GetServerUri() != peertls.HistoryIngressURI || peer.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Errorf("history_service = %v", peer)
 	}
@@ -421,7 +421,7 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 		"an orchestration group without the Dispatcher": orchestration + history,
 		"an orchestration group without History":        orchestration + dispatcher,
 		"the peers without an orchestration group":      dispatcher + history,
-		"a peer without a timeout":                      orchestration + dispatcher + strings.Replace(history, "  request_timeout_s: 10\n", "", 1),
+		"a peer without a timeout":                      orchestration + dispatcher + strings.Replace(history, "  request_timeout: 10s\n", "", 1),
 		"a group launching in another namespace":        strings.Replace(orchestration, "namespace: test-agentplane", "namespace: test-other", 1) + dispatcher + history,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -442,12 +442,12 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 	const dispatcher = `session_delegation_dispatcher:
   target: test-dispatcher:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 40
+  request_timeout: 40s
 `
 	const history = `session_delegation_history:
   target: test-history:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 40
+  request_timeout: 40s
 `
 	const historyGroup = `action_groups:
   history:
@@ -500,20 +500,20 @@ action_groups:
 	const orchestrationPeers = `session_dispatcher:
   target: test-dispatcher:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 15
+  request_timeout: 15s
 history_service:
   target: test-history:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 15
+  request_timeout: 15s
 `
 	const callerPeers = `session_delegation_dispatcher:
   target: test-dispatcher:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 40
+  request_timeout: 40s
 session_delegation_history:
   target: test-history:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 40
+  request_timeout: 40s
 `
 	c, err := loadTestConfig(t, requiredFile+profiles+orchestrationPeers+callerPeers)
 	if err != nil {
@@ -535,7 +535,7 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 
 	const environment = `environment_service:
   target: sandbox-controller.agentplane.svc:8082
-  request_timeout_s: 12
+  request_timeout: 12s
   tls:
     ca_file: /trust/ca.pem
     server_uri: spiffe://agentplane/sandbox-controller
@@ -548,14 +548,14 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if environment := c.settings.GetEnvironmentService(); environment.GetTarget() != "sandbox-controller.agentplane.svc:8082" ||
-		environment.GetRequestTimeoutS() != 12 || environment.GetTls().GetServerUri() != peertls.SandboxControllerURI ||
+		requestTimeout(environment) != 12*time.Second || environment.GetTls().GetServerUri() != peertls.SandboxControllerURI ||
 		environment.GetTls().GetClientUri() != peertls.ActionsURI {
 		t.Fatalf("environment_service = %v", environment)
 	}
 
 	for name, invalid := range map[string]string{
 		"missing target":    strings.Replace(environment, "  target: sandbox-controller.agentplane.svc:8082\n", "", 1),
-		"missing timeout":   strings.Replace(environment, "  request_timeout_s: 12\n", "", 1),
+		"missing timeout":   strings.Replace(environment, "  request_timeout: 12s\n", "", 1),
 		"missing SVID":      strings.Replace(environment, "  tls:\n    ca_file: /trust/ca.pem\n    server_uri: spiffe://agentplane/sandbox-controller\n    cert_file: /svid/actions.crt\n    key_file: /svid/actions.key\n    client_uri: spiffe://agentplane/actions\n", "", 1),
 		"wrong server URI":  strings.Replace(environment, peertls.SandboxControllerURI, peertls.SessionDispatcherURI, 1),
 		"wrong caller SVID": strings.Replace(environment, peertls.ActionsURI, peertls.AppURI, 1),
@@ -585,7 +585,7 @@ action_groups:
 	const delegatedPeer = `%s:
   target: test-peer:8080
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/session-dispatcher", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
-  request_timeout_s: 10
+  request_timeout: 10s
 `
 	settingsFor := func(group, action string) string {
 		kind := group
@@ -604,7 +604,7 @@ action_groups:
 	peer := func(key, server string) string {
 		return fmt.Sprintf(`%s:
   target: test-peer:8080
-  request_timeout_s: 10
+  request_timeout: 10s
   tls:
     ca_file: /trust/ca.pem
     server_uri: %s
@@ -710,7 +710,7 @@ func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 `
 	const peer = `
   target: peer:8443
-  request_timeout_s: 10
+  request_timeout: 10s
   tls:
     ca_file: /trust/ca.pem
     server_uri: spiffe://agentplane/session-dispatcher

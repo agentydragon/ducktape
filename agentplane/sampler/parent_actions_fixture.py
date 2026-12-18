@@ -9,7 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-from google.protobuf import json_format
+from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
 from agentplane.action_service import config_pb2
@@ -69,7 +69,9 @@ async def workload_actions(
         )
 
     def peer(target: str, uri: str) -> config_pb2.ServicePeer:
-        return config_pb2.ServicePeer(target=target, request_timeout_s=10, tls=client_tls(uri))
+        return config_pb2.ServicePeer(
+            target=target, request_timeout=duration_pb2.Duration(seconds=10), tls=client_tls(uri)
+        )
 
     async with AsyncExitStack() as stack:
         bound = stack.enter_context(listen_tcp())

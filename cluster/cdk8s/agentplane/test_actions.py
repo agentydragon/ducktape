@@ -338,11 +338,12 @@ def test_staging_session_delegation_tools_and_peer_credentials(
             assert mount["secret"]["secretName"] == certificate["spec"]["secretName"]
         trust_mount = mounts[tls["ca_file"].rsplit("/", 1)[0]]
         assert trust_mount["configMap"]["name"] == "agentplane-workload-ca-bundle"
-        assert peer["request_timeout_s"] == (
+        timeout_seconds = (
             actions._DELEGATED_PEER_TIMEOUT_SECONDS
             if peer_name.startswith("session_delegation_")
             else actions._PEER_TIMEOUT_SECONDS
         )
+        assert peer["request_timeout"] == f"{timeout_seconds}s"
 
 
 def test_session_delegation_network_caller_requires_the_group() -> None:

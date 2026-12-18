@@ -23,6 +23,7 @@ from cdk8s_plus_34 import (
     Volume,
 )
 from constructs import Construct
+from google.protobuf import duration_pb2
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.action_service import config_pb2
@@ -79,7 +80,7 @@ def _peer(service: ServiceRef, server_uri: str, timeout_seconds: int) -> config_
     """`service`, called with the Action Service SVID."""
     return config_pb2.ServicePeer(
         target=service.authority,
-        request_timeout_s=timeout_seconds,
+        request_timeout=duration_pb2.Duration(seconds=timeout_seconds),
         tls=workload_tls.service_client_tls(server_uri, client_uri=ACTIONS_URI),
     )
 
@@ -385,8 +386,8 @@ class Actions(Construct):
                     ),
                     caller_service_account_namespaces=sorted(props.caller_service_account_namespaces),
                     # The service defaults are spelled out, so the file states every value the service runs with.
-                    direct_wait_seconds=30,
-                    argument_pattern_budget_seconds=1,
+                    direct_wait=duration_pb2.Duration(seconds=30),
+                    argument_pattern_budget=duration_pb2.Duration(seconds=1),
                     operator_oidc=props.operator_oidc,
                     action_groups=groups,
                     execution_profiles=props.execution_profiles,
