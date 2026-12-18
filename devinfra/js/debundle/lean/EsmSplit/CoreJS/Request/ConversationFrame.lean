@@ -15,7 +15,7 @@ private theorem reachFrame_talk (r R cells A) (told : Told) :
   intro s hs hr
   exact ⟨⟨s.world.state, rfl⟩, hs.world _ hs.handed⟩
 
-private theorem reachFrame_toldOf (r R cells A) (result : Except Val Told)
+theorem reachFrame_toldOf (r R cells A) (result : Except Val Told)
     (safe :
       match result with
       | .ok _ => True

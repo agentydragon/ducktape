@@ -3256,6 +3256,7 @@ lean_library(
     deps = [
         ":corejs_checkpoint_roots",
         ":corejs_request_call",
+        ":corejs_request_conversation_frame",
     ],
 )
 
