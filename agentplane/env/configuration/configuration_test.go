@@ -748,73 +748,35 @@ func TestConfigurationToleratesUnknownFields(t *testing.T) {
 func TestConfigurationLogLevel(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	for _, test := range []struct {
-		name       string
-		configured *string
+		configured string
 		want       zapcore.Level
-		valid      bool
 	}{
-		{name: "omitted", want: zapcore.InfoLevel, valid: true},
-		{name: "debug", configured: new("debug"), want: zapcore.DebugLevel, valid: true},
-		{name: "info", configured: new("info"), want: zapcore.InfoLevel, valid: true},
-		{name: "warn", configured: new("warn"), want: zapcore.WarnLevel, valid: true},
-		{name: "error", configured: new("error"), want: zapcore.ErrorLevel, valid: true},
-		{name: "empty", configured: new("")},
-		{name: "unknown", configured: new("trace")},
-		{name: "fatal", configured: new("fatal")},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			value, path, launch := configurationFixture(t)
-			// CLEANUP(added 2026-12-17): drop the log_level cases once the field is reserved.
-			if test.configured != nil {
-				value["log_level"] = *test.configured
-			}
-			writeJSONFixture(t, path, value)
-			config, _, _, err := load(path, launch)
-			if (err == nil) != test.valid {
-				t.Fatalf("load error = %v, valid = %t", err, test.valid)
-			}
-			if err == nil && config.LogLevel != test.want {
-				t.Fatalf("log level = %v, want %v", config.LogLevel, test.want)
-			}
-		})
-	}
-}
-
-// CLEANUP(added 2026-12-17): drop the log_level forms once the field is reserved.
-func TestRuntimeLogLevelReadsLikeTheDeprecatedString(t *testing.T) {
-	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	for legacy, current := range map[string]string{
-		"debug": "LOG_LEVEL_DEBUG", "info": "LOG_LEVEL_INFO", "warn": "LOG_LEVEL_WARNING", "error": "LOG_LEVEL_ERROR",
-	} {
-		var levels []zapcore.Level
-		for key, configured := range map[string]string{"log_level": legacy, "runtime_log_level": current} {
-			value, path, launch := configurationFixture(t)
-			value[key] = configured
-			writeJSONFixture(t, path, value)
-			config, _, _, err := load(path, launch)
-			if err != nil {
-				t.Fatalf("%s %s: %v", key, configured, err)
-			}
-			levels = append(levels, config.LogLevel)
-		}
-		if levels[0] != levels[1] {
-			t.Errorf("%s and %s read as %v", legacy, current, levels)
-		}
-	}
-	for _, test := range []struct {
-		set  map[string]any
-		rule string
-	}{
-		{map[string]any{"log_level": "debug", "runtime_log_level": "LOG_LEVEL_DEBUG"}, "message.oneof"},
-		{map[string]any{"runtime_log_level": 99}, "enum.defined_only"},
-		{map[string]any{"runtime_log_level": "LOG_LEVEL_UNSPECIFIED"}, "enum.not_in"},
+		{"", zapcore.InfoLevel},
+		{"LOG_LEVEL_DEBUG", zapcore.DebugLevel},
+		{"LOG_LEVEL_INFO", zapcore.InfoLevel},
+		{"LOG_LEVEL_WARNING", zapcore.WarnLevel},
+		{"LOG_LEVEL_ERROR", zapcore.ErrorLevel},
 	} {
 		value, path, launch := configurationFixture(t)
-		maps.Copy(value, test.set)
+		if test.configured != "" {
+			value["runtime_log_level"] = test.configured
+		}
+		writeJSONFixture(t, path, value)
+		config, _, _, err := load(path, launch)
+		if err != nil {
+			t.Fatalf("%q: %v", test.configured, err)
+		}
+		if config.LogLevel != test.want {
+			t.Errorf("%q: log level = %v, want %v", test.configured, config.LogLevel, test.want)
+		}
+	}
+	for configured, rule := range map[any]string{99: "enum.defined_only", "LOG_LEVEL_UNSPECIFIED": "enum.not_in"} {
+		value, path, launch := configurationFixture(t)
+		value["runtime_log_level"] = configured
 		writeJSONFixture(t, path, value)
 		_, _, _, err := load(path, launch)
-		if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{test.rule}) {
-			t.Errorf("%v violated %v, want [%s]", test.set, rules, test.rule)
+		if rules := settingstest.RuleIDs(t, err); !slices.Equal(rules, []string{rule}) {
+			t.Errorf("runtime_log_level %v violated %v, want [%s]", configured, rules, rule)
 		}
 	}
 }
