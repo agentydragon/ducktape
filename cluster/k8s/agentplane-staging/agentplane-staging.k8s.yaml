@@ -4228,8 +4228,6 @@ data:
       auth:
         - mode: spiffe
           ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
-    idle_timeout_seconds: 120
-    read_header_timeout_seconds: 30
     admin_listen_address: 0.0.0.0:8081
     admin_grpc_service_callers:
       - spiffe://agentplane/app
@@ -4237,7 +4235,6 @@ data:
     ca_key: /etc/agentplane-egress/ca/tls.key
     upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
     decision_history_size: 200
-    decision_retention_days: 7
     decision_queue_size: 2000
     decision_batch_size: 100
     local_api_server:
@@ -4252,6 +4249,9 @@ data:
         cert_file: /etc/agentplane-egress/svid/tls.crt
         key_file: /etc/agentplane-egress/svid/tls.key
         client_uri: spiffe://agentplane/egress-proxy
+    idle_timeout: 120s
+    read_header_timeout: 30s
+    decision_retention: 604800s
 immutable: false
 ---
 apiVersion: v1
@@ -4283,9 +4283,9 @@ data:
     postgres:
       cancel_capacity: 2000
       cancel_workers: 8
-      cancel_timeout_seconds: 10
-      setup_timeout_seconds: 30
-      drain_grace_seconds: 3
+      cancel_timeout: 10s
+      setup_timeout: 30s
+      drain_grace: 3s
     github_author_timeout_seconds: 5
     github_stack_pr_lookup_parallelism: 4
     forward:
@@ -4296,8 +4296,6 @@ data:
       auth:
         - mode: spiffe
           ca_file: /etc/agentplane-egress/svid-ca/ca-certificates.crt
-    idle_timeout_seconds: 120
-    read_header_timeout_seconds: 30
     admin_listen_address: 0.0.0.0:8081
     admin_grpc_service_callers:
       - spiffe://agentplane/app
@@ -4305,7 +4303,6 @@ data:
     ca_key: /etc/agentplane-egress/ca/tls.key
     upstream_ca_file: /etc/agentplane-egress/upstream-ca/ca-certificates.crt
     decision_history_size: 200
-    decision_retention_days: 7
     decision_queue_size: 2000
     decision_batch_size: 100
     local_api_server:
@@ -4320,6 +4317,9 @@ data:
         cert_file: /etc/agentplane-egress/svid/tls.crt
         key_file: /etc/agentplane-egress/svid/tls.key
         client_uri: spiffe://agentplane/egress-proxy
+    idle_timeout: 120s
+    read_header_timeout: 30s
+    decision_retention: 604800s
 immutable: false
 ---
 apiVersion: v1

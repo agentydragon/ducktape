@@ -69,9 +69,9 @@ Enable central PostgreSQL egress with a complete `postgres` settings block:
 postgres:
   cancel_capacity: 2000
   cancel_workers: 8
-  cancel_timeout_seconds: 10
-  setup_timeout_seconds: 30
-  drain_grace_seconds: 3
+  cancel_timeout: 10s
+  setup_timeout: 30s
+  drain_grace: 3s
 ```
 
 `cancel_capacity` limits live session registrations and queued requests; `cancel_workers` sets the
@@ -80,9 +80,9 @@ maximum number of upstream cancellations processed concurrently (1 to 32, and no
 binaries accepting these settings before adding them to deployment configuration. Query cancellation
 is routed to the owning proxy through encrypted notifications on the decision-history database; it
 is best-effort during listener outages or interception CA rotation. SQL statements are not logged by
-the proxy. `cancel_timeout_seconds` includes notification delivery, queue time, and the upstream
-send. `setup_timeout_seconds` bounds connection setup and cancellation-listener startup.
-During a roll, PostgreSQL sessions get up to `drain_grace_seconds` to finish before they are
+the proxy. `cancel_timeout` includes notification delivery, queue time, and the upstream
+send. `setup_timeout` bounds connection setup and cancellation-listener startup.
+During a roll, PostgreSQL sessions get up to `drain_grace` to finish before they are
 closed. Closing a session can interrupt an active query.
 See [SPEC.md](SPEC.md) for admission and revocation semantics.
 

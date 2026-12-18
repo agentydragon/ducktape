@@ -31,6 +31,7 @@ import pytest_bazel
 import yaml
 from aiohttp import web
 from cryptography import x509
+from google.protobuf.duration_pb2 import Duration
 from kubernetes_asyncio import client as k8s_client
 from more_itertools import one
 from sqlalchemy import create_engine, text
@@ -202,14 +203,14 @@ def replica_settings(
 ) -> Settings:
     cert, key = ca
     return Settings(
-        idle_timeout_seconds=120,
-        read_header_timeout_seconds=30,
+        idle_timeout=Duration(seconds=120),
+        read_header_timeout=Duration(seconds=30),
         postgres=Postgres(
             cancel_capacity=2000,
             cancel_workers=8,
-            cancel_timeout_seconds=10,
-            setup_timeout_seconds=30,
-            drain_grace_seconds=3,
+            cancel_timeout=Duration(seconds=10),
+            setup_timeout=Duration(seconds=30),
+            drain_grace=Duration(seconds=3),
         ),
         rules_namespace=NAMESPACE,
         allowed_service_account_namespaces=[SANDBOX_NAMESPACE],

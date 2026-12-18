@@ -40,6 +40,7 @@ from cdk8s_plus_34 import (
     Volume,
 )
 from constructs import Construct
+from google.protobuf import duration_pb2
 from trust_manager_crds.io.cert_manager.trust import (
     Bundle,
     BundleSpec,
@@ -625,8 +626,8 @@ class Egress(Construct):
             github_author_timeout_seconds=env.egress.github_author_timeout_seconds,
             github_stack_pr_lookup_parallelism=env.egress.github_stack_pr_lookup_parallelism,
             forward=_SVID.spiffe_listener(self.proxy.pod_port),
-            idle_timeout_seconds=IDLE_TIMEOUT_SECONDS,
-            read_header_timeout_seconds=READ_HEADER_TIMEOUT_SECONDS,
+            idle_timeout=duration_pb2.Duration(seconds=IDLE_TIMEOUT_SECONDS),
+            read_header_timeout=duration_pb2.Duration(seconds=READ_HEADER_TIMEOUT_SECONDS),
             admin_listen_address=f"0.0.0.0:{self.admin.pod_port}",
             admin_grpc_service_callers=[APP_URI],
             ca_cert="/etc/agentplane-egress/ca/tls.crt",
@@ -634,7 +635,7 @@ class Egress(Construct):
             upstream_ca_file=f"{_UPSTREAM_CA_DIR}/{CA_BUNDLE_KEY}",
             # The proxy's own defaults, kept explicit so the rendered file stays as it was.
             decision_history_size=200,
-            decision_retention_days=7,
+            decision_retention=duration_pb2.Duration(seconds=7 * 24 * 3600),
             decision_queue_size=2000,
             decision_batch_size=100,
             # Where kubernetesServiceAccount credentials impersonate, with the proxy's own bearer. What
@@ -664,9 +665,9 @@ class Egress(Construct):
             Postgres(
                 cancel_capacity=2000,
                 cancel_workers=8,
-                cancel_timeout_seconds=10,
-                setup_timeout_seconds=30,
-                drain_grace_seconds=3,
+                cancel_timeout=duration_pb2.Duration(seconds=10),
+                setup_timeout=duration_pb2.Duration(seconds=30),
+                drain_grace=duration_pb2.Duration(seconds=3),
             )
         )
         settings_file = SettingsFile(

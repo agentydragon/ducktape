@@ -19,10 +19,10 @@ file-only. The sidecar names its central proxy as `proxy.address` (`host:port`) 
 files. Unknown fields, unsupported or duplicate modes, any other `forward.auth` mode and incomplete
 credentials fail startup.
 
-The proxy and sidecar read `read_header_timeout_seconds` and `idle_timeout_seconds` for their
+The proxy and sidecar read `read_header_timeout` and `idle_timeout` for their
 HTTP listeners. The central proxy also applies them to HTTP served inside an intercepted CONNECT.
 An active response can outlast the idle timeout. The sidecar bounds the CONNECT exchange with
-`proxy.connect_handshake_timeout_seconds` and buffers at most `proxy.max_connect_refusal_body_bytes`
+`proxy.connect_handshake_timeout` and buffers at most `proxy.max_connect_refusal_body_bytes`
 of a refusal for forwarding. An established tunnel can outlast its handshake timeout.
 
 The sidecar uses Go's `http.Server` parser and `httputil.ReverseProxy` for ordinary HTTP requests.
