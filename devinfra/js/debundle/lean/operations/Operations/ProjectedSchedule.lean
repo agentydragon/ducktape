@@ -18,7 +18,7 @@ structure Plan where
   effect : Nat → Effect
   rank : Nat → Nat
   edge : Nat → Nat → Prop
-  accepted : validate effect rank source target = true
+  accepted : Accepted effect rank source target
   legal : Legal edge (fun _ => False) source
   free : ∀ i ∈ source, ∀ j ∈ source, rank j < rank i → Independent (effect i) (effect j) → ¬edge i j
 
@@ -53,7 +53,8 @@ theorem common (cuts : Cuts a row run s) (empty : run [] = pure ())
       _ (cuts.pair i hi j hj inv ind) before.2
     intro x mem
     exact cuts.step x (before.1.mem_iff.mpr (List.mem_append_left _ mem))
-  exact (transfer a.accepted closed ⟨.refl _, a.legal, rfl⟩).2.2.symm
+  exact (transferOfScan a.accepted.perm a.accepted.ordered a.accepted.scanned
+    closed ⟨.refl _, a.legal, rfl⟩).2.2.symm
 
 theorem eval (fuel : Nat) (cuts : Cuts a row (runUnits fuel) s) :
     runUnits fuel (a.source.map row) s = runUnits fuel (a.target.map row) s :=

@@ -3,6 +3,7 @@ module
 public import Operations.AlignedScalarRows
 public import Operations.ProjectedSchedule
 public import Operations.ScalarFrames
+public import Operations.ScheduleIndex
 
 @[expose] public section
 
@@ -43,55 +44,82 @@ theorem legal {xs : List Nat} {D : Nat → Prop}
 
 variable {p q : Program} {pair : CheckedProbePair p q}
 
-def rank (pair : CheckedProbePair p q) (i : Nat) : Nat := (target pair).idxOf i + 1
+def slots (pair : CheckedProbePair p q) :=
+  ScheduleIndex.ofKeys (source pair) (target pair)
 
-def valid (pair : CheckedProbePair p q) : Bool :=
-  validate (fun i => effect (row pair i)) (rank pair) (source pair) (target pair)
+def unitAt (pair : CheckedProbePair p q) :=
+  row pair ∘ ScheduleIndex.slot (slots pair).sourceKeys
+
+def effects (pair : CheckedProbePair p q) := effect ∘ unitAt pair
 
 structure Witness (pair : CheckedProbePair p q) : Prop where
   aligned : Alignment pair
-  ok : valid pair = true
+  ok : (slots pair).validate (effects pair) = true
+
+theorem Witness.project (h : Witness pair) :
+    (slots pair).source.map (unitAt pair) = (source pair).map (row pair) ∧
+    (slots pair).target.map (unitAt pair) = (target pair).map (row pair) := by
+  have cover := (ScheduleIndex.checked h.ok).1
+  constructor
+  · rw [unitAt, ← List.map_map, cover.left]
+    simp [slots, ScheduleIndex.ofKeys]
+  · rw [unitAt, ← List.map_map, cover.right]
+    simp [slots, ScheduleIndex.ofKeys]
 
 /-- The only permitted exchanges are independent literal writes, which
 commute at every state. All other rows are barriers in the validator.
 There are no additional edges or state guards to track. -/
 def Witness.plan (h : Witness pair) : ProjectedSchedule.Plan where
-  source := source pair
-  target := target pair
-  effect := fun i => effect (row pair i)
-  rank := rank pair
+  source := (slots pair).source
+  target := (slots pair).target
+  effect := effects pair
+  rank := (slots pair).rank
   edge := fun _ _ => False
-  accepted := h.ok
-  legal := legal h.aligned.sourceUnique (fun _ _ x => x)
+  accepted := ScheduleIndex.accepted h.ok
+  legal := legal List.nodup_range (fun _ _ x => x)
   free := fun _ _ _ _ _ _ h => h
 
 def Witness.cuts (h : Witness pair) {w : World} (s : State w)
     (run : List LinkedUnit → M w Unit)
     (swap : ∀ {u v} (x : Write u) (y : Write v), x.cell ≠ y.cell → ∀ t : State w,
       run [u,v] t = run [v,u] t) :
-    ProjectedSchedule.Cuts h.plan (row pair) run s where
+    ProjectedSchedule.Cuts h.plan (unitAt pair) run s where
   I := fun _ _ => True
   initial := trivial
   step := fun _ _ _ _ _ _ _ _ => trivial
   pair := by
     intro i _ j _ _ ind E t _ _ _
-    obtain ⟨x,y,ne⟩ := separate (u := row pair i) (v := row pair j) ind
+    obtain ⟨x,y,ne⟩ := separate (u := unitAt pair i) (v := unitAt pair j) ind
     exact swap x y ne t
 
 def Witness.exactLayout (h : Witness pair) (ps : List HostPromise) : FixedLayout.Exact ps p q :=
-  AlignedScalarRows.exactLayout h.aligned fun w _ d n =>
-    ProjectedSchedule.eval n (h.cuts (linkState w d pair.before.ready) (runUnits n)
+  AlignedScalarRows.exactLayout h.aligned fun w _ d n => by
+    rw [← h.project.1, ← h.project.2]
+    exact ProjectedSchedule.eval n (h.cuts (linkState w d pair.before.ready) (runUnits n)
       (fun x y ne => x.evaluator y ne n))
 
 theorem Witness.checkpoint (h : Witness pair) (w : World) (d : Display) (n : Nat) :
     beforeJobs w d n p = beforeJobs w d n q :=
-  AlignedScalarRows.checkpoint h.aligned w d n
-    (ProjectedSchedule.machine n (h.cuts (linkState w d pair.before.ready) (Machine.runUnits n)
+  AlignedScalarRows.checkpoint h.aligned w d n (by
+    rw [← h.project.1, ← h.project.2]
+    exact ProjectedSchedule.machine n (h.cuts (linkState w d pair.before.ready) (Machine.runUnits n)
       (fun x y ne => x.machine y ne n)))
 
+/-- Keep the index and the source schedule outside the per-slot lookup.
+Inlining their construction here can rebuild both for every effect. -/
+@[noinline] def scanPrepared (x : ScheduleIndex) (rows : List LinkedUnit) : Bool :=
+  ScheduleFrontier.scan (fun i => effect (rowAt rows (ScheduleIndex.slot x.sourceKeys i)))
+    x.rank {} x.source
+
 def check (pair : CheckedProbePair p q) : Except String (PLift (Witness pair)) := do
-  let ⟨a⟩ ← AlignedScalarRows.check pair
-  if h : valid pair then return ⟨⟨a,h⟩⟩
+  let x := slots pair
+  let ⟨⟨a, keys⟩⟩ ← checkWith pair (C := x.check = true) fun _ => do
+    let ⟨ok⟩ ← x.checkKeys
+    have cov := ScheduleIndex.coverage ok
+    return ⟨⟨ok, by simpa [x, slots, ScheduleIndex.ofKeys] using cov.distinct,
+      by simpa [x, slots, ScheduleIndex.ofKeys] using cov.keyPerm⟩⟩
+  if ok : scanPrepared x (sourceRows pair) then
+    return ⟨⟨a, ScheduleIndex.validated keys ok⟩⟩
   else throw "conflicting schedule"
 
 end EsmSplit.Approaches.Operations.ScalarSchedule

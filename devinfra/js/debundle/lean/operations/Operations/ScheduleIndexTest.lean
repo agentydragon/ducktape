@@ -36,12 +36,13 @@ private def fixture (ids : List Nat) : ScheduleIndex :=
     (src.map fun i => ids.idxOf i).toArray, ids.toArray⟩
 
 private def controls : IO Unit := do
-  let swap := fixture [1, 0]
+  let swap := ScheduleIndex.ofKeys [sparse 0, sparse 1] [sparse 1, sparse 0]
   let identical := fun _ : Nat => some (Access.mk [0] [])
   unless (fixture []).validate identical && (fixture [0]).validate identical &&
       swap.validate identical do throw (IO.userError "sparse keys or identical reads")
   let keys := swap.sourceKeys
   let bad : List ScheduleIndex := [
+    ScheduleIndex.ofKeys [sparse 0, sparse 1] [sparse 0, sparse 2],
     {swap with targetKeys := #[sparse 1]},
     {swap with targetKeys := #[sparse 1, sparse 1]},
     {swap with targetKeys := keys},
@@ -58,7 +59,9 @@ private def differential : IO Unit := do
   let mut passed := 0
   for n in [:5] do
     for ids in orders n do
-      let x := fixture ids
+      let x := ScheduleIndex.ofKeys ((List.range n).map sparse) (ids.map sparse)
+      unless x.forward == (fixture ids).forward && x.inverse == ids.toArray do
+        throw (IO.userError "wrong slot permutations")
       for code in [:5^n] do
         let effect := effects code
         let got := x.validate effect

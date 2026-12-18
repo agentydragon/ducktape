@@ -18,6 +18,15 @@ structure ScheduleIndex where
 
 namespace ScheduleIndex
 
+/-- Derive witnesses from occurrence IDs. Missing entries map out of
+bounds. The tables are untrusted: check sizes, keys and both directions. -/
+@[expose] def ofKeys (src dst : List Nat) : ScheduleIndex :=
+  let s := Std.HashMap.ofList src.zipIdx
+  let t := Std.HashMap.ofList dst.zipIdx
+  let n := src.length
+  ⟨src.toArray, dst.toArray, (src.map fun i => t[i]?.getD n).toArray,
+    (dst.map fun i => s[i]?.getD n).toArray⟩
+
 abbrev source (x : ScheduleIndex) := List.range x.sourceKeys.size
 abbrev target (x : ScheduleIndex) := x.inverse.toList
 
@@ -68,6 +77,16 @@ def check (x : ScheduleIndex) : Bool :=
 def validate (x : ScheduleIndex) (effect : Nat → Effect) :=
   x.check && scan effect x.rank {} x.source
 
+/-- Distinguish key errors on the failure path, in source-first order. -/
+def checkKeys (x : ScheduleIndex) : Except String (PLift (x.check = true)) := do
+  if ok : x.check then return ⟨ok⟩
+  unless fresh {} x.sourceKeys.toList do throw "duplicate source occurrence"
+  unless fresh {} x.targetKeys.toList do throw "duplicate target occurrence"
+  throw "different occurrence sets"
+
+theorem validated {x : ScheduleIndex} {effect : Nat → Effect}
+    (keys : x.check = true) (ok : scan effect x.rank {} x.source = true) :
+    x.validate effect = true := Bool.and_eq_true_iff.mpr ⟨keys, ok⟩
 
 /-- A finite list with no duplicates cannot be a proper subset of
 another list of the same length. This proof is erased. -/
@@ -109,6 +128,8 @@ structure Coverage (x : ScheduleIndex) : Prop where
   backward : ∀ j, j < x.targetKeys.size → Matches x.targetKeys x.sourceKeys x.inverse x.forward j
   distinct : x.sourceKeys.toList.Nodup
   keyPerm : x.sourceKeys.toList.Perm x.targetKeys.toList
+  left : x.source.map (slot x.sourceKeys) = x.sourceKeys.toList
+  right : x.target.map (slot x.sourceKeys) = x.targetKeys.toList
   perm : x.source.Perm x.target
   ordered : x.target.Pairwise (fun i j => x.rank i < x.rank j)
 
@@ -143,7 +164,7 @@ theorem coverage {x : ScheduleIndex} (ok : x.check = true) : x.Coverage := by
     · intro j hj hj'
       have h : j < x.target.length := by simpa using hj
       rw [List.getElem_map, (atSlot j h).2.2, lookup hj']
-  refine ⟨sizes, checkWay_sound fw, back, (fresh_sound unique).1, ?_, perm, sorted⟩
+  refine ⟨sizes, checkWay_sound fw, back, (fresh_sound unique).1, ?_, keys _, aligned, perm, sorted⟩
   have keyPerm := perm.map (slot x.sourceKeys)
   rw [aligned, source, keys] at keyPerm
   exact keyPerm
@@ -151,6 +172,18 @@ theorem coverage {x : ScheduleIndex} (ok : x.check = true) : x.Coverage := by
 theorem checked {x : ScheduleIndex} {effect : Nat → Effect} (ok : x.validate effect = true) :
     x.Coverage ∧ scan effect x.rank {} x.source = true :=
   ⟨coverage (Bool.and_eq_true_iff.mp ok).1, (Bool.and_eq_true_iff.mp ok).2⟩
+
+theorem accepted {x : ScheduleIndex} {effect : Nat → Effect} (ok : x.validate effect = true) :
+    Accepted effect x.rank x.source x.target := by
+  obtain ⟨cover, scanned⟩ := checked ok
+  exact ⟨List.nodup_range, cover.perm, cover.ordered, scanned⟩
+
+/-- When the index matches both key lists, the verdicts coincide for
+every effect function. Only the proof mentions the reference decision. -/
+theorem agrees {x : ScheduleIndex} (ok : x.check = true) (effect : Nat → Effect) :
+    x.validate effect = true ↔ ScheduleFrontier.validate effect x.rank x.source x.target = true := by
+  rw [validate_iff]
+  exact ⟨accepted, fun h => Bool.and_eq_true_iff.mpr ⟨ok, h.scanned⟩⟩
 
 end ScheduleIndex
 end ScheduleFrontier
