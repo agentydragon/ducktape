@@ -32,9 +32,14 @@ that way.
 
 The spec pins 75 local declarations by their public export names. `bin` and
 `histogram` share a binding, as do `bisect` and `bisectRight`; each pair
-needs just one pin. The 24 structural selectors capture private bindings,
+needs just one pin. The 23 structural selectors capture private bindings,
 including two that also select a public declaration (`intersection` or
 `superset`) to identify a helper by its use.
+
+The [group selectors](modules/main/group.yaml) identify three helpers at
+their call sites. `flatGroup` passes the result of the exported `groups`
+to `flatten`. In `index`, the call to `nest` passes `identity` as the
+transform and `unique` as the reducer.
 
 Comparing each public alias in the bundle through the CLI's binding claims
 to the [upstream index](https://github.com/d3/d3-array/blob/v3.2.5/src/index.js)
