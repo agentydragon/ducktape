@@ -67,7 +67,7 @@ The sampler acts for that Identity under the [delegated authorization contract](
 authenticates as itself with its central sampler service SVID and holds no
 agent key, and each History push names the retained Identity as effective caller and the Session as
 provenance. LLM ingress receives the same typed proof when the connection selects
-`auth.type: agentplane_ingress`; the deployed connection uses the central sampler
+`auth.agentplane_ingress`; the deployed connection uses the central sampler
 service SVID. Neither JavaScript nor tool arguments can name or override the typed delegation; History
 refuses a push whose announced Identity, Session or journal kind differs from the envelope, and both
 receivers refuse an Identity incarnation that no longer exists, as they refuse a Sandbox whose
@@ -366,7 +366,7 @@ tokens from data URL size rather than decoded duration.
 
 A flat top-level `models` map allowlists public route IDs and reasoning efforts. Each entry binds a
 named `connection`, explicit `provider_model`, `api` (`responses`, `anthropic_messages` or `chat_completions`) and
-`exec_encoding`. Connections declare a base URL and `auth.type` (`bearer`, `agentplane_ingress` or
+`exec_encoding`. Connections declare a base URL and one `auth` method (`bearer`, `agentplane_ingress` or
 `anthropic_api_key`). Bearer and Anthropic API key connections require exactly one inline credential
 or rotating credential file. Agentplane ingress accepts that credential mode or, with `tls`, a
 verified LLM ingress server and central sampler client SVID; SVID mode carries the same typed

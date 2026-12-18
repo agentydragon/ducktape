@@ -153,7 +153,7 @@ func clearDefaults(message protoreflect.Message) {
 	})
 }
 
-// AuthType is the AuthType* constant naming auth's method: the method oneof, else the deprecated type.
+// AuthType is the AuthType* constant naming auth's method, "" without one.
 func AuthType(auth *samplerconfig.Auth) string {
 	switch auth.GetMethod().(type) {
 	case *samplerconfig.Auth_Bearer:
@@ -163,7 +163,7 @@ func AuthType(auth *samplerconfig.Auth) string {
 	case *samplerconfig.Auth_AgentplaneIngress:
 		return AuthTypeAgentplaneIngress
 	}
-	return auth.GetType()
+	return ""
 }
 
 // UsesServiceSVID reports a connection that authenticates with the central Sampler's service SVID.
@@ -219,8 +219,7 @@ func (p *ProviderClients) Client(name string) (*http.Client, error) {
 	return client, nil
 }
 
-// credentialSource is auth's inline credential and credential file, "" when absent: the method oneof's, else the
-// deprecated fields'.
+// credentialSource is auth's inline credential and credential file, "" when absent.
 func credentialSource(auth *samplerconfig.Auth) (credential, file string) {
 	switch method := auth.GetMethod().(type) {
 	case *samplerconfig.Auth_Bearer:
@@ -230,7 +229,7 @@ func credentialSource(auth *samplerconfig.Auth) (credential, file string) {
 	case *samplerconfig.Auth_AgentplaneIngress:
 		return method.AgentplaneIngress.GetCredential(), method.AgentplaneIngress.GetCredentialFile()
 	}
-	return auth.GetCredential(), auth.GetCredentialFile()
+	return "", ""
 }
 
 // ReadCredential returns the inline credential or the trimmed contents of credential_file, read on each call so a

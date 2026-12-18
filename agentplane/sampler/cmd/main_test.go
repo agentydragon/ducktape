@@ -36,7 +36,7 @@ func TestStartupDiagnosticsReportFieldAndOmitRawError(t *testing.T) {
 	config = validStartupDiagnosticConfig(t)
 	connection := config.Connections["provider"]
 	connection.Tls = &peertlsconfig.ClientTLS{CaFile: proto.String("relative-path"), ServerUri: proto.String("spiffe://secret.invalid/service")}
-	connection.Auth.Credential = proto.String(secret)
+	connection.Auth.GetBearer().Source = &samplerconfig.BearerAuth_Credential{Credential: secret}
 	config.Connections = map[string]*samplerconfig.Connection{"connection-sentinel": connection}
 	model := config.Models["route"]
 	model.Connection = proto.String("connection-sentinel")

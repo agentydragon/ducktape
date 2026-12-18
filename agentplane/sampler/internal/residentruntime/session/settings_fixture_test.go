@@ -5,6 +5,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -18,7 +19,7 @@ func fixtureSettings() samplersettings.Settings {
 			Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"), ReasoningEfforts: []string{"", "high"},
 		}},
 		Connections: map[string]*samplerconfig.Connection{"provider": {
-			BaseUrl: proto.String("https://model.invalid"), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("test-credential")},
+			BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential"),
 		}},
 		DatabaseUrl: proto.String("postgresql://fixture.invalid/sampler"),
 		ListenTls: &peertlsconfig.ServerTLSListener{

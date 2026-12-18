@@ -19,6 +19,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -68,7 +69,7 @@ func useGateway(c *samplerconfig.Settings) *samplerconfig.Gateway {
 
 func ingressConnection(c *samplerconfig.Settings) *samplerconfig.Connection {
 	connection := c.Connections["provider"]
-	connection.Auth = &samplerconfig.Auth{Type: proto.String(AuthTypeAgentplaneIngress)}
+	connection.Auth = testsupport.AgentplaneIngressAuth()
 	connection.Tls = svid(peertls.LLMIngressURI)
 	return connection
 }
@@ -85,11 +86,8 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 			useGateway(c).Tls = svid(peertls.SandboxControllerURI)
 		},
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
-		"ingress with a bearer token": func(c *samplerconfig.Settings) {
-			c.Connections["provider"].Auth.Type = proto.String(AuthTypeAgentplaneIngress)
-		},
-		"Anthropic route": func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
-		"chat route":      func(c *samplerconfig.Settings) { c.Models["chat"] = chatModel() },
+		"Anthropic route":                       func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
+		"chat route":                            func(c *samplerconfig.Settings) { c.Models["chat"] = chatModel() },
 		"admin callers with a CA": func(c *samplerconfig.Settings) {
 			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")
 			c.AdminServiceCallers = []string{peertls.ActionsURI}
@@ -167,7 +165,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"unsupported exec encoding", func(c *samplerconfig.Settings) { c.Models["test-model"].ExecEncoding = proto.String("yaml") }, "models.exec_encoding", "string.in"},
 		{"no efforts", func(c *samplerconfig.Settings) { c.Models["test-model"].ReasoningEfforts = nil }, "models.reasoning_efforts", "repeated.min_items"},
 		{"missing provider model", func(c *samplerconfig.Settings) { c.Models["test-model"].ProviderModel = nil }, "models.provider_model", "required"},
-		{"unsupported auth", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth.Type = proto.String("basic") }, "connections.auth.type", "string.in"},
 		{"missing base URL", func(c *samplerconfig.Settings) { c.Connections["provider"].BaseUrl = nil }, "connections.base_url", "required"},
 		{"prompt cache TTL", func(c *samplerconfig.Settings) {
 			c.Models["claude"] = anthropicModel()
@@ -213,10 +210,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"TLS on plain HTTP", func(c *samplerconfig.Settings) {
 			ingressConnection(c).BaseUrl = proto.String("http://model.invalid")
 		}, "", "connection.tls_https"},
-		{"duplicate credentials", func(c *samplerconfig.Settings) {
-			c.Connections["provider"].Auth.CredentialFile = proto.String("/fixture/token")
-		}, "", "connection.credential"},
-		{"missing credential", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth.Credential = nil }, "", "connection.credential"},
 		{"SVID on bearer auth", func(c *samplerconfig.Settings) {
 			c.Connections["provider"].Tls = svid(peertls.LLMIngressURI)
 		}, "", "connection.service_svid"},
@@ -224,9 +217,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			ingressConnection(c).Tls.ServerUri = proto.String(peertls.HistoryIngressURI)
 		}, "", "connection.ingress_server"},
 		{"ingress without caller", func(c *samplerconfig.Settings) { ingressConnection(c).Tls = nil }, "", "connection.ingress_caller"},
-		{"ingress mixed credentials", func(c *samplerconfig.Settings) {
-			ingressConnection(c).Auth.Credential = proto.String("test-token")
-		}, "", "connection.ingress_caller"},
 		{"ingress wrong caller", func(c *samplerconfig.Settings) {
 			ingressConnection(c).Tls.ClientUri = proto.String(peertls.AppURI)
 		}, "", "connection.ingress_caller"},
@@ -361,7 +351,7 @@ func TestGoChecksRejectWhatTheSchemaCannotState(t *testing.T) {
 
 func TestValidationErrorDoesNotNameValues(t *testing.T) {
 	_, err := newSettings(func(c *samplerconfig.Settings) {
-		c.Connections["provider"].Auth.CredentialFile = proto.String("/fixture/secret-path")
+		ingressConnection(c).Auth = testsupport.AgentplaneIngressAuthFile("/fixture/secret-path")
 	})
 	var invalid *ValidationError
 	if !errors.As(err, &invalid) {
@@ -586,7 +576,7 @@ func TestContextCompatibilityRouteGroupRules(t *testing.T) {
 
 func TestReadCredential(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
-	auth := &samplerconfig.Auth{Type: proto.String(AuthTypeBearer), CredentialFile: proto.String(path)}
+	auth := testsupport.BearerAuthFile(path)
 	for _, token := range []string{"first-token", "second-token"} {
 		if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
 			t.Fatal(err)
@@ -596,7 +586,7 @@ func TestReadCredential(t *testing.T) {
 			t.Fatalf("credential %q, %v; want the rotated %q", got, err, token)
 		}
 	}
-	if got, err := ReadCredential(&samplerconfig.Auth{Credential: proto.String("inline")}); err != nil || got != "inline" {
+	if got, err := ReadCredential(testsupport.BearerAuth("inline")); err != nil || got != "inline" {
 		t.Fatalf("inline credential %q, %v", got, err)
 	}
 	if err := os.WriteFile(path, []byte(" \n"), 0o600); err != nil {
@@ -604,9 +594,8 @@ func TestReadCredential(t *testing.T) {
 	}
 	for name, invalid := range map[string]*samplerconfig.Auth{
 		"neither":    {},
-		"both":       {Credential: proto.String("inline"), CredentialFile: proto.String(path)},
-		"empty file": {CredentialFile: proto.String(path)},
-		"missing":    {CredentialFile: proto.String(filepath.Join(t.TempDir(), "absent"))},
+		"empty file": testsupport.BearerAuthFile(path),
+		"missing":    testsupport.BearerAuthFile(filepath.Join(t.TempDir(), "absent")),
 	} {
 		if _, err := ReadCredential(invalid); err == nil {
 			t.Errorf("%s: read a credential", name)
@@ -614,7 +603,6 @@ func TestReadCredential(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy form once Auth.type is reserved.
 func TestReadCredentialFromTheMethodForm(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(path, []byte("file-token\n"), 0o600); err != nil {
@@ -643,7 +631,6 @@ func TestReadCredentialFromTheMethodForm(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the legacy form once Auth.type is reserved.
 func TestAuthMethodForms(t *testing.T) {
 	bearer := func(c *samplerconfig.Settings) *samplerconfig.Auth {
 		auth := &samplerconfig.Auth{Method: &samplerconfig.Auth_Bearer{Bearer: &samplerconfig.BearerAuth{
@@ -683,12 +670,7 @@ func TestAuthMethodForms(t *testing.T) {
 			c.Connections["provider"].Tls = nil
 		}, AuthTypeAgentplaneIngress, nil},
 
-		{"no method", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth = &samplerconfig.Auth{} }, "", []string{"settings.model_auth", "auth.method"}},
-		// The legacy credential rule also sees a type without its credential.
-		{"method beside type", func(c *samplerconfig.Settings) { bearer(c).Type = proto.String(AuthTypeBearer) }, "", []string{"connection.credential", "auth.method"}},
-		{"method beside a legacy credential", func(c *samplerconfig.Settings) {
-			bearer(c).Credential = proto.String("test-credential")
-		}, "", []string{"auth.legacy_credential"}},
+		{"no method", func(c *samplerconfig.Settings) { c.Connections["provider"].Auth = &samplerconfig.Auth{} }, "", []string{"settings.model_auth", "required"}},
 		{"bearer without a credential", func(c *samplerconfig.Settings) {
 			bearer(c).GetBearer().Source = nil
 		}, "", []string{"required"}},
@@ -735,9 +717,6 @@ func TestAuthMethodForms(t *testing.T) {
 		if got := AuthType(s.Connections[connection].GetAuth()); got != tc.authType {
 			t.Errorf("%s: auth type %q, want %q", tc.name, got, tc.authType)
 		}
-	}
-	if got := AuthType(fixtureConfig().Connections["anthropic"].GetAuth()); got != AuthTypeAnthropicAPIKey {
-		t.Errorf("legacy auth type %q", got)
 	}
 }
 

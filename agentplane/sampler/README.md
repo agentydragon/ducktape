@@ -119,8 +119,8 @@ Server-owned configuration names the service, provider connections and credentia
 model contracts and per-model reasoning-effort allowlists, the rendered Agentplane
 optional `platform_instructions` and exact service `service_callers` and `admin_service_callers`,
 code-mode host binary, executor-side Codex path, logs, concurrency/deadlines and limits. Each named
-connection uses `auth.type` (`bearer`, `agentplane_ingress` or `anthropic_api_key`). Bearer and
-Anthropic connections require exactly one of `auth.credential` or `auth.credential_file`;
+connection sets one `auth` method: `bearer`, `agentplane_ingress` or `anthropic_api_key`. Bearer and
+Anthropic methods require exactly one of `credential` or `credential_file`;
 `agentplane_ingress` also accepts a central sampler service SVID in `tls`, with neither credential
 field set. [`config.proto`](config.proto) is the settings schema; its protovalidate rules and the
 Go checks in `internal/settings` reject invalid settings, and unknown keys are logged as warnings.
@@ -496,11 +496,11 @@ nested tools, executor, effect journal and History export.
   "connections": {
     "responses-ingress": {
       "base_url": "http://llm-proxy.invalid",
-      "auth": { "type": "bearer", "credential_file": "/var/run/secrets/llm/token" }
+      "auth": { "bearer": { "credential_file": "/var/run/secrets/llm/token" } }
     },
     "anthropic-organization": {
       "base_url": "https://api.anthropic.com",
-      "auth": { "type": "anthropic_api_key", "credential_file": "/var/run/secrets/anthropic/api-key" }
+      "auth": { "anthropic_api_key": { "credential_file": "/var/run/secrets/anthropic/api-key" } }
     }
   },
   "models": {
