@@ -136,7 +136,7 @@ from cluster.cdk8s.gaffer_private_source import (
     source as gaffer_private_source,
 )
 from cluster.cdk8s.gatus import app as gatus_app, sso as gatus_sso
-from cluster.cdk8s.generation import copy_source_file, write_directory, write_generated_readme
+from cluster.cdk8s.generation import copy_source_file, write_charts, write_directory, write_generated_readme
 from cluster.cdk8s.github_exporter import app as github_exporter_app
 from cluster.cdk8s.github_secrets_sync import (
     secrets as github_secrets_sync_secrets,
@@ -1277,13 +1277,7 @@ def generate_manifests(root: Path) -> None:
         write_directory(root, seaweedfs_pr_visuals_bucket_artifact, seaweedfs_pr_visuals_bucket.chart),
         seaweedfs_operator_kustomization,
     )
-    seaweedfs_csi_artifact = artifact("seaweedfs-csi", seaweedfs_csi.OUTPUT_DIR)
-    flux.flux_kustomization(
-        flux_chart,
-        seaweedfs_csi.NAME,
-        write_directory(root, seaweedfs_csi_artifact, seaweedfs_csi.chart),
-        timeout="10m",
-    )
+    write_charts(root, seaweedfs_csi.OUTPUT_DIR, seaweedfs_csi.chart)
     kubectl_passthrough_mcp_artifact = artifact("kubectl-passthrough-mcp", kubectl_passthrough_mcp.OUTPUT_DIR)
     flux.flux_kustomization(
         flux_chart,
@@ -2280,7 +2274,6 @@ def generate_manifests(root: Path) -> None:
             github_secrets_sync_secrets_artifact,
             grafana_instance_artifact,
             haku_rbac_artifact,
-            seaweedfs_csi_artifact,
             seaweedfs_public_s3_artifact,
             seaweedfs_external_credentials_artifact,
             tana_mcp_artifact,

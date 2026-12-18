@@ -26,10 +26,9 @@
 
 ## Storage
 
-| StorageClass        | Provisioner       | Placement and use                                                                 |
-| ------------------- | ----------------- | --------------------------------------------------------------------------------- |
-| `seaweedfs-ovh-ssd` | SeaweedFS CSI     | OVH SSD SeaweedFS                                                                 |
-| `piraeus-*`         | Piraeus (LINSTOR) | Local and two-copy SSD/HDD classes: [storage classes](piraeus.md#storage-classes) |
+| StorageClass | Provisioner       | Placement and use                                                                 |
+| ------------ | ----------------- | --------------------------------------------------------------------------------- |
+| `piraeus-*`  | Piraeus (LINSTOR) | Local and two-copy SSD/HDD classes: [storage classes](piraeus.md#storage-classes) |
 
 See <piraeus.md> and <../cdk8s/piraeus.py> for storage pools, placement and
 recovery constraints. Existing PVCs can retain older classes during migrations.

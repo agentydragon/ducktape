@@ -1,5 +1,8 @@
 """The SeaweedFS CSI driver, pinned to OVH nodes, with the GitRepository its chart comes
 from, and its StorageClasses.
+
+Parked: rendered into the parked tree, which no Flux Kustomization applies. To reinstall,
+render it under `GENERATED_ROOT` again and wire a Kustomization in `generate_manifests.py`.
 """
 
 from __future__ import annotations
@@ -14,13 +17,13 @@ from flux_helm.io.fluxcd.toolkit.helm import HelmReleaseSpecUpgrade, HelmRelease
 
 from cluster.cdk8s import namespaces, node_scheduling
 from cluster.cdk8s.helm import RETRY_FAILED_INSTALL, helm_release
-from cluster.cdk8s.manifest_roots import GENERATED_ROOT
+from cluster.cdk8s.manifest_roots import PARKED_ROOT
 from cluster.cdk8s.namespaces import PRIVILEGED_POD_SECURITY, Vpa
 
 NAME = "seaweedfs-csi"
 NAMESPACE = "seaweedfs-csi-system"
 RELEASE = "seaweedfs-csi-driver"
-OUTPUT_DIR = f"{GENERATED_ROOT}/seaweedfs-csi"
+OUTPUT_DIR = f"{PARKED_ROOT}/seaweedfs-csi"
 _VERSION = "v1.4.40"
 _OVH_AFFINITY = {
     "nodeAffinity": {

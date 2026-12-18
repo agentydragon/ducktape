@@ -91,12 +91,10 @@ DRBD, SeaweedFS, or another storage layer. Check the StorageClass's actual repli
 placement, not just its name. A single-instance workload may use replicated storage because
 it has no application replica. CNPG details and an incident example: <docs/cnpg_conventions.md> § R3.
 
-**Retire SeaweedFS CSI for application PVCs.** Do not choose `seaweedfs-ovh-ssd` or
-another SeaweedFS CSI class for new workloads. Migrate existing claims away when practical;
-prefer a Piraeus class suited to the workload's durability and placement needs
-(<docs/piraeus.md>), following the one-replication-layer rule above. Inventory and
-preserve data before retiring existing claims. This guidance concerns CSI volumes, not
-SeaweedFS object storage used through S3. Use `local-path-*` only for:
+**SeaweedFS CSI is uninstalled.** Its manifests are parked in `parked/seaweedfs-csi/`; do
+not bring it back for application PVCs. Prefer a Piraeus class suited to the workload's
+durability and placement needs (<docs/piraeus.md>), following the one-replication-layer
+rule above. SeaweedFS object storage used through S3 is unaffected. Use `local-path-*` only for:
 
 - self-replicating stores needing a raw local disk — CNPG Postgres
   (<docs/cnpg_conventions.md>; never a DB on SeaweedFS);
