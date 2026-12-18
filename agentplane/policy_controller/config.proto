@@ -4,6 +4,7 @@ edition = "2023";
 
 package agentplane.policy_controller;
 
+import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
@@ -22,7 +23,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.service_client_trust"
     message: "PolicyService service allowlists require grpc_tls.client_ca_file"
-    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
+    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.rpc) || has(this.grpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
     id: "settings.workload_writer_scope"
@@ -36,8 +37,20 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.distinct_listeners"
-    message: "grpc_tls.listen must differ from metrics and health listeners"
-    expression: "this.grpc_tls.listen != this.metrics_bind_address && this.grpc_tls.listen != this.health_probe_bind_address"
+    message: "the RPC listener must differ from metrics and health listeners"
+    expression: "(has(this.rpc) ? this.rpc.listen_address : this.grpc_tls.listen) != this.metrics_bind_address && (has(this.rpc) ? this.rpc.listen_address : this.grpc_tls.listen) != this.health_probe_bind_address"
+  };
+  // CLEANUP(added 2026-12-18): drop with grpc_tls.
+  option (buf.validate.message).cel = {
+    id: "settings.rpc_one_form"
+    message: "set exactly one of rpc and grpc_tls"
+    expression: "has(this.rpc) != has(this.grpc_tls)"
+  };
+  // CLEANUP(added 2026-12-18): drop once listener.proto requires tls and spiffe.
+  option (buf.validate.message).cel = {
+    id: "settings.rpc_spiffe"
+    message: "rpc requires tls and spiffe"
+    expression: "!has(this.rpc) || has(this.rpc.tls) && has(this.rpc.spiffe)"
   };
 
   // Kubernetes mode: Kubernetes reconciliation and live target reads. Absent means API-only.
@@ -60,8 +73,10 @@ message Settings {
     default = ":8081",
     (buf.validate.field).string.min_len = 1
   ];
-  // Server-authenticated TLS listener for PolicyService.
-  agentplane.net.peertls.ServerTLSListener grpc_tls = 7 [(buf.validate.field).required = true];
+  // TLS listener for PolicyService. Certificate-less callers reach bearer-authenticated methods.
+  agentplane.identity.auth.listener.Listener rpc = 23;
+  // Deprecated: use rpc. CLEANUP(added 2026-12-18): reserve once producers write rpc.
+  agentplane.net.peertls.ServerTLSListener grpc_tls = 7 [deprecated = true];
   // Exact service SPIFFE IDs allowed to read all policy resources.
   repeated string reader_services = 8 [(buf.validate.field).repeated.unique = true];
   // Exact service SPIFFE IDs allowed to create and revoke operator policy resources.

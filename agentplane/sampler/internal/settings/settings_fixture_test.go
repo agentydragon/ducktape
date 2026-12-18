@@ -3,6 +3,7 @@ package settings
 import (
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -33,6 +34,15 @@ func fixtureConfig() *samplerconfig.Settings {
 			InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")},
 		},
 		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(time.Minute),
+	}
+}
+
+// CLEANUP(added 2026-12-18): becomes fixtureConfig's listener once producers write rpc (step 2).
+func rpcListener() *listenerconfig.Listener {
+	return &listenerconfig.Listener{
+		ListenAddress: proto.String("127.0.0.1:8083"),
+		Tls:           &listenerconfig.TLS{CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key")},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String("/fixture/ca.crt")},
 	}
 }
 

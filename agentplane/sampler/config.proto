@@ -7,6 +7,7 @@ edition = "2023";
 package agentplane.sampler.config;
 
 import "agentplane/history_service/config.proto";
+import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
 import "buf/validate/validate.proto";
@@ -23,13 +24,25 @@ message Settings {
 
   option (buf.validate.message).cel = {
     id: "settings.listeners"
-    message: "listen_tls.listen must differ from health_listen"
-    expression: "this.listen_tls.listen != this.health_listen"
+    message: "the RPC listener must differ from health_listen"
+    expression: "(has(this.rpc) ? this.rpc.listen_address : this.listen_tls.listen) != this.health_listen"
+  };
+  // CLEANUP(added 2026-12-18): drop with listen_tls.
+  option (buf.validate.message).cel = {
+    id: "settings.rpc_one_form"
+    message: "set exactly one of rpc and listen_tls"
+    expression: "has(this.rpc) != has(this.listen_tls)"
+  };
+  // CLEANUP(added 2026-12-18): drop once listener.proto requires tls and spiffe.
+  option (buf.validate.message).cel = {
+    id: "settings.rpc_spiffe"
+    message: "rpc requires tls and spiffe"
+    expression: "!has(this.rpc) || has(this.rpc.tls) && has(this.rpc.spiffe)"
   };
   option (buf.validate.message).cel = {
     id: "settings.service_callers_client_ca"
     message: "service_callers and admin_service_callers require listen_tls.client_ca_file"
-    expression: "size(this.service_callers) == 0 && size(this.admin_service_callers) == 0 || has(this.listen_tls.client_ca_file)"
+    expression: "size(this.service_callers) == 0 && size(this.admin_service_callers) == 0 || has(this.rpc) || has(this.listen_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
     id: "settings.model_connection"
@@ -108,8 +121,10 @@ message Settings {
     default = ":8081",
     (buf.validate.field).string.pattern = "\\S"
   ];
-  // The server-authenticated TLS listener for HarnessHost and SamplerAdmin RPCs.
-  agentplane.net.peertls.ServerTLSListener listen_tls = 7 [(buf.validate.field).required = true];
+  // The TLS listener for HarnessHost and SamplerAdmin RPCs.
+  agentplane.identity.auth.listener.Listener rpc = 87;
+  // Deprecated: use rpc. CLEANUP(added 2026-12-18): reserve once producers write rpc.
+  agentplane.net.peertls.ServerTLSListener listen_tls = 7 [deprecated = true];
   map<string, Connection> connections = 8 [(buf.validate.field).map = {
     min_pairs: 1
     keys: {

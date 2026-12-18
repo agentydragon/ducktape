@@ -121,6 +121,13 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	}
 }
 
+// CLEANUP(added 2026-12-18): drop once fixtureConfig writes rpc.
+func TestRPCListenerReplacesListenTLS(t *testing.T) {
+	if _, err := newSettings(func(c *samplerconfig.Settings) { c.ListenTls, c.Rpc = nil, rpcListener() }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -134,7 +141,17 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"missing database", func(c *samplerconfig.Settings) { c.DatabaseUrl = nil }, "database_url", "required"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
 		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
-		{"missing TLS listener", func(c *samplerconfig.Settings) { c.ListenTls = nil }, "listen_tls", "required"},
+		// CLEANUP(added 2026-12-18): once listen_tls is reserved, a missing rpc is "required"; drop "both listener forms".
+		{"missing TLS listener", func(c *samplerconfig.Settings) { c.ListenTls = nil }, "", "settings.rpc_one_form"},
+		{"both listener forms", func(c *samplerconfig.Settings) { c.Rpc = rpcListener() }, "", "settings.rpc_one_form"},
+		{"rpc without spiffe", func(c *samplerconfig.Settings) {
+			c.ListenTls, c.Rpc = nil, rpcListener()
+			c.Rpc.Spiffe = nil
+		}, "", "settings.rpc_spiffe"},
+		{"rpc shares the health listener", func(c *samplerconfig.Settings) {
+			c.ListenTls, c.Rpc = nil, rpcListener()
+			c.Rpc.ListenAddress = proto.String(":8081")
+		}, "", "settings.listeners"},
 		{"relative listener certificate", func(c *samplerconfig.Settings) { c.ListenTls.CertFile = proto.String("relative.pem") }, "listen_tls.cert_file", "string.prefix"},
 		{"unknown admin caller", func(c *samplerconfig.Settings) {
 			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")

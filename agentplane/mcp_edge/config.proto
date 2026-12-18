@@ -4,6 +4,7 @@ edition = "2023";
 
 package agentplane.mcp_edge;
 
+import "agentplane/identity/auth/listener.proto";
 import "agentplane/identity/operator/config.proto";
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
@@ -15,7 +16,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.operator_services_need_client_ca"
     message: "operator_services and rpc_tls.client_ca_file require each other"
-    expression: "(size(this.operator_services) > 0) == has(this.rpc_tls.client_ca_file)"
+    expression: "has(this.rpc) || (size(this.operator_services) > 0) == has(this.rpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
@@ -29,8 +30,20 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.distinct_listeners"
-    message: "rpc_tls.listen must differ from http_port"
-    expression: "this.rpc_tls.listen != this.host + ':' + string(this.http_port)"
+    message: "the RPC listener must differ from http_port"
+    expression: "(has(this.rpc) ? this.rpc.listen_address : this.rpc_tls.listen) != this.host + ':' + string(this.http_port)"
+  };
+  // CLEANUP(added 2026-12-18): drop with rpc_tls.
+  option (buf.validate.message).cel = {
+    id: "settings.rpc_one_form"
+    message: "set exactly one of rpc and rpc_tls"
+    expression: "has(this.rpc) != has(this.rpc_tls)"
+  };
+  // CLEANUP(added 2026-12-18): drop once listener.proto requires tls and spiffe.
+  option (buf.validate.message).cel = {
+    id: "settings.rpc_spiffe"
+    message: "rpc requires tls and spiffe"
+    expression: "!has(this.rpc) || has(this.rpc.tls) && has(this.rpc.spiffe)"
   };
   // Both default to 30s, so setting either alone can contradict the other's default.
   option (buf.validate.message).cel = {
@@ -40,9 +53,11 @@ message Settings {
   };
 
   agentplane.net.peertls.ClientTLS actions_tls = 1;
-  // The gRPC listener using the edge's workload SVID.
-  agentplane.net.peertls.ServerTLSListener rpc_tls = 2 [(buf.validate.field).required = true];
-  // Exact service SVIDs allowed on rpc_tls.
+  // The gRPC listener using the edge's workload SVID. Certificate-less callers reach the operator OIDC gate.
+  agentplane.identity.auth.listener.Listener rpc = 20;
+  // Deprecated: use rpc. CLEANUP(added 2026-12-18): reserve once producers write rpc.
+  agentplane.net.peertls.ServerTLSListener rpc_tls = 2 [deprecated = true];
+  // Exact service SVIDs allowed on the RPC listener.
   repeated string operator_services = 3 [(buf.validate.field).repeated.unique = true];
   string actions_target = 4 [
     (buf.validate.field).required = true,

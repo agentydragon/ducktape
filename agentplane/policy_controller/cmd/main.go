@@ -34,6 +34,8 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/grpc/svidclient"
 	"github.com/agentydragon/ducktape/agentplane/identity/credentials/issuer"
+	// Aliased: agentplane/net/listener is also `listener`.
+	authlistener "github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -139,13 +141,13 @@ func run(c config) error {
 		return err
 	}
 	serverOptions := methods.ServerOptions(0)
-	credentials, err := peertls.ServerTLSListenerFromConfig(s.GetGrpcTls()).Credentials(peertls.PolicyControllerURI)
+	credentials, err := authlistener.ServerCredentialsWithServicesOrLegacy(s.GetRpc(), s.GetGrpcTls(), peertls.PolicyControllerURI)
 	if err != nil {
 		return err
 	}
 	server := grpc.NewServer(append(slices.Clone(serverOptions), grpc.Creds(credentials), observability.GRPCServerOption())...)
 	policypb.RegisterPolicyServiceServer(server, api)
-	rpcListener, err := listener.Open(s.GetGrpcTls().GetListen())
+	rpcListener, err := listener.Open(authlistener.ListenAddressOrLegacy(s.GetRpc(), s.GetGrpcTls()))
 	if err != nil {
 		server.Stop()
 		return err

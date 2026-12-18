@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	harnesshostpb "github.com/agentydragon/ducktape/agentplane/harness_host/harnesshostpb"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	netlistener "github.com/agentydragon/ducktape/agentplane/net/listener"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/observability"
@@ -164,7 +165,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		return atStartupStage("grpc_health_listener", err)
 	}
 	defer healthListener.Close()
-	credentials, err := peertls.ServerTLSListenerFromConfig(settings.GetListenTls()).Credentials(peertls.CentralSamplerURI)
+	credentials, err := listener.ServerCredentialsWithServicesOrLegacy(settings.GetRpc(), settings.GetListenTls(), peertls.CentralSamplerURI)
 	if err != nil {
 		return atStartupStage("grpc_tls_credentials", err)
 	}
@@ -172,7 +173,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 	tlsServer := grpc.NewServer(tlsOptions...)
 	register(tlsServer)
 	healthpb.RegisterHealthServer(tlsServer, healthServer)
-	tlsListener, err := netlistener.Open(settings.GetListenTls().GetListen())
+	tlsListener, err := netlistener.Open(listener.ListenAddressOrLegacy(settings.GetRpc(), settings.GetListenTls()))
 	if err != nil {
 		tlsServer.Stop()
 		return atStartupStage("grpc_tls_listener", err)
