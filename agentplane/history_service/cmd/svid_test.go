@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"testing"
+	"time"
 
 	historypb "github.com/agentydragon/ducktape/agentplane/history_service/api/history/history_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/history_service/api/ingress/journalproof"
@@ -34,6 +35,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // svidConfig configures History with a verified workload listener and its PolicyService peer.
@@ -53,7 +55,7 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 				CommitEntryLimit: proto.Int32(128), CommitByteLimit: proto.Int32(1 << 20), FrameQueueLimit: proto.Int32(16),
 				WriterNamespaces: []string{"test-sandbox-namespace"},
 			},
-			FoldIntervalS: proto.Float64(3600),
+			FoldInterval: durationpb.New(time.Hour),
 		},
 	}
 }

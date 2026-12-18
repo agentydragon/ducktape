@@ -20,10 +20,6 @@ message Settings {
     message: "policy_service.tls.client_uri must be the History Service's"
     expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/history-ingress'"
   };
-  option (buf.validate.message).oneof = {fields: ["request_timeout", "request_timeout_s"]};
-  option (buf.validate.message).oneof = {fields: ["migration_timeout", "migration_timeout_s"]};
-  option (buf.validate.message).oneof = {fields: ["fold_interval", "fold_interval_s"]};
-  option (buf.validate.message).oneof = {fields: ["watch_lease", "watch_lease_s"]};
 
   // Exact component SVIDs granted backend-wide History read access.
   repeated string reader_service_callers = 1 [(buf.validate.field).repeated = {
@@ -39,29 +35,11 @@ message Settings {
     gt: {}
     lte: {seconds: 60}
   }];
-  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
-  double request_timeout_s = 3 [
-    deprecated = true,
-    default = 15,
-    (buf.validate.field).double = {
-      gt: 0
-      lte: 60
-    }
-  ];
   // Defaults to 600s.
   google.protobuf.Duration migration_timeout = 18 [(buf.validate.field).duration = {
     gte: {nanos: 1000000}
     lte: {seconds: 86400}
   }];
-  // Deprecated: use migration_timeout. CLEANUP(added 2026-12-16): remove after producers write migration_timeout (contract PRs).
-  double migration_timeout_s = 4 [
-    deprecated = true,
-    default = 600,
-    (buf.validate.field).double = {
-      gte: 0.001
-      lte: 86400
-    }
-  ];
   // Serves the read API and the journal ingress.
   agentplane.identity.auth.listener.Listener rpc = 5 [(buf.validate.field).required = true];
   // Namespace of Session grants. Empty restricts Identity reads to own Sessions.
@@ -89,15 +67,6 @@ message Settings {
     gte: {nanos: 1}
     lte: {seconds: 9223372036}
   }];
-  // Deprecated: use fold_interval. CLEANUP(added 2026-12-16): remove after producers write fold_interval (contract PRs).
-  double fold_interval_s = 11 [
-    deprecated = true,
-    default = 2,
-    (buf.validate.field).double = {
-      gte: 1e-9
-      lte: 9223372036
-    }
-  ];
   // Maximum linked sequences per raw-history query, independent of API pagination.
   int32 native_frame_read_batch_size = 12 [
     default = 200,
@@ -105,16 +74,13 @@ message Settings {
   ];
   // How long a watch or follow stream lasts before planned renewal. Defaults to 300s.
   google.protobuf.Duration watch_lease = 20 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use watch_lease. CLEANUP(added 2026-12-16): remove after producers write watch_lease (contract PRs).
-  double watch_lease_s = 13 [
-    deprecated = true,
-    default = 300,
-    (buf.validate.field).double.gt = 0
-  ];
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved 14 to 16;
   reserved kubeconfig, resolve_workloads_via_policy_service, database_url;
+  // Retired bare-second durations; the google.protobuf.Duration fields replace them.
+  reserved 3, 4, 11, 13;
+  reserved request_timeout_s, migration_timeout_s, fold_interval_s, watch_lease_s;
 }
 
 // The Session journal ingress's authorization and storage policy. Its RPC shares the service listener.
