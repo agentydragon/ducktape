@@ -319,12 +319,29 @@ the dependency graph.
 
 `ScheduleFrontier.transfer` carries any property of the source list to
 the target if each adjacent inverted independent pair preserves it at
-its current prefix and suffix (`Closed`). For a runner, include legality
-and agreement with the source result. The caller still owes
-[alignment (R)](PLAN.md#stage-r) of both installed schedules and their
-occurrence IDs, and [effect laws (E)](PLAN.md#stage-e) for the supplied
-footprints at every reached prefix. In particular, justify enabledness
-and equality of both pair executions there.
+its current prefix and suffix (`Closed`). The test-only
+[ProjectedSchedule.common](Operations/ProjectedSchedule.lean) carries
+three facts: each list permutes the source occurrences, respects the
+dependency edges and gives the source result. Permutation lets us use
+laws restricted to source IDs. [SemanticCut.indexed](Operations/SemanticCut.lean)
+derives enabledness at the current cut from legality and the absence of
+an edge from the first row to the second.
+
+The caller supplies a legal source, rules out such edges for inverted
+independent pairs and establishes the initial invariant. Supply
+[effect laws (E)](PLAN.md#stage-e) for successful prefix steps and equal
+pair results at enabled cuts, separately for each runner and bound.
+[Alignment (R)](PLAN.md#stage-r) must transport the two real runs to
+the same occurrence map and start. Whole scopes need not be equal.
+
+[Both runners](Operations/SemanticCutTest.lean) refute checking pairs
+only at the initial state. In `var y = x & z; var x = 1; var z = 1;`,
+the first row commutes with either write in isolation at that state.
+After moving the write to `x` first, crossing the write to `z` changes
+`y` from 0 to 1. Also, exchanging `throw 7` and `var x = 1 & 1` can
+leave different stores on the same throw, or exhaust fuel instead of
+throwing. Compare the full outcomes. Run `semantic_cut_test`,
+`semantic_cut_axioms_test` and `projected_schedule_axioms_test`.
 
 An in-module proof missed an import failure: callers could not unfold
 `Closed` or `Independent`. Both definitions are now exposed.
