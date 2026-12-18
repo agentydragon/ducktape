@@ -441,6 +441,9 @@ in
     # Steam library mount (virtio1) must be user-writable; the fresh ext4 root
     # is created root:root, so chown it after the mount lands.
     "d /games 0755 agentydragon users -"
+    # Alloy WAL volume (virtio9): alloy-nixos runs as root without CAP_DAC_OVERRIDE,
+    # so it can create its state dirs only if root owns the mount root.
+    "d /var/lib/alloy-node 0755 root root -"
     # Dedicated cache volume mount and bind-mount targets.
     "d /var/cache/agentydragon 0755 agentydragon users -"
     "d /var/cache/agentydragon/sccache 0755 agentydragon users -"
