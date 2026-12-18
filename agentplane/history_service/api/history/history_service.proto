@@ -137,11 +137,15 @@ message ReadSessionEventsRequest {
   string session_id = 1;
   uint64 after_cursor = 2;
   uint32 limit = 3;
+  // Empty reads the full journal. Otherwise limit counts matching entries only.
+  // Filtered reads omit settlements and still report removed ranges across the
+  // scanned window. Older servers may return all kinds.
+  repeated EventKind kinds = 4;
 }
 
 message ReadSessionEventsResponse {
   uint64 last_cursor = 1;
-  // Runner entries in ascending cursor order. A cursor missing between them, between
+  // Runner entries in ascending cursor order. For unfiltered reads, a cursor missing between them, between
   // after_cursor and the first of them, or after the last of them when the page returns fewer
   // entries than its limit, is covered by a range of one of `settlements` or of `removed`.
   repeated .agentplane.proto.EventEntry entries = 2;

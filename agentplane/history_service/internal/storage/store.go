@@ -878,18 +878,24 @@ func mergeFeedState(next, prior *historypb.SessionFeedState) error {
 
 // ReadPage reads the prefix watermark and lifecycle from the same history-row snapshot.
 func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readPage(ctx, sessionID, afterCursor, limit)
+	return s.ReadPageKinds(ctx, sessionID, afterCursor, limit, nil)
 }
 
 // ReadFoldPage returns the canonical event representation. The fold ignores
 // boundary records.
 func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
-	return s.readPage(ctx, sessionID, afterCursor, limit)
+	return s.ReadPageKinds(ctx, sessionID, afterCursor, limit, nil)
 }
 
-func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
+// ReadPageKinds filters before loading raw entries or decompressing blocks.
+func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
 	if limit < 1 || limit > 1000 {
 		return nil, invalid("history page")
+	}
+	for _, kind := range kinds {
+		if !validEventKind(kind) {
+			return nil, invalid("history event kind")
+		}
 	}
 	// Settlement replaces entries with their range in one commit. A page must never see both.
 	var page *historypb.ReadSessionEventsResponse
@@ -911,7 +917,7 @@ func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		}
 		page = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
 		through := afterCursor
-		references, err := eventReferences(ctx, tx, sessionID, afterCursor, lastCursor, nil, limit, false)
+		references, err := eventReferences(ctx, tx, sessionID, afterCursor, lastCursor, kinds, limit, false)
 		if err != nil {
 			return err
 		}
@@ -924,8 +930,10 @@ func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 		if len(page.Entries) > 0 {
 			through = page.Entries[len(page.Entries)-1].Cursor
 		}
-		if page.Settlements, err = readSettlements(ctx, tx, sessionID, afterCursor, through); err != nil {
-			return err
+		if len(kinds) == 0 {
+			if page.Settlements, err = readSettlements(ctx, tx, sessionID, afterCursor, through); err != nil {
+				return err
+			}
 		}
 		// A short page reaches the end of the prefix, where the last cursors may be removed ones.
 		removalWindowEnd := lastCursor

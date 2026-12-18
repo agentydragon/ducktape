@@ -566,6 +566,23 @@ func TestObservationWindowAccountsForRemovedPrefix(t *testing.T) {
 	}
 }
 
+func TestFilteredPageCountsMatchesAndReportsOnlyActualRemovals(t *testing.T) {
+	db := testDB(t)
+	store := NewStore(db, Options{})
+	id := opened(t, store)
+	appendEntries(t, store, id, entry(1), nativeEntry(2, "first"), entry(3), nativeEntry(4, "second"), entry(5))
+	removeEntries(t, db, id, 3, 5)
+	kinds := []historypb.EventKind{historypb.EventKind_EVENT_KIND_NATIVE}
+	page, err := store.ReadPageKinds(t.Context(), id, 0, 1, kinds)
+	if err != nil || !slices.Equal(cursors(page), []uint64{2}) || page.LastCursor != 5 || len(page.Removed) != 0 {
+		t.Fatalf("first filtered page: %v, %v", page, err)
+	}
+	page, err = store.ReadPageKinds(t.Context(), id, 2, 2, kinds)
+	if err != nil || !slices.Equal(cursors(page), []uint64{4}) || !slices.Equal(rangeBounds(page.Removed), [][2]uint64{{3, 3}, {5, 5}}) {
+		t.Fatalf("short filtered page: %v, %v", page, err)
+	}
+}
+
 func TestRemovedCursorsAreReportedWhereAPageReachesThem(t *testing.T) {
 	db := testDB(t)
 	store := NewStore(db, Options{})

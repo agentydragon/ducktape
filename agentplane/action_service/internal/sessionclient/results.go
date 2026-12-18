@@ -187,6 +187,15 @@ func ReadTurns(ctx context.Context, history historypb.HistoryServiceClient, requ
 		pageAfter := after
 		events, readErr := history.ReadSessionEvents(ctx, &historypb.ReadSessionEventsRequest{
 			SessionId: sessionID.String(), AfterCursor: after, Limit: limit,
+			// Keep in sync with TurnProjection.Add. Older History replicas
+			// return all kinds; Add ignores unrelated observations.
+			Kinds: []historypb.EventKind{
+				historypb.EventKind_EVENT_KIND_HARNESS_USER_MESSAGE_CONFIRMED,
+				historypb.EventKind_EVENT_KIND_TURN_STARTED,
+				historypb.EventKind_EVENT_KIND_ITEM_STARTED,
+				historypb.EventKind_EVENT_KIND_ITEM_COMPLETED,
+				historypb.EventKind_EVENT_KIND_TURN_COMPLETED,
+			},
 		})
 		if readErr != nil {
 			if ctx.Err() != nil {
