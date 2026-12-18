@@ -27,17 +27,17 @@ def Request.dispatch (a : Request w) : M w Val :=
   Machine.call (a.spare + 3) a.callee .undef a.args
 
 /-- Each step uses the remaining bound, including nested calls. -/
-inductive Reached (a : Request w) : Nat → Config → State w → Prop where
-  | here : Reached a (a.spare + 4) a.config a.state
+inductive StepsTo (remaining : Nat) (target : Config) (endState : State w) : Nat → Config → State w → Prop where
+  | here : StepsTo remaining target endState remaining target endState
   | next {n : Nat} {c c' : Config} {s t : State w}
       (running : c.stop? = (none : Option (M w Ret)))
       (moved : step (Machine.hooks w n) c s = .ok c' t)
-      (later : Reached a n c' t) : Reached a (n + 1) c s
+      (later : StepsTo remaining target endState n c' t) : StepsTo remaining target endState (n + 1) c s
 
 variable {a : Request w} {fuel : Nat} {cfg : Config} {s : State w}
 
-theorem Reached.run (h : Reached a fuel cfg s) :
-    Machine.run fuel cfg s = Machine.run (a.spare + 4) a.config a.state := by
+theorem StepsTo.run (h : StepsTo remaining target endState fuel cfg s) :
+    Machine.run fuel cfg s = Machine.run remaining target endState := by
   induction h with
   | here => rfl
   | @next n c _ start _ running moved _ ih =>
@@ -45,6 +45,11 @@ theorem Reached.run (h : Reached a fuel cfg s) :
     change (step (Machine.hooks w n) c >>= Machine.run n) start = _
     simp only [M.bind_apply, moved]
     exact ih
+
+abbrev Reached (a : Request w) := StepsTo (a.spare + 4) a.config a.state
+
+theorem Reached.run (h : Reached a fuel cfg s) :
+    Machine.run fuel cfg s = Machine.run (a.spare + 4) a.config a.state := StepsTo.run h
 
 theorem Reached.initializer {env : Env} {x : Name} {f : Expr} {args : List Expr}
     (h : Reached a fuel (.stmt env (.decl .const x (.call f args)), []) s) :
@@ -82,19 +87,38 @@ def boundary : (n : Nat) → (c : Config) → (s : State w) →
     some ⟨⟨env, x, callee, args, t, n⟩, .here⟩
   | _, _, _ => none
 
-def locate : (n : Nat) → (c : Config) → (s : State w) →
-    Except String { a : Request w // Reached a n c s }
-  | 0, _, _ => throw "initializer exhausted fuel"
-  | n + 1, c, t => do
-    if let some hit := boundary (n + 1) c t then return hit
+/-- A failed operand may throw or stop before reaching the requested frame.
+Keep the result of the steps already taken. -/
+inductive Search (P : Type) (fuel : Nat) (c : Config) (s : State w) where
+  | found (value : P)
+  | ended (reason : String) (result : Res w Ret) (ran : Machine.run fuel c s = result)
+
+def searchWith {α : Type} {ticks : α → Nat} {target : α → Config} {finish : α → State w}
+    (recognize : ∀ n c s, Option {a : α // StepsTo (ticks a) (target a) (finish a) n c s})
+    : (n : Nat) → (c : Config) → (s : State w) →
+    Search {a : α // StepsTo (ticks a) (target a) (finish a) n c s} n c s
+  | 0, _, _ => .ended "initializer exhausted fuel" .fuel rfl
+  | n+1, c, s => Id.run do
+    if let some a := recognize (n+1) c s then return .found a
     match running : c.stop? (W := w) with
-    | some _ => throw "initializer stopped before dispatch"
+    | some stop => return .ended "initializer stopped before dispatch" (stop s) (by rw [Machine.run, running])
     | none =>
-      match moved : step (Machine.hooks w n) c t with
-      | .ok c' u =>
-        let ⟨found, later⟩ ← locate n c' u
-        return ⟨found, .next running moved later⟩
-      | _ => throw "initializer step failed"
+      have next : Machine.run (n+1) c s = (step (Machine.hooks w n) c s).bindM (Machine.run n) := by
+        rw [Machine.run, running]; exact M.bind_result _ _ _
+      match moved : step (Machine.hooks w n) c s with
+      | .ok c' t =>
+        match searchWith recognize n c' t with
+        | .found ⟨a, later⟩ => return .found ⟨a, .next running moved later⟩
+        | .ended why result ran => return .ended why result (by simpa only [moved, Res.bindM, ran] using next)
+      | .throw v t => return .ended "initializer step failed" (.throw v t) (by rw [next, moved]; rfl)
+      | .unknown why t => return .ended "initializer step failed" (.unknown why t) (by rw [next, moved]; rfl)
+      | .fuel => return .ended "initializer step failed" .fuel (by rw [next, moved]; rfl)
+      | .violated p => return .ended "initializer step failed" (.violated p) (by rw [next, moved]; rfl)
+
+def locate (n : Nat) (c : Config) (s : State w) : Except String {a : Request w // Reached a n c s} :=
+  match searchWith boundary n c s with
+  | .found a => .ok a
+  | .ended why _ _ => .error why
 
 open CoreJS.LinkedBehavior
 

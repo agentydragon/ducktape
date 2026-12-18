@@ -148,4 +148,132 @@ def check [DecidableEq α] (compare : Compare W) (p : Protocol Reply α) :
 
 end CoreJS.InteractivePath
 
+namespace CoreJS.InteractivePath.Schedule
+
+variable {W : World}
+
+inductive Reply where
+  | production
+  | returned (v : Primitive)
+  | raised (v : Primitive)
+
+abbrev Tree (W : World) := Path W Reply Unit
+
+def follow {α : Type} (m : M W α) (k : α → State W → Tree W) (s : State W) : Tree W :=
+  match m s with
+  | .ok a t => k a t
+  | .throw v t => .finish (.throw v t)
+  | .unknown why t => .finish (.unknown why t)
+  | .fuel => .finish .fuel
+  | .violated promise => .finish (.violated promise)
+
+/-- Only paths ending normally or in a modeled user throw can witness
+the ordinary execution. Invalid plans and unresolved branches have no rule. -/
+inductive Runs : Tree W → Res W Unit → Prop where
+  | ok {s} : Runs (.finish (.ok () s)) (.ok () s)
+  | raised {v : Val} {s} (user : v.engineError = false) : Runs (.finish (.throw v s)) (.throw v s)
+  | ask {e s k next result} (hit : k Reply.production = some next) (tail : Runs next result) :
+      Runs (.ask e s k) result
+
+theorem follow_runs {α : Type} {s : State W} {m : M W α} {k : α → State W → Tree W}
+    {result : Res W Unit} (h : Runs (follow m k s) result)
+    (suffix : α → M W Unit)
+    (resumeProof : ∀ a t, Runs (k a t) result → suffix a t = result) :
+    (m >>= suffix) s = result := by
+  rw [M.bind_apply]
+  unfold follow at h
+  cases hm : m s <;> rw [hm] at h
+  · exact resumeProof _ _ h
+  all_goals cases h <;> rfl
+
+structure PlanCut (rowsRun : List ρ → M w Unit) (rows : List ρ) (s : State w) where
+  event : Event
+  state : State w
+  dispatch : M w Val
+  rest : List ρ
+  resume : M w Val → M w Unit
+  run : rowsRun rows s = (resume dispatch >>= fun _ => rowsRun rest) state
+
+inductive SegmentExit (run : List ρ → M w Unit) (rows : List ρ) (s : State w) where
+  | ended (result : Res w Unit) (ran : run rows s = result)
+  | ask (cut : PlanCut run rows s)
+
+/-- A production reply uses the dispatch from the reached configuration,
+including its residual fuel. Reported primitive replies have no host effects. -/
+def supply (dispatch : M w Val) : Reply → M w Val
+  | .production => dispatch
+  | .returned v => pure v.val
+  | .raised v => throwVal v.val
+
+/-- Each offset is relative to the rows left after the previous request.
+Each row receives the original fuel, including rows after a reported reply. -/
+def traverse {ρ : Type} (run : List ρ → M w Unit)
+    (inspect : ∀ rows s, Nat → Except String (SegmentExit run rows s)) : List Nat → List ρ → State w → Tree w
+  | [], rows, s => .finish (run rows s)
+  | skip :: plan, rows, s =>
+    match inspect rows s skip with
+    | .error why => .finish (.unknown (.model why) s)
+    | .ok (.ended result _) => .finish result
+    | .ok (.ask cut) => .ask cut.event cut.state fun reply =>
+      some (follow (cut.resume (supply cut.dispatch reply)) (fun _ => traverse run inspect plan cut.rest) cut.state)
+
+private theorem finish_eq {x r : Res w Unit} (h : Runs (.finish x) r) : x = r := by
+  cases h <;> rfl
+
+/-- Following production replies recovers the given execution on the whole list. -/
+theorem traverse_runs {run : List ρ → M w Unit}
+    {inspect : ∀ rows s, Nat → Except String (SegmentExit run rows s)} {plan : List Nat} {rows : List ρ} {s : State w}
+    (h : Runs (traverse run inspect plan rows s) result) : run rows s = result := by
+  induction plan generalizing rows s with
+  | nil => exact finish_eq h
+  | cons skip plan ih =>
+    cases found : inspect rows s skip with
+    | error why => simp only [traverse, found] at h; cases h
+    | ok view =>
+      cases view with
+      | ended r ran => exact ran.trans (finish_eq (by simpa only [traverse, found] using h))
+      | ask cut =>
+        simp only [traverse, found] at h
+        cases h with
+        | ask hit remaining =>
+          cases hit
+          rw [cut.run]
+          exact follow_runs remaining (fun _ => run cut.rest) (fun _ _ tail => ih tail)
+
+/-- Production is mandatory even if a protocol lists only counterfactual
+replies. A gap on the actual handler path cannot be hidden by the list. -/
+def protocol (answers : Event → List Reply) (globals : List Val) (cells : List Addr) :
+    Protocol Reply Unit where
+  answers := fun e => .production :: answers e
+  resultRoots := fun _ => []
+  publicRoots := globals
+  publicCells := cells
+
+/-- Verify exports before forcing either path. Both producers use the same
+public cells and must account for every reply admitted by the protocol. -/
+def checkExported (left right : Option (List (Name × Addr))) (depth : Nat) (compare : Compare W)
+    (answers : Event → List Reply) (globals : List Val) (x y : Unit → Tree W)
+    (pack : ∀ names, left = some names → (∃ ns, right = some ns ∧ names.Perm ns) →
+      Related (protocol answers globals (names.map Prod.snd)) (x ()) (y ()) → α) : Except String α := do
+  match hl : left, hr : right with
+  | some names, some ns =>
+    let .isTrue same := (inferInstance : Decidable (names.Perm ns)) | throw "changed entry bindings"
+    let ⟨pair⟩ ← check compare (protocol answers globals (names.map Prod.snd)) depth (x ()) (y ())
+    return pack names hl ⟨ns, hr, same⟩ pair
+  | _, _ => throw "entry did not link"
+
+theorem productionBranch {answers globals cells} {a b : Tree W}
+    (h : Related (protocol answers globals cells) a b) :
+    ∃ x y, Runs a x ∧ Runs b y ∧
+      Related (protocol answers globals cells) (.finish x) (.finish y) := by
+  induction h with
+  | ok seen => exact ⟨_, _, .ok, .ok, .ok seen⟩
+  | raised user seen => exact ⟨_, _, .raised user, .raised user, .raised user seen⟩
+  | ask seen live present next ih =>
+    obtain ⟨a, b, ha, hb⟩ := present .production (by simp [protocol])
+    obtain ⟨x, y, hx, hy, ends⟩ := ih .production (by simp [protocol]) a b ha hb
+    exact ⟨x, y, .ask ha hx, .ask hb hy, ends⟩
+
+end CoreJS.InteractivePath.Schedule
+
 end

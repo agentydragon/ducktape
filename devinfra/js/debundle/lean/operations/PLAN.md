@@ -215,7 +215,7 @@ flowchart LR
 ### Parallel work
 
 The initial workloads and controls have already guided A3–A5 and F3.
-The wider A1 and A2 audits gate V. T2 can proceed while R2 waits for
+The wider A1 and A2 audits gate V. T3 can proceed while R2 waits for
 universal call and registration proofs. For R6, investigate the domain
 and the transfer argument in parallel; require both before replacement.
 
@@ -378,18 +378,20 @@ other callers of each law.
       from 21 to 9. [Record and property checks](https://github.com/agentydragon/ducktape/pull/26121)
       removed the last nine. They check machine thresholds, throws and
       changed state and audit exchange proofs over full linked schedules.
-- [ ] **T2** Retire indirect calls through `InteractiveSchedule` and
+- [x] **T2** Retire indirect calls through `InteractiveSchedule` and
       source replay. [DispatchBudgetTest](https://github.com/agentydragon/ducktape/pull/26123)
       now checks reached requests at unequal budgets and guards against
       the old schedule. [Source replay](https://github.com/agentydragon/ducktape/pull/26131)
-      checks the reached receiver. Cover all reply branches and exported
-      cells in `InteractivePathTest`. Guard both the library and test runner.
+      checks the reached receiver. [Interactive paths](Operations/InteractivePath.lean)
+      now check exported cells and every admitted reply on the machine.
+      A [build guard](BUILD.bazel) covers the library and test runner.
 - [ ] **T3** Preserve the [finite plan contract](ENGINEERING_LOG.md#2026-12-17-finite-request-plans)
       before retiring the recursive interaction proof. Independently
-      locate each side's requests and preserve actual exits between them.
-      Include empty plans, expression statements and abrupt completion.
-      Prove the production branch for every supported plan before draining
-      jobs. Keep the generic proof until its replacement covers that domain.
+      chosen offsets now use one [traversal](../EsmSplit/CoreJS/InteractivePath.lean).
+      Both runners prove their production branch before draining jobs,
+      including empty plans and abrupt completion. Determine which clients
+      require the recursive fuel convention before removing its theorem.
+      Equal budgets can give different results even for a literal.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit

@@ -42,20 +42,23 @@ def boundary : (c : Config) → Option { a : CallSite // c = a.config }
 
 /-- Keep the actual residual budget even if it cannot unwind a throw
 or finish an assignment. All execution after the hook uses normal steps. -/
-def CallSite.resume (a : CallSite) (n : Nat) (reply : M w Val) : M w Flow :=
-  (Next.over [a.use.frame] <$> guarded (do give (.val (← reply)))) >>=
+def Use.resume (use : Use) (n : Nat) (reply : M w Val) : M w Flow :=
+  (Next.over [use.frame] <$> guarded (do give (.val (← reply)))) >>=
     Machine.run n >>= Ret.flow?
 
+abbrev CallSite.resume (a : CallSite) := @Use.resume w a.use
+
+theorem Use.resume_eq (use : Use) (n : Nat) (reply : M w Val) :
+    use.resume (n+3) reply = (reply >>= use.accept) := by
+  cases use with
+  | bindResult env x => exact MachineSites.applyCall env x reply n
+  | discard =>
+    funext s
+    simp only [resume, frame, accept, map_eq_pure_bind, guarded, attempt, M.bind_apply]
+    cases reply s <;> rfl
+
 theorem CallSite.resume_eq (a : CallSite) (n : Nat) (reply : M w Val) :
-    a.resume (n+3) reply = (reply >>= a.use.accept) := by
-  cases a with
-  | mk use f args =>
-    cases use with
-    | bindResult env x => exact MachineSites.applyCall env x reply n
-    | discard =>
-      funext s
-      simp only [resume, Use.frame, Use.accept, map_eq_pure_bind, guarded, attempt, M.bind_apply]
-      cases reply s <;> rfl
+    a.resume (n+3) reply = (reply >>= a.use.accept) := a.use.resume_eq n reply
 
 /-- A prefix that ran out of fuel or stopped is data, never an open
 request. The hook budget is captured only after all arguments return. -/
