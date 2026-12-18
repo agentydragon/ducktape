@@ -6,6 +6,7 @@ exports_files(
         "martianoff_rules_lean_proof_gates.patch",
         "rules_tf_check_terraform_mirror.patch",
         "rules_tf_check_tofu_mirror.patch",
+        "aspect_rules_lint_eslint10_formatter.patch",
         "aspect_rules_lint_no_external_touch.patch",
         "aspect_rules_js_proto_include_roots.patch",
         "aspect_rules_ts_proto_include_roots.patch",
