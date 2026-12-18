@@ -58,7 +58,7 @@ print(f"UNMAPPED but ext4 has data (reads as zeros): {lost.sum()} blocks ({lost.
 d = np.diff(np.concatenate(([0], leak.astype(np.int8), [0])))
 starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
 runs = ends - starts
-buckets = Counter()
+buckets: Counter[str] = Counter()
 for r in runs:
     buckets["1" if r == 1 else "2-15" if r < 16 else "16-1023 (1-64 MiB)" if r < 1024 else ">=1024 (>=64 MiB)"] += int(
         r
