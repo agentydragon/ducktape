@@ -7,7 +7,7 @@ from collections.abc import Mapping, Set
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
-from google.protobuf import struct_pb2
+from google.protobuf import duration_pb2, struct_pb2
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
@@ -46,9 +46,9 @@ _HEALTH_PORT = 8081
 _TLS_PORT = 8083
 # Per replica, and the service holds no other database connections.
 _DATABASE_CONNECTIONS = 8
-_BINDING_SWEEP_INTERVAL_SECONDS = 60
+_BINDING_SWEEP_INTERVAL = duration_pb2.Duration(seconds=60)
 # Bounds each Sandbox check, which answers a grant, revocation or registration request.
-_ENVIRONMENT_SERVICE_TIMEOUT_SECONDS = 15
+_ENVIRONMENT_SERVICE_TIMEOUT = duration_pb2.Duration(seconds=15)
 _BINDING_EXPIRY_METRIC = "agentplane_policy_binding_expiry_overdue_seconds"
 _OVERDUE_SECONDS = 300
 _STARTUP_PERIOD_SECONDS = 5
@@ -145,11 +145,11 @@ class PolicyController(Construct):
             },
             environment_service=config_pb2.EnvironmentServicePeer(
                 target=environment_service.environments_service(namespace).authority,
-                request_timeout_s=_ENVIRONMENT_SERVICE_TIMEOUT_SECONDS,
+                request_timeout=_ENVIRONMENT_SERVICE_TIMEOUT,
                 tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=POLICY_CONTROLLER_URI),
             ),
             database_max_connections=_DATABASE_CONNECTIONS,
-            binding_sweep_interval_seconds=_BINDING_SWEEP_INTERVAL_SECONDS,
+            binding_sweep_interval=_BINDING_SWEEP_INTERVAL,
         )
         self.crossplane_provider_agentplane = crossplane_provider_agentplane
         settings_file = SettingsFile(

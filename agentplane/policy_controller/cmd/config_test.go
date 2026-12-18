@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -18,7 +19,7 @@ import (
 func requiredSettings() map[string]any {
 	return map[string]any{
 		"policy_namespace": "policies", "subject_namespaces": []string{"agents", "tools"},
-		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval_seconds": 60,
+		"accounts_namespace": "accounts", "database_max_connections": 8, "binding_sweep_interval": "60s",
 		"grpc_tls": map[string]any{
 			"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key",
 		},
@@ -27,7 +28,7 @@ func requiredSettings() map[string]any {
 }
 
 func environmentServicePeer(serverURI, clientURI string, timeoutSeconds float64) map[string]any {
-	return map[string]any{"target": "environments.test.invalid:8082", "request_timeout_s": timeoutSeconds, "tls": map[string]any{
+	return map[string]any{"target": "environments.test.invalid:8082", "request_timeout": fmt.Sprintf("%gs", timeoutSeconds), "tls": map[string]any{
 		"ca_file": "/run/test-ca/ca.crt", "server_uri": serverURI, "cert_file": "/run/test-svid/tls.crt",
 		"key_file": "/run/test-svid/tls.key", "client_uri": clientURI,
 	}}
@@ -457,17 +458,17 @@ func TestDatabaseSettingsAreValidatedTogether(t *testing.T) {
 func TestBindingSweepIntervalIsRequiredAndBounded(t *testing.T) {
 	for _, seconds := range []int{0, -1, 3601} {
 		settings := requiredSettings()
-		settings["binding_sweep_interval_seconds"] = seconds
+		settings["binding_sweep_interval"] = fmt.Sprintf("%ds", seconds)
 		writeSettings(t, settings)
 		if _, err := loadConfig(); err == nil {
-			t.Fatalf("started with binding_sweep_interval_seconds %d", seconds)
+			t.Fatalf("started with binding_sweep_interval %ds", seconds)
 		}
 	}
 	settings := requiredSettings()
-	delete(settings, "binding_sweep_interval_seconds")
+	delete(settings, "binding_sweep_interval")
 	writeSettings(t, settings)
 	if _, err := loadConfig(); err == nil {
-		t.Fatal("started without binding_sweep_interval_seconds")
+		t.Fatal("started without binding_sweep_interval")
 	}
 }
 

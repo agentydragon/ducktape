@@ -13,12 +13,12 @@ import (
 // durationSettings is requiredSettings with the sweep interval and EnvironmentService timeout entries replaced.
 func durationSettings(sweep, timeout map[string]any) map[string]any {
 	settings := requiredSettings()
-	delete(settings, "binding_sweep_interval_seconds")
+	delete(settings, "binding_sweep_interval")
 	for key, value := range sweep {
 		settings[key] = value
 	}
 	peer := environmentServicePeer(peertls.SandboxControllerURI, peertls.PolicyControllerURI, 0)
-	delete(peer, "request_timeout_s")
+	delete(peer, "request_timeout")
 	for key, value := range timeout {
 		peer[key] = value
 	}

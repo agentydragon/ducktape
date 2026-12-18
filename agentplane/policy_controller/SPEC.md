@@ -240,7 +240,7 @@ three-segment workload URIs:
 - A Certificate carries its registration's UID in an annotation, not an owner reference, and is
   swept with its Secret once that registration is revoked.
 
-A registration change wakes the leader's issuer at once; `binding_sweep_interval_seconds` bounds a
+A registration change wakes the leader's issuer at once; `binding_sweep_interval` bounds a
 missed wakeup. A store first started on an empty database serves no registrations from earlier
 installs: each writer registers its workloads again, under new credential IDs.
 

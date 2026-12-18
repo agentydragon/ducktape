@@ -11,7 +11,7 @@ import grpc
 import pytest
 import pytest_bazel
 from cdk8s import App, Chart
-from google.protobuf import json_format
+from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
 from agentplane.grpc.calls import dial
@@ -84,7 +84,7 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
         writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         claim_owner_kinds={GATEWAY_SESSIONS_URI: config_pb2.CLAIM_OWNER_KIND_SESSION},
         database_max_connections=4,
-        binding_sweep_interval_seconds=60,
+        binding_sweep_interval=duration_pb2.Duration(seconds=60),
     )
     provider = provider_config_pb2.Settings(
         policy_service=peertls_config_pb2.PolicyServicePeer(

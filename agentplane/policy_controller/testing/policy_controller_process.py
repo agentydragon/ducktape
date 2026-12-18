@@ -16,7 +16,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import grpc
-from google.protobuf import json_format, struct_pb2
+from google.protobuf import duration_pb2, json_format, struct_pb2
 from kubernetes_asyncio import client as k8s_client
 from kubernetes_asyncio.config import new_client_from_config
 from python.runfiles import Runfiles
@@ -294,7 +294,7 @@ async def policy_controller(
             policy_manager_services=[POLICY_MANAGER_URI],
             environment_service=environments[0] if environments is not None else None,
             database_max_connections=4,
-            binding_sweep_interval_seconds=60,
+            binding_sweep_interval=duration_pb2.Duration(seconds=60),
         )
         config = directory / "policy-controller.yaml"
         config.write_text(json_format.MessageToJson(settings, preserving_proto_field_name=True))

@@ -27,7 +27,7 @@ _TRUSTING_TLS = _TLS | {"client_ca_file": "/test/client-ca.crt"}
 def _environment_service(server_uri: str = SANDBOX_CONTROLLER_URI, client_uri: str = POLICY_CONTROLLER_URI) -> Any:
     return {
         "target": "environments.test.invalid:8082",
-        "request_timeout_s": 5,
+        "request_timeout": "5s",
         "tls": {
             "ca_file": "/test/ca.crt",
             "server_uri": server_uri,
@@ -46,7 +46,7 @@ def _settings(**overrides: Any) -> config_pb2.Settings:
         "grpc_tls": _TLS,
         "environment_service": _environment_service(),
         "database_max_connections": 8,
-        "binding_sweep_interval_seconds": 60,
+        "binding_sweep_interval": "60s",
     }
     for key, value in overrides.items():
         if value is None:
@@ -127,8 +127,8 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
     [
         pytest.param({"database_max_connections": None}, id="no connection limit"),
         pytest.param({"database_max_connections": 101}, id="connection limit too high"),
-        pytest.param({"binding_sweep_interval_seconds": 0}, id="sweep interval too low"),
-        pytest.param({"binding_sweep_interval_seconds": 3601}, id="sweep interval too high"),
+        pytest.param({"binding_sweep_interval": "0s"}, id="sweep interval too low"),
+        pytest.param({"binding_sweep_interval": "3601s"}, id="sweep interval too high"),
         pytest.param({"subject_namespaces": ["Agents"]}, id="invalid namespace name"),
         # kubernetes_enabled defaults to true.
         pytest.param({"environment_service": None}, id="Kubernetes mode without environment_service"),
