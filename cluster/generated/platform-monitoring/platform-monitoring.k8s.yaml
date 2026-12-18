@@ -143,18 +143,36 @@ spec:
       rules:
         - alert: AgentplaneNotificationProviderUnavailable
           annotations:
-            description: No provider replica reports a complete Dispatcher snapshot. Check replicas, Dispatcher connectivity and OTLP ingestion.
+            description: No provider replica reports a complete Dispatcher snapshot. Check replicas and Dispatcher connectivity.
             summary: No ready github subscription watch
-          expr: (max(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/notifications"}) or vector(0)) == 0
+          expr: max(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/notifications"}) == 0
           for: 5m
           labels:
             provider: github
             severity: warning
         - alert: AgentplaneNotificationProviderUnavailable
           annotations:
-            description: No provider replica reports a complete Dispatcher snapshot. Check replicas, Dispatcher connectivity and OTLP ingestion.
+            description: No provider replica reports a complete Dispatcher snapshot. Check replicas and Dispatcher connectivity.
             summary: No ready actions subscription watch
-          expr: (max(agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions"}) or vector(0)) == 0
+          expr: max(agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions"}) == 0
+          for: 5m
+          labels:
+            provider: actions
+            severity: warning
+        - alert: AgentplaneNotificationProviderTelemetryMissing
+          annotations:
+            description: No readiness samples from any replica. Check the provider deployment, OTLP export and metrics ingestion.
+            summary: Missing github subscription watch metrics
+          expr: absent(agentplane_notification_provider_watch_ready{provider="github",job="agentplane/notifications"})
+          for: 5m
+          labels:
+            provider: github
+            severity: warning
+        - alert: AgentplaneNotificationProviderTelemetryMissing
+          annotations:
+            description: No readiness samples from any replica. Check the provider deployment, OTLP export and metrics ingestion.
+            summary: Missing actions subscription watch metrics
+          expr: absent(agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions"})
           for: 5m
           labels:
             provider: actions

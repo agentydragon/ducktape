@@ -39,17 +39,29 @@ _CLIENT_CERTIFICATE_EXPIRY = [
 ]
 
 _WATCH = "agentplane_notification_provider_watch_ready"
+_PROVIDER_JOBS = (("github", "notifications"), ("actions", "actions"))
 _PROVIDER_ALERTS = [
     *[
         Rule.alert(
             "AgentplaneNotificationProviderUnavailable",
-            f'(max({_WATCH}{{provider="{provider}",job="agentplane/{job}"}}) or vector(0)) == 0',
+            f'max({_WATCH}{{provider="{provider}",job="agentplane/{job}"}}) == 0',
             for_="5m",
             labels={"severity": "warning", "provider": provider},
             summary=f"No ready {provider} subscription watch",
-            description="No provider replica reports a complete Dispatcher snapshot. Check replicas, Dispatcher connectivity and OTLP ingestion.",
+            description="No provider replica reports a complete Dispatcher snapshot. Check replicas and Dispatcher connectivity.",
         )
-        for provider, job in (("github", "notifications"), ("actions", "actions"))
+        for provider, job in _PROVIDER_JOBS
+    ],
+    *[
+        Rule.alert(
+            "AgentplaneNotificationProviderTelemetryMissing",
+            f'absent({_WATCH}{{provider="{provider}",job="agentplane/{job}"}})',
+            for_="5m",
+            labels={"severity": "warning", "provider": provider},
+            summary=f"Missing {provider} subscription watch metrics",
+            description="No readiness samples from any replica. Check the provider deployment, OTLP export and metrics ingestion.",
+        )
+        for provider, job in _PROVIDER_JOBS
     ],
     Rule.alert(
         "AgentplaneNotificationDecisionStalled",
