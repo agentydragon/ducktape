@@ -62,6 +62,11 @@ private def testMatchColon : IO Unit := do
 def main : IO Unit := do
   testMatchColon
   testMultilineFlow
+  let quoted ← IO.ofExcept <| Yaml.parse <| String.intercalate "\n" [
+    "'it''s: # a key': [\"a\\\" ] # b\",",
+    "  'c'' ] # d'] # outside"]
+  check (quoted == .mapping #[("it's: # a key", .sequence #[.scalar "a\" ] # b", .scalar "c' ] # d"])])
+    "escaped quotes exposed a mapping separator, flow delimiter or comment"
   match Yaml.parse "value: [alpha,\n  beta\n" with
   | .error _ => pure ()
   | .ok _ => throw (IO.userError "accepted an unterminated multiline flow collection")
