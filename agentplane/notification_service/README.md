@@ -219,9 +219,8 @@ all attempts, including those whose subscription changed before the worker could
 
 To enable GitHub ingestion, set `github.app` with its `app_id` and any non-default provider settings in YAML
 alongside both Secret-backed environment variables below. Setting the App without its credentials fails
-validation. Retention settings alone leave ingestion disabled. Deprecated form: the same provider settings flat under
-`github` beside `github.app_id`, with the retired number-of-units durations and `wake_mode` string; a file sets
-`app` or the flat form, never both.
+validation. Retention settings alone leave ingestion disabled. The retired flat App settings under `github` (beside
+the old `github.app_id`) get the unknown-key warning and leave ingestion disabled.
 
 - `AGENTPLANE_NOTIFICATIONS_GITHUB__PRIVATE_KEY`: PEM App private key.
 - `AGENTPLANE_NOTIFICATIONS_GITHUB__WEBHOOK_SECRET`: random webhook signing secret, at least 16 characters.
@@ -267,7 +266,7 @@ commit directly. It needs its own App coverage.
 The [provider](internal/sources/github/provider.go) schedules the earliest of subject repair,
 selected resource repair, mergeability settling and explicit retries. Each successful read
 starts its own repair interval. Followers of the same PR share a jitter of up to 20% of
-`github.pr_repair_interval_seconds`. The interval defaults to `github.freshness_seconds` and
+`github.app.pr_repair_interval`. The interval defaults to `github.app.freshness` and
 must be at least that long. See the [settings schema](config.proto)
 for bounds and the [deployment](../../cluster/cdk8s/agentplane/notifications.py) for staging values.
 
@@ -285,8 +284,8 @@ recovered observations. Migration 49 starts existing PR watches at activation, s
 when an older writer could have delivered a comment without recording its version. New watches
 start at creation. To stop polling, roll back to the migration 48 writer with the schema in place.
 
-Ordinary and periodic PR reconciliation share `github.pr_api_requests_per_hour` and
-`github.pr_api_request_burst` across replicas per installation. App-authenticated installation
+Ordinary and periodic PR reconciliation share `github.app.pr_api_requests_per_hour` and
+`github.app.pr_api_request_burst` across replicas per installation. App-authenticated installation
 lookups have a separate App budget. Token mints and subsequent pages count against their scope.
 An admitted multi-page read can borrow future credit to finish. GitHub's rate-limit reset and
 `Retry-After` suspend requests within that scope.
@@ -329,8 +328,8 @@ reschedules them.
 
 ### GitHub API transport overrides
 
-The `github` settings also own `api_url` (default `https://api.github.com`),
-`request_timeout_s` (default 5, positive and finite), and `api_version` (default `2022-11-28`).
+The `github.app` settings also own `api_url` (default `https://api.github.com`),
+`request_timeout` (default 5s, positive), and `api_version` (default `2022-11-28`).
 Set them in deployment YAML. Restart the service after changes.
 HTTP(S) mock endpoints and REST path prefixes such as `/api/v3` are supported. URLs with
 embedded credentials, query strings or fragments are rejected; redirects remain disabled.
@@ -349,10 +348,10 @@ waiting for the worker. Only committed receipts survive a restart.
 
 Check the [staging settings](../../cluster/cdk8s/agentplane/notifications.py) per replica.
 Workers (`source_workers`), gRPC and webhooks share the database pool (`database_max_open`,
-`database_max_idle`). Under `github`, `webhook_concurrency` limits active requests through the
+`database_max_idle`). Under `github.app`, `webhook_concurrency` limits active requests through the
 response. Up to `webhook_queue_size` more can wait before a body read. A zero or omitted size
-rejects overflow immediately. The wait consumes up to `webhook_queue_wait_ms` of the total
-`webhook_timeout_ms` budget.
+rejects overflow immediately. The wait consumes up to `webhook_queue_wait` of the total
+`webhook_timeout` budget.
 
 Under `agentplane_notifications_github_webhook_`, compare `attempts_total` with `accepted_total`
 (outcomes `new`, `duplicate`, `ping`) and `failures_total` by reason. Short bursts can fall between

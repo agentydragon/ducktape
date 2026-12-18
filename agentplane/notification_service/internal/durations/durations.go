@@ -19,10 +19,6 @@ func DispatcherRequestTimeout(s *notificationconfig.SessionDispatcher) time.Dura
 	return orDefault(s.GetRequestTimeout(), 15*time.Second)
 }
 
-func GitHubRequestTimeout(s *notificationconfig.GitHub) time.Duration {
-	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
-}
-
 // FactsKeptIndefinitely reports whether delivery facts are never cleaned up.
 func FactsKeptIndefinitely(s *notificationconfig.GitHub) bool {
 	return s.GetRetention().GetFacts().GetIndefinite() != nil
@@ -43,27 +39,7 @@ func RawBodyRetention(s *notificationconfig.GitHub) time.Duration {
 	return orDefault(s.GetRetention().GetRawBodies().GetDuration(), 72*time.Hour)
 }
 
-func Freshness(s *notificationconfig.GitHub) time.Duration {
-	return protosettings.Duration(s.GetFreshness(), s.GetFreshnessSeconds(), time.Second)
-}
-
-// PRRepairInterval inherits Freshness when unset, for settings files from before PR repair.
-func PRRepairInterval(s *notificationconfig.GitHub) time.Duration {
-	if s.GetPrRepairInterval() == nil && s.PrRepairIntervalSeconds == nil {
-		return Freshness(s)
-	}
-	return protosettings.Duration(s.GetPrRepairInterval(), s.GetPrRepairIntervalSeconds(), time.Second)
-}
-
-func WebhookQueueWait(s *notificationconfig.GitHub) time.Duration {
-	return protosettings.Duration(s.GetWebhookQueueWait(), s.GetWebhookQueueWaitMs(), time.Millisecond)
-}
-
-func WebhookTimeout(s *notificationconfig.GitHub) time.Duration {
-	return protosettings.Duration(s.GetWebhookTimeout(), s.GetWebhookTimeoutMs(), time.Millisecond)
-}
-
-// The GitHub App's durations; an absent one takes the default its deprecated flat field had.
+// The GitHub App's durations; an absent one takes its default.
 
 func AppRequestTimeout(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetRequestTimeout(), 5*time.Second)

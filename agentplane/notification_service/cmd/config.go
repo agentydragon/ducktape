@@ -11,13 +11,10 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
@@ -47,7 +44,7 @@ func loadConfig() (config, error) {
 	}
 	c := config{
 		settings:            &settings,
-		githubApp:           githubApp(settings.GetGithub()),
+		githubApp:           settings.GetGithub().GetApp(),
 		databaseURL:         os.Getenv(databaseURLSecretEnv),
 		githubPrivateKey:    os.Getenv(settingPrefix + "GITHUB__PRIVATE_KEY"),
 		githubWebhookSecret: os.Getenv(settingPrefix + "GITHUB__WEBHOOK_SECRET"),
@@ -61,49 +58,6 @@ func loadConfig() (config, error) {
 // githubEnabled is whether the settings configure the GitHub App; a github block holding only retention does not.
 func (c config) githubEnabled() bool {
 	return c.githubApp != nil
-}
-
-// githubApp is github.app, else one built from the deprecated flat App fields when github.app_id is set, with their
-// defaults made explicit; nil when neither configures the App.
-// CLEANUP(added 2026-12-17): return github.app alone once the flat App fields are reserved.
-func githubApp(github *notificationconfig.GitHub) *notificationconfig.GitHubApp {
-	if app := github.GetApp(); app != nil {
-		return app
-	}
-	if github == nil || github.AppId == nil {
-		return nil
-	}
-	return &notificationconfig.GitHubApp{
-		AppId:                github.AppId,
-		AsyncReceipts:        proto.Bool(github.GetAsyncReceipts()),
-		WakePolicy:           legacyWakePolicy(github).Enum(),
-		ApiUrl:               proto.String(github.GetApiUrl()),
-		RequestTimeout:       durationpb.New(durations.GitHubRequestTimeout(github)),
-		ApiVersion:           proto.String(github.GetApiVersion()),
-		Freshness:            durationpb.New(durations.Freshness(github)),
-		PrRepairInterval:     durationpb.New(durations.PRRepairInterval(github)),
-		PrApiRequestsPerHour: proto.Int32(github.GetPrApiRequestsPerHour()),
-		PrApiRequestBurst:    proto.Int32(github.GetPrApiRequestBurst()),
-		MaxBodyBytes:         proto.Int32(github.GetMaxBodyBytes()),
-		WebhookConcurrency:   proto.Int32(github.GetWebhookConcurrency()),
-		WebhookQueueSize:     proto.Int32(github.GetWebhookQueueSize()),
-		WebhookQueueWait:     durationpb.New(durations.WebhookQueueWait(github)),
-		WebhookTimeout:       durationpb.New(durations.WebhookTimeout(github)),
-	}
-}
-
-var legacyWakePolicies = map[string]notificationconfig.WakeMode{
-	"app":      notificationconfig.WakeMode_WAKE_MODE_APP,
-	"shadow":   notificationconfig.WakeMode_WAKE_MODE_SHADOW,
-	"targeted": notificationconfig.WakeMode_WAKE_MODE_TARGETED,
-}
-
-// legacyWakePolicy is the flat wake_policy, else the deprecated wake_mode string.
-func legacyWakePolicy(github *notificationconfig.GitHub) notificationconfig.WakeMode {
-	if github.WakePolicy != nil {
-		return github.GetWakePolicy()
-	}
-	return legacyWakePolicies[github.GetWakeMode()]
 }
 
 func (c config) policyService() identitycache.Peer {
@@ -133,7 +87,7 @@ func (c config) validate() error {
 	}
 	if !c.githubEnabled() {
 		if c.githubPrivateKey != "" || c.githubWebhookSecret != "" {
-			return errors.New("the GitHub App's Secrets require github.app_id")
+			return errors.New("the GitHub App's Secrets require github.app")
 		}
 		return nil
 	}

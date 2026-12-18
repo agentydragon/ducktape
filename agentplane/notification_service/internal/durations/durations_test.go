@@ -44,75 +44,19 @@ func violatedRules(t *testing.T, document string) []string {
 	return rules
 }
 
-func section(block, body string) string {
-	if block == "" {
-		return body
-	}
-	return block + ":\n  " + body
-}
-
-func TestEachDurationTakesTheDurationFormOrTheNumberItReplaces(t *testing.T) {
-	for _, tc := range []struct {
-		block, rulePrefix          string
-		field, value               string
-		legacyField, legacyValue   string
-		outOfRange, outOfRangeRule string
-		resolve                    func(*notificationconfig.Settings) time.Duration
-		want                       time.Duration
-	}{
-		{
-			"github", "github", "request_timeout", `"2.5s"`, "request_timeout_s", "2.5", `"0s"`, "duration.gt",
-			func(s *notificationconfig.Settings) time.Duration { return GitHubRequestTimeout(s.GetGithub()) }, 2500 * time.Millisecond,
-		},
-		{
-			"github", "github", "freshness", `"90s"`, "freshness_seconds", "90", `"2h"`, "duration.gte_lte",
-			func(s *notificationconfig.Settings) time.Duration { return Freshness(s.GetGithub()) }, 90 * time.Second,
-		},
-		{
-			"github", "github", "pr_repair_interval", `"1200s"`, "pr_repair_interval_seconds", "1200", `"30s"`, "duration.gte_lte",
-			func(s *notificationconfig.Settings) time.Duration { return PRRepairInterval(s.GetGithub()) }, 20 * time.Minute,
-		},
-		{
-			"github", "github", "webhook_queue_wait", `"175ms"`, "webhook_queue_wait_ms", "175", `"11s"`, "duration.gte_lte",
-			func(s *notificationconfig.Settings) time.Duration { return WebhookQueueWait(s.GetGithub()) }, 175 * time.Millisecond,
-		},
-		{
-			"github", "github", "webhook_timeout", `"9s"`, "webhook_timeout_ms", "9000", `"0s"`, "duration.gte_lte",
-			func(s *notificationconfig.Settings) time.Duration { return WebhookTimeout(s.GetGithub()) }, 9 * time.Second,
-		},
+func TestRequestTimeoutsReadTheDurationOrDefaultTo15s(t *testing.T) {
+	for document, want := range map[string][2]time.Duration{
+		"": {15 * time.Second, 15 * time.Second},
+		"request_timeout: 1.5s\nsession_dispatcher:\n  request_timeout: 2.5s\n": {1500 * time.Millisecond, 2500 * time.Millisecond},
 	} {
-		t.Run(tc.rulePrefix+"."+tc.field, func(t *testing.T) {
-			form := section(tc.block, tc.field+": "+tc.value+"\n")
-			legacy := section(tc.block, tc.legacyField+": "+tc.legacyValue+"\n")
-			if got, legacyGot := tc.resolve(decode(t, form)), tc.resolve(decode(t, legacy)); got != tc.want || legacyGot != tc.want {
-				t.Errorf("Duration form = %v, legacy form = %v, want %v", got, legacyGot, tc.want)
-			}
-			bothRule := tc.rulePrefix + "." + tc.field + ".one_form"
-			if rules := violatedRules(t, form); slices.Contains(rules, bothRule) {
-				t.Errorf("the Duration form alone violates %s", bothRule)
-			}
-			both := section(tc.block, tc.field+": "+tc.value+"\n  "+tc.legacyField+": "+tc.legacyValue+"\n")
-			if tc.block == "" {
-				both = tc.field + ": " + tc.value + "\n" + tc.legacyField + ": " + tc.legacyValue + "\n"
-			}
-			if rules := violatedRules(t, both); !slices.Contains(rules, bothRule) {
-				t.Errorf("both forms violate %v, want %s", rules, bothRule)
-			}
-			if rules := violatedRules(t, section(tc.block, tc.field+": "+tc.outOfRange+"\n")); !slices.Contains(rules, tc.outOfRangeRule) {
-				t.Errorf("%s: %s violates %v, want %s", tc.field, tc.outOfRange, rules, tc.outOfRangeRule)
-			}
-		})
+		s := decode(t, document)
+		if got := [2]time.Duration{RequestTimeout(s), DispatcherRequestTimeout(s.GetSessionDispatcher())}; got != want {
+			t.Errorf("%q read as %v, want %v", document, got, want)
+		}
 	}
-}
-
-// The GitHub block's rules relating two durations compare effective values, whichever form sets each.
-func TestGitHubDurationRelationsMixForms(t *testing.T) {
-	for _, tc := range []struct{ body, rule string }{
-		{"webhook_queue_wait: 10s\n  webhook_timeout_ms: 5000\n", "github.webhook_deadlines"},
-		{"pr_repair_interval: 120s\n", "github.pr_repair_interval"},
-	} {
-		if rules := violatedRules(t, "github:\n  "+tc.body); !slices.Contains(rules, tc.rule) {
-			t.Errorf("%q violates %v, want %s", tc.body, rules, tc.rule)
+	for _, document := range []string{"request_timeout: 0s\n", "session_dispatcher:\n  request_timeout: 0s\n"} {
+		if rules := violatedRules(t, document); !slices.Contains(rules, "duration.gt") {
+			t.Errorf("%q violates %v, want duration.gt", document, rules)
 		}
 	}
 }
