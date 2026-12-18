@@ -63,16 +63,6 @@ _TALOS_LOG_LISTEN_ADDRESS = "127.0.0.1:13333"
 # Promtail's measured page-cache headroom; never reinstate its etcd-starving 128Mi cap
 # (2026_06_19 incident).
 _NODE_RESOURCES = container_resources(cpu="120m", memory="768Mi", memory_limit="2304Mi")
-# CLEANUP(added 2026-12-17): Remove `_REPLACED`, `_after_replaced` and their uses once no Pod of
-#   alloy-node, alloy-journal or vector-talos-logs remains (`kubectl get pods -A -l
-#   'app.kubernetes.io/name in (alloy-node,alloy-journal)'` and `-n vector-talos-logs` are empty).
-# The collectors the node-local DaemonSets replaced. A new node-local Pod waits for them to leave its node:
-# they share its WAL, log positions and (on Talos) the log receiver's port.
-_REPLACED = (
-    ("monitoring", {"app.kubernetes.io/name": "alloy-node"}),
-    ("monitoring", {"app.kubernetes.io/name": "alloy-journal"}),
-    ("vector-talos-logs", {"app": "vector-talos-logs"}),
-)
 # Bound on all of optiplex's addresses, its fixed LAN address (`HOME_LAN.optiplex`) among them.
 # The home switch sends here (`home_switch.py`).
 SYSLOG_HOST_PORT = 514
@@ -90,22 +80,6 @@ _CONFIG_ENV = {
     "OTLP_GRPC_LISTEN_ADDRESS": f"0.0.0.0:{endpoints.OTLP_GRPC.pod_port}",
     "OTLP_HTTP_LISTEN_ADDRESS": f"0.0.0.0:{endpoints.OTLP_HTTP.pod_port}",
 }
-
-
-def _after_replaced() -> k8s.Affinity:
-    """Keep a node-local Pod Pending until no replaced collector runs on its node."""
-    return k8s.Affinity(
-        pod_anti_affinity=k8s.PodAntiAffinity(
-            required_during_scheduling_ignored_during_execution=[
-                k8s.PodAffinityTerm(
-                    label_selector=k8s.LabelSelector(match_labels=labels),
-                    namespaces=[namespace],
-                    topology_key="kubernetes.io/hostname",
-                )
-                for namespace, labels in _REPLACED
-            ]
-        )
-    )
 
 
 # What node.alloy, pod-logs.alloy and the monitors they discover read from the API: pods and nodes,
@@ -219,7 +193,6 @@ def _node_collector(
                     dns_policy="ClusterFirstWithHostNet" if host_network else "ClusterFirst",
                     node_selector=dict(node_selector),
                     tolerations=tolerations,
-                    affinity=_after_replaced(),
                     containers=[
                         k8s.Container(
                             name="alloy",
