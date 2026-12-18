@@ -23,12 +23,14 @@ class SandboxControlClient:
         self,
         *,
         control_target: str,
+        host_target: str | None = None,
         request_timeout_s: float,
         channel_credentials: grpc.ChannelCredentials | None = None,
         server_name: str | None = None,
     ) -> None:
         # A template of `{namespace}`: `environments.{namespace}.svc:8082`.
         self.control_target = control_target
+        self.host_target = host_target or control_target
         self.request_timeout_s = request_timeout_s
         self.channel_credentials = channel_credentials
         self.server_name = server_name
@@ -74,6 +76,7 @@ class SandboxControlClient:
             destination,
             lambda channel: call(harness_host_pb2_grpc.HarnessHostStub(channel)),
             request,
+            target=self.host_target,
             timeout_s=timeout_s,
             expected_incarnation_uid=expected_incarnation_uid,
         )
@@ -84,11 +87,12 @@ class SandboxControlClient:
         bind_call: Callable[[grpc.aio.Channel], Callable[..., Awaitable[T]]],
         request: Message,
         *,
+        target: str | None = None,
         timeout_s: float | None,
         expected_incarnation_uid: str | None,
     ) -> T:
         async with dial(
-            self.control_target.format(namespace=destination.target.namespace),
+            (target or self.control_target).format(namespace=destination.target.namespace),
             channel_credentials=self.channel_credentials,
             server_name=self.server_name,
         ) as channel:
@@ -102,9 +106,9 @@ class SandboxControlClient:
     async def list_sessions(
         self, destination: SandboxDestination, *, expected_incarnation_uid: str | None = None
     ) -> list[harness_host_pb2.Session]:
-        """Read live Session-host inventory through Environments, fenced to this Sandbox identity."""
+        """Read live Session-host inventory through the Runtime gateway, fenced to this Sandbox identity."""
         async with dial(
-            self.control_target.format(namespace=destination.target.namespace),
+            self.host_target.format(namespace=destination.target.namespace),
             channel_credentials=self.channel_credentials,
             server_name=self.server_name,
         ) as channel:

@@ -24,7 +24,7 @@ from agentplane.environments.testing.environment_service_process import (
     run_environment_service,
 )
 from agentplane.grpc.calls import ServiceError
-from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI
+from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, GATEWAY_SESSIONS_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
 from agentplane.sandboxes.testing.kubernetes import SandboxCluster
@@ -92,10 +92,11 @@ class TestGatewayContinuity:
         ) as replica:
             replica_client = SandboxControlClient(
                 control_target=replica.target,
+                host_target=replica.runtime_target,
                 request_timeout_s=20,
-                channel_credentials=replica.channel_credentials(APP_URI),
+                channel_credentials=replica.channel_credentials(GATEWAY_SESSIONS_URI),
             )
-            await replica.wait_for_runner(replica_client, sandbox.destination)
+            await replica.wait_for_runner(replica_client, sandbox)
             yield replica
 
     async def test_two_environments_peers_keep_one_runtime_binding_and_active_execution(
@@ -111,8 +112,9 @@ class TestGatewayContinuity:
         gateway_a_client = gateway_service.environment_runtime_client()
         gateway_b_client = SandboxControlClient(
             control_target=sibling_environment_service.target,
+            host_target=sibling_environment_service.runtime_target,
             request_timeout_s=20,
-            channel_credentials=sibling_environment_service.channel_credentials(APP_URI),
+            channel_credentials=sibling_environment_service.channel_credentials(GATEWAY_SESSIONS_URI),
         )
         gateway_a_runner = gateway_a_client.runner(sandbox.destination)
         gateway_b_runner = gateway_b_client.runner(sandbox.destination)
@@ -148,11 +150,12 @@ class TestGatewayContinuity:
 
         async with (
             grpc.aio.secure_channel(
-                gateway_service.environment_service.target,
+                gateway_service.environment_service.runtime_target,
                 gateway_service.environment_service.channel_credentials(CENTRAL_SAMPLER_URI),
             ) as original_channel,
             grpc.aio.secure_channel(
-                sibling_environment_service.target, sibling_environment_service.channel_credentials(CENTRAL_SAMPLER_URI)
+                sibling_environment_service.runtime_target,
+                sibling_environment_service.channel_credentials(CENTRAL_SAMPLER_URI),
             ) as sibling_channel,
             grpc.aio.secure_channel(
                 gateway_service.target, gateway_service.service_credentials(APP_URI)
@@ -286,7 +289,7 @@ class TestGatewayContinuity:
 
             await gateway_service.environment_service.restart(while_stopped=check_environment_a_gap)
             opened.cancel()
-            await gateway_service.environment_service.wait_for_runner(gateway_a_client, sandbox.destination)
+            await gateway_service.environment_service.wait_for_runner(gateway_a_client, sandbox)
             await check_runtime(gateway_a_runner)
             await check_runtime(gateway_b_runner)
             resumed = await resume(executor_a)

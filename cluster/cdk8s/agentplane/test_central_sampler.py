@@ -18,11 +18,11 @@ from more_itertools import one
 from agentplane.env.runtime.harness import Harness
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
+    GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     HISTORY_SERVICE_URI,
     LLM_INGRESS_URI,
     POLICY_CONTROLLER_URI,
-    SANDBOX_CONTROLLER_URI,
 )
 from agentplane.proto import session_pb2
 from agentplane.sampler import config_pb2
@@ -183,7 +183,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
             chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
         ]
     assert config["context_compatibility_groups"] == expected_context_groups
-    assert config["runtime_gateway_default"] is True
+    assert config["gateway"]["target"].startswith("runtime-gateway.")
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
     assert llm_connection["base_url"] == f"https://{llm_service.authority}"
@@ -192,7 +192,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     mounts = {PurePosixPath(m["mountPath"]): volumes[m["name"]] for m in container["volumeMounts"]}
     for tls, server_uri in (
         (config["history_tls"], HISTORY_SERVICE_URI),
-        (config["gateway"]["tls"], SANDBOX_CONTROLLER_URI),
+        (config["gateway"]["tls"], GATEWAY_RUNTIME_PROXY_URI),
         (llm_connection["tls"], LLM_INGRESS_URI),
     ):
         assert tls["server_uri"] == server_uri

@@ -28,7 +28,6 @@ go_library(
         "//agentplane/sampler/internal/toolcontract",
         "//agentplane/sampler/internal/tooloutput",
         "//agentplane/sampler/protocol",
-        "//agentplane/sandboxes/environmentruntimeclient",
         "@com_github_google_uuid//:uuid",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//credentials/insecure",

@@ -16,8 +16,8 @@ import "google/protobuf/struct.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig";
 
 message Settings {
-  // Route all new Executor sessions through the standalone Runtime gateway, including for future Environments.
-  bool runtime_gateway_default = 86;
+  reserved 86;
+  reserved runtime_gateway_default;
   reserved 85;
   reserved runtime_gateway_canary_uids;
 
@@ -293,7 +293,7 @@ message Settings {
     shutdown_budget_seconds, lease_seconds;
 }
 
-// The Gateway or Environments Runtime proxy that relays executor RPCs.
+// The Runtime gateway that relays executor RPCs.
 message Gateway {
   option (buf.validate.message).cel = {
     id: "gateway.caller"
@@ -302,8 +302,8 @@ message Gateway {
   };
   option (buf.validate.message).cel = {
     id: "gateway.server"
-    message: "gateway tls server_uri must name the Gateway or Environments Runtime proxy listener"
-    expression: "this.tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+    message: "gateway tls server_uri must name the Runtime gateway listener"
+    expression: "this.tls.server_uri == 'spiffe://agentplane/runtime-proxy'"
   };
 
   // A fixed address; placeholders are not supported.

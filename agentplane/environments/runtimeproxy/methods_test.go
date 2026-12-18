@@ -41,7 +41,7 @@ func bearing(t *testing.T, token string) context.Context {
 
 func TestEveryRPCRefusesLegacyBearerCallers(t *testing.T) {
 	f := newSandboxFixture(t)
-	g := f.newServer(t, peertls.CentralSamplerURI)
+	g := f.newServer(t)
 	methods := serverMethods(t, g)
 	connection := serveServer(t, g, registerStandIns)
 	for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
@@ -71,9 +71,9 @@ func TestUnauthorizedExecutorCallerCannotReadEnvironmentFailureState(t *testing.
 	if err := f.rows.WriteStatus(t.Context(), sandbox); err != nil {
 		t.Fatal(err)
 	}
-	g := f.newServer(t, peertls.CentralSamplerURI)
+	g := f.newServer(t)
 	connection := grpcmethods.Serve(t, serverMethods(t, g), func(server *grpc.Server) {
-		executorpb.RegisterExecutorServer(server, &executorServer{server: g})
+		executorpb.RegisterExecutorServer(server, &executorServer{server: &Gateway{}})
 	})
 	stream, err := executorpb.NewExecutorClient(connection).OpenSession(bearing(t, ""), &executorpb.OpenSessionRequest{
 		Scope: &executorpb.ExecutionScope{
@@ -108,11 +108,9 @@ func TestCheckpointedLauncherWithIncarnationRoutesAsSuspended(t *testing.T) {
 
 func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 	f := newSandboxFixture(t)
-	g := f.newServer(t, peertls.CentralSamplerURI)
+	g := f.newServer(t)
 	g.config.RuntimeReaders = []string{peertls.AppURI, peertls.NotificationsURI}
-	g.config.SessionServices = []string{peertls.SessionsURI}
 	g.config.ControllerServices = []string{peertls.SandboxControllerURI}
-	g.config.ExecutorServices = []string{peertls.CentralSamplerURI}
 	server := serveServer(t, g, registerStandIns)
 	for _, actor := range proxyCallers {
 		t.Run(actor, func(t *testing.T) {
@@ -124,7 +122,7 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 					case environmentruntimepb.EnvironmentRuntime_GetStatus_FullMethodName:
 						allowed = actor == peertls.AppURI || actor == peertls.NotificationsURI
 					case harnesshostpb.HarnessHost_ListSessions_FullMethodName:
-						allowed = actor == peertls.AppURI || actor == peertls.SessionsURI || actor == peertls.NotificationsURI
+						allowed = actor == peertls.SessionsURI
 					case harnesshostpb.HarnessHost_RestoreHandoff_FullMethodName, harnesshostpb.HarnessHost_InspectHandoff_FullMethodName, harnesshostpb.HarnessHost_FenceSession_FullMethodName, harnesshostpb.HarnessHost_CreateSession_FullMethodName, harnesshostpb.HarnessHost_SubmitInput_FullMethodName, harnesshostpb.HarnessHost_ChangeModel_FullMethodName, harnesshostpb.HarnessHost_ChangeReasoningEffort_FullMethodName, harnesshostpb.HarnessHost_InterruptTurn_FullMethodName, harnesshostpb.HarnessHost_WatchSessions_FullMethodName:
 						allowed = actor == peertls.SessionsURI
 					case environmentruntimepb.EnvironmentRuntime_Quiesce_FullMethodName, environmentruntimepb.EnvironmentRuntime_PrepareSuspend_FullMethodName, environmentruntimepb.EnvironmentRuntime_ResumeAdmission_FullMethodName:
@@ -150,44 +148,13 @@ func TestRuntimeProxyServiceRolesStayMethodScoped(t *testing.T) {
 	}
 }
 
-func TestHarnessHostListSessionsIncludesConfiguredReadersAndSessionCallers(t *testing.T) {
-	f := newSandboxFixture(t)
-	g := f.newServer(t)
-	g.config.RuntimeReaders = []string{peertls.AppURI, peertls.SessionsURI}
-	g.config.SessionServices = []string{peertls.SessionsURI}
-	connection := serveServer(t, g, registerStandIns)
-	var list grpcmethods.Method
-	for _, method := range grpcmethods.Of(harnesshostpb.HarnessHost_ServiceDesc) {
-		if method.Name == harnesshostpb.HarnessHost_ListSessions_FullMethodName {
-			list = method
-			break
-		}
-	}
-	if list.Name == "" {
-		t.Fatal("HarnessHost.ListSessions method not found")
-	}
-	for _, actor := range []string{peertls.AppURI, peertls.NotificationsURI, peertls.SessionsURI} {
-		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-		err := list.Call(ctx, grpcmethods.AsCaller(connection, actor))
-		cancel()
-		want := codes.PermissionDenied
-		if actor == peertls.AppURI || actor == peertls.SessionsURI {
-			want = codes.Unimplemented
-		}
-		if status.Code(err) != want {
-			t.Errorf("HarnessHost.ListSessions actor=%s: %v, want %s", actor, err, want)
-		}
-	}
-}
-
 func TestEmptyServiceGrantsAdmitNobody(t *testing.T) {
 	f := newSandboxFixture(t)
 	g := f.newServer(t)
 	g.config.RuntimeReaders = nil
-	g.config.SessionServices = nil
 	g.config.ControllerServices = nil
 	connection := serveServer(t, g, registerStandIns)
-	for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc, harnesshostpb.HarnessHost_ServiceDesc, executorpb.Executor_ServiceDesc} {
+	for _, desc := range []grpc.ServiceDesc{environmentruntimepb.EnvironmentRuntime_ServiceDesc} {
 		for _, method := range grpcmethods.Of(desc) {
 			for _, actor := range proxyCallers {
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

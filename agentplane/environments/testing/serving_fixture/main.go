@@ -126,11 +126,6 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if runtimeProxy != nil {
-		if err := server.AddFixtureGateway(split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_SESSION_CALLERS")), split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS"))); err != nil {
-			return err
-		}
-	}
 	return server.Start(ctx)
 }
 

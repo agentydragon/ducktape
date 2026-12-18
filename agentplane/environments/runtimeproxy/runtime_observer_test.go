@@ -282,7 +282,7 @@ func startProxyClient(t *testing.T, g *Server) environmentruntimepb.EnvironmentR
 func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	t.Helper()
 	f := newSandboxFixture(t)
-	g := f.newServer(t, peertls.CentralSamplerURI)
+	g := f.newServer(t)
 	g.config.RunnerSecurity = peertls.Security{Mode: mode}
 	runtimeSecurity := peertls.Security{Mode: mode}
 	if mode == peertls.MutualTLS {
@@ -317,7 +317,7 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 	if runtime.calls.Load() != 1 {
 		t.Fatal("Runtime call did not reach server")
 	}
-	publicConn := serveServer(t, g, g.RegisterGateway)
+	publicConn := serveServer(t, g, assignedGateway(t, connection).RegisterGateway)
 	execCtx, stopExec := context.WithTimeout(grpcmethods.Caller(t.Context(), peertls.CentralSamplerURI), 5*time.Second)
 	defer stopExec()
 	exec, err := executorpb.NewExecutorClient(publicConn).OpenSession(execCtx, &executorpb.OpenSessionRequest{
@@ -386,25 +386,21 @@ func testRuntimeObserver(t *testing.T, mode peertls.SecurityMode) {
 
 func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) {
 	f := newSandboxFixture(t)
-	g := f.newServer(t, peertls.CentralSamplerURI)
-	server := &executorServer{server: g}
+	identity := &sandboxreader.Identity{Namespace: f.namespace, Name: f.sandbox.Name, Uid: string(f.sandbox.UID)}
+	c := &runtimeConnection{identity: identity, podUID: string(f.pod.UID), bootID: "boot", ended: make(chan struct{}), destination: runtimeDestination{identity: identity, podUID: string(f.pod.UID), peerURI: "test-peer", target: "localhost:9090"}}
+	gateway := assignedGateway(t, c)
+	server := &executorServer{server: gateway}
 	scope := &executorpb.ExecutionScope{
 		Destination: &identitypb.SandboxDestination{
 			Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.sandbox.Name, Uid: string(f.sandbox.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.sandbox.Name},
 		},
 		ExpectedIncarnationUid: "previous-incarnation", SessionId: "sampler-session",
 	}
-	setConnection := func(podUID string) {
-		g.connections.accept(&runtimeConnection{
-			identity: &sandboxreader.Identity{Namespace: f.namespace, Name: f.sandbox.Name, Uid: string(f.sandbox.UID)},
-			podUID:   podUID, ended: make(chan struct{}),
-		})
-	}
-	setConnection("previous-incarnation")
+	c.bootID = "previous-boot"
 
 	_, _, _, err := server.executionConnection(t.Context(), scope, false)
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("stale execution scope = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.Unavailable {
+		t.Fatalf("stale execution scope = %v, want Unavailable", err)
 	}
 	for _, detail := range status.Convert(err).Details() {
 		if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
@@ -416,7 +412,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	if _, _, _, err := server.executionConnection(t.Context(), unbound, true); status.Code(err) != codes.Unavailable {
 		t.Fatalf("unbound open used stale Runtime holder: %v", err)
 	}
-	setConnection(string(f.pod.UID))
+	c.bootID = "boot"
 	if _, connection, stop, err := server.executionConnection(t.Context(), unbound, true); err != nil {
 		t.Fatalf("unbound open did not resolve current Runtime: %v", err)
 	} else {
@@ -440,10 +436,10 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 	}
 
 	for _, test := range []struct {
-		name   string
-		scope  *executorpb.ExecutionScope
-		mutate func(*sandboxapi.Sandbox)
-		code   codes.Code
+		name     string
+		scope    *executorpb.ExecutionScope
+		withdraw bool
+		code     codes.Code
 	}{
 		{name: "invalid scope", scope: &executorpb.ExecutionScope{Destination: scope.Destination, SessionId: scope.SessionId}, code: codes.InvalidArgument},
 		{name: "foreign Sandbox", scope: &executorpb.ExecutionScope{
@@ -451,19 +447,12 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 				Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.sandbox.Name, Uid: "another-sandbox"}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.sandbox.Name},
 			},
 			ExpectedIncarnationUid: scope.ExpectedIncarnationUid, SessionId: scope.SessionId,
-		}, code: codes.NotFound},
-		{name: "unavailable incarnation", scope: scope, mutate: func(sandbox *sandboxapi.Sandbox) {
-			sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-			sandbox.Status.Incarnation = nil
 		}, code: codes.Unavailable},
+		{name: "withdrawn assignment", scope: scope, withdraw: true, code: codes.Unavailable},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if test.mutate != nil {
-				sandbox := f.sandbox.DeepCopy()
-				test.mutate(sandbox)
-				if err := f.rows.WriteStatus(t.Context(), sandbox); err != nil {
-					t.Fatal(err)
-				}
+			if test.withdraw {
+				delete(gateway.observer.assignments, identity.Uid)
 			}
 			_, _, _, err := server.executionConnection(t.Context(), test.scope, false)
 			if status.Code(err) != test.code {
@@ -473,7 +462,7 @@ func TestExecutionConnectionOnlySignalsVerifiedIncarnationChanges(t *testing.T) 
 				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
 					t.Fatalf("rejected request carried a rebind detail: %v", detail)
 				}
-				if test.name == "invalid scope" || test.name == "foreign Sandbox" {
+				if test.name == "invalid scope" {
 					if _, ok := detail.(*executorpb.ExecutionEnvironmentFailure); ok {
 						t.Fatalf("unverified destination carried environment state: %v", detail)
 					}
@@ -493,89 +482,6 @@ func TestRemovingOldConnectionKeepsItsSuccessor(t *testing.T) {
 	connections.remove(old, errSupersededConnection)
 	if current, err := connections.holder(identity.Uid); err != nil || current != successor {
 		t.Fatalf("removing an old observer removed its successor: %v, %+v", err, current)
-	}
-}
-
-func TestExecutionConnectionReportsVerifiedEnvironmentFailures(t *testing.T) {
-	for _, test := range []struct {
-		name       string
-		state      executorpb.ExecutionEnvironmentFailure_State
-		code       codes.Code
-		newSession bool
-		mutate     func(*sandboxFixture) error
-	}{
-		{
-			name: "suspended", state: executorpb.ExecutionEnvironmentFailure_STATE_SUSPENDED, code: codes.Unavailable,
-			mutate: func(f *sandboxFixture) error {
-				sandbox := f.sandbox.DeepCopy()
-				sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-				sandbox.Status.Incarnation = nil
-				return f.rows.WriteStatus(t.Context(), sandbox)
-			},
-		},
-		{
-			name: "starting", state: executorpb.ExecutionEnvironmentFailure_STATE_STARTING, code: codes.Unavailable,
-			mutate: func(f *sandboxFixture) error {
-				sandbox := f.sandbox.DeepCopy()
-				sandbox.Status.Incarnation = nil
-				return f.rows.WriteStatus(t.Context(), sandbox)
-			},
-		},
-		{
-			name: "not ready", state: executorpb.ExecutionEnvironmentFailure_STATE_NOT_READY, code: codes.Unavailable,
-			mutate: func(f *sandboxFixture) error {
-				pod := f.pod.DeepCopy()
-				pod.Status.Conditions[0].Status = corev1.ConditionFalse
-				_, err := api.Clientset.CoreV1().Pods(f.namespace).UpdateStatus(t.Context(), pod, metav1.UpdateOptions{})
-				return err
-			},
-		},
-		{
-			name: "quiescing admission", state: executorpb.ExecutionEnvironmentFailure_STATE_QUIESCING, code: codes.FailedPrecondition,
-			newSession: true,
-			mutate: func(f *sandboxFixture) error {
-				sandbox := f.sandbox.DeepCopy()
-				sandbox.Status.OperatingMode = sandboxapi.OperatingModeSuspended
-				sandbox.Status.StopStage = observedstate.StopStageQuiescing
-				return f.rows.WriteStatus(t.Context(), sandbox)
-			},
-		},
-		{
-			name: "control route unavailable", state: executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE, code: codes.Unavailable,
-		},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			f := newSandboxFixture(t)
-			if test.mutate != nil {
-				if err := test.mutate(f); err != nil {
-					t.Fatal(err)
-				}
-			}
-			g := f.newServer(t, peertls.CentralSamplerURI)
-			server := &executorServer{server: g}
-			scope := &executorpb.ExecutionScope{
-				Destination: &identitypb.SandboxDestination{
-					Target: &identitypb.EnvironmentTarget{Namespace: f.namespace, Name: f.sandbox.Name, Uid: string(f.sandbox.UID)}, Owner: &identitypb.ServiceAccount{Namespace: f.namespace, Name: f.sandbox.Name},
-				},
-				ExpectedIncarnationUid: string(f.pod.UID), SessionId: "sampler-session",
-			}
-			_, _, _, err := server.executionConnection(t.Context(), scope, test.newSession)
-			if status.Code(err) != test.code {
-				t.Fatalf("execution connection error=%v, want %s", err, test.code)
-			}
-			var failure *executorpb.ExecutionEnvironmentFailure
-			for _, detail := range status.Convert(err).Details() {
-				if candidate, ok := detail.(*executorpb.ExecutionEnvironmentFailure); ok {
-					failure = candidate
-				}
-				if _, ok := detail.(*executorpb.SandboxIncarnationChanged); ok {
-					t.Fatalf("environment failure disclosed a replacement incarnation: %v", detail)
-				}
-			}
-			if failure == nil || failure.GetState() != test.state || failure.GetOutcome() != executorpb.ExecutionEnvironmentFailure_OUTCOME_NOT_DISPATCHED {
-				t.Fatalf("execution environment details=%v, want state %s and not-dispatched", status.Convert(err).Details(), test.state)
-			}
-		})
 	}
 }
 

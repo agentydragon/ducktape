@@ -98,11 +98,12 @@ class DispatcherProcess:
         )
 
     def environment_runtime_client(
-        self, service: str = runtime_transport.APP_URI, *, request_timeout_s: float = 20
+        self, service: str = runtime_transport.GATEWAY_SESSIONS_URI, *, request_timeout_s: float = 20
     ) -> SandboxControlClient:
         """Call Runtime through this explicitly separate Environments listener."""
         return SandboxControlClient(
             control_target=self.environment_service.target,
+            host_target=self.environment_service.runtime_target,
             request_timeout_s=request_timeout_s,
             channel_credentials=self.environment_service.channel_credentials(service),
         )
@@ -185,7 +186,7 @@ async def run_dispatcher(
                 policy_service=policy_controller.peer(runtime_transport.GATEWAY_SESSIONS_URI),
                 rpc=rpc_settings,
                 gateway_tls=environment_service.tls_for(runtime_transport.GATEWAY_SESSIONS_URI),
-                runner_control_target_template=environment_service.target,
+                runner_control_target_template=environment_service.runtime_target,
                 environment_service_target=environment_service.target,
                 dispatcher_service_callers=[runtime_transport.APP_URI],
                 central_sampler=central_sampler,
