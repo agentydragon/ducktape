@@ -25,7 +25,9 @@ modules:
         # Service names are in gRPC method paths.
         - SERVICE_SUFFIX
       ignore_only:
-        # buf splits `GitHub` and wants `GIT_HUB_EVENT_NAME_*`; the values keep `GITHUB_EVENT_NAME_*`.
+        # Only for `GitHubEventName`: buf splits `GitHub` and wants `GIT_HUB_EVENT_NAME_*`; the values keep
+        # `GITHUB_EVENT_NAME_*`. `ignore_only` is per file, so it also covers `SourceFailureKind`, which must
+        # still follow the rule.
         ENUM_VALUE_PREFIX:
           - agentplane/notification_service/api/notifications/notifications.proto
   # Imported protos: the hook links these to the Nix-pinned copies in its temporary workspace
