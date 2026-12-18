@@ -192,15 +192,12 @@ editing a route.
       descheduler only if measured post-right-sizing placement still needs rebalancing.
 - Loki + SeaweedFS S3 (MinIO retired 2026-05; Loki/Tempo/Mimir all point at the
   SeaweedFS S3 gateway on OVH):
-  - [ ] **Host log capture**: Add durable Talos node-level log collection for
-        kernel ring buffer / dmesg-equivalent output plus key host services
-        (`machined`, kubelet, containerd, KubePrism). The 2026-05-31
-        `talos-kimsufi-worker-1` wedge left only pod logs in Loki; once Talos
-        API was wedged, `talosctl logs` and `talosctl dmesg` were unavailable
-        and the kernel evidence did not survive reboot. Prefer a privileged
-        node-local collector that writes to Loki or another durable store with
-        labels for `node`, `boot_id`, `talos_service`, and `source`, independent
-        of `talosctl` availability during an incident.
+  - [ ] **Host log capture**: Talos service and kernel logs reach Loki through
+        `alloy-talos`, independent of `talosctl`
+        (<../cdk8s/monitoring/docs/alloy.md>). Each line carries only `node`; add
+        `boot_id`, `talos_service` and `source` labels so a wedge's last boot can be
+        selected without `| json`. Talos buffers about 5000 lines per service, so a
+        wedge that also cuts the network still loses its final lines.
   - [ ] **Off-site backup of log history**: replicate the OVH SeaweedFS
         buckets to a second location (Cloudflare R2, AWS S3, or a second
         SeaweedFS instance on Proxmox) for disaster recovery. Overlaps with
