@@ -437,12 +437,23 @@ func (r *Driver) execute(ctx context.Context, sessionID string, owner sessionsto
 				timer = time.NewTimer(250 * time.Millisecond)
 				tick = timer.C
 			}
+			// The drain wakes this wait once, so drainReleases can release a Session whose only
+			// work is background handles. Once it has kept the owner for work in flight, that
+			// work's own signals end the wait.
+			var drain <-chan struct{}
+			if !drainContinued {
+				drain = r.slot.Drain()
+			}
 			select {
 			case <-ctx.Done():
 				if timer != nil {
 					timer.Stop()
 				}
 				return activeCommand, ctx.Err()
+			case <-drain:
+				if timer != nil {
+					timer.Stop()
+				}
 			case <-liveDone(live):
 				if timer != nil {
 					timer.Stop()

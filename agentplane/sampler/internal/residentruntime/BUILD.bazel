@@ -46,6 +46,7 @@ go_test(
         "//agentplane/sampler/api:sampler_admin_go_proto",
         "//agentplane/sampler/api:sampler_go_proto",
         "//agentplane/sampler/internal/codemode",
+        "//agentplane/sampler/internal/executionstate",
         "//agentplane/sampler/internal/executor",
         "//agentplane/sampler/internal/providerrequest",
         "//agentplane/sampler/internal/residentruntime/session",
