@@ -342,3 +342,16 @@ test("a static relay keeps the class binding live while its first constructor st
   const { verdict } = runSpec("bindings_class_relay", { config: "write.yaml", chunks, expected: 1 });
   assert.match(verdict.reason, /assignment to imported binding/);
 });
+
+test("a write before const initialization cannot be moved onto an import", async () => {
+  // SetMutableBinding checks initialization before immutability. Moving only
+  // write would turn the direct TDZ binding into an initialized import and
+  // change the caught ReferenceError to TypeError, even though the RHS ran.
+  // Node 22 reports TypeError for both; it is not an oracle for this early write.
+  const { entry } = runSpec("bindings_tdz_writer", { expected: 1 });
+  const api = await import(entry);
+  assert.equal(api.hits, 1);
+  assert.throws(() => api.write(), TypeError);
+  assert.equal(api.hits, 2);
+  assert.equal(api.target, 1);
+});
