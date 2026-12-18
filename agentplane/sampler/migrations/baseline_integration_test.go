@@ -265,9 +265,8 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid=to_regclass('sampler_archived_call')`) != 0 {
 		t.Fatal("old tool call view survived the writer cutover")
 	}
-	bridge := schema
+	bridge := migratetest.Through(t, schema, 59)
 	bridge.GoMigrations = bridge.GoMigrations[:1] // 0059 embeds only the 0057 Go migration.
-	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql", "0062_provider_control_writers.sql", "0063_canonical_provider_control.sql")
 	if err := bridge.Up(t.Context(), db); err != nil {
 		t.Fatalf("bridge binary could not start after the cutover: %v", err)
 	}
