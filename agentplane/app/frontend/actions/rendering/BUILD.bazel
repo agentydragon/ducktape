@@ -541,6 +541,15 @@ agentplane_vitest_test(
 )
 
 agentplane_vitest_test(
+    name = "session_action_presentation_test",
+    srcs = ["session_action_presentation.test.ts"],
+    deps = [
+        ":session_action_presentation",
+        "//:node_modules/vitest",
+    ],
+)
+
+agentplane_vitest_test(
     name = "github_test",
     srcs = ["github/index.test.tsx"],
     deps = [
