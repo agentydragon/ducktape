@@ -25,22 +25,24 @@ from pydantic import BaseModel, TypeAdapter
 _MAPPING = TypeAdapter[dict[str, Any]](dict[str, Any])
 
 
+def _field_names(violation: protovalidate.Violation) -> list[str]:
+    # A message-level rule's violation has no field path.
+    path = violation.proto.field
+    return [] if path is None else [element.field_name for element in path.elements]
+
+
+def _waived(violation: protovalidate.Violation, waive_required: Set[str]) -> bool:
+    names = _field_names(violation)
+    return violation.proto.rule_id == "required" and len(names) == 1 and names[0] in waive_required
+
+
 def _message_dict(message: Message, waive_required: Set[str], *, int64_numbers: bool) -> dict[str, Any]:
     violations = [
-        violation
-        for violation in protovalidate.collect_violations(message)
-        if not (
-            violation.proto.rule_id == "required"
-            and len(violation.proto.field.elements) == 1
-            and violation.proto.field.elements[0].field_name in waive_required
-        )
+        violation for violation in protovalidate.collect_violations(message) if not _waived(violation, waive_required)
     ]
     if violations:
         # Rule IDs and field paths, never values: a setting can be a credential.
-        broken = sorted(
-            f"{'.'.join(element.field_name for element in violation.proto.field.elements)}: {violation.proto.rule_id}"
-            for violation in violations
-        )
+        broken = sorted(f"{'.'.join(_field_names(violation))}: {violation.proto.rule_id}" for violation in violations)
         raise protovalidate.ValidationError(f"invalid {message.DESCRIPTOR.full_name}: {'; '.join(broken)}", violations)
     rendered = MessageToDict(message, preserving_proto_field_name=True)
     return _message([field for field, _ in message.ListFields()], rendered, int64_numbers)
