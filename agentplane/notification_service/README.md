@@ -35,7 +35,7 @@ Session whose prompt names `AGENTPLANE_DESTINATION`, pass `--session ID` or open
 See [CLI credentials and configuration](../docs/agent_cli.md#configuration-and-credentials).
 Retry uncertain creations with the original idempotency key.
 
-The service logs JSON to stderr. `request_timeout_s` (default 15) bounds backend work and each watch
+The service logs JSON to stderr. `request_timeout` (default 15s) bounds backend work and each watch
 write. Watches revalidate credentials and, for workload callers, Session ownership every 15 seconds.
 
 The TLS listener (`rpc.listen_address`) serves native `Notifications` and `grpc.health.v1`.
@@ -83,7 +83,7 @@ The file is the sole source for static settings; other environment variables can
 webhook secret are read explicitly from their Secret-backed environment inputs; the same keys in the file are ignored.
 Configuration changes require a service restart.
 
-The required `session_dispatcher` setting contains a `target` and optional `request_timeout_s`.
+The required `session_dispatcher` setting contains a `target` and optional `request_timeout` (default 15s).
 Its `tls` block verifies the server SPIFFE URI (`spiffe://agentplane/session-dispatcher`)
 and CA, and presents Notifications' exact service SVID through
 `cert_file`, `key_file` and `client_uri`. There is no bearer caller credential, and the Deployment projects no
