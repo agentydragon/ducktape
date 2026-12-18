@@ -64,6 +64,15 @@
     return entries.filter((entry) => entry.id.includes(thread) && entry.id.endsWith("window"));
   }
 
+  function bodyId(windowId: string, ref: { ownerId: string; generation?: string; chunkCount: string }) {
+    // Body keys share the window's account, thread and epoch prefix.
+    const textField = 1; // THREAD_PAYLOAD_FIELD_TEXT
+    return (
+      windowId.slice(0, -"window".length) +
+      JSON.stringify([textField, ref.ownerId, ref.generation ?? "0", ref.chunkCount])
+    );
+  }
+
   function corrupt({ thread, missing }: { thread: string; missing: "legacy" | "interior" }) {
     return edit(async (store) => {
       const saved = await windows(store, thread);
@@ -98,16 +107,18 @@
   Object.assign(window, {
     cacheProbe: {
       corrupt,
-      ready: (thread: string) =>
-        inspect(async (store) => (await windows(store, thread)).some((e) => e.value.rows.length > 1)),
       checkpoint: (thread: string) =>
         inspect(
           async (store) => (await windows(store, thread)).find((e) => e.value.highest !== undefined)?.value.position
         ),
-      populated: (count: number) =>
+      populated: (thread: string) =>
         inspect(async (store) => {
-          const ids = await read(store.getAllKeys());
-          return ids.length >= count && ids.some((id) => typeof id === "string" && id.endsWith("window"));
+          const [saved] = await windows(store, thread);
+          if (!saved || saved.value.highest == null) return false;
+          const ids = new Set(await read(store.getAllKeys()));
+          const refs = saved.value.rows.flatMap(([, row]) => row.item?.textRef ?? []);
+          // The seeded tail has three pages of 30 complete messages.
+          return refs.length >= 90 && refs.every((ref) => ids.has(bodyId(saved.id, ref)));
         }),
       dropBody: ({ thread, item }: { thread: string; item: string }) =>
         edit(async (entries, tx) => {
@@ -116,11 +127,7 @@
           const { id: windowId, value } = saved[0];
           const ref = value.rows.find(([, row]) => row.item?.textRef?.ownerId === item)?.[1].item?.textRef;
           if (!ref) throw new Error("No saved text reference for " + item);
-          // Body keys share the window's account, thread and epoch prefix.
-          const textField = 1; // THREAD_PAYLOAD_FIELD_TEXT
-          const id =
-            windowId.slice(0, -"window".length) +
-            JSON.stringify([textField, ref.ownerId, ref.generation ?? "0", ref.chunkCount]);
+          const id = bodyId(windowId, ref);
           if ((await read(entries.getKey(id))) === undefined) throw new Error("Missing cached revision " + id);
           entries.delete(id);
           tx.objectStore("usage").delete(id);

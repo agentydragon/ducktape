@@ -302,11 +302,11 @@ async def install_cache_probe(page: Page) -> None:
     )
 
 
-async def _reload_from_checkpoint(page: Page, thread: str) -> None:
+async def _reload_from_checkpoint(page: Page, thread: str, ingress: Ingress) -> None:
     checkpoint = await page.wait_for_function("thread => window.cacheProbe.checkpoint(thread)", arg=thread)
     position = await checkpoint.json_value()
     async with page.expect_request(f"**/threads/{thread}/sync/entities?*") as log:
-        await page.reload(wait_until="domcontentloaded")
+        await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
     request = await log.value
     assert request.method == "GET"
     query = parse_qs(urlsplit(request.url).query)
@@ -316,13 +316,12 @@ async def _reload_from_checkpoint(page: Page, thread: str) -> None:
 
 @pytest.mark.parametrize("missing", ["interior", "legacy"])
 async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Navigation, missing: str) -> None:
-    await install_cache_probe(page)
+    await _open_cached_thread(page, navigation)
     threads, _, ingress = navigation
     thread = str(threads[0])
-    await page.goto(f"{ingress.url}/#/threads/{thread}")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
-    await tail.wait_for(state="visible")
-    await page.wait_for_function("thread => window.cacheProbe.ready(thread)", arg=thread)
+    # Stop the app before editing its database so a late checkpoint cannot overwrite the edit.
+    await page.goto(f"{ingress.url}/auth/me")
     await page.evaluate("args => window.cacheProbe.corrupt(args)", {"thread": thread, "missing": missing})
     requests: list[Request] = []
 
@@ -330,7 +329,7 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
         requests.append(request)
 
     page.on("request", record)
-    await page.reload(wait_until="domcontentloaded")
+    await page.goto(f"{ingress.url}/#/threads/{thread}", wait_until="domcontentloaded")
     await tail.wait_for(state="visible")
     assert any(
         request.method == "POST"
@@ -340,8 +339,10 @@ async def test_reload_repairs_incomplete_saved_window(page: Page, navigation: Na
     )
     if missing == "legacy":
         # The fresh checkpoint must replace the old entry despite the compare-and-swap guard.
+        await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=thread)
+        await page.goto(f"{ingress.url}/auth/me")
         requests.clear()
-        await _reload_from_checkpoint(page, thread)
+        await _reload_from_checkpoint(page, thread, ingress)
         await tail.wait_for(state="visible")
         assert not any(
             request.method == "POST"
@@ -356,8 +357,7 @@ async def _open_cached_thread(page: Page, navigation: Navigation) -> None:
     threads, _, ingress = navigation
     await page.goto(f"{ingress.url}/#/threads/{threads[0]}")
     await expect(page.get_by_text("Thread 0 message 129", exact=True)).to_be_visible()
-    # One checkpoint and the 90 complete bodies in the initial window.
-    await page.wait_for_function("() => window.cacheProbe.populated(91)")
+    await page.wait_for_function("thread => window.cacheProbe.populated(thread)", arg=str(threads[0]))
 
 
 async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage, navigation: Navigation) -> None:
@@ -372,8 +372,9 @@ async def test_storage_settings_show_cached_thread_usage(review_view: VisualPage
 
 async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Page, navigation: Navigation) -> None:
     await _open_cached_thread(page, navigation)
-    threads, _, _ = navigation
+    threads, _, ingress = navigation
     thread = threads[0]
+    await page.goto(f"{ingress.url}/auth/me")
     tail = page.get_by_text("Thread 0 message 129", exact=True)
     # Drop one complete revision while leaving its row in the saved window.
     await page.evaluate(
@@ -393,7 +394,7 @@ async def test_disk_cache_resumes_rows_and_reads_only_the_missing_body(page: Pag
 
     await route_once(page, f"**/threads/{thread}/sync/entities?*", hold_log)
     try:
-        await _reload_from_checkpoint(page, str(thread))
+        await _reload_from_checkpoint(page, str(thread), ingress)
         await expect(tail).to_be_visible()
         await expect(page.get_by_text("Thread 0 message 128", exact=True)).to_be_visible()
         assert not any(request.method == "POST" and "/sync/entities?" in request.url for request in requests)
