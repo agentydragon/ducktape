@@ -161,6 +161,7 @@ func (responsesNative) prepare(store content.ReadWriter, snapshot Snapshot, p Pr
 	params := responses.RequestParams{
 		Model: p.Model.GetProviderModel(), Effort: p.SessionEffort,
 		Attribution: p.Attribution, Instructions: snapshot.Instructions, Tools: tools,
+		Store: p.Model.GetResponses().GetStore(),
 	}
 	var body responses.Request
 	if p.Compaction {

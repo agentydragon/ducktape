@@ -372,8 +372,9 @@ or rotating credential file. Agentplane ingress accepts that credential mode or,
 verified LLM ingress server and central sampler client SVID; SVID mode carries the same typed
 Identity and Session delegation without an Authorization header. URLs cannot contain credentials,
 query strings or fragments. Callers cannot select connections. Responses settings declare a
-`lite` or `standard` dialect; Anthropic settings declare native request features and require JSON
-exec. Unknown APIs, mixed API settings and invalid feature combinations are rejected.
+`lite` or `standard` dialect and may set `store: true` to send the Responses `store` field as
+true; requests still carry the full context. Anthropic settings declare native request features
+and require JSON exec. Unknown APIs, mixed API settings and invalid feature combinations are rejected.
 
 The top-level startup failure log identifies the failed operation and error type. Settings
 validation also reports the static setting field and rule. Raw parser, filesystem, database and

@@ -26,6 +26,8 @@ type RequestParams struct {
 	Attribution  protocol.SessionAttribution
 	Items        []Item
 	Tools        protocol.ToolSurface
+	// Store is the route's Responses `store` value.
+	Store bool
 }
 
 func BuildRequest(params RequestParams, dialect Dialect, encoding protocol.ExecEncoding) (Request, error) {
@@ -56,7 +58,7 @@ func BuildRequest(params RequestParams, dialect Dialect, encoding protocol.ExecE
 	}
 	input = append(input, adapted...)
 	body := Request{
-		Model: params.Model, Instructions: protocol.BaseInstructions, Input: input, Stream: true, Store: false,
+		Model: params.Model, Instructions: protocol.BaseInstructions, Input: input, Stream: true, Store: params.Store,
 		PromptCacheKey: params.Attribution.SessionID, ParallelToolCalls: false,
 	}
 	if dialect == DialectLite {
