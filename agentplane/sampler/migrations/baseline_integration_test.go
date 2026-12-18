@@ -720,6 +720,10 @@ func TestRecipeRouteBackfillDecodesOpaqueRequests(t *testing.T) {
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
+	// A restart after the last commit, before Goose records 0067, repeats it.
+	if err := fillRecipeRoutes(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE (api,connection,provider_model,url)=
 			('responses','fixture-retired','fixture-original','https://old.example/v1/responses')`) != 513 ||
 		postgres.Count(t, db, `SELECT count(*) FROM sampler_request_recipe WHERE recipe_id=$1 AND (api,connection,provider_model,url)=

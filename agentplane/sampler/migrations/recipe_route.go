@@ -35,17 +35,26 @@ func fillRecipeRoutes(ctx context.Context, db *sql.DB) error {
 		}
 	}
 	// VALIDATE takes a lock that admits writes. With the check valid, SET NOT NULL skips its scan.
+	// A restart after the final commit but before Goose records it finds the check gone.
 	if _, err := recipeTransaction(ctx, db, func(ctx context.Context, tx *sql.Tx) (bool, error) {
+		var pending bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT FROM pg_constraint
+			WHERE conrelid='sampler_request_recipe'::regclass AND conname='sampler_request_recipe_route_check')`).Scan(&pending); err != nil || !pending {
+			return true, err
+		}
 		_, err := tx.ExecContext(ctx, `ALTER TABLE sampler_request_recipe VALIDATE CONSTRAINT sampler_request_recipe_route_check`)
 		return true, err
 	}); err != nil {
 		return fmt.Errorf("validate provider recipe routes: %w", err)
 	}
 	if _, err := recipeTransaction(ctx, db, func(ctx context.Context, tx *sql.Tx) (bool, error) {
-		_, err := tx.ExecContext(ctx, `ALTER TABLE sampler_request_recipe
+		// One ALTER would drop the check before setting NOT NULL, forcing the scan.
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE sampler_request_recipe
 			ALTER COLUMN api SET NOT NULL, ALTER COLUMN connection SET NOT NULL,
-			ALTER COLUMN provider_model SET NOT NULL, ALTER COLUMN url SET NOT NULL,
-			DROP CONSTRAINT sampler_request_recipe_route_check`)
+			ALTER COLUMN provider_model SET NOT NULL, ALTER COLUMN url SET NOT NULL`); err != nil {
+			return false, err
+		}
+		_, err := tx.ExecContext(ctx, `ALTER TABLE sampler_request_recipe DROP CONSTRAINT IF EXISTS sampler_request_recipe_route_check`)
 		return true, err
 	}); err != nil {
 		return fmt.Errorf("require provider recipe routes: %w", err)
@@ -57,7 +66,7 @@ func fillRecipeRoutes(ctx context.Context, db *sql.DB) error {
 // string and fails on an escaped NUL or lone surrogate elsewhere in the request.
 func fillRecipeRouteBatch(ctx context.Context, tx *sql.Tx, cursor recipeRouteCursor) (recipeRouteCursor, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT step_id,recipe_id,request_json FROM sampler_request_recipe
-		WHERE (step_id,recipe_id)>($1,$2) AND api IS NULL ORDER BY step_id,recipe_id LIMIT 512`, cursor.step, cursor.recipe)
+		WHERE (step_id,recipe_id)>($1::uuid,$2::uuid) AND api IS NULL ORDER BY step_id,recipe_id LIMIT 512`, cursor.step, cursor.recipe)
 	if err != nil {
 		return cursor, err
 	}
