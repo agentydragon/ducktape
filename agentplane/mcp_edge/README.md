@@ -123,7 +123,7 @@ provider bindings in Terraform. Inline and file-based OAuth settings cannot be c
 are absent, the Connection API remains available and external protocol routes are absent. The
 provider settings' `upstream_client_secret_file` names the separately mounted OAuth client Secret
 file. `rpc` (a shared `listener.Listener`: `listen_address`, `tls`, `spiffe`) configures the gRPC
-listener; the deprecated `rpc_tls` is still read in its place. Staging serves it on `0.0.0.0:8443`. The HTTP listener
+listener. Staging serves it on `0.0.0.0:8443`. The HTTP listener
 (`http_port`: the facade, `/mcp`, OAuth, health and metrics) defaults to `0.0.0.0:8081`. `operator_services` SVIDs
 are checked in addition to the operator OIDC bearer; callers without a certificate still reach the bearer check. The HTTP health routes map `GET /readyz` to the empty gRPC health service and
 `GET /healthz` to `livez`; gRPC health is also available on the TLS listener. Readiness requires PostgreSQL,

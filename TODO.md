@@ -136,10 +136,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] CEL rules compare `exec_tool_encoding`/`api_dialect` with integer literals: name the enum constants once
         protovalidate-py resolves them in CEL (2.2.0 doesn't; no upstream issue yet).
   - [ ] `ChatCompactionReplacement.role` → `message_role`: step 2 in progress, gate `05bf620921`.
-- [ ] **Server TLS listeners**: MCP edge `rpc_tls`, Policy Controller `grpc_tls`, Sampler `listen_tls`
-      (`peertls.ServerTLSListener`) → `rpc` (shared `listener.Listener`): step 2 in progress, gate `4eeecc08e8` (#26389). Step 3 also
-      deletes `ServerTLSListener`, `ServerTLSListenerFromConfig`, `BearerServerTLSConfig` and
-      `identity/auth/listener/legacy.go`.
 
 ## Agentplane identity claims
 

@@ -7,43 +7,18 @@ import (
 
 	"buf.build/go/protovalidate"
 
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/mcpedgeconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
-// CLEANUP(added 2026-12-18): drop with rpc_tls.
-
-const legacyRPCTLS = `rpc_tls:
-  listen: 0.0.0.0:8443
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-`
-
-func TestRPCListenerReadsEitherForm(t *testing.T) {
-	for name, block := range map[string]string{"rpc": rpcListener, "rpc_tls": legacyRPCTLS} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, strings.Replace(testSettings, rpcListener, block, 1))
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := listener.ListenAddressOrLegacy(c.settings.GetRpc(), c.settings.GetRpcTls()); got != "0.0.0.0:8443" {
-				t.Fatalf("listen address = %q", got)
-			}
-		})
-	}
-}
-
-func TestRPCListenerRefusesMixedMissingOrIncompleteForms(t *testing.T) {
+func TestRPCListenerRefusesMissingOrIncompleteSettings(t *testing.T) {
 	for name, tc := range map[string]struct {
 		block string
 		rules []string
 	}{
-		"both forms":         {rpcListener + legacyRPCTLS, []string{"settings.rpc_one_form"}},
-		"neither form":       {"", []string{"settings.rpc_one_form"}},
+		"no listener":        {"", []string{"required"}},
 		"rpc without spiffe": {strings.Replace(rpcListener, "  spiffe: {ca_file: /etc/agentplane/tls/client-ca.crt}\n", "", 1), []string{"required"}},
 		"rpc without tls":    {strings.Replace(rpcListener, "  tls: {cert_file: /etc/agentplane/tls/tls.crt, key_file: /etc/agentplane/tls/tls.key}\n", "", 1), []string{"required"}},
 	} {

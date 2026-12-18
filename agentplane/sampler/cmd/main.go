@@ -164,7 +164,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 		return atStartupStage("grpc_health_listener", err)
 	}
 	defer healthListener.Close()
-	credentials, err := listener.ServerCredentialsWithServicesOrLegacy(settings.GetRpc(), settings.GetListenTls(), peertls.CentralSamplerURI)
+	credentials, err := listener.ServerCredentialsWithServices(settings.GetRpc(), peertls.CentralSamplerURI)
 	if err != nil {
 		return atStartupStage("grpc_tls_credentials", err)
 	}
@@ -172,7 +172,7 @@ func run(ctx context.Context, settings samplersettings.Settings, databaseURL str
 	tlsServer := grpc.NewServer(tlsOptions...)
 	register(tlsServer)
 	healthpb.RegisterHealthServer(tlsServer, healthServer)
-	tlsListener, err := netlistener.Open(listener.ListenAddressOrLegacy(settings.GetRpc(), settings.GetListenTls()))
+	tlsListener, err := netlistener.Open(settings.GetRpc().GetListenAddress())
 	if err != nil {
 		tlsServer.Stop()
 		return atStartupStage("grpc_tls_listener", err)

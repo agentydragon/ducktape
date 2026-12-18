@@ -21,11 +21,6 @@ enum ClaimOwnerKind {
 
 message Settings {
   option (buf.validate.message).cel = {
-    id: "settings.service_client_trust"
-    message: "PolicyService service allowlists require grpc_tls.client_ca_file"
-    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.rpc) || has(this.grpc_tls.client_ca_file)"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.workload_writer_scope"
     message: "workload writer scopes require issuer namespaces"
     expression: "!has(this.workload_writer_namespaces) || (this.workload_writer_namespaces.sandbox_controller + this.workload_writer_namespaces.actions + this.workload_writer_namespaces.standing).all(ns, ns in this.kubernetes.workload_issuance.namespaces)"
@@ -38,13 +33,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.distinct_listeners"
     message: "the RPC listener must differ from metrics and health listeners"
-    expression: "(has(this.rpc) ? this.rpc.listen_address : this.grpc_tls.listen) != this.metrics_bind_address && (has(this.rpc) ? this.rpc.listen_address : this.grpc_tls.listen) != this.health_probe_bind_address"
-  };
-  // CLEANUP(added 2026-12-18): drop with grpc_tls.
-  option (buf.validate.message).cel = {
-    id: "settings.rpc_one_form"
-    message: "set exactly one of rpc and grpc_tls"
-    expression: "has(this.rpc) != has(this.grpc_tls)"
+    expression: "this.rpc.listen_address != this.metrics_bind_address && this.rpc.listen_address != this.health_probe_bind_address"
   };
 
   // Kubernetes mode: Kubernetes reconciliation and live target reads. Absent means API-only.
@@ -68,9 +57,9 @@ message Settings {
     (buf.validate.field).string.min_len = 1
   ];
   // TLS listener for PolicyService. Certificate-less callers reach bearer-authenticated methods.
-  agentplane.identity.auth.listener.Listener rpc = 23;
-  // Deprecated: use rpc. CLEANUP(added 2026-12-18): reserve once producers write rpc.
-  agentplane.net.peertls.ServerTLSListener grpc_tls = 7 [deprecated = true];
+  agentplane.identity.auth.listener.Listener rpc = 23 [(buf.validate.field).required = true];
+  reserved 7;
+  reserved grpc_tls;
   // Exact service SPIFFE IDs allowed to read all policy resources.
   repeated string reader_services = 8 [(buf.validate.field).repeated.unique = true];
   // Exact service SPIFFE IDs allowed to create and revoke operator policy resources.

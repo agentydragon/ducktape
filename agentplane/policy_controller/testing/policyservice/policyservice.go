@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	peertesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
@@ -126,9 +128,10 @@ func serve(
 		t.Fatal(err)
 	}
 	serverSVID := ca.Issue(t, peertls.PolicyControllerURI)
-	credentials, err := (peertls.ServerTLSListener{
-		Listen: ":0", CertFile: serverSVID.CertFile, KeyFile: serverSVID.KeyFile, ClientCAFile: ca.RootFile,
-	}).Credentials(peertls.PolicyControllerURI)
+	credentials, err := listener.ServerCredentialsWithServices(&listenerconfig.Listener{
+		Tls:    &listenerconfig.TLS{CertFile: new(serverSVID.CertFile), KeyFile: new(serverSVID.KeyFile)},
+		Spiffe: &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
+	}, peertls.PolicyControllerURI)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -124,20 +124,6 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-18): drop the listen_tls cases once listen_tls is reserved.
-func legacyListenTLS() *peertlsconfig.ServerTLSListener {
-	return &peertlsconfig.ServerTLSListener{
-		Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"),
-		ClientCaFile: proto.String("/fixture/ca.crt"),
-	}
-}
-
-func TestLegacyListenTLSStillReads(t *testing.T) {
-	if _, err := newSettings(func(c *samplerconfig.Settings) { c.Rpc, c.ListenTls = nil, legacyListenTLS() }); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -150,16 +136,8 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
 		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
-		// CLEANUP(added 2026-12-18): once listen_tls is reserved, a missing rpc is "required"; drop the legacy cases.
-		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "", "settings.rpc_one_form"},
-		{"both listener forms", func(c *samplerconfig.Settings) { c.ListenTls = legacyListenTLS() }, "", "settings.rpc_one_form"},
-		{"legacy callers without client CA", func(c *samplerconfig.Settings) {
-			c.Rpc, c.ListenTls = nil, legacyListenTLS()
-			c.ListenTls.ClientCaFile = nil
-			c.AdminServiceCallers = []string{peertls.ActionsURI}
-		}, "", "settings.service_callers_client_ca"},
+		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "rpc", "required"},
 		{"rpc without spiffe", func(c *samplerconfig.Settings) { c.Rpc.Spiffe = nil }, "rpc.spiffe", "required"},
-		{"rpc shares the health listener", func(c *samplerconfig.Settings) { c.Rpc.ListenAddress = proto.String(":8081") }, "", "settings.listeners"},
 		{"relative listener certificate", func(c *samplerconfig.Settings) { c.Rpc.Tls.CertFile = proto.String("relative.pem") }, "rpc.tls.cert_file", "string.prefix"},
 		{"unknown admin caller", func(c *samplerconfig.Settings) {
 			c.AdminServiceCallers = []string{"not-a-service"}

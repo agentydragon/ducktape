@@ -61,13 +61,12 @@ go_binary(
 go_test(
     name = "config_test",
     srcs = [
-        "config_rpc_listener_test.go",
+        "config_listener_test.go",
         "config_test.go",
         "duration_test.go",
     ],
     embed = [":cmd_lib"],
     deps = [
-        "//agentplane/identity/auth/listener",
         "//agentplane/net/peertls",
         "//agentplane/policy_controller/internal/rpc",
         "//agentplane/protosettings/settingstest",

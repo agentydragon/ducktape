@@ -101,7 +101,7 @@ func TestLoadConfigReadsDatabaseURLFromExplicitSecretInput(t *testing.T) {
 	}
 }
 
-func TestOperatorServicesRequireAnAdditionalMutualTLSEndpoint(t *testing.T) {
+func TestOperatorServicesAreExactServiceSVIDs(t *testing.T) {
 	baseSettings := `actions_target: actions:8080
 docs_url: http://docs:8080
 docs_timeout: 10s
@@ -120,29 +120,12 @@ operator_oidc:
 			t.Fatalf("operator TLS settings = %v / %v", s.GetRpc(), s.GetOperatorServices())
 		}
 	})
-	for name, settings := range map[string]string{
-		"unsupported service": baseSettings + rpcListener + "operator_services: [spiffe://agentplane/not-a-service]\n",
-		// CLEANUP(added 2026-12-18): drop the rpc_tls cases once rpc_tls is reserved.
-		"legacy without client CA": baseSettings + `rpc_tls:
-  listen: 0.0.0.0:8082
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-operator_services: [spiffe://agentplane/app]
-`,
-		"legacy client CA without allowlist": baseSettings + `rpc_tls:
-  listen: 0.0.0.0:8082
-  cert_file: /etc/agentplane/tls/tls.crt
-  key_file: /etc/agentplane/tls/tls.key
-  client_ca_file: /etc/agentplane/tls/client-ca.crt
-`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			settingsFile(t, settings)
-			if _, err := loadConfig(); err == nil {
-				t.Fatal("accepted invalid operator TLS settings")
-			}
-		})
-	}
+	t.Run("unsupported service", func(t *testing.T) {
+		settingsFile(t, baseSettings+rpcListener+"operator_services: [spiffe://agentplane/not-a-service]\n")
+		if _, err := loadConfig(); err == nil {
+			t.Fatal("accepted invalid operator TLS settings")
+		}
+	})
 }
 
 func TestIdentityClaimsModeSelectsClaiming(t *testing.T) {

@@ -31,14 +31,3 @@ func tlsFromConfig(tls *peertlsconfig.TLS) *Config {
 		ClientCAFile: tls.GetClientCaFile(), WorkloadAPISocket: tls.GetWorkloadApiSocket(),
 	}
 }
-
-// ServerTLSListenerFromConfig is the runtime form of a settings block; absent stays nil.
-func ServerTLSListenerFromConfig(settings *peertlsconfig.ServerTLSListener) *ServerTLSListener {
-	if settings == nil {
-		return nil
-	}
-	return &ServerTLSListener{
-		Listen: settings.GetListen(), CertFile: settings.GetCertFile(), KeyFile: settings.GetKeyFile(),
-		ClientCAFile: settings.GetClientCaFile(),
-	}
-}
