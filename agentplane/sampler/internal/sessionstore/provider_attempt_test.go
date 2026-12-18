@@ -356,7 +356,7 @@ func TestResponseEvidenceRenewsLeaseOnlyOnSemanticProgress(t *testing.T) {
 	rowVersion := func() string {
 		t.Helper()
 		var xmin string
-		if err := store.DB().QueryRowContext(t.Context(), `SELECT xmin::text FROM sampler_intent WHERE id=$1`, intentID).Scan(&xmin); err != nil {
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT xmin::text FROM sampler_provider_attempt WHERE intent_id=$1`, intentID).Scan(&xmin); err != nil {
 			t.Fatal(err)
 		}
 		return xmin
