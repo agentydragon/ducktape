@@ -20,6 +20,25 @@ semantic intent and do not change the spec unless an author explicitly applies
 an edit. A new upstream snapshot needs its own reviewed spec and exact validation
 against that snapshot.
 
+### Placement planning is out of scope
+
+The author decides which source units belong in which JavaScript modules.
+The YAML describes that decision. Resolve its selectors against the input,
+apply the declared policies for helpers and unassigned units, and freeze
+the resulting unit-to-module mapping before checking behavior.
+
+A selector must identify its intended target unambiguously. Report missing,
+ambiguous or conflicting claims to the author. Do not use backtracking,
+constraint solving or a successful equivalence proof to choose between
+possible assignments. If the requested partition cannot be certified,
+refuse it. Any future placement planner belongs upstream: it could propose
+YAML for review, outside the debundler.
+
+Import inference is a convenience. Prefer explicit `imports` and
+`chunk_imports` over adding a search for a workable graph. Requiring
+explicit lists is an acceptable design choice. The current rules for
+omitted lists are below.
+
 ## Import priorities
 
 Every materialized chunk requires an `import_order` entry containing each

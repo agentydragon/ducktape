@@ -1457,8 +1457,13 @@ schedule, including the modules that execute before the provider.
 
 ## Moves from authored selector ownership
 
-The CLI can resolve an authored spec against the source programs it already
-parses, then construct moves from the resulting in-memory placements:
+Your YAML fixes which code belongs in which module. Operations matches it
+against the original chunks and checks that split. If a pattern matches
+two functions, narrow the pattern or pin a public export. Operations
+cannot choose the function that would make the move easier to prove.
+See [placement scope](../../SPEC.md#placement-planning-is-out-of-scope).
+
+For a complete split, run:
 
 ```sh
 operations --spec-config spec/config.yaml --modules-root spec/modules \

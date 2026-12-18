@@ -8,6 +8,16 @@ Input: the chunks of one captured deployment and either a log of operations (mov
 
 The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. If a client can request another chunk after startup, the target covers that request's observable behavior within the declared contract. That needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md). Deployment-level evidence not yet met: [operations PLAN § Deployment-level evidence](operations/PLAN.md#deployment-level-evidence).
 
+### The author chooses the placement
+
+[Placement planning is out of scope](../SPEC.md#placement-planning-is-out-of-scope).
+Resolve the YAML first, then check that exact assignment. A proof failure
+cannot change a selector match, move a declaration to a different owner,
+split an explicitly requested group or relax an authored import list.
+The default run either certifies and publishes the requested split or
+refuses without publishing. An explicitly requested partial run must
+account for excluded and refused requests separately.
+
 ### What success must mean
 
 Target for both the Operations CLI and the Bazel action: exit zero and publish the checked output only when the input and reread output are observationally equivalent throughout the stated execution contract. The verdict must identify the entries, observations, checkpoints and host premises it covers. A synchronous module-initialization certificate does not cover later calls, jobs or lazy loads. For JavaScript, the evidence is the CoreJS theorem **and** conformance tests of the parser, lowering, evaluator and host behavior against native execution; the theorem alone is about CoreJS.
