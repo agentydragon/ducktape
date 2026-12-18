@@ -16,7 +16,7 @@ from botocore.config import Config
 
 from llm_archive.archiver import run, run_prefix
 from llm_archive.borg import BorgRepository, find_pinned_borg_binary
-from llm_archive.object_store import CONCURRENCY, ByteRateLimiter, ObjectStore
+from llm_archive.object_store import CONCURRENCY, ObjectStore, RateLimiter
 from llm_archive.settings import PrefixSettings, Settings
 
 
@@ -36,7 +36,10 @@ def main() -> None:
             "s3", endpoint_url=settings.s3_endpoint_url, config=Config(max_pool_connections=CONCURRENCY)
         ),
         bucket=settings.bucket,
-        read_limiter=ByteRateLimiter(bytes_per_second=settings.max_read_bytes_per_second),
+        byte_limiter=RateLimiter(per_second=settings.max_read_bytes_per_second),
+        get_limiter=(
+            None if settings.max_gets_per_second is None else RateLimiter(per_second=settings.max_gets_per_second)
+        ),
     )
     match settings:
         case Settings():

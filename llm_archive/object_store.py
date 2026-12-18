@@ -34,36 +34,41 @@ class DeleteError(RuntimeError):
     pass
 
 
-class ByteRateLimiter:
-    """A token bucket of `bytes_per_second` holding up to one second's worth. `acquire` may
-    overdraw it, so an object larger than the bucket waits out its debt instead of blocking forever."""
+class RateLimiter:
+    """A token bucket refilling at `per_second` units (bytes, requests) and holding up to one
+    second's worth. `acquire` may overdraw it, so an amount larger than the bucket waits out its
+    debt instead of blocking forever."""
 
     def __init__(
         self,
         *,
-        bytes_per_second: int,
+        per_second: int,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        self._rate = bytes_per_second
+        self._rate = per_second
         self._clock = clock
         self._sleep = sleep
-        self._available = float(bytes_per_second)
+        self._available = float(per_second)
         self._updated = clock()
 
-    def acquire(self, size: int) -> None:
+    def acquire(self, amount: int) -> None:
         now = self._clock()
-        self._available = min(self._rate, self._available + (now - self._updated) * self._rate) - size
+        self._available = min(self._rate, self._available + (now - self._updated) * self._rate) - amount
         self._updated = now
         if self._available < 0:
             self._sleep(-self._available / self._rate)
 
 
 class ObjectStore:
-    def __init__(self, *, client: S3Client, bucket: str, read_limiter: ByteRateLimiter) -> None:
+    def __init__(
+        self, *, client: S3Client, bucket: str, byte_limiter: RateLimiter, get_limiter: RateLimiter | None
+    ) -> None:
+        """`byte_limiter` meters object bytes read; `get_limiter`, if set, GETs started."""
         self._client = client
         self._bucket = bucket
-        self._read_limiter = read_limiter
+        self._byte_limiter = byte_limiter
+        self._get_limiter = get_limiter
 
     def folders(self, prefix: str) -> list[str]:
         """Full key prefixes of the direct `/`-delimited children of `prefix`."""
@@ -87,11 +92,13 @@ class ObjectStore:
 
     def read_in_order(self, objects: Sequence[StoredObject]) -> Iterator[bytes]:
         """The bodies of `objects`, in order, reading up to `CONCURRENCY` ahead. Each GET starts
-        once the read limiter grants the object's listed size."""
+        once the limiters grant it and the object's listed size."""
         with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
             pending: deque[Future[bytes]] = deque()
             for obj in objects:
-                self._read_limiter.acquire(obj.size)
+                if self._get_limiter is not None:
+                    self._get_limiter.acquire(1)
+                self._byte_limiter.acquire(obj.size)
                 pending.append(pool.submit(self.read, obj.key))
                 if len(pending) == CONCURRENCY:
                     yield pending.popleft().result()
