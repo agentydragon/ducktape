@@ -237,7 +237,7 @@ func (s *Server) Start(ctx context.Context) error {
 		proxyDone = make(chan struct{})
 		go func() {
 			defer close(proxyDone)
-			proxyErr = s.proxy.run(ctx, listener.Addr().String())
+			proxyErr = s.proxy.run(ctx)
 		}()
 		defer func() { <-proxyDone }()
 	}

@@ -19,14 +19,13 @@ import (
 // Config contains the per-replica Environments proxy wiring. Callers use exact service SVID grants;
 // runtime connections use explicitly configured transport security and incarnation-fenced metadata.
 type Config struct {
-	AssignmentCanaryUIDs []string
-	RuntimeReaders       []string
-	SessionServices      []string
-	ControllerServices   []string
-	ExecutorServices     []string
-	RunnerSecurity       peertls.Security
-	Namespace            string
-	ControlTiming        ControlTiming
+	RuntimeReaders     []string
+	SessionServices    []string
+	ControllerServices []string
+	ExecutorServices   []string
+	RunnerSecurity     peertls.Security
+	Namespace          string
+	ControlTiming      ControlTiming
 }
 
 // ControlTiming bounds Runtime observation liveness.
@@ -53,7 +52,6 @@ func validateControlTiming(timing ControlTiming) error {
 type Server struct {
 	observer    *AssignmentObserver
 	lookup      AssignmentLookup
-	inventory   ShadowInventory
 	config      Config
 	sandboxes   *sandboxResolver
 	connections *connections
@@ -75,9 +73,6 @@ func New(
 	if err := config.RunnerSecurity.Validate(); err != nil {
 		return nil, fmt.Errorf("Runtime transport security: %w", err)
 	}
-	if len(config.AssignmentCanaryUIDs) > 0 && config.RunnerSecurity.Mode != peertls.MutualTLS {
-		return nil, fmt.Errorf("assignment discovery requires mutual TLS")
-	}
 	if config.Namespace == "" {
 		return nil, fmt.Errorf("Runtime proxy namespace is required")
 	}
@@ -94,7 +89,6 @@ func New(
 		sandboxes: sandboxes, connections: newConnections(),
 		observerQueue: workqueue.NewTypedRateLimitingQueue(workqueue.DefaultTypedControllerRateLimiter[string]()),
 	}
-	server.inventory.changed = server.enqueueCanary
 	return server, nil
 }
 

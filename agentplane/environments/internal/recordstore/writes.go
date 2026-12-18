@@ -144,7 +144,7 @@ func (s *Store) write(
 		}
 		next := current.DeepCopy()
 		change(next, now)
-		// Close shadow admission in the same transaction as a stop or deletion.
+		// Close Runtime admission in the same transaction as a stop or deletion.
 		if a := next.Status.RuntimeAssignment; a != nil && a.IncarnationUID != "" && a.Admission != sandboxapi.RuntimeDraining && (next.DeletionTimestamp != nil || !next.Spec.Running) {
 			a.Admission = sandboxapi.RuntimeDraining
 			a.Generation++

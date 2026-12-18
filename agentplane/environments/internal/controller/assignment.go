@@ -7,8 +7,7 @@ import (
 	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 )
 
-// Publish only accepted incarnations. The stored endpoint is diagnostic during
-// shadow discovery; the existing proxy still resolves and verifies every route.
+// Publish only accepted incarnations for the Runtime gateway to dial.
 func expectedRuntime(sb *sandboxapi.Sandbox, w workload, snapshot RuntimeSnapshot, ready bool) *sandboxapi.RuntimeAssignment {
 	previous := sb.Status.RuntimeAssignment
 	var next sandboxapi.RuntimeAssignment

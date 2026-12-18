@@ -8,7 +8,6 @@ go_library(
         "config.go",
         "runtime_proxy.go",
         "server.go",
-        "shadow.go",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/environments/internal/serving",
     deps = [
