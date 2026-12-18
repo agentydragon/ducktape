@@ -113,7 +113,7 @@ func TestProviderRetryAfterSurvivesHTTPError(t *testing.T) {
 const compactionTestPrompt = "Write a handoff."
 
 var compactionTestReplacement = &samplerconfig.ChatCompactionReplacement{
-	Role: proto.String("assistant"), Template: proto.String("Summary of earlier conversation:\n{{.Summary}}"),
+	MessageRole: samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum(), Template: proto.String("Summary of earlier conversation:\n{{.Summary}}"),
 }
 
 func compactionConfig(maxTokens, keepRecentTokens int, prompt string, replacement *samplerconfig.ChatCompactionReplacement) *samplerconfig.ChatCompaction {
@@ -443,7 +443,7 @@ func TestSecondCompactionReplacesPriorHandoff(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	config := compactionConfig(100, 16, "", &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Handoff: {{.Summary}}")})
+	config := compactionConfig(100, 16, "", &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Handoff: {{.Summary}}")})
 	plan, err := state.PrepareCompaction(config)
 	if err != nil {
 		t.Fatal(err)
@@ -604,7 +604,7 @@ func TestCompactionRejectsInvalidTemplates(t *testing.T) {
 		{"summary omitted", compactionTestPrompt, "No handoff", "include the summary"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			replacement := &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String(tc.template)}
+			replacement := &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String(tc.template)}
 			if err := ValidateCompaction(compactionConfig(100, 32, tc.prompt, replacement)); err == nil || !strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("config validation = %v; want %q", err, tc.wantError)
 			}

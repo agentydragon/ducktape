@@ -61,7 +61,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 					Api: proto.String(string(api)), ProviderModel: proto.String("fixture-model"), Connection: proto.String("chat"), ExecEncoding: proto.String("json"),
 					ChatCompaction: &samplerconfig.ChatCompaction{
 						MaxTokens: proto.Int32(1000), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
-						Replacement: &samplerconfig.ChatCompactionReplacement{Role: proto.String("user"), Template: proto.String("Handoff: {{.Summary}}")},
+						Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Handoff: {{.Summary}}")},
 					},
 				}
 				connection.Auth = testsupport.BearerAuth("fixture-key")

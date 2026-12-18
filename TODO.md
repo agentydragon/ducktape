@@ -137,8 +137,9 @@ on devel writing the old form. Old form never written → step 3 directly on the
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)
   - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
-  - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
-        `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
+  - [ ] `exec_encoding`, `Responses.dialect` → `exec_tool_encoding`, `api_dialect`: blocked on protovalidate-py
+        (CEL enum names); gate `05bf620921`.
+  - [ ] `ChatCompactionReplacement.role` → `message_role`: step 2 in progress, gate `05bf620921`.
 - [ ] **Server TLS listeners**: MCP edge `rpc_tls`, Policy Controller `grpc_tls`, Sampler `listen_tls`
       (`peertls.ServerTLSListener`) → `rpc` (shared `listener.Listener`): step 2 in progress, gate `4eeecc08e8` (#26389). Step 3 also
       deletes `ServerTLSListener`, `ServerTLSListenerFromConfig`, `BearerServerTLSConfig` and
