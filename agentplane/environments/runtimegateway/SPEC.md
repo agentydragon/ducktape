@@ -1,16 +1,12 @@
 # Standalone Runtime Gateway
 
-The Runtime Gateway serves HarnessHost for Sessions and Executor for Central Sampler. It watches the controller-published Runtime assignments through EnvironmentService, opens an authenticated `WatchState` stream to each assigned Runtime, and reports its complete observation set through `ReportRuntimeObservations`.
+The Runtime Gateway serves HarnessHost for Sessions and Executor for Central Sampler. It reuses one Environments channel for the assignment watch. The gateway opens an authenticated Runtime stream per assigned endpoint, verifies the peer URI, Environment and incarnation, and only forwards to the accepted boot.
 
-The gateway reports the assigned Environment UID, workload incarnation UID, expected Runtime peer URI and boot ID observed on its authenticated stream. EnvironmentService compares each report with the controller-published assignment and exposes the result as a `RuntimeComparison`. A matching report is diagnostic evidence only. The Sandbox Controller remains the only component that binds an incarnation and accepted boot or changes admission.
-
-The assignment watch is staged until `snapshot_complete`. On disconnect, the last complete inventory stays visible but is marked unsynchronized. A partial snapshot cannot withdraw a target. Runtime connections are authenticated with the configured RuntimeProxy SVID and the exact peer URI in the assignment. Empty or withdrawn assignments are not dialed. A Runtime heartbeat must carry the assigned Environment UID and incarnation UID plus a nonempty boot ID before the report marks it connected.
-
-Before forwarding a call, the gateway checks the current assignment through `GetRuntimeAssignment`. The gateway reads no Kubernetes objects and has no database connection; assignment authority and observation comparison stay with Environments and the Sandbox Controller.
+Each complete snapshot replaces the local inventory. A disconnect or partial refresh neither withdraws assignments nor extends their lifetime. Readiness and new RPCs (including operations on existing handles) expire 30 seconds after the last complete snapshot by default. During that window a missed withdrawal can still admit calls. A received withdrawal fences new calls immediately. Already admitted streams are never replayed; draining permits only held Executor operations.
 
 ## Settings
 
-The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional report timing. Report defaults are five seconds between snapshots and a thirty-second timeout.
+The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing. The legacy report interval controls reconnect delay; the report timeout bounds inventory freshness and Runtime liveness.
 
 ```yaml
 rpc:
@@ -38,6 +34,6 @@ report_interval: 5s
 report_timeout: 30s
 ```
 
-The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to `GetRuntimeAssignment`, `WatchRuntimeAssignments` and `ReportRuntimeObservations`. The Runtime assignment watch remains read-only. The gateway does not call any binding or lifecycle mutation API.
+The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to WatchRuntimeAssignments. The Runtime assignment watch remains read-only. The gateway does not call any binding or lifecycle mutation API.
 
 The Bazel image target is `//agentplane/environments:runtime_gateway_image`; its image name is `agentplane-runtime-gateway`.

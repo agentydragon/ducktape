@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-func TestAssignmentObserverReportsAuthenticatedEnvironmentWorkloadAndBoot(t *testing.T) {
+func TestAssignmentObserverAdmitsOnlyFreshAuthenticatedAssignments(t *testing.T) {
 	f := newSandboxFixture(t)
 	server := f.newServer(t)
 	destination, _ := startProductionRuntime(t, f, server)
@@ -68,43 +68,40 @@ func TestAssignmentObserverReportsAuthenticatedEnvironmentWorkloadAndBoot(t *tes
 	<-snapshotReady
 
 	deadline := time.Now().Add(5 * time.Second)
-	var report *environmentpb.RuntimeReport
+	uid := assignment.EnvironmentUid
+	var live *runtimeConnection
 	for time.Now().Before(deadline) {
-		report = observer.Report("gateway-test", "test", 1)
-		if report.GetSynchronized() && len(report.GetObservations()) == 1 && report.GetObservations()[0].GetState() == environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_CONNECTED {
+		live, err = observer.admit(uid, assignment.IncarnationUid, false)
+		if err == nil {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if len(report.GetObservations()) != 1 {
-		t.Fatalf("Runtime report did not contain its assignment: %v", report)
-	}
-	got := report.GetObservations()[0]
-	if got.GetState() != environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_CONNECTED {
-		t.Fatalf("Runtime was not authenticated: %v", got)
-	}
-	if got.GetEnvironmentUid() != assignment.GetEnvironmentUid() || got.GetAssignmentGeneration() != assignment.GetGeneration() ||
-		got.GetIncarnationUid() != assignment.GetIncarnationUid() || got.GetPeerUri() != assignment.GetExpectedPeerUri() ||
-		got.GetBootId() != assignment.GetAcceptedBootId() || got.GetEndpoint() != destination.target || !got.GetLastContact().IsValid() {
-		t.Fatalf("observation did not match the controller assignment and authenticated Runtime: %v", got)
-	}
-	if report.GetReplicaId() != "gateway-test" || report.GetStreamGeneration() != 1 || !report.GetSynchronized() {
-		t.Fatalf("invalid report envelope: %v", report)
-	}
-	uid := assignment.EnvironmentUid
-	live, err := observer.admit(assignment, uid, assignment.IncarnationUid, false)
-	if err != nil || live.direct == nil {
+	if live == nil || live.direct == nil {
 		t.Fatalf("authenticated assignment: %v", err)
+	}
+	// The gateway retains the last complete inventory on an interrupted refresh.
+	if err := observer.Follow(watchCtx, func() (*environmentpb.WatchRuntimeAssignmentsResponse, error) { return nil, io.EOF }); err != io.EOF {
+		t.Fatal(err)
+	}
+	if _, err := observer.admit(uid, "", false); err != nil {
+		t.Fatal(err)
+	}
+	observer.mu.Lock()
+	observer.expires = time.Now()
+	observer.mu.Unlock()
+	if _, err := observer.admit(uid, "", true); err == nil || observer.Synchronized() {
+		t.Fatal("expired snapshot admitted a call")
 	}
 	assignment.Generation++
 	assignment.Admission = environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING
-	if _, err := observer.admit(assignment, uid, "", false); err == nil {
-		t.Fatal("admitted draining assignment")
-	}
 	if err := observer.replaceSnapshot(watchCtx, map[string]*environmentpb.RuntimeAssignment{uid: assignment}); err != nil {
 		t.Fatal(err)
 	}
-	if held, err := observer.admit(assignment, uid, assignment.IncarnationUid, true); err != nil || held != live {
+	if _, err := observer.admit(uid, "", false); err == nil {
+		t.Fatal("admitted draining assignment")
+	}
+	if held, err := observer.admit(uid, assignment.IncarnationUid, true); err != nil || held != live {
 		t.Fatalf("held session lost while draining: %v", err)
 	}
 }
@@ -134,8 +131,7 @@ func TestAssignmentObserverDoesNotApplyTruncatedSnapshot(t *testing.T) {
 	if err != io.EOF {
 		t.Fatalf("Follow error = %v, want EOF", err)
 	}
-	report := observer.Report("gateway-test", "test", 1)
-	if report.GetSynchronized() || len(report.GetObservations()) != 0 {
-		t.Fatalf("truncated snapshot became visible: %v", report)
+	if observer.Synchronized() {
+		t.Fatal("truncated snapshot became visible")
 	}
 }

@@ -280,6 +280,6 @@ func assignedGateway(t *testing.T, c *runtimeConnection) *Gateway {
 	}
 	uid := d.identity.Uid
 	a := &environmentpb.RuntimeAssignment{EnvironmentUid: uid, EnvironmentName: d.identity.Name, IncarnationUid: d.podUID, ExpectedPeerUri: d.peerURI, Host: host, Port: uint32(port), AcceptedBootId: c.bootID, Generation: 1, Admission: environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING}
-	o := &AssignmentObserver{config: AssignmentObserverConfig{LivenessTimeout: 10 * time.Second}, synchronized: true, assignments: map[string]*environmentpb.RuntimeAssignment{uid: a}, live: map[string]*runtimeConnection{uid: c}}
-	return NewGatewayProxy(o, func(context.Context, string) (*environmentpb.RuntimeAssignment, error) { return a, nil })
+	o := &AssignmentObserver{config: AssignmentObserverConfig{LivenessTimeout: 10 * time.Second}, expires: time.Now().Add(time.Minute), assignments: map[string]*environmentpb.RuntimeAssignment{uid: a}, live: map[string]*runtimeConnection{uid: c}}
+	return NewGatewayProxy(o)
 }

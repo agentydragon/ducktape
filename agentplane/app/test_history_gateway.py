@@ -3,7 +3,6 @@
 from uuid import UUID, uuid4
 
 import httpx
-import pytest
 import pytest_bazel
 from google.protobuf.json_format import MessageToDict
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
@@ -12,7 +11,6 @@ from agentplane.app.testing.client import Client
 from agentplane.app.testing.history import SessionHistory
 from agentplane.env.e2e.testing import launches
 from agentplane.env.e2e.testing.process import RunningRunner
-from agentplane.grpc.calls import ServiceError
 from agentplane.harness_host import harness_host_pb2
 from agentplane.history_service.api.history import history_service_pb2
 from agentplane.proto import command_pb2, session_pb2
@@ -141,7 +139,7 @@ async def test_production_bridge_reads_runner_history_across_gateway_restarts(
             assert any(entry.event.HasField("harness_exited") for entry in archived)
 
 
-async def test_runtime_proxy_is_independent_of_dispatcher_and_never_bypasses_environments(
+async def test_runtime_proxy_is_independent_of_dispatcher_during_brief_environments_restart(
     sandbox: SandboxCluster,
     sandbox_control: SandboxControlClient,
     gateway_service: DispatcherProcess,
@@ -151,13 +149,11 @@ async def test_runtime_proxy_is_independent_of_dispatcher_and_never_bypasses_env
     await gateway_service.stop()
     assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
 
-    async def check_proxy_unavailable() -> None:
+    async def check_proxy_available() -> None:
         assert runner.process.exit_code is None
-        client = gateway_service.environment_runtime_client(request_timeout_s=0.25)
-        with pytest.raises((ServiceError, TimeoutError)):
-            await client.runner(sandbox.destination).list_sessions()
+        assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
 
-    await gateway_service.environment_service.restart(while_stopped=check_proxy_unavailable)
+    await gateway_service.environment_service.restart(while_stopped=check_proxy_available)
     await gateway_service.environment_service.wait_for_runner(sandbox_control, sandbox)
     assert await sandbox_control.runner(sandbox.destination).list_sessions() == []
 
