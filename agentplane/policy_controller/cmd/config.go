@@ -115,19 +115,11 @@ var claimOwnerKinds = map[policycontrollerconfig.ClaimOwnerKind]policyrpc.ClaimO
 	policycontrollerconfig.ClaimOwnerKind_CLAIM_OWNER_KIND_CONNECTION: policyrpc.ClaimOwnerConnection,
 }
 
-// claimOwners reads claim_owner_kinds, else the deprecated claim_owners strings.
-// CLEANUP(added 2026-12-17): read claim_owner_kinds alone once claim_owners is reserved.
 func (c config) claimOwners() map[string]policyrpc.ClaimOwnerKind {
-	if kinds := c.settings.GetClaimOwnerKinds(); len(kinds) > 0 {
-		owners := make(map[string]policyrpc.ClaimOwnerKind, len(kinds))
-		for caller, kind := range kinds {
-			owners[caller] = claimOwnerKinds[kind]
-		}
-		return owners
-	}
-	owners := make(map[string]policyrpc.ClaimOwnerKind, len(c.settings.GetClaimOwners()))
-	for caller, kind := range c.settings.GetClaimOwners() {
-		owners[caller] = policyrpc.ClaimOwnerKind(kind)
+	kinds := c.settings.GetClaimOwnerKinds()
+	owners := make(map[string]policyrpc.ClaimOwnerKind, len(kinds))
+	for caller, kind := range kinds {
+		owners[caller] = claimOwnerKinds[kind]
 	}
 	return owners
 }

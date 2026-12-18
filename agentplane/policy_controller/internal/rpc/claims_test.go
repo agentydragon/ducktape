@@ -156,7 +156,7 @@ func TestOwnersTouchOnlyTheirOwnKindOfClaims(t *testing.T) {
 		t.Fatalf("violations = %v, want the sandbox claim intact", got)
 	}
 
-	// A request cannot choose the kind, and callers outside claim_owners cannot call at all.
+	// A request cannot choose the kind, and callers outside claim_owner_kinds cannot call at all.
 	for name, caller := range map[string]policypb.PolicyServiceClient{"writer": f.app, "provider": f.provider, "unlisted": f.unlisted} {
 		_, err := caller.RegisterIdentityClaim(testContext(t), &policypb.RegisterIdentityClaimRequest{
 			IdentityName: "shared", IdentityUid: identity.GetIdentity().GetUid(), ClaimKey: "other",

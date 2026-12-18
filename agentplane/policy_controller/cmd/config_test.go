@@ -268,14 +268,14 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 		ok  bool
 	}{
 		"claim owners": {func(s map[string]any) {
-			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
+			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_SESSION"}
 		}, true},
 		"unknown owner kind": {func(s map[string]any) {
-			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "pod"}
+			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_POD"}
 		}, false},
 		"owners without client CA": {func(s map[string]any) {
 			s["grpc_tls"] = map[string]any{"listen": ":8083", "cert_file": "/run/server/tls.crt", "key_file": "/run/server/tls.key"}
-			s["claim_owners"] = map[string]string{"spiffe://agentplane/sessions": "session"}
+			s["claim_owner_kinds"] = map[string]string{"spiffe://agentplane/sessions": "CLAIM_OWNER_KIND_SESSION"}
 		}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -290,51 +290,34 @@ func TestIdentityRecordCallerSettings(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the claim_owners forms once the field is reserved.
-func TestClaimOwnerKindsReadEitherFormButNotBoth(t *testing.T) {
-	withOwners := func(owners map[string]map[string]string) map[string]any {
+func TestClaimOwnerKinds(t *testing.T) {
+	withOwners := func(owners map[string]string) map[string]any {
 		settings := requiredSettings()
 		settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
-		for key, value := range owners {
-			settings[key] = value
-		}
+		settings["claim_owner_kinds"] = owners
 		return settings
 	}
-	for _, tc := range []struct{ legacy, kind string }{
-		{"sandbox", "CLAIM_OWNER_KIND_SANDBOX"}, {"session", "CLAIM_OWNER_KIND_SESSION"}, {"connection", "CLAIM_OWNER_KIND_CONNECTION"},
+	for kind, want := range map[string]policyrpc.ClaimOwnerKind{
+		"CLAIM_OWNER_KIND_SANDBOX": policyrpc.ClaimOwnerSandbox, "CLAIM_OWNER_KIND_SESSION": policyrpc.ClaimOwnerSession,
+		"CLAIM_OWNER_KIND_CONNECTION": policyrpc.ClaimOwnerConnection,
 	} {
-		for _, owners := range []map[string]map[string]string{
-			{"claim_owners": {peertls.SessionsURI: tc.legacy}},
-			{"claim_owner_kinds": {peertls.SessionsURI: tc.kind}},
-		} {
-			writeSettings(t, withOwners(owners))
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := c.claimOwners(); !maps.Equal(got, map[string]policyrpc.ClaimOwnerKind{peertls.SessionsURI: policyrpc.ClaimOwnerKind(tc.legacy)}) {
-				t.Errorf("%v read as %v, want %s", owners, got, tc.legacy)
-			}
+		writeSettings(t, withOwners(map[string]string{peertls.SessionsURI: kind}))
+		c, err := loadConfig()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.claimOwners(); !maps.Equal(got, map[string]policyrpc.ClaimOwnerKind{peertls.SessionsURI: want}) {
+			t.Errorf("%s read as %v, want %s", kind, got, want)
 		}
 	}
-	for _, tc := range []struct {
-		owners map[string]map[string]string
-		rule   string
-	}{
-		{map[string]map[string]string{
-			"claim_owners":      {peertls.SessionsURI: "session"},
-			"claim_owner_kinds": {peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"},
-		}, "message.oneof"},
-		{map[string]map[string]string{"claim_owner_kinds": {peertls.SessionsURI: "99"}}, "enum.defined_only"},
-		{map[string]map[string]string{"claim_owner_kinds": {peertls.SessionsURI: "CLAIM_OWNER_KIND_UNSPECIFIED"}}, "enum.not_in"},
-	} {
-		writeSettings(t, withOwners(tc.owners))
+	for kind, rule := range map[string]string{"99": "enum.defined_only", "CLAIM_OWNER_KIND_UNSPECIFIED": "enum.not_in"} {
+		writeSettings(t, withOwners(map[string]string{peertls.SessionsURI: kind}))
 		_, err := loadConfig()
-		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {
-			t.Errorf("%v violated rules %v, want [%s]", tc.owners, got, tc.rule)
+		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{rule}) {
+			t.Errorf("%s violated rules %v, want [%s]", kind, got, rule)
 		}
 	}
-	settings := withOwners(map[string]map[string]string{"claim_owner_kinds": {peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"}})
+	settings := withOwners(map[string]string{peertls.SessionsURI: "CLAIM_OWNER_KIND_SESSION"})
 	delete(settings["grpc_tls"].(map[string]any), "client_ca_file")
 	writeSettings(t, settings)
 	if got := settingstest.RuleIDs(t, func() error { _, err := loadConfig(); return err }()); !slices.Equal(got, []string{"settings.service_client_trust"}) {
