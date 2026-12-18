@@ -177,9 +177,10 @@ private def addHelpers (files : GraphInput) (file : String) (specs : Array Selec
 The local spelling goes through the ordinary pin and coverage checks. -/
 private def exportPins (files : GraphInput) (file : String) (input : SelectorCandidates.ChunkProgram) :
     Except SelectorRefusal (Array SelectorCandidates.ModuleSpec) := do
-  unless input.modules.any (·.spec.members.any (·.binding.byExport)) do return input.modules
   let some (_, source, _) := files.files.find? (·.1.name == file) |
     throw { reason := s!"missing source chunk {file}" }
+  unless input.modules.any (·.spec.members.any (·.binding.byExport)) do
+    return input.modules.map fun m => { m with sourceExports := source.exports }
   let mut bindings : Std.HashMap String String := {}
   for (pub, binding) in source.exports do
     if bindings.contains pub then throw { reason := s!"{file}: duplicate public export {repr pub}" }
@@ -191,7 +192,7 @@ private def exportPins (files : GraphInput) (file : String) (input : SelectorCan
       let some binding := bindings[pub]? |
         throw { reason := s!"{input.chunk}::{m.path}: missing public export {repr pub}" }
       return { name := some (member.name.getD pub), binding := { name := binding } }
-    return { m with spec := { m.spec with members } }
+    return { m with spec := { m.spec with members }, sourceExports := source.exports }
 
 abbrev Stage := Array SelectorCandidates.ModuleSpec × Placement × Receipt
 

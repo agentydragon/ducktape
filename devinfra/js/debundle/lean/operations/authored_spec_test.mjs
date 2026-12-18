@@ -1211,3 +1211,57 @@ import_order: {main: [rest, named], ${provider}: [copy]}
   assert.match(fixed.verdict.reason, /imports: missing/);
   assert.equal(existsSync(fixed.out), false);
 });
+
+test("a trailing export list selects a factory independently of template names", async () => {
+  const root = path.join(tmp, "factories");
+  const entry = path.join(root, "main.js");
+  const spec = path.join(root, "config.yaml");
+  const owners = path.join(root, "modules");
+  mkdirSync(path.join(owners, "main"), { recursive: true });
+  writeFileSync(
+    spec,
+    `main_chunk_id: main
+module_roots: {main: main}
+inputs: {root: ., js_list_path: js-files.txt}
+unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}}
+import_order: {main: [rest, picked]}
+`
+  );
+  writeFileSync(
+    entry,
+    "function q(x){return x()} function a(){return 1} function b(){return 2} function f(){return q(a)} function g(){return q(b)} export {f as first, g as second};"
+  );
+  const split = (tag, local, clause = "") => {
+    const pattern = "function " + local + "() { return apply(arg); } " + clause;
+    writeFileSync(
+      path.join(owners, "main/picked.yaml"),
+      "source_matches:\n  - match: '" + pattern + "'\n    bindings: [arg]\n"
+    );
+    return run("factory-" + tag, { entry, owners, spec, flags: ["--renames=on"] });
+  };
+  for (const [local, pub, unit, helper] of [
+    ["plain", "first", 1, "a"],
+    ["plain", "second", 2, "b"],
+    ["first", "second", 2, "b"],
+  ]) {
+    const good = split(local + pub, local, "export {" + local + " as " + pub + "};");
+    certified(good);
+    const picked = good.verdict.moves.find((m) => m.owner === "picked");
+    assert.deepEqual(picked.members, { [unit]: { [helper]: "arg" } });
+    const api = await load(good.out, "main.js");
+    assert.deepEqual([api.first(), api.second()], [1, 2]);
+  }
+  const refused = (tag, local, clause, reason) => {
+    const bad = split(tag, local, clause);
+    assert.equal(bad.status, 1, JSON.stringify(bad.verdict));
+    assert.match(bad.verdict.reason, reason);
+    assert.equal(existsSync(bad.out), false);
+  };
+  for (const local of ["plain", "first", "second"]) refused(local, local, "", /ambiguous/);
+  refused("missing", "f", "export {f as absent};", /missing public export/);
+  refused("conflict", "f", "export {f as first,f as second};", /conflicting export/);
+  refused("empty", "f", "export {};", /nonempty trailing/);
+  refused("foreign", "f", 'export {f as second} from "other";', /re-export/);
+  writeFileSync(entry, readFileSync(entry, "utf8") + "export {b as publicHelper};");
+  refused("public", "f", "export {f as second};", /projected binding b is public/);
+});
