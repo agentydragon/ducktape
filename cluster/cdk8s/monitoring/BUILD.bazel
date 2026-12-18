@@ -365,7 +365,6 @@ py_library(
         "seaweedfs-deleted-disk-usage.promql",
         "seaweedfs-disk-usage.promql",
         "talos-system-disk-device-info.promql",
-        "target-down-warning.promql",
         "worker-system-disk-busy-warning.promql",
     ],
     visibility = ["//cluster/cdk8s:__pkg__"],
