@@ -197,6 +197,7 @@ flowchart LR
   R2[R2 Move universal proof clients] --> R4[R4 Delete recursive evaluator]
   T1[T1 Retire direct test runs] --> R4
   T2[T2 Replace indirect runner paths] --> R4
+  T3[T3 Preserve finite request plans] --> R4
   R5[R5 Transfer saved scopes] --> R6[R6 Transfer graph export reads]
   R9[R9 Establish accepted input domain] --> R6
   R6 --> R4
@@ -223,7 +224,7 @@ and the transfer argument in parallel; require both before replacement.
 | A1        | 2 Array, 4 Shape, 11 Marked                                   | Compare actual ownership and startup on alternate builds.      |
 | A2, L3    | 9 CLI controls, 6 declared sort, 16 batch cost                | Diagnose impossible orders and profile both checked plans.     |
 | L10       | 15 routing, 3 realization, 14 readback                        | Check logical ownership against actual files and ordinals.     |
-| T2        | 18 path consumer, 1 source replay, 17 dispatch                | Share the machine request and reply boundary.                  |
+| T2, T3    | 18 path consumer, 1 source replay, 17 dispatch                | Test full plans separately from the current callers.           |
 | R4–R6, R9 | 13 lexical exchange, 3 saved handlers, 7 decoder, 14 readback | Move evidence out of the CLI and preserve public proof claims. |
 | R7, R8    | 10 private calls, 8 registration                              | Test budget counterexamples on accepted inputs.                |
 | H1, H2    | 5 payload safety, 12 retained aliases                         | Trace root provenance and client observations.                 |
@@ -343,10 +344,10 @@ other callers of each law.
       behavior with either naming, including a cycle through a deferred
       closure. Keep authored orders fixed and check actual traversal.
 - [ ] **L10** Resolve [interleaved private helpers](ENGINEERING_LOG.md#2026-12-17-interleaved-private-helpers).
-      Try recovering the original owner first. If an author requests a
-      single logical owner, keep the public and explicitly selected rows
-      together. Investigate separate files for contiguous runs of inferred
-      helpers only with explicit permission. Prove that the files partition
+      Preserve the original claims before inferring helpers. Identical
+      expanded rows can come from a required pin or an inferred helper.
+      Keep public and explicitly selected rows together. Only split runs
+      of inferred helpers with permission. Prove that the files partition
       the resolved rows and retain every binding and alias. Check the
       actual installation independently of the move log. Refuse missing,
       duplicate or redirected rows and path collisions.
@@ -380,9 +381,15 @@ other callers of each law.
 - [ ] **T2** Retire indirect calls through `InteractiveSchedule` and
       source replay. [DispatchBudgetTest](https://github.com/agentydragon/ducktape/pull/26123)
       now checks reached requests at unequal budgets and guards against
-      the old schedule. Next cover all reply branches in `InteractivePathTest`.
-      For source replay preserve receiver authentication across inherited
-      lookup, proxy forwarding and getters. Check build edges separately.
+      the old schedule. [Source replay](https://github.com/agentydragon/ducktape/pull/26131)
+      checks the reached receiver. Cover all reply branches and exported
+      cells in `InteractivePathTest`. Guard both the library and test runner.
+- [ ] **T3** Preserve the [finite plan contract](ENGINEERING_LOG.md#2026-12-17-finite-request-plans)
+      before retiring the recursive interaction proof. Independently
+      locate each side's requests and preserve actual exits between them.
+      Include empty plans, expression statements and abrupt completion.
+      Prove the production branch for every supported plan before draining
+      jobs. Keep the generic proof until its replacement covers that domain.
 - [ ] **R4** Delete `DirectCallSchedule`, recursive `Eval`, their rules
       and build edges. Require zero direct and transitive paths in the
       [CLI and test graph](#one-machine-and-one-schedule), and audit

@@ -5,6 +5,25 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: finite request plans
+
+The [interactive path experiment](https://app.buildbuddy.io/invocation/9f9e0cbd-11df-47ec-b597-f0be3a0f5c07)
+reproduces the six existing protocol checks with machine requests at
+the linked sites. A read followed by a call does not cover the plans
+accepted by [the scheduler](../EsmSplit/CoreJS/InteractiveSchedule.lean).
+At budget 100, compare each program with itself:
+
+- An empty program with two empty plans certifies. Searching for an
+  initial read rejects it.
+- For `const read = options.seed; throw "gap"; const end = decide(1);`
+  with plan `[0, 1]`, the production reply reaches the user throw before
+  the call. The machine also throws. Treating a failed search for the
+  second request as a model stop rejects the pair.
+
+For T3 propagate the actual ending of each executed segment. Keep
+unsupported sites distinct from user exceptions. T2 can migrate the
+current fixtures while the generic production theorem stays in use.
+
 ## 2026-12-17: interleaved private helpers
 
 In D3 Array 3.2.4 bundled with Rolldown and minified with esbuild, the
@@ -32,7 +51,10 @@ puts an exported constant between a private helper and its only reader.
 The interleaved ownership fails with no output. Leaving the helper in a
 residual module succeeds and the reader returns 41. For L10 identify a
 repeated owner by actual executable order. Gaps between source ordinals
-alone do not establish a conflict.
+alone do not establish a conflict. [The failed interval plan](https://app.buildbuddy.io/invocation/da28af84-2b08-4a6a-b4b3-b4d695c721b1)
+returns to quantile after bisect (units 5, 6, 76). A [projection through the printer and parser](https://app.buildbuddy.io/invocation/f33ebf19-9a56-4f0c-92ef-97d36f072e2a)
+preserved both named and catchall runs on a small input. Check the
+actual CLI on the rebuilt and inlined bundles before closing L10.
 
 ## 2026-12-17: private call budgets
 
@@ -884,6 +906,11 @@ and proof modules since the previous comparison:
 | Eval               |          14 → 13 |      360 → 357 |        82 → 81 |
 | Schedule           |            0 → 0 |          0 → 0 |          0 → 0 |
 | DirectCallSchedule |            1 → 1 |        19 → 17 |          0 → 0 |
+
+From `8a241cde87` to [the replay change](https://github.com/agentydragon/ducktape/pull/26137)
+the CLI count for `Eval` fell from 79 to 76. The whole graph still
+had 13 direct importers and 356 dependents. Neither scheduler was
+reachable from the CLI.
 
 `OpenCall` is the last direct importer of `DirectCallSchedule`.
 Count executions separately. At `d1f0a6faef`, searching only for bare
