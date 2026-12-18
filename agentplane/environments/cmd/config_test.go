@@ -135,13 +135,13 @@ func TestLoadConfigRejectsInvalidSettingsFiles(t *testing.T) {
 	}
 	cases := map[string]string{
 		"disabled with limits": strings.Replace(
-			validSettings, "  mode: disabled\n", "  mode: disabled\n  sync_interval_s: 60\n", 1,
+			validSettings, "  mode: disabled\n", "  mode: disabled\n  sync_interval: 60s\n", 1,
 		),
 		"enabled without limits": strings.Replace(
 			validSettings, "  mode: disabled\n", "  mode: enabled\n", 1,
 		),
 		"enabled with one limit": strings.Replace(
-			validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout_s: 5\n", 1,
+			validSettings, "  mode: disabled\n", "  mode: enabled\n  request_timeout: 5s\n", 1,
 		),
 		"unknown mode":       strings.Replace(validSettings, "  mode: disabled\n", "  mode: maybe\n", 1),
 		"malformed YAML":     "namespace: [unclosed\n",
@@ -316,26 +316,6 @@ func TestPolicyServiceMustBeACompleteMutualTLSCallerAsTheController(t *testing.T
 	}
 }
 
-func TestEnabledIdentityClaimsTakeBothLimits(t *testing.T) {
-	for name, limits := range map[string]string{
-		"legacy seconds": "  request_timeout_s: 5\n  sync_interval_s: 60\n",
-		"Duration":       "  request_timeout: 5s\n  sync_interval: \"60s\"\n",
-		"mixed":          "  request_timeout: 5.0s\n  sync_interval_s: 60\n",
-	} {
-		t.Run(name, func(t *testing.T) {
-			settings := strings.Replace(validSettings, "  mode: disabled\n", "  mode: enabled\n"+limits, 1)
-			t.Setenv(configFileEnv, settingsFile(t, settings))
-			c, err := loadConfig()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if requestTimeout, syncInterval, enabled, err := identityClaimsLimits(c.settings.GetIdentityClaims()); err != nil || !enabled || requestTimeout != 5*time.Second || syncInterval != time.Minute {
-				t.Fatalf("identity claim limits = %v, %v, enabled %t, %v; want 5s, 1m, enabled", requestTimeout, syncInterval, enabled, err)
-			}
-		})
-	}
-}
-
 // CLEANUP(added 2026-12-17): drop the mode forms once mode is reserved.
 func TestIdentityClaimsOneofReadsLikeTheModeString(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -381,7 +361,6 @@ func TestIdentityClaimsOneofRefusesBothFormsNeitherAndPartialLimits(t *testing.T
 
 func TestIdentityClaimsRejectInvalidDurationLimits(t *testing.T) {
 	for name, claims := range map[string]string{
-		"both forms":             "  mode: enabled\n  request_timeout: 5s\n  request_timeout_s: 5\n  sync_interval: 60s\n",
 		"Duration when disabled": "  mode: disabled\n  sync_interval: 60s\n",
 		"zero Duration":          "  mode: enabled\n  request_timeout: 0s\n  sync_interval: 60s\n",
 	} {

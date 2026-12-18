@@ -69,8 +69,8 @@ message IdentityClaims {
   };
   option (buf.validate.message).cel = {
     id: "identity_claims.limits"
-    message: "identity_claims mode enabled needs one positive request_timeout(_s) and one positive sync_interval(_s); otherwise it takes none"
-    expression: "this.mode == 'enabled' ? (has(this.request_timeout) ? !has(this.request_timeout_s) : this.request_timeout_s > 0) && (has(this.sync_interval) ? !has(this.sync_interval_s) : this.sync_interval_s > 0) : !(has(this.request_timeout_s) || has(this.sync_interval_s) || has(this.request_timeout) || has(this.sync_interval))"
+    message: "identity_claims mode enabled needs request_timeout and sync_interval; otherwise it takes neither"
+    expression: "this.mode == 'enabled' ? has(this.request_timeout) && has(this.sync_interval) : !(has(this.request_timeout) || has(this.sync_interval))"
   };
 
   // Claims each Sandbox's Identity at PolicyService.
@@ -96,7 +96,7 @@ message IdentityClaims {
   }
   // Deprecated: use enabled or disabled.
   // CLEANUP(added 2026-12-17): step 2, producers write enabled/disabled once every Environments runs this release;
-  //   step 3, reserve mode, request_timeout(_s) and sync_interval(_s) and drop the identity_claims.limits rule.
+  //   step 3, reserve mode, request_timeout and sync_interval and drop the identity_claims.limits rule.
   string mode = 1 [
     deprecated = true,
     (buf.validate.field).string = {
@@ -106,10 +106,8 @@ message IdentityClaims {
       ]
     }
   ];
-  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
-  int32 request_timeout_s = 2 [deprecated = true];
-  // Deprecated: use sync_interval. CLEANUP(added 2026-12-16): remove after producers write sync_interval (contract PRs).
-  int32 sync_interval_s = 3 [deprecated = true];
+  reserved 2, 3;
+  reserved request_timeout_s, sync_interval_s;
   // Deprecated: use enabled.request_timeout. Bounds each claim call and a whole claim sync.
   google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration.gt = {}];
   // Deprecated: use enabled.sync_interval. Period of the claim sync that repairs drift.
@@ -282,43 +280,24 @@ message RuntimeGatewaySettings {
 
 // A Prometheus-compatible instant-query endpoint. URL rules live in Go.
 message ResourceMetrics {
-  option (buf.validate.message).cel = {
-    id: "resource_metrics.request_timeout_required"
-    message: "set exactly one of request_timeout and request_timeout_seconds"
-    expression: "has(this.request_timeout) != has(this.request_timeout_seconds)"
-  };
-  option (buf.validate.message).cel = {
-    id: "resource_metrics.max_sample_age_required"
-    message: "set exactly one of max_sample_age and max_sample_age_seconds"
-    expression: "has(this.max_sample_age) != has(this.max_sample_age_seconds)"
-  };
-
   string url = 1 [
     (buf.validate.field).required = true,
     (buf.validate.field).string.min_len = 1
   ];
-  // Deprecated: use request_timeout. CLEANUP(added 2026-12-16): remove after producers write request_timeout (contract PRs).
-  int32 request_timeout_seconds = 2 [
-    deprecated = true,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 30
+  reserved 2, 3;
+  reserved request_timeout_seconds, max_sample_age_seconds;
+  google.protobuf.Duration request_timeout = 4 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 30}
     }
   ];
-  google.protobuf.Duration request_timeout = 4 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 30}
-  }];
-  // Deprecated: use max_sample_age. CLEANUP(added 2026-12-16): remove after producers write max_sample_age (contract PRs).
-  int32 max_sample_age_seconds = 3 [
-    deprecated = true,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 300
+  google.protobuf.Duration max_sample_age = 5 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gte: {seconds: 1}
+      lte: {seconds: 300}
     }
   ];
-  google.protobuf.Duration max_sample_age = 5 [(buf.validate.field).duration = {
-    gte: {seconds: 1}
-    lte: {seconds: 300}
-  }];
 }

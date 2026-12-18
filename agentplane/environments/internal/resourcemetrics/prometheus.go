@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
 // ValidateURL requires an absolute HTTP(S) base URL. config.proto bounds the other `resource_metrics` fields.
@@ -37,9 +36,9 @@ type Client struct {
 func New(settings *environmentsconfig.ResourceMetrics) *Client {
 	return &Client{
 		queryURL: strings.TrimRight(settings.GetUrl(), "/") + "/api/v1/query",
-		maxAge:   protosettings.Duration(settings.GetMaxSampleAge(), settings.GetMaxSampleAgeSeconds(), time.Second),
+		maxAge:   settings.GetMaxSampleAge().AsDuration(),
 		client: &http.Client{
-			Timeout:       protosettings.Duration(settings.GetRequestTimeout(), settings.GetRequestTimeoutSeconds(), time.Second),
+			Timeout:       settings.GetRequestTimeout().AsDuration(),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 	}

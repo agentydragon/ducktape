@@ -145,8 +145,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Policy Controller** (`policy_controller/config.proto`)
   - [ ] `workload_reader_namespaces` → `workload_reader_scopes`: step 2 in progress (#26155), gate `d5ff65c802`.
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2 in progress (#26157), gate `c2fcc2934d`.
-- [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 2 in progress (#26163),
-      gate `c97ee25c46`.
+- [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 3 in progress.
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
       (`sandbox_controller.py` writes `enabled`) once every `environments` pod runs step 1.
 - [ ] **History** (`history_service/config.proto`)
