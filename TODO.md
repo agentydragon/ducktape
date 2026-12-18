@@ -140,9 +140,8 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
-  - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, step 3 waits for `haku-state`'s
-        `haku-*-egress-sidecar-spiffe` ConfigMaps to write Durations (step 2: #26254), gate `6fd20062bc`;
-        `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`;
+  - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode` stop being written,
+        then reserve, gate `a07ff91c88`;
         `RouteTransport.{mode,token_file,server_uri}` → `plaintext`/`tls_connect` oneof: step 2
         (`cluster/cdk8s/agentplane/platform_routes.py`), gate `4b758b732c`.
   - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;

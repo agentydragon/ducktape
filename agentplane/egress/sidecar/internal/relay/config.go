@@ -5,7 +5,6 @@ import (
 	"net"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/egress/sidecar/sidecarconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/httpconnect"
@@ -145,7 +144,7 @@ func proxySVID(proxy *sidecarconfig.Proxy) peertls.Config {
 
 func connectLimits(proxy *sidecarconfig.Proxy) httpconnect.Limits {
 	return httpconnect.Limits{
-		HandshakeTimeout:    protosettings.Duration(proxy.GetConnectHandshakeTimeout(), proxy.GetConnectHandshakeTimeoutSeconds(), time.Second),
+		HandshakeTimeout:    proxy.GetConnectHandshakeTimeout().AsDuration(),
 		MaxRefusalBodyBytes: int64(proxy.GetMaxConnectRefusalBodyBytes()),
 	}
 }

@@ -13,17 +13,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/protosettings/settingstest"
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestLoadConfigReadsNestedProxySettings(t *testing.T) {
 	path := configtest.WriteSettings(t, `
 proxy:
   address: egress.example:9001
-  connect_handshake_timeout_seconds: 17
+  connect_handshake_timeout: 17s
   max_connect_refusal_body_bytes: 4096
   transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}
-read_header_timeout_seconds: 7
-idle_timeout_seconds: 42
+read_header_timeout: 7s
+idle_timeout: 42s
 platform_routes:
   listen_address: 127.0.0.1:3130
   routes:
@@ -80,11 +81,10 @@ proxy:
 `+proxyTimeout+timeouts)
 }
 
-func TestLoadConfigReadsDurationOrLegacySeconds(t *testing.T) {
+func TestLoadConfigReadsDurations(t *testing.T) {
 	for _, tc := range []struct {
 		name, proxyTimeout, timeouts string
 	}{
-		{"legacy seconds", "  connect_handshake_timeout_seconds: 17\n", "read_header_timeout_seconds: 7\nidle_timeout_seconds: 42\n"},
 		{"Duration", "  connect_handshake_timeout: 17s\n", "read_header_timeout: \"7s\"\nidle_timeout: 42.0s\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -107,8 +107,7 @@ func TestValidateRejectsInvalidDurationSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name, proxyTimeout, timeouts, rule string
 	}{
-		{"both forms", "  connect_handshake_timeout: 17s\n  connect_handshake_timeout_seconds: 17\n", "read_header_timeout: 7s\nidle_timeout: 42s\n", "proxy.connect_handshake_timeout_required"},
-		{"neither form", "  connect_handshake_timeout: 17s\n", "idle_timeout: 42s\n", "settings.read_header_timeout_required"},
+		{"missing", "  connect_handshake_timeout: 17s\n", "idle_timeout: 42s\n", "required"},
 		{"zero", "  connect_handshake_timeout: 17s\n", "read_header_timeout: 7s\nidle_timeout: 0s\n", "duration.gt"},
 		{"negative", "  connect_handshake_timeout: -1s\n", "read_header_timeout: 7s\nidle_timeout: 42s\n", "duration.gt"},
 	} {
@@ -125,7 +124,7 @@ func TestValidateRejectsInvalidDurationSettings(t *testing.T) {
 }
 
 func TestRouteEstablishmentAllowsConfiguredHandshakeAndRespectsCallerDeadline(t *testing.T) {
-	s := &sidecar{config: &sidecarconfig.Settings{Proxy: &sidecarconfig.Proxy{ConnectHandshakeTimeoutSeconds: proto.Int32(17)}}}
+	s := &sidecar{config: &sidecarconfig.Settings{Proxy: &sidecarconfig.Proxy{ConnectHandshakeTimeout: durationpb.New(17 * time.Second)}}}
 	before := time.Now()
 	ctx, cancel := s.routeEstablishmentContext(context.Background())
 	defer cancel()
@@ -146,9 +145,9 @@ func TestRouteEstablishmentAllowsConfiguredHandshakeAndRespectsCallerDeadline(t 
 
 func TestLoadConfigAcceptsAnEmptySharedRouteTable(t *testing.T) {
 	content := `
-proxy: {address: p.example:8888, connect_handshake_timeout_seconds: 10, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
-read_header_timeout_seconds: 30
-idle_timeout_seconds: 120
+proxy: {address: p.example:8888, connect_handshake_timeout: 10s, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+read_header_timeout: 30s
+idle_timeout: 120s
 platform_routes: {routes: {}}
 `
 	config, err := loadConfig(configtest.WriteSettings(t, content))
@@ -167,7 +166,7 @@ func TestLoadConfigReadsSpiffeAuthAndTransport(t *testing.T) {
 	path := configtest.WriteSettings(t, `
 proxy:
   address: egress.example:8888
-  connect_handshake_timeout_seconds: 10
+  connect_handshake_timeout: 10s
   max_connect_refusal_body_bytes: 65536
   transport:
     mode: tls
@@ -176,8 +175,8 @@ proxy:
       mode: spiffe
       cert_file: /run/runner/tls.crt
       key_file: /run/runner/tls.key
-read_header_timeout_seconds: 30
-idle_timeout_seconds: 120
+read_header_timeout: 30s
+idle_timeout: 120s
 platform_routes:
   listen_address: 127.0.0.1:3130
   routes:
@@ -213,9 +212,9 @@ workload_routes:
 	}
 }
 
-const requiredSidecarSettings = `proxy: {address: p.example:8888, connect_handshake_timeout_seconds: 10, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
-read_header_timeout_seconds: 30
-idle_timeout_seconds: 120
+const requiredSidecarSettings = `proxy: {address: p.example:8888, connect_handshake_timeout: 10s, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+read_header_timeout: 30s
+idle_timeout: 120s
 `
 
 // CLEANUP(added 2026-12-17): drop the mode keys from the fixtures once ProxyTransport.mode and ProxyAuth.mode are
@@ -287,7 +286,7 @@ func TestSidecarIgnoresUnknownSettingsAtEveryLevel(t *testing.T) {
 future_listener: {address: 127.0.0.1:15432}
 proxy:
   address: p.example:8888
-  connect_handshake_timeout_seconds: 10
+  connect_handshake_timeout: 10s
   max_connect_refusal_body_bytes: 65536
   future_proxy: true
   transport:
@@ -295,8 +294,8 @@ proxy:
     ca_file: /ca
     future_transport: true
     auth: {mode: spiffe, cert_file: /cert, key_file: /key, future_auth: true}
-read_header_timeout_seconds: 30
-idle_timeout_seconds: 120
+read_header_timeout: 30s
+idle_timeout: 120s
 platform_routes:
   listen_address: 127.0.0.1:3130
   future_routes_setting: true
@@ -380,17 +379,18 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 }
 
 func TestSidecarRequiresValidProxyLimits(t *testing.T) {
+	durationValues := []string{"", "null", "0s", "-1s", "30"}
 	for _, field := range []struct {
 		name    string
 		setting string
-		tooHigh string
+		values  []string
 	}{
-		{"read_header_timeout_seconds", "read_header_timeout_seconds: 30\n", "2147483648"},
-		{"idle_timeout_seconds", "idle_timeout_seconds: 120\n", "2147483648"},
-		{"connect_handshake_timeout_seconds", "connect_handshake_timeout_seconds: 10, ", "2147483648"},
-		{"max_connect_refusal_body_bytes", "max_connect_refusal_body_bytes: 65536, ", "2147483648"},
+		{"read_header_timeout", "read_header_timeout: 30s\n", durationValues},
+		{"idle_timeout", "idle_timeout: 120s\n", durationValues},
+		{"connect_handshake_timeout", "connect_handshake_timeout: 10s, ", durationValues},
+		{"max_connect_refusal_body_bytes", "max_connect_refusal_body_bytes: 65536, ", []string{"", "null", "0", "-1", "1.5", "2147483648"}},
 	} {
-		for _, value := range []string{"", "null", "0", "-1", "1.5", field.tooHigh} {
+		for _, value := range field.values {
 			t.Run(field.name+"/"+value, func(t *testing.T) {
 				content := strings.Replace(requiredSidecarSettings, field.setting, "", 1)
 				if value != "" {
