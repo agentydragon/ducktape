@@ -64,7 +64,6 @@ func (c *runtimeConnection) error() error {
 type connections struct {
 	mu         sync.RWMutex
 	local      map[string]*runtimeConnection
-	attempts   map[string]*attempt
 	generation uint64
 }
 

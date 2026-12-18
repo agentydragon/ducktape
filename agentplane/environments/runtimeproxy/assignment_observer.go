@@ -408,3 +408,29 @@ func (g *Server) gatewayConnection(ctx context.Context, uid, expected string, he
 	}
 	return g.observer.admit(a, uid, expected, held)
 }
+
+func receiveAssignmentFrame(timeout time.Duration, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
+	type result struct {
+		frame *environmentpb.WatchRuntimeAssignmentsResponse
+		err   error
+	}
+	received := make(chan result, 1)
+	go func() {
+		frame, err := recv()
+		received <- result{frame: frame, err: err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case result := <-received:
+		return result.frame, result.err
+	case <-timer.C:
+		return nil, status.Error(codes.DeadlineExceeded, "Runtime assignment watch stopped delivering frames")
+	}
+}
+
+func matchesEndpoint(a *environmentpb.RuntimeAssignment, d runtimeDestination) bool {
+	return a != nil && a.EnvironmentUid == d.identity.Uid && a.EnvironmentName == d.identity.Name &&
+		a.IncarnationUid != "" && a.IncarnationUid == d.podUID && a.ExpectedPeerUri != "" && a.ExpectedPeerUri == d.peerURI &&
+		net.JoinHostPort(a.Host, strconv.Itoa(int(a.Port))) == d.target
+}
