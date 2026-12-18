@@ -105,7 +105,7 @@ p=//devinfra/js/debundle/lean/integration/library_splits
 bbr test --test_output=all \
   "$p:semver_split_test" "$p:operations_d3_shape_test" "$p:acorn_split_test" \
   "$p:operations_d3_array_test" "$p:operations_marked_test" "$p:zod_split_test" \
-  "$p:operations_yaml_test"
+  "$p:operations_d3_polygon_test" "$p:operations_yaml_test"
 ```
 
 | Hand-written spec           | Input bytes | Recovered grouping                                                       | Public consumer                                |
@@ -124,7 +124,8 @@ the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
 
 The [D3 Polygon 3.0.2 run](https://app.buildbuddy.io/invocation/ce1e413d-6bd1-4484-b9a7-103a975911ec)
 uses the complete published minified ESM with renames off. Five export pins
-and three private binding pins place eight functions in six groups. The
+and three private binding pins [place eight functions](d3_polygon/modules/main/)
+in six groups plus the entry. The
 consumer builds a hull around an interior point and checks vertex order,
 area, perimeter, centroid and containment.
 
