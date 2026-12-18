@@ -322,9 +322,9 @@ policy approves comes back as its tool's own answer from the one call. A receipt
 its state, error and timing but no result.
 
 MCP submission, receipt and result tools take one shared `wait` object (`wait_seconds`, 0 through the
-MCP edge's `max_wait_seconds` setting, default 0; the setting defaults to 30 seconds;
+MCP edge's `max_wait` setting, default 0; the setting defaults to 30 seconds;
 `wait_until`, `decision` or `terminal` default terminal) rather than two flat parameters each.
-Set the edge's `max_wait_seconds` and `direct_wait_seconds` in its typed settings file. The edge
+Set the edge's `max_wait` and `direct_wait` in its typed settings file. The edge
 does not accept environment overrides for static settings.
 Waits use commit notifications rather than periodic queries. A deadline returns a receipt, not a
 cancellation. On an ambiguous response, reuse the original request/key; transport or notification
@@ -363,7 +363,7 @@ names must be in its roster at startup.
 A call is submitted as decided-only with a server-minted idempotency key and the title
 `Direct tool call`. If no policy approves it, nothing is persisted; the MCP error gives the policy
 reasons and points at `request_action`. A decided call waits up to the MCP edge's
-`direct_wait_seconds` setting, capped by `max_wait_seconds`, and answers through the same MCP result
+`direct_wait` setting, capped by `max_wait`, and answers through the same MCP result
 formatter as `get_action_result`, so an
 unfinished one names its request to keep waiting on. A configured name the caller's
 policy does not cover still resolves, so it is refused with a reason rather than unknown. Listing
