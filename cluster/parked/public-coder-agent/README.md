@@ -32,6 +32,10 @@ reflects only into `haku-console`. The cluster-scoped `public-coder-agent-node-r
 `public-coder-agent-cluster-metadata-reader` ClusterRoles are not this app's: they serve the
 Agentplane `public-inventory` PolicySet and live in `agent_rbac_base.py`.
 
+Outside the namespace, the Authentik proxy route and SSO application for
+`public-coder-agent.allegedly.works`, the `@public-coder-agent:allegedly.works` Matrix bot
+provisioning, and the SeaweedFS tenant grant for the namespace are removed as well.
+
 ## Resuming
 
 1. Add a Flux Kustomization for `app/` in `generate_manifests.py` (it renders the Namespace),
@@ -44,8 +48,16 @@ Agentplane `public-inventory` PolicySet and live in `agent_rbac_base.py`.
    whose Secret holds the relay's SVID.
 3. Add `public-coder-agent` back to the `public-coder-agent` LiteLLM key's reflection list
    (`litellm/crossplane_keys.py`).
-4. Restore the OpenClaw replica count, restore state from the Restic repository, and wire
-   the backup back up (its `Bucket` adopts the existing bucket).
+4. Add `public-coder-agent` back to `seaweedfs/cluster.py` `TENANTS`, and restore the
+   backup's `s3.PrivateBucket` (`adopt_existing=True`) from the git history of
+   `public_coder/backup.py`; it adopts the retained bucket and its key.
+5. Restore the OpenClaw replica count, restore state from the Restic repository, and wire
+   the backup back up.
+6. Restore the Authentik proxy route: the HTTPRoute in `authentik/proxy_routes.py` (600s
+   timeout), the `public-coder-agent-sso.yaml` blueprint and its embedded-outpost entry.
+7. Restore the Matrix bot: its password Secret and the provisioner's bot upsert, from the git
+   history of `cluster/provisioners/matrix_user_provisioner/`, and reactivate
+   `@public-coder-agent:allegedly.works` through the Synapse admin API.
 
 The OpenClaw image workflow and smoke script are parked in
 `cluster/parked/public-coder-agent/ci/`. The workflow calls the since-removed `nix-image.yml`:

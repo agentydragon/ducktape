@@ -22,11 +22,6 @@ spec:
                 secretKeyRef:
                   key: password
                   name: synapse-admin-credentials
-            - name: PUBLIC_CODER_AGENT_BOT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: public-coder-agent-matrix-bot-password
           image: registry-gitlab.allegedly.works/agentydragon/ducktape/matrix-user-provisioner:unset
           imagePullPolicy: Always
           name: provision

@@ -1,7 +1,7 @@
 """Matrix: Synapse (Helm) with its CNPG Postgres, the Element web client, and their routes.
 
 Hand-written beside the generated output: the SOPS Secrets (signing key, registration,
-macaroon and Redis secrets, admin and bot credentials). Matrix OIDC/SSO: the sso-providers
+macaroon and Redis secrets, admin credentials). Matrix OIDC/SSO: the sso-providers
 Terraform manages the Authentik provider and writes the `matrix-oidc-config` Secret, which
 Reflector copies into this namespace.
 """
@@ -74,7 +74,6 @@ SOPS_FILES = (
     "synapse-macaroon-secret.sops.yaml",
     "synapse-redis-password.sops.yaml",
     "synapse-admin-credentials.sops.yaml",
-    "public-coder-agent-matrix-bot-password.sops.yaml",
 )
 
 _ELEMENT_CONFIG = {

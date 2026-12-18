@@ -2,7 +2,9 @@
 SOPS-encrypted Restic password beside the output stays hand-written.
 
 Retired: rendered into the parked tree, which nothing applies. The physical bucket, its IAM
-identity and key were all `Retain`ed, so the Restic repository survives in SeaweedFS.
+identity and key were all `Retain`ed, so the Restic repository survives in SeaweedFS. The
+render omits the bucket's `s3.PrivateBucket`: `public-coder-agent` is no longer a SeaweedFS
+tenant (cluster/parked/public-coder-agent/README.md § Resuming).
 """
 
 from __future__ import annotations
@@ -15,7 +17,6 @@ from cluster.cdk8s.generation import write_charts
 from cluster.cdk8s.manifest_roots import PARKED_ROOT
 from cluster.cdk8s.public_coder.egress import NAMESPACE
 from cluster.cdk8s.restic_backup import ResticBackup
-from cluster.cdk8s.seaweedfs import s3
 
 NAME = "public-coder-agent-backup"
 OUTPUT_DIR = f"{PARKED_ROOT}/public-coder-agent/backup"
@@ -25,15 +26,6 @@ _S3_CREDENTIALS_SECRET_NAME = "public-coder-agent-seaweedfs-credentials"
 
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
-    s3.PrivateBucket(
-        chart,
-        "storage",
-        name=_BUCKET_NAME,
-        tenant=NAMESPACE,
-        adopt_existing=True,
-        description="Public Coder's tenant-local SeaweedFS backup bucket.",
-        secret_name=_S3_CREDENTIALS_SECRET_NAME,
-    )
     # The worker-local OpenClaw state. Run and retain a restore drill before treating these
     # snapshots as a replacement for the old PVC/rescue archive.
     ResticBackup(

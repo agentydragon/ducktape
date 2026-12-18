@@ -39,7 +39,8 @@ credentials were re-encrypted into `claude-sandbox` and moved to
 The obsolete reflector destinations were removed from their source Secrets, and the
 two empty namespaces and their Flux Kustomizations were retired. Since then the
 Anthropic and OpenAI keys have been removed from the repository, and the Telegram
-token moved to `cluster/k8s/external-creds/`, where `claude-sandbox` reads it.
+token moved to `cluster/k8s/external-creds/`. It is no longer applied; the encrypted
+file stays there as a stored-only input.
 
 The retired gateway's LiteLLM key remained only through the time-boxed `agent-lab` experiment and was
 removed with that namespace after the experiment ended.
