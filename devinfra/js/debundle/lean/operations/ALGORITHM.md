@@ -289,6 +289,23 @@ neither coverage nor rank order. The module checks the
 [two-reader counterexample](#rejected-shortcuts), barriers against empty
 actions, read-modify-write and duplicate IDs.
 
+**Indexed experiment.** [ScheduleIndex](Operations/ScheduleIndex.lean)
+checks two supplied arrays between dense source and target slots. Check
+sizes, bounds and both round trips. Separately require unique source
+occurrence keys and compare the keys at matched slots. For example,
+identity arrays pass the slot checks even when the target swaps the keys
+of two identical statements. Sparse keys never size an array.
+
+The source is `range n`, the target is the inverse array in list order
+and the rank of source slot `i` is `forward[i] + 1`. The
+[importing consumer](Operations/ScheduleIndexTest.lean) passes permutation
+and order proofs to `transferOfScan` without running the reference list
+checks. The passes use a constant number of lookups per slot. Total cost
+also depends on hashing, key equality and array construction. Tests compare
+both wrappers on small permutations with the same ranks. Callers still
+owe actual occurrence alignment, sound footprints and the legal exchange
+rule below.
+
 **Semantic lemma.** In a legal list, exchanging adjacent `i,j` requires
 that `i` is not a predecessor of `j` under any rule. Then both are enabled
 at the cut before `i`. Either order leaves the same completed set.
