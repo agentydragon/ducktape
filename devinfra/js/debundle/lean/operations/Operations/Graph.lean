@@ -1067,10 +1067,18 @@ private def checkLiteralRoute (parts : Array GraphPart) (after : Program) : Exce
     unless (LiteralWriterRoute.route? req after).isSome do
       throw "cannot verify the imported writer and provider cell"
 
-/-- Check the layout `parts` against the original graph: the linked schedules
-and every original module's public live cells. A refusal names graph-wide units. -/
-private def GraphState.check (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
-    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
+/-- One settled attempt. Keep the link and its lazy incoming-region index together.
+Neither a successful link nor a planned placement is a motion proof. -/
+private structure PreparedLayout (state : GraphState) where
+  parts : Array GraphPart
+  program : Program
+  moves : List MoveOperation
+  candidate : Program
+  pair : CheckedProbePair state.installed candidate
+  incoming : Thunk (Option (IncomingRegions pair.before.ready))
+
+private def GraphState.beforeMotion (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
+    Except Refused (PreparedLayout state) := do
   let after := state.together parts
   named (checkGraph after)
   named (checkLiteralRoute parts after)
@@ -1081,47 +1089,67 @@ private def GraphState.check (state : GraphState) (parts : Array GraphPart) (mov
   let shared ← named (state.originalLink.mapError ("original linker: " ++ ·))
   let pair : CheckedProbePair state.installed candidate :=
     ⟨shared.link, ← named ((checkLinkCached candidate state.bindings.get).mapError ("candidate linker: " ++ ·))⟩
-  -- The schedule check may refuse first while public names also differ.
-  let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
-    let resolve := (EntryExports.resolve original.name ·)
-    match resolve pair.before.linked, resolve pair.after.linked with
-    | .ok a, .ok b => backEdges parts original after a b
-    | _, _ => []
-  let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
-      (incoming := shared.incoming)).mapError
-    fun (refused : MoveRefusal) =>
-      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
-         scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
+  return ⟨parts, after, requested, candidate, pair, shared.incoming⟩
+
+private def PreparedLayout.checkExports {state : GraphState} (prep : PreparedLayout state)
+    (entryExports : SameExports state.installed prep.candidate) :
+    Except Refused (PLift (PreservesPublicExports state.before.modules state.installed prep.candidate)) := do
+  let candidate := prep.candidate
+  let pair := prep.pair
   -- Both ordered and exchanged schedules already proved the entry comparison.
   -- Reuse it only when both installations name this original module as entry.
   let others := state.before.modules.filter fun m =>
     decide (¬ (m.name = state.installed.entry ∧ m.name = candidate.entry))
-  let ⟨matched⟩ ← checkPublicExports parts after pair.before.linked pair.after.linked others
+  let ⟨matched⟩ ← checkPublicExports prep.parts prep.program pair.before.linked pair.after.linked others
+  return ⟨by
+    intro w display sourceLink candidateLink m hm cells resolved
+    have beforeScopes : sourceLink.linked = pair.before.linked :=
+      linkedScopes_eq sourceLink (pair.before.forWorld w display)
+    have afterScopes : candidateLink.linked = pair.after.linked :=
+      linkedScopes_eq candidateLink (pair.after.forWorld w display)
+    rw [beforeScopes] at resolved
+    rw [afterScopes]
+    by_cases entry : m.name = state.installed.entry ∧ m.name = candidate.entry
+    · obtain ⟨a, b, ha, hb, same⟩ := entryExports World.probe
+      rw [entry.1, resolvedEntry pair.before ha] at resolved
+      cases resolved
+      exact ⟨b, by rw [entry.2]; exact resolvedEntry pair.after hb, same⟩
+    have other : m ∈ others := List.mem_filter.mpr ⟨hm, by simpa only [decide_eq_true_eq] using entry⟩
+    obtain ⟨a, b, ha, hb, same⟩ := matched m other
+    rw [ha] at resolved
+    cases resolved
+    exact ⟨b, hb, same⟩⟩
+
+private def PreparedLayout.finish {state : GraphState} (prep : PreparedLayout state) :
+    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
+  let pair := prep.pair
+  -- The schedule check may refuse first while public names also differ.
+  let edges : Unit → List BackEdge := fun _ => state.before.modules.flatMap fun original =>
+    let resolve := (EntryExports.resolve original.name ·)
+    match resolve pair.before.linked, resolve pair.after.linked with
+    | .ok a, .ok b => backEdges prep.parts original prep.program a b
+    | _, _ => []
+  let checked ← (checkMoveNaming state.promises pair (allowInitializerSwap := true)
+      (incoming := prep.incoming)).mapError
+    fun (refused : MoveRefusal) =>
+      ({ reason := refused.reason, units := refused.units.map GraphUnitId.ofNat, backEdges := edges (),
+         scheduleFailure := refused.scheduleFailure.map (·.withSources state.nodes) } : Refused)
+  let ⟨publicExports⟩ ← prep.checkExports checked.exports
   return {
-    installed := candidate
+    installed := prep.candidate
     link := .ok pair.after
-    moves := requested
+    moves := prep.moves
     proof := checked.proof
     allOutcomesFailure := checked.allOutcomesFailure.map fun detail =>
       Thunk.mk fun _ => detail.get.withSources state.nodes
-    publicExports := by
-      intro w display sourceLink candidateLink m hm cells resolved
-      have beforeScopes : sourceLink.linked = pair.before.linked :=
-        linkedScopes_eq sourceLink (pair.before.forWorld w display)
-      have afterScopes : candidateLink.linked = pair.after.linked :=
-        linkedScopes_eq candidateLink (pair.after.forWorld w display)
-      rw [beforeScopes] at resolved
-      rw [afterScopes]
-      by_cases entry : m.name = state.installed.entry ∧ m.name = candidate.entry
-      · obtain ⟨a, b, ha, hb, same⟩ := checked.exports World.probe
-        rw [entry.1, resolvedEntry pair.before ha] at resolved
-        cases resolved
-        exact ⟨b, by rw [entry.2]; exact resolvedEntry pair.after hb, same⟩
-      have other : m ∈ others := List.mem_filter.mpr ⟨hm, by simpa only [decide_eq_true_eq] using entry⟩
-      obtain ⟨a, b, ha, hb, same⟩ := matched m other
-      rw [ha] at resolved
-      cases resolved
-      exact ⟨b, hb, same⟩ }
+    publicExports }
+
+/-- Check the layout `parts` against the original graph: the linked schedules
+and every original module's public live cells. A refusal names graph-wide units. -/
+private def GraphState.check (state : GraphState) (parts : Array GraphPart) (moves : List MoveOperation) :
+    Except Refused (CheckedLayout state.promises state.installed state.before.modules) := do
+  let prep ← state.beforeMotion parts moves
+  prep.finish
 
 private theorem of_mapError_ok {x : Except ε α} {f : ε → δ} {v : α}
     (h : x.mapError f = .ok v) : x = .ok v := by
@@ -1253,15 +1281,29 @@ theorem GraphState.init_decoded {input full discovered : GraphInput} {file : Gra
     (by simp [appended]) rest initialized
   rwa [flags, fresh] at row
 
+private theorem GraphState.beforeMotion_checked {state : GraphState} {parts moves prep}
+    (prepared : state.beforeMotion parts moves = .ok prep) :
+    LinkedInput.installTemplates (state.together parts) state.templates = .ok prep.candidate ∧
+    PlacementIntent.Realizes state.before state.widths prep.moves (state.together parts) ∧
+    prep.moves = state.layout.moves ++ moves := by
+  simp only [GraphState.beforeMotion, named, bind, Except.bind, pure, Except.pure] at prepared
+  repeat' first | contradiction | split at prepared
+  cases prepared
+  refine ⟨?_, ‹PLift (PlacementIntent.Realizes ..)›.down, rfl⟩
+  apply of_mapError_ok
+  assumption
+
 private theorem GraphState.check_installed {state : GraphState} {parts moves layout}
     (accepted : state.check parts moves = .ok layout) :
     ({ state with parts, layout } : GraphState).Installed ∧ layout.moves = state.layout.moves ++ moves := by
-  simp only [GraphState.check, named, bind, Except.bind, pure, Except.pure] at accepted
-  repeat' first | contradiction | split at accepted
-  cases accepted
-  refine ⟨⟨?_, ‹PLift (PlacementIntent.Realizes ..)›.down⟩, rfl⟩
-  apply of_mapError_ok
-  assumption
+  cases h : state.beforeMotion parts moves with
+  | error => simp [GraphState.check, h, bind, Except.bind] at accepted
+  | ok prep =>
+    obtain ⟨installed, placed, requested⟩ := beforeMotion_checked h
+    simp only [GraphState.check, h, PreparedLayout.finish, bind, Except.bind, pure, Except.pure] at accepted
+    repeat' first | contradiction | split at accepted
+    cases accepted
+    exact ⟨⟨installed, placed⟩, requested⟩
 
 private structure ValidatedMove where
   part : GraphPart
@@ -1550,14 +1592,18 @@ private def GraphState.orderMismatch (state : GraphState) (candidateOrder : List
       | none => s!"linked unit {id}"
   Refusal.ofReason s!"phases change startup order at position {shared.length}: expected {describe originalOrder}, found {describe candidateOrder}"
 
+private def GraphState.checkBatchOrder (state : GraphState) (order : BatchOrder) (parts : Array GraphPart) :
+    Except Refusal Unit := do
+  if order = .preserve then
+    let units := evaluationUnits (state.together parts)
+    unless units = state.startupUnits do throw (state.orderMismatch units)
+
 /-- One checker for declared and inferred edges. Exact order is relative to
 the current graph, while the link and placement proofs use the baseline. -/
 private def GraphState.checkBatch (state : GraphState) (moves : List MoveOperation) (order : BatchOrder)
     (plan : Array GraphPart × List (List GraphUnitId)) : Except Refusal GraphState := do
   let (parts, selected) := plan
-  if order = .preserve then
-    let units := evaluationUnits (state.together parts)
-    unless units = state.startupUnits do throw (state.orderMismatch units)
+  state.checkBatchOrder order parts
   let layout ← (state.check parts moves).mapError (batchRefusal order selected .other)
   return { state with parts, layout }
 
@@ -1598,11 +1644,18 @@ private theorem GraphState.checkBatch_checked {state next : GraphState} {moves o
     (ok : state.checkBatch moves order (parts, selected) = .ok next) :
     ∃ layout, state.check parts moves = .ok layout ∧ next = { state with parts, layout } ∧
       (order = .preserve → next.startupUnits = state.startupUnits) := by
-  simp only [GraphState.checkBatch, bind, Except.bind, pure, Except.pure] at ok
-  repeat' first | contradiction | split at ok
-  all_goals cases ok
-  all_goals refine ⟨_, of_mapError_ok (by assumption), rfl, ?_⟩
-  all_goals intro h; first | assumption | contradiction
+  cases h : state.checkBatchOrder order parts with
+  | error => simp [GraphState.checkBatch, h, bind, Except.bind] at ok
+  | ok _ =>
+    simp only [GraphState.checkBatch, h, bind, Except.bind, pure, Except.pure] at ok
+    repeat' first | contradiction | split at ok
+    cases ok
+    refine ⟨_, of_mapError_ok (by assumption), rfl, ?_⟩
+    intro preserved
+    subst order
+    simp only [GraphState.checkBatchOrder, pure, Except.pure] at h
+    repeat' first | contradiction | split at h
+    assumption
 
 private theorem GraphState.batch_checked {state next : GraphState} {existing moves imports order}
     (accepted : state.batch existing moves imports order = .ok next) :
