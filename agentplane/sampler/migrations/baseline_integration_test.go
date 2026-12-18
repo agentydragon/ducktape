@@ -309,10 +309,11 @@ func TestOnlineRecipeCaptureAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The migration is still inside its batch transaction. A live writer
-	// must be able to lock the conversation and update a different intent.
+	// must be able to lock the conversation and its intent while the copy is uncommitted.
 	postgres.Exec(t, db, `BEGIN;
 		SET LOCAL lock_timeout='500ms';
-		SELECT id FROM sampler_conversation FOR NO KEY UPDATE;
+		SELECT id FROM sampler_conversation FOR UPDATE;
+		SELECT id FROM sampler_intent ORDER BY id LIMIT 1 FOR UPDATE;
 		UPDATE sampler_intent SET provider_attempt_budget=5
 		WHERE id=(SELECT step_id FROM sampler_model_step ORDER BY step_id DESC LIMIT 1);
 		COMMIT`)
@@ -360,6 +361,10 @@ func TestRecipeCutoverRechecksQueue(t *testing.T) {
 	if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt WHERE intent_id=md5('late')::uuid`) != 1 ||
 		postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=57 AND is_applied`) != 1 {
 		t.Fatal("cutover did not survive restart")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_constraint WHERE convalidated AND conname IN
+		('sampler_model_step_step_id_fkey','sampler_model_step_conversation_id_fkey','sampler_provider_attempt_intent_id_fkey')`) != 3 {
+		t.Fatal("missing or unvalidated recipe references")
 	}
 }
 

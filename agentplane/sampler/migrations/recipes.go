@@ -29,7 +29,10 @@ func migrateRecipes(ctx context.Context, db *sql.DB) error {
 				return fmt.Errorf("switch provider recipe writers: %w", err)
 			}
 			if switched {
-				return nil
+				// VALIDATE takes a weaker lock compatible with ongoing writes.
+				// It is safe to repeat if Goose did not yet record completion.
+				_, err := db.ExecContext(ctx, validateRecipeReferences)
+				return err
 			}
 		}
 		batch++
@@ -119,7 +122,7 @@ func cutoverRecipes(ctx context.Context, tx *sql.Tx) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if _, err = tx.ExecContext(ctx, "LOCK TABLE sampler_intent, sampler_model_request IN ACCESS EXCLUSIVE MODE"); err != nil {
+	if _, err = tx.ExecContext(ctx, "LOCK TABLE sampler_conversation, sampler_intent, sampler_model_request IN ACCESS EXCLUSIVE MODE"); err != nil {
 		return false, err
 	}
 	var pending bool
@@ -127,6 +130,11 @@ func cutoverRecipes(ctx context.Context, tx *sql.Tx) (bool, error) {
 		return false, err
 	}
 	_, err = tx.ExecContext(ctx, `
+ ALTER TABLE sampler_model_step
+     ADD FOREIGN KEY (step_id) REFERENCES sampler_intent(id) NOT VALID,
+     ADD FOREIGN KEY (conversation_id) REFERENCES sampler_conversation(id) NOT VALID;
+ ALTER TABLE sampler_provider_attempt
+     ADD FOREIGN KEY (intent_id) REFERENCES sampler_intent(id) NOT VALID;
  DROP TRIGGER sampler_queue_intent ON sampler_intent;
  DROP TRIGGER sampler_queue_request ON sampler_model_request;
  DROP FUNCTION sampler_queue_recipe();
@@ -135,8 +143,15 @@ func cutoverRecipes(ctx context.Context, tx *sql.Tx) (bool, error) {
 	return err == nil, err
 }
 
-// Preserve the exact table definitions and final writer triggers from 0057.
-// Only its offline LOCK and one-shot data copy are replaced.
+const validateRecipeReferences = `
+ALTER TABLE sampler_model_step
+    VALIDATE CONSTRAINT sampler_model_step_step_id_fkey,
+    VALIDATE CONSTRAINT sampler_model_step_conversation_id_fkey;
+ALTER TABLE sampler_provider_attempt VALIDATE CONSTRAINT sampler_provider_attempt_intent_id_fkey;`
+
+// Retain the original definitions, but install the three references to hot
+// writer rows at cutover. Checking those FKs during the copy takes KEY SHARE
+// locks against the serving sampler's FOR UPDATE, even without a table lock.
 func recipeDDL() (string, string, error) {
 	data, err := migrationFiles.ReadFile("schema/" + recipesFile)
 	if err != nil {
@@ -149,7 +164,11 @@ func recipeDDL() (string, string, error) {
 	if start < 0 || end <= start || triggers <= end {
 		return "", "", errors.New("unexpected 0057 SQL layout")
 	}
-	return sqlText[start:end], sqlText[triggers:], nil
+	ddl := sqlText[start:end]
+	for _, reference := range []string{" REFERENCES sampler_intent(id)", " REFERENCES sampler_conversation(id)"} {
+		ddl = strings.ReplaceAll(ddl, reference, "")
+	}
+	return ddl, sqlText[triggers:], nil
 }
 
 const captureRecipes = `
