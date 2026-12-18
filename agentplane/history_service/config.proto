@@ -8,7 +8,6 @@ import "agentplane/identity/auth/delegation.proto";
 import "agentplane/identity/auth/listener.proto";
 import "agentplane/net/peertls/config.proto";
 import "agentplane/net/peertls/service_id.proto";
-import "agentplane/proto/retention.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
 
@@ -90,8 +89,6 @@ message Ingress {
     message: "allow_sampler_protection requires sampler_service_actor"
     expression: "!this.allow_sampler_protection || has(this.sampler_service_actor)"
   };
-  option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
-  option (buf.validate.message).oneof = {fields: ["http_body_retention", "retain_http_bodies"]};
 
   int32 commit_entry_limit = 1 [
     (buf.validate.field).required = true,
@@ -134,34 +131,10 @@ message Ingress {
   // Remove an item's streamed delta entries from stored history once its retained completion provably holds their
   // concatenation. Turn off to keep every entry for debugging.
   bool settle_deltas = 10 [default = true];
-  // Deprecated: use retain_http_bodies; `none` is a zero duration. CLEANUP(added 2026-12-17): reserve once producers
-  // write retain_http_bodies.
-  string http_body_retention = 11 [
-    deprecated = true,
-    (buf.validate.field).string.pattern = "^(none|indefinite|[1-9][0-9]*[smhd])$"
-  ];
-  // Retention for separate central Sampler HTTP bodies; a zero duration keeps none. The current policy covers all
-  // surviving detached bodies from capture time. Omission keeps legacy non-digest records inline and retains new
-  // digest-bearing bodies indefinitely.
-  agentplane.proto.Retention retain_http_bodies = 15;
-  // Maximum expired HTTP bodies deleted per transaction. Defaults to fold_page_size.
-  int32 http_body_gc_batch_size = 12 [(buf.validate.field).int32 = {
-    gte: 1
-    lte: 1000
-  }];
-  // Time between expired-body scans when caught up. Defaults to the fold interval.
-  google.protobuf.Duration http_body_gc_interval = 14 [(buf.validate.field).duration = {
-    gte: {nanos: 1000000}
-    lte: {seconds: 86400}
-  }];
-  // Deprecated: use http_body_gc_interval. CLEANUP(added 2026-12-16): remove after producers write http_body_gc_interval (contract PRs).
-  double http_body_gc_interval_s = 13 [
-    deprecated = true,
-    (buf.validate.field).double = {
-      gte: 0.001
-      lte: 86400
-    }
-  ];
+  // Retired central Sampler HTTP body retention and GC settings.
+  reserved 11 to 15;
+  reserved http_body_retention, retain_http_bodies, http_body_gc_batch_size, http_body_gc_interval,
+    http_body_gc_interval_s;
 }
 
 // APB packing policy; an unset field takes the History default.

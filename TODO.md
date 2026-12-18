@@ -149,8 +149,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
       gate `c97ee25c46`.
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 1 in progress (#26166); step 2
       (`sandbox_controller.py` writes `enabled`) once every `environments` pod runs step 1.
-- [ ] **History** (`history_service/config.proto`)
-  - [ ] `http_body_retention` → `retain_http_bodies`: step 2, gate `49d6ef864b`.
 - [ ] **LLM ingress** (`llm_ingress/config.proto`)
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
   - [ ] `central_sampler_identity_callers`: step 2 (stop writing) in progress (#26156), gate `d1767f0b1a`; then reserve.
@@ -168,7 +166,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)
   - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
-  - [ ] `keep_http_bodies_after_export`, `omit_http_body_capture` → `http_body_capture`: step 2, gate `3522117336`.
   - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] **Dispatcher API enum prefixes** (`session_dispatcher/dispatcher/api/session/session_dispatcher.proto`,

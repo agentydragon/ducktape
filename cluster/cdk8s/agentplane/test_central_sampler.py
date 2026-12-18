@@ -132,12 +132,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert "database_url" not in config
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
-    assert not {
-        "keep_http_bodies_after_export",
-        "http_body_gc_batch_size",
-        "http_body_gc_interval_s",
-        "omit_http_body_capture",
-    }.intersection(config)
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
@@ -248,9 +242,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert history["ingress"]["commit_entry_limit"] == 512
     assert history["ingress"]["commit_byte_limit"] == 4 << 20
     assert history["ingress"]["frame_queue_limit"] == 16
-    assert not {"http_body_retention", "http_body_gc_batch_size", "http_body_gc_interval_s"}.intersection(
-        history["ingress"]
-    )
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
