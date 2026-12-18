@@ -127,18 +127,14 @@ Step 3: step 2 changes only producers, so not the step-2 SHA in an image. Gate o
 running image (as above), the live ConfigMap (or other deployed settings) carrying only the new form, and no producer
 on devel writing the old form. Old form never written → step 3 directly on the same gate.
 
-- [ ] **App** (`app/config.proto`, `app/public_config.proto`)
-  - [ ] `log_levels` → `log_level`: step 3, never written; gate `9dc17d1075`.
-  - [ ] `login_token_profile`, `token_profile` → `login_profile`, `profile` (also `OperatorOidc.token_profile` in
-        `identity/operator/config.proto`): step 3, gate step 2 `f09677bde3` (#25605) deployed.
 - [ ] **Action Service** (`action_service/config.proto`)
   - [ ] `Executor.max_timeout_seconds` → `max_timeout`: blocked on protovalidate-py — no both-set rule, since
         `has()` reads an unset field of a map value as set (comment on `ActionGroup`).
-  - [ ] `Executor.kind` → `executor_kind`: step 1 in progress (#26159).
+  - [ ] `Executor.kind` → `executor_kind`: step 2 next, gate `e06c0f7d57` (#26159).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
-- [ ] **Shared listener** (`identity/auth/listener.proto`): `Listener.auth` → `spiffe`: step 2 in progress (#26344), gate
-      `31bf0a845f`. Step 3 reserves `auth`, makes `tls` required and drops the `auth.all(...)` clause of
+- [ ] **Shared listener** (`identity/auth/listener.proto`): `Listener.auth` → `spiffe`: step 3 next once the 9 ConfigMaps
+      carry only `spiffe` (step 2 #26344), gate `31bf0a845f`. Step 3 reserves `auth`, makes `tls` required and drops the `auth.all(...)` clause of
       `listener.spiffe_requires_tls`.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode`: stop writing in
@@ -150,7 +146,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] **Server TLS listeners**: MCP edge `rpc_tls`, Policy Controller `grpc_tls`, Sampler `listen_tls`
-      (`peertls.ServerTLSListener`) → `rpc` (shared `listener.Listener`): step 1 in progress (#26389). Step 3 also
+      (`peertls.ServerTLSListener`) → `rpc` (shared `listener.Listener`): step 2 next, gate `4eeecc08e8` (#26389). Step 3 also
       deletes `ServerTLSListener`, `ServerTLSListenerFromConfig`, `BearerServerTLSConfig` and
       `identity/auth/listener/legacy.go`.
 - [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
