@@ -1,0 +1,7 @@
+load("//devinfra/python:defs.bzl", "py_library")
+
+py_library(
+    name = "compare_thin_ext4",
+    srcs = ["compare_thin_ext4.py"],
+    deps = ["@pypi//numpy"],
+)
