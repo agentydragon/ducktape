@@ -3,7 +3,14 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { z } from "zod";
 
-import { type dispatch, name, type sessionRecord, type sessionSpec, type target } from "./session_action_presentation";
+import {
+  type dispatch,
+  materializationLabel,
+  name,
+  type sessionRecord,
+  type sessionSpec,
+  type target,
+} from "./session_action_presentation";
 import { ShellCommandView } from "../../ui/shell_command_view";
 import { TextBlock } from "../../ui/text_block";
 
@@ -68,8 +75,7 @@ export function SessionRecord({
     <Stack gap={4}>
       <Text size="sm">
         {label}
-        {session.status?.materialization &&
-          ` · ${sentence(session.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}`}
+        {session.status?.materialization && ` · ${sentence(materializationLabel(session.status.materialization))}`}
       </Text>
       {session.status?.reason && <Text size="sm">{session.status.reason}</Text>}
       <SessionLink id={session.session_id} />

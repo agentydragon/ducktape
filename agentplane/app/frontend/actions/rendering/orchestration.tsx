@@ -11,6 +11,7 @@ import {
   compactNativeRead,
   dispatch,
   materialization,
+  materializationLabel,
   name,
   presentation,
   sessionRecord,
@@ -217,9 +218,7 @@ const sessionView = defineResultPreview(
         </Text>
       )}
       {result.status?.materialization && (
-        <Text size="sm">
-          Session · {sentence(result.status.materialization.replace(/^SESSION_MATERIALIZATION_/, ""))}
-        </Text>
+        <Text size="sm">Session · {sentence(materializationLabel(result.status.materialization))}</Text>
       )}
       {result.status?.reason && <Text size="sm">{result.status.reason}</Text>}
       {result.session ? <SessionListing value={result.session} /> : <Text size="sm">No Session history observed.</Text>}
