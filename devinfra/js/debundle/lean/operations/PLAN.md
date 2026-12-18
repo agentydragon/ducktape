@@ -156,6 +156,39 @@ relation. Equality of two stopped runs does not establish completion.
 Neither a successful replay on one input nor tests of later API calls
 establish equivalence for all clients.
 
+### Which bounds matter
+
+Treat machine fuel as a proof device unless the caller can observe it.
+For a fixed admitted world, display and finite interaction, let each
+program reach its next observation at its own bound. Match the observations
+in both directions. The bound can depend on the input and the replies.
+There need be no uniform cutoff for all inputs or for an ongoing client.
+
+- **Closed runs.** [Ends and fuel_mono](../EsmSplit/CoreJS/SuspendingFuel.lean)
+  say that a non-fuel result persists at every larger bound. Given two such
+  witnesses, their maximum suffices to compare the results. The
+  [four- and seven-tick programs](../SuspendingEquivalenceTest.lean)
+  agree at completion but fail equality at four. Use
+  [Evidence.ends](Operations/OrderedExecution.lean) when the ordered
+  schedules agree from two ticks on. A timeout supplies no witness.
+- **Interaction.** Compare the next request or exit and its visible state.
+  Let each side take finitely many internal steps to get there. An
+  unmatched write, a different retained callback or divergence before a
+  required reply is a failure even if a sampled final value agrees.
+  Matching only endings can miss the entire history of a running client.
+- **Exact clients.** The current [publication contract](../SPEC.md)
+  promises equality at every evaluator bound for `all-outcomes`.
+  Keep that promise and the separate normal startup check. An open
+  dispatcher taking the remaining budget can even return it as a value.
+  Prove exact transfer there or prove the caller cannot distinguish the
+  budgets before using a weaker relation.
+
+For each replacement, identify the caller and the observation it needs
+first. A discrepancy at low fuel refutes an exact claim. For an ordinary
+client, follow both executions far enough to find the first observable
+difference or prove the next matching step. Preserve existing stronger
+results as sufficient conditions.
+
 ## Current priorities (2026-12-17)
 
 The CLI already checks the files it stages. The largest remaining proof
@@ -242,7 +275,7 @@ only in the [checklist](#deletion-checklist).
 | Result       | Owner      | Needs                           | Deliver to the next caller                                                                                              |
 | ------------ | ---------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | Inventory    | 6          | —                               | Trace every CLI, runner and proof path to recursive evaluation. Assign each a replacement or deletion.                  |
-| Budgets      | 1          | —                               | Relate dispatch and resume at the two reached budgets, including one-sided exhaustion.                                  |
+| Budgets      | 1          | —                               | Separate exact callers from those needing matching observations at independent bounds.                                  |
 | Registration | 15         | —                               | Check which production caller accepts the two-tick counterexample and which condition could exclude it.                 |
 | R5           | 3          | —                               | Relate saved scopes and heap handlers through pause, return and throw.                                                  |
 | R9           | 7          | —                               | Distinguish prepared rows from decoded inputs. State exactly which callers enforce each invariant.                      |
@@ -476,13 +509,16 @@ other callers of each law.
       at their actual dispatch and resume budgets. [Call isolation](../EsmSplit/CoreJS/MachineCallIsolation.lean)
       already handles the hidden binding at a common budget. Equal
       operands can leave [different time to finish](ENGINEERING_LOG.md#2026-12-17-private-call-budgets).
-      Cover one-sided exhaustion, unwinding, the remaining suffix and
-      queued roots. Keep the recursive claim until the replacement
+      For [ordinary observations](#which-bounds-matter), compare reached
+      replies at independent bounds through unwinding, the suffix and
+      queued roots. Keep one-sided exhaustion as a control for exact clients.
+      Retain the recursive claim until the replacement
       covers its accepted domain or the caller proves a sufficient law.
 - [ ] **R8** Resolve the [two-tick counterexample](ENGINEERING_LOG.md#2026-12-17-registration-at-two-ticks)
       before deleting the universal [registration proof](Operations/RegistrationFrame.lean).
-      Compare both orders at the original bound, including failures before
-      dispatch. Prove the transfer on the actual acceptance domain or
+      For the existing exact claim compare both orders at the original
+      bound, including failures before dispatch. Prove transfer on the
+      actual acceptance domain or
       retain the existing proof. Never promote a single startup witness
       to a claim over all worlds and budgets.
 - [ ] **R9** Establish which statements R6 must handle. Prove the
@@ -622,8 +658,9 @@ inputs from `CheckedSchedule`. The CLI still needs the layout proof.
   the proofs that interpret it. Preserve the [frame dependency
   guard](../BUILD.bazel) and both Graph and Main [guards](BUILD.bazel).
   Outside the CLI, [OpenCall](../EsmSplit/CoreJS/OpenCall.lean) still
-  imports DirectCallSchedule. A handler can observe the exact fuel left
-  after computing an argument; preserve it at every dispatch.
+  imports DirectCallSchedule. This interface passes the remaining
+  fuel to a handler. Preserve it for arbitrary handlers. For a closed
+  machine call, use the [observation required by the caller](#which-bounds-matter).
 
 **Existing rules.** The [scope rules](https://github.com/agentydragon/ducktape/pull/25282)
 cover changed bindings, blocks and loops. The
