@@ -58,7 +58,11 @@ def _settings() -> config_pb2.Settings:
 
 def _enabled_claims(settings: config_pb2.Settings) -> None:
     settings.identity_claims.CopyFrom(
-        config_pb2.IdentityClaims(mode="enabled", request_timeout_s=5, sync_interval_s=60)
+        config_pb2.IdentityClaims(
+            mode="enabled",
+            request_timeout=duration_pb2.Duration(seconds=5),
+            sync_interval=duration_pb2.Duration(seconds=60),
+        )
     )
 
 
@@ -152,11 +156,13 @@ def _policy_service_of_another_role(settings: config_pb2.Settings) -> None:
 
 
 def _disabled_claims_with_a_limit(settings: config_pb2.Settings) -> None:
-    settings.identity_claims.sync_interval_s = 60
+    settings.identity_claims.sync_interval.CopyFrom(duration_pb2.Duration(seconds=60))
 
 
 def _enabled_claims_with_one_limit(settings: config_pb2.Settings) -> None:
-    settings.identity_claims.CopyFrom(config_pb2.IdentityClaims(mode="enabled", request_timeout_s=5))
+    settings.identity_claims.CopyFrom(
+        config_pb2.IdentityClaims(mode="enabled", request_timeout=duration_pb2.Duration(seconds=5))
+    )
 
 
 def _claims_mode_beside_message(settings: config_pb2.Settings) -> None:

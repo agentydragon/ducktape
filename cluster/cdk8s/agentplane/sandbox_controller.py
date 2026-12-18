@@ -19,6 +19,7 @@ from cdk8s_plus_34 import (
     ServiceAccount,
 )
 from constructs import Construct
+from google.protobuf.duration_pb2 import Duration
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 
 from agentplane.environments import config_pb2
@@ -294,7 +295,9 @@ class SandboxController(Construct):
             runtime_catalog=env.runtime_catalog,
             resource_metrics=(
                 config_pb2.ResourceMetrics(
-                    url=f"{mimir.GATEWAY_URL}/prometheus", request_timeout_seconds=3, max_sample_age_seconds=150
+                    url=f"{mimir.GATEWAY_URL}/prometheus",
+                    request_timeout=Duration(seconds=3),
+                    max_sample_age=Duration(seconds=150),
                 )
                 if env.resource_metrics_enabled
                 else None
@@ -312,7 +315,9 @@ class SandboxController(Construct):
             runner_gateway_tls=client.client_tls(SANDBOX_CONTROLLER_URI, client_uri=SANDBOX_CONTROLLER_URI),
             runner_security=client.mtls(),
             # The Sandbox Controller SVID maps to the `sandbox` claim kind in claim_owner_kinds (policy_controller.py).
-            identity_claims=config_pb2.IdentityClaims(mode="enabled", request_timeout_s=5, sync_interval_s=60),
+            identity_claims=config_pb2.IdentityClaims(
+                mode="enabled", request_timeout=Duration(seconds=5), sync_interval=Duration(seconds=60)
+            ),
             namespace=namespace,
             metrics_bind_address=f":{_METRICS_PORT.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
