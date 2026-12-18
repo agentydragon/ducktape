@@ -7,7 +7,7 @@ plans and evidence live here:
 
 - [Lean Operations](lean/operations/PLAN.md) tracks the behavior proof, the
   checks on emitted files and the [test inputs](lean/operations/PLAN.md#test-inputs)
-  from individual moves through Excalidraw. Use that plan for checker work.
+  from individual moves through complete libraries. Use that plan for checker work.
 - <docs/selector_resolution.md> — how selectors resolve, and the measured reason
   the architecture is shaped that way.
 - <plans/selector_language.md> — the remaining selector-language work.
@@ -18,14 +18,13 @@ a second priority queue.
 
 ### Remaining dispatch order
 
-**First: publication correctness.** Verify the fixes for the [four reproduced
-failures](docs/acceptance_gaps.md#reproduced-at-the-normal-gate) together.
-The [next Operations milestone](lean/operations/PLAN.md#next-milestone)
-combines a move, a rename and callback reentry on the emitted graph.
-Keep the minified Acorn, SemVer, D3 Shape, D3 Array and partial Zod splits
-certified. Use the [browser-free milestone](lean/operations/PLAN.md#browser-free-milestone)
-to extend startup coverage on Marked and recover whole source files on Zod.
-Use the same audit for selector follow-ups.
+**First, check publication correctness for plain libraries.** Follow the
+[Operations priorities](lean/operations/PLAN.md#current-priorities). Look for
+accepted splits that change observable effects, extend the [feature ladder](lean/operations/FEATURE_LADDER.md)
+and fix refusals of safe layouts. Rerun the [complete minified workloads](lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles),
+including Marked. Extend [Zod recovery](lean/integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+and try an unseen library. Keep [host interaction](lean/operations/PLAN.md#deferred-work)
+separate. Use the [acceptance audit](docs/acceptance_gaps.md) for selector follow-ups.
 
 **Explain refusals.** A long replacement template and an unsupported pattern
 can both produce `unimplemented host function String.prototype.replace`.
