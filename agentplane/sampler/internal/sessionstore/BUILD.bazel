@@ -4,7 +4,6 @@ go_library(
     name = "sessionstore",
     srcs = [
         "admission.go",
-        "archived_calls.go",
         "bulk_reclaim_journal.go",
         "commands.go",
         "compact_journal.go",
@@ -43,6 +42,7 @@ go_library(
         "sessions.go",
         "status.go",
         "store.go",
+        "tool_records.go",
         "transaction_phases.go",
         "types.go",
     ],
@@ -122,6 +122,7 @@ go_test(
         "request_plan_test.go",
         "sampling_recovery_test.go",
         "status_test.go",
+        "tool_records_test.go",
         "transaction_phases_test.go",
     ],
     embed = [":sessionstore"],

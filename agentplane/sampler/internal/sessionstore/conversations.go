@@ -129,6 +129,9 @@ func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation
 			return err
 		}
 	}
+	if err := persistPendingToolRecords(ctx, tx, conversation); err != nil {
+		return err
+	}
 	return persistConversationWithContextRefs(ctx, tx, conversation)
 }
 

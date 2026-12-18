@@ -190,7 +190,7 @@ func appendNotification(conversation *Conversation, archived map[string]protocol
 		if call.SourceRecord > conversation.boundary.Count || conversation.ActiveContext == nil {
 			return protocol.ErrInvalid
 		}
-		if err := conversation.Transcript.AppendArchivedOutput(call, output); err != nil {
+		if err := conversation.appendArchivedToolOutput(call, output); err != nil {
 			return err
 		}
 		if conversation.API == protocol.APIStyleResponses && !slices.Contains(conversation.boundary.LateCalls, callID) {
@@ -215,7 +215,7 @@ func appendNotification(conversation *Conversation, archived map[string]protocol
 		if _, err := active.FindCall(callID); errors.Is(err, protocol.ErrMissing) {
 			// The transcript still has the answered origin. The replacement has no
 			// call to pair with, so give it the output as ordinary context.
-			if err := conversation.Transcript.AppendToolResult(call, output, protocol.RecordOrigin{}); err != nil {
+			if err := conversation.appendTranscriptToolResult(call, output, protocol.RecordOrigin{}, toolOutputNotification); err != nil {
 				return err
 			}
 			return appendCompactedNotice(active, callID, cellID, text)
@@ -223,7 +223,7 @@ func appendNotification(conversation *Conversation, archived map[string]protocol
 			return err
 		}
 	}
-	return conversation.appendToolResult(call, output, protocol.RecordOrigin{})
+	return conversation.appendToolNotification(call, output)
 }
 
 func appendCompactedNotice(active protocol.Context, callID, cellID, text string) error {

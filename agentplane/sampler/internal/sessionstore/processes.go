@@ -259,6 +259,7 @@ func (s *Store) CellResult(ctx context.Context, owner Owner, cellID string, stat
 	if cellID == "" || !status.Valid() {
 		return protocol.ErrInvalid
 	}
+	callID, _, _ := ToolExecutionFromContext(ctx)
 	return s.transaction(ctx, "sampler.cell_result", func(ctx context.Context, tx *sql.Tx) error {
 		conversation, err := lockOwnerHeader(ctx, tx, owner)
 		if err != nil {
@@ -267,6 +268,9 @@ func (s *Store) CellResult(ctx context.Context, owner Owner, cellID string, stat
 		_, err = tx.ExecContext(ctx, `INSERT INTO sampler_cell(id,conversation_id,generation,status) VALUES($1,$2,$3,$4)
 			ON CONFLICT(id,conversation_id,generation) DO UPDATE SET status=EXCLUDED.status`, cellID, owner.ConversationID, owner.Generation, cellStatus(status))
 		if err != nil {
+			return err
+		}
+		if err := linkCellToToolCall(ctx, tx, owner, callID, cellID); err != nil {
 			return err
 		}
 		session, err := sessionForConversation(ctx, tx, conversation.ID)
