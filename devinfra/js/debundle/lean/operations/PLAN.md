@@ -874,6 +874,38 @@ reachability to hide an unobservable private write. Track those rules as
 research until the production CLI can use them. Keep later API calls in
 the consumer tests distinct from what the startup certificate proves.
 
+### Adversarial checks for plain libraries
+
+Look for a strict `all-outcomes` split that starts normally but breaks
+an ordinary client. Start with one fixed module graph, renames off and
+no reflection, dynamic loading or platform APIs. Run the same client
+against the original and emitted entries. Minimize any difference to
+the first public read, call or write that distinguishes them. Check the
+model and the emitted files before attributing it to a weak theorem.
+
+The [client tests](corpus_clients_test.mjs) use handwritten YAML. In the
+[counter pair](fixtures/cli/clients_defaults/), both default exports
+start at zero. After one call to `advance()`, `export default current`
+still reads zero while `export { current as default }` reads one. Both
+splits preserve the distinction. This is a control for a later call,
+not evidence of a broken split.
+
+Two accepted splits **outside this milestone** change behavior without
+a diagnostic about the consequence. Keep them as examples for later:
+
+- [Dispatch by name](fixtures/cli/clients_dispatch/). Moving `invoice`
+  keeps the initial status at 200. Renaming it to `handleInvoice` makes
+  `dispatch("invoice")` return 404 even during startup. The CLI reports
+  the rename. A guarantee for the original spelling would need to preserve
+  the observed name or rule out that rename. Proving more calls under a
+  [shared spelling](../SPEC.md#acceptance) would still miss this.
+- [Fresh imports](fixtures/cli/clients_cache/). A test runner imports
+  `entry.mjs?test=a` and `entry.mjs?test=b` in Node. Appending in order
+  A, B, A returns lengths `[1, 1, 2]` before the split and `[1, 2, 3]`
+  after it. Both entries now import the same state module. Supporting
+  this isolation scheme requires preserving [module instances](../docs/import_guarantees.md#deployment-realization)
+  across loads or restricting the allowed entry URLs.
+
 ### Next evidence for the browser-free milestone
 
 [Marked](../integration/library_splits/marked/README.md) now certifies
