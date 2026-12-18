@@ -21,7 +21,7 @@ proxy:
   address: egress.example:9001
   connect_handshake_timeout: 17s
   max_connect_refusal_body_bytes: 4096
-  transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}
+  transport: {ca_file: /ca, auth: {cert_file: /cert, key_file: /key}}
 read_header_timeout: 7s
 idle_timeout: 42s
 platform_routes:
@@ -76,7 +76,7 @@ func durationSettings(t *testing.T, proxyTimeout, timeouts string) string {
 proxy:
   address: egress.example:9001
   max_connect_refusal_body_bytes: 4096
-  transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}
+  transport: {ca_file: /ca, auth: {cert_file: /cert, key_file: /key}}
 `+proxyTimeout+timeouts)
 }
 
@@ -144,7 +144,7 @@ func TestRouteEstablishmentAllowsConfiguredHandshakeAndRespectsCallerDeadline(t 
 
 func TestLoadConfigAcceptsAnEmptySharedRouteTable(t *testing.T) {
 	content := `
-proxy: {address: p.example:8888, connect_handshake_timeout: 10s, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+proxy: {address: p.example:8888, connect_handshake_timeout: 10s, max_connect_refusal_body_bytes: 65536, transport: {ca_file: /ca, auth: {cert_file: /cert, key_file: /key}}}
 read_header_timeout: 30s
 idle_timeout: 120s
 platform_routes: {routes: {}}
@@ -168,10 +168,8 @@ proxy:
   connect_handshake_timeout: 10s
   max_connect_refusal_body_bytes: 65536
   transport:
-    mode: tls
     ca_file: /run/runner/ca.crt
     auth:
-      mode: spiffe
       cert_file: /run/runner/tls.crt
       key_file: /run/runner/tls.key
 read_header_timeout: 30s
@@ -211,26 +209,10 @@ workload_routes:
 	}
 }
 
-const requiredSidecarSettings = `proxy: {address: p.example:8888, connect_handshake_timeout: 10s, max_connect_refusal_body_bytes: 65536, transport: {mode: tls, ca_file: /ca, auth: {mode: spiffe, cert_file: /cert, key_file: /key}}}
+const requiredSidecarSettings = `proxy: {address: p.example:8888, connect_handshake_timeout: 10s, max_connect_refusal_body_bytes: 65536, transport: {ca_file: /ca, auth: {cert_file: /cert, key_file: /key}}}
 read_header_timeout: 30s
 idle_timeout: 120s
 `
-
-// CLEANUP(added 2026-12-17): drop the mode keys from the fixtures once ProxyTransport.mode and ProxyAuth.mode are
-// reserved.
-func TestProxyTransportAndAuthModesAreOptional(t *testing.T) {
-	withoutModes := strings.NewReplacer("mode: tls, ", "", "mode: spiffe, ", "").Replace(requiredSidecarSettings)
-	config, err := loadConfig(configtest.WriteSettings(t, withoutModes))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := validate(config); err != nil {
-		t.Fatal(err)
-	}
-	if svid := proxySVID(config.GetProxy()); svid.CAFile != "/ca" || svid.CertFile != "/cert" || svid.KeyFile != "/key" {
-		t.Fatalf("proxy SVID without modes = %#v", svid)
-	}
-}
 
 func TestSidecarIgnoresUnknownSettingsAtEveryLevel(t *testing.T) {
 	content := `
@@ -241,10 +223,9 @@ proxy:
   max_connect_refusal_body_bytes: 65536
   future_proxy: true
   transport:
-    mode: tls
     ca_file: /ca
     future_transport: true
-    auth: {mode: spiffe, cert_file: /cert, key_file: /key, future_auth: true}
+    auth: {cert_file: /cert, key_file: /key, future_auth: true}
 read_header_timeout: 30s
 idle_timeout: 120s
 platform_routes:
@@ -281,18 +262,16 @@ func TestSidecarRefusesMalformedOrContradictorySettings(t *testing.T) {
 		"extra YAML document":                      required + "---\n{}\n",
 		"malformed trailing YAML":                  required + "---\n[\n",
 		"legacy proxy field":                       "proxy_host: p.example\ntoken_file: /token\n",
-		"unknown transport mode":                   strings.Replace(required, "mode: tls", "mode: http", 1),
-		"unknown auth mode":                        strings.Replace(required, "mode: spiffe", "mode: token", 1),
 		"missing proxy":                            "platform_routes: {routes: {}}\n",
 		"missing address":                          strings.Replace(required, "address: p.example:8888, ", "", 1),
 		"malformed address":                        strings.Replace(required, "p.example:8888", "p.example/path:8888", 1),
 		"invalid port":                             strings.Replace(required, "8888", "70000", 1),
 		"missing transport":                        "proxy: {address: p.example:8888}\n",
 		"null transport":                           "proxy: {address: p.example:8888, transport: null}\n",
-		"null auth":                                strings.Replace(required, "{mode: spiffe, cert_file: /cert, key_file: /key}", "null", 1),
+		"null auth":                                strings.Replace(required, "{cert_file: /cert, key_file: /key}", "null", 1),
 		"wrong case auth key":                      strings.Replace(required, "cert_file:", "Cert_File:", 1),
 		"non-scalar SPIFFE key":                    strings.Replace(required, "key_file: /key", "key_file: [/key]", 1),
-		"missing auth":                             strings.Replace(required, ", auth: {mode: spiffe, cert_file: /cert, key_file: /key}", "", 1),
+		"missing auth":                             strings.Replace(required, ", auth: {cert_file: /cert, key_file: /key}", "", 1),
 		"TLS missing CA":                           strings.Replace(required, "ca_file: /ca, ", "", 1),
 		"TLS CA relative":                          strings.Replace(required, "/ca", "ca", 1),
 		"SPIFFE missing key":                       strings.Replace(required, ", key_file: /key", "", 1),

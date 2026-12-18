@@ -260,10 +260,9 @@ func testSidecarConfig(proxyAddress string, svid peertls.Config) *sidecarconfig.
 		Proxy: &sidecarconfig.Proxy{
 			Address: proto.String(proxyAddress),
 			Transport: &sidecarconfig.ProxyTransport{
-				Mode:   proto.String("tls"),
 				CaFile: proto.String(svid.CAFile),
 				Auth: &sidecarconfig.ProxyAuth{
-					Mode: proto.String("spiffe"), CertFile: proto.String(svid.CertFile), KeyFile: proto.String(svid.KeyFile),
+					CertFile: proto.String(svid.CertFile), KeyFile: proto.String(svid.KeyFile),
 				},
 			},
 			ConnectHandshakeTimeout:    durationpb.New(10 * time.Second),
