@@ -291,10 +291,11 @@ func (s testServer) subscribe(t *testing.T, key string, sessionID ...string) *no
 		request.SessionId = sessionID[0]
 		s.openings.sessions[sessionID[0]] = sessionWithIdentity(sessionID[0], sandboxName, sandboxUID, s.identity)
 	}
-	body, err := subscribeBody(request)
+	source, err := sourceBody(request.Source)
 	if err != nil {
 		t.Fatal(err)
 	}
+	body := sourceadapter.Subscribe{SessionID: request.SessionId, IdempotencyKey: key, Source: source, LifetimeDays: 7}
 	row, err := s.store.Subscribe(t.Context(), subscriptionstore.Owner{Identity: model.Identity{Name: s.identity.Name, UID: s.identity.Uid}}, body, sourceadapter.ActionsAuthorization{})
 	if err != nil {
 		t.Fatal(err)
@@ -321,34 +322,4 @@ func (s testServer) recreateSandbox(t *testing.T) notificationspb.NotificationsC
 func (s testServer) record(t *testing.T, subscription *notificationspb.Subscription, through int64) {
 	t.Helper()
 	postgres.Exec(t, s.db, `UPDATE subscription SET actions_after_sequence = $2 WHERE id = $1`, subscription.GetId(), through)
-}
-
-// subscribedSessionIDs are the IDs of the Sessions with subscriptions the execution Identity incarnation owns.
-func (s testServer) subscribedSessionIDs(t *testing.T, identity model.Identity) []string {
-	t.Helper()
-	rows, err := s.db.QueryContext(t.Context(), `SELECT DISTINCT session_id FROM subscription WHERE owner_identity_name = $1 AND owner_identity_uid = $2`, identity.Name, identity.UID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	return ids
-}
-
-// requireNoSubscribedSession checks that the test Identity has no Session with subscriptions.
-func (s testServer) requireNoSubscribedSession(t *testing.T) {
-	t.Helper()
-	if sessions := s.subscribedSessionIDs(t, model.Identity{Name: s.identity.GetName(), UID: s.identity.GetUid()}); len(sessions) != 0 {
-		t.Fatalf("subscribed Sessions = %v, want none", sessions)
-	}
 }
