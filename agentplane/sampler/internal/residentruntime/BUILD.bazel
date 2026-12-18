@@ -25,6 +25,7 @@ go_test(
     srcs = [
         "integration_testmain_test.go",
         "provider_compaction_recovery_test.go",
+        "provider_continuation_runtime_test.go",
         "provider_recovery_runtime_test.go",
         "provider_turn_progress_test.go",
         "runtime_lifecycle_test.go",

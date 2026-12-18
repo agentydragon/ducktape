@@ -2,8 +2,8 @@
 
 Goal: a Responses route can send only the items added since the provider's previous response,
 the way Codex does, instead of the full context on every call. Route setting; default stays
-full HTTP. Separate: [`responses.store`](../config.proto) (provider retention without continuation) is
-implemented.
+full HTTP. Implemented: [`responses.store`](../config.proto) and HTTP continuation for stored routes
+(`responses.continuation`, [SPEC](../SPEC.md)). Remaining: staging opt-in and the WebSocket transport.
 
 ## What Codex does
 
@@ -57,35 +57,13 @@ translator sets `store: false` as a required field
 hardcodes it (`core/src/client.rs`). Neither says whether the backend rejects `true`. The HTTP executor deletes
 `previous_response_id` (`internal/runtime/executor/codex_executor_execute.go`).
 
-## Proposed setting
+## WebSocket setting and rule
 
-`models.<route>.responses.continuation`, absent for full requests (today's behavior):
-
-- `RESPONSES_CONTINUATION_PREVIOUS_RESPONSE`: HTTP POST with `previous_response_id`. Requires
-  `store: true`.
-- `RESPONSES_CONTINUATION_WEBSOCKET` (later): one provider WebSocket per resident Session, `store`
-  as configured.
-
-Changing the value takes effect at the next request; the next request after a change is full.
-
-## Continuation rule (both transports)
-
-The resident Session driver keeps, in memory, the last completed response on the route:
-its ID, the request's non-input fields, its full input and its output items, all as wire JSON.
-A request continues only if the route, the non-input fields and the input prefix (previous input,
-then previous output, byte-equal after canonical JSON) match; otherwise it is full. Compaction
-requests are always full. A restart, lease move, model change, compaction or failed attempt
-leaves the next request full; a retry of a failed step continues from the last completed response.
-
-The recipe still records the full logical input, so recovery, inspection and History are
-unchanged. The attempt records how it was sent: `previous_response_id` and the number of
-leading input items omitted, enough to rebuild the exact wire body.
-
-`previous_response_not_found` means the provider did not start generating: resend the full
-request in the same attempt. Through LiteLLM the error's `code` is the HTTP status
-(`litellm/proxy/_types.py` `ProxyException.to_dict`), so the sampler resends on any rejection that
-arrives as an HTTP 4xx before the stream, not on the code. A transport loss mid-stream follows the
-existing dispatched-request rules; continuation never replays a tool effect.
+`RESPONSES_CONTINUATION_WEBSOCKET` (proposed) for `models.<route>.responses.continuation`: one provider WebSocket
+per resident Session, `store` as configured. It reuses the HTTP continuation rule
+([`Continuation`](../providers/responses/continuation.go)) and attempt record
+(`protocol.ProviderRequestContinuation`). Over WebSocket, `previous_response_not_found` arrives as an error event
+on the socket, not an HTTP status.
 
 ## WebSocket path
 
@@ -148,11 +126,8 @@ Session; no [sampler-side export](anthropic.md#optional-langfuse-export) of full
 
 ## Order
 
-1. HTTP continuation for stored routes: continuation rule, attempt record, fallback, tests
-   against a fake provider. Exit: a tool round trip on a fake provider sends only new items,
-   and `previous_response_not_found` recovers with one full request.
-2. Opt the direct OpenAI API routes in on staging; compare request bytes and LiteLLM's logged input.
-3. WebSocket design review (attribution per frame, ingress relay), then sampler client, ingress
+1. Opt the direct OpenAI API routes in on staging; compare request bytes and LiteLLM's logged input.
+2. WebSocket design review (attribution per frame, ingress relay), then sampler client, ingress
    relay and LiteLLM route config. Exit: a fake upstream behind real ingress and LiteLLM sees
    only new items, with Session and step attribution on each logged turn.
-4. Subscription route check once quota allows: CLIProxyAPI forwarding and the Lite flag.
+3. Subscription route check once quota allows: CLIProxyAPI forwarding and the Lite flag.

@@ -13,6 +13,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
+	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
@@ -289,24 +290,60 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
 	client = providerio.WithProviderResponseHeaderTimeout(client, r.settings.ProviderResponseHeaderTimeout(model))
-	providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
-	defer stop()
-	hooks.ExtraHeaders = extraHeaders
-	if n := r.settings.ProviderBatchEvents; n != nil {
-		hooks.BatchEvents = int(*n)
-	}
-	if n := r.settings.ProviderReadBufferBytes; n != nil {
-		hooks.ReadBufferBytes = int(*n)
-	}
 	stepID, attemptNo, err := r.store.ProviderCall(ctx, intentID)
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
-	evidence := providerio.IdleClockPausedSink(&sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}, hooks)
-	result, err := sampler.Sample(providerCtx, client, connection, wire, evidence,
-		providerAttribution{SessionID: session.ID, Identity: identity, StepID: stepID, AttemptID: intentID, AttemptNo: attemptNo}, compact, hooks)
+	evidence := &sessionstore.ResponseEvidence{Store: r.store, Owner: owner, IntentID: intentID, ProgressLease: r.settings.ProviderProgressLease()}
+	attribution := providerAttribution{SessionID: session.ID, Identity: identity, StepID: stepID, AttemptID: intentID, AttemptNo: attemptNo}
+	sample := func(body []byte) (*sampleResult, error) {
+		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
+		defer stop()
+		hooks.ExtraHeaders = extraHeaders
+		if n := r.settings.ProviderBatchEvents; n != nil {
+			hooks.BatchEvents = int(*n)
+		}
+		if n := r.settings.ProviderReadBufferBytes; n != nil {
+			hooks.ReadBufferBytes = int(*n)
+		}
+		return sampler.Sample(providerCtx, client, connection, body, providerio.IdleClockPausedSink(evidence, hooks), attribution, compact, hooks)
+	}
+
+	continuing := !compact && model.GetResponses().GetContinuation() == samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
+	var continued *responses.ContinuedRequest
+	if continuing {
+		if continued, err = r.continuation.Continue(session.Model, wire); err != nil {
+			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+	}
+	var result *sampleResult
+	if continued == nil {
+		result, err = sample(wire)
+	} else {
+		if err := protocol.RecordProviderEvidence(ctx, evidence, continued.Record, false); err != nil {
+			return nil, r.providerFailure(ctx, owner, session, intentID, err)
+		}
+		result, err = sample(continued.Body)
+		if refusedBeforeStream(err) {
+			// The provider may no longer hold the previous response. LiteLLM reports the HTTP status as the error
+			// code, so any refusal gets one full resend.
+			r.continuation = nil
+			result, err = sample(wire)
+		}
+	}
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)
 	}
+	if continuing {
+		if r.continuation, err = responses.NewContinuation(session.Model, wire, result.Records, result.ResponseID); err != nil {
+			slog.Warn("central sampler cannot continue this response; the next request is sent in full", "session_id", session.ID, "error", err)
+		}
+	}
 	return result, nil
+}
+
+// refusedBeforeStream reports a provider response that rejected the request before any stream.
+func refusedBeforeStream(err error) bool {
+	var failure *protocol.ProviderFailure
+	return errors.As(err, &failure) && failure.Kind == protocol.ProviderFailureRejected && failure.HTTPStatus != 0
 }

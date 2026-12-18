@@ -68,6 +68,9 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"identical Responses", responsesModel, func(*samplerconfig.Model) {}, false, true},
 		{"compaction threshold", responsesModel, func(m *samplerconfig.Model) { m.AutoCompactTokens = proto.Int32(100) }, false, true},
 		{"Responses dialect", responsesModel, func(m *samplerconfig.Model) { m.Responses.Dialect = proto.String("standard") }, true, false},
+		{"Responses store and continuation", responsesModel, func(m *samplerconfig.Model) {
+			m.Responses.Store, m.Responses.Continuation = proto.Bool(true), samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
+		}, false, true},
 		{"connection", responsesModel, func(m *samplerconfig.Model) { m.Connection = proto.String("other") }, true, false},
 		{"exec encoding", responsesModel, func(m *samplerconfig.Model) { m.ExecEncoding = proto.String("json") }, true, false},
 		{"ungrouped provider model", responsesModel, func(m *samplerconfig.Model) { m.ProviderModel = proto.String("other") }, false, false},

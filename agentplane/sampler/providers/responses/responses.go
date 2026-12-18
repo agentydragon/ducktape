@@ -291,6 +291,17 @@ func (terminal Terminal) StatusValue() (string, bool) {
 	return status, true
 }
 
+// ID is the provider's ID for the response, "" when it reported none.
+func (terminal Terminal) ID() string {
+	var fields struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(terminal.Raw, &fields) != nil {
+		return ""
+	}
+	return fields.ID
+}
+
 func (terminal Terminal) MarshalJSON() ([]byte, error) {
 	if len(terminal.Raw) != 0 {
 		return slices.Clone(terminal.Raw), nil

@@ -207,8 +207,9 @@ func (chatNative) Dispatch(config *samplerconfig.Model, compaction bool) Dispatc
 }
 
 // Chat Completions sampling settings don't change what the retained context means.
+// `store` and `continuation` change how requests are sent, not what the retained context means.
 func (responsesNative) SameRouteSettings(current, target *samplerconfig.Model) bool {
-	return samplersettings.SameEffect(current.GetResponses(), target.GetResponses())
+	return samplersettings.Dialect(current) == samplersettings.Dialect(target)
 }
 
 func (anthropicNative) SameRouteSettings(current, target *samplerconfig.Model) bool {

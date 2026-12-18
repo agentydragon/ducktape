@@ -74,6 +74,8 @@ type sampleResult struct {
 	// Audit is the adapter's native stored intent result.
 	Audit         any
 	ContextTokens *int
+	// ResponseID is the provider's ID for a Responses response, which a later request can continue.
+	ResponseID string
 }
 
 // providerSampler makes one provider call for a committed request.
@@ -151,7 +153,9 @@ func (a responsesAdapter) sample(ctx context.Context, client *http.Client, conne
 		}
 		records = append(records, record)
 	}
-	return response, &sampleResult{Records: records, Audit: response.Audit(), ContextTokens: response.Terminal.TotalTokens()}, nil
+	return response, &sampleResult{
+		Records: records, Audit: response.Audit(), ContextTokens: response.Terminal.TotalTokens(), ResponseID: response.Terminal.ID(),
+	}, nil
 }
 
 func (a responsesAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, attribution providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
