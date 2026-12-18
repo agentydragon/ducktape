@@ -1,6 +1,7 @@
 # Verification roadmap for fixed JavaScript splits
 
-Start with the [plain library exit criteria](PLAN.md#exit-criteria). Given
+Follow the [stage dependencies](PLAN.md#current-priorities). This roadmap
+identifies current proof consumers and controls for each gate. Given
 one static entry and one handwritten layout, what connects the author's
 request to the files a client actually loads? Check the ordinary strict
 path with `--lower-all --renames=off --host-promise ecmascript`, no
@@ -57,7 +58,7 @@ test those assumptions.
 
 ## What to investigate first
 
-**1. Look for a wrong acceptance.** On any mismatch save the source, exact
+**Check the linked graph ([R](PLAN.md#stage-r)) and readback ([A](PLAN.md#stage-a)).** On any mismatch save the source, exact
 YAML, flags, first differing observation and emitted owner. Determine
 whether the first divergence occurs in selection, linking, execution or
 readback. The following controls distinguish failures that a final value
@@ -79,26 +80,14 @@ alone could miss.
   only the call would read a lexical binding before initialization. Require
   schedule refusal without a certificate or output for both.
 
-**2. Extend the proof for an independent startup call.** Use the
-[handwritten startup cases](https://github.com/agentydragon/ducktape/tree/187ca7e43a676832225459a46ad2c8b42db89270/devinfra/js/debundle/lean/operations/fixtures/cli/captures_startup)
-in `corpus_captures_test`. The ordered control runs `snapshot`, `marker`,
-`result` after initializing the counter. In `safe.yaml` only the result
-and marker trade places. For `entry.mjs`, `twice(21)` must still return 42,
-leave `calls` at 1 and preserve `snapshot` at 0. In `unsafe.yaml` the call
-precedes the snapshot, which would become 1. Keep this refusal.
+**Check frames ([E](PLAN.md#stage-e)) and composition ([V](PLAN.md#stage-v)).**
+Use the [startup calls](corpus_captures_test.mjs). Moving the call across
+an independent marker must preserve the counter and its snapshot. Moving
+it before the snapshot can change 0 to 1. Check argument evaluation,
+dispatch, body effects and fuel together. For [S](PLAN.md#stage-s),
+verify the linked startup witness even when the exchange proof succeeds.
 
-In the [corpus test at that revision](https://github.com/agentydragon/ducktape/blob/187ca7e43a676832225459a46ad2c8b42db89270/devinfra/js/debundle/lean/operations/corpus_captures_test.mjs),
-add `extra.mjs` to the `safe.yaml` cases. Run `corpus_captures_test`.
-The unused argument isolates argument evaluation from the parameter
-allocation in `identity.mjs`. Then test arithmetic, captured reads and a
-counter update. If startup completes but the verdict is `up-to-stop`,
-inspect the [call rule](Operations/ConstantCallPlacement.lean) and its
-[evaluator proof](Operations/ConstantCallAudit.lean) together. A proof of
-function entry alone leaves dispatch, body effects, the fuel bound and
-independence from the marker to prove. Enable each positive case when
-the checker can certify it. Retire any separate manual copy.
-
-**3. Separate conservative refusals from changed effects.** See the
+**Separate conservative refusals from changed effects.** See the
 [safe layout backlog](FEATURE_LADDER.md#safe-layouts-still-to-certify).
 For `const initial = 1`, move only `function write() { initial = 3; }`
 and export both. A call after initialization must throw `TypeError`
@@ -152,6 +141,11 @@ entry too would change its value to 15. Reject that layout.
   Keep the native comparisons.
 
 ## Recheck after a change
+
+For a rule, assumption, refactor, counterexample or proof failure, update
+`ALGORITHM.md` in the same PR. Name the affected premise, proof consumer
+and regression or missing evidence. Update the [stage](PLAN.md#current-priorities)
+if its status changes and this roadmap if the caller or check changes.
 
 Run the relevant controls on one revision along with the [feature ladder](FEATURE_LADDER.md)
 and [complete libraries](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles).

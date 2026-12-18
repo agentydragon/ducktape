@@ -234,14 +234,10 @@ theorem installed {ps entry input} {state next : GraphState} {ops : List Operati
     ∃ output, reinstall actual next.templates = .ok output ∧
       PreservesPublicExports state.before.modules state.installed output ∧
       OrderedLinks state.installed output := by
-  refine ⟨next.layout.installed, ?_, ?_, ?_⟩
-  · rw [decoded]
-    exact GraphState.applyAll_installation initialized accepted
-  · have ctx := GraphState.applyAll_context accepted
-    rw [← ctx.1, ← ctx.2.1]
-    intro world display
-    exact next.preservesPublicExports
-  · exact GraphState.applyAll_orderedLinks accepted ordered
+  refine ⟨next.layout.installed, ?_, GraphState.applyAll_preservesPublicExports accepted,
+    GraphState.applyAll_orderedLinks accepted ordered⟩
+  rw [decoded]
+  exact GraphState.applyAll_installation initialized accepted
 
 /-- Observable result at a named live binding, including the address of
 the export and all effects of normal or exceptional completion. -/

@@ -2284,6 +2284,14 @@ theorem GraphState.applyAll_context {state next : GraphState} {ops : List Operat
     next.installed = state.installed ∧ next.before = state.before ∧ next.promises = state.promises :=
   ⟨(applyAll_installed accepted).1, (applyAll_installed accepted).2.1, applyAll_promises accepted⟩
 
+/-- Accepted operations preserve the public cells of each original module. -/
+theorem GraphState.applyAll_preservesPublicExports {state next : GraphState} {ops : List Operation}
+    {existing : List String} (accepted : applyAll (·.apply · existing) state ops = .ok next) :
+    PreservesPublicExports state.before.modules state.installed next.layout.installed := by
+  obtain ⟨baseline, original, _⟩ := applyAll_context accepted
+  rw [← baseline, ← original]
+  exact next.preservesPublicExports
+
 /-- Installation of the final raw graph follows from the accepted log,
 including exchanges, empty logs and a final display-only operation. -/
 theorem GraphState.applyAll_installation {ps entry input} {state next : GraphState}
@@ -2425,14 +2433,11 @@ theorem GraphState.applyKeepGoing_checkedLayout {ps entry input} {state next : G
       before.ready = after.ready ∧ executableUnits before = executableUnits after ∧
       ∀ m ∈ state.before.modules, ∀ cells, EntryExports.resolve m.name before.linked = .ok cells →
         ∃ published, EntryExports.resolve m.name after.linked = .ok published ∧ cells.Perm published := by
-  obtain ⟨base, original, install⟩ := applyAll_installed (applyKeepGoing_accepted run)
-  have publicCells : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    rw [← base, ← original]
-    exact next.preservesPublicExports
-  obtain ⟨pair, ready, _, _, same, _⟩ := applyKeepGoing_orderedLinks run ordered
-  exact ⟨(install.1 (init_installed initialized).1).1, pair.before.forWorld w display, pair.after.forWorld w display,
+  have accepted := applyKeepGoing_accepted run
+  obtain ⟨pair, ready, _, _, same, _⟩ := applyAll_orderedLinks accepted ordered
+  exact ⟨applyAll_installation initialized accepted, pair.before.forWorld w display, pair.after.forWorld w display,
     congrArg (linkState w display) ready, OrderedRegion.sameUnits_capture same,
-    publicCells (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
+    applyAll_preservesPublicExports accepted (pair.before.forWorld w display) (pair.after.forWorld w display)⟩
 
 /-- Initialization records exactly the promise profile used to decode and
 check the graph. -/

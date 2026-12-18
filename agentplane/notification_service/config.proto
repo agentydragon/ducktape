@@ -22,7 +22,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.policy_service_caller"
     message: "policy_service.tls.client_uri must be the Notification Service's"
-    expression: "this.policy_service.tls.client_uri == 'spiffe://agentplane/notifications'"
+    expression: "!has(this.policy_service) || this.policy_service.tls.client_uri == 'spiffe://agentplane/notifications'"
   };
 
   // Workload credential, Identity and destination Sandbox namespace.
@@ -76,8 +76,8 @@ message Settings {
       lte: 65535
     }
   ];
-  // PolicyService, where every Identity reader learns the live Identities.
-  agentplane.net.peertls.PolicyServicePeer policy_service = 15 [(buf.validate.field).required = true];
+  // Accepted while existing manifests still supply this retired peer.
+  agentplane.net.peertls.PolicyServicePeer policy_service = 15;
   // GitHub retention settings and, under github.app, the GitHub App. Retention alone does not enable the source.
   GitHub github = 16;
 

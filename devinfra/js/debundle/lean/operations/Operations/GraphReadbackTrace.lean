@@ -120,20 +120,12 @@ theorem GraphState.applyKeepGoing_startupReadback {ps entry input} {state next :
       StartupTraceReadback next.layout.installed next.startupDisplay fuel original.name name addr
         final ending (readCell addr final) := by
   have accepted := GraphState.applyKeepGoing_accepted run
-  have installedGraph := GraphState.applyAll_installation initialized accepted
-  have installed : reinstall actual next.templates =
-      .ok next.layout.installed := by
-    rw [decoded]
-    exact installedGraph
-  have baseline := GraphState.applyKeepGoing_baseline run
-  have context := GraphState.applyKeepGoing_context run
-  have exportsPreserved : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    rw [← context.1, ← baseline]
-    exact next.preservesPublicExports
   rw [machineTrace_beforeJobs source, same] at trace
   obtain ⟨published, targetResolved, sameCells⟩ :=
-    exportsPreserved source target original originalMember cells resolved
-  refine ⟨installed, ?_⟩
+    GraphState.applyAll_preservesPublicExports accepted source target original originalMember cells resolved
+  refine ⟨?_, ?_⟩
+  · rw [decoded]
+    exact GraphState.applyAll_installation initialized accepted
   refine ⟨target, published, targetResolved, sameCells.mem_iff.mp member,
     machineTrace_beforeJobs target fuel, ?_, rfl⟩
   cases ending with

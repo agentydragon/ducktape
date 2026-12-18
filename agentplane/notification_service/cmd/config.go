@@ -8,10 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/agentydragon/ducktape/agentplane/net/peertls"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
-	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 )
 
@@ -58,10 +56,6 @@ func (c config) githubEnabled() bool {
 	return c.githubApp != nil
 }
 
-func (c config) policyService() identitycache.Peer {
-	return identitycache.PeerFromConfig(c.settings.GetPolicyService())
-}
-
 func (c config) quotas() subscriptionstore.Quotas {
 	q := c.settings.GetQuotas()
 	return subscriptionstore.Quotas{
@@ -75,9 +69,6 @@ func (c config) quotas() subscriptionstore.Quotas {
 func (c config) validate() error {
 	if c.databaseURL == "" {
 		return errors.New("database_url is required")
-	}
-	if err := c.policyService().Validate(peertls.NotificationsURI); err != nil {
-		return err
 	}
 	if !c.githubEnabled() {
 		if c.githubPrivateKey != "" || c.githubWebhookSecret != "" {

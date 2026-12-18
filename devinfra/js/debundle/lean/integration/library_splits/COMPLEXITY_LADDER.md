@@ -110,53 +110,109 @@ bbr test --test_output=all \
   "$p:operations_d3_polygon_test" "$p:operations_yaml_test" "$p:operations_colord_test"
 ```
 
-| Hand-written spec           | Input bytes | Recovered grouping                                                       | Public consumer                                |
-| --------------------------- | ----------: | ------------------------------------------------------------------------ | ---------------------------------------------- |
-| [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                  | Parse a declaration and inspect its expression |
-| [colord 2.9.3](colord/)     |       5,868 | 31 bindings in ten authored modules plus the entry                       | Convert colors and install a parser once       |
-| [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                             | Parse versions and evaluate ranges             |
-| [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                   | Draw curves, arcs and symbols and stack data   |
-| [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                             | Sort, group, bin and intersect data            |
-| [Marked 18.4.0](marked/)    |      56,581 | 10 modules and the public entry from 11 contributing TypeScript files    | Render block and inline Markdown               |
-| [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules | Parse and stringify a configuration            |
-| [Zod 4.6.7](zod/)           |     462,048 | 95 contributing distribution files plus runtime helpers                  | Parse values and format validation errors      |
+### Recovery by library
 
-The [shared harness](library_split_test.mjs) and [library replay](operations_ladder/replay.mjs)
-load the emitted entries. For D3 Array the public aliases cover 57 groups;
-the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
+An owner is a module requested by the handwritten YAML. A contributor is an
+upstream file that supplied code to this bundle. Count the surviving
+implementations in their requested files; count runtime helpers, forwarding
+exports and namespace registrations separately. Tree-shaken files are outside
+the denominator.
 
-The [D3 Polygon 3.0.2 run](https://app.buildbuddy.io/invocation/ce1e413d-6bd1-4484-b9a7-103a975911ec)
-uses the complete published minified ESM with renames off. Five export pins
-and three private binding pins [place eight functions](d3_polygon/modules/main/)
-in six groups plus the entry. The
-consumer builds a hull around an interior point and checks vertex order,
-area, perimeter, centroid and containment.
+| Complete bundle                 | Input bytes | Requested → realized                                 | Public consumer                                      |
+| ------------------------------- | ----------: | ---------------------------------------------------- | ---------------------------------------------------- |
+| [Acorn 8.19.0](acorn/)          |     122,054 | 446/446 implementation and data units in 25 owners   | Parse AST and syntax errors                          |
+| [colord 2.9.3](colord/)         |       5,868 | 31/31 initializers in ten functional groups          | Convert colors; install a parser once                |
+| [SemVer 7.8.6](semver/)         |      29,296 | 47/47 package factories in their respective owners   | Parse versions and evaluate ranges                   |
+| [D3 Shape 1.3.7](d3_shape/)     |      30,630 | 151/151 implementation units in 52 owners            | Draw curves, slices and symbols; stack data          |
+| [D3 Array 3.2.5](d3_array/)     |      17,259 | 108 bindings in 61 owners                            | Sort, group, bin and intersect data                  |
+| [D3 Polygon 3.0.2](d3_polygon/) |       1,358 | Eight functions in six owners                        | Compute hull, area and containment                   |
+| [Marked 18.4.0](marked/)        |      56,581 | 125/125 units moved; 27 retained in the public entry | Render block and inline Markdown                     |
+| [yaml 2.9.1](yaml/)             |     103,834 | 249/249 implementation units in 71 owners            | Parse, stringify and round-trip                      |
+| [Zod 4.6.7](zod/)               |     462,048 | 1,070/1,070 executable units in 97 owners            | Validate, localize issues and round-trip JSON Schema |
 
-The [colord 2.9.3 run](https://app.buildbuddy.io/invocation/f3b70ff5-90e5-4663-9b0a-067e5fd779ab)
-checks the published minified ESM with renames off under
-[stable ECMAScript intrinsics](../../operations/README.md#host-promises).
-Five exports and 26 private names in one `var` statement define the
-[groups](colord/modules/main/). These describe the implementation on this
-pin; they do not establish the original source file boundaries.
-The [consumer](colord/colord_test.mjs) registers a parser twice, checks
-that it installs once and observes it through both `getFormat` and `colord`.
-The [registration control](colord/debug/import_order.md) shows how to fix
-the import order when testing an early read.
+**Acorn.** The [minified output audit][minified-audit] followed esbuild and
+Rollup mappings to one home for each of 446 body units: 441 in 20 handwritten
+source files and five generated Unicode tables. The CLI source is absent from
+the bundle. Only the final export list remains in the forwarding entry.
 
-If a selector fails, look above the assertion in the test log for the CLI's
-`selectorFailure` report. A generic declaration such as `var local;` can
-match many bindings. Check both `body_index` and `binding`: several names
-can share a statement. [Pin the intended binding by a use site](../../operations/README.md#disambiguate-a-selector-by-its-use-site)
-such as a public getter.
+**colord.** The [output AST comparison][ownership-replay] matched every original
+initializer to exactly one of the ten owners, ignoring only literal spelling
+and source positions. Five export selectors and 26 private names select the
+implementations. The eleventh module contains four imports and the export list.
+The groups describe the code on this pin; their correspondence to original
+upstream files is unmeasured. The [consumer](colord/colord_test.mjs) exercises
+conversion and registration through both format detection and construction.
 
-The [Zod layout](zod/MULTIFILE_LAYOUT.md) assigns all 1,070 units on this
-pin. The [source-map audit](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
-accounts for 1,068 units from 95 distribution files plus two bundler helpers.
-The classic schemas registration runs separately from its implementations.
-The [strict test](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
-uses the Zod realm assumptions with renames off. Node compares validation,
-locale messages and a JSON Schema round trip. With just the ECMAScript
-promise, reference startup stopped at `Error.captureStackTrace`.
+**SemVer.** The [same audit][minified-audit] found each factory body in its
+own module, including the package index. The separate runtime holds nine
+esbuild helper units. The public entry keeps the conversion/call, default alias
+and export list. Three of the 50 upstream files do not contribute to this pin:
+`bin/semver.js`, `classes/index.js` and `preload.js`. The recovered bodies
+retain their CommonJS wrappers.
+
+**D3 Shape.** The [source-map comparison](d3_shape/README.md#ownership-measurement)
+matches all 151 units to 51 Shape implementation files and one Path file.
+The [physical output check](https://app.buildbuddy.io/invocation/87e1279c-4cd0-408d-b0b0-488d73d80667)
+found the 132 bindings in those owners and verified all 51 public aliases.
+Both upstream package indexes and the output entry only forward exports.
+
+**D3 Array.** The [upstream index comparison](d3_array/README.md#recovery-on-this-pin)
+matches all 79 public aliases across 57 groups. The 61 requested paths match
+60 Array implementation files and internmap; the [physical check][array-polygon]
+found all 108 bindings in those owners. The four private-only groups
+(`array`, `constant`, `identity`, `number`) and the homes of private helpers
+are inferred from source and call sites; the published ESM has no map.
+Inlined functions stay with their callers. The entry retains the public exports.
+
+**D3 Polygon.** Five public export selectors and three private binding selectors
+place the eight functions in the six non-index source groups: area, centroid,
+contains, cross, hull and length. The seventh upstream file is a forwarding
+index. [All eight function bodies match the input syntax trees][array-polygon] at the
+requested owners, including three functions in `hull`. [The consumer](d3_polygon/polygon_test.mjs) checks hull order, area,
+perimeter, centroid and containment.
+
+**Marked.** The [physical output and source-map check][minified-audit] matches
+all 151 body units to the 11 contributing TypeScript files. Ten owners hold
+125 units; the entry retains 26 bodies from `src/marked.ts` plus the final
+export list, which has no mapping anchor of its own. The [public consumer](marked/README.md)
+compares block and inline HTML.
+
+**yaml.** Of 73 positive-byte esbuild inputs, 71 have [implementation
+owners](yaml/README.md#recovery-on-this-pin). The [independent audit][ownership-replay]
+matched each of the 249 units to its sole mapped path and checked the physical
+body count in each owner. Six units of bundler setup occupy the public and CST
+namespace modules (four and two units). The entry keeps its default binding
+and export list. Together these account for all 74 emitted modules.
+
+**Zod.** The [source-map audit](https://app.buildbuddy.io/invocation/5d724244-11b6-4fc3-9d0c-5c68f1ad2fe5)
+attributes 1,068 units to 95 distribution files, including namespace
+registrations and forwards. The other two units form the bundler runtime.
+The classic schemas file needs two owners: its registration runs earlier than
+its implementations. The 64 [locale owners](zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin)
+comprise 61 translations (128 units), two deprecated forwards and the namespace
+registration. The entry retains only the export list; no catchall remains.
+
+[array-polygon]: https://app.buildbuddy.io/invocation/95b93bb1-6fd4-4a7a-a9f0-6c2badf63f04
+[minified-audit]: https://app.buildbuddy.io/invocation/127d5fb6-4646-4db5-9e0b-de04323b3d32
+[ownership-replay]: https://app.buildbuddy.io/invocation/5da4071d-eccf-42d7-9f05-d8afc5f3b728
+
+**Assumptions and revisions.** The [integrated run](https://app.buildbuddy.io/invocation/792b63f7-ecf6-4b18-ad84-12fb43b68b25)
+passed the nine strict targets above at `1c17a10249f6`. The library fixtures
+are unchanged at `f3ef82896b73`; this includes colord and yaml since their
+ownership audit on `aaf512061371`. The Node comparisons sample public behavior
+in the original and emitted entries. The Acorn, SemVer, Marked and D3 physical
+output audits ran on `f3ef82896b73`. No requested implementation in these
+nine accepted layouts was refused. The source-attribution limits for colord
+and D3 Array remain.
+
+All nine runs assume stable ECMAScript intrinsics. SemVer also assumes native
+`Object.freeze` and `typeof process === "undefined"`. Zod's [conditional
+certificate](https://app.buildbuddy.io/invocation/371fa7c5-72aa-421e-a39b-f323278524f2)
+adds stable ECMAScript global bindings, native `Object.freeze`, a Node error
+realm, string compilation, absent `navigator` and initially absent Zod global
+configuration and registry. With the ECMAScript premise alone, Zod reference
+startup stopped at `Error.captureStackTrace`. Colord, D3 Polygon and Zod run
+with renames off; the other six enable the CLI's rename contract.
 
 [Lodash](lodash/README.md) still stops during startup. Its separate preview
 compares public behavior but cannot count as a certified split.

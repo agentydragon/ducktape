@@ -34,7 +34,6 @@ go_library(
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/migrations",
         "//agentplane/observability",
-        "//agentplane/policy/identitycache",
         "//agentplane/postgres",
         "//agentplane/postgres/migrate",
         "//agentplane/postgres/probes",

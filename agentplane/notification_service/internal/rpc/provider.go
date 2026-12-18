@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/notification_service/sourcecodec"
 	"github.com/agentydragon/ducktape/agentplane/notificationprovider"
 	pb "github.com/agentydragon/ducktape/agentplane/session_dispatcher/dispatcher/api/session/session_dispatcherpb"
 	"github.com/google/uuid"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -67,16 +67,17 @@ func (s *Notifications) prepareWatch(ctx context.Context, provider string, watch
 	if raw.GetGithub() == nil {
 		return nil, errors.New("unexpected watch provider")
 	}
-	source, err := sourceBody(raw)
+	github, err := sourcecodec.GitHub(raw.GetGithub())
 	if err != nil {
 		return nil, err
 	}
 	if owner.Identity.Name == "" || owner.Identity.UID == "" {
 		return nil, errors.New("missing Session Identity")
 	}
+	source := sourceadapter.WrapGitHubSource(github)
 	auth, err := s.authorizeWatch(ctx, source)
 	if err != nil {
-		if !watch.GetAccepted() && status.Code(failure(ctx, err)) == codes.PermissionDenied {
+		if !watch.GetAccepted() && accessDenied(err) {
 			return nil, notificationprovider.ErrDenied
 		}
 		return nil, err
