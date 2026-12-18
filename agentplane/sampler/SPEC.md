@@ -1099,8 +1099,10 @@ with writes enabled before admitting readers of the new relations.
 [0059](migrations/schema/0059_provider_request_writer.sql) gives the Store a stable database entry
 point for opening a provider attempt. During the roll it writes to the same tables as the older
 binary. Database triggers maintain recipes in that same transaction. The Store and SQL inspection
-use the attempt and recipe relations. Verify the writer and reader grants on all replicas
-before removing `sampler_model_request`.
+use the attempt and recipe relations. After all writers and rollback images support 0059,
+[0060](migrations/schema/0060_provider_request_recipes.sql) replaces the writer entry point and removes
+`sampler_model_request`. A new recipe-backed intent resolves its input from the linked recipe.
+Attempts without recipes retain their original input.
 
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain

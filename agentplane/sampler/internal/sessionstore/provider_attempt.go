@@ -78,11 +78,6 @@ func insertProviderAttempt(ctx context.Context, tx *sql.Tx, id string, owner Own
 	if err := policy.validate(); err != nil || number <= 0 || number > policy.Budget {
 		return protocol.ErrInvalid
 	}
-	// The schema cutover takes the exclusive form of this lock. Acquire it before
-	// resolving the function call so a waiting writer uses the committed definition.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock_shared(7241822)`); err != nil {
-		return err
-	}
 	var contextID, profileID, sourceContextID, projectionKey any
 	var prefixIDs, suffixIDs []content.ContentID
 	if request != nil {
