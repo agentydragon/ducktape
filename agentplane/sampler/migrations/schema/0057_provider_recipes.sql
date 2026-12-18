@@ -1,6 +1,11 @@
 -- +goose Up
 -- Keep the 0054 writer interface throughout the roll. The legacy intent and request writes
 -- populate the new relations in their existing owner-fenced transaction.
+-- Writers lock a conversation FOR UPDATE before touching intents. The model
+-- step backfill needs a key-share lock on those rows for its foreign key.
+-- Drain row lockers first, while they can still finish writing intents.
+-- EXCLUSIVE blocks SELECT FOR UPDATE but permits ordinary readers.
+LOCK TABLE sampler_conversation IN EXCLUSIVE MODE;
 LOCK TABLE sampler_intent, sampler_model_request IN SHARE ROW EXCLUSIVE MODE;
 
 CREATE TABLE sampler_model_step (

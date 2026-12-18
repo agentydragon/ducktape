@@ -3,6 +3,7 @@ package migrations
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -181,7 +182,45 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	writeAttempt(third, first, 3, 4, &secondID, changed, true)
 	finish(third, "", 4)
 	writeAttempt(raw, raw, 1, 1, nil, `{"kind":"sampling"}`, false)
-	if err := Up(t.Context(), db); err != nil {
+	migratetest.UpTo(t, db, schema, 56)
+
+	// A legacy writer takes the conversation row before updating an intent.
+	// Let the migration block on it, then verify the writer can still finish.
+	writer, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	var pid int
+	if err := writer.QueryRowContext(t.Context(), "SELECT pg_backend_pid() FROM sampler_conversation FOR UPDATE").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- Up(t.Context(), db) }()
+	timeout := time.After(10 * time.Second)
+	for {
+		var waiting bool
+		if err := db.QueryRowContext(t.Context(), "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("migration finished before writer: %v", err)
+		case <-timeout:
+			t.Fatal("migration never waited for the live writer")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if _, err := writer.ExecContext(t.Context(), "LOCK TABLE sampler_intent IN ROW EXCLUSIVE MODE NOWAIT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 
