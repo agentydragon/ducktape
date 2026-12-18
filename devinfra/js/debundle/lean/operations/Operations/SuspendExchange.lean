@@ -70,12 +70,9 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
       Machine.runProgram w next.startupDisplay fuel next.layout.installed = .ok () final ∧
       readCell live final = .ok value final ∧ readCell result final = .ok (.obj promise) final ∧
       (final.objAt promise).bind Obj.promise = some (.fulfilled answer) := by
-  have baseline := GraphState.applyKeepGoing_baseline log
-  have exports : PreservesPublicExports state.before.modules state.installed next.layout.installed := by
-    rw [← (GraphState.applyKeepGoing_context log).1, ← baseline]
-    exact next.preservesPublicExports
+  have accepted := GraphState.applyKeepGoing_accepted log
   obtain ⟨published, resolve, perm⟩ :=
-    exports before after original member cells resolved
+    GraphState.applyAll_preservesPublicExports accepted before after original member cells resolved
   obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
   have target := same.symm.trans hit
   have source := completes before hit drain
@@ -84,7 +81,7 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
     source, resumed, read, identity, settled⟩
   · rw [decoded]
-    exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
+    exact GraphState.applyAll_installation initialized accepted
 
 end EsmSplit.Approaches.Operations.SuspendExchange
 
