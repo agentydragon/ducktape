@@ -144,7 +144,7 @@ const lodashHost = [
   ...lodashAbsent.flatMap((key) => ["--reference-absent-global", key]),
 ];
 const flags = { lodash: lodashHost, semver: isolatedHost, zod: zodHost }[library] ?? ["--host-promise", "ecmascript"];
-const verdict = runSplit(flags, spec, input, out);
+const verdict = runSplit(flags, spec, input, out, { renames: library !== "zod" });
 assert.equal(verdict.status, library === "lodash" ? "rejected" : "accepted", verdict.reason);
 assert.equal(verdict.mode, "certified-startup");
 assert.equal(verdict.guarantee, "all-outcomes");
@@ -205,7 +205,7 @@ if (library === "zod") {
   const original = await entryGraph(input, { observe });
   // Compare plain results across realms without requiring shared prototypes.
   const expected = structuredClone(zodSmoke(original.api));
-  assert.deepEqual(expected, [{ name: "sample" }, false]);
+  assert.deepEqual(expected, [{ name: "sample" }, false, { name: ["invalid_type"] }, { name: ["taken"] }]);
   assert.deepEqual(structuredClone(zodSmoke(graph.api)), expected);
   assert.deepEqual(baseline.value, expected);
 

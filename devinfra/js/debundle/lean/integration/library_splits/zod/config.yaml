@@ -29,6 +29,7 @@ import_order:
       v4/locales/index,
       body,
       v4/core/compile,
+      v4/classic/errors,
       v4/classic/parse,
       v4/core/visit,
       v4/classic/deep-partial,
