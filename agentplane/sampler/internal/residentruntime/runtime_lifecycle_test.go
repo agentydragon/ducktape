@@ -623,7 +623,7 @@ func newDrainFixture(t *testing.T, drainSeconds int) *drainFixture {
 	executorTarget := grpcserver.Serve(t, executorServer)
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
 		MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60), ShutdownDrainSeconds: proto.Int32(int32(drainSeconds)),
-		DirectExecutorTarget: proto.String(executorTarget), DirectExecutorInsecureLocaltest: proto.Bool(true),
+		Executor:    &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)}},
 		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}}},
 		Models: map[string]*samplerconfig.Model{"fixture-model": {
 			Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")},

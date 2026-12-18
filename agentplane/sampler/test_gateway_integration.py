@@ -56,6 +56,7 @@ from agentplane.net.peertls.config import (
 from agentplane.policy_controller.testing.fixtures import run_policy_controllers
 from agentplane.policy_controller.testing.policy_controller_process import POLICY_MANAGER_URI, PolicyControllers
 from agentplane.proto import event_log_pb2, event_pb2, session_pb2
+from agentplane.sampler import config_pb2 as sampler_config_pb2  # collides with the Dispatcher's config_pb2
 from agentplane.sampler.api import sampler_admin_pb2, sampler_pb2
 from agentplane.sampler.parent_actions_fixture import workload_actions
 from agentplane.sampler.testing import (
@@ -285,8 +286,9 @@ async def gateway_stack(
                     "/opt/codex/bin/codex",
                     code_mode_host,
                     undeclared_outputs_dir(),
-                    gateway_target=environments.target,
-                    gateway_tls=environments.tls_for(CENTRAL_SAMPLER_URI),
+                    gateway=sampler_config_pb2.Gateway(
+                        target=environments.target, tls=environments.tls_for(CENTRAL_SAMPLER_URI)
+                    ),
                     history_target=history.ingress_target,
                     history_tls=history.history_tls,
                 )

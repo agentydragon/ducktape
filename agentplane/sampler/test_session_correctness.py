@@ -351,7 +351,7 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
 ) -> None:
     output = "RECOVERED_PROCESS_OUTPUT"
     async with faulting_executor_proxy(execution_target, drop="read", marker=output) as proxy:
-        config.direct_executor_target = proxy.url
+        config.insecure_localtest_direct_executor.target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
@@ -401,7 +401,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
     async with faulting_executor_proxy(
         execution_target, drop="read", marker=lost_output, drop_count=2, prior_output_marker=observed_output
     ) as proxy:
-        config.direct_executor_target = proxy.url
+        config.insecure_localtest_direct_executor.target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
@@ -504,7 +504,7 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
 ) -> None:
     output = "START_EFFECT_OBSERVED"
     async with faulting_executor_proxy(execution_target, drop="start", marker=output) as proxy:
-        config.direct_executor_target = proxy.url
+        config.insecure_localtest_direct_executor.target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
@@ -551,7 +551,7 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
     marker = "APPLY_PATCH_EFFECT_OBSERVED"
     patch = "*** Begin Patch\n*** Add File: applied.txt\n+" + marker + "\n*** End Patch"
     async with faulting_executor_proxy(execution_target, drop="start", marker=marker) as proxy:
-        config.direct_executor_target = proxy.url
+        config.insecure_localtest_direct_executor.target = proxy.url
         async with service(config) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)

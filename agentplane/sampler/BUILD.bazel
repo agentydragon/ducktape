@@ -277,6 +277,7 @@ runtime_integration_test(
         "//agentplane/proto:event_log_pb2",
         "//agentplane/proto:event_pb2",
         "//agentplane/proto:session_pb2",
+        "//agentplane/sampler:config_pb2",
         "//agentplane/sampler/api:sampler_admin_pb2",
         "//agentplane/sampler/api:sampler_pb2",
         "//agentplane/sandboxes/testing:kubernetes",

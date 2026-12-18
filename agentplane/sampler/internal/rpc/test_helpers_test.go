@@ -60,7 +60,7 @@ func fixtureSettings() samplersettings.Settings {
 		ServiceCallers:       []string{peertls.SessionsURI},
 		PlatformInstructions: proto.String("Fixture Agentplane guidance."),
 		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
-		DirectExecutorTarget: proto.String("127.0.0.1:4501"), DirectExecutorInsecureLocaltest: proto.Bool(true),
+		Executor:        &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")}},
 		MaxLiveSessions: proto.Int32(2), RpcTimeoutSeconds: proto.Int32(10), LeaseSeconds: proto.Int32(60),
 	}}
 }

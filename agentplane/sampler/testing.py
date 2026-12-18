@@ -77,8 +77,7 @@ def settings(
     host: str,
     logs: Path,
     *,
-    gateway_target: str | None = None,
-    gateway_tls: peertls_config_pb2.ClientTLS | None = None,
+    gateway: config_pb2.Gateway | None = None,
     history_target: str | None = None,
     history_tls: peertls_config_pb2.ClientTLS | None = None,
 ) -> config_pb2.Settings:
@@ -105,10 +104,10 @@ def settings(
         logs=str(logs),
         history_target=history_target,
         history_tls=history_tls,
-        gateway_target=gateway_target,
-        gateway_tls=gateway_tls,
-        direct_executor_target=executor_target,
-        direct_executor_insecure_localtest=executor_target is not None,
+        gateway=gateway,
+        insecure_localtest_direct_executor=(
+            config_pb2.DirectExecutor(target=executor_target) if executor_target is not None else None
+        ),
         max_live_sessions=2,
         rpc_timeout_seconds=10,
         lease_seconds=60,

@@ -30,6 +30,7 @@ import (
 	commandpb "github.com/agentydragon/ducktape/agentplane/proto/command"
 	samplerpb "github.com/agentydragon/ducktape/agentplane/sampler/api/samplerpb"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
+	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
@@ -129,8 +130,9 @@ func TestRuntimeCompactsWithLiveCellAndInFlightNestedTool(t *testing.T) {
 	model := settings.Models["fixture-model"]
 	model.AutoCompactTokens = proto.Int32(50)
 	settings.Models["fixture-model"] = model
-	settings.DirectExecutorTarget = proto.String(executorTarget)
-	settings.DirectExecutorInsecureLocaltest = proto.Bool(true)
+	settings.Executor = &samplerconfig.Settings_InsecureLocaltestDirectExecutor{
+		InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String(executorTarget)},
+	}
 	manager, peers := newFakeCodeModeManager(t)
 	runtime := New(store, settings, residentsession.NewCodeModeHost(manager.Manager, store, nil))
 	cancel, done := startRuntimeForTest(t, runtime)
