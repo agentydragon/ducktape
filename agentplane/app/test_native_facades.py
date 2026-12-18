@@ -63,7 +63,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
         session = session_dispatcher_pb2.Session(
             session_id="10000000-0000-4000-8000-000000000031",
             status=session_dispatcher_pb2.SessionStatus(
-                materialization=session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
+                materialization=session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
             ),
         )
         session.created_at.FromSeconds(1_700_000_000)
@@ -90,7 +90,7 @@ class Dispatcher(session_dispatcher_pb2_grpc.SessionDispatcherServicer):
         self.receipt_pages.append(request)
         return session_dispatcher_pb2.ListSessionDispatchesResponse(
             dispatches=[session_dispatcher_pb2.Dispatch(command_id="test-command", receipt_version=9007199254740993)],
-            coverage=session_dispatcher_pb2.ListSessionDispatchesResponse.RETAINED_DISPATCH_ROWS,
+            coverage=session_dispatcher_pb2.ListSessionDispatchesResponse.COVERAGE_RETAINED_DISPATCH_ROWS,
         )
 
     @override
@@ -407,7 +407,7 @@ async def test_session_watch_flushes_snapshot_and_updates_through_dispatcher_fac
             session_dispatcher_pb2.Session(
                 session_id=session_id,
                 status=session_dispatcher_pb2.SessionStatus(
-                    materialization=session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_FAILED
+                    materialization=session_dispatcher_pb2.SessionStatus.MATERIALIZATION_FAILED
                 ),
             )
         )

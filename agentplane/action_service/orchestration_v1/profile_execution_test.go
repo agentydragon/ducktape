@@ -45,7 +45,7 @@ func TestCallerIdentityOrchestrationUsesOnlyDelegatedPeers(t *testing.T) {
 			Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{
 				EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: owned.Name, Uid: string(owned.UID)}, Harness: sessionpb.Harness_HARNESS_CODEX},
 			}},
-			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED},
+			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_ACCEPTED},
 		},
 	}
 	ca := transporttesting.NewCA(t)

@@ -461,7 +461,7 @@ func TestSessionRetryReadsDurableReceiptWithoutOwnerInventory(t *testing.T) {
 	}
 	retained, err := client.CreateSession(authoritySVIDContext(t), request)
 	if err != nil || retained.GetSession().GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED ||
-		retained.GetSession().GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNKNOWN {
+		retained.GetSession().GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_UNKNOWN {
 		t.Fatalf("retained retry after deletion: %+v %v", retained, err)
 	}
 	if _, err := client.SubmitInput(authoritySVIDContext(t), &dispatcherpb.SubmitInputRequest{
@@ -512,7 +512,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 	if err != nil || len(first.GetSessions()) != 1 || first.GetSessions()[0].GetSessionId() != queuedID || first.GetNextPageToken() == "" {
 		t.Fatalf("backend first page: %v %v", first, err)
 	}
-	if first.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING ||
+	if first.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING ||
 		first.GetSessions()[0].GetPlacement().GetEnvironmentHosted().GetEnvironment().GetUid() != uid ||
 		first.GetSessions()[0].GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CODEX {
 		t.Fatalf("queued opening placement/state: %v", first)
@@ -536,7 +536,7 @@ func TestSessionDiscoveryUsesRetainedAuthorityAndStablePages(t *testing.T) {
 		Limit: 1, PageToken: second.GetNextPageToken(),
 	})
 	if err != nil || len(third.GetSessions()) != 1 || third.GetSessions()[0].GetSessionId() != failedID ||
-		third.GetNextPageToken() != "" || third.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED ||
+		third.GetNextPageToken() != "" || third.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_FAILED ||
 		third.GetSessions()[0].GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CLAUDE {
 		t.Fatalf("backend third page: %v %v", third, err)
 	}
@@ -648,7 +648,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 	}
 	last := page(first.NextPageToken, 2)
 	if len(last.Dispatches) != 2 || last.Dispatches[0].GetCommandId() != "test-second" || last.Dispatches[0].GetReason() != reason || last.Dispatches[0].GetReceiptVersion() <= oldVersion ||
-		last.Dispatches[1].GetCommandId() != "test-first" || last.NextPageToken != "" || last.Coverage != dispatcherpb.ListSessionDispatchesResponse_RETAINED_DISPATCH_ROWS {
+		last.Dispatches[1].GetCommandId() != "test-first" || last.NextPageToken != "" || last.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
 		t.Fatalf("continued after admission and receipt update: %v", last)
 	}
 	if _, err := queueStore.DB.ExecContext(ctx, "DELETE FROM dispatch WHERE command_id='test-first'"); err != nil {
@@ -667,7 +667,7 @@ func TestSessionDispatchPagesRespectReadAuthorityAndImmutableSubmissionOrder(t *
 		t.Fatalf("continued across pruned deletion: %v", err)
 	}
 	fresh := page("", 0)
-	if len(fresh.Dispatches) != 3 || fresh.Dispatches[0].GetCommandId() != "test-later" || fresh.NextPageToken != "" || fresh.Coverage != dispatcherpb.ListSessionDispatchesResponse_RETAINED_DISPATCH_ROWS {
+	if len(fresh.Dispatches) != 3 || fresh.Dispatches[0].GetCommandId() != "test-later" || fresh.NextPageToken != "" || fresh.Coverage != dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS {
 		t.Fatalf("fresh retained-row enumeration: %v", fresh)
 	}
 }

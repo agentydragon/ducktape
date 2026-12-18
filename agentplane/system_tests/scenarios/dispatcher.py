@@ -424,7 +424,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         created = await stub.CreateSession(
             pb.CreateSessionRequest(session_id=session, spec=spec, identity=identity_ref(identity)), timeout=15
         )
-        assert created.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_WAITING
+        assert created.session.status.materialization == pb.SessionStatus.MATERIALIZATION_WAITING
         queued = await stub.ChangeReasoningEffort(
             pb.ChangeReasoningEffortRequest(session_id=session, command_id=command, effort="low"), timeout=15
         )
@@ -504,7 +504,7 @@ async def deployed_dispatcher_waits_for_ready_then_records_runner_admission(
         assert admitted.admission.event.command_admitted.command.command_id == command
         assert admitted.admission.event.command_admitted.command.change_reasoning_effort.effort == "low"
         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
-        assert session_status.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+        assert session_status.session.status.materialization == pb.SessionStatus.MATERIALIZATION_ACCEPTED
         assert session_status.session.placement_generation == waiting.placement_generation
         assert session_status.session.placement == waiting.placement
         observed = await session_until(stub, session, lambda row: row.status.activity.WhichOneof("kind") == "observed")
@@ -561,7 +561,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 session,
                 lambda row: (
                     row.status.activity.WhichOneof("kind") == "environment_down"
-                    and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.SUSPENDED
+                    and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.CAUSE_SUSPENDED
                 ),
             )
             assert not suspended.status.HasField("harness_ready")
@@ -616,7 +616,7 @@ SELECT json_build_object('attempted',delivery_attempted,'created_at',created_at,
                 session,
                 lambda row: (
                     row.status.activity.WhichOneof("kind") == "environment_down"
-                    and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.DELETED
+                    and row.status.activity.environment_down.cause == pb.SessionActivity.EnvironmentDown.CAUSE_DELETED
                     and row.status.detached
                 ),
             )
@@ -853,7 +853,7 @@ async def _wakes_only_opted_in_sandbox(
                     ),
                     timeout=15,
                 )
-                assert created.session.status.materialization == pb.SessionStatus.SESSION_MATERIALIZATION_WAITING
+                assert created.session.status.materialization == pb.SessionStatus.MATERIALIZATION_WAITING
                 assert queued.dispatch.state == pb.DELIVERY_STATE_QUEUED_IN_DISPATCHER
                 waking = await environment.wait_for_environment(
                     target_handle, lambda view: view.actions.wake_generation == 1, timeout_s=WAKE_SECONDS
@@ -883,13 +883,13 @@ async def _wakes_only_opted_in_sandbox(
                         session_status = await stub.GetSession(pb.GetSessionRequest(session_id=session), timeout=15)
                         materialization = session_status.session.status.materialization
                         if materialization in (
-                            pb.SessionStatus.SESSION_MATERIALIZATION_FAILED,
-                            pb.SessionStatus.SESSION_MATERIALIZATION_UNKNOWN,
+                            pb.SessionStatus.MATERIALIZATION_FAILED,
+                            pb.SessionStatus.MATERIALIZATION_UNKNOWN,
                         ):
                             raise DispatchFailedError(
                                 f"Session materialization {materialization}: {session_status.session.status.reason}"
                             )
-                        assert materialization == pb.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED, (
+                        assert materialization == pb.SessionStatus.MATERIALIZATION_ACCEPTED, (
                             f"Session did not reach owner acceptance: {materialization}"
                         )
 

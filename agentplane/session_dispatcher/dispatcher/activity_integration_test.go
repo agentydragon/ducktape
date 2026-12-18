@@ -72,14 +72,14 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 		}
 	}
 	for _, id := range []string{missing, central} {
-		if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED {
+		if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED {
 			t.Fatalf("missing/central %s is not unknown", id)
 		}
 	}
 	if err := store.LoseActivityStream(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatal("disconnect retained observation")
 	}
 	if err := store.RecordHostActivity(ctx, first, updates); !errors.Is(err, lease.ErrLost) {
@@ -98,7 +98,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 	if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE sandbox_uid=$1`, uid); err != nil {
 		t.Fatal(err)
 	}
-	if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatal("expired observation did not fail closed on read")
 	}
 	takeover, err := store.AcquireActivity(ctx, uid)
@@ -112,15 +112,15 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 	if err := store.RecordHostActivity(ctx, second, updates); !errors.Is(err, lease.ErrLost) {
 		t.Fatalf("old replica overwrote takeover: %v", err)
 	}
-	for _, cause := range []dispatcherpb.SessionActivity_EnvironmentDown_Cause{dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED, dispatcherpb.SessionActivity_EnvironmentDown_DELETED} {
+	for _, cause := range []dispatcherpb.SessionActivity_EnvironmentDown_Cause{dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED, dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED} {
 		if err := store.RecordEnvironmentDown(ctx, takeover, func(context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) { return cause, nil }); err != nil {
 			t.Fatal(err)
 		}
-		if cause == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+		if cause == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 			if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE sandbox_uid=$1`, uid); err != nil {
 				t.Fatal(err)
 			}
-			if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+			if read(attached).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 				t.Fatal("expired suspended observation did not fail closed")
 			}
 			if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()+interval '30 seconds' WHERE sandbox_uid=$1`, uid); err != nil {
@@ -142,7 +142,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.RecordEnvironmentDown(ctx, repeated, func(context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) {
-		return dispatcherpb.SessionActivity_EnvironmentDown_DELETED, nil
+		return dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestActivityLeaseAndStreamEpochFence(t *testing.T) {
 	if before.Version != after.Version {
 		t.Fatalf("identical down reconciliation advanced version %d -> %d", before.Version, after.Version)
 	}
-	if read(central).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED {
+	if read(central).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED {
 		t.Fatal("host observer wrote central Session")
 	}
 	if err := store.RecordEnvironmentDown(ctx, repeated, func(context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) { return 0, nil }); err == nil {

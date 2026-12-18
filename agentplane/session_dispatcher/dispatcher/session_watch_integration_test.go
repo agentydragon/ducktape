@@ -143,7 +143,7 @@ func TestWatchSessionsResumesAfterStreamDisconnect(t *testing.T) {
 	}
 	resumed := startSessionWatch(t, service, ctx, checkpoint)
 	update := receiveSessionWatchFrame(t, resumed).GetSession()
-	if update.GetSessionId() != id || update.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_ACCEPTED {
+	if update.GetSessionId() != id || update.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_ACCEPTED {
 		t.Fatalf("resumed Session = %v", update)
 	}
 	if receiveCaughtUp(t, resumed).GetResumeToken() == checkpoint {
@@ -166,7 +166,7 @@ func TestWatchSessionsReportsMaterializationAndEnvironmentDeletion(t *testing.T)
 	run := startSessionWatch(t, service, ctx, "")
 	for range 2 {
 		initial := receiveSessionWatchFrame(t, run).GetSession()
-		if initial.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING {
+		if initial.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING {
 			t.Fatalf("initial status = %v", initial.GetStatus())
 		}
 	}
@@ -175,14 +175,14 @@ func TestWatchSessionsReportsMaterializationAndEnvironmentDeletion(t *testing.T)
 		t.Fatal(err)
 	}
 	progress := receiveSessionWatchFrame(t, run).GetSession()
-	if progress.GetSessionId() != id || progress.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_IN_PROGRESS {
+	if progress.GetSessionId() != id || progress.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_IN_PROGRESS {
 		t.Fatalf("materialization update = %v", progress.GetStatus())
 	}
 	if _, err := queueStore.SettleSession(ctx, failedID, failedOwner, []dispatcherpb.SessionStatus_Materialization{store.SessionWaitingState}, store.SessionFailedState, "rejected"); err != nil {
 		t.Fatal(err)
 	}
 	failed := receiveSessionWatchFrame(t, run).GetSession()
-	if failed.GetSessionId() != failedID || failed.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED {
+	if failed.GetSessionId() != failedID || failed.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_FAILED {
 		t.Fatalf("failed materialization update = %v", failed.GetStatus())
 	}
 	if err := queueStore.EndSandbox(ctx, environmentUID); err != nil {
@@ -194,8 +194,8 @@ func TestWatchSessionsReportsMaterializationAndEnvironmentDeletion(t *testing.T)
 		deleted[item.GetSessionId()] = item
 	}
 	for sessionID, wantState := range map[string]dispatcherpb.SessionStatus_Materialization{
-		id:       dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNKNOWN,
-		failedID: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_FAILED,
+		id:       dispatcherpb.SessionStatus_MATERIALIZATION_UNKNOWN,
+		failedID: dispatcherpb.SessionStatus_MATERIALIZATION_FAILED,
 	} {
 		if got := deleted[sessionID]; got == nil || got.GetStatus().GetMaterialization() != wantState ||
 			got.GetStatus().GetRequiredEnvironment() != dispatcherpb.SessionStatus_REQUIRED_ENVIRONMENT_DELETED {

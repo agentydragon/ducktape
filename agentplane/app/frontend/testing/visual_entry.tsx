@@ -2559,7 +2559,7 @@ function sessionInventoryFrames() {
           },
         },
         status: {
-          materialization: SessionStatus_Materialization.SESSION_MATERIALIZATION_ACCEPTED,
+          materialization: SessionStatus_Materialization.ACCEPTED,
           requiredEnvironment:
             requiredEnvironmentOverrides.get(thread.metadata.threadId) ?? SessionStatus_RequiredEnvironment.AVAILABLE,
           // A stale inventory alone does not establish deletion.

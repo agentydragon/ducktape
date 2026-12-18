@@ -86,9 +86,7 @@ async def accepted_session(
 ) -> session_dispatcher_pb2.Session:
     """Return the Session observed as accepted by its placement owner."""
     session = await dispatcher.get_session(str(session_id))
-    assert session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED, (
-        session
-    )
+    assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED, session
     return session
 
 

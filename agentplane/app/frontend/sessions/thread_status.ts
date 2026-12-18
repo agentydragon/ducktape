@@ -169,18 +169,18 @@ export function sessionMaterializationLabel(thread: ThreadView): string | null {
   if (!status) return null;
   if (
     thread.summary.attached &&
-    status.materialization === Materialization.SESSION_MATERIALIZATION_ACCEPTED &&
+    status.materialization === Materialization.ACCEPTED &&
     status.requiredEnvironment !== RequiredEnvironment.DELETED
   )
     return null;
   const state =
     {
-      [Materialization.SESSION_MATERIALIZATION_UNSPECIFIED]: "Materialization unspecified",
-      [Materialization.SESSION_MATERIALIZATION_WAITING]: "Waiting for placement",
-      [Materialization.SESSION_MATERIALIZATION_IN_PROGRESS]: "Materializing Session",
-      [Materialization.SESSION_MATERIALIZATION_ACCEPTED]: "Session materialized",
-      [Materialization.SESSION_MATERIALIZATION_FAILED]: "Session materialization failed",
-      [Materialization.SESSION_MATERIALIZATION_UNKNOWN]: "Session materialization unknown",
+      [Materialization.UNSPECIFIED]: "Materialization unspecified",
+      [Materialization.WAITING]: "Waiting for placement",
+      [Materialization.IN_PROGRESS]: "Materializing Session",
+      [Materialization.ACCEPTED]: "Session materialized",
+      [Materialization.FAILED]: "Session materialization failed",
+      [Materialization.UNKNOWN]: "Session materialization unknown",
     }[status.materialization] ?? "Session materialization unknown";
   const environment =
     status.requiredEnvironment === RequiredEnvironment.DELETED ? " · Required Environment deleted" : "";

@@ -413,10 +413,10 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
                 )
                 materialization = opening.session.status.materialization
                 assert materialization not in (
-                    session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_FAILED,
-                    session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_UNKNOWN,
+                    session_dispatcher_pb2.SessionStatus.MATERIALIZATION_FAILED,
+                    session_dispatcher_pb2.SessionStatus.MATERIALIZATION_UNKNOWN,
                 ), opening.session.status
-                if materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED:
+                if materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED:
                     break
                 await asyncio.sleep(0.2)
         still_suspended = await environments.get_environment(target)

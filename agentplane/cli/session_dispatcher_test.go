@@ -64,7 +64,7 @@ func TestSessionListOmitsAuthorizationMetadataWithoutBearerConfiguration(t *test
 			if err := protojson.Unmarshal([]byte(stdout), page); err != nil {
 				t.Fatal(err)
 			}
-			if len(page.GetSessions()) != 1 || page.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING || page.GetNextPageToken() != "next-page" || stderr != "" {
+			if len(page.GetSessions()) != 1 || page.GetSessions()[0].GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING || page.GetNextPageToken() != "next-page" || stderr != "" {
 				t.Fatalf("list JSON page: %v, stderr %q", page, stderr)
 			}
 		} else if !strings.Contains(stdout, "58cae82c-453d-4de7-ae5b-17a8f7596077") || !strings.Contains(stdout, "waiting") || !strings.Contains(stderr, "--after next-page") {
@@ -82,7 +82,7 @@ func (f *sessionListFixture) ListSessions(_ context.Context, _ *dispatcherpb.Lis
 	return &dispatcherpb.ListSessionsResponse{
 		Sessions: []*dispatcherpb.Session{{
 			SessionId: "58cae82c-453d-4de7-ae5b-17a8f7596077", Placement: &sessionpb.SessionPlacement{Kind: &sessionpb.SessionPlacement_EnvironmentHosted{EnvironmentHosted: &sessionpb.EnvironmentHostedPlacement{Environment: &sessionpb.ExactEnvironment{Name: "queued-sandbox", Uid: "queued-sandbox-uid"}}}},
-			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
+			Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 		}},
 		NextPageToken: "next-page",
 	}, nil
@@ -100,7 +100,7 @@ func (f *createSessionFixture) CreateSession(_ context.Context, request *dispatc
 	}
 	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
-		Status:   &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
+		Status:   &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 		Identity: request.GetIdentity(),
 	}}, nil
 }

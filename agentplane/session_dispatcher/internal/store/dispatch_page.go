@@ -33,7 +33,7 @@ func (s *Store) ReadDispatchPage(ctx context.Context, sessionID string, caller C
 			return nil, DispatchPageCursor{}, err
 		}
 	}
-	result := &dispatcherpb.ListSessionDispatchesResponse{Coverage: dispatcherpb.ListSessionDispatchesResponse_RETAINED_DISPATCH_ROWS}
+	result := &dispatcherpb.ListSessionDispatchesResponse{Coverage: dispatcherpb.ListSessionDispatchesResponse_COVERAGE_RETAINED_DISPATCH_ROWS}
 	var next DispatchPageCursor
 	err := postgres.ReadTransaction(ctx, s.DB, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		name, uid, err := dispatchSessionAddress(ctx, tx, sessionID, caller)

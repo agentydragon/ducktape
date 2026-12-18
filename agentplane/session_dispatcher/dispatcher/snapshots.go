@@ -14,7 +14,7 @@ import (
 
 func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 	_, known := dispatcherpb.SessionStatus_Materialization_name[int32(row.State)]
-	if !known || row.State == dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_UNSPECIFIED {
+	if !known || row.State == dispatcherpb.SessionStatus_MATERIALIZATION_UNSPECIFIED {
 		return nil, fmt.Errorf("unknown Session materialization %d", row.State)
 	}
 	result := &dispatcherpb.Session{
@@ -48,7 +48,7 @@ func DescribeSession(row *store.Session) (*dispatcherpb.Session, error) {
 			result.Status.Activity = &dispatcherpb.SessionActivity{
 				RecordedAt: timestamppb.New(*row.EnvironmentDeletedAt),
 				Kind: &dispatcherpb.SessionActivity_EnvironmentDown_{EnvironmentDown: &dispatcherpb.SessionActivity_EnvironmentDown{
-					Cause: dispatcherpb.SessionActivity_EnvironmentDown_DELETED,
+					Cause: dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED,
 				}},
 			}
 			result.Status.DeliveryBlocker = nil
@@ -74,28 +74,28 @@ func unknownActivity(row *store.Session, reason dispatcherpb.SessionActivity_Unk
 
 func describeActivity(row *store.Session) *dispatcherpb.SessionActivity {
 	if row.Activity == nil {
-		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED)
+		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED)
 	}
 	activity := &dispatcherpb.SessionActivity{}
 	if err := proto.Unmarshal(row.Activity, activity); err != nil {
 		slog.Warn("decode stored Session activity", "session_id", row.SessionID, "error", err)
-		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)
+		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)
 	}
 	// A newer writer can introduce a oneof variant this reader does not know.
 	if activity.Kind == nil || activity.GetRecordedAt() == nil || activity.GetRecordedAt().CheckValid() != nil {
-		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)
+		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)
 	}
 	if observed, ok := activity.Kind.(*dispatcherpb.SessionActivity_Observed); ok {
 		owner := store.ActivityOwner{Central: row.Placement == placement.CentralSampler}
 		if !row.ActivityLive || observed.Observed.GetSessionId() != row.SessionID || !owner.Matches(observed.Observed) {
-			return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)
+			return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)
 		}
 	}
 	if activity.GetEnvironmentDown() != nil && row.Placement == placement.CentralSampler {
-		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)
+		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)
 	}
-	if down, ok := activity.Kind.(*dispatcherpb.SessionActivity_EnvironmentDown_); ok && down.EnvironmentDown.GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED && !row.ActivityLive {
-		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)
+	if down, ok := activity.Kind.(*dispatcherpb.SessionActivity_EnvironmentDown_); ok && down.EnvironmentDown.GetCause() == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED && !row.ActivityLive {
+		return unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)
 	}
 	return activity
 }

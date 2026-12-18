@@ -197,7 +197,7 @@ func (b *RecordingBackend) CreateSession(ctx context.Context, request *dispatche
 	b.GotOpen = proto.CloneOf(request)
 	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: request.GetSessionId(), Placement: request.GetSpec().GetPlacement(),
-		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
+		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 	}}, nil
 }
 

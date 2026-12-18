@@ -122,9 +122,9 @@ async def test_created_session_keeps_the_original_environment_identity() -> None
     session_id = uuid4()
     spec = _spec()
     accepted = session_dispatcher_pb2.Session(session_id=str(session_id))
-    accepted.status.materialization = session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
+    accepted.status.materialization = session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
     waiting = session_dispatcher_pb2.Session(session_id=str(session_id))
-    waiting.status.materialization = session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_WAITING
+    waiting.status.materialization = session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
     dispatcher.get_session.side_effect = [waiting, accepted]
 
     session = await Session.create(dispatcher, history, spec=spec, identity=_IDENTITY, session_id=session_id)

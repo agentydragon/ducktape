@@ -114,7 +114,7 @@ func (p *sessionTestPeer) CreateSession(ctx context.Context, request *dispatcher
 	}
 	return &dispatcherpb.CreateSessionResponse{Session: &dispatcherpb.Session{
 		SessionId: request.SessionId, Placement: request.Spec.GetPlacement(),
-		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING},
+		Status: &dispatcherpb.SessionStatus{Materialization: dispatcherpb.SessionStatus_MATERIALIZATION_WAITING},
 	}}, nil
 }
 
@@ -213,7 +213,7 @@ func TestSessionGatewayPreservesPresetPresenceAndWireContract(t *testing.T) {
 			if err := protojson.Unmarshal(response.Body.Bytes(), opening); err != nil {
 				t.Fatal(err)
 			}
-			if opening.GetSessionId() != id || opening.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING {
+			if opening.GetSessionId() != id || opening.GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING {
 				t.Fatalf("unexpected response %v", opening)
 			}
 			spec := peer.opening.GetSpec()

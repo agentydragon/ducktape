@@ -330,9 +330,7 @@ async def deployed_session_command_cannot_cross_deletion(
         await session_until(
             dispatcher,
             session,
-            lambda row: (
-                row.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
-            ),
+            lambda row: row.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED,
         )
         admitted = await runner.SubmitInput(
             harness_host_pb2.SubmitInputRequest(
@@ -494,10 +492,7 @@ async def deployed_session_command_cannot_cross_deletion(
                     retained.session.status.required_environment
                     == session_dispatcher_pb2.SessionStatus.REQUIRED_ENVIRONMENT_DELETED
                 )
-        assert (
-            retained.session.status.materialization
-            == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED
-        )
+        assert retained.session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED
         assert retained.session.placement.environment_hosted.environment.uid == uid
         retry = await dispatcher.CreateSession(
             session_dispatcher_pb2.CreateSessionRequest(session_id=session, spec=spec, identity=identity), timeout=15

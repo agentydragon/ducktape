@@ -98,7 +98,7 @@ func (s *Store) BeginActivityEpoch(ctx context.Context, owner ActivityOwner, inv
 			return err
 		}
 		if invalidate {
-			return writeHostActivity(ctx, tx, owner, nil, dispatcherpb.SessionActivity_Unknown_STREAM_LOST, nil, true)
+			return writeHostActivity(ctx, tx, owner, nil, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST, nil, true)
 		}
 		return nil
 	})
@@ -119,7 +119,7 @@ func (s *Store) LoseActivityStream(ctx context.Context, owner ActivityOwner) err
 		if err := fenceActivity(ctx, tx, owner); err != nil {
 			return err
 		}
-		if err := writeHostActivity(ctx, tx, owner, nil, dispatcherpb.SessionActivity_Unknown_STREAM_LOST, nil, false); err != nil {
+		if err := writeHostActivity(ctx, tx, owner, nil, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST, nil, false); err != nil {
 			return err
 		}
 		// Late callbacks from this stream can no longer commit, even under the same lease.
@@ -229,7 +229,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 				// A watch can fill in the first native ID, never replace the store or conversation.
 				if row.pin != nil && (current.HarnessStoreUid != pin.HarnessStoreUid || current.Harness != pin.Harness ||
 					(current.NativeSessionId != "" && current.NativeSessionId != pin.NativeSessionId)) {
-					activity.Kind = &dispatcherpb.SessionActivity_Unknown_{Unknown: &dispatcherpb.SessionActivity_Unknown{Reason: dispatcherpb.SessionActivity_Unknown_STREAM_LOST}}
+					activity.Kind = &dispatcherpb.SessionActivity_Unknown_{Unknown: &dispatcherpb.SessionActivity_Unknown{Reason: dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST}}
 					break
 				}
 				if !proto.Equal(current, pin) {
@@ -248,7 +248,7 @@ func writeHostActivity(ctx context.Context, tx *sql.Tx, owner ActivityOwner, upd
 		previous := &dispatcherpb.SessionActivity{}
 		if proto.Unmarshal(row.activity, previous) == nil {
 			previous.RecordedAt = activity.RecordedAt
-			if proto.Equal(previous, activity) && (unknown != 0 || (down != nil && *down == dispatcherpb.SessionActivity_EnvironmentDown_DELETED) || (row.epoch.Valid && row.epoch.String == owner.Epoch.String())) {
+			if proto.Equal(previous, activity) && (unknown != 0 || (down != nil && *down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED) || (row.epoch.Valid && row.epoch.String == owner.Epoch.String())) {
 				continue
 			}
 		}
