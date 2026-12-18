@@ -399,11 +399,12 @@ in
       10250 # kubelet API
     ];
     # Cilium routes pod-to-local-host traffic for hostNetwork services through
-    # cilium_net. Allow the local Hubble peer and node-exporter ports there;
-    # without them, local scrape SYNs on cilium_net end at nixos-fw-refuse.
+    # cilium_net; without an opening, its SYNs end at nixos-fw-refuse. Hubble
+    # Relay, a pod, reaches the local Hubble peer this way when it runs here.
+    # Node-local Alloy needs nothing: it runs in hostNetwork, so its scrapes of
+    # host exporters never meet this firewall.
     networking.firewall.interfaces.cilium_net.allowedTCPPorts = [
       4244 # Hubble peer
-      9100 # node-exporter
     ];
     # Trust cluster-internal interfaces. Without this, the NixOS firewall
     # drops inter-node and pod-to-node traffic to ports not explicitly
