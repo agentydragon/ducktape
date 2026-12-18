@@ -124,8 +124,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 			return
 		}
 		var initialLease time.Time
-		if err := store.DB().QueryRowContext(r.Context(), `SELECT provider_attempt_lease_until FROM sampler_intent
-			WHERE provider_command_id=$1 AND effect_kind='sampling' AND result_json IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
+		if err := store.DB().QueryRowContext(r.Context(), `SELECT a.lease_until FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+			WHERE s.command_id=$1 AND s.kind='sampling' AND result_json IS NULL`, "long-provider-turn").Scan(&initialLease); err != nil {
 			t.Errorf("read initial provider attempt lease: %v", err)
 			return
 		}
@@ -176,8 +176,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 			t.Fatal("turn expiry did not cancel the progressing provider stream")
 		}
 		var status, failureClass string
-		if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_result_status,provider_failure_class FROM sampler_intent
-			WHERE provider_command_id=$1`, "long-provider-turn").Scan(&status, &failureClass); err != nil {
+		if err := store.DB().QueryRowContext(t.Context(), `SELECT a.result_status,a.failure_class FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
+			WHERE s.command_id=$1`, "long-provider-turn").Scan(&status, &failureClass); err != nil {
 			t.Fatal(err)
 		}
 		if status != string(sessionstore.IntentResultAbandoned) || failureClass != string(sessionstore.ProviderAttemptPermanent) {
@@ -209,8 +209,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 		t.Fatalf("provider requests=%d, want one", got)
 	}
 	var finalLease, checkedAt time.Time
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_lease_until,clock_timestamp()
-		FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind='sampling'`, "long-provider-turn").Scan(&finalLease, &checkedAt); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.lease_until,clock_timestamp()
+		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE s.command_id=$1 AND s.kind='sampling'`, "long-provider-turn").Scan(&finalLease, &checkedAt); err != nil {
 		t.Fatal(err)
 	}
 	// The final progress event follows the entire buffered stream. Its lease covers
@@ -282,8 +282,8 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 	runtime.Wake(session.ID)
 	waitProviderCommandOutcome(t, store, session.ID, "limited-backoff", samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
 	var attempts, due int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*),COUNT(provider_retry_not_before) FROM sampler_intent
-		WHERE provider_command_id=$1`, "limited-backoff").Scan(&attempts, &due); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COUNT(*),COUNT(a.retry_not_before) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
+		WHERE s.command_id=$1`, "limited-backoff").Scan(&attempts, &due); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 1 || due != 0 || requests.Load() != 1 {

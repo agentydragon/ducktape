@@ -1112,6 +1112,14 @@ intents and project controls in the same transaction. The step owns its current 
 A superseded attempt keeps its budget at the time of retry. Deploy this writer on all
 replicas and make it the rollback floor before removing any provider columns.
 
+[0063](migrations/schema/0063_canonical_provider_control.sql) checks the old controls
+against every attempt and step before dropping them. A mismatched or missing row aborts
+the transaction. A retry records the prior attempt's budget in `budget_at_retry`. The
+frontier reads `sampler_model_step.budget`. Intents retain generic effect kind and
+settlement, including the distinction between SQL NULL and JSON null. The current writer
+updates the canonical tables directly. Keep the two 0062 write views until deployment and
+rollback no longer require that binary.
+
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
 fixed across sampler rolls. Preparation runs against the authoritative conversation in the intent

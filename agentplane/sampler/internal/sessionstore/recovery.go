@@ -222,7 +222,7 @@ func (s *Store) ReconcileCodeHostLoss(ctx context.Context, owner Owner, instance
 		// A real host reset changes the model-visible execution context. Preserve attempt
 		// ancestry and failure evidence, but suppress a retry of its frozen request.
 		if (hostLost || staleWork) && session.ActiveCommand != nil {
-			if _, err := tx.ExecContext(ctx, `UPDATE sampler_attempt_writer a
+			if _, err := tx.ExecContext(ctx, `UPDATE sampler_provider_attempt a
 				SET retry_not_before=NULL,retry_suppression='host_loss',has_retry_suppression=TRUE
 				FROM sampler_model_step s WHERE a.step_id=s.step_id
 					AND s.conversation_id=$1 AND s.command_id=$2

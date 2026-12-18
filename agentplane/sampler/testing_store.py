@@ -313,9 +313,11 @@ class Store:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT id::text, effect_kind, provider_step_id, provider_attempt_no, provider_attempt_budget, "
-                        "previous_provider_intent_id::text AS previous_id, provider_retry_not_before IS NOT NULL AS scheduled "
-                        "FROM sampler_intent WHERE provider_command_id=:command_id ORDER BY provider_attempt_no"
+                        "SELECT a.intent_id::text AS id, s.kind, a.step_id, a.attempt_no, "
+                        "COALESCE(a.budget_at_retry,s.budget) AS budget, a.predecessor_id::text AS previous_id, "
+                        "a.retry_not_before IS NOT NULL AS scheduled "
+                        "FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) "
+                        "WHERE s.command_id=:command_id ORDER BY a.attempt_no"
                     ),
                     {"command_id": command_id},
                 )
@@ -326,10 +328,10 @@ class Store:
         assert all(intent.result is not None and intent.result["status"] == "abandoned" for intent in attempts)
         previous_id = None
         for number, row in enumerate(rows, start=1):
-            assert row.effect_kind == kind
-            assert row.provider_step_id == rows[0].provider_step_id
-            assert row.provider_attempt_no == number
-            assert row.provider_attempt_budget == 3
+            assert row.kind == kind
+            assert row.step_id == rows[0].step_id
+            assert row.attempt_no == number
+            assert row.budget == 3
             assert row.previous_id == previous_id
             assert row.scheduled == (number < count)
             previous_id = row.id
@@ -490,8 +492,8 @@ async def expire_retry_window(store: Store, command_id: str) -> None:
     async with store.engine.begin() as connection:
         await connection.execute(
             text(
-                "UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' "
-                "WHERE provider_command_id=:command_id AND provider_attempt_no=1"
+                "UPDATE sampler_provider_attempt a SET capacity_retry_until=clock_timestamp()-interval '1 second' "
+                "FROM sampler_model_step s WHERE a.step_id=s.step_id AND s.command_id=:command_id AND a.attempt_no=1"
             ),
             {"command_id": command_id},
         )

@@ -267,7 +267,7 @@ func TestProviderRecipeBackfillAndLegacyWrites(t *testing.T) {
 	}
 	bridge := schema
 	bridge.GoMigrations = bridge.GoMigrations[:1] // 0059 embeds only the 0057 Go migration.
-	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql", "0062_provider_control_writers.sql")
+	bridge.ExcludeNames = append(append([]string(nil), schema.ExcludeNames...), "0060_provider_request_recipes.sql", "0062_provider_control_writers.sql", "0063_canonical_provider_control.sql")
 	if err := bridge.Up(t.Context(), db); err != nil {
 		t.Fatalf("bridge binary could not start after the cutover: %v", err)
 	}
@@ -597,5 +597,64 @@ func TestProviderControlWriterOverlap(t *testing.T) {
 			AND i.provider_has_retry_suppression AND a.retry_not_before IS NULL`, step) != 1 ||
 		postgres.Count(t, db, `SELECT count(*) FROM sampler_intent WHERE id=$1 AND provider_attempt_budget=3`, retry) != 1 {
 		t.Fatal("mixed-version retry changed historical state or lost the budget grant")
+	}
+}
+
+func TestCanonicalProviderControlsRejectDriftAndKeepRollbackWrites(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 61)
+	const (
+		conversation = "00000000-0000-4000-8000-000000000001"
+		step         = "00000000-0000-4000-8000-000000000002"
+		retry        = "00000000-0000-4000-8000-000000000003"
+		last         = "00000000-0000-4000-8000-000000000004"
+	)
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES($1,'responses')`, conversation)
+	begin := func(id string, predecessor any, number, budget int) {
+		t.Helper()
+		postgres.Exec(t, db, `SELECT sampler_begin_provider_attempt(
+			$1,$2,1,'sampling','{}',$3,$4,$5,60,$6,'command',NULL,NULL,NULL,NULL,NULL,NULL)`,
+			id, conversation, step, number, budget, predecessor)
+	}
+	begin(step, nil, 1, 2)
+	postgres.Exec(t, db, `UPDATE sampler_intent SET result_json='null',provider_has_result_status=FALSE WHERE id=$1`, step)
+	begin(retry, step, 2, 2)
+	migratetest.UpTo(t, db, schema, 62)
+	postgres.Exec(t, db, `UPDATE sampler_budget_writer SET budget=3 WHERE step_id=$1`, step)
+	postgres.Exec(t, db, `UPDATE sampler_provider_attempt SET retry_suppression='unexpected' WHERE intent_id=$1`, retry)
+	if err := Up(t.Context(), db); err == nil {
+		t.Fatal("retired controls despite a difference in retry suppression")
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_intent WHERE provider_step_id=$1`, step) != 2 {
+		t.Fatal("failed parity check dropped the old controls")
+	}
+	postgres.Exec(t, db, `UPDATE sampler_provider_attempt SET retry_suppression=NULL WHERE intent_id=$1`, retry)
+	migratetest.UpTo(t, db, schema, 63)
+	if postgres.Count(t, db, `SELECT count(*) FROM information_schema.columns WHERE table_name='sampler_intent'
+		AND (column_name LIKE 'provider_%' OR column_name='previous_provider_intent_id')`) != 0 {
+		t.Fatal("legacy provider columns survived cutover")
+	}
+	// Exercise the rollback binary's admission, settlement and budget interfaces.
+	postgres.Exec(t, db, `UPDATE sampler_intent SET result_json='{}' WHERE id=$1`, retry)
+	postgres.Exec(t, db, `UPDATE sampler_attempt_writer SET failure_class='transient',
+		retry_not_before=clock_timestamp() WHERE intent_id=$1`, retry)
+	begin(last, retry, 3, 3)
+	postgres.Exec(t, db, `UPDATE sampler_budget_writer SET budget=4 WHERE step_id=$1`, step)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id
+		JOIN sampler_model_step s USING (step_id) WHERE s.budget=4 AND (
+			(a.attempt_no=1 AND a.budget_at_retry=2 AND i.result_json::text='null' AND NOT a.has_result_status)
+			OR (a.attempt_no=2 AND a.budget_at_retry=3 AND a.failure_class='transient' AND a.retry_not_before IS NOT NULL)
+			OR (a.attempt_no=3 AND a.budget_at_retry IS NULL AND i.result_json IS NULL))`) != 3 {
+		t.Fatal("historical or rollback writer evidence lost")
+	}
+	for _, query := range []string{
+		`UPDATE sampler_model_step SET budget=2`,
+		`DELETE FROM sampler_provider_attempt WHERE attempt_no=3`,
+		`INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json)
+		  SELECT gen_random_uuid(),id,1,'compaction','{}' FROM sampler_conversation`,
+	} {
+		if _, err := db.ExecContext(t.Context(), query); err == nil {
+			t.Fatalf("accepted invalid controls: %s", query)
+		}
 	}
 }

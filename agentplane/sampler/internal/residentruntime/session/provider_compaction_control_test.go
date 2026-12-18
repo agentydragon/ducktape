@@ -91,7 +91,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()-interval '1 second' WHERE id=$1`, intentID); err != nil {
+			if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()-interval '1 second' WHERE intent_id=$1`, intentID); err != nil {
 				t.Fatal(err)
 			}
 			// The committed request already holds the original policy; the clone is the reconfigured route.

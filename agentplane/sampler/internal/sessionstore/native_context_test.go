@@ -723,8 +723,9 @@ func TestOlderCompactionWriterClearsOnlySupersededProvenance(t *testing.T) {
 		if err := fenceOwner(ctx, tx, owner); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE sampler_intent SET result_json='{}',
-			provider_result_status=NULLIF($2,''),provider_has_result_status=($2<>'') WHERE id=$1`, id, status); err != nil {
+		if _, err := tx.ExecContext(ctx, `WITH settled AS (UPDATE sampler_intent SET result_json='{}' WHERE id=$1 RETURNING id)
+			UPDATE sampler_provider_attempt SET result_status=NULLIF($2,''),has_result_status=($2<>'')
+			FROM settled WHERE intent_id=settled.id`, id, status); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE sampler_conversation SET active_context_id=$2,
