@@ -163,18 +163,43 @@ lexicals, heap identities and regions in the actual linked start states.
 Keep [bare requests](retained_entry_test.mjs) in their required slots
 when the last user moves. Reachability alone loses their order.
 
-**Align.** Require evidence that both starts give the same semantic state
-under the checked identities, for every admitted world and display. Map
-each full row to a distinct occurrence ID (unit, phase, substep). Check
-that the two lists `A,B` are permutations of the same IDs and each ID
-denotes the same action, including region, environment, code and module
-context. Prove setup and glue transport at the required bounds; reject
-unmatched work. Preserve full schedule emptiness and entry overhead.
-Prove that each installed execution agrees with its aligned list at
-the claimed bounds. Dropping an apparently inert row requires an exact
-law. Keep a destructuring initializer atomic unless a decomposition
-preserves single evaluation and earlier writes on abrupt exit. A different
+**Align.** Map each full row to a distinct occurrence ID (unit, phase,
+substep). Check that `A,B` permute the same IDs. Choose one common row
+per ID. Compare each actual list to those rows **in its own order**
+using [SameUnits](../EsmSplit/CoreJS/UnitAgreement.lean): preserve the
+ID and statement, receiver, home object and every lookup on `stmt.free`.
+Also check region and module context. Preserve the linked start state
+under the checked identities for every admitted world and display.
+
+For example, extract `const x = 1` from `const x = 1; const y = 2`.
+The new scope can omit `y`, so whole environments differ. The initializer
+still targets the same `x` cell. In `const y = 2; const x = y`, losing
+or redirecting the lookup of `y` fails alignment even if values match.
+
+Prove each actual execution agrees with its common rows separately for
+the evaluator and the machine. Agreement on used names alone cannot
+transport an arbitrary machine stack. For example, [OrderedMachine](Operations/OrderedExecution.lean)
+requires `SameUnits` and `compatible` (equal environments or supported
+syntax) for `runTwo` at `n + 2` ticks. For claims at zero or one tick
+compare full schedule emptiness and at one also establish `sameStart`
+or prove the first transition directly. Refuse a missing bridge.
+
+Preserve full schedule emptiness and entry overhead. Prove setup and
+glue transport at the required bounds; reject unmatched work. Dropping
+an apparently inert row requires an exact law. Keep a destructuring
+initializer atomic unless a decomposition preserves single evaluation
+and earlier writes on abrupt exit. A different
 `import.meta.url` cannot be justified by equal syntax.
+
+**Existing test-only alignment.** [AlignedScalarRows](Operations/AlignedScalarRows.lean)
+checks both full schedules against source rows in their respective
+orders. [The scalar fixture](Operations/AlignedScalarRowsTest.lean)
+changes the order from `0 1 2 3` to `0 2 1 3` and returns 14 on both
+sides. Redirecting a read from `a` to `c` keeps the target IDs but gives
+21 and fails alignment. Both `exactLayout` and `checkpoint` still require
+the caller to prove equality across the two orders for their respective
+runners. The check covers entry exports. Other original modules' exports,
+selector realization and physical readback remain separate obligations.
 
 ## Effects
 
@@ -415,6 +440,11 @@ Intern keys densely, build ranks once and reject missing or duplicate
 entries. Do not size arrays by raw IDs. Assume constant-time lookups and
 in-place updates. Hash maps give expected bounds; collisions or copying
 a whole table per step can make a linear-size scan quadratic.
+
+The test-only `rowAt` searches the source list once per occurrence.
+Looking up all distinct rows takes quadratic time before the scan.
+A production alignment index should check uniqueness and coverage once
+and reuse its ID-to-row mapping.
 
 These bounds exclude selector matching, linking and proof discovery.
 With indexed adjacency, one traversal costs linear time and space in
