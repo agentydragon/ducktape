@@ -1,4 +1,4 @@
-import { ActionIcon, useComputedColorScheme } from "@mantine/core";
+import { ActionIcon, Portal, useComputedColorScheme } from "@mantine/core";
 import IconArrowsMaximize from "@tabler/icons-react/dist/esm/icons/IconArrowsMaximize.mjs";
 import IconArrowsMinimize from "@tabler/icons-react/dist/esm/icons/IconArrowsMinimize.mjs";
 import IconX from "@tabler/icons-react/dist/esm/icons/IconX.mjs";
@@ -146,48 +146,52 @@ export function MermaidDiagram({ text }: { text: string }): JSX.Element {
         </div>
       )}
       {expanded && image && (
-        <div
-          ref={fullpage}
-          tabIndex={-1}
-          className="ui-mermaid-fullpage"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Diagram"
-        >
-          <div className="ui-mermaid-fullstage" ref={stage}>
-            <div className="ui-mermaid-fulltoolbar">
-              <ActionIcon
-                className="ui-mermaid-fullscreen-toggle"
-                size="sm"
-                variant="light"
-                color="gray"
-                aria-label={fullscreenLabel}
-                title={fullscreenLabel}
-                onClick={toggleFullscreen}
-              >
-                {fullscreen ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
-              </ActionIcon>
-              <ActionIcon
-                size="sm"
-                variant="light"
-                color="gray"
-                aria-label="Close diagram"
-                title="Close diagram"
-                onClick={() => {
-                  setExpanded(false);
-                  restoreFocus.current?.focus();
-                }}
-              >
-                <IconX size={16} />
-              </ActionIcon>
+        // The transcript viewport isolates its stacking context; an in-tree overlay
+        // would paint beneath shell chrome regardless of its z-index.
+        <Portal>
+          <div
+            ref={fullpage}
+            tabIndex={-1}
+            className="ui-mermaid-fullpage"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Diagram"
+          >
+            <div className="ui-mermaid-fullstage" ref={stage}>
+              <div className="ui-mermaid-fulltoolbar">
+                <ActionIcon
+                  className="ui-mermaid-fullscreen-toggle"
+                  size="sm"
+                  variant="light"
+                  color="gray"
+                  aria-label={fullscreenLabel}
+                  title={fullscreenLabel}
+                  onClick={toggleFullscreen}
+                >
+                  {fullscreen ? <IconArrowsMinimize size={16} /> : <IconArrowsMaximize size={16} />}
+                </ActionIcon>
+                <ActionIcon
+                  size="sm"
+                  variant="light"
+                  color="gray"
+                  aria-label="Close diagram"
+                  title="Close diagram"
+                  onClick={() => {
+                    setExpanded(false);
+                    restoreFocus.current?.focus();
+                  }}
+                >
+                  <IconX size={16} />
+                </ActionIcon>
+              </div>
+              {/* fitOnInit scales the whole diagram into the stage; the default minScale of 1
+                  would stop it from shrinking diagrams wider than the screen. */}
+              <TransformWrapper fitOnInit minScale={0.05}>
+                <TransformComponent wrapperStyle={{ width: "100%", height: "100%" }}>{img}</TransformComponent>
+              </TransformWrapper>
             </div>
-            {/* fitOnInit scales the whole diagram into the stage; the default minScale of 1
-                would stop it from shrinking diagrams wider than the screen. */}
-            <TransformWrapper fitOnInit minScale={0.05}>
-              <TransformComponent wrapperStyle={{ width: "100%", height: "100%" }}>{img}</TransformComponent>
-            </TransformWrapper>
           </div>
-        </div>
+        </Portal>
       )}
       <details open={!image}>
         <summary>Diagram source</summary>
