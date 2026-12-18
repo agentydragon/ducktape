@@ -8,25 +8,45 @@ namespace EsmSplit.Approaches.Operations.ReachedRecord
 
 open CoreJS CoreJS.LinkedBehavior
 
+/-- Only one-step field expressions. Resolve a lexical read against the
+actual record environment and require an initialized cell at this step. -/
+inductive Input (env : Env) (s : State World.probe) : Expr → Val → Prop where
+  | literal {e v} (hit : e.literalValue? = some v) : Input env s e v
+  | binding {x v} (read : ∀ w d, readVar env x (linkState w d s) = .ok v (linkState w d s)) :
+      Input env s (.var x) v
+
+private def input? (env : Env) (s : State World.probe) (e : Expr) : Option ((v : Val) × PLift (Input env s e v)) := do
+  match ← SharedPrefix.resolveSource? env e with
+  | .literal v hit => return ⟨v, ⟨.literal hit⟩⟩
+  | .alias x addr bound =>
+    match live : s.cellAt addr with
+    | some ⟨some v, _⟩ =>
+      return ⟨v, ⟨.binding (by
+        intro w d
+        have cell : (linkState w d s).cellAt addr = _ := live
+        simp only [readVar, bound, M.bind_apply, getState, cell]
+        rfl)⟩⟩
+    | _ => none
+
 /-- Ordered definitions on one fresh object. A repeated name uses the state
 left by the preceding definition, as does the eventual descriptor lookup. -/
-inductive Definitions (a : Addr) : State World.probe → List PropDef → State World.probe → Prop where
-  | nil {s} : Definitions a s [] s
+inductive Definitions (env : Env) (a : Addr) : State World.probe → List PropDef → State World.probe → Prop where
+  | nil {s} : Definitions env a s [] s
   | cons {s mid t : State World.probe} {text : JSString} {key : String} {rhs : Expr} {v : Val} {ps : List PropDef}
-      (decoded : text.toString? = some key) (literal : rhs.literalValue? = some v)
-      (wrote : createData a (.str key) v s = .ok () mid) (rest : Definitions a mid ps t) :
-      Definitions a s (.init (.str text) rhs :: ps) t
+      (decoded : text.toString? = some key) (input : Input env s rhs v)
+      (wrote : createData a (.str key) v s = .ok () mid) (rest : Definitions env a mid ps t) :
+      Definitions env a s (.init (.str text) rhs :: ps) t
 
-def definitions? (a : Addr) (s : State World.probe) : (ps : List PropDef) →
-    Option ((t : State World.probe) × PLift (Definitions a s ps t))
+def definitions? (env : Env) (a : Addr) (s : State World.probe) : (ps : List PropDef) →
+    Option ((t : State World.probe) × PLift (Definitions env a s ps t))
   | [] => some ⟨s,⟨.nil⟩⟩
   | .init (.str text) rhs :: ps => do
     let ⟨key,decoded⟩ ← text.toString?.attach
-    let ⟨v,literal⟩ ← rhs.literalValue?.attach
+    let ⟨v,⟨input⟩⟩ ← input? env s rhs
     match wrote : createData a (.str key) v s with
     | .ok () mid =>
-      let ⟨t,⟨rest⟩⟩ ← definitions? a mid ps
-      return ⟨t,⟨.cons decoded literal wrote rest⟩⟩
+      let ⟨t,⟨rest⟩⟩ ← definitions? env a mid ps
+      return ⟨t,⟨.cons decoded input wrote rest⟩⟩
     | _ => none
   | _ => none
 
@@ -54,7 +74,7 @@ private def publish? (kind : DeclKind) (env : Env) (x : Name) (dest a : Addr) (s
 inductive Built (s : State World.probe) : LinkedUnit → State World.probe → Addr → Prop where
   | record {id env kind name dest a p ps allocated defined}
       (made : alloc { proto := some objectProto, props := [] } {s with region := id+1} = .ok a allocated)
-      (own : a.region ≠ 0) (defs : Definitions a allocated (p :: ps) defined)
+      (own : a.region ≠ 0) (defs : Definitions env a allocated (p :: ps) defined)
       (published : Publish kind env name dest a defined) :
       Built s (id, .decl kind name (.obj (p :: ps)), env) {defined.assign dest (.obj a) with region := 0} a
 
@@ -69,14 +89,14 @@ def build? (s : State World.probe) : (u : LinkedUnit) →
     match made : alloc { proto := some objectProto, props := [] } {s with region := id+1} with
     | .ok a allocated =>
       let .isTrue own := (inferInstance : Decidable (a.region ≠ 0)) | none
-      let ⟨defined,⟨defs⟩⟩ ← definitions? a allocated (p :: ps)
+      let ⟨defined,⟨defs⟩⟩ ← definitions? env a allocated (p :: ps)
       let ⟨published⟩ ← publish? kind env name dest a defined bound
       return ⟨_, a, ⟨.record made own defs published⟩⟩
     | _ => none
   | _ => none
 
-private theorem Definitions.machine {a s ps t} (defs : Definitions a s ps t) (own : a.region ≠ 0)
-    (env : Env) (kind : DeclKind) (x : Name) (dest : Addr) (pub : Publish kind env x dest a t)
+private theorem Definitions.machine {env a s ps t} (defs : Definitions env a s ps t) (own : a.region ≠ 0)
+    (kind : DeclKind) (x : Name) (dest : Addr) (pub : Publish kind env x dest a t)
     (w : World) (d : Display) (n : Nat) :
     (Machine.run n (.props env a ps, [.objectDone a, .declStmt env kind x]) >>= Machine.Ret.flow?)
       (linkState w d s) = if n < ps.length * 6 + 4 then .fuel
@@ -97,9 +117,13 @@ private theorem Definitions.machine {a s ps t} (defs : Definitions a s ps t) (ow
       · rw [ite_eq_right isVar] at stored ⊢
         simp only [map_eq_pure_bind, Machine.guarded, attempt, M.bind_apply, stored]
         cases k <;> rfl
-  | @cons s mid t text key rhs v ps decoded literal wrote rest ih =>
+  | @cons s mid t text key rhs v ps decoded input wrote rest ih =>
+    have step : MachineProjection.Reads (linkState w d s) env rhs 1 v := by
+      cases input with
+      | literal hit => exact MachineProjection.Reads.literal hit
+      | binding read => exact MachineProjection.Reads.named (read w d)
     rw [M.bind_apply, MachineObject.initStep decoded
-      (fun k n => MachineProjection.Reads.literal literal k n) (createData_from_probe own wrote w d)]
+      (fun k n => step k n) (createData_from_probe own wrote w d)]
     simp only [List.length_cons]
     by_cases short : n < 6
     · rw [ite_eq_left short, ite_eq_left (by omega)]
@@ -117,7 +141,7 @@ theorem Built.machine {s u next a} (built : Built s u next a) (w : World) (d : D
       have linked := wi_alloc (display := d) w { proto := some objectProto, props := [] } {s with region := id+1}
       rw [made, transportResult] at linked
       have ran := MachineObject.objectRun (kind := kind) (env := env) (ps := p :: ps) (x := name) linked n
-      rw [defs.machine own env kind name dest pub w d n] at ran
+      rw [defs.machine own kind name dest pub w d n] at ran
       change Machine.execStmt (n+2) env _ {linkState w d s with region := id+1} = _ at ran
       simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply, ran, width]
       by_cases low : n < (p :: ps).length * 6 + 4 <;>
