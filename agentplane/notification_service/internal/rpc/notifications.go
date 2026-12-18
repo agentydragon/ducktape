@@ -5,9 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
@@ -60,24 +57,4 @@ func (s *Notifications) admittedActor(ctx context.Context) (identityActor, error
 		return identityActor{identity: model.Identity{Name: identity.Caller.Identity.Name, UID: identity.Caller.Identity.UID}}, nil
 	}
 	return identityActor{}, admissionRefused{errors.New("workload Identity admission required")}
-}
-
-func (s *Notifications) CreateSubscription(context.Context, *notificationspb.CreateSubscriptionRequest) (*notificationspb.CreateSubscriptionResponse, error) {
-	return nil, status.Error(codes.FailedPrecondition, "use the Session Dispatcher subscription API")
-}
-
-func (s *Notifications) GetSubscription(context.Context, *notificationspb.GetSubscriptionRequest) (*notificationspb.GetSubscriptionResponse, error) {
-	return nil, status.Error(codes.FailedPrecondition, "use the Session Dispatcher subscription API")
-}
-
-func (s *Notifications) RenewSubscription(context.Context, *notificationspb.RenewSubscriptionRequest) (*notificationspb.RenewSubscriptionResponse, error) {
-	return nil, status.Error(codes.FailedPrecondition, "use the Session Dispatcher subscription API")
-}
-
-func (s *Notifications) CancelSubscription(context.Context, *notificationspb.CancelSubscriptionRequest) (*notificationspb.CancelSubscriptionResponse, error) {
-	return nil, status.Error(codes.FailedPrecondition, "use the Session Dispatcher subscription API")
-}
-
-func (s *Notifications) ListSubscriptions(context.Context, *notificationspb.ListSubscriptionsRequest) (*notificationspb.ListSubscriptionsResponse, error) {
-	return nil, status.Error(codes.FailedPrecondition, "use the Session Dispatcher subscription API")
 }

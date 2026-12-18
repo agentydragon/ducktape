@@ -33,20 +33,19 @@ func TestSVIDListenerPinsIdentitySubscriptionsAndRejectsDeletedSandbox(t *testin
 		conn := ca.Connect(t, service.rpcAddress, caller.URI, peertls.NotificationsURI)
 		ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 		defer cancel()
-		_, err := notificationspb.NewNotificationsClient(conn).ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
-		if status.Code(err) != codes.FailedPrecondition {
-			t.Fatalf("authenticated legacy call: %v", err)
+		client := notificationspb.NewNotificationsClient(conn)
+		err := probeWatch(ctx, client)
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("authenticated watch: %v", err)
 		}
-		_, mixedErr := notificationspb.NewNotificationsClient(conn).ListSubscriptions(
-			metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{},
-		)
+		mixedErr := probeWatch(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+sandboxToken), client)
 		if status.Code(mixedErr) != codes.Unauthenticated {
 			t.Fatalf("SVID plus bearer authenticated: %v", mixedErr)
 		}
 		if i == 0 {
 			caller.Revoke(t)
 			denied, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-			_, err = notificationspb.NewNotificationsClient(conn).ListSubscriptions(denied, &notificationspb.ListSubscriptionsRequest{})
+			err = probeWatch(denied, client)
 			cancel()
 			if status.Code(err) != codes.Unauthenticated {
 				t.Fatalf("deleted Sandbox authenticated on existing TLS connection: %v", err)
@@ -63,7 +62,7 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 		c.settings.Rpc = spiffeListener("0.0.0.0:8080", serving)
 		c.settings.OperatorReaderServices = []string{peertls.AppURI}
 	})
-	_, err := service.notifications.ListSubscriptions(metadata.AppendToOutgoingContext(asCaller(t, ""), "authorization", "Bearer "+sandboxToken), &notificationspb.ListSubscriptionsRequest{})
+	err := probeWatch(metadata.AppendToOutgoingContext(asCaller(t, ""), "authorization", "Bearer "+sandboxToken), service.notifications)
 	if status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("diagnostic reader admitted bearer: %v", err)
 	}
@@ -99,12 +98,6 @@ func TestProductionListenerAdmitsOnlyGrantedServiceDiagnostics(t *testing.T) {
 			}
 			if status.Code(err) != attempt.want {
 				t.Fatalf("service diagnostics: got %v, want %v", err, attempt.want)
-			}
-			if attempt.uri == peertls.AppURI {
-				_, err = caller.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
-				if status.Code(err) != codes.PermissionDenied {
-					t.Fatalf("diagnostics grant admitted owner method: %v", err)
-				}
 			}
 		})
 	}

@@ -49,11 +49,6 @@ type Options struct {
 func Methods(options Options, resolver *auth.SVIDResolver) (auth.Methods, error) {
 	owners := auth.AnySubject(resolver)
 	methods := auth.Methods{
-		notificationspb.Notifications_CreateSubscription_FullMethodName: owners,
-		notificationspb.Notifications_ListSubscriptions_FullMethodName:  owners,
-		notificationspb.Notifications_GetSubscription_FullMethodName:    owners,
-		notificationspb.Notifications_RenewSubscription_FullMethodName:  owners,
-		notificationspb.Notifications_CancelSubscription_FullMethodName: owners,
 		notificationspb.Notifications_WatchSubscriptions_FullMethodName: owners,
 	}
 	// Dispatcher watches are read by subscription ID; only the Dispatcher could prove a workload owns one.
