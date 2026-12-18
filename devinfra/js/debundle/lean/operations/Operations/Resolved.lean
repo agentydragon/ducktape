@@ -123,13 +123,12 @@ private def directory (file : String) : String :=
 def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
 
-/-- The steps of owners `[0, n)` in `import_order`, where owner `k` reads `reads k`: the
+/-- The steps of owners in `import_order`, where row `k` lists the owners it reads: the
 strongly connected components of the reads, so only owners in an import cycle move together.
 Each step follows the steps it reads (an owner read from a later position moves first and
 DFS evaluates it first); within one, owners keep `import_order`. -/
-def stepOrder (n : Nat) (reads : Nat → List Nat) : List (List Nat) :=
-  let adjacency := (Array.range n).map reads
-  (Lean.SCC.scc (List.range n) fun k => adjacency[k]!).map List.mergeSort
+def stepOrder (reads : Array (List Nat)) : List (List Nat) :=
+  (Lean.SCC.scc (List.range reads.size) fun k => reads[k]!).map List.mergeSort
 
 /-- An authored `imports:` entry as a graph module path. -/
 private def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
@@ -239,7 +238,8 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
       let selected := selectedOf order[k]!
       (selected.flatMap fun i => summaries[i]!.eager ++ summaries[i]!.lazy).filterMap fun name =>
         (declared.getD name []).head?.bind fun unit => if selected.contains unit then none else some unit
-    let reads (k : Nat) : List Nat := ((mentioned k).filterMap (ownerOf[·]?)).eraseDups.filter (· != k)
+    let reads := (Array.range order.length).map fun k =>
+      ((mentioned k).filterMap (ownerOf[·]?)).eraseDups.filter (· != k)
     let providersOf (selected : List Nat) : List String :=
       let free := selected.flatMap fun i =>
         (rows[FileUnitOrdinal.ofNat i]?.map (·.free)).getD []
@@ -248,7 +248,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let mut moved : Array (List Nat) := #[]
     let mut chains : Std.HashMap Nat (List String) := {}
     let mut lists : Std.HashMap Nat (List String) := {}
-    for group in stepOrder order.length reads do
+    for group in stepOrder reads do
       -- A refused step of several owners is retried one owner at a time, in `import_order`:
       -- an owner may still read a later one through a name the chunk already exports.
       let mut whole := false
@@ -256,7 +256,7 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
         if whole then break
         let present (k : Nat) := attempt.contains k || moved.any (·.contains k)
         let derive (k : Nat) (chain : List String) : List String :=
-          let owners := ((reads k).filter present).mergeSort.map target
+          let owners := (reads[k]!.filter present).mergeSort.map target
           -- A unit no moved owner holds stays in the chunk.
           let backEdge := (mentioned k).any fun unit => (ownerOf[unit]?).all (!present ·)
           (chain ++ providersOf (selectedOf order[k]!) ++ owners ++ (if backEdge then [file] else [])).eraseDups
@@ -275,9 +275,10 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
             chunk, owner, derived, authored := (authored.lookup owner).isSome
             operation := { source := file, target := target k, units := selected, importOrder := .declared list }
             members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names) }
-        -- An earlier owner that reads one moving now imports it from its new module.
+        -- Only owners in this attempt become present. If the earlier owner reads none
+        -- of them, both its visible providers and its back edge are unchanged.
         let redeclared := moved.toList.flatten.filterMap fun k =>
-          if (authored.lookup order[k]!).isSome then none else
+          if (authored.lookup order[k]!).isSome || !reads[k]!.any attempt.contains then none else
             let list := derive k (chains.getD k [])
             if lists[k]? == some list then none else some (k, list)
         let steps := moved.push attempt
