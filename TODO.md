@@ -181,7 +181,7 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
   - [ ] `provider_capacity_retry_window_seconds` → `provider_retry_window`: step 2 in progress (#25677).
   - [ ] `context_compatibility_groups` → `context_compatibility_route_groups`: step 2, gate `0b3663f9eb`.
   - [ ] `keep_http_bodies_after_export`, `omit_http_body_capture` → `http_body_capture`: step 2, gate `3522117336`.
-  - [ ] `gateway_target`, `gateway_tls`, `direct_executor_*` → `executor` oneof: step 2, gate `e00a399ff6`.
+  - [ ] `gateway_target`, `gateway_tls`, `direct_executor_*` → `executor` oneof: step 2 in progress (#26174), gate `e00a399ff6`.
   - [ ] `Auth.type`, `credential`, `credential_file` → method oneof: step 2, gate `aa11f5ed33`.
   - [ ] `AnthropicThinking.type`, `budget_tokens`, `block_binding` → mode oneof: step 2, gate `35c3aac60b`.
   - [ ] `exec_encoding`, `Responses.dialect`, `ChatCompactionReplacement.role` → `exec_tool_encoding`,
