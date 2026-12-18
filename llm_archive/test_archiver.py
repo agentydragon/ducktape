@@ -13,7 +13,7 @@ from moto import mock_aws
 
 from llm_archive.archiver import SourceChangedError, archive_name, run, run_prefix
 from llm_archive.borg import BorgRepository, find_pinned_borg_binary
-from llm_archive.object_store import ObjectStore, RateLimiter
+from llm_archive.object_store import ObjectStore
 from llm_archive.settings import PrefixSettings, Settings
 
 if TYPE_CHECKING:
@@ -70,9 +70,7 @@ def settings(borg_location: Path, *, delete_source: bool) -> Settings:
 
 
 def store(s3: S3Client) -> ObjectStore:
-    return ObjectStore(
-        client=s3, bucket=BUCKET, byte_limiter=RateLimiter(per_second=READ_BYTES_PER_SECOND), get_limiter=None
-    )
+    return ObjectStore(client=s3, bucket=BUCKET, max_read_bytes_per_second=READ_BYTES_PER_SECOND, get_limiter=None)
 
 
 def bucket_keys(s3: S3Client) -> set[str]:

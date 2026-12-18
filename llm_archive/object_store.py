@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import io
 import time
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime
 from itertools import batched
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from s3transfer.futures import TransferFuture
+from s3transfer.manager import TransferConfig, TransferManager
+from s3transfer.subscribers import BaseSubscriber
 
 if TYPE_CHECKING:
     from types_boto3_s3.client import S3Client
@@ -20,6 +24,9 @@ _DELETE_BATCH = 1000
 # ~5 MB/s. Raw events average ~0.4 MB, so the read-ahead stays small. Size the client's
 # connection pool (`max_pool_connections`) to match.
 CONCURRENCY = 16
+# Above any raw event, so s3transfer reads each object with one GET rather than parallel ranged
+# GETs, which would add seeks on the source HDDs.
+_SINGLE_GET_THRESHOLD = 5 * 1024**3
 
 
 @dataclass(frozen=True)
@@ -35,9 +42,9 @@ class DeleteError(RuntimeError):
 
 
 class RateLimiter:
-    """A token bucket refilling at `per_second` units (bytes, requests) and holding up to one
-    second's worth. `acquire` may overdraw it, so an amount larger than the bucket waits out its
-    debt instead of blocking forever."""
+    """A token bucket refilling at `per_second` units and holding up to one second's worth.
+    `acquire` may overdraw it, so an amount larger than the bucket waits out its debt instead of
+    blocking forever. Meters GETs started, which s3transfer cannot cap."""
 
     def __init__(
         self,
@@ -60,14 +67,25 @@ class RateLimiter:
             self._sleep(-self._available / self._rate)
 
 
+class _ListedObject(BaseSubscriber):
+    """Gives a download the object's listed size and ETag, so s3transfer skips its HeadObject."""
+
+    def __init__(self, obj: StoredObject) -> None:
+        self._obj = obj
+
+    def on_queued(self, future: TransferFuture, **kwargs: Any) -> None:
+        future.meta.provide_transfer_size(self._obj.size)
+        future.meta.provide_object_etag(self._obj.etag)
+
+
 class ObjectStore:
     def __init__(
-        self, *, client: S3Client, bucket: str, byte_limiter: RateLimiter, get_limiter: RateLimiter | None
+        self, *, client: S3Client, bucket: str, max_read_bytes_per_second: int, get_limiter: RateLimiter | None
     ) -> None:
-        """`byte_limiter` meters object bytes read; `get_limiter`, if set, GETs started."""
+        """`max_read_bytes_per_second` caps object bytes read; `get_limiter`, if set, meters GETs started."""
         self._client = client
         self._bucket = bucket
-        self._byte_limiter = byte_limiter
+        self._max_read_bytes_per_second = max_read_bytes_per_second
         self._get_limiter = get_limiter
 
     def folders(self, prefix: str) -> list[str]:
@@ -85,25 +103,26 @@ class ObjectStore:
             for item in page.get("Contents", [])
         ]
 
-    def read(self, key: str) -> bytes:
-        # botocore's `StreamingBody.read` is untyped.
-        body: bytes = self._client.get_object(Bucket=self._bucket, Key=key)["Body"].read()
-        return body
-
     def read_in_order(self, objects: Sequence[StoredObject]) -> Iterator[bytes]:
-        """The bodies of `objects`, in order, reading up to `CONCURRENCY` ahead. Each GET starts
-        once the limiters grant it and the object's listed size."""
-        with ThreadPoolExecutor(max_workers=CONCURRENCY) as pool:
-            pending: deque[Future[bytes]] = deque()
+        """The bodies of `objects`, in order, reading up to `CONCURRENCY` ahead. s3transfer holds
+        all of them together to `max_read_bytes_per_second`."""
+        config = TransferConfig(
+            max_request_concurrency=CONCURRENCY,
+            multipart_threshold=_SINGLE_GET_THRESHOLD,
+            max_bandwidth=self._max_read_bytes_per_second,
+        )
+        with TransferManager(self._client, config) as transfers:
+            pending: deque[tuple[TransferFuture, io.BytesIO]] = deque()
             for obj in objects:
                 if self._get_limiter is not None:
                     self._get_limiter.acquire(1)
-                self._byte_limiter.acquire(obj.size)
-                pending.append(pool.submit(self.read, obj.key))
+                body = io.BytesIO()
+                future = transfers.download(self._bucket, obj.key, body, subscribers=[_ListedObject(obj)])
+                pending.append((future, body))
                 if len(pending) == CONCURRENCY:
-                    yield pending.popleft().result()
+                    yield _body(*pending.popleft())
             while pending:
-                yield pending.popleft().result()
+                yield _body(*pending.popleft())
 
     def delete(self, keys: Iterable[str]) -> None:
         for batch in batched(keys, _DELETE_BATCH, strict=False):
@@ -112,3 +131,8 @@ class ObjectStore:
             )
             if errors := response.get("Errors"):
                 raise DeleteError(f"{len(errors)} of {len(batch)} deletes failed, first: {errors[0]}")
+
+
+def _body(future: TransferFuture, body: io.BytesIO) -> bytes:
+    future.result()
+    return body.getvalue()
