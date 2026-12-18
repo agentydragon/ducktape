@@ -21,6 +21,7 @@ var schema = migrate.Schema{
 	GoMigrations: []*goose.Migration{
 		goose.NewGoMigration(57, &goose.GoFunc{RunDB: migrateRecipes}, nil),
 		goose.NewGoMigration(61, &goose.GoFunc{RunDB: retireRecipeInputs}, nil),
+		goose.NewGoMigration(67, &goose.GoFunc{RunDB: fillRecipeRoutes}, nil),
 	},
 }
 

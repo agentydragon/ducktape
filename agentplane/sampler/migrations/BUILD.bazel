@@ -5,6 +5,7 @@ go_library(
     srcs = [
         "migrations.go",
         "recipe_input.go",
+        "recipe_route.go",
         "recipes.go",
     ],
     embedsrcs = [
@@ -27,6 +28,7 @@ go_library(
         "schema/0063_canonical_provider_control.sql",
         "schema/0064_retire_provider_writers.sql",
         "schema/0065_provider_recipe_routes.sql",
+        "schema/0066_require_recipe_routes.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
@@ -35,6 +37,7 @@ go_library(
     ],
     deps = [
         "//agentplane/postgres/migrate",
+        "@com_github_lib_pq//:pq",
         "@com_github_pressly_goose_v3//:goose",
     ],
 )
