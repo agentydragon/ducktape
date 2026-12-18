@@ -37,20 +37,14 @@ public def main : IO Unit := do
       let some root := attempt.candidate.find entry | throw (IO.userError "missing entry")
       unless (root.imports.map (·.source)).eraseDups == names do
         throw (IO.userError "inspected the wrong requests")
-      match full : attempt.resume.get with
-      | .ok .allOutcomes =>
-        have _winner := BatchSelection.plain_full h full
-        pure ()
-      | _ => if !reversed then throw (IO.userError "expected plain all-outcomes success")
       let old := state.apply (.batch moves imports) []
-      -- Link and call the ordinary test library. An indistinguishable
-      -- second success must not change the plain winner.
-      if !reversed then
+      match reversed, full : attempt.resume.get, old with
+      | false, .ok .allOutcomes, .ok next =>
+        have _winner := BatchSelection.plain_full h full
+        -- The selector keeps the first success even if the two payloads are identical.
         let .ok (false, _) := BatchSelection.tagged old (fun _ => some old) (fun a _ => a)
           | throw (IO.userError "expected the plain branch")
-      match reversed, attempt.resume.get, old with
-      | false, .ok strength, .ok next =>
-        unless strength == next.layout.strength &&
+        unless next.layout.strength == .allOutcomes &&
             (SyntaxMatch.programEq attempt.candidate next.layout.installed).isSome do
           throw (IO.userError "accepted a different installation")
       | true, .error why, .error refused =>
