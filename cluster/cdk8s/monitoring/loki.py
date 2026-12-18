@@ -221,9 +221,9 @@ def _network_policy(chart: Chart) -> None:
         metadata=ApiObjectMetadata(name="ingress", namespace=NAME),
         endpoint_selector={"app.kubernetes.io/name": NAME},
         ingress=[
-            # alloy-talos → Loki (pod and Talos host logs; scrapes of local components). It runs
-            # in hostNetwork so it can receive Talos logs on host loopback; Cilium represents it
-            # as host on the local node and remote-node after a cross-node service hop.
+            # Node-local Alloy → Loki (pod logs, Talos host logs, the NixOS journal). It runs in
+            # hostNetwork; Cilium represents it as host on the local node and remote-node after a
+            # cross-node service hop. It reaches the canary on its own node as the local host.
             IngressRule.from_entities(Entity.HOST, Entity.REMOTE_NODE, ports=(http_port,)),
             # Grafana → Loki (log queries)
             IngressRule.from_endpoints({"app": "grafana", namespace_label: "monitoring"}, ports=(http_port,)),
@@ -237,16 +237,10 @@ def _network_policy(chart: Chart) -> None:
                 ports=(http_port,),
             ),
             # Central Alloy → Loki (OTel log forwarding), the syslog Alloy → Loki (the home switch's
-            # logs), alloy-nixos → Loki (pod logs and journal; scrapes of local components).
+            # logs).
             IngressRule.from_endpoints(
-                alloy_endpoints.CENTRAL.cilium,
-                alloy_endpoints.NIXOS.cilium,
-                alloy_endpoints.SYSLOG.cilium,
-                ports=(http_port,),
+                alloy_endpoints.CENTRAL.cilium, alloy_endpoints.SYSLOG.cilium, ports=(http_port,)
             ),
-            # alloy-nixos → Loki canary metrics: the canary DaemonSet also runs on wyrm2. On a Talos
-            # node, alloy-talos reaches the canary as the local host.
-            alloy_endpoints.NIXOS.admit(3500),
             # Gatus → Loki (health checks)
             cilium.PROBER.admit(http_port),
             # Authentik proxy outpost → Loki (SSO-protected external access)

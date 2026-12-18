@@ -54,9 +54,9 @@ from cluster.cdk8s.flux import Kustomization, RenderedDirectory, flux_kustomizat
 from cluster.cdk8s.gitlab import image_automation
 from cluster.cdk8s.kubevirt.virtual_machine_pool import container_disk_pool_template
 from cluster.cdk8s.manifest_roots import GENERATED_ROOT, HAND_WRITTEN_ROOT
-from cluster.cdk8s.monitoring import alloy_endpoints, mimir
+from cluster.cdk8s.monitoring import mimir
 from cluster.cdk8s.oci_cache import zot
-from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import EgressRule, NetworkPolicy, isolate_ingress
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 from cluster.cdk8s.service_ref import Port
@@ -342,9 +342,8 @@ def chart(app: App) -> Chart:
         "pool-network",
         metadata=ApiObjectMetadata(name=NAME, namespace=NAMESPACE),
         endpoint_selector=_WORKER_LABELS,
-        # Workers run on OVH and on wyrm2: this rule admits wyrm2's collector; on a Talos node,
-        # alloy-talos reaches the workers as the local host.
-        ingress=[alloy_endpoints.NIXOS.admit(*(port.number for port in _SCRAPE_PORTS))],
+        # No peer: node-local Alloy scrapes the workers as the local host, which Cilium admits.
+        ingress=isolate_ingress(),
         egress=[
             cilium.dns_egress(resolves=["*"]),
             EgressRule.to_fqdns(*_HTTPS_HOSTS),

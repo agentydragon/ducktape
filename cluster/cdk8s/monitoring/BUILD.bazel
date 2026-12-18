@@ -707,7 +707,6 @@ py_library(
     srcs = ["alloy_endpoints.py"],
     visibility = ["//cluster/cdk8s:__subpackages__"],
     deps = [
-        ":alloy_node_collectors",
         ":namespace",
         "//cluster/cdk8s:service_ref",
     ],

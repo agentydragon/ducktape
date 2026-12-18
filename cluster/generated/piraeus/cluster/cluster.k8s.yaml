@@ -455,14 +455,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -841,14 +834,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-ovh-ns104952
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -1227,14 +1213,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-ovh-ns104963
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -1613,14 +1592,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-ovh-ns103656
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -1999,14 +1971,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-ovh-ns103711
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -2385,14 +2350,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-ovh-ns102453
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -2771,14 +2729,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-optiplex
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -3157,14 +3108,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-wyrm2-ssd
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -3543,14 +3487,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-wyrm2-hdd
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
@@ -3929,14 +3866,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: piraeus-lvm-metrics-rugged
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            app.kubernetes.io/name: alloy-nixos
-            k8s:io.kubernetes.pod.namespace: monitoring
-      toPorts:
-        - ports:
-            - port: "9100"
-              protocol: TCP
+    - {}
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor

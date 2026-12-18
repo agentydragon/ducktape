@@ -17,8 +17,7 @@ from python.runfiles import Runfiles
 
 from cluster.cdk8s import node_scheduling
 from cluster.cdk8s.container_resources import container_resources
-from cluster.cdk8s.monitoring import alloy_endpoints
-from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy
+from cluster.cdk8s.providers.cilium.network_policy import NetworkPolicy, isolate_ingress
 from cluster.cdk8s.providers.prometheus_operator.prometheus_rule import Rule, group
 from cluster.cdk8s.providers.prometheus_operator.service_monitor import Endpoint
 
@@ -189,10 +188,8 @@ def add_thin_pool_monitoring(
             annotations={"description": "Allow only node-local Alloy to scrape the LVM textfile exporter."},
         ),
         endpoint_selector=pod_labels,
-        # For an exporter on a NixOS node (wyrm2, rugged): alloy-nixos scrapes from the pod network.
-        # On a Talos node the rule is unused: alloy-talos runs on the host network, and Cilium
-        # admits the local host to the node's pods regardless of policy.
-        ingress=[alloy_endpoints.NIXOS.admit(_METRICS_PORT)],
+        # No peer: node-local Alloy scrapes the exporter as the local host, which Cilium admits.
+        ingress=isolate_ingress(),
     )
 
     ServiceMonitor(

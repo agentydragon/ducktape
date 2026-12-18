@@ -1277,12 +1277,6 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: gatus
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: alloy-nixos
       ports:
         - port: 5000
           protocol: TCP
@@ -1477,12 +1471,6 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: gatus
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: monitoring
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: alloy-nixos
       ports:
         - port: 8080
           protocol: TCP

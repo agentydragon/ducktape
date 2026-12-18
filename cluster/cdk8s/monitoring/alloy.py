@@ -108,11 +108,9 @@ def _host_volume(name: str, path: str, kind: str) -> k8s.Volume:
 
 def _node_collector(
     chart: Chart,
-    pods: Pods,
+    name: str,
     config_map: ConfigMap,
     *,
-    host_network: bool,
-    listen_host: str,
     stability_level: str,
     env: list[k8s.EnvVar],
     host_mounts: tuple[tuple[str, str, str], ...],
@@ -123,10 +121,15 @@ def _node_collector(
 ) -> None:
     """A node-local Alloy DaemonSet: pod logs, kubelet and node-local monitors, a WAL on the node.
 
+    It runs on the host network, so it reaches the node's host-network exporters directly, and
+    pods on its node despite their NetworkPolicies (Cilium admits the local host by default,
+    `allow-localhost`; never set it to `policy`). Every address it serves must therefore be
+    loopback or the node's Nebula address, never 0.0.0.0: Talos's host firewall admits `world`.
+
     `host_mounts` (volume, host path, hostPath type) are mounted read-only into Alloy, at the same
     path, besides `/var/log/pods`.
     """
-    name = pods.selector["app.kubernetes.io/name"]
+    pods = Pods.for_app(namespace=NAMESPACE, name=name)
     metadata = k8s.ObjectMeta(name=name, namespace=NAMESPACE, labels=pods.selector)
     k8s.KubeServiceAccount(chart, f"{name}-sa", metadata=metadata)
     k8s.KubeClusterRoleBinding(
@@ -189,8 +192,8 @@ def _node_collector(
                 ),
                 spec=k8s.PodSpec(
                     service_account_name=name,
-                    host_network=host_network,
-                    dns_policy="ClusterFirstWithHostNet" if host_network else "ClusterFirst",
+                    host_network=True,
+                    dns_policy="ClusterFirstWithHostNet",
                     node_selector=dict(node_selector),
                     tolerations=tolerations,
                     containers=[
@@ -201,7 +204,9 @@ def _node_collector(
                                 "run",
                                 f"/etc/alloy/{_NODE_CONFIG_KEY}",
                                 f"--storage.path={_NODE_STORAGE_PATH}",
-                                f"--server.http.listen-addr={listen_host}:{_HTTP_PORT}",
+                                # Kubelet expands `$(HOST_IP)`: the Nebula address, where kubelet
+                                # probes and the ServiceMonitor reach this Alloy.
+                                f"--server.http.listen-addr=$(HOST_IP):{_HTTP_PORT}",
                                 f"--stability.level={stability_level}",
                                 "--disable-reporting",
                             ],
@@ -212,6 +217,12 @@ def _node_collector(
                                     name="NODE_NAME",
                                     value_from=k8s.EnvVarSource(
                                         field_ref=k8s.ObjectFieldSelector(field_path="spec.nodeName")
+                                    ),
+                                ),
+                                k8s.EnvVar(
+                                    name="HOST_IP",
+                                    value_from=k8s.EnvVarSource(
+                                        field_ref=k8s.ObjectFieldSelector(field_path="status.hostIP")
                                     ),
                                 ),
                                 *env,
@@ -320,27 +331,14 @@ def chart(app: App) -> Chart:
             },
         },
     )
-    # Talos: the host network, because Talos streams its logs to host loopback. Pods on this node
-    # stay reachable despite their NetworkPolicies (Cilium admits the local host by default,
-    # `allow-localhost`; never set it to `policy`). Every address this Alloy serves must therefore
-    # be loopback or the node's Nebula address, never 0.0.0.0: Talos's host firewall admits `world`.
+    # Talos: also receives the host logs Talos streams to host loopback.
     _node_collector(
         chart,
-        endpoints.TALOS,
+        alloy_node_collectors.TALOS_NAME,
         talos_config_map,
-        host_network=True,
-        # Kubelet expands `$(HOST_IP)`: the Nebula address, where kubelet probes and the
-        # ServiceMonitor reach this Alloy.
-        listen_host="$(HOST_IP)",
         # `otelcol.receiver.tcplog` in talos.alloy is still experimental (Alloy 1.23).
         stability_level="experimental",
-        env=[
-            k8s.EnvVar(
-                name="HOST_IP",
-                value_from=k8s.EnvVarSource(field_ref=k8s.ObjectFieldSelector(field_path="status.hostIP")),
-            ),
-            k8s.EnvVar(name="TALOS_LISTEN_ADDRESS", value=_TALOS_LOG_LISTEN_ADDRESS),
-        ],
+        env=[k8s.EnvVar(name="TALOS_LISTEN_ADDRESS", value=_TALOS_LOG_LISTEN_ADDRESS)],
         host_mounts=(),
         # Only the `talos-runtime` exporter sees the host cgroups.
         sidecar_volumes=[_host_volume("cgroup", "/sys/fs/cgroup", "Directory")],
@@ -359,15 +357,13 @@ def chart(app: App) -> Chart:
         node_selector=node_scheduling.TALOS_NODE_SELECTOR,
         tolerations=[node_scheduling.CONTROL_PLANE_TOLERATION],
     )
-    # NixOS, including the roaming laptops: the pod network, reading the host journal. It
-    # tolerates the laptops' taint but not the out-of-service taint the roaming node controller
-    # sets on an offline laptop, so an offline laptop leaves the DaemonSet's desired count.
+    # NixOS, including the roaming laptops: also reads the host journal. It tolerates the laptops'
+    # taint but not the out-of-service taint the roaming node controller sets on an offline laptop,
+    # so an offline laptop leaves the DaemonSet's desired count.
     _node_collector(
         chart,
-        endpoints.NIXOS,
+        alloy_node_collectors.NIXOS_NAME,
         nixos_config_map,
-        host_network=False,
-        listen_host="0.0.0.0",
         stability_level="generally-available",
         env=[],
         host_mounts=(("journal", "/var/log/journal", "Directory"), ("machine-id", "/etc/machine-id", "File")),
