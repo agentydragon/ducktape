@@ -138,6 +138,7 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
         step 2 in progress (#26153), gate `edea63138b`.
   - [ ] `Executor.max_timeout_seconds` → `max_timeout`: blocked on protovalidate-py — no both-set rule, since
         `has()` reads an unset field of a map value as set (comment on `ActionGroup`).
+  - [ ] `Executor.kind` → `executor_kind`: step 1 in progress (#26159).
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → `oneof client`: not started (step 1);
         blocked on protovalidate-py.
 - [ ] **MCP edge** (`mcp_edge/config.proto`): `*_seconds` → Duration: step 2, gate `5bfe00784e`.
