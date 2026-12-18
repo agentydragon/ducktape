@@ -90,7 +90,11 @@ type receiptClient struct {
 
 func (c *receiptClient) DeliverProviderObservation(_ context.Context, r *pb.DeliverProviderObservationRequest, _ ...grpc.CallOption) (*pb.DeliverProviderObservationResponse, error) {
 	c.observed = r
-	return &pb.DeliverProviderObservationResponse{Deliveries: []*pb.ProviderDelivery{{SubscriptionId: r.SubscriptionIds[0], Outcome: c.outcome}}}, nil
+	delivery := &pb.ProviderDelivery{SubscriptionId: r.SubscriptionIds[0], Outcome: c.outcome}
+	if c.outcome == pb.ProviderDelivery_OUTCOME_DELIVERED {
+		delivery.Cursor = 1
+	}
+	return &pb.DeliverProviderObservationResponse{Deliveries: []*pb.ProviderDelivery{delivery}}, nil
 }
 
 func TestObservationReceiptBeforeCheckpoint(t *testing.T) {

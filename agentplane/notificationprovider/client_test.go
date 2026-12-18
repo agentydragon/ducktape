@@ -36,7 +36,16 @@ func TestBatchReceipts(t *testing.T) {
 		t.Fatalf("mixed outcomes: %v, %v", got, err)
 	}
 
-	for _, malformed := range [][]*pb.ProviderDelivery{{a}, {b, a}, {a, a}, {a, nil}, {a, b, b}} {
+	for _, malformed := range [][]*pb.ProviderDelivery{
+		{a},
+		{b, a},
+		{a, a},
+		{a, nil},
+		{a, b, b},
+		{{SubscriptionId: "a", Outcome: pb.ProviderDelivery_OUTCOME_DELIVERED}, b},
+		{a, {SubscriptionId: "b", Outcome: pb.ProviderDelivery_OUTCOME_DELIVERED, Cursor: -1}},
+		{a, {SubscriptionId: "b", Outcome: pb.ProviderDelivery_OUTCOME_EXPIRED, Cursor: 42}},
+	} {
 		client.Dispatcher = receiptDispatcher{deliveries: malformed}
 		if got, err := client.Deliver(t.Context(), request); err == nil || got != nil {
 			t.Errorf("unsafe receipt %v returned %v, %v", malformed, got, err)
@@ -167,6 +176,77 @@ func TestSlowAssignmentDoesNotBlockWatch(t *testing.T) {
 		synctest.Wait()
 		if len(started) != 2 || (<-started).SubscriptionId != "new" || (<-started).SubscriptionId != "new" {
 			t.Fatal("refresh reused stale snapshot")
+		}
+	})
+}
+
+func TestReadinessClearsBeforeWorkerDrain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader := metrics.Global(t)
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		d := watchDispatcher{streams: make(chan chan *pb.ProviderSubscriptionChange, 1)}
+		started := make(chan struct{})
+		release := make(chan struct{})
+		defer close(release)
+		prepare := func(ctx context.Context, _ string, _ *pb.ProviderSubscription) (Follow, error) {
+			close(started)
+			<-release
+			return nil, ctx.Err()
+		}
+		go (Client{Dispatcher: d}).Run(ctx, "github", time.Minute, prepare)
+		stream := <-d.streams
+		check := func(want int64) {
+			t.Helper()
+			synctest.Wait()
+			data := metrics.Collect(t, reader)
+			if got := data[watchPrefix+"watch_ready"].Data.(metricdata.Gauge[int64]).DataPoints[0].Value; got != want {
+				t.Fatalf("watch readiness = %d, want %d", got, want)
+			}
+		}
+		stream <- upsert("blocked")
+		<-started
+		check(0)
+		stream <- &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
+		check(1)
+		close(stream)
+		check(0)
+	})
+}
+
+func TestRetryUntilRecoveryOrExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		d := watchDispatcher{streams: make(chan chan *pb.ProviderSubscriptionChange, 1)}
+		restore := time.Now().Add(3 * time.Minute)
+		attempts := make(chan string, 64)
+		delivered := make(chan string, 64)
+		prepare := func(_ context.Context, _ string, w *pb.ProviderSubscription) (Follow, error) {
+			return func(context.Context) error {
+				attempts <- w.SubscriptionId
+				if time.Now().Before(restore) {
+					return io.ErrUnexpectedEOF
+				}
+				delivered <- w.SubscriptionId
+				return nil
+			}, nil
+		}
+		go (Client{Dispatcher: d}).Run(ctx, "actions", time.Minute, prepare)
+		stream := <-d.streams
+		short := upsert("short")
+		short.GetUpsert().ExpiresAt = timestamppb.New(time.Now().Add(time.Minute))
+		stream <- short
+		stream <- upsert("long")
+		synctest.Wait()
+		time.Sleep(3*time.Minute + time.Second)
+		synctest.Wait()
+		counts := map[string]int{}
+		for len(attempts) > 0 {
+			counts[<-attempts]++
+		}
+		if counts["short"] < 2 || counts["long"] <= counts["short"] || len(delivered) != 1 || <-delivered != "long" {
+			t.Fatalf("unexpected retry or delivery after outage: attempts=%v, remaining deliveries=%d", counts, len(delivered))
 		}
 	})
 }

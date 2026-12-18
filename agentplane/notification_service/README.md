@@ -436,6 +436,11 @@ The shared watch exports `agentplane_notification_provider_` metrics by `provide
   reconnection. If all replicas stay at 0, check the Dispatcher route. Missing series
   can also mean the worker or metrics pipeline is down. `disconnects_total` includes
   failed connects and normal stream ends; repeated increases indicate churn.
+  During a rollout, compare the new replicas' `provider watch ready` logs with the
+  retiring replicas' `provider watch ended` logs for the same provider. A shutdown
+  can export a final zero before the replacement's first periodic sample arrives.
+  A gap between samples alone does not establish a gap in watch coverage. These
+  transitions track receipt of a complete snapshot, not completion of every delivery.
 - While ready, check `pending` and `oldest_pending_seconds` (sampled at catch-up and
   each lease refresh). Use the maximum across replicas; summing counts watches twice.
   Increasing age with rising `retries_total` points to deferred reconciliation. This
