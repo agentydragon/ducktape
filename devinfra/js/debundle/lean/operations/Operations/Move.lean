@@ -75,9 +75,6 @@ private def movableDeclaration : CoreJS.Stmt → Bool
     .tryCatch .. | .tryFinally .. | .forOf .. | .throw _ => true
   | stmt => primitiveConst stmt
 
-private def expressionStatement (nodes : Array ESTree.TopLevel) (id : Nat) : Bool :=
-  nodes[id]?.any (·.item matches .statement (.expression ..))
-
 def summarizeUnit (exports : List (Name × Name)) (node : ESTree.TopLevel) (stmt : CoreJS.Stmt) :
     EsmSplit.UnitSummary :=
   -- Every lowered unit may stay in place, concrete or opaque. The footprint
@@ -130,9 +127,40 @@ theorem preferRequests_checked {ε α : Type} {strength : α → Strength} {firs
   repeat' first | contradiction | split at ok
   all_goals first | exact .inl ok | cases ok; exact .inr (by assumption)
 
+/-- Only the parsed syntax and deployment location determine these tests.
+The owner and lowered statement are still read from the current layout. -/
+structure SelectionSyntax where
+  defaultExpr : Bool := false
+  locationDependent : Bool := false
+  relocatable : Bool := false
+  expression : Bool := false
+
+def SelectionSyntax.ofRow (origin : ModuleInput.Location) (absent : List String)
+    (row : ESTree.TopLevel) : SelectionSyntax :=
+  let node := ESTree.Node.ofModuleItem row.item
+  let dependent := ModuleLocation.dependent absent node
+  { defaultExpr := Lower.isDefaultExpression row.item
+    locationDependent := dependent
+    relocatable := dependent && ModuleLocation.relocatable absent origin node
+    expression := row.item matches .statement (.expression ..) }
+
+/-- A lazy row table tied to the source nodes and the location assumptions of this file. -/
+structure SelectionRows (nodes : Option (Array ESTree.TopLevel)) (origin : ModuleInput.Location)
+    (absent : List String) where
+  atUnit : Nat → Option SelectionSyntax
+  correct : ∀ i, atUnit i = (nodes.bind fun ns => ns[i]?).map (SelectionSyntax.ofRow origin absent)
+
+def SelectionRows.prepare (nodes : Array ESTree.TopLevel) (origin : ModuleInput.Location)
+    (absent : List String) : SelectionRows (some nodes) origin absent :=
+  let rows := nodes.map fun row => Thunk.mk fun _ => SelectionSyntax.ofRow origin absent row
+  ⟨fun i => rows[i]?.map Thunk.get, by
+    intro i
+    simp [rows, Array.getElem?_map, Option.map_map, Function.comp_def] <;> rfl⟩
+
 /-- `origin` describes the location of the original module that `sourceNodes` come from. -/
 def MoveOperation.checkSelection (operation : MoveOperation) (program : Program) (origin : ModuleInput.Location)
-    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String) : Except String Unit := do
+    (sourceNodes : Option (Array ESTree.TopLevel)) (absent : List String)
+    (prepared : Option (SelectionRows sourceNodes origin absent) := none) : Except String Unit := do
   let some source := program.find operation.source
     | throw s!"the operation source `{operation.source}` does not name a current module"
   unless (program.find operation.target).isNone do
@@ -146,16 +174,15 @@ def MoveOperation.checkSelection (operation : MoveOperation) (program : Program)
       match program.modules.find? (fun m => m.body.any (·.1 == unit)) with
       | some owner => throw s!"source unit {unit} belongs to `{owner.name}`, not `{source.name}`"
       | none => throw s!"unknown source unit {unit}"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any (Lower.isDefaultExpression ·.item)) then
+    let row := match prepared with
+      | some rows => rows.atUnit unit
+      | none => (sourceNodes.bind fun nodes => nodes[unit]?).map (SelectionSyntax.ofRow origin absent)
+    if row.any (·.defaultExpr) then
       throw s!"default export expression at unit {unit} must stay in its original module"
-    if sourceNodes.any (fun nodes => nodes[unit]?.any fun node =>
-        let n := ESTree.Node.ofModuleItem node.item
-        ModuleLocation.dependent absent n &&
-          !(ModuleLocation.relocatable absent origin n && !stmt matches .opaque ..)) then
+    if row.any (fun r => r.locationDependent && !(r.relocatable && !stmt matches .opaque ..)) then
       throw s!"unit {unit} uses import() or import.meta and must stay in its original module"
-    let movable := match sourceNodes with
-      | some nodes => movableDeclaration stmt || expressionStatement nodes unit
-      | none => primitiveConst stmt
+    let movable : Bool := if sourceNodes.isSome then movableDeclaration stmt || row.any (·.expression)
+      else primitiveConst stmt
     unless movable do
       throw s!"unsupported unit {unit}: expected a supported declaration or top-level statement"
 
