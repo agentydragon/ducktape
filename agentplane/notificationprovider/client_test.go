@@ -2,7 +2,9 @@ package notificationprovider
 
 import (
 	"context"
+	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/testing/metrics"
@@ -69,4 +71,102 @@ func TestPendingSnapshot(t *testing.T) {
 	active["waiting"].Accepted = true
 	delete(active, "new")
 	check(0, 0)
+}
+
+type watchDispatcher struct {
+	pb.SessionDispatcherClient
+	streams chan chan *pb.ProviderSubscriptionChange
+}
+
+type watchStream struct {
+	grpc.ClientStream
+	ctx    context.Context
+	frames chan *pb.ProviderSubscriptionChange
+}
+
+func (s watchStream) Recv() (*pb.ProviderSubscriptionChange, error) {
+	select {
+	case <-s.ctx.Done():
+		return nil, s.ctx.Err()
+	case f, ok := <-s.frames:
+		if !ok {
+			return nil, io.EOF
+		}
+		return f, nil
+	}
+}
+
+func (d watchDispatcher) WatchProviderSubscriptions(ctx context.Context, _ *pb.WatchProviderSubscriptionsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.ProviderSubscriptionChange], error) {
+	frames := make(chan *pb.ProviderSubscriptionChange, 16)
+	d.streams <- frames
+	return watchStream{ctx: ctx, frames: frames}, nil
+}
+
+func upsert(id string) *pb.ProviderSubscriptionChange {
+	return &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_Upsert{Upsert: &pb.ProviderSubscription{SubscriptionId: id, Accepted: true, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}}
+}
+
+func TestSlowAssignmentDoesNotBlockWatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		d := watchDispatcher{streams: make(chan chan *pb.ProviderSubscriptionChange, 1)}
+		started := make(chan *pb.ProviderSubscription, 16)
+		ended := make(chan string, 16)
+		release := make(chan struct{})
+		prepare := func(ctx context.Context, _ string, w *pb.ProviderSubscription) (Follow, error) {
+			started <- w
+			if w.SubscriptionId == "slow" {
+				select {
+				case <-release:
+				case <-ctx.Done():
+				}
+			}
+			ended <- w.SubscriptionId
+			return nil, ctx.Err()
+		}
+		go (Client{Dispatcher: d}).Run(ctx, "github", time.Minute, prepare)
+		stream := <-d.streams
+		stream <- upsert("slow")
+		synctest.Wait()
+		if len(started) != 1 {
+			t.Fatal("slow assignment never started")
+		}
+		<-started
+		stream <- upsert("slow")
+		latest := upsert("slow")
+		stream <- latest
+		stream <- upsert("fast")
+		stream <- &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
+		synctest.Wait()
+		if len(started) != 1 || len(ended) != 1 || <-ended != "fast" {
+			t.Fatal("blocked unrelated assignment or overlapped calls for slow")
+		}
+		<-started
+		release <- struct{}{}
+		synctest.Wait()
+		if len(started) != 1 || <-started != latest.GetUpsert() {
+			t.Fatal("expected only latest upsert after slow call")
+		}
+		stream <- &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_RemovedId{RemovedId: "slow"}}
+		synctest.Wait()
+		if len(ended) != 2 {
+			t.Fatal("removal did not cancel in-flight work")
+		}
+		close(stream)
+		synctest.Wait()
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if len(d.streams) != 1 {
+			t.Fatal("failed to reconnect")
+		}
+		next := <-d.streams
+		next <- upsert("new")
+		synctest.Wait()
+		time.Sleep(10 * time.Second)
+		synctest.Wait()
+		if len(started) != 2 || (<-started).SubscriptionId != "new" || (<-started).SubscriptionId != "new" {
+			t.Fatal("refresh reused stale snapshot")
+		}
+	})
 }
