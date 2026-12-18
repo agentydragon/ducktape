@@ -143,9 +143,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Environments** (`environments/config.proto`): `*_s`, `ResourceMetrics.*_seconds` → Duration: step 3 in progress.
 - [ ] **Environments** `IdentityClaims.mode` → `enabled`/`disabled` oneof: step 2 in progress (`sandbox_controller.py`
       writes `enabled`), gate `d2c4548cd3`.
-- [ ] **LLM ingress** (`llm_ingress/config.proto`)
-  - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
-  - [ ] `central_sampler_identity_callers`: step 2 (stop writing) in progress (#26156), gate `d1767f0b1a`; then reserve.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `*_seconds` → Duration, step 2 in progress (#26254), gate `6fd20062bc`;
         `ProxyTransport.mode`, `ProxyAuth.mode` stop being written, then reserve, gate `a07ff91c88`.
