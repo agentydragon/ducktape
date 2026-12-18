@@ -217,6 +217,31 @@ first, the order is `1 0 2 3 4` and it stops at row 1 (the read of
 throws. Scope agreement gives no permission to move an inert row.
 Run `cyclic_entry_rows_test` and `aligned_scalar_rows_axioms_test`.
 
+**Test-only inert crossing.** [InertCrossing.check](Operations/InertCrossing.lean)
+requires alignment and its full ID permutation. Compare the sequences of
+IDs left after skipping only `Stmt.inert` rows: function declarations,
+bare `var` declarations and `.opaque _ [] _ _ (.closures [])`. The
+remaining IDs must occur in the same order. Even a pure initializer
+counts. The cycle passes with state first: only `lazy` crosses `state`.
+Helpers first reverses two active rows and fails.
+
+The permutation preserves emptiness at zero ticks. Check `sameStart` on
+the full schedules: at one tick a leading pause can give `unknown` where
+a declaration gives `fuel`. Only at two or more ticks may the machine
+proof filter inert rows from the checked root state. `Witness.runs` gives
+equal evaluator and machine results at every bound.
+
+The [controls](Operations/InertCrossingTest.lean) preserve the thrown
+value 7 and region 3, and move a hoisted function across an async call.
+The async target is constructed in CoreJS. The source has one pending
+resumption and exports 0 before drain and 7 after. `ScalarStartup.transfer`
+transports both states to that target.
+
+The [physical cycle test](cyclic_entry_rows_test.mjs) observes the output
+after rename and reverses the requests in a separate copy. Strict
+publication requires checking the same staged tree before rename, as
+in [ScalarJoined.verify](Operations/ScalarJoined.lean).
+
 ## Effects
 
 Summarize in source order. A **known** row carries read and write sets

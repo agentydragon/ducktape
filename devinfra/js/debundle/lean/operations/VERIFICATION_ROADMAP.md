@@ -71,6 +71,12 @@ whether the first divergence occurs in selection, linking, execution or
 readback. The following controls distinguish failures that a final value
 alone could miss.
 
+- [Inert crossing](Operations/InertCrossing.lean): run
+  `inert_crossing_axioms_test`, `inert_crossing_test` and
+  `cyclic_entry_rows_test`. Both cycle orders must align, but only state
+  first transfers startup. Check the one-tick refusal, throwing region
+  and queued resumption separately.
+
 - [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
   `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
   batch must stage the selected input. Refuse a fifth executable unit,
