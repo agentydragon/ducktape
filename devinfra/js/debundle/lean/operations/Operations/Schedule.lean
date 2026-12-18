@@ -224,6 +224,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     let checked := placed.saved.checked
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ hw => hw)⟩) none
       (.conditional checked work (.generated plan))
+  if let some placed := JointDecision.forwarded? work savedBoundary then
+    let checked := placed.saved.checked.unconditional
+    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
+      (.machine checked)
   if let some placed := JointDecision.lexical? work savedBoundary then
     let checked := placed.saved.checked.unconditional
     return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none

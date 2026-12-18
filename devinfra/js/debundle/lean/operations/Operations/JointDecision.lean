@@ -2,6 +2,7 @@ module
 
 public import Operations.ConstantCallPlacement
 public import Operations.DenseDecision
+public import Operations.ForwardedClosure
 public import Operations.MachineRegExpDispatch
 public import Operations.MachineStringAppendPlacement
 public import Operations.RecordScalar
@@ -48,6 +49,10 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
       (rows : MachineCapture.Prefixed ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
   | append (rows : MachineStringAppendPlacement.Comparison work.pair.before.ready work.left work.right) :
+      Prefix work (fun _ => True)
+  | forwarded {next depth}
+      (left : ForwardedClosure.Pair work.pair.before.ready work.left next depth)
+      (right : ForwardedClosure.Pair work.pair.before.ready work.right next depth) :
       Prefix work (fun _ => True)
   | lexical {next : State World.probe} {leftKnown rightKnown : List Addr}
       (left : MachinePrefix.Lexical work.pair.before.ready [] work.left next leftKnown)
@@ -113,6 +118,23 @@ def append? (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)
   let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
     (fun w _ d n => comparison.machine w d (n+2))
   return ⟨saved, .append comparison⟩
+
+/-- Passing a closure through an identity function does not execute its body.
+Compare the allocation and parameter cell as part of the complete post-state. -/
+def forwarded? (work : MachineFamily.Prepared p q)
+    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (Placement (fun _ => True) work) := do
+  let [a,b] := work.left | none
+  let forwards := fun u : LinkedUnit => u.stmt matches .decl .const _ (.call (.var _) [.func _])
+  guard (forwards a || forwards b)
+  let _ ← (MachineExchange.checkOrdered [b,a] work.right).toOption
+  let l ← ForwardedClosure.check? work.pair.before.ready work.left
+  let r ← ForwardedClosure.check? work.pair.before.ready work.right
+  let ⟨same, machine⟩ ← MachinePrefix.compareBudgets? l.machine r.machine
+  let .isTrue depth := (inferInstance : Decidable (l.depth = r.depth)) | none
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary
+    (fun w _ d n => machine w trivial d (n+2))
+  return ⟨saved, .forwarded l.pair (by rw [same, depth]; exact r.pair)⟩
 
 def lexical? (work : MachineFamily.Prepared p q)
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :

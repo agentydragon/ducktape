@@ -2251,6 +2251,47 @@ assert_no_deps(
 )
 
 lean_library(
+    name = "operations_forwarded_closure",
+    testonly = False,
+    srcs = ["Operations/ForwardedClosure.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_prefix",
+        "//devinfra/js/debundle/lean:corejs_function_entry",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
+    name = "operations_forwarded_closure_audit",
+    testonly = True,
+    srcs = ["Operations/ForwardedClosureAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_forwarded_closure",
+        ":operations_lexical_exchange",
+    ],
+)
+
+lean_proof_test(
+    name = "forwarded_closure_axioms_test",
+    modules = [
+        "Operations.ForwardedClosure",
+        "Operations.ForwardedClosureAudit",
+    ],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ForwardedClosure.Pair.run",
+        "EsmSplit.Approaches.Operations.ForwardedClosure.check?",
+    ],
+    deps = [
+        ":operations_forwarded_closure",
+        ":operations_forwarded_closure_audit",
+    ],
+)
+
+lean_library(
     name = "operations_joint_decision",
     testonly = False,
     srcs = ["Operations/JointDecision.lean"],
@@ -2258,6 +2299,7 @@ lean_library(
     deps = [
         ":operations_constant_call_placement",
         ":operations_dense_decision",
+        ":operations_forwarded_closure",
         ":operations_machine_capture",
         ":operations_machine_regexp_dispatch",
         ":operations_machine_string_append_placement",
@@ -2802,6 +2844,7 @@ lean_library(
     deps = [
         ":operations_constant_call_audit",
         ":operations_dense_audit",
+        ":operations_forwarded_closure_audit",
         ":operations_graph",
         ":operations_joint_placement",
         ":operations_property_read_audit",
