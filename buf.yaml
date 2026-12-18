@@ -1,4 +1,4 @@
-# Used by devinfra/precommit/buf_breaking.sh. Bazel builds the protos; buf only checks them.
+# Used by devinfra/precommit/agentplane_buf.sh. Bazel builds the protos; buf only checks them.
 version: v2
 modules:
   - path: .
@@ -7,7 +7,6 @@ modules:
     excludes:
       # Imports `policy_types.proto`, which Bazel generates.
       - agentplane/policy/v1
-    # Not wired into any hook yet; see the draft PR for the open decision.
     lint:
       use:
         - STANDARD
@@ -33,8 +32,11 @@ modules:
         # still follow the rule.
         ENUM_VALUE_PREFIX:
           - agentplane/notification_service/api/notifications/notifications.proto
+          # CLEANUP(added 2026-12-17): remove once the dispatcher enum-prefix roll's step 3 reserves the old names
+          #   (TODO.md "Dispatcher API enum prefixes"; step 1 is #26167).
+          - agentplane/session_dispatcher/dispatcher/api/session/session_dispatcher.proto
   # Imported protos: the hook links these to the Nix-pinned copies in its temporary workspace
-  # (nix/packages/agentplane-buf-breaking.nix); they never exist in the checkout.
+  # (nix/packages/agentplane-buf.nix); they never exist in the checkout.
   - path: .buf-deps/protovalidate
     lint:
       ignore:
