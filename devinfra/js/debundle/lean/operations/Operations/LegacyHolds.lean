@@ -48,6 +48,9 @@ theorem JointDecision.Placement.runs {worlds : World → Prop} {work : MachineFa
   apply placed.saved.extendRuns
   cases placed.rows with
   | factory rows => exact rows.runs
+  | aggregates left right =>
+    intro w _ d n
+    rw [left.run, right.run]
   | recordScalar witness => exact fun w _ => witness.runs w
   | record comparison => exact comparison.runs
   | directReader rows => exact rows.directRuns

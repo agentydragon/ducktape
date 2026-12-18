@@ -2253,6 +2253,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_constant_call_placement",
+        ":operations_dense_decision",
         ":operations_machine_capture",
         ":operations_machine_regexp_dispatch",
         ":operations_machine_string_append_placement",
@@ -5320,6 +5321,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_joint_placement_machine",
+        ":operations_reached_record",
         "//devinfra/js/debundle/lean:corejs_dense_array_spread",
         "//devinfra/js/debundle/lean:corejs_exchange_script",
         "//devinfra/js/debundle/lean:corejs_unit_match",
@@ -5343,6 +5345,7 @@ lean_library(
     deps = [
         ":operations_dense_decision",
         ":operations_joint_placement",
+        ":operations_record_rotation_audit",
         "//devinfra/js/debundle/lean:corejs_linked_run",
         "//devinfra/js/debundle/lean:corejs_ordered_run",
         "//devinfra/js/debundle/lean:corejs_throw_equivalent",

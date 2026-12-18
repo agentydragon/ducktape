@@ -252,6 +252,10 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
   if let some (saved, ⟨rows⟩) := RecordScalar.check? work singleton savedBoundary then
     return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
       (planFor promises work plan (some ⟨saved.boundary⟩))
+  if let some placed := JointDecision.aggregates? work compact savedBoundary then
+    let checked := placed.saved.checked.unconditional
+    return .exchanged swap (.ordinary ⟨.allOutcomes, checked.sameExports, .placed placed (fun _ _ => trivial)⟩) none
+      (.machine checked)
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩

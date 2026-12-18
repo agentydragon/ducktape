@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
+public import Operations.ReachedRecord
 public import EsmSplit.CoreJS.DenseArraySpread
 public import EsmSplit.CoreJS.ExchangeScript
 public import EsmSplit.CoreJS.UnitMatch
@@ -17,6 +18,10 @@ inductive Arguments (s : State World.probe) (env : Env) : List Expr → List Val
   | nil : Arguments s env [] [] 1 0 0
   | text {es vs n frames need} (x : JSString) (tail : Arguments s env es vs n frames need) :
       Arguments s env (.str x :: es) (.str x :: vs) (max 1 n + 1) (frames+4) (need-1)
+  | binding {es vs n frames need x v}
+      (read : ∀ w d, readVar env x (linkState w d s) = .ok v (linkState w d s))
+      (tail : Arguments s env es vs n frames need) :
+      Arguments s env (.var x :: es) (v :: vs) (max 1 n + 1) (frames+4) (need-1)
   | spread {x c a b o es vs n frames need} (bound : env.vars.lookup x = some c)
       (live : s.cellAt c = some ⟨some (.obj a), b⟩) (found : s.objAt a = some o)
       (snapshot : DenseStringSnapshot o) (native : NativeArrayIteration s)
@@ -34,6 +39,8 @@ inductive Value (s : State World.probe) (env : Env) : Expr → Val → State Wor
       Value s env (.arr es) (.obj a) t (n+1) (frames+3+max 3 need)
 
 inductive Step (s : State World.probe) : LinkedUnit → State World.probe → Nat → Nat → Prop where
+  | record {u t a} (built : ReachedRecord.Built s u t a) :
+      Step s u t (ReachedRecord.width u + 3) (ReachedRecord.width u * 6 + 6)
   | declare {id env x e v t n cost c} (bound : env.vars.lookup x = some c)
       (value : Value {s with region := id+1} env e v t n cost) :
       Step s (id, .decl .const x e, env) {t.assign c v with region := 0} (n+1) cost
@@ -58,6 +65,19 @@ private theorem Arguments.machine (args : Arguments s env es vs n frames need)
   | @text es vs n frames need x tail ih =>
     rw [show m + (frames+4) + 1 = m+1 + frames + 1 + 3 by omega,
       OrderedMachine.literalHead (e := .str x) (v := .str x) rfl, ih]
+    by_cases h : need ≤ m+1
+    · rw [ite_eq_left h, ite_eq_left (by omega)]
+      match vs with
+      | [] | [_] | _ :: _ :: _ => rfl
+    · rw [ite_eq_right h, ite_eq_right (by omega)]
+  | @binding es vs n frames need x v read tail ih =>
+    have head (j : Nat) :
+        Machine.run (j+3) (.args env (.var x :: es), k) (linkState w d s) =
+          Machine.run j (.args env es, .argTail [v] :: k) (linkState w d s) := by
+      change Machine.run (j+1+1) (.expr env (.var x), .argHead env false es :: k) _ = _
+      rw [MachineProjection.Reads.named (read w d)]
+      rfl
+    rw [show m + (frames+4) + 1 = m+1 + frames + 1 + 3 by omega, head, ih]
     by_cases h : need ≤ m+1
     · rw [ite_eq_left h, ite_eq_left (by omega)]
       match vs with
@@ -93,6 +113,7 @@ private theorem Step.machine (row : Step s u t n cost) (w : World) (d : Display)
     CoreJS.inRegion u.id (Machine.execStmt fuel u.env u.stmt) (linkState w d s) =
       if fuel < cost then .fuel else .ok .normal (linkState w d t) := by
   cases row with
+  | record built => exact built.machine w d fuel
   | @declare id env x e v mid n cost c bound value =>
     cases value with
     | text | number =>
@@ -158,14 +179,27 @@ theorem Trace.machine (rows : Trace s us t n cost) (w : World) (d : Display) (fu
 
 end
 
-private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) :
+private def arguments? (plain : Bool) (s : State World.probe) (env : Env) (tables : List Addr) :
     (es : List Expr) → Option ((vs : List Val) × (n : Nat) × (frames : Nat) × (need : Nat) ×
       Option (List JSString) × PLift (Arguments s env es vs n frames need))
   | [] => some ⟨[], 1, 0, 0, none, ⟨.nil⟩⟩
   | .str x :: es => do
-    let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? s env tables es
+    let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? plain s env tables es
     return ⟨.str x :: vs, max 1 n + 1, frames+4, need-1, none, ⟨.text x tail⟩⟩
+  | .var x :: es => do
+    guard plain
+    let ⟨addr, bound⟩ ← (env.vars.lookup x).attach
+    match live : s.cellAt addr with
+    | some ⟨some v, _⟩ =>
+      let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? plain s env tables es
+      return ⟨v :: vs, max 1 n + 1, frames+4, need-1, none, ⟨.binding (by
+        intro w d
+        have cell : (linkState w d s).cellAt addr = _ := live
+        simp only [readVar, bound, M.bind_apply, getState, cell]
+        rfl) tail⟩⟩
+    | _ => none
   | .spreadArg (.var x) :: es => do
+    guard (!plain)
     let some c := (env.vars.lookup x).attach | none
     guard (tables.contains c.val)
     match live : s.cellAt c.val with
@@ -173,7 +207,7 @@ private def arguments? (s : State World.probe) (env : Env) (tables : List Addr) 
       let some o := (s.objAt a).attach | none
       let snapshot ← denseStringSnapshot? o.val
       let ⟨native⟩ ← nativeArrayIteration? s
-      let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? s env tables es
+      let ⟨vs, n, frames, need, _, ⟨tail⟩⟩ ← arguments? plain s env tables es
       let depth := snapshot.texts.length+1
       return ⟨snapshot.texts.map Val.str ++ vs, max depth n + 1, frames+4,
         max (depth - (frames+2)) (need-1), some snapshot.texts,
@@ -187,25 +221,29 @@ when its first string can carry the padding for the remaining strings. -/
 private def reusable (es : List Expr) (vs : List Val) (depth : Nat) : Bool :=
   es.all (· matches .str _) || (!vs.isEmpty && vs.length + 1 ≤ depth)
 
-private def value? (s : State World.probe) (env : Env) (tables : List Addr) :
+private def value? (plain : Bool) (s : State World.probe) (env : Env) (tables : List Addr) :
     (e : Expr) → Option ((v : Val) × (t : State World.probe) × (n : Nat) × (cost : Nat) ×
       Bool × Option (List JSString) × PLift (Value s env e v t n cost))
   | .str x => some ⟨_, _, _, 4, false, none, ⟨.text x⟩⟩
   | .num x => some ⟨_, _, _, 4, false, none, ⟨.number x⟩⟩
   | .arr es => do
-    let ⟨vs, n, frames, need, texts, ⟨args⟩⟩ ← arguments? s env tables es
+    let ⟨vs, n, frames, need, texts, ⟨args⟩⟩ ← arguments? plain s env tables es
     match made : alloc (arrayObject vs) s with
     | .ok a t => return ⟨.obj a, t, n+1, frames+3+max 3 need, reusable es vs n, texts, ⟨.array args made⟩⟩
     | _ => none
   | _ => none
 
-private def step? (s : State World.probe) (tables : List Addr) :
+private def step? (plain : Bool) (s : State World.probe) (tables : List Addr) :
     (u : LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) × List Addr ×
       Option (List JSString) × PLift (Step s u t n cost))
+  | u@(_, .decl .const _ (.obj _), _) => do
+    guard plain
+    let ⟨t, _, ⟨built⟩⟩ ← ReachedRecord.build? s u
+    return ⟨t, _, _, [], none, ⟨.record built⟩⟩
   | (id, .decl .const x e, env) => do
     let some c := (env.vars.lookup x).attach | none
     guard (c.val.region == id+1 && (s.cellAt c.val).isSome)
-    let ⟨v, t, n, cost, keep, texts, ⟨value⟩⟩ ← value? {s with region := id+1} env tables e
+    let ⟨v, t, n, cost, keep, texts, ⟨value⟩⟩ ← value? plain {s with region := id+1} env tables e
     -- If the spread cannot be projected at its original depth, the
     -- projection forgets every table, including unrelated suppliers.
     let next := match e with
@@ -213,7 +251,7 @@ private def step? (s : State World.probe) (tables : List Addr) :
       | _ => tables.filter (· != c.val)
     return ⟨{t.assign c.val v with region := 0}, n+1, cost, next, texts, ⟨.declare c.property value⟩⟩
   | (id, .expr (.arr es), env) => do
-    let ⟨_, t, n, cost, keep, texts, ⟨value⟩⟩ ← value? {s with region := id+1} env tables (.arr es)
+    let ⟨_, t, n, cost, keep, texts, ⟨value⟩⟩ ← value? plain {s with region := id+1} env tables (.arr es)
     -- Discarding the result does not suppress the iterator or preserve
     -- projection facts when the original array fails the depth check.
     let next := if keep then tables else []
@@ -222,16 +260,23 @@ private def step? (s : State World.probe) (tables : List Addr) :
 
 /-- For a renamed single spread, retain the strings read by that row
 from this execution. The other schedule supplies its own snapshot. -/
-def trace? (watch : Option Nat) (s : State World.probe) (tables : List Addr) :
+private def traceWith? (plain : Bool) (watch : Option Nat) (s : State World.probe) (tables : List Addr) :
     (us : List LinkedUnit) → Option ((t : State World.probe) × (n : Nat) × (cost : Nat) ×
       List Addr × Option (List JSString) × PLift (Trace s us t n cost))
   | [] => some ⟨s, 0, 0, tables, none, ⟨.nil s⟩⟩
   | u :: us => do
     guard (u.id+1 < s.heap.size && u.id+1 < s.cells.size)
-    let ⟨mid, n, cost, next, texts, ⟨first⟩⟩ ← step? s tables u
-    let ⟨last, m, price, retained, later, ⟨rest⟩⟩ ← trace? watch mid next us
+    let ⟨mid, n, cost, next, texts, ⟨first⟩⟩ ← step? plain s tables u
+    let ⟨last, m, price, retained, later, ⟨rest⟩⟩ ← traceWith? plain watch mid next us
     let seen := if watch == some u.id then texts else later
     return ⟨last, max n m, max cost price, retained, seen, ⟨.cons first rest⟩⟩
+
+def trace? := @traceWith? false
+
+/-- Compare the exact prefix without consulting iterator contracts. A read
+must succeed at its own position in each original schedule. -/
+def plainTrace? (s : State World.probe) (us : List LinkedUnit) :=
+  traceWith? true none s [] us
 
 private def copy (u : LinkedUnit) : Bool :=
   match u.stmt with

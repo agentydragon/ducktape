@@ -56,15 +56,22 @@ for (const entry of ["cycle.mjs", "wrapped.mjs"]) {
   });
 }
 
-test("independent interleaved constants need an exchange proof only when their allocations change order", async () => {
-  // TODO: prove the independent record and array allocations commute,
-  // then check these same exports in the published tree.
-  const { entry, verdict } = runSpec("realizability_declarators", { entry: "pure.mjs", expected: 1 });
-  assert.equal(verdict.reference.end, "normal");
-  assert.equal(verdict.guarantee, "up-to-stop");
-  assert.match(verdict.allOutcomesFailure?.reason ?? verdict.reason, /cannot exchange units \d+ and \d+/);
+test("an array reading the record owner cannot move ahead of the record's input", async () => {
+  const split = runSpec("realizability_declarators", { entry: "array_cycle.mjs", expected: 1 });
+  assert.match(split.verdict.reason, unsafeOrder);
+  const { result, second } = await import(split.entry);
+  assert.deepEqual(result, { base: 1, first: "x", other: 42 });
+  assert.deepEqual(second, ["x"]);
+});
+
+test("independent record and array allocations preserve the public values in either layout", async () => {
+  const split = runSpec("realizability_declarators", { entry: "pure.mjs" });
   const ordered = runSpec("realizability_declarators", { entry: "pure.mjs", config: "source_order.yaml" });
-  for (const { result, second } of [await import(entry), await ordered.importOutput()]) {
+  for (const { result, second } of [
+    await import(split.entry),
+    await split.importOutput(),
+    await ordered.importOutput(),
+  ]) {
     assert.deepEqual(result, { base: 1, first: "x" });
     assert.deepEqual(second, [42]);
   }
