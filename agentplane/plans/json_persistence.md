@@ -1,4 +1,4 @@
-# Agentplane JSONB cleanup
+# Agentplane JSON persistence inventory
 
 After [MCP migration 8](https://github.com/agentydragon/ducktape/pull/24277) and
 [Dispatcher migration 45](https://github.com/agentydragon/ducktape/pull/24283) merged, the
@@ -12,20 +12,75 @@ The typed GitHub fields below leave the retained webhook, event and snapshot doc
 for display and replay. `github_delivery.fact` is a derived fanout input.
 Keep the App’s pending login attempts together.
 
-The [Notifications baseline](../notification_service/migrations/notifications/00036_baseline.sql)
-and [App baseline](../app/internal/migrations/app/00008_baseline.sql) define this inventory:
+## Staging type inventory
 
-| Store         | Table                                   | Persisted JSONB columns |
-| ------------- | --------------------------------------- | ----------------------- |
-| Notifications | `github_delivery`                       | `payload`, `fact`       |
-| Notifications | `github_commit_current`                 | `payload`               |
-| Notifications | `github_commit_event`                   | `payload`               |
-| Notifications | `github_pr_state_current`               | `payload`               |
-| Notifications | `github_pr_state_event`                 | `payload`               |
-| Notifications | `github_mergeability_event`             | `payload`               |
-| Notifications | `github_commit_subscription_snapshot`   | `payload`               |
-| Notifications | `github_pr_state_subscription_snapshot` | `payload`               |
-| App           | `operator_browser_session`              | `payload`               |
+A read-only `pg_catalog` check at 2026-12-18 06:52 UTC found **25 `json` columns and 10
+`jsonb` columns** across all ten staging Agentplane databases:
+
+| Database           | `json` | `jsonb` |
+| ------------------ | ------ | ------- |
+| Actions            | 7      | 0       |
+| App                | 0      | 1       |
+| Central Sampler    | 7      | 0       |
+| Egress             | 0      | 0       |
+| Environments       | 2      | 0       |
+| MCP Edge           | 1      | 0       |
+| Notifications      | 2      | 9       |
+| Policy             | 2      | 0       |
+| Sandbox Service    | 4      | 0       |
+| Session Dispatcher | 0      | 0       |
+| **Total**          | **25** | **10**  |
+
+The check read table, column and declared type metadata only; it read no rows or payloads. The
+read-only PostgreSQL route excludes direct reads from OAuth token tables. This inventory includes
+columns whose declared PostgreSQL type is `json` or `jsonb`; it excludes JSON stored as `text` or `bytea`,
+temporary query expressions such as `jsonb_to_recordset`, and JSON values that are not persisted
+in those column types.
+
+### PostgreSQL `json` columns (25)
+
+| Database        | Table                     | Column                |
+| --------------- | ------------------------- | --------------------- |
+| Actions         | `action_execution`        | `error`               |
+| Actions         | `action_execution`        | `result`              |
+| Actions         | `action_request`          | `arguments`           |
+| Actions         | `action_request`          | `execution_profile`   |
+| Actions         | `mcp_linkage_flow`        | `scopes`              |
+| Actions         | `mcp_oauth_token_state`   | `scope`               |
+| Actions         | `mcp_server_linkage`      | `scopes`              |
+| Central Sampler | `sampler_conversation`    | `active_control`      |
+| Central Sampler | `sampler_conversation`    | `environment_context` |
+| Central Sampler | `sampler_conversation`    | `transcript_control`  |
+| Central Sampler | `sampler_intent`          | `request_json`        |
+| Central Sampler | `sampler_intent`          | `result_json`         |
+| Central Sampler | `sampler_interrupt`       | `result_json`         |
+| Central Sampler | `sampler_request_recipe`  | `request_json`        |
+| Environments    | `environment_template`    | `spec`                |
+| Environments    | `sandbox_record`          | `object`              |
+| MCP Edge        | `oauth_registered_client` | `metadata`            |
+| Notifications   | `github_comment_event`    | `payload`             |
+| Notifications   | `github_delivery_work`    | `projection`          |
+| Policy          | `policy_object`           | `object`              |
+| Policy          | `workload_registration`   | `object`              |
+| Sandbox Service | `thread_entity`           | `state`               |
+| Sandbox Service | `thread_history_summary`  | `attached`            |
+| Sandbox Service | `thread_history_summary`  | `end`                 |
+| Sandbox Service | `thread_payload_chunk`    | `text`                |
+
+### PostgreSQL `jsonb` columns (10)
+
+| Database      | Table                                   | Column    |
+| ------------- | --------------------------------------- | --------- |
+| App           | `operator_browser_session`              | `payload` |
+| Notifications | `github_commit_current`                 | `payload` |
+| Notifications | `github_commit_event`                   | `payload` |
+| Notifications | `github_commit_subscription_snapshot`   | `payload` |
+| Notifications | `github_delivery`                       | `fact`    |
+| Notifications | `github_delivery`                       | `payload` |
+| Notifications | `github_mergeability_event`             | `payload` |
+| Notifications | `github_pr_state_current`               | `payload` |
+| Notifications | `github_pr_state_event`                 | `payload` |
+| Notifications | `github_pr_state_subscription_snapshot` | `payload` |
 
 MCP Edge and Dispatcher no longer have persisted JSONB columns after migrations 8 and 45.
 The staging checks below confirmed those retired columns and their compatibility triggers were
