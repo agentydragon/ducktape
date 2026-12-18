@@ -107,20 +107,11 @@ message Attribution {
     expression: "this.headers.all(field, !field.key.matches('(?i)^x-(api-key|litellm-api-key|real-ip|http-method-override|litellm-agent-id|litellm-customer-id|litellm-spend-logs-metadata|forwarded-.*|original-.*)$'))"
   };
   option (buf.validate.message).cel = {
-    id: "attribution.unique_header_names"
-    message: "attribution has duplicate header name"
-    expression: "this.headers.all(field, this.headers.filter(other, other.key == field.key).size() == 1 && !this.json_headers.exists(json, json.name == field.key))"
-  };
-  option (buf.validate.message).cel = {
     id: "attribution.strip_header_name"
     message: "attribution strip header name is invalid"
     expression: "this.strip_headers.all(name, name.matches('^[!#$%&\\'*+.^_`|~0-9a-z-]+$') && !name.matches('^(authorization|host|content-length|content-type|content-encoding|transfer-encoding|connection|upgrade|traceparent|tracestate|baggage)$'))"
   };
-  option (buf.validate.message).cel = {
-    id: "attribution.unique_strip_headers"
-    message: "attribution strip headers repeat or duplicate an output header"
-    expression: "this.strip_headers.all(name, this.strip_headers.filter(other, other == name).size() == 1 && !this.headers.exists(field, field.key == name) && !this.json_headers.exists(json, json.name == name))"
-  };
+  // JSON, plain and strip header names are unique together, compared case-insensitively (checked in Go).
   repeated JsonHeader json_headers = 1;
   repeated Field baggage = 2;
   // Each `key` is an `x-` header name; its value is the claim itself, not a JSON object. LiteLLM reads some of

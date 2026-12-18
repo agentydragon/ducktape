@@ -60,13 +60,6 @@ def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
             id="strip header not lowercase",
         ),
         pytest.param(
-            config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["x-a", "x-a"]), id="strip header repeated"
-        ),
-        pytest.param(
-            config_pb2.Attribution(headers=[_SESSION_HEADER], strip_headers=["x-litellm-session-id"]),
-            id="strip header named like an output",
-        ),
-        pytest.param(
             config_pb2.Attribution(baggage=[_NAMESPACE], strip_headers=["content-type"]), id="strip essential header"
         ),
         pytest.param(
@@ -82,14 +75,6 @@ def test_valid_attribution(attribution: config_pb2.Attribution) -> None:
                 ]
             ),
             id="plain header with a reserved name",
-        ),
-        pytest.param(config_pb2.Attribution(headers=[_SESSION_HEADER, _SESSION_HEADER]), id="duplicate plain header"),
-        pytest.param(
-            config_pb2.Attribution(
-                json_headers=[config_pb2.JsonHeader(name="x-litellm-session-id", fields=[_IDENTITY])],
-                headers=[_SESSION_HEADER],
-            ),
-            id="plain header named like a JSON header",
         ),
         pytest.param(config_pb2.Attribution(baggage=[_IDENTITY, _IDENTITY]), id="duplicate baggage key"),
         pytest.param(

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
@@ -121,12 +122,21 @@ func validateConfig(c config) error {
 	if c.liteLLMKey == "" {
 		return errors.New("litellm_key is required")
 	}
-	// Header names compare case-insensitively; protovalidate-py's CEL lacks lowerAscii, so this stays in Go.
+	// Output and stripped header names collide case-insensitively at request time; protovalidate-py's CEL lacks
+	// lowerAscii, so this check is Go-only.
+	attribution := s.GetAttribution()
+	names := slices.Clone(attribution.GetStripHeaders())
+	for _, header := range attribution.GetJsonHeaders() {
+		names = append(names, header.GetName())
+	}
+	for _, header := range attribution.GetHeaders() {
+		names = append(names, header.GetKey())
+	}
 	seenHeaders := map[string]struct{}{}
-	for _, header := range s.GetAttribution().GetJsonHeaders() {
-		lower := strings.ToLower(header.GetName())
+	for _, name := range names {
+		lower := strings.ToLower(name)
 		if _, duplicate := seenHeaders[lower]; duplicate {
-			return errors.New("attribution has duplicate JSON header")
+			return fmt.Errorf("attribution names header %q more than once", name)
 		}
 		seenHeaders[lower] = struct{}{}
 	}
