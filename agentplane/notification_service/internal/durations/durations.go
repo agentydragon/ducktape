@@ -12,11 +12,11 @@ import (
 )
 
 func RequestTimeout(s *notificationconfig.Settings) time.Duration {
-	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
+	return orDefault(s.GetRequestTimeout(), 15*time.Second)
 }
 
 func DispatcherRequestTimeout(s *notificationconfig.SessionDispatcher) time.Duration {
-	return protosettings.Duration(s.GetRequestTimeout(), saturated(s.GetRequestTimeoutS()), time.Second)
+	return orDefault(s.GetRequestTimeout(), 15*time.Second)
 }
 
 func GitHubRequestTimeout(s *notificationconfig.GitHub) time.Duration {

@@ -97,7 +97,7 @@ github:
   webhook_queue_size: 16
   webhook_queue_wait_ms: 175
   webhook_timeout_ms: 9000
-request_timeout_s: 15
+request_timeout: 15s
 `
 
 var loadTestConfig = configtest.FileLoader(settingPrefix, loadConfig, databaseURLEnv)
@@ -127,7 +127,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
 		durations.FactRetention(github) != 85*time.Hour || durations.RawBodyRetention(github) != 3*time.Hour ||
 		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
-		s.GetRequestTimeoutS() != 15 || github.GetApiVersion() != "2022-11-28" {
+		durations.RequestTimeout(s) != 15*time.Second || github.GetApiVersion() != "2022-11-28" {
 		t.Errorf("settings were not read: %v", s)
 	}
 	if github.GetPrRepairIntervalSeconds() != 1200 || github.GetPrApiRequestsPerHour() != 2400 || github.GetPrApiRequestBurst() != 24 {
@@ -159,7 +159,7 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 		durations.FactsKeptIndefinitely(github) || durations.RawBodiesKeptIndefinitely(github) {
 		t.Errorf("retention defaults: %v", github)
 	}
-	if s.GetSessionDispatcher().GetRequestTimeoutS() != 15 {
+	if durations.RequestTimeout(s) != 15*time.Second || durations.DispatcherRequestTimeout(s.GetSessionDispatcher()) != 15*time.Second {
 		t.Errorf("request timeout defaults: %v", s)
 	}
 	if c.githubEnabled() {

@@ -149,7 +149,8 @@ on devel writing the old form. Old form never written → step 3 directly on the
         `environment_service`, `workload_issuer`, `workload_namespaces`) → `kubernetes`: step 2, gate `f7893cc200`.
   - [ ] `workload_reader_namespaces` → `workload_reader_scopes`: step 2, gate `d5ff65c802`.
 - [ ] **Notification Service** (`notification_service/config.proto`)
-  - [ ] `request_timeout_s` (three peers) → Duration: step 2 in progress (#26139), gate `ee18fc6250`.
+  - [ ] `request_timeout_s` → Duration: step 3 for the top level and `session_dispatcher` in progress; `github`'s
+        goes with the flat GitHub App fields below.
   - [ ] Flat GitHub App fields (`async_receipts` … `webhook_timeout`, incl. `wake_mode`/`wake_policy`) →
         `github.app`: step 3 (reserve all flat App fields, both wake forms included), gate step 2 (#25691) deployed.
 - [ ] **Session Dispatcher** (`session_dispatcher/config.proto`): `*_seconds` → Duration: step 2, gate `c2fcc2934d`.

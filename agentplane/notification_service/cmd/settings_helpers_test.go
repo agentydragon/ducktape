@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
@@ -11,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 // policyServiceSettings is the settings block naming a test PolicyService.
@@ -38,7 +40,7 @@ func spiffeListener(address string, files peertls.Config) *listenerconfig.Listen
 func dispatcherPeer(t *testing.T, ca *peertlstesting.CA, address string) *notificationconfig.SessionDispatcher {
 	t.Helper()
 	return &notificationconfig.SessionDispatcher{
-		Target: proto.String(address), RequestTimeoutS: proto.Float64(5),
+		Target: proto.String(address), RequestTimeout: durationpb.New(5 * time.Second),
 		Tls: peertlstesting.ClientTLSConfig(ca.IssueClientTLS(t, peertls.NotificationsURI, peertls.SessionDispatcherURI)),
 	}
 }

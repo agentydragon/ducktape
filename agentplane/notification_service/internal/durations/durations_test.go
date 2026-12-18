@@ -61,17 +61,6 @@ func TestEachDurationTakesTheDurationFormOrTheNumberItReplaces(t *testing.T) {
 		want                       time.Duration
 	}{
 		{
-			"", "settings", "request_timeout", `"1.5s"`, "request_timeout_s", "1.5", `"0s"`, "duration.gt",
-			RequestTimeout, 1500 * time.Millisecond,
-		},
-		{
-			"session_dispatcher", "session_dispatcher", "request_timeout", `"1.5s"`, "request_timeout_s", "1.5", `"0s"`, "duration.gt",
-			func(s *notificationconfig.Settings) time.Duration {
-				return DispatcherRequestTimeout(s.GetSessionDispatcher())
-			},
-			1500 * time.Millisecond,
-		},
-		{
 			"github", "github", "request_timeout", `"2.5s"`, "request_timeout_s", "2.5", `"0s"`, "duration.gt",
 			func(s *notificationconfig.Settings) time.Duration { return GitHubRequestTimeout(s.GetGithub()) }, 2500 * time.Millisecond,
 		},
