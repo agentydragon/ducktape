@@ -2,7 +2,7 @@ module
 
 import Operations.GraphReadbackTrace
 import Operations.GraphRealization
-import Operations.OrderedMachine
+import Operations.SuspendExchange
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
 import EsmSplit.ESTreeEmit
@@ -11,23 +11,27 @@ import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def observe {p : Program} {w : World} {d : Display} (link : CheckedLink p w d)
-    (live : Addr) : IO Unit := do
-  let cells ← IO.ofExcept (EntryExports.resolve p.entry link.linked)
+private def observe {w : World} (cells : EntryExports.Bindings) (live : Addr) (paused : State w) :
+    IO {ids : Addr × Addr //
+      SuspendExchange.waiting paused ids.1 ids.2 false = true ∧
+      OrderedMachine.observed cells live ids.1 ids.2 (.num 42) (.num 42)
+        (Machine.drainJobs 256 256 paused) = true} := do
   let some result := cells.lookup "result" | throw (IO.userError "missing result")
-  let trace := machineTrace 256 0 (unitsOf link.linked) link.ready
-  let .normal _ paused := trace | throw (IO.userError "startup stopped")
   let [.reaction _ none (some _) (.num 2)] := paused.jobs.toList
     | throw (IO.userError "expected a suspended await")
   let .ok .undef _ := readCell live paused | throw (IO.userError "live written before drain")
   let .ok (.obj promise) _ := readCell result paused | throw (IO.userError "missing promise")
   let .fuel := Machine.drainJobs 256 0 paused
     | throw (IO.userError "completed a pending await without a job budget")
-  let out := trace.finish 256
-  unless OrderedMachine.observed cells live result promise (.num 42) (.num 42) out do
-    throw (IO.userError "wrong live cell, resumed write or settlement")
+  let .isTrue saved := (inferInstance : Decidable (SuspendExchange.waiting paused result promise false = true))
+    | throw (IO.userError "wrong saved handler")
+  let out := Machine.drainJobs 256 256 paused
+  let .isTrue done := (inferInstance : Decidable
+      (OrderedMachine.observed cells live result promise (.num 42) (.num 42) out = true))
+    | throw (IO.userError "wrong live cell, resumed write or settlement")
   let .ok () final := out | throw (IO.userError "job drain stopped")
   unless final.jobs.isEmpty do throw (IO.userError "residual jobs after drain")
+  return ⟨(result, promise), saved, done⟩
 
 /-- Both initializers transfer across the scope change with the
 continuation still in the job queue. -/
@@ -66,12 +70,11 @@ private def check (seed : String) : IO Unit := do
           match lookup : cells.lookup "live" with
           | none => throw (IO.userError "missing live binding")
           | some live =>
-            observe source live
-            observe target live
             let ⟨same⟩ ← IO.ofExcept (checkBeforeJobs allowed source target 248)
             match traced : machineTrace 256 0 (unitsOf source.linked) source.ready with
             | .stopped .. => throw (IO.userError "source stopped")
             | .normal _ paused =>
+              let ⟨ids, saved, done⟩ ← observe cells live paused
               let parts ← next.checked.parts.mapM fun part => do
                 let programs ← IO.ofExcept (EsmSplit.ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
                   next.nodes part.file.source (some part.file.name) part.renames.display)
@@ -86,10 +89,19 @@ private def check (seed : String) : IO Unit := do
                     initialized run checked.decoded source target (fuel := 256) same
                     (ending := .ok ()) (final := paused) trace (original := original)
                     (List.mem_of_find?_eq_some found) (cells := cells) resolved (CoreJS.lookup_mem lookup)
+                  have units : SuspendExchange.startup source 256 = SuspendExchange.startup target 256 := by
+                    simpa only [beforeJobs, M.bind_apply, source.equation, target.equation, SuspendExchange.startup]
+                      using same
+                  have _delivery := SuspendExchange.staged initialized run exactRun checked.decoded source target
+                    units (List.mem_of_find?_eq_some found) resolved (machineTrace_normal traced) saved done
+                  -- Independently execute the program reconstructed from the physical output.
                   let actual ← IO.ofExcept (GraphRealization.decode input next tree)
                   let program ← IO.ofExcept (LinkedInput.installTemplates actual next.templates)
-                  let link ← IO.ofExcept (checkLink program)
-                  observe (link.forWorld world next.startupDisplay) live
+                  let link := (← IO.ofExcept (checkLink program)).forWorld world next.startupDisplay
+                  let published ← IO.ofExcept (EntryExports.resolve program.entry link.linked)
+                  let .normal _ ended := machineTrace 256 0 (unitsOf link.linked) link.ready
+                    | throw (IO.userError "installed program stopped")
+                  discard <| observe published live ended
                   return .ok ()
                 IO.ofExcept verdict
 
