@@ -135,9 +135,6 @@ entry too would change its value to 15. Reject that layout.
 
 ## What can be removed
 
-- Replace the lookup case split in [`CertifiedOutput.observe`](Operations/GraphTrace.lean)
-  with `EntryExports.lookup_eq_of_perm` and function extensionality. Keep
-  the uniqueness premise and the permutation of names and addresses.
 - Share [`GraphRealization.restore`](Operations/GraphRealization.lean)
   with `graphOutput`. To eliminate a second decode, first align the
   source nodes, paths, profile, pinned files, stand-ins and import premises.

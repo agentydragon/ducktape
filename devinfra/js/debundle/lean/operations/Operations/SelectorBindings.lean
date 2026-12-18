@@ -75,13 +75,11 @@ theorem linked (files : Installed sources excluded attempts run failed plan tree
     (publicNames : Public l original.name current send ids) :
     Public r original.name current send ids := by
   obtain rfl := files.target
-  obtain ⟨rows, resolved, unique, ⟨alias, live⟩, distinct⟩ := publicNames
+  obtain ⟨rows, resolved, unique, exported, distinct⟩ := publicNames
   obtain ⟨published, result, same⟩ := (files.staged.decoded files.full).2.1.exports l r original member rows resolved
   have keys := (same.map Prod.fst).nodup_iff.mp unique
-  have kept {name cell} (found : rows.lookup name = some cell) : published.lookup name = some cell := by
-    have mem := same.mem_iff.mp (lookup_mem found)
-    exact lookup_of_mem mem fun _ other => nodup_keys keys other mem
-  exact ⟨published, result, keys, ⟨kept alias, kept live⟩, distinct⟩
+  refine ⟨published, result, keys, ?_, distinct⟩
+  simpa only [Cells.Exported, EntryExports.lookup_eq_of_perm same unique] using exported
 
 /-- Instantiate a pre-drain proof on the actual staged decoder result.
 The equality transfers every outcome but supplies no progress on its own. -/
