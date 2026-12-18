@@ -277,11 +277,11 @@ def test_notifications_calls_backends_with_its_mounted_service_svid(staging_mani
 def test_app_service_calls_use_its_mounted_svid(staging_manifests: list[Body]) -> None:
     _, mounts = _service_container(staging_manifests, "app")
     settings = mounted_settings.app(staging_manifests)
+    assert "notifications_tls" not in settings
     for name, server_uri in (
         ("egress_admin", EGRESS_PROXY_URI),
         ("session_dispatcher", SESSION_DISPATCHER_URI),
         ("history_service", HISTORY_SERVICE_URI),
-        ("notifications", NOTIFICATIONS_URI),
         ("actions", ACTIONS_URI),
         ("connection_service", MCP_EDGE_URI),
         ("policy_service", POLICY_CONTROLLER_URI),
