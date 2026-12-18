@@ -15,7 +15,7 @@ from jsonschema import Draft202012Validator
 from more_itertools import one
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api.contracts import action_service_pb2
+from agentplane.action_service.api.contracts import execution_profile_mode_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -448,11 +448,11 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
     assert staging.ENV.actions.orchestration_v1 is not None
     profiles = {
         "caller": config_pb2.ExecutionProfile(
-            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
             description="Use the submitting Identity.",
         ),
         "broker": config_pb2.ExecutionProfile(
-            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
             description="Use Action Service authority.",
         ),
     }
@@ -496,11 +496,11 @@ def test_orchestration_caller_profiles_generate_delegated_peers(scratch_app: App
 def test_history_group_is_configured_only_by_its_profiles_or_direct_tools(scratch_app: App) -> None:
     profiles = dict(staging.ENV.actions.execution_profiles) | {
         "caller": config_pb2.ExecutionProfile(
-            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
+            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_CALLER_IDENTITY,
             description="Use the submitting Identity.",
         ),
         "service": config_pb2.ExecutionProfile(
-            execution_mode=action_service_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
+            execution_mode=execution_profile_mode_pb2.EXECUTION_PROFILE_MODE_ACTION_SERVICE,
             description="Use History's service reader role.",
         ),
     }
