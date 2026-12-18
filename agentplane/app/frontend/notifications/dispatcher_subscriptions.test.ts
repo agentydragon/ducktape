@@ -52,7 +52,11 @@ it("upserts by subscription and resumes after the last version", async () => {
   }
 });
 
-it("reports no subscriptions while Dispatcher subscription management is disabled", async () => {
+it.each([
+  [14, 0],
+  [5, 1],
+  [9, 1],
+])("handles subscription stream error %i", async (code, calls) => {
   vi.useFakeTimers();
   const fetch = stubWatchFetch();
   const none = vi.fn();
@@ -64,10 +68,10 @@ it("reports no subscriptions while Dispatcher subscription management is disable
   );
   try {
     await vi.advanceTimersByTimeAsync(0);
-    fetch.served[0]!.write('{"error":{"code":14,"message":"Dispatcher subscription management is disabled"}}\n');
+    fetch.served[0]!.write(JSON.stringify({ error: { code, message: "stream failed" } }) + "\n");
     fetch.served[0]!.end();
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(none).toHaveBeenCalledTimes(1);
+    expect(none).toHaveBeenCalledTimes(calls);
     expect(fetch.served[1]!.url.searchParams.get("after_version")).toBe("0");
   } finally {
     stop();

@@ -70,8 +70,7 @@ import {
   WatchMailboxResponseSchema,
   WatchMailboxStatusResponseSchema,
   WatchSessionsResponseSchema,
-  // Collides with the Notification Service's legacy subscription watch response.
-  WatchSubscriptionsResponseSchema as WatchDispatcherSubscriptionsResponseSchema,
+  WatchSubscriptionsResponseSchema,
   type HistoricalThread,
   type SessionActivity,
   type Session,
@@ -192,7 +191,6 @@ import { PERSONAL_IDENTITY_UID, sampleConnection } from "../connections/testing/
 import { type ThreadView, dispatchFromJson } from "../sessions/client";
 import { ThreadMetadataSchema } from "../../app_service_pb";
 import { HeadlampSchema } from "../../public_config_pb";
-import { WatchSubscriptionsResponseSchema } from "../../../notification_service/api/notifications/notifications_pb";
 import { EventSchema, ItemKind, TurnStatus } from "../../../proto/event_pb";
 import { CommandSchema, Operation } from "../../../proto/command_pb";
 import { EventEntrySchema } from "../../../proto/event_log_pb";
@@ -365,8 +363,7 @@ function mailboxEntryFrames(session: string, afterCursor: number): unknown[] {
 }
 
 // Each fake watch emits the actual generated resource and watch messages.
-function notificationFrames(session: string, delta: boolean): unknown[] {
-  const first = session === IDLE_THREAD;
+function subscriptionExamples() {
   const githubSubscription = (id: string, repository: string, number: number, kind?: string, cancelled = false) => ({
     id,
     source: { github: { repository, subject: { pullRequest: { number } } } },
@@ -409,31 +406,20 @@ function notificationFrames(session: string, delta: boolean): unknown[] {
         : {}),
     },
   });
-  const subscriptions = first
-    ? [
-        {
-          id: "subscription-one",
-          source: { actions: { requestId: ACTION_REQUEST_ID } },
-          expiresAt: ago(-HOUR),
-          lastSuccessAt: ago(60000),
-          nextSourceCheckAt: ago(-30000),
-        },
-        githubSubscription("subscription-two", "test-owner/test-repository", 42, undefined, true),
-        githubSubscription("subscription-failure-1", "owner/repo", 1, "RATE_LIMITED"),
-        githubSubscription("subscription-failure-2", "owner/repo", 2, "ACCESS_DENIED"),
-      ]
-    : [];
-  const frame = delta ? { delta: { upserted: subscriptions } } : { snapshot: { subscriptions } };
   return [
-    toJson(
-      WatchSubscriptionsResponseSchema,
-      fromJson(WatchSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
-    ),
+    {
+      id: "subscription-one",
+      source: { actions: { requestId: ACTION_REQUEST_ID } },
+      expiresAt: ago(-HOUR),
+      lastSuccessAt: ago(60000),
+      nextSourceCheckAt: ago(-30000),
+    },
+    githubSubscription("subscription-two", "test-owner/test-repository", 42, undefined, true),
+    githubSubscription("subscription-failure-1", "owner/repo", 1, "RATE_LIMITED"),
+    githubSubscription("subscription-failure-2", "owner/repo", 2, "ACCESS_DENIED"),
   ];
 }
 
-// The Dispatcher's watches for the idle thread, one per state, as `WatchSubscriptions` frames; other Sessions see
-// subscription management disabled, as in the legacy phase.
 function dispatcherSubscriptionFrames(session: string): unknown[] | undefined {
   if (session !== IDLE_THREAD) return undefined;
   const watch = (version: number, state: string, fields: object) => ({
@@ -448,18 +434,28 @@ function dispatcherSubscriptionFrames(session: string): unknown[] | undefined {
       ...fields,
     },
   });
+  const examples = subscriptionExamples();
   return [
     watch(1, "accepted", { accepted: true, decisionCursor: "3" }),
     watch(2, "pending", {}),
     watch(3, "rejected", { accepted: false, decisionCursor: "4" }),
     watch(4, "expired", { accepted: true, decisionCursor: "5", expiresAt: ago(HOUR) }),
     watch(5, "cancelled", { accepted: true, decisionCursor: "6", cancelled: true }),
-    { providerStatus: { subscriptions: [acceptedStatus()] } },
+    ...examples.map((row, index) =>
+      watch(index + 6, "example", {
+        subscriptionId: row.id,
+        source: row.source,
+        expiresAt: row.expiresAt,
+        cancelled: "cancelled" in row && row.cancelled,
+        accepted: true,
+      })
+    ),
+    { providerStatus: { subscriptions: [acceptedStatus(), ...examples] } },
     { caughtUp: {} },
   ].map((frame) =>
     toJson(
-      WatchDispatcherSubscriptionsResponseSchema,
-      fromJson(WatchDispatcherSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
+      WatchSubscriptionsResponseSchema,
+      fromJson(WatchSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
     )
   );
 }
@@ -493,17 +489,6 @@ function acceptedStatus() {
     },
   };
 }
-function providerStatusFrames(ids: readonly string[]): unknown[] {
-  const accepted = acceptedStatus();
-  const frame = { snapshot: { subscriptions: ids.includes(accepted.id) ? [accepted] : [] } };
-  return [
-    toJson(
-      WatchSubscriptionsResponseSchema,
-      fromJson(WatchSubscriptionsResponseSchema, JSON.parse(JSON.stringify(frame)))
-    ),
-  ];
-}
-
 function addDispatcherActivityHost(): void {
   const fixtures: ThreadView[] = [
     // A shared Codex host reports current attachment and turn state for Sessions whose retained
@@ -2746,35 +2731,11 @@ routes.unshift(
     (match, query, signal) => {
       const frames = dispatcherSubscriptionFrames(decodeURIComponent(match[1]!));
       if (frames === undefined)
-        return new Response('{"error":{"code":14,"message":"Dispatcher subscription management is disabled"}}\n', {
+        return new Response('{"error":{"code":9,"message":"No mailbox"}}\n', {
           headers: { "Content-Type": "application/x-ndjson" },
         });
       // Every fixture row has a version, so a resumed watch has caught up.
       return ndjsonWatch(query.get("after_version") === "0" ? frames : [{ caughtUp: {} }], signal);
-    },
-  ],
-  [
-    "GET",
-    /^\/upstream\/notifications\/v1\/providerSubscriptions:watch$/,
-    (_match, query, signal) => ndjsonWatch(providerStatusFrames(query.getAll("subscription_ids")), signal),
-  ],
-  [
-    "GET",
-    /^\/upstream\/notifications\/v1\/sessions\/([^/]+)\/subscriptions:watch$/,
-    (match, query, signal) => {
-      const session = decodeURIComponent(match[1]!);
-      const unavailable = flags.has("notificationStatusUnavailable");
-      const key = `${match[0]}?${query.toString()}`;
-      if (!unavailable) droppedNotificationStreams.delete(key);
-      else if (droppedNotificationStreams.has(key)) return UNANSWERED;
-      else droppedNotificationStreams.add(key);
-      return liveNdjsonWatch(
-        match[0],
-        unavailable ? [] : notificationFrames(session, false),
-        () => notificationFrames(session, true),
-        signal,
-        unavailable
-      );
     },
   ],
   [
