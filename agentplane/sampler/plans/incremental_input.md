@@ -182,10 +182,10 @@ messages; otherwise it creates. Share [`Continuation`](../providers/responses/co
 - **Diagnostics:** `diagnostics.previous_message_id` already carries the previous response ID
   ([`PreviousMessageID`](../providers/anthropic/anthropic.go)).
 - **Compaction:** staging Anthropic routes use on-demand compaction, whose signed block stays in the
-  Session's context, so no later create can carry a thread. Open decision (card, 2026-12-18): threads
-  until a Session's first compaction, or threshold compaction on thread routes, restarting the thread
-  from the summary block. The second replaces the sampler's compaction trigger on those routes and the
-  Anthropic part of [background compaction](background_compaction.md#anthropic-messages).
+  Session's context, so no later create can carry a thread. Decided (operator, 2026-12-18): thread
+  until a Session's first compaction, then send in full; compaction requests themselves are unthreaded.
+  Not chosen: threshold compaction on thread routes, which would replace the sampler's compaction
+  trigger there and the Anthropic part of [background compaction](background_compaction.md#anthropic-messages).
 - **Langfuse and attribution:** Anthropic calls go straight to the API with the mounted key, not
   through LLM ingress or LiteLLM, so no Langfuse generation exists for them today. The retained
   exchanges keep the whole context; the deferred [export](anthropic.md#optional-langfuse-export) reads
