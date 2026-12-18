@@ -97,13 +97,13 @@ theorem callBudget {s : State w} {src : Addr} {env : Env} {f : Name} {callee v :
     rfl
   let stack := [Frame.declStmt env .const x]
   match fuel with
-  | 0 | 1 | 2 => rw [if_pos (by omega)]; rfl
+  | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
   | n + 3 =>
     change ((Next.over (.callCallee env [] :: stack) <$> guarded (do give (.val (← readVar env f)))) >>=
       Machine.run n >>= Ret.flow?) s = _
     simp only [M.bind_apply, value_ok read]
     match n with
-    | 0 | 1 | 2 => rw [if_pos (by omega)]; rfl
+    | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
     | k + 3 =>
       change ((Next.over stack <$> guarded (do give (.val (← Machine.call k callee .undef [])))) >>=
         Machine.run k >>= Ret.flow?) s = _

@@ -210,7 +210,7 @@ def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr)
             rw [he, ite_eq_right (show ¬ k < 2 by omega)]
             let t := {linkState w d s with region := id + 1}
             have call := callBudget (s := t) (cost := 7) (by decide) c.linked c.cell (c.dispatch c.found) x (k+2)
-            rw [if_neg (by omega)] at call
+            rw [ite_eq_right (by omega)] at call
             unfold CoreJS.inRegion
             simp only [M.bind_apply, modifyState]
             rw [call]
