@@ -143,7 +143,7 @@ entry too would change its value to 15. Reject that layout.
 ## Recheck after a change
 
 For a rule, assumption, refactor, counterexample or proof failure, update
-`ALGORITHM.md` in the same PR. Name the affected premise, proof consumer
+[ALGORITHM.md](ALGORITHM.md#design-updates) in the same PR. Name the affected premise, proof consumer
 and regression or missing evidence. Update the [stage](PLAN.md#current-priorities)
 if its status changes and this roadmap if the caller or check changes.
 

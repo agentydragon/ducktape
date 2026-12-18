@@ -7,7 +7,7 @@ static graph, handwritten YAML and renaming off. Keep owners and imports
 fixed. [Placement search](../../SPEC.md#placement-planning-is-out-of-scope)
 and [host features](#deferred-work) remain outside scope.
 
-`ALGORITHM.md` owns the design. The [verification roadmap](VERIFICATION_ROADMAP.md)
+[ALGORITHM.md](ALGORITHM.md) owns the design. The [verification roadmap](VERIFICATION_ROADMAP.md)
 maps today's checks to their callers. Use this graph to decide which results
 can be accepted. Each arrow requires the preceding stage's evidence. At a
 join, both results must apply to the same contract and inputs.

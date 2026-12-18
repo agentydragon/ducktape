@@ -6,7 +6,7 @@ on the actual linked schedule. Pair each rule with a fixture and a nearby
 unsafe control.
 
 When changing a rule or assumption, refactoring the checker, or reporting
-a counterexample or failed proof, update `operations/ALGORITHM.md` in the
+a counterexample or failed proof, update [operations/ALGORITHM.md](operations/ALGORITHM.md#design-updates) in the
 same PR. Follow the [verification roadmap](operations/VERIFICATION_ROADMAP.md#recheck-after-a-change)
 to record the affected proof, caller and evidence.
 
