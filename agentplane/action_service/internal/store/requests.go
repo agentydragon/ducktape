@@ -523,8 +523,8 @@ func (s *Store) Submit(ctx context.Context, owner Owner, input ActionRequestInpu
 type ListFilter struct {
 	States         []action_servicepb.ActionState
 	IdempotencyKey *string
-	// Limit bounds the page; nil returns every match.
-	Limit *int
+	// Limit bounds the page; at least 1.
+	Limit int
 	// AfterID is the last request the reader already has: the page starts after it in newest-first order,
 	// wherever it sits relative to the other filters.
 	AfterID *uuid.UUID
@@ -533,14 +533,14 @@ type ListFilter struct {
 }
 
 // List returns the requests the reader may see, newest first, and the cursor of the next page, which is nil on the
-// last page and whenever Limit is nil. A caller sees its own; an operator and a service reader see every owner's.
+// last page. A caller sees its own; an operator and a service reader see every owner's.
 func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFilter) ([]ActionRequest, *string, error) {
 	var q query
 	conditions, err := q.visibleRequests(principal, filter.States)
 	if err != nil {
 		return nil, nil, err
 	}
-	if filter.Limit != nil && *filter.Limit < 1 {
+	if filter.Limit < 1 {
 		return nil, nil, invalid("limit must be at least 1")
 	}
 	if filter.AfterID != nil && filter.Cursor != nil {
@@ -570,16 +570,14 @@ func (s *Store) List(ctx context.Context, principal ReadPrincipal, filter ListFi
 		if after != nil {
 			conditions = append(conditions, "(created_at, id) < ("+q.arg(after.At)+", "+q.arg(after.ID)+")")
 		}
-		statement := `SELECT ` + requestColumns + ` FROM action_request` + where(conditions) + ` ORDER BY created_at DESC, id DESC`
-		if filter.Limit != nil {
-			statement += ` LIMIT ` + q.arg(*filter.Limit+1)
-		}
+		statement := `SELECT ` + requestColumns + ` FROM action_request` + where(conditions) +
+			` ORDER BY created_at DESC, id DESC LIMIT ` + q.arg(filter.Limit+1)
 		rows, err := scanRequests(ctx, tx, statement, q.args...)
 		if err != nil {
 			return err
 		}
-		if filter.Limit != nil && len(rows) > *filter.Limit {
-			rows = rows[:*filter.Limit]
+		if len(rows) > filter.Limit {
+			rows = rows[:filter.Limit]
 			last := rows[len(rows)-1]
 			cursor := encodeCursor(pagePosition{At: last.CreatedAt, ID: last.ID})
 			next = &cursor

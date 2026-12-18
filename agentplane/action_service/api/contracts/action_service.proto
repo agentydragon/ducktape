@@ -72,8 +72,7 @@ service ActionService {
 
   // The requests the caller may read, newest first. `limit` bounds a page; continue with `cursor` set to the previous
   // page's `next_cursor`, or with `after_id` set to the last request's `id`; a page without `next_cursor` is the last.
-  // Without `limit` every matching request is returned. An `after_id` that is unknown or that the caller may not read
-  // fails `NOT_FOUND`.
+  // An `after_id` that is unknown or that the caller may not read fails `NOT_FOUND`.
   rpc ListActionRequests(ListActionRequestsRequest) returns (ListActionRequestsResponse) {
     option (google.api.http) = {get: "/v1/action-requests"};
   }
@@ -217,7 +216,7 @@ message ListActionRequestsRequest {
   repeated ActionState state = 1;
   // Only the request submitted under this key: recovers a submission whose response was lost.
   optional string idempotency_key = 2;
-  // At most this many requests, 1 to 128. Without it, every matching request is returned.
+  // At most this many requests, 1 to 128; 50 when absent.
   optional int32 limit = 3;
   // The `id` (UUID) of the last request already held; the page starts after it, newest first. Not with `cursor`.
   optional string after_id = 4;
@@ -228,7 +227,7 @@ message ListActionRequestsRequest {
 
 message ListActionRequestsResponse {
   repeated ActionRequest action_requests = 1;
-  // Absent on the last page, and whenever the request had no `limit`.
+  // Absent on the last page.
   optional string next_cursor = 2;
 }
 

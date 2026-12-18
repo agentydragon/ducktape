@@ -3,6 +3,7 @@ package rpc
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -202,6 +203,21 @@ func TestListingSelectsByStateOrKeyAndPagesNewestFirst(t *testing.T) {
 	for name, after := range map[string]string{"an unknown request": uuid.NewString(), "another caller's request": others.ID.String()} {
 		_, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{AfterId: proto.String(after)})
 		wantCode(t, "after "+name, err, codes.NotFound)
+	}
+}
+
+func TestAListWithoutALimitIsAPageOfFifty(t *testing.T) {
+	s := serve(t)
+	for i := range 51 {
+		s.submit(t, s.caller, fmt.Sprintf("test-request-%d", i))
+	}
+	first, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{})
+	if err != nil || len(first.GetActionRequests()) != 50 || first.NextCursor == nil {
+		t.Fatalf("the first page: %d requests, next cursor %v, %v; want 50 and a next cursor", len(first.GetActionRequests()), first.GetNextCursor(), err)
+	}
+	last, err := s.client.ListActionRequests(as(t, callerCertificate), &action_servicepb.ListActionRequestsRequest{Cursor: first.NextCursor})
+	if err != nil || len(last.GetActionRequests()) != 1 || last.NextCursor != nil {
+		t.Errorf("the last page: %d requests, next cursor %v, %v; want 1 and none", len(last.GetActionRequests()), last.GetNextCursor(), err)
 	}
 }
 

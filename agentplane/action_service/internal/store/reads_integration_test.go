@@ -34,8 +34,12 @@ func ids(requests []ActionRequest) []uuid.UUID {
 	return ids
 }
 
+// list reads one page of up to 100 requests unless the filter bounds it.
 func (f fixture) list(t *testing.T, principal ReadPrincipal, filter ListFilter) []ActionRequest {
 	t.Helper()
+	if filter.Limit == 0 {
+		filter.Limit = 100
+	}
 	requests, _ := f.listPage(t, principal, filter)
 	return requests
 }
@@ -74,7 +78,7 @@ func TestListPagesNewestFirstAfterTheLastSeenRequest(t *testing.T) {
 	var seen []uuid.UUID
 	var cursor *string
 	for pages := 1; ; pages++ {
-		page, next := f.listPage(t, caller, ListFilter{Limit: &limit, Cursor: cursor})
+		page, next := f.listPage(t, caller, ListFilter{Limit: limit, Cursor: cursor})
 		seen = append(seen, ids(page)...)
 		if next == nil {
 			if pages != 2 {
@@ -87,11 +91,8 @@ func TestListPagesNewestFirstAfterTheLastSeenRequest(t *testing.T) {
 	if !slices.Equal(seen, ids(newestFirst)) {
 		t.Errorf("pages of two joined to %v, want %v", seen, ids(newestFirst))
 	}
-	if got := f.list(t, caller, ListFilter{Limit: &limit, AfterID: &newestFirst[1].ID}); !slices.Equal(ids(got), ids(newestFirst[2:])) {
+	if got := f.list(t, caller, ListFilter{Limit: limit, AfterID: &newestFirst[1].ID}); !slices.Equal(ids(got), ids(newestFirst[2:])) {
 		t.Errorf("a page after the second request = %v", ids(got))
-	}
-	if _, next := f.listPage(t, caller, ListFilter{}); next != nil {
-		t.Errorf("an unbounded list has a next cursor %q", *next)
 	}
 
 	// The position need not match the filters applied after it.
@@ -129,7 +130,6 @@ func TestListFindsRequestsByTheirKeyWithinTheReadersScope(t *testing.T) {
 func TestListRefusesWhatItCannotPage(t *testing.T) {
 	f := newFixture(t)
 	foreign := f.submit(t, otherCaller, "foreign")
-	zero := 0
 	unknown := uuid.New()
 	malformed := "test-not-a-cursor"
 	cursor := encodeCursor(pagePosition{At: foreign.CreatedAt, ID: foreign.ID})
@@ -139,12 +139,12 @@ func TestListRefusesWhatItCannotPage(t *testing.T) {
 		filter    ListFilter
 		want      error
 	}{
-		"limit below one":        {caller, ListFilter{Limit: &zero}, ErrInvalid},
-		"unknown state":          {caller, ListFilter{States: []action_servicepb.ActionState{99}}, ErrInvalid},
-		"another owner's anchor": {caller, ListFilter{AfterID: &foreign.ID}, ErrNotFound},
-		"unknown anchor":         {caller, ListFilter{AfterID: &unknown}, ErrNotFound},
-		"malformed cursor":       {caller, ListFilter{Cursor: &malformed}, ErrInvalid},
-		"anchor and cursor":      {caller, ListFilter{AfterID: &foreign.ID, Cursor: &cursor}, ErrInvalid},
+		"limit below one":        {caller, ListFilter{}, ErrInvalid},
+		"unknown state":          {caller, ListFilter{States: []action_servicepb.ActionState{99}, Limit: 1}, ErrInvalid},
+		"another owner's anchor": {caller, ListFilter{AfterID: &foreign.ID, Limit: 1}, ErrNotFound},
+		"unknown anchor":         {caller, ListFilter{AfterID: &unknown, Limit: 1}, ErrNotFound},
+		"malformed cursor":       {caller, ListFilter{Cursor: &malformed, Limit: 1}, ErrInvalid},
+		"anchor and cursor":      {caller, ListFilter{AfterID: &foreign.ID, Cursor: &cursor, Limit: 1}, ErrInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, _, err := f.List(t.Context(), test.principal, test.filter); !errors.Is(err, test.want) {
