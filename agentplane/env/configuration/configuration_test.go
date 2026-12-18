@@ -653,18 +653,6 @@ func TestConfigurationResolvesIndependentCodexReadinessWindows(t *testing.T) {
 		},
 		{
 			name:      "partial independent overrides",
-			readiness: map[string]any{"exec_server_ready_timeout_ms": 725, "app_server_initialize_timeout_ms": 1337},
-			wantExec: backend.Readiness{
-				Timeout: 725 * time.Millisecond, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond,
-			},
-			wantApp: codexappserver.Readiness{
-				ExecServerDependencyTimeout: 30 * time.Second,
-				StartupTimeout:              90 * time.Second,
-				InitializeTimeout:           1337 * time.Millisecond,
-			},
-		},
-		{
-			name:      "Duration overrides match legacy milliseconds",
 			readiness: map[string]any{"exec_server_ready_timeout": "0.725s", "app_server_initialize_timeout": "1337ms"},
 			wantExec: backend.Readiness{
 				Timeout: 725 * time.Millisecond, ProbeTimeout: 2 * time.Second, ProbeInterval: 100 * time.Millisecond,
@@ -715,38 +703,6 @@ func TestConfigurationResolvesIndependentCodexReadinessWindows(t *testing.T) {
 	}
 }
 
-func TestConfigurationRejectsInvalidCodexReadinessMilliseconds(t *testing.T) {
-	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	fields := []string{
-		"exec_server_ready_timeout_ms",
-		"exec_server_probe_timeout_ms",
-		"exec_server_probe_interval_ms",
-		"exec_server_dependency_timeout_ms",
-		"app_server_start_timeout_ms",
-		"app_server_initialize_timeout_ms",
-	}
-	invalidValues := []struct {
-		name  string
-		value any
-	}{
-		{name: "zero", value: 0},
-		{name: "negative", value: -1},
-		{name: "int32 overflow", value: json.Number("2147483648")},
-	}
-	for _, field := range fields {
-		for _, invalid := range invalidValues {
-			t.Run(field+"/"+invalid.name, func(t *testing.T) {
-				value, path, launchPath := configurationFixture(t)
-				value["codex_readiness"] = map[string]any{field: invalid.value}
-				writeJSONFixture(t, path, value)
-				if _, _, _, err := load(path, launchPath); err == nil {
-					t.Fatal("accepted invalid readiness timeout")
-				}
-			})
-		}
-	}
-}
-
 func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	for _, test := range []struct {
@@ -754,7 +710,6 @@ func TestConfigurationRejectsInvalidCodexReadinessDurations(t *testing.T) {
 		readiness map[string]any
 		rule      string
 	}{
-		{"both forms", map[string]any{"exec_server_probe_interval": "1s", "exec_server_probe_interval_ms": 1000}, "codex_readiness.exec_server_probe_interval_once"},
 		{"zero", map[string]any{"app_server_start_timeout": "0s"}, "duration.gt"},
 		{"negative", map[string]any{"exec_server_ready_timeout": "-1s"}, "duration.gt"},
 	} {
@@ -892,27 +847,21 @@ func TestVMExecutionLimits(t *testing.T) {
 	if limits, err := settings.Parse(config.ExecutionBackend.LimitsJSON); err != nil || limits.Native.MaxSessions != 3 {
 		t.Fatalf("limits = %q, error %v", config.ExecutionBackend.LimitsJSON, err)
 	}
-	executor["limits"] = map[string]any{"native": map[string]any{"session_retention_seconds": 90, "process_retention_seconds": 5}}
+	executor["limits"] = map[string]any{"native": map[string]any{"max_sessions": 3, "session_retention": "90s", "process_retention": "5s"}}
 	writeJSONFixture(t, path, value)
-	legacy, _, _, err := load(path, launch)
+	config, _, _, err = load(path, launch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	executor["limits"] = map[string]any{"native": map[string]any{"session_retention": "90s", "process_retention": "5s"}}
-	writeJSONFixture(t, path, value)
-	current, _, _, err := load(path, launch)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The executor still reads *_seconds, so both forms must hand it the same bytes.
-	if current.ExecutionBackend.LimitsJSON != legacy.ExecutionBackend.LimitsJSON {
-		t.Fatalf("Duration limits JSON %q, legacy %q", current.ExecutionBackend.LimitsJSON, legacy.ExecutionBackend.LimitsJSON)
+	// The execution service reads retention as *_seconds.
+	if limits, err := settings.Parse(config.ExecutionBackend.LimitsJSON); err != nil || limits.Native.MaxSessions != 3 ||
+		limits.Native.SessionRetentionSeconds != 90 || limits.Native.ProcessRetentionSeconds != 5 {
+		t.Fatalf("limits = %q, error %v", config.ExecutionBackend.LimitsJSON, err)
 	}
 	for _, invalid := range []struct {
 		native map[string]any
 		rule   string
 	}{
-		{map[string]any{"session_retention": "90s", "session_retention_seconds": 90}, "native_execution_limits.session_retention_once"},
 		{map[string]any{"process_retention": "1.5s"}, "native_execution_limits.process_retention_whole_seconds"},
 		{map[string]any{"session_retention": "0s"}, "duration.gt_lte"},
 	} {

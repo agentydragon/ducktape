@@ -144,9 +144,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
         then reserve, gate `a07ff91c88`;
         `RouteTransport.{mode,token_file,server_uri}` → `plaintext`/`tls_connect` oneof: step 2 in progress (#26368),
         then reserve, gate `4b758b732c`.
-  - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;
-        `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration: step 2 in progress, gate
-        `891959a90a`.
+  - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`.
         `Executor.owner.kind`, `socket` → `companion`/`systemd` oneof: step 2 in progress, gate `b90659404a`.
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2,
         gate `1bc750e4d5`.

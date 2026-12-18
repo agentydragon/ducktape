@@ -1,6 +1,7 @@
 package configuration
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -9,7 +10,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/canonicaluuid"
 	"github.com/agentydragon/ducktape/agentplane/env/envconfig"
@@ -26,6 +26,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const DefaultSessionReconcileConcurrency = 16
@@ -33,17 +34,17 @@ const DefaultSessionReconcileConcurrency = 16
 // Zero (an omitted window) keeps the component's default.
 func resolveReadiness(c *envconfig.CodexReadiness) (backend.Readiness, codexappserver.Readiness, error) {
 	execReadiness, err := backend.Readiness{
-		Timeout:       protosettings.Duration(c.GetExecServerReadyTimeout(), c.GetExecServerReadyTimeoutMs(), time.Millisecond),
-		ProbeTimeout:  protosettings.Duration(c.GetExecServerProbeTimeout(), c.GetExecServerProbeTimeoutMs(), time.Millisecond),
-		ProbeInterval: protosettings.Duration(c.GetExecServerProbeInterval(), c.GetExecServerProbeIntervalMs(), time.Millisecond),
+		Timeout:       c.GetExecServerReadyTimeout().AsDuration(),
+		ProbeTimeout:  c.GetExecServerProbeTimeout().AsDuration(),
+		ProbeInterval: c.GetExecServerProbeInterval().AsDuration(),
 	}.Resolve()
 	if err != nil {
 		return backend.Readiness{}, codexappserver.Readiness{}, err
 	}
 	appReadiness, err := codexappserver.Readiness{
-		ExecServerDependencyTimeout: protosettings.Duration(c.GetExecServerDependencyTimeout(), c.GetExecServerDependencyTimeoutMs(), time.Millisecond),
-		StartupTimeout:              protosettings.Duration(c.GetAppServerStartTimeout(), c.GetAppServerStartTimeoutMs(), time.Millisecond),
-		InitializeTimeout:           protosettings.Duration(c.GetAppServerInitializeTimeout(), c.GetAppServerInitializeTimeoutMs(), time.Millisecond),
+		ExecServerDependencyTimeout: c.GetExecServerDependencyTimeout().AsDuration(),
+		StartupTimeout:              c.GetAppServerStartTimeout().AsDuration(),
+		InitializeTimeout:           c.GetAppServerInitializeTimeout().AsDuration(),
 	}.Resolve()
 	if err != nil {
 		return backend.Readiness{}, codexappserver.Readiness{}, err
@@ -134,36 +135,45 @@ func resolveExecutor(config *envconfig.Executor, vm *envconfig.Environment) (*ba
 	}
 	if limits := config.GetLimits(); limits != nil {
 		// The execution service decodes the block with its own JSON types.
-		raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(legacyRetention(limits))
+		raw, err := executorLimits(limits)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := settings.Parse(string(raw)); err != nil {
+		if _, err := settings.Parse(raw); err != nil {
 			return nil, fmt.Errorf("execution limits: %w", err)
 		}
-		out.LimitsJSON = string(raw)
+		out.LimitsJSON = raw
 	}
 	return out, nil
 }
 
-// legacyRetention moves native retention Durations into the *_seconds fields the executor's JSON types read; the
-// schema holds them to whole seconds within int32.
-// CLEANUP(added 2026-12-16): drop once the executor reads the Duration fields (duration contract PRs).
-func legacyRetention(limits *envconfig.ExecutionLimits) *envconfig.ExecutionLimits {
-	native := limits.GetNative()
-	if native.GetSessionRetention() == nil && native.GetProcessRetention() == nil {
-		return limits
-	}
+// executorLimits renders limits as the execution service's JSON, which carries native retention as
+// *_seconds integers; the schema holds the Durations to whole seconds within int32.
+func executorLimits(limits *envconfig.ExecutionLimits) (string, error) {
 	out := proto.CloneOf(limits)
-	if retention := out.GetNative().GetSessionRetention(); retention != nil {
-		out.GetNative().SessionRetentionSeconds = proto.Int32(int32(retention.GetSeconds()))
-		out.GetNative().SessionRetention = nil
+	native := out.GetNative()
+	retention := map[string]*durationpb.Duration{
+		"session_retention_seconds": native.GetSessionRetention(),
+		"process_retention_seconds": native.GetProcessRetention(),
 	}
-	if retention := out.GetNative().GetProcessRetention(); retention != nil {
-		out.GetNative().ProcessRetentionSeconds = proto.Int32(int32(retention.GetSeconds()))
-		out.GetNative().ProcessRetention = nil
+	if native != nil {
+		native.SessionRetention, native.ProcessRetention = nil, nil
 	}
-	return out
+	raw, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(out)
+	if err != nil {
+		return "", err
+	}
+	var document map[string]map[string]any
+	if err := json.Unmarshal(raw, &document); err != nil {
+		return "", err
+	}
+	for key, value := range retention {
+		if value != nil {
+			document["native"][key] = value.GetSeconds()
+		}
+	}
+	raw, err = json.Marshal(document)
+	return string(raw), err
 }
 
 // resolveEnvironment selects supervision and supplies the resources an executor owner can use. The returned
