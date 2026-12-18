@@ -169,3 +169,76 @@ func TestToolRecordsKeepAbsoluteOrdinalsAcrossRepeatedCompaction(t *testing.T) {
 		})
 	}
 }
+
+func TestParallelToolCallsKeepIndependentDispatchAndOutput(t *testing.T) {
+	for api, records := range map[protocol.APIStyle][]json.RawMessage{
+		protocol.APIStyleResponses: {
+			json.RawMessage(`{"type":"function_call","call_id":"first","name":"exec","arguments":"{}"}`),
+			json.RawMessage(`{"type":"function_call","call_id":"second","name":"exec","arguments":"{}"}`),
+		},
+		protocol.APIStyleChatCompletions: {
+			json.RawMessage(`{"role":"assistant","tool_calls":[
+				{"id":"first","type":"function","function":{"name":"exec","arguments":"{}"}},
+				{"id":"second","type":"function","function":{"name":"exec","arguments":"{}"}}]}`),
+		},
+		protocol.APIStyleAnthropicMessages: {
+			json.RawMessage(`{"id":"msg_calls","role":"assistant","content":[
+				{"type":"tool_use","id":"first","name":"exec","input":{}},
+				{"type":"tool_use","id":"second","name":"exec","input":{}}],"stop_reason":"tool_use"}`),
+		},
+	} {
+		t.Run(string(api), func(t *testing.T) {
+			ctx := t.Context()
+			store := newTestStore(t)
+			request := &sessionconfig.Configuration{SessionId: uuid.NewString(), Spec: &sessionpb.SessionSpec{Model: "fixture-model", Cwd: "/fixture"}}
+			session, err := openStoreSession(t, store, request, "fixture-account", api)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := claim(t, store, session)
+			if err := store.AppendInput(ctx, owner, "run both"); err != nil {
+				t.Fatal(err)
+			}
+			sampling, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentSampling}, nil, providerAttemptTestPolicyPointer())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Finish(ctx, owner, sampling, map[string]any{}, records, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			for index, id := range []string{"first", "second"} {
+				conversation, err := store.Read(ctx, owner)
+				if err != nil {
+					t.Fatal(err)
+				}
+				call, err := conversation.Transcript.FindCall(id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				forged := call
+				forged.CallID = "unknown"
+				if _, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &forged}, nil, nil); !errors.Is(err, protocol.ErrPrecondition) {
+					t.Fatalf("admitted unknown call at a valid ordinal: %v", err)
+				}
+				intent, _, err := store.Begin(ctx, owner, IntentPayload{Kind: PendingIntentCell, Call: &call}, nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.FinishTool(ctx, owner, intent, call, ToolResult{Output: []protocol.ContentPart{{Type: "input_text", Text: id}}}); err != nil {
+					t.Fatal(err)
+				}
+				var source, output int
+				if err := store.DB().QueryRowContext(ctx, `SELECT c.source_record,o.source_record
+					FROM sampler_tool_call c JOIN sampler_tool_dispatch d USING (conversation_id,call_id)
+					JOIN sampler_tool_output o USING (conversation_id,call_id)
+					WHERE c.conversation_id=$1 AND c.call_id=$2 AND d.intent_id=$3`, owner.ConversationID, []byte(id), intent).Scan(&source, &output); err != nil {
+					t.Fatal(err)
+				}
+				if source != 2+min(index, len(records)-1) || output != 2+len(records)+index {
+					t.Fatalf("%s has source %d, output %d for %d provider records", id, source, output, len(records))
+				}
+			}
+		})
+	}
+}
