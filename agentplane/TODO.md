@@ -59,6 +59,10 @@
     files are keyed by field name.
   - Rename the `sandboxes/api` package last, once nothing uses the old names.
 
+- [ ] Give every RPC its own `<Rpc>Request`/`<Rpc>Response` message, then enable buf lint's
+      `RPC_REQUEST_RESPONSE_UNIQUE` (49 violations), `RPC_REQUEST_STANDARD_NAME` (22) and
+      `RPC_RESPONSE_STANDARD_NAME` (36), now excepted in the root `buf.yaml`.
+
 - [ ] Replace the string-tagged PolicySet rule schema with a typed protobuf `oneof` or enum. A
       `oneof` could represent each rule's fields directly; decide how to evolve stored policies,
       Kubernetes declarations and PolicyService clients together, including unknown future variants.
