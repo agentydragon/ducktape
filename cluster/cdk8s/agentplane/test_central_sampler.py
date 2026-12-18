@@ -129,7 +129,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert database == {"key": "uri", "name": "postgres-central-sampler"}
 
     config = json.loads(mounted_settings.central_sampler_json(staging_manifests))
-    assert "database_url" not in config
     assert config["history_export_page_entries"] == 512
     assert config["history_export_pages_per_turn"] == 4
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]

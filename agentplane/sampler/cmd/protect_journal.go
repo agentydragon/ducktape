@@ -57,9 +57,13 @@ func runJournalMaintenance(ctx context.Context, command string, args []string) e
 	}
 	defer conn.Close()
 
-	databaseURL, err := url.Parse(settings.GetDatabaseUrl())
+	rawDatabaseURL, err := samplersettings.DatabaseURL()
 	if err != nil {
-		return errors.New("database_url is not a URL")
+		return err
+	}
+	databaseURL, err := url.Parse(rawDatabaseURL)
+	if err != nil {
+		return fmt.Errorf("%s is not a URL", samplersettings.DatabaseURLEnv)
 	}
 	query := databaseURL.Query()
 	query.Set("application_name", "sampler-"+command)

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -11,8 +12,16 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 )
 
-// databaseURLEnv overrides the settings file's database_url with the Secret-backed URL.
-const databaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+// DatabaseURLEnv holds the Sampler's database URL, from a Secret; the settings file never does.
+const DatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+
+// DatabaseURL reads the database URL from DatabaseURLEnv, which must be set.
+func DatabaseURL() (string, error) {
+	if value := os.Getenv(DatabaseURLEnv); value != "" {
+		return value, nil
+	}
+	return "", fmt.Errorf("%s is required", DatabaseURLEnv)
+}
 
 // Settings is the settings file (agentplane/sampler/config.proto), never nil. The wrapper holds no state of its own; it
 // adds the derived accessors: fallbacks between settings, durations, and the Sampler's event-block defaults.
@@ -39,14 +48,11 @@ func (s Settings) ExportCoalesceEntries() int {
 	return int(s.GetHistoryExportCoalesceEntries())
 }
 
-// LoadSettings reads the settings file at path, lets the environment supply database_url, and checks the result.
+// LoadSettings reads the settings file at path and checks it.
 func LoadSettings(path string) (Settings, error) {
 	config := &samplerconfig.Settings{}
 	if err := protosettings.Decode(path, config); err != nil {
 		return Settings{}, err
-	}
-	if databaseURL, ok := os.LookupEnv(databaseURLEnv); ok {
-		config.DatabaseUrl = &databaseURL
 	}
 	return New(config)
 }

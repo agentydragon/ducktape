@@ -125,9 +125,9 @@ Anthropic methods require exactly one of `credential` or `credential_file`;
 field set. [`config.proto`](config.proto) is the settings schema; its protovalidate rules and the
 Go checks in `internal/settings` reject invalid settings, and unknown keys are logged as warnings.
 The service reads credential files before each request so projected service-account tokens can
-rotate. `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`
-overrides `database_url` in the JSON settings, so database credentials can stay in a Secret-backed
-environment variable. Gateway mode requires `gateway.target` and the sampler service SVID in `gateway.tls`. The sampler uses one generated `Executor` client for its Gateway and direct
+rotate. The database URL is not a setting: the service and its maintenance commands read it only
+from `AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`, a Secret-backed environment variable, and refuse to start
+without it. Gateway mode requires `gateway.target` and the sampler service SVID in `gateway.tls`. The sampler uses one generated `Executor` client for its Gateway and direct
 local-test targets. It keeps one `OpenSession` gRPC stream to Runner and sends process and file
 operations as typed unary RPCs. Runner owns the connection to Codex's exec-server; the gRPC stream
 is not the Codex session itself. Closing the stream releases that adapter connection without

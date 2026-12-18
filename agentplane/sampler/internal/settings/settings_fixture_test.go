@@ -23,7 +23,6 @@ func fixtureConfig() *samplerconfig.Settings {
 				Auth:    testsupport.AnthropicAPIKeyAuth("test-anthropic-key"),
 			},
 		},
-		DatabaseUrl: proto.String("postgresql://fixture.invalid/sampler"),
 		ListenTls: &peertlsconfig.ServerTLSListener{
 			Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"),
 		},

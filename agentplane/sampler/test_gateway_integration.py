@@ -283,7 +283,6 @@ async def gateway_stack(
                 )
                 await environments.wait_for_runner(remote, sandbox)
                 sampler_settings = settings(
-                    database_url,
                     endpoint.origin,
                     None,
                     "/opt/codex/bin/codex",
@@ -299,7 +298,7 @@ async def gateway_stack(
                 sampler_settings.environment_namespace = sandbox.destination.target.namespace
                 sampler_settings.event_block_v2_writes = True
                 async with (
-                    go_sampler(sampler_settings, undeclared_outputs_dir()) as stub,
+                    go_sampler(sampler_settings, undeclared_outputs_dir(), database_url) as stub,
                     run_dispatcher(
                         environments,
                         policy_controller,

@@ -56,7 +56,6 @@ func fixtureSettings() samplersettings.Settings {
 		Connections: map[string]*samplerconfig.Connection{"provider": {
 			BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential"),
 		}},
-		DatabaseUrl: proto.String("postgresql://fixture.invalid/sampler"),
 		ListenTls: &peertlsconfig.ServerTLSListener{
 			Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"), ClientCaFile: proto.String("/fixture/ca.crt"),
 		},

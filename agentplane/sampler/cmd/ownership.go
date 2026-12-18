@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/postgres"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/ownershiprewrite"
+	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 )
 
 // runOwnershipCommand handles the central sampler image's one-off ownership subcommands. The
@@ -48,9 +49,9 @@ func runOwnershipCommand(ctx context.Context, args []string, stdout io.Writer) (
 		return true, errors.New("--manifest is required for forward and reverse")
 	}
 
-	databaseURL := strings.TrimSpace(os.Getenv(samplerDatabaseURLEnv))
+	databaseURL := strings.TrimSpace(os.Getenv(samplersettings.DatabaseURLEnv))
 	if databaseURL == "" {
-		return true, fmt.Errorf("%s is required", samplerDatabaseURLEnv)
+		return true, fmt.Errorf("%s is required", samplersettings.DatabaseURLEnv)
 	}
 	db, err := postgres.Open(ctx, databaseURL, 1, 1)
 	if err != nil {

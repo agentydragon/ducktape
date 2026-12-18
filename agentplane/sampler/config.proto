@@ -1,4 +1,5 @@
-// The central Sampler's settings file (JSON). AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL overrides database_url.
+// The central Sampler's settings file (JSON). The database URL is not a setting: the Secret-backed
+// AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL supplies it.
 // URL shapes, the direct executor address, the deprecated context_compatibility_groups, extra headers, chat compaction
 // templates, peer TLS details and time.Duration overflow are checked in Go (settings.Load).
 // Renaming or removing a field breaks files written for the other release: add the new field, move writers, then remove the old one.
@@ -98,11 +99,9 @@ message Settings {
   ];
   agentplane.net.peertls.ClientTLS history_tls = 2;
   Actions actions = 4;
-  // From this file or the environment, which wins.
-  string database_url = 5 [
-    (buf.validate.field).required = true,
-    (buf.validate.field).string.min_len = 1
-  ];
+  // The database URL comes only from AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL.
+  reserved 5;
+  reserved database_url;
   // gRPC health-only plaintext listener.
   string health_listen = 6 [
     default = ":8081",

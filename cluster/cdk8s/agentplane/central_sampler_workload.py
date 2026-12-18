@@ -141,7 +141,7 @@ class CentralSampler(Construct):
             self,
             "settings",
             metadata=ApiObjectMetadata(name=f"{central_sampler.NAME}-settings", namespace=namespace),
-            content=json_config(settings, waive_required={"database_url"}),
+            content=json_config(settings),
             path="/etc/agentplane-central-sampler/settings.json",
         )
         workload = add_service_workload(

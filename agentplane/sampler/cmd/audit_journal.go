@@ -39,9 +39,13 @@ func runAuditJournal(ctx context.Context, args []string) error {
 	if settings.HistoryTarget == nil {
 		return errors.New("sampler settings must name history_target")
 	}
-	samplerURL, err := auditDatabaseURL(settings.GetDatabaseUrl(), "sampler-journal-audit")
+	databaseURL, err := samplersettings.DatabaseURL()
 	if err != nil {
-		return errors.New("sampler database_url is not a URL")
+		return err
+	}
+	samplerURL, err := auditDatabaseURL(databaseURL, "sampler-journal-audit")
+	if err != nil {
+		return fmt.Errorf("%s is not a URL", samplersettings.DatabaseURLEnv)
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, settings.DatabaseOperationTimeout())
 	defer cancel()

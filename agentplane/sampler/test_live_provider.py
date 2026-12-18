@@ -34,9 +34,7 @@ async def test_agent_runs_a_nested_command_and_continues(
     database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ["OPENAI_MODEL"]
-    base = settings(
-        database_url, "https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-    )
+    base = settings("https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
     config = with_fields(
         base,
         models={
@@ -60,7 +58,7 @@ async def test_agent_runs_a_nested_command_and_continues(
     request = create_request(tmp_path)
     request.spec.model = model
     request.spec.reasoning_effort = EFFORT
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,

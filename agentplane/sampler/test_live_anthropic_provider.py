@@ -177,9 +177,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
     database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
-    base = settings(
-        database_url, "https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-    )
+    base = settings("https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
     config = anthropic_settings(
         base,
         model,
@@ -199,7 +197,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
     third_marker = f"ANTHROPIC_THIRD_{uuid4().hex}"
     resumed_marker = f"ANTHROPIC_RESUMED_{uuid4().hex}"
 
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,
@@ -335,7 +333,7 @@ async def test_live_anthropic_exec_compaction_restart_and_signed_thinking_replay
         assert compaction_block["signature"]
         assert compact_response.get("stop_reason") == "compaction"
 
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await submit_input(
             stub,
             session_id=request.session_id,
@@ -407,16 +405,14 @@ async def test_live_anthropic_prompt_cache_survives_effort_change(
     database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
-    base = settings(
-        database_url, "https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-    )
+    base = settings("https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
     config = anthropic_settings(base, model, max_tokens=2048, prompt_cache=True, per_message_effort=True)
     request = create_request(tmp_path)
     request.spec.model = ROUTE
     request.spec.reasoning_effort = "low"
     markers = [f"ANTHROPIC_CACHE_TURN_{index}_{uuid4().hex}" for index in range(1, 4)]
 
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub, request.session_id, "cache-first", f"{markers[0]}: reply READY.", timeout_s=FOLLOW_SECONDS
@@ -479,9 +475,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
     database_url: str, store: Store, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path
 ) -> None:
     model = os.environ.get("ANTHROPIC_MODEL", DEFAULT_MODEL)
-    base = settings(
-        database_url, "https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-    )
+    base = settings("https://unused.invalid", execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
     config = anthropic_settings(
         base,
         model,
@@ -497,7 +491,7 @@ async def test_live_anthropic_automatic_compaction_resumes_sampling(
     recall_marker = f"ANTHROPIC_AUTO_COMPACT_RECALL_{uuid4().hex}"
     stable_filler = "stable maple reference " * 2048
 
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         first = await submit(
             stub,

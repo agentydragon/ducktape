@@ -131,7 +131,6 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"missing namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = nil }, "environment_namespace", "required"},
 		{"invalid namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String("Upper") }, "environment_namespace", "string.pattern"},
 		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
-		{"missing database", func(c *samplerconfig.Settings) { c.DatabaseUrl = nil }, "database_url", "required"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
 		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
 		{"missing TLS listener", func(c *samplerconfig.Settings) { c.ListenTls = nil }, "listen_tls", "required"},
@@ -752,9 +751,8 @@ func TestProviderClientsReuseConnectionsAcrossRequests(t *testing.T) {
 	}
 }
 
-func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
+func TestLoadSettingsReadsTheFile(t *testing.T) {
 	config := fixtureConfig()
-	config.DatabaseUrl = nil
 	encoded, err := protojson.MarshalOptions{UseProtoNames: true}.Marshal(config)
 	if err != nil {
 		t.Fatal(err)
@@ -773,24 +771,25 @@ func TestLoadSettingsReadsTheFileAndTheDatabaseURLEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("without database_url", func(t *testing.T) {
-		_, err := LoadSettings(path)
-		fields, rules := validationError(t, err)
-		if !slices.Contains(fields, "database_url") || !slices.Contains(rules, "required") {
-			t.Fatalf("fields %v rules %v, want database_url required", fields, rules)
-		}
-	})
-	t.Run("from the environment", func(t *testing.T) {
-		want := "postgresql://rotated-user:rotated-password@database.invalid/sampler"
-		t.Setenv(databaseURLEnv, want)
-		got, err := LoadSettings(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got.GetDatabaseUrl() != want || got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
-			t.Fatalf("loaded %v", got.Settings)
-		}
-	})
+	got, err := LoadSettings(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GetHealthListen() != ":8081" || !proto.Equal(got.GetModels()["test-model"], responsesModel()) {
+		t.Fatalf("loaded %v", got.Settings)
+	}
+}
+
+func TestDatabaseURLComesOnlyFromTheEnvironment(t *testing.T) {
+	t.Setenv(DatabaseURLEnv, "")
+	if _, err := DatabaseURL(); err == nil || !strings.Contains(err.Error(), DatabaseURLEnv) {
+		t.Fatalf("an unset database URL: %v; want an error naming %s", err, DatabaseURLEnv)
+	}
+	want := "postgresql://test-user:test-password@database.invalid/sampler"
+	t.Setenv(DatabaseURLEnv, want)
+	if got, err := DatabaseURL(); err != nil || got != want {
+		t.Fatalf("DatabaseURL() = %q, %v; want %q", got, err, want)
+	}
 }
 
 func TestRequiredDurations(t *testing.T) {

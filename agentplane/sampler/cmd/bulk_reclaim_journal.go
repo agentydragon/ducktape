@@ -56,7 +56,11 @@ func runBulkReclaimJournal(ctx context.Context, args []string) error {
 	if o.Destination == "" {
 		return errors.New("sampler settings must name history_target")
 	}
-	url, err := auditDatabaseURL(settings.GetDatabaseUrl(), "sampler-bulk-reclaim-journal")
+	databaseURL, err := samplersettings.DatabaseURL()
+	if err != nil {
+		return err
+	}
+	url, err := auditDatabaseURL(databaseURL, "sampler-bulk-reclaim-journal")
 	if err != nil {
 		return err
 	}

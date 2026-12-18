@@ -9,8 +9,8 @@ Sampler needs to read `sampler_journal_protection` to find the local journal flo
 entries have been reclaimed. The [staging diagnostic reader](../../../cluster/cdk8s/agentplane/reader_tables.py)
 does not include that table.
 The History database URL is supplied only through the environment; it is not accepted as a flag or
-written to logs. The Sampler URL comes from the existing Sampler settings file or
-`AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL` override.
+written to logs. The Sampler URL comes only from
+`AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL`.
 
 ```bash
 export AGENTPLANE_HISTORY_DATABASE_URL='postgres://…'

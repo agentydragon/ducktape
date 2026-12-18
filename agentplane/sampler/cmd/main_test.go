@@ -76,7 +76,6 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"environment_namespace": "fixture",
 		"models": {"route": {"connection": "provider", "provider_model": "model", "api": "responses", "responses": {"dialect": "lite"}, "exec_encoding": "freeform", "reasoning_efforts": ["high"]}},
 		"connections": {"provider": {"base_url": "https://provider.invalid", "auth": {"bearer": {"credential": "fixture-secret"}}}},
-		"database_url": "postgresql://user:secret@db.invalid/sampler",
 		"listen_tls": {"listen": "127.0.0.1:8083", "cert_file": "/fixture/tls.crt", "key_file": "/fixture/tls.key"},
 		"code_mode_host": "/usr/local/bin/codex-code-mode-host",
 		"executor_codex": "/usr/local/bin/codex",
@@ -101,7 +100,7 @@ func TestStartupFailurePreservesCancellation(t *testing.T) {
 }
 
 func TestOwnershipCommandParsesMaintenanceModesBeforeOpeningDatabase(t *testing.T) {
-	t.Setenv(samplerDatabaseURLEnv, "")
+	t.Setenv(samplersettings.DatabaseURLEnv, "")
 	tests := []struct {
 		args []string
 		want string
@@ -129,7 +128,7 @@ func TestOwnershipCommandParsesMaintenanceModesBeforeOpeningDatabase(t *testing.
 }
 
 func TestCompactJournalRequiresScopeAndMode(t *testing.T) {
-	t.Setenv(samplerDatabaseURLEnv, "")
+	t.Setenv(samplersettings.DatabaseURLEnv, "")
 	for _, args := range [][]string{
 		{},
 		{"--all"},
@@ -143,7 +142,7 @@ func TestCompactJournalRequiresScopeAndMode(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{{"--session", "one", "--dry-run"}, {"--all", "--apply"}} {
-		if err := runCompactJournal(t.Context(), args); err == nil || !strings.Contains(err.Error(), samplerDatabaseURLEnv) {
+		if err := runCompactJournal(t.Context(), args); err == nil || !strings.Contains(err.Error(), samplersettings.DatabaseURLEnv) {
 			t.Errorf("compact-journal %v: got %v, want missing database URL", args, err)
 		}
 	}
@@ -155,7 +154,7 @@ func TestCompactJournalRequiresScopeAndMode(t *testing.T) {
 }
 
 func TestCompactJournalRejectsExplicitInvalidLimitsBeforeConnecting(t *testing.T) {
-	t.Setenv(samplerDatabaseURLEnv, "")
+	t.Setenv(samplersettings.DatabaseURLEnv, "")
 	for _, args := range [][]string{
 		{"--max-blocks-per-txn=0"},
 		{"--lock-wait=0", "--lock-hold=0"},
@@ -164,24 +163,24 @@ func TestCompactJournalRejectsExplicitInvalidLimitsBeforeConnecting(t *testing.T
 		{"--retry-delay=-1s"},
 	} {
 		err := runCompactJournal(t.Context(), append([]string{"--all", "--dry-run"}, args...))
-		if err == nil || strings.Contains(err.Error(), samplerDatabaseURLEnv) {
+		if err == nil || strings.Contains(err.Error(), samplersettings.DatabaseURLEnv) {
 			t.Errorf("compact-journal %v: expected invalid limits before database access, got %v", args, err)
 		}
 	}
 }
 
 func TestVerifyJournalRejectsArgumentsAndRequiresDatabaseURL(t *testing.T) {
-	t.Setenv(samplerDatabaseURLEnv, "")
+	t.Setenv(samplersettings.DatabaseURLEnv, "")
 	if err := runVerifyJournal(t.Context(), []string{"--all"}); err == nil || err.Error() != "verify-journal does not accept arguments" {
 		t.Fatalf("verify-journal argument error=%v", err)
 	}
-	if err := runVerifyJournal(t.Context(), nil); err == nil || !strings.Contains(err.Error(), samplerDatabaseURLEnv) {
+	if err := runVerifyJournal(t.Context(), nil); err == nil || !strings.Contains(err.Error(), samplersettings.DatabaseURLEnv) {
 		t.Fatalf("verify-journal missing database error=%v", err)
 	}
 }
 
 func TestJournalDatabaseErrorOmitsConnectionString(t *testing.T) {
-	t.Setenv(samplerDatabaseURLEnv, "postgresql+asyncpg://user:secret@localhost/%zz")
+	t.Setenv(samplersettings.DatabaseURLEnv, "postgresql+asyncpg://user:secret@localhost/%zz")
 	err := runVerifyJournal(t.Context(), nil)
 	if err == nil || !strings.Contains(err.Error(), "open sampler database") || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("expected a redacted database connection error, got %v", err)
