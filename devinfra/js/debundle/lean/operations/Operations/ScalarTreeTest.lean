@@ -1,5 +1,6 @@
 module
 
+import Operations.ScalarJoined
 import Operations.ScalarTree
 import EsmSplit.CoreJS.Machine
 
@@ -29,13 +30,16 @@ private def redirect (p : ESTree.Program) : ESTree.Program :=
 private def suite (root : System.FilePath) : IO Unit := do
   let fixture ← IO.ofExcept prepare
   let p := fixture.plan
+  let run := fun out work fuel => stage p out work fun tree physical => do
+    let verified ← ScalarJoined.verify p.initialized p.applied fuel tree physical
+    unless (← result verified.program) == .num 14 do throw "wrong staged result"
   let good := root / "good"
-  IO.ofExcept (← stage p good (root / "good-work") fun _ physical => do
-    let actual := realized p physical
-    let ⟨q, _, _⟩ ← actual.output
-    unless (← result q) == .num 14 do throw "wrong staged result"
-    pure ())
+  IO.ofExcept (← run good (root / "good-work") 128)
   unless ← (good / entry).pathExists do throw (IO.userError "missing promoted entry")
+  let short := root / "short"
+  let .error "machine evaluation exhausted" ← run short (root / "short-work") 1 |
+    throw (IO.userError "expected startup refusal before promotion")
+  if ← short.pathExists then throw (IO.userError "exhausted startup was promoted")
   -- Redirect the emitter input before writing. The files agree with that input,
   -- but GraphRealization must compare them with the unchanged p.final.
   let bad := root / "bad"
