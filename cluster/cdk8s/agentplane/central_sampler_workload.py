@@ -101,6 +101,7 @@ class CentralSampler(Construct):
             logs=_LOGS_PATH,
             history_target=self.history_ingress.authority,
             history_tls=workload_tls.service_client_tls(HISTORY_SERVICE_URI, client_uri=CENTRAL_SAMPLER_URI),
+            runtime_gateway_default=env.executor_gateway_default or None,
             runtime_gateway_canary_uids=env.executor_gateway_canaries,
             gateway=config_pb2.Gateway(
                 target=environment_service.environments_service(namespace).authority,

@@ -6173,7 +6173,8 @@ data:
           "key_file": "/run/agentplane/workload-tls/tls.key",
           "client_uri": "spiffe://agentplane/central-sampler"
         }
-      }
+      },
+      "runtime_gateway_default": true
     }
 immutable: false
 ---
