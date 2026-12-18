@@ -20,8 +20,9 @@ The operator listed the directions without ranking them.
   credentials, dynamic tools and optional Langfuse export
 - [Background compaction](../sampler/plans/background_compaction.md) — summarize a prefix
   while the sampler continues to append turns
-- [Incremental Responses continuation](../sampler/plans/responses_continuation.md) — send only
-  new items like Codex: HTTP for stored routes, WebSocket for the subscription route
+- [Incremental provider input](../sampler/plans/incremental_input.md) — send only new items
+  like Codex: Responses over HTTP for stored routes, WebSocket for the subscription route, and
+  Anthropic message threads
 - [Central sampler workflow gaps](../sampler/plans/codex_parity.md) — concrete reliability
   regressions and remaining delegation usability/exposure, followed by Codex feature candidates
 - [Service and storage boundary review](service_and_storage_boundaries.md) — which records need

@@ -818,7 +818,8 @@ provider to store a response does not by itself shorten the next request or remo
 
 A route can set [`responses.store`](../sampler/config.proto); none does on staging. Confirm the
 deployment permits provider retention of earlier turns before opting in. Continuation work is
-tracked in the [continuation plan](../sampler/plans/responses_continuation.md).
+tracked in the [incremental input plan](../sampler/plans/incremental_input.md), as is
+[Anthropic's equivalent](../sampler/plans/incremental_input.md#anthropic-message-threads).
 
 Compare [Responses WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
 on direct and subscription routes. The pinned CLIProxyAPI Codex
@@ -835,22 +836,6 @@ Test a tool round trip using only the new items and the last response ID. Compar
 actually forwarded upstream, returned usage detail and retained bytes with a full replay.
 Keep enough local state to send a complete request after a reconnect, compaction or route change.
 Only retry an outstanding call if its outcome is known to permit replay.
-
-### Anthropic Message Threads
-
-[Sampler](../sampler/providers/anthropic/anthropic.go) sends the full `messages` array.
-Its `diagnostics.previous_message_id` only explains prompt cache misses.
-Anthropic's [Message Threads beta](https://github.com/anthropics/anthropic-sdk-python/blob/4bc3abba437360599a7e86dd275b05ab2ab59980/src/anthropic/types/beta/message_create_params.py#L290-L297)
-holds conversation state on the server. With [`message-threads-2026-08-12`](https://github.com/anthropics/anthropic-sdk-python/blob/4bc3abba437360599a7e86dd275b05ab2ab59980/src/anthropic/lib/threads/_thread_state.py#L584-L587),
-send `thread.type: create` with the initial history, system prompt and tools. Continue with
-`thread.type: continue`, `thread.previous_message_id` and only new messages. Omit `system` and
-`tools` on continuation.
-
-Check the direct route's retention policy, supported models and compatibility with thinking
-and compaction. Use synthetic messages to compare a streamed tool call and its result against
-full replay. Keep enough local state to start a new thread after compaction or expiry.
-Distinguish a missing thread from a continuation already in flight or accepted. Never retry an
-uncertain effect just because the thread cannot continue.
 
 ### Share bodies across events and projections
 
