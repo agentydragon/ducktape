@@ -6,7 +6,7 @@ What `//devinfra/js/debundle/lean:operations` guarantees for an accepted run. Be
 
 Input: the chunks of one captured deployment and either a log of operations (moves, batches, renames) or an authored selector spec resolved against those chunks. Output: readable JavaScript modules at the paths the operations name. A reviewer can start at an output such as `settings/store.js`, find the source units it owns, and see which check admitted each changed binding or evaluation boundary.
 
-The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. If a client can request another chunk after startup, the target covers that request's observable behavior within the declared contract. That needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md). Deployment-level evidence not yet met: [operations PLAN § Deployment-level evidence](operations/PLAN.md#deployment-level-evidence).
+The deployment also defines which public entry URLs clients may use, how their imports resolve, and which loader or host assumptions the claim needs. A claim about a later chunk request needs evidence beyond equality of the two initialization runs. [Public clients and deployment realization](docs/import_guarantees.md). Deployment-level evidence not yet met: [operations PLAN § Deployment-level evidence](operations/PLAN.md#deployment-level-evidence).
 
 ### The author chooses the placement
 
@@ -27,6 +27,15 @@ A prefix ending at an unmodeled operation is useful as a diagnostic, but is **in
 **Default publication gate.** The CLI requires `all-outcomes` for the final layout and a typed witness that the original entry returns normally in a modeled world satisfying the selected host premises. Exact equivalence transfers that execution, including its final state, to the candidate. The stock CLI executes the static dependency graph in the reference world. A deployment runner can supply its own admitted world and execution witness. An unsupported operation, an uncaught throw, exhausted fuel, a wall-clock timeout or missing host evidence prevents certification. File-output mode also reparses the emitted tree before publication. The verdict records the mode, final proof strength and successful startup certificate.
 
 `--placement-only` explicitly requests the exploratory contract described below. It can publish a placement preview with a weaker guarantee or an incomplete reference execution. The Bazel rule defaults to certified publication. [Certified startup](operations/README.md#certified-startup)
+
+### Extending the guarantee
+
+[Client-interaction equivalence](operations/PLAN.md#research-client-interaction-equivalence)
+is a research objective. It does not gate certified startup. Extend coverage
+one claim at a time, stating which calls, replies and observations the
+proof covers. A stronger claim needs its own evidence on the installed
+output before the verdict can advertise it. Keep the existing checks for
+every guarantee already offered.
 
 ### Contiguous modules are not a requirement
 
