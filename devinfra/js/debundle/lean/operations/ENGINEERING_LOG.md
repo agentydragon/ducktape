@@ -5,6 +5,23 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: strict splits and the isolated writer
+
+At [1c17a10249f6](https://github.com/agentydragon/ducktape/commit/1c17a10249f6e181c2e8edc3d383f5a83254d4a7),
+75 of 75 distinct test targets passed without cached test results:
+[26 including all nine complete bundles](https://app.buildbuddy.io/invocation/792b63f7-ecf6-4b18-ad84-12fb43b68b25)
+and [49 more](https://app.buildbuddy.io/invocation/0f733234-8ac2-4d2f-97ce-e8417528de43).
+The [library tests](../integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles)
+checked startup and consumer behavior under the [recorded assumptions](PLAN.md#next-evidence-for-the-browser-free-milestone).
+They did not repeat the source ownership audits.
+
+A separate review found that 8 of 9 safe layouts published and all 5 unsafe
+layouts were refused. The [failed positive](https://app.buildbuddy.io/invocation/b479da27-1703-412b-8706-6f1e66293205)
+is outside the 75: moving only `write` away from `const initial = 1`
+should preserve both the `TypeError` on assignment and the value 1.
+With a mutable binding the assignment succeeds, so the same split must
+still fail. Keep the [exit criteria](PLAN.md#exit-criteria) open.
+
 ## 2026-12-17: where the remaining work joins
 
 [Reusing conversions](https://github.com/agentydragon/ducktape/pull/26193)
