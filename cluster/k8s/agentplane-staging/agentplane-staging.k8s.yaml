@@ -15170,9 +15170,6 @@ data:
         client_uri: spiffe://agentplane/notifications
       target: sessions.agentplane-staging.svc.cluster.local:8080
       request_timeout: 15s
-    quotas:
-      sessions_per_account: 64
-      active_subscriptions_per_session: 64
     host: 0.0.0.0
     rpc:
       listen_address: 0.0.0.0:8080
