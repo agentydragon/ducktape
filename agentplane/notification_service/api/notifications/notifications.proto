@@ -1,5 +1,4 @@
-// The Notification Service's workload API: subscriptions that deliver events from a source into a Session's
-// mailbox, and the watch of their status.
+// Shared subscription messages and read-only source diagnostics.
 syntax = "proto3";
 
 package agentplane.notification_service;
@@ -7,56 +6,8 @@ package agentplane.notification_service;
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
-// Callers are workloads. Every call acts for the caller's ServiceAccount, which its workloads share, and only on
-// what that account owns: a subscription that exists but belongs to another account answers `NOT_FOUND`, as a
-// missing one does. The configured app account can also read subscription diagnostics across the namespace. The
-// HTTP annotations define the integration app's generated browser facade over gRPC. `agentplane notifications`
-// uses generated gRPC for workload operations; the service itself serves no HTTP workload API. Keep these
-// annotations for the App gateway even though direct HTTP workload clients are no longer served here.
-//
-// An error carries the gRPC status code that names it. `INVALID_ARGUMENT` is a malformed or out-of-range request,
-// `NOT_FOUND` a missing or unowned resource, `PERMISSION_DENIED` a source the account may not follow,
-// `ALREADY_EXISTS` a creation key reused for other arguments, `ABORTED` a renewal on a stale `version`,
-// `RESOURCE_EXHAUSTED` a quota, and `UNAVAILABLE` the service's backend or
-// a source being down; a GitHub rate limit also carries `google.rpc.RetryInfo`.
+// Subscription management belongs to the Session Dispatcher.
 service Notifications {
-  // Subscribes a Session to a source. The Session's events are appended to its mailbox in the Session Dispatcher.
-  //
-  // `session_id` must have a Dispatcher Session whose exact Sandbox UID belongs to the caller and whose Runtime
-  // currently holds the Session, else `NOT_FOUND`. Direct Runtime-only Sessions have no Dispatcher resource.
-  // A creation is identified by `idempotency_key` within the Session: an identical retry answers with
-  // the same subscription, the key reused for other arguments fails `ALREADY_EXISTS`, and the key of a cancelled
-  // subscription answers with that cancelled subscription rather than creating a replacement. An Action request
-  // source must belong to the caller, else `PERMISSION_DENIED`; so must a GitHub repository the service's
-  // GitHub App can read.
-  rpc CreateSubscription(CreateSubscriptionRequest) returns (CreateSubscriptionResponse) {
-    option (google.api.http) = {post: "/v1/subscriptions" body: "*"};
-  }
-
-  // The caller's subscriptions in `id` order, in pages of 128. Continue with `after_id` set to the last
-  // subscription's `id`; a page of fewer than 128 is the last.
-  rpc ListSubscriptions(ListSubscriptionsRequest) returns (ListSubscriptionsResponse) {
-    option (google.api.http) = {get: "/v1/subscriptions"};
-  }
-
-  // One subscription, with its source failures and expiry.
-  rpc GetSubscription(GetSubscriptionRequest) returns (GetSubscriptionResponse) {
-    option (google.api.http) = {get: "/v1/subscriptions/{subscription_id}"};
-  }
-
-  // Extends a subscription to `lifetime_days` from now, up to 30. `version` must be the one last read, else
-  // `ABORTED`, which is also the answer for a cancelled subscription. Renewing an expired subscription takes an active slot and is subject to the same quota
-  // as creating one.
-  rpc RenewSubscription(RenewSubscriptionRequest) returns (RenewSubscriptionResponse) {
-    option (google.api.http) = {patch: "/v1/subscriptions/{subscription_id}" body: "*"};
-  }
-
-  // Cancels a subscription; cancelling a cancelled one answers with it. Entries it already delivered stay in the Session's mailbox, and cancelling never cancels an Action
-  // request.
-  rpc CancelSubscription(CancelSubscriptionRequest) returns (CancelSubscriptionResponse) {
-    option (google.api.http) = {delete: "/v1/subscriptions/{subscription_id}"};
-  }
-
   // Follow the Session's subscription status, including cancelled and expired subscriptions. The first frame
   // is a snapshot and subsequent frames are deltas.
   rpc WatchSubscriptions(WatchSubscriptionsRequest) returns (stream WatchSubscriptionsResponse) {
@@ -89,50 +40,6 @@ message CreateSubscriptionRequest {
   Source source = 4;
   // How long the subscription lasts, 1 to 30 days; 7 when absent.
   optional int32 lifetime_days = 5;
-}
-
-message CreateSubscriptionResponse {
-  Subscription subscription = 1;
-}
-
-message ListSubscriptionsRequest {
-  // A subscription `id` (UUID): only those after it.
-  optional string after_id = 1;
-}
-
-message ListSubscriptionsResponse {
-  repeated Subscription subscriptions = 1;
-}
-
-message GetSubscriptionRequest {
-  // UUID.
-  string subscription_id = 1;
-}
-
-message GetSubscriptionResponse {
-  Subscription subscription = 1;
-}
-
-message RenewSubscriptionRequest {
-  // UUID.
-  string subscription_id = 1;
-  // The subscription's current `version`.
-  int64 version = 2;
-  // The lifetime counted from now, 1 to 30 days; 7 when absent.
-  optional int32 lifetime_days = 3;
-}
-
-message RenewSubscriptionResponse {
-  Subscription subscription = 1;
-}
-
-message CancelSubscriptionRequest {
-  // UUID.
-  string subscription_id = 1;
-}
-
-message CancelSubscriptionResponse {
-  Subscription subscription = 1;
 }
 
 message WatchSubscriptionsRequest { string session_id = 1; }

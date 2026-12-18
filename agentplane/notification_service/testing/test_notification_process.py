@@ -6,7 +6,6 @@ import grpc
 import pytest_bazel
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
 
-from agentplane.notification_service.api.notifications import notifications_pb2, notifications_pb2_grpc
 from agentplane.notification_service.testing.notification_process import PROCESS_NAMESPACE, notification_process
 from agentplane.testing.tls import make_ca
 
@@ -21,7 +20,9 @@ async def test_python_process_rejects_legacy_list_and_stops(empty_postgres_url: 
         ) as notification,
         grpc.aio.secure_channel(notification.address, notification.caller_credentials) as channel,
     ):
-        stub = notifications_pb2_grpc.NotificationsStub(channel)
+        retired_list: grpc.aio.UnaryUnaryMultiCallable[bytes, bytes] = channel.unary_unary(
+            "/agentplane.notification_service.Notifications/ListSubscriptions"
+        )
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(30),
             wait=wait_fixed(0.05),
@@ -31,15 +32,12 @@ async def test_python_process_rejects_legacy_list_and_stops(empty_postgres_url: 
             with attempt:
                 assert notification.process.returncode is None, notification.stderr_path
                 try:
-                    await stub.ListSubscriptions(notifications_pb2.ListSubscriptionsRequest(), timeout=1)
+                    await retired_list(b"", timeout=1)
                 except grpc.aio.AioRpcError as exc:
-                    if exc.code() != grpc.StatusCode.FAILED_PRECONDITION:
+                    if exc.code() != grpc.StatusCode.UNIMPLEMENTED:
                         raise
-                    detail = exc.details()
                 else:
                     raise AssertionError("legacy API exposed the seeded subscription")
-        assert detail
-        assert "Session Dispatcher" in detail
     assert notification.process.returncode == 0
 
 

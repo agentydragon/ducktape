@@ -4,14 +4,12 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/api/notifications/notificationspb"
-	"google.golang.org/grpc/codes"
 )
 
-func TestLegacySubscriptionManagementRetired(t *testing.T) {
-	s := newServer(t)
-	_, err := s.owner.CreateSubscription(callContext(t), createRequest("retired"))
-	requireCode(t, err, codes.FailedPrecondition)
-	s.requireNoSubscribedSession(t)
+func TestNotificationsIsStreamingOnly(t *testing.T) {
+	if methods := notificationspb.Notifications_ServiceDesc.Methods; len(methods) != 0 {
+		t.Fatalf("unexpected unary endpoints: %v", methods)
+	}
 }
 
 func githubRequest(key string) *notificationspb.CreateSubscriptionRequest {

@@ -79,9 +79,11 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 
 	callCtx, stopCall := context.WithTimeout(t.Context(), noKubeCallDeadline)
 	defer stopCall()
-	_, err := notificationspb.NewNotificationsClient(connection).ListSubscriptions(callCtx,
-		&notificationspb.ListSubscriptionsRequest{})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("expected authenticated retired RPC: %v", err)
+	stream, err := notificationspb.NewNotificationsClient(connection).WatchSubscriptions(callCtx, &notificationspb.WatchSubscriptionsRequest{})
+	if err == nil {
+		_, err = stream.Recv()
+	}
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected authenticated watch validation: %v", err)
 	}
 }

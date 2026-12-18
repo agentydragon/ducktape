@@ -22,7 +22,7 @@ go_test(
     srcs = ["driver_test.go"],
     args = [
         "-test.v",
-        "-test.run=TestProductionNotificationProcessListsOwnedSubscription",
+        "-test.run=TestProductionNotificationProcessAuthenticatesWatch",
     ],
     embed = ["//agentplane/notification_service/cmd:main_lib"],
     importpath = "github.com/agentydragon/ducktape/agentplane/notification_service/cmd",
@@ -73,8 +73,6 @@ py_test(
         ":conftest",
         ":notification_process",
         "//:conftest",
-        "//agentplane/notification_service/api/notifications:notifications_pb2",
-        "//agentplane/notification_service/api/notifications:notifications_pb2_grpc",
         "//agentplane/testing:tls",
         "@pypi//grpcio",
         "@pypi//protobuf",  # keep: mypy follows generated protobuf interfaces

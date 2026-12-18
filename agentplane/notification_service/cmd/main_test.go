@@ -204,6 +204,16 @@ func checkHealth(t *testing.T, client healthpb.HealthClient, service string) (he
 	return response.GetStatus(), err
 }
 
+// An empty watch reaches argument validation only after workload authentication.
+func probeWatch(ctx context.Context, client notificationspb.NotificationsClient) error {
+	stream, err := client.WatchSubscriptions(ctx, &notificationspb.WatchSubscriptionsRequest{})
+	if err != nil {
+		return err
+	}
+	_, err = stream.Recv()
+	return err
+}
+
 func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 	service := start(t, nil)
 	for _, check := range []struct {
@@ -217,9 +227,8 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 	if _, err := checkHealth(t, service.health, "test-unknown-service"); status.Code(err) != codes.NotFound {
 		t.Errorf("health of an unknown service: %v", err)
 	}
-	// Workload admission precedes the retired API error.
-	if _, err := service.notifications.ListSubscriptions(asCaller(t, sandboxName), &notificationspb.ListSubscriptionsRequest{}); status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("list subscriptions: %v", err)
+	if err := probeWatch(asCaller(t, sandboxName), service.notifications); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("watch subscriptions: %v", err)
 	}
 	anonymous := asCaller(t, "")
 	for name, ctx := range map[string]context.Context{
@@ -227,9 +236,9 @@ func TestTheServiceAnswersHealthChecksAndCallsAndStopsWhenTold(t *testing.T) {
 		"unknown bearer":       metadata.AppendToOutgoingContext(anonymous, "authorization", "Bearer test-token-unknown"),
 		"workload plus bearer": metadata.AppendToOutgoingContext(asCaller(t, sandboxName), "authorization", "Bearer "+sandboxToken),
 	} {
-		_, err := service.notifications.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
+		err := probeWatch(ctx, service.notifications)
 		if status.Code(err) != codes.Unauthenticated {
-			t.Errorf("list subscriptions with %s: %v", name, err)
+			t.Errorf("watch subscriptions with %s: %v", name, err)
 		}
 	}
 	if err := service.stop(); !errors.Is(err, context.Canceled) {

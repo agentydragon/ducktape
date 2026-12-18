@@ -103,7 +103,7 @@ func processPolicy(t *testing.T, databaseURL, namespace string) *policyservice.F
 	)
 }
 
-func TestProductionNotificationProcessRejectsLegacyListAfterAuthentication(t *testing.T) {
+func TestProductionNotificationProcessAuthenticatesWatch(t *testing.T) {
 	database := processPostgres(t)
 	databaseURL := database.Clone(t)
 	if err := migrations.Up(t.Context(), postgres.Open(t, databaseURL)); err != nil {
@@ -151,44 +151,48 @@ func TestProductionNotificationProcessRejectsLegacyListAfterAuthentication(t *te
 		})
 		return notificationspb.NewNotificationsClient(connection)
 	}
-	list := func(client notificationspb.NotificationsClient, timeout time.Duration) (*notificationspb.ListSubscriptionsResponse, error) {
+	probe := func(client notificationspb.NotificationsClient, timeout time.Duration) error {
 		ctx, cancel := context.WithTimeout(t.Context(), timeout)
 		defer cancel()
-		return client.ListSubscriptions(ctx, &notificationspb.ListSubscriptionsRequest{})
+		stream, err := client.WatchSubscriptions(ctx, &notificationspb.WatchSubscriptionsRequest{})
+		if err == nil {
+			_, err = stream.Recv()
+		}
+		return err
 	}
 
 	client := connect(workload.URI)
 	deadline := time.Now().Add(20 * time.Second)
 	var lastErr error
 	for time.Now().Before(deadline) {
-		_, lastErr = list(client, 2*time.Second)
-		if status.Code(lastErr) == codes.FailedPrecondition {
+		lastErr = probe(client, 2*time.Second)
+		if status.Code(lastErr) == codes.InvalidArgument {
 			break
 		}
 		select {
 		case <-process.done:
-			t.Fatalf("Notification Service process exited before ListSubscriptions was admitted: %v; stderr artifact: %s", process.waitErr, process.stderrPath)
+			t.Fatalf("Notification Service process exited before WatchSubscriptions was admitted: %v; stderr artifact: %s", process.waitErr, process.stderrPath)
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	if status.Code(lastErr) != codes.FailedPrecondition {
-		t.Fatalf("ListSubscriptions over the caller SVID: %v; stderr artifact: %s", lastErr, process.stderrPath)
+	if status.Code(lastErr) != codes.InvalidArgument {
+		t.Fatalf("WatchSubscriptions over the caller SVID: %v; stderr artifact: %s", lastErr, process.stderrPath)
 	}
 
 	unknown, err := (workloadid.ID{Namespace: testNamespace, Name: "unknown-owner", CredentialID: workload.Record.Status.CredentialID}).URI()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := list(connect(unknown), 5*time.Second); status.Code(err) != codes.Unauthenticated {
+	if err := probe(connect(unknown), 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("an unrecorded trusted SVID got %v, want Unauthenticated", err)
 	}
 
 	rotatedURI := workload.Issue(t, strings.ReplaceAll(uuid.NewString(), "-", ""))
-	if _, err := list(client, 5*time.Second); status.Code(err) != codes.Unauthenticated {
+	if err := probe(client, 5*time.Second); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("rotated workload credential still accepted its old SVID: %v", err)
 	}
-	if _, err := list(connect(rotatedURI), 5*time.Second); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("ListSubscriptions with the rotated SVID: %v", err)
+	if err := probe(connect(rotatedURI), 5*time.Second); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("WatchSubscriptions with the rotated SVID: %v", err)
 	}
 }
 
@@ -272,7 +276,7 @@ func TestNotificationProcessDriver(t *testing.T) {
 	httpListener := listenertest.Loopback(t)
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// Announce the bound listener. The caller's first ListSubscriptions establishes service readiness.
+	// Announce the bound listener. The caller's first WatchSubscriptions establishes service readiness.
 	if err := json.NewEncoder(os.Stdout).Encode(processReady{Address: grpcListener.Addr().String(), Subscription: seeded}); err != nil {
 		t.Fatal(err)
 	}
