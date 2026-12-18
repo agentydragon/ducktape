@@ -68,7 +68,7 @@ func newHarness(t *testing.T) *harness {
 	if _, err := db.ExecContext(t.Context(), `TRUNCATE subscription CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	store := subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
+	store := subscriptionstore.New(db, transaction.New(db))
 	actions := &fakeProvider{}
 	return &harness{
 		db: db, store: store, actions: actions,
@@ -78,23 +78,24 @@ func newHarness(t *testing.T) *harness {
 
 func (h *harness) subscribe(t *testing.T) subscriptionstore.Subscription {
 	t.Helper()
-	subscription, err := h.store.Subscribe(t.Context(), testOwner, sourceadapter.Subscribe{
-		SessionID: "test-session", IdempotencyKey: "first",
-		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,
-	}, sourceadapter.ActionsAuthorization{})
-	if err != nil {
+	id := uuid.New()
+	source := sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()})
+	if err := h.store.Follow(t.Context(), id, testOwner, source, sourceadapter.ActionsAuthorization{}, time.Now().Add(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	return subscription
+	return h.subscription(t, id)
 }
 
 func (h *harness) subscription(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
 	t.Helper()
-	subscription, err := h.store.GetSubscription(t.Context(), testOwner, id)
+	subscription, err := h.store.ProviderSubscription(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return subscription
+	if subscription == nil {
+		t.Fatal("missing Dispatcher watch")
+	}
+	return *subscription
 }
 
 func (h *harness) sourceClaim(t *testing.T) subscriptionstore.Claim {

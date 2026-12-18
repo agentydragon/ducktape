@@ -71,7 +71,7 @@ func newHandler(db *sql.DB, configure func(*notificationconfig.GitHubApp, *notif
 		configure(settings, retention)
 	}
 	runner := transaction.New(db)
-	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64}), &mailboxtesting.Fake{}, publication.Adapter{}))
+	return New(settings, retention, testSecret, fanout.New(db, runner, subscriptionstore.New(db, runner), &mailboxtesting.Fake{}, publication.Adapter{}))
 }
 
 // serve is the URL of the route served over HTTP, as the facade serves it.

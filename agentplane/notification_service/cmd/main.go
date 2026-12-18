@@ -104,7 +104,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 	defer dispatcherConnection.Close()
 	dispatcher := dispatcherpb.NewSessionDispatcherClient(dispatcherConnection)
 	runner := transaction.New(db)
-	subscriptions := subscriptionstore.New(db, runner, c.quotas())
+	subscriptions := subscriptionstore.New(db, runner)
 	retryMetrics, err := subscriptions.RegisterMailboxRetryMetrics(otel.Meter("agentplane/notification_service/subscriptions"))
 	if err != nil {
 		return fmt.Errorf("initialize mailbox retry metrics: %w", err)

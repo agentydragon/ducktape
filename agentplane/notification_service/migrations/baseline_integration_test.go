@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
-	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
@@ -31,14 +32,10 @@ func cloneDatabase(t *testing.T) *sql.DB {
 	return db
 }
 
-func newStore(db *sql.DB) *subscriptionstore.Store {
-	return subscriptionstore.New(db, transaction.New(db), subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
-}
-
 func seedSubscription(t *testing.T, db *sql.DB, sessionID string) (subscriptionstore.Owner, subscriptionstore.Subscription) {
 	t.Helper()
 	owner := subscriptionstore.Owner{Identity: model.Identity{Name: "baseline-identity", UID: "baseline-identity-uid"}}
-	subscription, err := newStore(db).Subscribe(t.Context(), owner, sourceadapter.Subscribe{
+	subscription, err := legacytest.Default(db).Subscribe(t.Context(), owner, sourceadapter.Subscribe{
 		SessionID: sessionID, IdempotencyKey: "adoption-subscription",
 		Source: sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: uuid.New()}), LifetimeDays: 7,
 	}, sourceadapter.ActionsAuthorization{})

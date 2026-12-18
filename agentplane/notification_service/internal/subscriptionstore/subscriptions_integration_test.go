@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -16,9 +18,9 @@ import (
 	"github.com/google/uuid"
 )
 
-func requireQuota(t *testing.T, err error, quota Quota, limit int) {
+func requireQuota(t *testing.T, err error, quota legacytest.Quota, limit int) {
 	t.Helper()
-	var quotaErr *QuotaError
+	var quotaErr *legacytest.QuotaError
 	if !errors.As(err, &quotaErr) || quotaErr.Quota != quota || quotaErr.Limit != limit {
 		t.Fatalf("error = %v, want a quota error for %d, limit %d", err, quota, limit)
 	}
@@ -50,7 +52,7 @@ func TestOnlyActiveSubscriptionsConsumeSessionQuota(t *testing.T) {
 				}
 				extra := keyed("extra")
 				_, err := f.Subscribe(t.Context(), f.incarnation(), extra, sourceadapter.ActionsAuthorization{})
-				requireQuota(t, err, ActiveSubscriptionsPerSession, limit)
+				requireQuota(t, err, legacytest.ActiveSubscriptionsPerSession, limit)
 				// An idempotent replay and the renewal of an active subscription need no other slot.
 				requireEqual(t, f.subscribe(t, keyed("slot-0")), subscriptions[0])
 				renewed := f.renew(t, subscriptions[0].ID, 1, 7)
@@ -78,15 +80,15 @@ func TestOnlyActiveSubscriptionsConsumeSessionQuota(t *testing.T) {
 				requireEqual(t, f.subscribe(t, keyed("slot-0")), retained)
 				differing := keyed("slot-0")
 				differing.LifetimeDays = 30
-				if _, err := f.Subscribe(t.Context(), f.incarnation(), differing, sourceadapter.ActionsAuthorization{}); !errors.Is(err, ErrIdempotencyKeyReused) {
-					t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
+				if _, err := f.Subscribe(t.Context(), f.incarnation(), differing, sourceadapter.ActionsAuthorization{}); !errors.Is(err, legacytest.ErrIdempotencyKeyReused) {
+					t.Fatalf("error = %v, want legacytest.ErrIdempotencyKeyReused", err)
 				}
 				_, err = f.Subscribe(t.Context(), f.incarnation(), keyed("overflow"), sourceadapter.ActionsAuthorization{})
-				requireQuota(t, err, ActiveSubscriptionsPerSession, limit)
+				requireQuota(t, err, legacytest.ActiveSubscriptionsPerSession, limit)
 
 				if inactive == "expired" {
 					_, err := f.Renew(t.Context(), f.incarnation(), renewed.ID, retained.Version, 7)
-					requireQuota(t, err, ActiveSubscriptionsPerSession, limit)
+					requireQuota(t, err, legacytest.ActiveSubscriptionsPerSession, limit)
 					// A rejected revival leaves the old record and its version as they were.
 					requireEqual(t, f.get(t, renewed.ID), retained)
 					f.cancel(t, replacement.ID)
@@ -133,7 +135,7 @@ func TestCreationAndExpiredRenewalShareTheLastActiveSlot(t *testing.T) {
 	failures := 0
 	for _, err := range results {
 		if err != nil {
-			requireQuota(t, err, ActiveSubscriptionsPerSession, 64)
+			requireQuota(t, err, legacytest.ActiveSubscriptionsPerSession, 64)
 			failures++
 		}
 	}
@@ -154,7 +156,7 @@ func TestConfiguredSessionQuota(t *testing.T) {
 	second := first
 	second.SessionID = "second"
 	_, err := f.Subscribe(t.Context(), f.incarnation(), second, sourceadapter.ActionsAuthorization{})
-	requireQuota(t, err, SessionsPerAccount, 1)
+	requireQuota(t, err, legacytest.SessionsPerAccount, 1)
 	// A different Identity has its own capacity under the same configuration.
 	otherAccount := first
 	otherAccount.SessionID = uuid.NewString()
@@ -203,14 +205,14 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 	afterSequence := first
 	afterSequence.Source = sourceadapter.WrapActionsSource(model.ActionsSource{RequestID: first.Source.(sourceadapter.ActionsSource).RequestID, AfterSequence: 1})
 	for _, creation := range []sourceadapter.Subscribe{otherRequest, afterSequence} {
-		if _, err := f.Subscribe(t.Context(), f.incarnation(), creation, sourceadapter.ActionsAuthorization{}); !errors.Is(err, ErrIdempotencyKeyReused) {
-			t.Fatalf("error = %v, want ErrIdempotencyKeyReused", err)
+		if _, err := f.Subscribe(t.Context(), f.incarnation(), creation, sourceadapter.ActionsAuthorization{}); !errors.Is(err, legacytest.ErrIdempotencyKeyReused) {
+			t.Fatalf("error = %v, want legacytest.ErrIdempotencyKeyReused", err)
 		}
 	}
-	if _, err := f.GetSubscription(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, subscription.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := f.GetSubscription(t.Context(), Owner{Identity: model.Identity{Name: "other-identity", UID: "other-identity-uid"}}, subscription.ID); !errors.Is(err, legacytest.ErrNotFound) {
 		t.Fatalf("another account read the subscription: %v", err)
 	}
-	if _, err := f.GetSubscription(t.Context(), f.incarnation(), uuid.New()); !errors.Is(err, ErrNotFound) {
+	if _, err := f.GetSubscription(t.Context(), f.incarnation(), uuid.New()); !errors.Is(err, legacytest.ErrNotFound) {
 		t.Fatalf("an unknown subscription was found: %v", err)
 	}
 
@@ -223,8 +225,8 @@ func TestOwnerIdempotenceCancelAndVersion(t *testing.T) {
 	requireEqual(t, f.subscribe(t, first), renewed)
 	changed := first
 	changed.LifetimeDays = 30
-	if _, err := f.Subscribe(t.Context(), f.incarnation(), changed, sourceadapter.ActionsAuthorization{}); !errors.Is(err, ErrIdempotencyKeyReused) {
-		t.Fatalf("replay with renewal lifetime = %v, want ErrIdempotencyKeyReused", err)
+	if _, err := f.Subscribe(t.Context(), f.incarnation(), changed, sourceadapter.ActionsAuthorization{}); !errors.Is(err, legacytest.ErrIdempotencyKeyReused) {
+		t.Fatalf("replay with renewal lifetime = %v, want legacytest.ErrIdempotencyKeyReused", err)
 	}
 	if _, err := f.Renew(t.Context(), f.incarnation(), subscription.ID, 1, 7); !errors.Is(err, ErrVersionChanged) {
 		t.Fatalf("error = %v, want ErrVersionChanged", err)

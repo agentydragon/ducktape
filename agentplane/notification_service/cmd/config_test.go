@@ -134,9 +134,6 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	if s.GetHost() != "0.0.0.0" || s.GetRpc().GetListenAddress() != "0.0.0.0:8080" || s.GetHttpPort() != 8081 {
 		t.Errorf("listener or admission defaults: %v", s)
 	}
-	if quotas := c.quotas(); quotas.SessionsPerAccount != 64 || quotas.ActiveSubscriptionsPerSession != 64 {
-		t.Errorf("quota defaults: %+v", quotas)
-	}
 	if github := s.GetGithub(); durations.FactRetention(github) != 168*time.Hour || durations.RawBodyRetention(github) != 72*time.Hour ||
 		durations.FactsKeptIndefinitely(github) || durations.RawBodiesKeptIndefinitely(github) {
 		t.Errorf("retention defaults: %v", github)

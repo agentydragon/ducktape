@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/legacytest"
+
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
 
@@ -174,7 +176,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) restart() {
 	h.t.Helper()
 	runner := transaction.New(h.db)
-	h.store = subscriptionstore.New(h.db, runner, subscriptionstore.Quotas{SessionsPerAccount: 64, ActiveSubscriptionsPerSession: 64})
+	h.store = subscriptionstore.New(h.db, runner)
 	api, err := client.New(h.settings, fixture.KeyPEM())
 	if err != nil {
 		h.t.Fatal(err)
@@ -211,7 +213,7 @@ func (h *harness) follow(source githubmodel.Source, key string) subscriptionstor
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	subscription, err := h.store.Subscribe(h.t.Context(), testIncarnation, sourceadapter.Subscribe{
+	subscription, err := legacytest.Default(h.db).Subscribe(h.t.Context(), testIncarnation, sourceadapter.Subscribe{
 		SessionID: "session", IdempotencyKey: key, Source: sourceadapter.WrapGitHubSource(source), LifetimeDays: 7,
 	}, sourceadapter.GitHubAuthorization{Access: access})
 	if err != nil {
@@ -320,7 +322,7 @@ func (h *harness) entries(sessionID string) []fixture.Entry {
 
 func (h *harness) subscription(id uuid.UUID) subscriptionstore.Subscription {
 	h.t.Helper()
-	subscription, err := h.store.GetSubscription(h.t.Context(), testIncarnation, id)
+	subscription, err := legacytest.Default(h.db).GetSubscription(h.t.Context(), testIncarnation, id)
 	if err != nil {
 		h.t.Fatal(err)
 	}
