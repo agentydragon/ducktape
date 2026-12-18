@@ -79,6 +79,7 @@ func TestCompatibleTracksContinuationSemantics(t *testing.T) {
 		{"Anthropic thinking", anthropicModel, func(m *samplerconfig.Model) {
 			m.AnthropicMessages.Thinking = &samplerconfig.AnthropicThinking{Mode: &samplerconfig.AnthropicThinking_Disabled{Disabled: &samplerconfig.AnthropicDisabledThinking{}}}
 		}, true, false},
+		{"Anthropic message threads", anthropicModel, func(m *samplerconfig.Model) { m.AnthropicMessages.MessageThreads = proto.Bool(true) }, false, true},
 		{"chat compaction", chatModel, func(m *samplerconfig.Model) { m.ChatCompaction.KeepRecentTokens = proto.Int32(1024) }, true, false},
 		{"chat sampling", chatModel, func(m *samplerconfig.Model) { m.ChatSampling.TopK = proto.Int32(40) }, false, true},
 		{"API", chatModel, func(m *samplerconfig.Model) { m.Api = proto.String("responses") }, true, false},

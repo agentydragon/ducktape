@@ -10,6 +10,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/chatcompletions"
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
+	"google.golang.org/protobuf/proto"
 )
 
 // Native is one native API's request builder and stored-content codec. It composes the native
@@ -212,8 +213,18 @@ func (responsesNative) SameRouteSettings(current, target *samplerconfig.Model) b
 	return samplersettings.Dialect(current) == samplersettings.Dialect(target)
 }
 
+// `message_threads` changes how requests are sent, not what the retained context means.
 func (anthropicNative) SameRouteSettings(current, target *samplerconfig.Model) bool {
-	return samplersettings.SameEffect(current.GetAnthropicMessages(), target.GetAnthropicMessages())
+	return samplersettings.SameEffect(withoutThreads(current.GetAnthropicMessages()), withoutThreads(target.GetAnthropicMessages()))
+}
+
+func withoutThreads(config *samplerconfig.AnthropicMessages) *samplerconfig.AnthropicMessages {
+	if config == nil {
+		return nil
+	}
+	config = proto.CloneOf(config)
+	config.MessageThreads = nil
+	return config
 }
 
 func (chatNative) SameRouteSettings(current, target *samplerconfig.Model) bool {

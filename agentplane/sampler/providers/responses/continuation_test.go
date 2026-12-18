@@ -3,6 +3,8 @@ package responses
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/continuation"
 )
 
 const continuationRoute = "test-route"
@@ -20,11 +22,11 @@ const (
 )
 
 func TestContinuationSendsOnlyItemsAfterThePreviousResponse(t *testing.T) {
-	continuation, err := NewContinuation(continuationRoute, []byte(firstRequest), []json.RawMessage{json.RawMessage(firstOutput)}, "test-response")
+	previous, err := continuation.New(&ContinuationShape, continuationRoute, []byte(firstRequest), []json.RawMessage{json.RawMessage(firstOutput)}, "test-response")
 	if err != nil {
 		t.Fatal(err)
 	}
-	continued, err := continuation.Continue(continuationRoute, []byte(nextRequest))
+	continued, err := previous.Continue(continuationRoute, []byte(nextRequest))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,15 +58,15 @@ func TestContinuationSendsOnlyItemsAfterThePreviousResponse(t *testing.T) {
 }
 
 func TestContinuationSendsInFull(t *testing.T) {
-	previous, err := NewContinuation(continuationRoute, []byte(firstRequest), []json.RawMessage{json.RawMessage(firstOutput)}, "test-response")
+	previous, err := continuation.New(&ContinuationShape, continuationRoute, []byte(firstRequest), []json.RawMessage{json.RawMessage(firstOutput)}, "test-response")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
-		name         string
-		continuation *Continuation
-		route        string
-		request      string
+		name     string
+		previous *continuation.Response
+		route    string
+		request  string
 	}{
 		{"no previous response", nil, continuationRoute, nextRequest},
 		{"another route", previous, "test-other-route", nextRequest},
@@ -78,7 +80,7 @@ func TestContinuationSendsInFull(t *testing.T) {
 			{"type":"message","role":"user","content":"test first input"},` + firstOutput + `]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			continued, err := tc.continuation.Continue(tc.route, []byte(tc.request))
+			continued, err := tc.previous.Continue(tc.route, []byte(tc.request))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -90,8 +92,8 @@ func TestContinuationSendsInFull(t *testing.T) {
 }
 
 func TestContinuationNeedsAResponseID(t *testing.T) {
-	continuation, err := NewContinuation(continuationRoute, []byte(firstRequest), []json.RawMessage{json.RawMessage(firstOutput)}, "")
-	if err != nil || continuation != nil {
-		t.Fatalf("continuation = %v, %v; want none without a response ID", continuation, err)
+	previous, err := continuation.New(&ContinuationShape, continuationRoute, []byte(firstRequest), []json.RawMessage{json.RawMessage(firstOutput)}, "")
+	if err != nil || previous != nil {
+		t.Fatalf("continuation = %v, %v; want none without a response ID", previous, err)
 	}
 }

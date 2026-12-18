@@ -179,6 +179,9 @@ func anthropicBetas(config *samplerconfig.AnthropicMessages) string {
 	if thinking := thinkingRequest(config.GetThinking()); thinking != nil && thinking.BlockBinding != nil {
 		betas = append(betas, "thinking-binding-controls-2026-08-01")
 	}
+	if config.GetMessageThreads() {
+		betas = append(betas, "message-threads-2026-08-12")
+	}
 	return strings.Join(betas, ",")
 }
 
@@ -197,6 +200,9 @@ type Response struct {
 	HTTPStatus        int
 	ProviderRequestID string
 }
+
+// ID is the provider's message ID, which a later request on a message thread continues.
+func (r Response) ID() string { return rawString(messageFields(r.Message), "id") }
 
 func (r Response) Audit() *Audit {
 	return &Audit{Response: r.Message, ContextTokens: r.ContextTokens, HTTPStatus: r.HTTPStatus, ProviderRequestID: r.ProviderRequestID}

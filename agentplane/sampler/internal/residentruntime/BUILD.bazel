@@ -57,6 +57,7 @@ go_test(
         "//agentplane/sampler/migrations",
         "//agentplane/sampler/protocol",
         "//agentplane/sampler/providers/responses",
+        "//agentplane/sampler/testing/wiretest",
         "//agentplane/testing/eventually",
         "//agentplane/testing/grpcserver",
         "//agentplane/testing/postgres",

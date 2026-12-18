@@ -74,7 +74,7 @@ type sampleResult struct {
 	// Audit is the adapter's native stored intent result.
 	Audit         any
 	ContextTokens *int
-	// ResponseID is the provider's ID for a Responses response, which a later request can continue.
+	// ResponseID is the provider's ID for the response, which a later request can continue.
 	ResponseID string
 }
 
@@ -173,7 +173,9 @@ func (a anthropicAdapter) sample(ctx context.Context, client *http.Client, conne
 	if err != nil {
 		return nil, nil, err
 	}
-	return response, &sampleResult{Records: []json.RawMessage{response.Message}, Audit: response.Audit(), ContextTokens: response.ContextTokens}, nil
+	return response, &sampleResult{
+		Records: []json.RawMessage{response.Message}, Audit: response.Audit(), ContextTokens: response.ContextTokens, ResponseID: response.ID(),
+	}, nil
 }
 
 func (a anthropicAdapter) Sample(ctx context.Context, client *http.Client, connection *samplerconfig.Connection, wire []byte, evidence protocol.EvidenceSink, _ providerAttribution, compaction bool, hooks protocol.ProviderHooks) (*sampleResult, error) {
