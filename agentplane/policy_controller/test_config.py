@@ -84,20 +84,13 @@ _ISSUING: dict[str, Any] = {
         pytest.param(
             _ISSUING
             | {
-                "workload_reader_namespaces": {EGRESS_PROXY_URI: ["tools"], LLM_INGRESS_URI: ["agents", "tools"]},
-                "workload_writer_namespaces": {"sandbox_controller": ["agents"], "standing": ["tools"]},
-            },
-            id="workload issuance with scoped readers and writers",
-        ),
-        pytest.param(
-            _ISSUING
-            | {
                 "workload_reader_scopes": {
                     EGRESS_PROXY_URI: {"namespaces": ["tools"]},
                     LLM_INGRESS_URI: {"namespaces": ["agents", "tools"]},
-                }
+                },
+                "workload_writer_namespaces": {"sandbox_controller": ["agents"], "standing": ["tools"]},
             },
-            id="workload issuance with typed reader scopes",
+            id="workload issuance with scoped readers and writers",
         ),
     ],
 )
@@ -141,7 +134,7 @@ def test_valid_settings(overrides: dict[str, Any]) -> None:
         ),
         pytest.param(
             _ISSUING | {"workload_reader_scopes": {LLM_INGRESS_URI: {"namespaces": ["other"]}}},
-            id="typed reader scope outside the issuer namespaces",
+            id="reader scope outside the issuer namespaces",
         ),
         pytest.param(
             _ISSUING | {"workload_writer_namespaces": {"sandbox_controller": ["agents"], "actions": ["other"]}},

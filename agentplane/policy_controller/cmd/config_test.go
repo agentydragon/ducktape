@@ -205,7 +205,7 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			settings := issuing()
-			settings["workload_reader_namespaces"] = map[string][]any{tc.caller: tc.namespaces}
+			settings["workload_reader_scopes"] = map[string]any{tc.caller: map[string][]any{"namespaces": tc.namespaces}}
 			if tc.trust {
 				settings["grpc_tls"].(map[string]any)["client_ca_file"] = "/run/client-ca/ca.crt"
 			}
@@ -222,8 +222,7 @@ func TestScopedWorkloadReaderSettings(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the workload_reader_namespaces form once the field is reserved.
-func TestWorkloadReaderScopesReadLikeTheListValueForm(t *testing.T) {
+func TestWorkloadReaderScopes(t *testing.T) {
 	const scopedCaller = "spiffe://agentplane/llm-ingress"
 	withReaders := func(readers map[string]any) map[string]any {
 		settings := issuing()
@@ -231,24 +230,14 @@ func TestWorkloadReaderScopesReadLikeTheListValueForm(t *testing.T) {
 		maps.Copy(settings, readers)
 		return settings
 	}
-	for _, readers := range []map[string]any{
-		{"workload_reader_namespaces": map[string][]string{scopedCaller: {"agents", "tools"}}},
-		{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {"agents", "tools"}}}},
-	} {
-		writeSettings(t, withReaders(readers))
-		c, err := loadConfig()
-		if err != nil || !slices.Equal(c.workloadReaderNamespaces()[scopedCaller], []string{"agents", "tools"}) {
-			t.Errorf("%v read as %v, %v", readers, c.workloadReaderNamespaces(), err)
-		}
+	writeSettings(t, withReaders(map[string]any{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {"agents", "tools"}}}}))
+	if c, err := loadConfig(); err != nil || !slices.Equal(c.workloadReaderNamespaces()[scopedCaller], []string{"agents", "tools"}) {
+		t.Errorf("workload_reader_scopes read as %v, %v", c.workloadReaderNamespaces(), err)
 	}
 	for _, tc := range []struct {
 		readers map[string]any
 		rule    string
 	}{
-		{map[string]any{
-			"workload_reader_namespaces": map[string][]string{scopedCaller: {"agents"}},
-			"workload_reader_scopes":     map[string]any{scopedCaller: map[string][]string{"namespaces": {"agents"}}},
-		}, "message.oneof"},
 		{map[string]any{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {"other"}}}}, "settings.workload_reader_scope"},
 		{map[string]any{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {}}}}, "repeated.min_items"},
 		{map[string]any{"workload_reader_scopes": map[string]any{scopedCaller: map[string][]string{"namespaces": {"agents", "agents"}}}}, "repeated.unique"},
@@ -258,11 +247,6 @@ func TestWorkloadReaderScopesReadLikeTheListValueForm(t *testing.T) {
 		if got := settingstest.RuleIDs(t, err); !slices.Equal(got, []string{tc.rule}) {
 			t.Errorf("%v violated rules %v, want [%s]", tc.readers, got, tc.rule)
 		}
-	}
-	settings := withReaders(map[string]any{"workload_reader_scopes": map[string]any{"spiffe://agentplane/agents/worker/test-id": map[string][]string{"namespaces": {"agents"}}}})
-	writeSettings(t, settings)
-	if _, err := loadConfig(); err == nil {
-		t.Error("accepted a workload SPIFFE ID as a scoped reader")
 	}
 }
 

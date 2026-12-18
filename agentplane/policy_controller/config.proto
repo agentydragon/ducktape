@@ -7,7 +7,6 @@ package agentplane.policy_controller;
 import "agentplane/net/peertls/config.proto";
 import "buf/validate/validate.proto";
 import "google/protobuf/duration.proto";
-import "google/protobuf/struct.proto";
 
 option go_package = "github.com/agentydragon/ducktape/agentplane/policy_controller/policycontrollerconfig";
 
@@ -20,16 +19,10 @@ enum ClaimOwnerKind {
 }
 
 message Settings {
-  option (buf.validate.message).oneof = {
-    fields: [
-      "workload_reader_scopes",
-      "workload_reader_namespaces"
-    ]
-  };
   option (buf.validate.message).cel = {
     id: "settings.service_client_trust"
     message: "PolicyService service allowlists require grpc_tls.client_ca_file"
-    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.workload_reader_namespaces) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
+    expression: "size(this.reader_services) + size(this.writer_services) + size(this.policy_manager_services) + size(this.claim_owner_kinds) + size(this.workload_reader_scopes) == 0 && !has(this.workload_writer_namespaces) || has(this.grpc_tls.client_ca_file)"
   };
   option (buf.validate.message).cel = {
     id: "settings.workload_writer_scope"
@@ -84,11 +77,6 @@ message Settings {
   // Issuer namespaces in which each exact service SPIFFE ID may resolve workload credentials. The Policy Controller
   // checks the callers' SPIFFE IDs at startup.
   map<string, Namespaces> workload_reader_scopes = 21;
-  // Deprecated: use workload_reader_scopes. The Policy Controller checks these scopes at startup: protovalidate-py's
-  // CEL misreads ListValue items.
-  // CLEANUP(added 2026-12-17): step 2, producers write workload_reader_scopes once every Policy Controller runs this
-  //   release; step 3, reserve this field.
-  map<string, google.protobuf.ListValue> workload_reader_namespaces = 12 [deprecated = true];
   WorkloadWriterNamespaces workload_writer_namespaces = 13;
   // Upper bound of the Policy Controller's database connection pool.
   int32 database_max_connections = 17 [
@@ -115,6 +103,9 @@ message Settings {
   // Retired seconds form of binding_sweep_interval.
   reserved 18;
   reserved binding_sweep_interval_seconds;
+  // Retired ListValue form of workload_reader_scopes.
+  reserved 12;
+  reserved workload_reader_namespaces;
   // Retired flat form of kubernetes.
   reserved 1, 3, 4, 14, 15, 16;
   reserved kubernetes_enabled, subject_namespaces, accounts_namespace;
