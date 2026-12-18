@@ -6993,6 +6993,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_resolved",
+        ":operations_scalar_tree",
         ":operations_selector_resolution",
         ":operations_selector_spec_tree",
         "//devinfra/js/debundle/lean/native_js:input",
@@ -7006,8 +7007,6 @@ test_runner(
     src = "Operations/ScalarAuthoredTest.lean",
     module_system = True,
     deps = [
-        ":operations_graph_realization",
-        ":operations_graph_trace",
         ":operations_scalar_authored",
     ],
 )
@@ -7022,7 +7021,10 @@ js_test(
 lean_proof_test(
     name = "scalar_authored_axioms_test",
     modules = ["Operations.ScalarAuthored"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ScalarAuthored.Handoff.fixedLog"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarAuthored.Handoff.fixedLog",
+        "EsmSplit.Approaches.Operations.ScalarAuthored.Handoff.realized",
+    ],
     deps = [":operations_scalar_authored"],
 )
 

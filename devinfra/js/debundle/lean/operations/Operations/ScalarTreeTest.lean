@@ -27,7 +27,8 @@ private def redirect (p : ESTree.Program) : ESTree.Program :=
       | _ => top }
 
 private def suite (root : System.FilePath) : IO Unit := do
-  let p ← IO.ofExcept prepare
+  let fixture ← IO.ofExcept prepare
+  let p := fixture.plan
   let good := root / "good"
   IO.ofExcept (← stage p good (root / "good-work") fun _ physical => do
     let actual := realized p physical
@@ -43,11 +44,11 @@ private def suite (root : System.FilePath) : IO Unit := do
     | some m => { part with programs := part.programs.insert entry (redirect m) }
     | none => part
   let refused ← certifyOutput (α := Unit) parts bad (root / "bad-work") fun tree => pure do
-    let decoded ← GraphRealization.decode p.input p.final tree
+    let decoded ← GraphRealization.decode fixture.input p.final tree
     unless decide ((owners decoded).Perm wanted) do throw "bad control changed owners or requests"
     let q ← LinkedInput.installTemplates decoded p.final.templates
     unless (← result q) == .num 21 do throw "bad control did not redirect the result"
-    let ⟨_⟩ ← GraphRealization.check p.input p.initial p.final tree
+    let ⟨_⟩ ← GraphRealization.check fixture.input p.initial p.final tree
     pure ()
   let .error "reread output differs from the constructed CoreJS program" := refused |
     throw (IO.userError "expected physical program identity refusal")
