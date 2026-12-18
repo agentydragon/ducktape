@@ -8863,6 +8863,7 @@ lean_proof_test(
     required_theorems = [
         "EsmSplit.Approaches.Operations.InteractivePath.planTree_runs",
         "EsmSplit.Approaches.Operations.InteractivePath.LinkedPath.runs",
+        "EsmSplit.Approaches.Operations.InteractivePath.CheckedPaths.equivalent",
         "EsmSplit.Approaches.Operations.InteractivePath.CheckedPaths.production",
         "EsmSplit.Approaches.Operations.InteractivePath.installed",
     ],
