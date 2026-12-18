@@ -823,10 +823,10 @@ def environment() -> Environment:
             # Staging Responses terminal events can exceed 400 KiB, so keep
             # the stream reader buffer large enough to hold a complete event.
             provider_read_buffer_bytes=512 * 1024,
-            provider_response_header_timeout_seconds=120,
-            provider_idle_timeout_seconds=600,
-            provider_retry_initial_backoff_seconds=1,
-            provider_retry_max_backoff_seconds=30,
+            provider_response_header_timeout=duration_pb2.Duration(seconds=120),
+            provider_idle_timeout=duration_pb2.Duration(seconds=600),
+            provider_retry_initial_backoff=duration_pb2.Duration(seconds=1),
+            provider_retry_max_backoff=duration_pb2.Duration(seconds=30),
             provider_retry_window=duration_pb2.Duration(seconds=600),
             provider_attempt_budget=10,
             history_export_page_entries=512,
@@ -854,7 +854,9 @@ def environment() -> Environment:
                     else sampler_config.Model(
                         connection="llm-ingress",
                         provider_model=route.id,
-                        response_header_timeout_seconds=360 if route == TABBYAPI_QWEN_STOCK else None,
+                        response_header_timeout=duration_pb2.Duration(seconds=360)
+                        if route == TABBYAPI_QWEN_STOCK
+                        else None,
                         api="responses",
                         extra_headers=(
                             {"x-codex-exclude": "tools,usage.attribution"}
@@ -882,10 +884,10 @@ def environment() -> Environment:
                 chat_completions_id(route, STAGING_APP_MODELS.central_sampler): sampler_config.Model(
                     connection="llm-ingress",
                     provider_model=route.id,
-                    response_header_timeout_seconds=(
-                        900
+                    response_header_timeout=(
+                        duration_pb2.Duration(seconds=900)
                         if route in QWEN4_CHAT_ROUTES
-                        else 360
+                        else duration_pb2.Duration(seconds=360)
                         if route.upstream.provider == Provider.TABBYAPI
                         else None
                     ),
@@ -959,9 +961,9 @@ def environment() -> Environment:
                 )
             },
             max_live_sessions=32,
-            rpc_timeout_seconds=30,
-            effect_journal_timeout_seconds=30,
-            lease_seconds=60,
+            rpc_timeout=duration_pb2.Duration(seconds=30),
+            effect_journal_timeout=duration_pb2.Duration(seconds=30),
+            lease=duration_pb2.Duration(seconds=60),
         ),
         settle_deltas=True,
         history_commit_entry_limit=512,

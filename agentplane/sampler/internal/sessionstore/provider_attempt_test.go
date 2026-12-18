@@ -25,6 +25,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestRenderCommittedProviderRequestDuringConversationLock(t *testing.T) {
@@ -500,8 +501,8 @@ func TestProviderAttemptAppliesConfiguredCoalescingAndRetryCap(t *testing.T) {
 	store, session, owner := claimedSession(t)
 	const coalescingSeconds, retrySeconds = 61, 45
 	store = New(store.DB(), 30*time.Second, &samplersettings.Settings{Settings: &samplerconfig.Settings{
-		ProviderProgressLeaseCoalescingSeconds: proto.Int32(int32(coalescingSeconds)),
-		ProviderRetryMaxBackoffSeconds:         proto.Int32(int32(retrySeconds)),
+		ProviderProgressLeaseCoalescing: durationpb.New(time.Duration(coalescingSeconds) * time.Second),
+		ProviderRetryMaxBackoff:         durationpb.New(time.Duration(retrySeconds) * time.Second),
 	}})
 	admitProviderCommand(t, store, owner, session.ID, "configured-provider-timing", false)
 	request, prepare := providerAttemptTestPreparation(PendingIntentSampling)

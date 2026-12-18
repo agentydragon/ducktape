@@ -33,6 +33,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestJSONExecPreparesNativeCodeWithoutChangingSource(t *testing.T) {
@@ -840,7 +841,7 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 				ExecEncoding: proto.String(string(execEncoding)), ReasoningEfforts: []string{""},
 			},
 		},
-		RpcTimeoutSeconds: proto.Int32(2),
+		RpcTimeout: durationpb.New(2 * time.Second),
 	}}
 	runtime := &Driver{store: store, settings: settings, providerClients: samplersettings.NewProviderClients(settings.Connections), codeHost: manager, slot: testSlot{}}
 	return store, owner, runtime, &liveHost{code: code, executor: &executor.Executor{}}, code, peers()[0]

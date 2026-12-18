@@ -5,13 +5,14 @@ import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Self, override
 from uuid import uuid4
 
 import grpc
-from google.protobuf import json_format
+from google.protobuf import duration_pb2, json_format
 from google.protobuf.message import Message
 from python.runfiles import Runfiles
 from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_delay, wait_fixed
@@ -32,6 +33,8 @@ from util.net import listen_tcp
 
 # The Session `create_request` creates.
 SESSION_ID = "079bd706-77b3-4b71-8c7e-605a7e19324c"
+# config.proto's shutdown_budget default.
+_DEFAULT_SHUTDOWN_BUDGET = timedelta(seconds=55)
 
 
 @dataclass
@@ -109,8 +112,8 @@ def settings(
             config_pb2.DirectExecutor(target=executor_target) if executor_target is not None else None
         ),
         max_live_sessions=2,
-        rpc_timeout_seconds=10,
-        lease_seconds=60,
+        rpc_timeout=duration_pb2.Duration(seconds=10),
+        lease=duration_pb2.Duration(seconds=60),
     )
 
 
@@ -214,8 +217,12 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
                 stderr=directory / "sampler.log",
                 readiness=GrpcHealth(port=health_port),
                 # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
-                # within shutdown_budget_seconds; a shorter grace reports that drain as a hang.
-                grace_s=config.shutdown_budget_seconds,
+                # within shutdown_budget; a shorter grace reports that drain as a hang.
+                grace_s=(
+                    config.shutdown_budget.ToTimedelta()
+                    if config.HasField("shutdown_budget")
+                    else _DEFAULT_SHUTDOWN_BUDGET
+                ).total_seconds(),
                 pass_fds=(fd, health_fd),
             ),
         ):

@@ -14,17 +14,18 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func TestStartupDiagnosticsReportFieldAndOmitRawError(t *testing.T) {
 	var output bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&output, nil))
 	config := validStartupDiagnosticConfig(t)
-	config.TurnTimeoutSeconds = proto.Int32(0)
+	config.TurnTimeout = durationpb.New(0)
 	_, err := samplersettings.New(config)
 	logger.Error("central sampler stopped", startupLogAttrs(atStartupStage("validate_settings", err))...)
 	line := output.String()
-	for _, want := range []string{"validate_settings", "turn_timeout_seconds"} {
+	for _, want := range []string{"validate_settings", "turn_timeout"} {
 		if !strings.Contains(line, want) {
 			t.Fatalf("diagnostic log lacks %q: %s", want, line)
 		}
@@ -82,8 +83,8 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 		"logs": "/tmp/sampler-logs",
 		"gateway": {"target": "runner-gateway.fixture.svc:8080", "tls": {"ca_file": "/fixture/ca.pem", "server_uri": "spiffe://agentplane/session-dispatcher", "cert_file": "/fixture/svid/tls.crt", "key_file": "/fixture/svid/tls.key", "client_uri": "spiffe://agentplane/central-sampler"}},
 		"max_live_sessions": 1,
-		"rpc_timeout_seconds": 1,
-		"lease_seconds": 60
+		"rpc_timeout": "1s",
+		"lease": "60s"
 	}`), config); err != nil {
 		t.Fatal(err)
 	}

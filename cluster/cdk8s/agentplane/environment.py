@@ -66,37 +66,38 @@ class CentralSamplerProps:
     models: Mapping[str, sampler_config.Model]
     connections: Mapping[str, sampler_config.Connection]
     max_live_sessions: int
-    rpc_timeout_seconds: int
-    lease_seconds: int
+    rpc_timeout: duration_pb2.Duration
+    lease: duration_pb2.Duration
     context_compatibility_groups: Mapping[str, list[str]] = field(default_factory=dict)
     admin_service_callers: tuple[str, ...] = ()
     # The settings carry each credential file path; this map names only the Secret key
     # projected there, keyed by connection name.
     connection_credentials: Mapping[str, SecretKey] = field(default_factory=dict)
-    executor_initialize_timeout_seconds: int = 30
+    executor_initialize_timeout: duration_pb2.Duration = field(
+        default_factory=lambda: duration_pb2.Duration(seconds=30)
+    )
     # None keeps the sampler's own reconnect budget default.
-    executor_reconnect_timeout_seconds: int | None = None
-    database_operation_timeout_seconds: int | None = None
-    executor_cleanup_timeout_seconds: int | None = None
-    interrupt_cleanup_timeout_seconds: int | None = None
-    history_export_timeout_seconds: int | None = None
-    effect_journal_timeout_seconds: int | None = None
-    provider_response_header_timeout_seconds: int | None = None
-    provider_idle_timeout_seconds: int | None = None
+    executor_reconnect_timeout: duration_pb2.Duration | None = None
+    database_operation_timeout: duration_pb2.Duration | None = None
+    executor_cleanup_timeout: duration_pb2.Duration | None = None
+    interrupt_cleanup_timeout: duration_pb2.Duration | None = None
+    history_export_timeout: duration_pb2.Duration | None = None
+    effect_journal_timeout: duration_pb2.Duration | None = None
+    provider_response_header_timeout: duration_pb2.Duration | None = None
+    provider_idle_timeout: duration_pb2.Duration | None = None
     provider_batch_events: int | None = None
     provider_read_buffer_bytes: int | None = None
-    provider_retry_initial_backoff_seconds: int | None = None
-    provider_retry_max_backoff_seconds: int | None = None
+    provider_retry_initial_backoff: duration_pb2.Duration | None = None
+    provider_retry_max_backoff: duration_pb2.Duration | None = None
     provider_retry_window: duration_pb2.Duration | None = None
-    provider_retry_window_seconds: int | None = None
     provider_attempt_budget: int | None = None
-    turn_timeout_seconds: int | None = None
+    turn_timeout: duration_pb2.Duration | None = None
     actions: sampler_config.Actions | None = None
     context_source_writes: bool = False
     event_block_v2_writes: bool = False
     history_export_page_entries: int | None = None
     history_export_pages_per_turn: int | None = None
-    history_export_coalesce_window_ms: int | None = None
+    history_export_coalesce_window: duration_pb2.Duration | None = None
     history_export_coalesce_entries: int | None = None
     event_block_profile: history_config.EventBlockProfile | None = None
 

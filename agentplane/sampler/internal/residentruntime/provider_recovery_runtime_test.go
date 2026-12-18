@@ -29,11 +29,12 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"github.com/agentydragon/ducktape/agentplane/testing/eventually"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettings.Settings {
 	return samplersettings.Settings{Settings: &samplerconfig.Settings{
-		MaxLiveSessions: proto.Int32(int32(maxLiveSessions)), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60),
+		MaxLiveSessions: proto.Int32(int32(maxLiveSessions)), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String(baseURL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
 		},
@@ -706,7 +707,7 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	settings := providerSamplingSettings(server.URL, 1)
 	settings.ProviderAttemptBudget = proto.Int32(1)
 	drainSeconds := 1
-	settings.ShutdownDrainSeconds = proto.Int32(int32(drainSeconds))
+	settings.ShutdownDrain = durationpb.New(time.Duration(drainSeconds) * time.Second)
 
 	draining, stopDraining := startProviderSamplingRuntime(t, store, settings)
 	draining.Wake(session.ID)

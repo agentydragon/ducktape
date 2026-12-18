@@ -2,6 +2,8 @@
 
 from dataclasses import asdict, replace
 
+from google.protobuf import duration_pb2
+
 from agentplane.system_tests.deployment import fixture_chart, fixture_database, fixture_finalization
 from agentplane.system_tests.deployment.rendered_fixture import (
     MODEL_PLACEHOLDERS,
@@ -23,7 +25,7 @@ def render(
     include_central_sampler: bool = False,
     include_history_and_notifications: bool = True,
     guest_root_host_disk: bool = False,
-    executor_reconnect_timeout_seconds: int | None = None,
+    executor_reconnect_timeout: duration_pb2.Duration | None = None,
 ) -> RenderedFixture:
     if not include_history_and_notifications and (include_app or include_mcp_edge or include_central_sampler):
         raise ValueError("App, MCP Edge and central sampler fixtures require History and Notifications")
@@ -50,7 +52,7 @@ def render(
     )
     sampler_props = (
         fixture_chart.central_sampler_props(
-            routes.central_sampler, executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds
+            routes.central_sampler, executor_reconnect_timeout=executor_reconnect_timeout
         )
         if include_central_sampler
         else None

@@ -1,10 +1,13 @@
 package session
 
 import (
+	"time"
+
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 func fixtureSettings() samplersettings.Settings {
@@ -24,6 +27,6 @@ func fixtureSettings() samplersettings.Settings {
 		PlatformInstructions: proto.String("Fixture Agentplane guidance."),
 		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
 		Executor:        &samplerconfig.Settings_InsecureLocaltestDirectExecutor{InsecureLocaltestDirectExecutor: &samplerconfig.DirectExecutor{Target: proto.String("127.0.0.1:4501")}},
-		MaxLiveSessions: proto.Int32(2), RpcTimeoutSeconds: proto.Int32(10), LeaseSeconds: proto.Int32(60),
+		MaxLiveSessions: proto.Int32(2), RpcTimeout: durationpb.New(10 * time.Second), Lease: durationpb.New(60 * time.Second),
 	}}
 }

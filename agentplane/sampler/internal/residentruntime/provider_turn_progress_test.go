@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/sampler/providers/responses"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 type providerTurnRequest struct {
@@ -87,11 +88,11 @@ func providerTurnProgressResponse(w http.ResponseWriter, r *http.Request, interv
 func TestRuntimeRenewsProviderAttemptAcrossLongSemanticProgress(t *testing.T) {
 	t.Run("unlimited", func(t *testing.T) { checkRuntimeTurnProgress(t, nil) })
 	t.Run("configured limit", func(t *testing.T) {
-		checkRuntimeTurnProgress(t, proto.Int32(3))
+		checkRuntimeTurnProgress(t, durationpb.New(3*time.Second))
 	})
 }
 
-func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int32) {
+func checkRuntimeTurnProgress(t *testing.T, turnTimeout *durationpb.Duration) {
 	t.Helper()
 	store := storetest.New(t, integrationDatabase)
 	session := storetest.OpenSession(t, store)
@@ -107,8 +108,8 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int32) {
 	// The handler reads the attempt lease before sending headers; keep that read inside the
 	// header budget, which also bounds the attempt lease the final-lease check is relative to.
 	headerSeconds := 3
-	if turnTimeoutSeconds != nil {
-		idleSeconds, deltaCount = 10*int(*turnTimeoutSeconds), 0
+	if turnTimeout != nil {
+		idleSeconds, deltaCount = 10*int(turnTimeout.AsDuration()/time.Second), 0
 	}
 	var requestCount atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -135,10 +136,10 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int32) {
 	defer server.Close()
 
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
-		MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60),
-		TurnTimeoutSeconds:                   turnTimeoutSeconds,
-		ProviderResponseHeaderTimeoutSeconds: proto.Int32(int32(headerSeconds)),
-		ProviderIdleTimeoutSeconds:           proto.Int32(int32(idleSeconds)),
+		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second),
+		TurnTimeout:                   turnTimeout,
+		ProviderResponseHeaderTimeout: durationpb.New(time.Duration(headerSeconds) * time.Second),
+		ProviderIdleTimeout:           durationpb.New(time.Duration(idleSeconds) * time.Second),
 		Connections: map[string]*samplerconfig.Connection{
 			"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}},
 		},
@@ -163,11 +164,11 @@ func checkRuntimeTurnProgress(t *testing.T, turnTimeoutSeconds *int32) {
 		t.Fatal("runtime did not start its provider request")
 	}
 	want := samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED
-	if turnTimeoutSeconds != nil {
+	if turnTimeout != nil {
 		want = samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED
 	}
 	waitProviderCommandOutcome(t, store, session.ID, "long-provider-turn", want)
-	if turnTimeoutSeconds != nil {
+	if turnTimeout != nil {
 		select {
 		case <-streamStopped:
 		case <-time.After(5 * time.Second):
@@ -273,7 +274,7 @@ func TestRuntimeTurnLimitIncludesProviderBackoffAndAllowsNextInput(t *testing.T)
 	// a fresh deadline. It must stay below the 30 s Retry-After so the first turn expires during
 	// backoff, and leave the follow-up turn room for its durable writes on a loaded executor.
 	seconds := 5
-	settings.TurnTimeoutSeconds = proto.Int32(int32(seconds))
+	settings.TurnTimeout = durationpb.New(time.Duration(seconds) * time.Second)
 	runtime, stop := startProviderSamplingRuntime(t, store, settings)
 	defer stop()
 	storetest.AdmitInput(t, store, session.ID, "limited-backoff", "start")
@@ -319,9 +320,9 @@ func TestRuntimeUsesSelectedModelHeaderBudget(t *testing.T) {
 	defer server.Close()
 	global, extended := 1, 5
 	settings := samplersettings.Settings{Settings: &samplerconfig.Settings{
-		MaxLiveSessions: proto.Int32(1), RpcTimeoutSeconds: proto.Int32(5), LeaseSeconds: proto.Int32(60), ProviderResponseHeaderTimeoutSeconds: proto.Int32(int32(global)),
+		MaxLiveSessions: proto.Int32(1), RpcTimeout: durationpb.New(5 * time.Second), Lease: durationpb.New(60 * time.Second), ProviderResponseHeaderTimeout: durationpb.New(time.Duration(global) * time.Second),
 		Connections: map[string]*samplerconfig.Connection{"provider": {BaseUrl: proto.String(server.URL), Auth: &samplerconfig.Auth{Type: proto.String(samplersettings.AuthTypeBearer), Credential: proto.String("fixture-credential")}}},
-		Models:      map[string]*samplerconfig.Model{"fixture-model": {Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"), ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeoutSeconds: proto.Int32(int32(extended))}},
+		Models:      map[string]*samplerconfig.Model{"fixture-model": {Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"), ReasoningEfforts: []string{"", "high"}, ResponseHeaderTimeout: durationpb.New(time.Duration(extended) * time.Second)}},
 	}}
 	runtime := New(store, settings, fakeCodeHost(t))
 	storetest.AdmitInput(t, store, session.ID, "route-header-budget", "fixture")

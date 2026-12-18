@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 
+from google.protobuf import duration_pb2
+
 from agentplane.system_tests.deployment import suite_deployment
 from agentplane.system_tests.deployment.render_fixture import write_fixture
 from agentplane.system_tests.deployment.rendered_fixture import (
@@ -28,7 +30,7 @@ def main() -> None:
         include_mcp_edge: bool = False,
         include_central_sampler: bool = False,
         guest_root_host_disk: bool = False,
-        executor_reconnect_timeout_seconds: int | None = None,
+        executor_reconnect_timeout: duration_pb2.Duration | None = None,
     ) -> None:
         fixture = suite_deployment.render(
             runtime=runtime,
@@ -37,7 +39,7 @@ def main() -> None:
             include_mcp_edge=include_mcp_edge,
             include_central_sampler=include_central_sampler,
             guest_root_host_disk=guest_root_host_disk,
-            executor_reconnect_timeout_seconds=executor_reconnect_timeout_seconds,
+            executor_reconnect_timeout=executor_reconnect_timeout,
         )
         write_fixture(args.output_dir / filename, fixture, models=MODEL_PLACEHOLDERS[backend], mcp=None)
 
@@ -61,7 +63,7 @@ def main() -> None:
         "gateway_budget_manifests.json",
         include_app=False,
         include_central_sampler=True,
-        executor_reconnect_timeout_seconds=15,
+        executor_reconnect_timeout=duration_pb2.Duration(seconds=15),
     )
     render("history_manifests.json", include_app=True, include_mcp_edge=True, include_central_sampler=True)
 

@@ -20,6 +20,7 @@ from cdk8s_plus_34 import (
     Volume,
 )
 from constructs import Construct
+from google.protobuf import duration_pb2
 
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
@@ -53,8 +54,8 @@ from cluster.cdk8s.settings_file import SettingsFile
 _IMAGE = f"{image_automation.GITLAB_REGISTRY}/agentplane-central-sampler:unset"
 _LOGS_PATH = "/var/log/central-sampler"
 # The shutdown budget must fit inside the Pod's 60-second termination grace.
-_SHUTDOWN_DRAIN_SECONDS = 40
-_SHUTDOWN_BUDGET_SECONDS = 55
+_SHUTDOWN_DRAIN = duration_pb2.Duration(seconds=40)
+_SHUTDOWN_BUDGET = duration_pb2.Duration(seconds=55)
 
 
 class CentralSampler(Construct):
@@ -111,30 +112,29 @@ class CentralSampler(Construct):
             event_block_v2_writes=props.event_block_v2_writes or None,
             history_export_page_entries=props.history_export_page_entries,
             history_export_pages_per_turn=props.history_export_pages_per_turn,
-            history_export_coalesce_window_ms=props.history_export_coalesce_window_ms,
+            history_export_coalesce_window=props.history_export_coalesce_window,
             history_export_coalesce_entries=props.history_export_coalesce_entries,
             event_block_profile=props.event_block_profile,
-            rpc_timeout_seconds=props.rpc_timeout_seconds,
-            database_operation_timeout_seconds=props.database_operation_timeout_seconds,
-            executor_cleanup_timeout_seconds=props.executor_cleanup_timeout_seconds,
-            interrupt_cleanup_timeout_seconds=props.interrupt_cleanup_timeout_seconds,
-            history_export_timeout_seconds=props.history_export_timeout_seconds,
-            effect_journal_timeout_seconds=props.effect_journal_timeout_seconds,
-            executor_initialize_timeout_seconds=props.executor_initialize_timeout_seconds,
-            executor_reconnect_timeout_seconds=props.executor_reconnect_timeout_seconds,
-            provider_response_header_timeout_seconds=props.provider_response_header_timeout_seconds,
-            provider_idle_timeout_seconds=props.provider_idle_timeout_seconds,
+            rpc_timeout=props.rpc_timeout,
+            database_operation_timeout=props.database_operation_timeout,
+            executor_cleanup_timeout=props.executor_cleanup_timeout,
+            interrupt_cleanup_timeout=props.interrupt_cleanup_timeout,
+            history_export_timeout=props.history_export_timeout,
+            effect_journal_timeout=props.effect_journal_timeout,
+            executor_initialize_timeout=props.executor_initialize_timeout,
+            executor_reconnect_timeout=props.executor_reconnect_timeout,
+            provider_response_header_timeout=props.provider_response_header_timeout,
+            provider_idle_timeout=props.provider_idle_timeout,
             provider_batch_events=props.provider_batch_events,
             provider_read_buffer_bytes=props.provider_read_buffer_bytes,
-            provider_retry_initial_backoff_seconds=props.provider_retry_initial_backoff_seconds,
-            provider_retry_max_backoff_seconds=props.provider_retry_max_backoff_seconds,
+            provider_retry_initial_backoff=props.provider_retry_initial_backoff,
+            provider_retry_max_backoff=props.provider_retry_max_backoff,
             provider_retry_window=props.provider_retry_window,
-            provider_retry_window_seconds=props.provider_retry_window_seconds,
             provider_attempt_budget=props.provider_attempt_budget,
-            lease_seconds=props.lease_seconds,
-            turn_timeout_seconds=props.turn_timeout_seconds,
-            shutdown_drain_seconds=_SHUTDOWN_DRAIN_SECONDS,
-            shutdown_budget_seconds=_SHUTDOWN_BUDGET_SECONDS,
+            lease=props.lease,
+            turn_timeout=props.turn_timeout,
+            shutdown_drain=_SHUTDOWN_DRAIN,
+            shutdown_budget=_SHUTDOWN_BUDGET,
         )
         for group, routes in props.context_compatibility_groups.items():
             settings.context_compatibility_groups[group].extend(routes)
