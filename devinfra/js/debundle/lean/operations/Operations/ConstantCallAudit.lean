@@ -1,5 +1,6 @@
 module
 
+public import Operations.NumericCallAudit
 public import Operations.ConstantCallPlacement
 public import Operations.LexicalExchange
 public import Operations.StableProjectionAudit
@@ -99,6 +100,40 @@ private theorem callRow {ready : State World.probe} {env f dst x} (c : Callee re
         simp only [u, unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, CoreJS.execStmt, evalExpr,
           directExprCall, evalArgs, M.bind_apply, modifyState, read t h, pure_bind, run t h, done, initVar, target] <;> rfl
 
+private theorem Replayed.eval {s u t m e} (h : Replayed s u t m e) (w : World) (d : Display) (fuel : Nat) :
+    unitStep fuel u (linkState w d s) = if fuel < e then .fuel else .ok .normal (linkState w d t) := by
+  cases h with
+  | @marker id env x rhs dest v bound lit =>
+    match fuel with
+    | 0 | 1 => rfl
+    | k+2 =>
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt,
+        evalExpr_literalValue lit, pure_bind, modifyState, M.bind_apply, initVar, bound,
+        show ¬k+2 < 2 by omega, ↓reduceIte]
+      rfl
+  | @numeric id env f x arg src fn mutable dest linked live target call =>
+    let active := {linkState w d s with region := id+1}
+    have read : readVar env f active = .ok fn active := by
+      have cell : active.cellAt src = _ := live
+      simp only [readVar, linked, M.bind_apply, getState, cell]
+      rfl
+    dsimp only [active] at read
+    match fuel with
+    | 0 | 1 | 2 => rw [ite_eq_left (by omega)]; rfl
+    | 3 =>
+      rw [ite_eq_left (by omega)]
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, evalExpr,
+        directExprCall, evalArgs, M.bind_apply, modifyState, read, pure_bind]
+      rfl
+    | k+4 =>
+      have args : (evalArgs (k+2) env [.num arg] : M w _) = pure [.num arg] := rfl
+      have run : callFn (k+2) fn .undef [.num arg] {linkState w d s with region := id+1} = _ := call.eval w d (k+2)
+      simp only [unitStep, LinkedUnit.id, LinkedUnit.env, runUnit, CoreJS.inRegion, execStmt, evalExpr,
+        directExprCall, args, M.bind_apply, modifyState, read, pure_bind, run]
+      by_cases low : k+2 < call.evalCost
+      · simp only [low, ite_eq_left (show k+4 < max 4 (call.evalCost+2) by omega), ↓reduceIte]; rfl
+      · simp only [low, ite_eq_right (show ¬k+4 < max 4 (call.evalCost+2) by omega), ↓reduceIte, initVar, target]; rfl
+
 /-- Interpret the saved resolved call, writes and orientation at the evaluator's own fuel. -/
 theorem Exchange.runs {s us vs} (exchange : Exchange s us vs) : ∀ w d n,
     runUnits n us (linkState w d s) = runUnits n vs (linkState w d s) := by
@@ -125,6 +160,12 @@ theorem Exchange.runs {s us vs} (exchange : Exchange s us vs) : ∀ w d n,
     · simp only [runUnits_cons_apply, done s startA, ok s startB, ok _ keptB, done _ keptA]
       simpa only [State.assign] using congrArg (fun t : State w => runUnits n [] {t with region := 0})
         (s.assign_comm dst mark a.summary.value b.summary.value sep.1)
+  | replay h =>
+    intro w d n
+    cases h with
+    | mk first second other last mc ec =>
+      rw [runUnits_atCost_pair (first.eval w d n) (second.eval w d n),
+        runUnits_atCost_pair (other.eval w d n) (last.eval w d n), ec]
   | reverse step ih => exact fun w d n => (ih w d n).symm
   | @prepend s u next us vs write rest ih =>
     obtain ⟨cost, step⟩ := write.step
