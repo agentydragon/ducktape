@@ -5,6 +5,22 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: batch retries
+
+[Batch planning](https://github.com/agentydragon/ducktape/pull/26150)
+shares static selections between plain and retained-request attempts
+within a single batch. On a [paired Zod comparison](https://app.buildbuddy.io/invocation/56a8d4c0-0ecd-4761-a1f0-a53d8fdb5a3d),
+six timed runs per binary after warmup on the same runner gave medians
+of 4.78 and 4.21 seconds. Stdout and emitted trees matched. A conflicting
+move still failed at operation 1, move 2 without writing files.
+
+[Before](https://app.buildbuddy.io/invocation/6e64daee-8f68-4c41-a40f-b45b3fddeeed)
+and [after](https://app.buildbuddy.io/invocation/bb366835-d537-46c8-a066-3ea472efc27b)
+probes matched 121 normalized verdicts and 55 output trees. The
+registration-first control halved static unit checks from 14 to 7;
+both runs still visited import settlement eight times. Reusing a unit
+ID across batches would miss ownership changes after the first move.
+
 ## 2026-12-17: finite request plans
 
 The [interactive path experiment](https://app.buildbuddy.io/invocation/9f9e0cbd-11df-47ec-b597-f0be3a0f5c07)
@@ -20,9 +36,12 @@ At budget 100, compare each program with itself:
   the call. The machine also throws. Treating a failed search for the
   second request as a model stop rejects the pair.
 
-For T3 propagate the actual ending of each executed segment. Keep
-unsupported sites distinct from user exceptions. T2 can migrate the
-current fixtures while the generic production theorem stays in use.
+Even an empty plan must run the remaining statements. For one literal
+declaration, [the recursive proof](Operations/LexicalExchange.lean)
+succeeds at two ticks. [The machine](Operations/RecordPrefixTest.lean)
+exhausts at three and finishes at four. T3 can share plan traversal
+but must preserve each runner's budget and actual exit, including
+user exceptions between requests.
 
 ## 2026-12-17: interleaved private helpers
 
@@ -46,15 +65,29 @@ unit 4 kept all 113 bindings and certified three rebuilt bundles.
 The published bundle and its remangled variant inline the generator.
 Making the extra declaration mandatory rejects both.
 
-The [small CLI control](https://app.buildbuddy.io/invocation/34f7c417-8c1d-40a1-aeed-319cfba7f588)
-puts an exported constant between a private helper and its only reader.
-The interleaved ownership fails with no output. Leaving the helper in a
-residual module succeeds and the reader returns 41. For L10 identify a
-repeated owner by actual executable order. Gaps between source ordinals
-alone do not establish a conflict. [The failed interval plan](https://app.buildbuddy.io/invocation/da28af84-2b08-4a6a-b4b3-b4d695c721b1)
-returns to quantile after bisect (units 5, 6, 76). A [projection through the printer and parser](https://app.buildbuddy.io/invocation/f33ebf19-9a56-4f0c-92ef-97d36f072e2a)
-preserved both named and catchall runs on a small input. Check the
-actual CLI on the rebuilt and inlined bundles before closing L10.
+[The failed interval plan](https://app.buildbuddy.io/invocation/da28af84-2b08-4a6a-b4b3-b4d695c721b1)
+returns to quantile after bisect (units 5, 6, 76). [Helper routing](https://github.com/agentydragon/ducktape/pull/26160)
+keeps the reader's logical claim but emits the helper in a separate file.
+The [five-input CLI comparison](https://app.buildbuddy.io/invocation/e68269d3-f74a-477e-8753-39edb7876442)
+used the same selectors with private helpers and interval splitting:
+
+| D3 Array input                | Named units | Residual units | Quantile runs |
+| ----------------------------- | ----------: | -------------- | ------------- |
+| Published and remangled 3.2.5 |     108/108 | None           | 70–72         |
+| Fresh 3.2.5                   |     113/114 | 55             | 5 and 75–77   |
+| Rolldown 3.2.4 and 3.2.5      |     113/115 | 55, 57         | 5 and 76–78   |
+
+All 79 public aliases kept their providers. The [small CLI control](authored_spec_test.mjs)
+puts an exported constant between a helper and its only reader. The
+reader returns 41 after splitting. [Explicit pins and file collisions](https://app.buildbuddy.io/invocation/358e3918-e324-4712-965e-10d0a2795a78)
+still block the split and leave no output.
+
+The verdict reports physical owners. [Two different specs](https://app.buildbuddy.io/invocation/b37305ac-63e4-42f8-b6a4-f25bf51a21b9)
+can produce identical files and verdicts: one infers a helper and the
+other names its sibling explicitly. The startup certificate alone cannot
+identify the original spec. The same experiment found that an annotation
+on the inferred helper still looks for the binding in the original file
+after splitting. The CLI refuses the split instead of emitting the comment.
 
 ## 2026-12-17: private call budgets
 
@@ -909,7 +942,9 @@ and proof modules since the previous comparison:
 
 From `8a241cde87` to [the replay change](https://github.com/agentydragon/ducktape/pull/26137)
 the CLI count for `Eval` fell from 79 to 76. The whole graph still
-had 13 direct importers and 356 dependents. Neither scheduler was
+had 13 direct importers and 356 dependents. After [sharing the abrupt
+outcome proof](https://github.com/agentydragon/ducktape/pull/26152)
+the CLI count fell to 75 at `e2126bb7d0`. Neither scheduler was
 reachable from the CLI.
 
 `OpenCall` is the last direct importer of `DirectCallSchedule`.

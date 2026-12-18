@@ -314,9 +314,10 @@ other callers of each law.
       use the theorem for ranks and barriers.
 - [ ] **L3** Replace per-inversion [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean)
       for stable segments with the scan and frame transport proof. Integrate
-      bounded graph search and actual entry traversal. Compare costs on A1
-      and reversed independent writes. Check cycles from different roots
-      and interleaved owners, including an impossible effect order.
+      bounded graph search and actual entry traversal. [Batch retries](ENGINEERING_LOG.md#2026-12-17-batch-retries)
+      now share static checks. Measure remaining costs on A1 and reversed
+      independent writes. Check cycles from different roots and interleaved
+      owners, including an impossible effect order.
 - [x] **L4** [Split catchall intervals](https://github.com/agentydragon/ducktape/pull/26090)
       on request. Check the parts independently at readback and preserve
       exact startup order. [Zod](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
@@ -346,11 +347,10 @@ other callers of each law.
 - [ ] **L10** Resolve [interleaved private helpers](ENGINEERING_LOG.md#2026-12-17-interleaved-private-helpers).
       Preserve the original claims before inferring helpers. Identical
       expanded rows can come from a required pin or an inferred helper.
-      Keep public and explicitly selected rows together. Only split runs
-      of inferred helpers with permission. Prove that the files partition
-      the resolved rows and retain every binding and alias. Check the
-      actual installation independently of the move log. Refuse missing,
-      duplicate or redirected rows and path collisions.
+      [Checked runs](https://github.com/agentydragon/ducktape/pull/26160)
+      preserve the named claims in all five D3 builds. Verify that binding
+      comments follow the helper to its physical file. Keep module comments
+      on the canonical file. Reject stale keys and path collisions.
 
 **R · Retire parallel evaluation.** See the
 [graph checkpoint](ENGINEERING_LOG.md#2026-12-17-one-schedule-in-the-graph-checker).
