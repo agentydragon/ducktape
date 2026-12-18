@@ -64,16 +64,26 @@ structure Alignment (pair : CheckedProbePair p q) : Prop where
   left : Side (sourceRows pair) (row pair)
   right : Side (targetRows pair) (row pair)
 
-def check (pair : CheckedProbePair p q) : Except String (PLift (Alignment pair)) := do
+/-- Check occurrence coverage after ready state and exports, before either
+row comparison. The caller may retain the witness for its schedule scan. -/
+def checkWith (pair : CheckedProbePair p q) {C : Prop}
+    (cover : Unit → Except String (PLift (C ∧ (source pair).Nodup ∧ (source pair).Perm (target pair)))) :
+    Except String (PLift (Alignment pair ∧ C)) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready | throw "different initialized links"
   if exports : exportsMatchFrom pair.before pair.after then
-    let .isTrue left := (inferInstance : Decidable (source pair).Nodup) | throw "duplicate source occurrence"
-    let .isTrue right := (inferInstance : Decidable (target pair).Nodup) | throw "duplicate target occurrence"
-    let .isTrue perm := (inferInstance : Decidable ((source pair).Perm (target pair))) | throw "different occurrence sets"
+    let ⟨⟨evidence, left, perm⟩⟩ ← cover ()
     let some ⟨a⟩ := side? (sourceRows pair) (row pair) | throw "source row mismatch"
     let some ⟨b⟩ := side? (targetRows pair) (row pair) | throw "candidate row mismatch"
-    return ⟨⟨ready, pair.sameExports exports, left, right, perm, a, b⟩⟩
+    return ⟨⟨⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, a, b⟩, evidence⟩⟩
   else throw "changed entry exports"
+
+def check (pair : CheckedProbePair p q) : Except String (PLift (Alignment pair)) := do
+  let ⟨h⟩ ← checkWith pair (C := True) fun _ => do
+    let .isTrue left := (inferInstance : Decidable (source pair).Nodup) | throw "duplicate source occurrence"
+    unless (target pair).Nodup do throw "duplicate target occurrence"
+    let .isTrue perm := (inferInstance : Decidable ((source pair).Perm (target pair))) | throw "different occurrence sets"
+    return ⟨⟨trivial, left, perm⟩⟩
+  return ⟨h.1⟩
 
 private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
     actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=

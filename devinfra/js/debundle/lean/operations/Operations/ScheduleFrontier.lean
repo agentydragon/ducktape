@@ -162,12 +162,29 @@ def validate (effect : Nat → Effect) (rank : Nat → Nat) (source target : Lis
   decide (source.Nodup ∧ source.Perm target ∧ target.Pairwise (fun i j => rank i < rank j)) &&
     scan effect rank {} source
 
+/-- Both validators supply the same erased evidence to a schedule consumer. -/
+structure Accepted (effect : Nat → Effect) (rank : Nat → Nat) (source target : List Nat) : Prop where
+  nodup : source.Nodup
+  perm : source.Perm target
+  ordered : target.Pairwise (fun i j => rank i < rank j)
+  scanned : scan effect rank {} source = true
+
+theorem validate_iff {effect : Nat → Effect} {rank : Nat → Nat} {source target : List Nat} :
+    validate effect rank source target = true ↔ Accepted effect rank source target := by
+  simp only [validate, Bool.and_eq_true, decide_eq_true_eq]
+  exact ⟨fun ⟨⟨nd, perm, ord⟩, ok⟩ => ⟨nd, perm, ord, ok⟩,
+    fun h => ⟨⟨h.nodup, h.perm, h.ordered⟩, h.scanned⟩⟩
+
+theorem validate_accepted {effect : Nat → Effect} {rank : Nat → Nat}
+    {source target : List Nat} (ok : validate effect rank source target = true) :
+    Accepted effect rank source target := validate_iff.mp ok
+
 theorem validate_sound {effect : Nat → Effect} {rank : Nat → Nat}
     {source target : List Nat} (ok : validate effect rank source target = true) :
     source.Nodup ∧ source.Perm target ∧ target.Pairwise (fun i j => rank i < rank j) ∧
       source.Pairwise (fun i j => rank j < rank i → Independent (effect i) (effect j)) := by
-  simp only [validate, Bool.and_eq_true, decide_eq_true_eq] at ok
-  exact ⟨ok.1.1, ok.1.2.1, ok.1.2.2, scan_sound ok.2⟩
+  obtain ⟨nd, perm, ordered, scanned⟩ := validate_accepted ok
+  exact ⟨nd, perm, ordered, scan_sound scanned⟩
 
 private def exampleEffect : Nat → Effect
   | 0 | 1 => some ⟨[0], []⟩

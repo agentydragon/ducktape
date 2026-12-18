@@ -426,6 +426,9 @@ lean_proof_test(
         "ScheduleFrontier.transferOfScan",
         "ScheduleFrontier.ScheduleIndex.coverage",
         "ScheduleFrontier.ScheduleIndex.checked",
+        "ScheduleFrontier.ScheduleIndex.accepted",
+        "ScheduleFrontier.ScheduleIndex.agrees",
+        "ScheduleFrontier.validate_accepted",
         "ScheduleFrontier.indexedTransfer",
     ],
     deps = [
@@ -11551,6 +11554,7 @@ lean_library(
         ":operations_aligned_scalar_rows",
         ":operations_projected_schedule",
         ":operations_scalar_frames",
+        ":operations_schedule_index",
     ],
 )
 
@@ -11559,6 +11563,7 @@ lean_proof_test(
     modules = ["Operations.ScalarSchedule"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.project",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
         "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
