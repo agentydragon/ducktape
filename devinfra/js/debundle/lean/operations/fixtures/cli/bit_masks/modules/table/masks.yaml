@@ -1,0 +1,2 @@
+members:
+  - selector: { binding: { name: flags, kind: variable_declarator } }
