@@ -159,6 +159,18 @@ on devel writing the old form. Old form never written → step 3 directly on the
       oneof), `mcp_edge` `IdentityClaims` (`mode` off/on plus always-required timings), `session_dispatcher`
       (`identity_claims` string plus two loose Durations and two CEL rules).
 
+## Agentplane API conventions
+
+Adopt Google's AIPs as the default convention for Agentplane gRPC APIs, record deliberate deviations, and migrate.
+Known gaps from the API review:
+
+- Pagination, five shapes → AIP-158 `page_size`/`page_token`/`next_page_token`; retire `ListActionRequests` `cursor`+`after_id`.
+- Idempotency: Action Service rejects a repeated key while others replay → AIP-155.
+- Per-RPC request/response messages; no resource reused as a request (`ReportProviderStatus(Subscription)`, `AppendMailboxMessageRequest.message`) → AIP-131..136.
+- Fixed value sets sent as strings → enums (AIP-126).
+- "Exactly one" rules stated only in comments → `oneof`s.
+- Environment/Identity references in many shapes → resource names (AIP-122).
+
 ## Forgejo leftovers
 
 Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
