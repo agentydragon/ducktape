@@ -1552,7 +1552,6 @@ py_test(
         ":environment_sandbox",
         ":environment_service",
         ":mounted_settings",
-        ":notifications",
         ":policy_controller",
         ":runner_gateway",
         ":runtime_gateway",
