@@ -173,10 +173,7 @@ class Notifications(Construct):
             "network-policy",
             metadata=ApiObjectMetadata(name=NAME, namespace=env.namespace),
             endpoint_selector=endpoint.pods.selector,
-            ingress=[
-                *(pods.admit(endpoint.pod_port) for pods in self.callers),
-                Pods.for_app(namespace=env.namespace, name="egress").admit(endpoint.pod_port),
-            ],
+            ingress=[pods.admit(endpoint.pod_port) for pods in self.callers],
             egress=[
                 cilium.dns_egress(resolves=["*"]),
                 EgressRule.to_fqdns("api.github.com"),

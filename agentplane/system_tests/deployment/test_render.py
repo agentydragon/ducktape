@@ -765,7 +765,7 @@ def test_vm_fixture_uses_raw_block_workspace_and_filesystem_state(vm_fixture: re
     )
     harness_env = config["harness_environment"]["values"]
     assert _host_port(harness_env["AGENTPLANE_EGRESS_GRPC_URL"]) == guest_listener
-    assert _host_port(harness_env["AGENTPLANE_NOTIFICATIONS_GRPC_URL"]) == guest_listener
+    assert "AGENTPLANE_NOTIFICATIONS_GRPC_URL" not in harness_env
     assert _host_port(harness_env["AGENTPLANE_ENVIRONMENTS_URL"]) == guest_listener
     environments = environment_service.environments_service(vm_fixture.namespace)
     environment_route = relay["platform_routes"]["routes"]["environments"]

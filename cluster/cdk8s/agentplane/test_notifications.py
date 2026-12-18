@@ -105,27 +105,11 @@ def test_notifications_use_the_configured_backend_targets(staging_manifests: lis
         and doc["spec"]["endpointSelector"].get("matchLabels", {}).items() <= pod_labels.items()
         for rule in doc["spec"].get("egress", [])
     )
-    proxy_ingress = one(
-        rule
+    assert not any(
+        endpoint["matchLabels"].get("app.kubernetes.io/name") == "egress"
         for rule in policy["ingress"]
-        if any(
-            endpoint["matchLabels"].get("app.kubernetes.io/name") == "egress"
-            for endpoint in rule.get("fromEndpoints", [])
-        )
+        for endpoint in rule.get("fromEndpoints", [])
     )
-    assert proxy_ingress == {
-        "fromEndpoints": [
-            {
-                "matchLabels": {
-                    "k8s:io.kubernetes.pod.namespace": staging.ENV.namespace,
-                    "app.kubernetes.io/name": "egress",
-                }
-            }
-        ],
-        "toPorts": [
-            {"ports": [{"port": str(notifications.service(staging.ENV.namespace).pod_port), "protocol": "TCP"}]}
-        ],
-    }
 
 
 if __name__ == "__main__":
