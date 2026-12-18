@@ -110,10 +110,10 @@ can share a statement. [Pin the intended binding by a use site](../../operations
 such as a public getter.
 
 The [Zod layout](zod/MULTIFILE_LAYOUT.md) recovers the implementations in
-`v4/core/{util,core,errors,parse,regexes,checks,doc,versions,schemas,memoizer}.js`
+`v4/core/{util,core,errors,parse,regexes,checks,doc,versions,schemas,memoizer,compile}.js`
 and `v4/locales/{ar,az,be}.js`. Four namespace registrations and two
 bundle helpers also have their own modules. Of 1,070 executable units,
-652 still share the `body` catchall.
+544 still share the `body` catchall.
 The [strict test](https://app.buildbuddy.io/invocation/c88db9f0-7dc2-421a-90cf-c6359389dd93)
 checks startup and compares public behavior through the original and split
 entries.

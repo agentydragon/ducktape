@@ -1,9 +1,9 @@
 # Zod 4 multi-file Operations layout
 
 `zod_split_test` runs the complete minified `zod@4.6.7` entry. The
-[handwritten YAML](modules/main/) recovers eighteen upstream files and
-four additional namespace registrations. Of 1,070 executable units, 445
-have specific owners and 625 remain in the `body` catchall. The public
+[handwritten YAML](modules/main/) recovers nineteen upstream files and
+four additional namespace registrations. Of 1,070 executable units, 526
+have specific owners and 544 remain in the `body` catchall. The public
 entry retains the export list.
 
 ## Ownership on this pin
@@ -22,6 +22,7 @@ entry retains the export list.
 | `v4/core/versions`                              |     1 |     1 | `version` object                                                      |
 | `v4/core/schemas`                               |   132 |   132 | 96 public bindings and 36 private helpers and constants               |
 | `v4/core/memoizer`                              |    18 |    18 | Recursion checks, memoization state and issue handling                |
+| `v4/core/compile`                               |    81 |    81 | Validator compiler, code generators and runtime fallbacks             |
 | `v4/locales/index`                              |     2 |     1 | Locale namespace and registration                                     |
 | `v4/locales/ar`                                 |     2 |     2 | Arabic error map and locale factory                                   |
 | `v4/locales/az`                                 |     2 |     2 | Azerbaijani error map and locale factory                              |
@@ -42,7 +43,10 @@ account for 401 units and 398 named bindings under `zod/v4/core/`. This count in
 the generated namespace pairs in `util` and `regexes`. The names agree
 apart from `util_exports` → `util`, `regexes_exports` → `regexes`,
 `_a` → `configTarget` and the private `validateAsync` → `validateStandardAsync`.
-The CLI receives neither a map nor upstream sources.
+The [compiler audit](https://app.buildbuddy.io/invocation/bc04580a-7706-4f8a-b762-f4f17d3eda14)
+attributes units 548–628 to `v4/core/compile.js`. The
+[compiler selectors](https://app.buildbuddy.io/invocation/e93b1c00-0bed-4f1d-b603-d13ca65a873d)
+recover exactly those 81 units. The CLI receives neither a map nor upstream sources.
 
 The three locale selectors recover source-owned units from the pinned
 distribution. The Belarusian selector keeps its plural helper with its error
@@ -55,6 +59,10 @@ The namespace object and registration account for the other two units.
 
 ## Selecting the implementations
 
+- The [compiler](modules/main/v4/core/compile.yaml) pins five exports and
+  identifies three constants. One call site selects both `compileFn` and
+  `generateCheck`, the dispatcher in the recursive generator graph.
+  The private helper rule then recovers the other 71 functions.
 - Use `z: () => external` to distinguish the root and classic namespaces.
   For utilities and regexes, group a few neighboring public keys in a
   [getter pattern](modules/main/v4/core/util.yaml). The bindings claim
@@ -88,7 +96,7 @@ as do later schemas that use the resulting functions. A single `body`
 module cannot run both before and after `v4/classic/parse`.
 
 The [config](config.yaml) sets `split_intervals: true`. The CLI keeps
-the 23 named owners intact, splits the catchall into contiguous runs and
+the 24 named owners intact, splits the catchall into contiguous runs and
 infers imports from the public entry. The first run keeps the name `body`;
 later runs use `body-part-<first ordinal>`. Operations checks that the
 result has exactly the original startup order.
