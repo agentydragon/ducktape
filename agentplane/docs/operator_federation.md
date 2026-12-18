@@ -142,8 +142,7 @@ deployable defaults:
 
 - `exchange: {token_endpoint: …}` for the staging Authentik provider boundary, where `token_endpoint` is
   Authentik's shared HTTPS token endpoint (loopback HTTP is accepted for tests only); `direct: {}` only
-  when the login token already has the target issuer, audience, and subject format. Deprecated form:
-  `mode: exchange|direct` plus a top-level `token_endpoint`.
+  when the login token already has the target issuer, audience, and subject format.
 - `service_url`: canonical Action Service base URL; use a trusted internal route or HTTPS.
 - `login_jwks_uri`: pinned JWKS URI for the configured `oidc.issuer` login provider.
 - `login_profile`: `TOKEN_PROFILE_AUTHENTIK` (default) or `TOKEN_PROFILE_DEX`; selected by reviewed configuration,

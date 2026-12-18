@@ -78,11 +78,6 @@ func (c Config) validate() error {
 			return err
 		}
 	}
-	if federation.TokenEndpoint != nil {
-		if err := validateHTTPSOrLoopbackURL("action_federation.token_endpoint", federation.GetTokenEndpoint()); err != nil {
-			return err
-		}
-	}
 	if exchange := federation.GetExchange(); exchange != nil {
 		if err := validateHTTPSOrLoopbackURL("action_federation.exchange.token_endpoint", exchange.GetTokenEndpoint()); err != nil {
 			return err
