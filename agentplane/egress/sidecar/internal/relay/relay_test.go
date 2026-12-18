@@ -24,6 +24,7 @@ import (
 	environmentruntimetransporttesting "github.com/agentydragon/ducktape/agentplane/net/peertls/testing"
 	"github.com/agentydragon/ducktape/agentplane/testing/listenertest"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
 
 const (
@@ -265,13 +266,13 @@ func testSidecarConfig(proxyAddress string, svid peertls.Config) *sidecarconfig.
 					Mode: proto.String("spiffe"), CertFile: proto.String(svid.CertFile), KeyFile: proto.String(svid.KeyFile),
 				},
 			},
-			ConnectHandshakeTimeoutSeconds: proto.Int32(10),
-			MaxConnectRefusalBodyBytes:     proto.Int32(64 * 1024),
+			ConnectHandshakeTimeout:    durationpb.New(10 * time.Second),
+			MaxConnectRefusalBodyBytes: proto.Int32(64 * 1024),
 		},
-		ListenAddress:            proto.String("127.0.0.1:0"),
-		ReadinessListenAddress:   proto.String("127.0.0.1:0"),
-		ReadHeaderTimeoutSeconds: proto.Int32(30),
-		IdleTimeoutSeconds:       proto.Int32(120),
+		ListenAddress:          proto.String("127.0.0.1:0"),
+		ReadinessListenAddress: proto.String("127.0.0.1:0"),
+		ReadHeaderTimeout:      durationpb.New(30 * time.Second),
+		IdleTimeout:            durationpb.New(120 * time.Second),
 	}
 }
 
@@ -756,7 +757,7 @@ func TestSidecarConnectFailureClosesTheTunnel(t *testing.T) {
 				t.Run(protocol, func(t *testing.T) {
 					central := startTestCentralProxy(t)
 					c := testSidecarConfig(central.listener.Addr().String(), central.client)
-					c.Proxy.ConnectHandshakeTimeoutSeconds = proto.Int32(1)
+					c.Proxy.ConnectHandshakeTimeout = durationpb.New(time.Second)
 					target := tc.host + ":443"
 					if protocol == "postgres" {
 						target = postgresAuthority
