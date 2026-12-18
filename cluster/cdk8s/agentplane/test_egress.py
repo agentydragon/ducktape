@@ -56,9 +56,9 @@ def test_egress_proxy_settings_and_credentials(staging_manifests: list[dict[str,
     assert config["postgres"] == {
         "cancel_capacity": 2000,
         "cancel_workers": 8,
-        "cancel_timeout_seconds": 10,
-        "setup_timeout_seconds": 30,
-        "drain_grace_seconds": 3,
+        "cancel_timeout": "10s",
+        "setup_timeout": "30s",
+        "drain_grace": "3s",
     }
     assert {**legacy_config, "postgres": config["postgres"]} == config
     settings_volumes = [volume.get("configMap", {}).get("name") for volume in pod["volumes"] if "configMap" in volume]
