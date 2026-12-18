@@ -69,7 +69,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 			t.Fatalf("central projection %s: %v", id, read(id))
 		}
 	}
-	if read(hosted).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED {
+	if read(hosted).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED {
 		t.Fatal("sampler wrote hosted Session")
 	}
 	if err := store.RecordEnvironmentDown(ctx, first, func(context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) {
@@ -81,7 +81,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	if err := store.LoseActivityStream(ctx, first); err != nil {
 		t.Fatal(err)
 	}
-	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatal("disconnect retained central status")
 	}
 	next, err := store.BeginActivityEpoch(ctx, first, true)
@@ -100,7 +100,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	if _, err := store.DB.ExecContext(ctx, `UPDATE sandbox_activity_watch SET expires_at=clock_timestamp()-interval '1 second' WHERE central_sampler`); err != nil {
 		t.Fatal(err)
 	}
-	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatal("expired sampler lease read as current")
 	}
 	takeover, err := store.AcquireSamplerActivity(ctx)
@@ -122,7 +122,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	}
 	// A stored row can never turn executor downtime into central Session downtime.
 	activity := read(id)
-	activity.Kind = &dispatcherpb.SessionActivity_EnvironmentDown_{EnvironmentDown: &dispatcherpb.SessionActivity_EnvironmentDown{Cause: dispatcherpb.SessionActivity_EnvironmentDown_DELETED}}
+	activity.Kind = &dispatcherpb.SessionActivity_EnvironmentDown_{EnvironmentDown: &dispatcherpb.SessionActivity_EnvironmentDown{Cause: dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED}}
 	data, err := proto.Marshal(activity)
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +130,7 @@ func TestCentralActivityLeaseProjectionAndFencing(t *testing.T) {
 	if _, err := store.DB.ExecContext(ctx, `UPDATE session SET activity=$2 WHERE session_id=$1`, id, data); err != nil {
 		t.Fatal(err)
 	}
-	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if read(id).GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatal("central row projected EnvironmentDown")
 	}
 }
@@ -150,7 +150,7 @@ func TestCentralActivityObserverSnapshotReconnectAndWatch(t *testing.T) {
 	}
 	hub := sessionWatchHub(t, url, "central-activity-"+uuid.NewString())
 	watch := startSessionWatch(t, sessionWatchService(store, hub), ctx, "")
-	if receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED {
+	if receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED {
 		t.Fatal("new central Session is not Unknown")
 	}
 	receiveCaughtUp(t, watch)
@@ -192,7 +192,7 @@ func TestCentralActivityObserverSnapshotReconnectAndWatch(t *testing.T) {
 	default:
 	}
 	close(first.disconnect)
-	if receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_STREAM_LOST {
+	if receiveSessionWatchFrame(t, watch).GetSession().GetStatus().GetActivity().GetUnknown().GetReason() != dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST {
 		t.Fatal("stream loss not published as Unknown")
 	}
 	next := nextActivityCall(t, client)

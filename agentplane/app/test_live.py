@@ -261,7 +261,7 @@ async def test_thread_metadata_watch_follows_replica_commits(
                     ):
                         assert (
                             frame.session.status.activity.environment_down.cause
-                            == session_dispatcher_pb2.SessionActivity.EnvironmentDown.SUSPENDED
+                            == session_dispatcher_pb2.SessionActivity.EnvironmentDown.CAUSE_SUSPENDED
                         )
                         break
                 else:

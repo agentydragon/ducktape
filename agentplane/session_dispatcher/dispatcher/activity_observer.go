@@ -125,7 +125,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 				}
 				if run != nil {
 					if run.down == down && (down != dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_UNSPECIFIED || snapshot.Blocker == "") {
-						if down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+						if down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 							// Sessions created while suspended also need a confirmed down record.
 							if err := o.Store.RecordEnvironmentDown(ctx, run.owner, func(ctx context.Context) (dispatcherpb.SessionActivity_EnvironmentDown_Cause, error) {
 								current, _, err := o.environmentState(ctx, key)
@@ -165,7 +165,7 @@ func (o *HostActivityObserver) Run(ctx context.Context) error {
 						current, _, err := o.environmentState(ctx, key)
 						return current, err
 					})
-					if err != nil || down == dispatcherpb.SessionActivity_EnvironmentDown_DELETED {
+					if err != nil || down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED {
 						o.release(ctx, owner)
 						if err != nil {
 							queue.AddRateLimited(key)
@@ -258,11 +258,11 @@ func (o *HostActivityObserver) environmentState(ctx context.Context, key Sandbox
 		return 0, snapshot, err
 	}
 	if !found {
-		return dispatcherpb.SessionActivity_EnvironmentDown_DELETED, snapshot, nil
+		return dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_DELETED, snapshot, nil
 	}
 	if state := object.GetObservedState(); state.GetOperatingMode() == environmentpb.OperatingMode_OPERATING_MODE_SUSPENDED &&
 		state.GetStopStage() == string(observedstate.StopStageStopped) {
-		return dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED, snapshot, nil
+		return dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED, snapshot, nil
 	}
 	// Use the same Ready projection as delivery after the uncached lifecycle check.
 	live, found, err := o.Catalog.GetSandbox(ctx, key.Name)
@@ -321,7 +321,7 @@ func (o *HostActivityObserver) observe(ctx context.Context, owner store.Activity
 			case <-ctx.Done():
 				return
 			case <-timer.C:
-				if down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+				if down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 					current, _, err := o.environmentState(ctx, SandboxKey{Name: sandbox.Name, UID: sandbox.UID})
 					if err != nil || current != down {
 						cancel()
@@ -338,7 +338,7 @@ func (o *HostActivityObserver) observe(ctx context.Context, owner store.Activity
 	}()
 	pending := map[string]*harnesshostpb.Session{}
 	var err error
-	if down == dispatcherpb.SessionActivity_EnvironmentDown_SUSPENDED {
+	if down == dispatcherpb.SessionActivity_EnvironmentDown_CAUSE_SUSPENDED {
 		<-ctx.Done()
 		err = ctx.Err()
 	} else {

@@ -30,7 +30,7 @@ func TestSessionActivityReadAndWatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial := unknownActivity(row, dispatcherpb.SessionActivity_Unknown_NOT_YET_OBSERVED)
+	initial := unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_NOT_YET_OBSERVED)
 	watch := startSessionWatch(t, service, ctx, "")
 	assertRead := func(t *testing.T, want *dispatcherpb.SessionActivity) {
 		t.Helper()
@@ -85,9 +85,9 @@ func TestSessionActivityReadAndWatch(t *testing.T) {
 		want  *dispatcherpb.SessionActivity
 	}{
 		{"observed with unknown fields", observedBytes, observed},
-		{"malformed", []byte{0xff}, unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)},
-		{"future variant", []byte{0xa2, 0x06, 0x00}, unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)},
-		{"empty protobuf", []byte{}, unknownActivity(row, dispatcherpb.SessionActivity_Unknown_STREAM_LOST)},
+		{"malformed", []byte{0xff}, unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)},
+		{"future variant", []byte{0xa2, 0x06, 0x00}, unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)},
+		{"empty protobuf", []byte{}, unknownActivity(row, dispatcherpb.SessionActivity_Unknown_REASON_STREAM_LOST)},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

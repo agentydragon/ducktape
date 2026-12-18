@@ -269,7 +269,7 @@ func TestCancellationDuringProviderReadDoesNotAnnounceARetry(t *testing.T) {
 	h := newHarness(t)
 	sub := h.subscribe(t)
 	h.actions.on(func(ctx context.Context, _ subscriptionstore.Claim, _ subscriptionstore.DueSubscription) error {
-		if _, err := h.store.Cancel(ctx, testOwner, sub.ID); err != nil {
+		if _, err := h.db.ExecContext(ctx, "UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1", sub.ID); err != nil {
 			t.Fatal(err)
 		}
 		return &sources.ProviderError{Kind: model.FailureUnavailable, Message: "source unavailable"}

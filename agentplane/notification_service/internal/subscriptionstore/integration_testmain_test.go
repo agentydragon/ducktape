@@ -1,9 +1,12 @@
 package subscriptionstore
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 
@@ -108,4 +111,91 @@ func (f fixture) get(t *testing.T, id uuid.UUID) Subscription {
 		t.Fatal(err)
 	}
 	return subscription
+}
+
+// Legacy row transitions used only by the scheduling and replay fixtures.
+var ErrVersionChanged = errors.New("subscription version changed or subscription cancelled")
+
+// lockSubscriptionSession checks ownership before taking the session lock.
+// Read mutable version, cancellation and expiry only after the lock is held.
+func lockSubscriptionSession(ctx context.Context, tx transaction.Tx, owner Owner, id uuid.UUID) (string, error) {
+	var sessionID string
+	predicate, args := ownerPredicate(owner, "s.", 2)
+	err := tx.QueryRowContext(ctx, `SELECT s.session_id FROM subscription s WHERE s.id = $1 AND `+predicate,
+		append([]any{id}, args...)...).Scan(&sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", err
+	}
+	return sessionID, lockSession(ctx, tx, sessionID)
+}
+
+// Renew extends a subscription to lifetimeDays from now. version must be the one last read: a changed version
+// or a cancelled subscription fails with ErrVersionChanged. Renewing an expired subscription takes an active
+// slot, subject to the same quota as creating one.
+func (s fixture) Renew(ctx context.Context, owner Owner, id uuid.UUID, version, lifetimeDays int64) (Subscription, error) {
+	if version < 1 {
+		return Subscription{}, model.Invalid("version must be at least 1")
+	}
+	if lifetimeDays < 1 || lifetimeDays > 30 {
+		return Subscription{}, model.Invalid("lifetime_days must be 1 to 30")
+	}
+	var renewed Subscription
+	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionWrite, func(tx transaction.Tx) error {
+		written := now()
+		sessionID, err := lockSubscriptionSession(ctx, tx, owner, id)
+		if err != nil {
+			return err
+		}
+		var expiresAt time.Time
+		err = tx.QueryRowContext(ctx, `SELECT expires_at FROM subscription
+			WHERE id = $1 AND version = $2 AND NOT cancelled`, id, version).Scan(&expiresAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrVersionChanged
+		}
+		if err != nil {
+			return err
+		}
+		if !expiresAt.After(written) {
+			if err := s.checkActiveSubscriptionQuota(ctx, tx, sessionID, written); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE subscription SET expires_at = $2, next_attempt = $3, version = version + 1 WHERE id = $1`,
+			id, expiry(written, lifetimeDays), written); err != nil {
+			return err
+		}
+		if err := notify(ctx, tx); err != nil {
+			return err
+		}
+		renewed, err = getSubscription(ctx, tx, id, written)
+		return err
+	})
+	return renewed, err
+}
+
+// Cancel cancels a subscription. Cancelling a cancelled one returns it unchanged. Entries it already delivered
+// stay in the Session's mailbox.
+func (s fixture) Cancel(ctx context.Context, owner Owner, id uuid.UUID) (Subscription, error) {
+	var cancelled Subscription
+	err := s.runner.RunNamed(ctx, transaction.OperationSubscriptionWrite, func(tx transaction.Tx) error {
+		written := now()
+		if _, err := lockSubscriptionSession(ctx, tx, owner, id); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, `UPDATE subscription SET cancelled = true, version = version + 1
+			WHERE id = $1 AND NOT cancelled`, id)
+		if err != nil {
+			return err
+		}
+		if _, err := notifyIfChanged(ctx, tx, result); err != nil {
+			return err
+		}
+		cancelled, err = getSubscription(ctx, tx, id, written)
+		return err
+	})
+	return cancelled, err
 }

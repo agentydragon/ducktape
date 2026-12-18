@@ -63,6 +63,29 @@ compiled checker, runtime, file operations and loader. Reusing the frontend
 can repeat a mistake. Check public behavior independently in Node. Neither a
 trace, a digest nor a serialized graph establishes a premise.
 
+**[Stage C](PLAN.md#stage-c) · Partial.** The proof-only
+[FixedLayout.Exact](Operations/FixedLayoutContract.lean) starts from two
+installed programs and their checked links. Agreement on the actual linked
+rows at every common display and bound gives `all-outcomes`. Its
+`SameExports` premise compares the selected entries' public name/address
+pairs. A snapshot can start at the same value as a live export and still
+refer to a different cell. The [ordered test](Operations/OrderedAliasTest.lean)
+rejects this substitution and exercises the ordered instance on a split
+with a suspended call.
+
+`published` takes a successful operation log and a supplied checked readback.
+The log preserves resolved name/address pairs for each original module
+whose exports resolve in the source link. This says nothing about starting
+those modules as separate entries.
+The readback supplies scanned sites, import-write accounting, placement and
+template reinstallation. Equal fuel stops alone cannot certify startup:
+the caller supplies normal source execution and checkpoint equality at
+`final.startupDisplay` in the same admitted world and at the same machine
+bound. The theorem recovers the candidate states before and after the drain.
+The strict CLI still needs to instantiate this interface, enforce the flags
+and deployment above, and bind the frozen intent and verified paths and
+bytes to that readback. Changes to source lowering need their own proof.
+
 ## Representation
 
 Treat `SourceGraph` and `TargetGraph` as indexed views. Each pass produces
@@ -248,8 +271,23 @@ that writer and all reader ranks since it bounds every touch. A new write
 must exceed both, so it can reset the readers. A read need only exceed
 the writer. A read-modify-write checks the old state before either update.
 The loops use access lists directly. A repeated access is harmless.
-Equivalently store the maximum rank of any touch alongside the writer.
 A barrier exceeds everything earlier and everything later must exceed it.
+
+**Order proof ([V](PLAN.md#stage-v)).** The test-only
+[ScheduleFrontier](Operations/ScheduleFrontier.lean) stores the maximum
+rank of any touch alongside the writer rank. On an accepted prefix the
+last write outranks every earlier touch. The touch maximum therefore
+equals the larger of the last writer rank and the maximum reader rank
+since that write (zero for missing bounds). One comparison suffices for
+each write, even without resetting the stored maximum.
+
+`validate_sound` proves the order lemma for the supplied lists.
+The reference wrapper `validate` checks distinct source IDs, a permutation
+and strictly increasing ranks on the supplied target. Sparse positive
+ranks suffice. These list checks can be quadratic. The scan alone checks
+neither coverage nor rank order. The module checks the
+[two-reader counterexample](#rejected-shortcuts), barriers against empty
+actions, read-modify-write and duplicate IDs.
 
 **Semantic lemma.** In a legal list, exchanging adjacent `i,j` requires
 that `i` is not a predecessor of `j` under any rule. Then both are enabled
@@ -278,6 +316,21 @@ successful steps of the common prefix need to transport the cut
 invariant for this swap. Compose with alignment to get
 the synchronous equation. The validator builds neither a swap list nor
 the dependency graph.
+
+`ScheduleFrontier.transfer` carries any property of the source list to
+the target if each adjacent inverted independent pair preserves it at
+its current prefix and suffix (`Closed`). For a runner, include legality
+and agreement with the source result. The caller still owes
+[alignment (R)](PLAN.md#stage-r) of both installed schedules and their
+occurrence IDs, and [effect laws (E)](PLAN.md#stage-e) for the supplied
+footprints at every reached prefix. In particular, justify enabledness
+and equality of both pair executions there.
+
+An in-module proof missed an import failure: callers could not unfold
+`Closed` or `Independent`. Both definitions are now exposed.
+[The importing proof](Operations/ScheduleFrontierTest.lean) uses them
+with `transfer` to show that the known writers of each cell retain their
+order. `operations_schedule_frontier_axioms_test` audits both modules.
 
 ## Publication
 

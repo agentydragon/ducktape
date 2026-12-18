@@ -84,20 +84,15 @@ func utc(at time.Time) *time.Time {
 
 func (g githubFixture) renew(t *testing.T, id uuid.UUID, version, lifetimeDays int64) subscriptionstore.Subscription {
 	t.Helper()
-	subscription, err := g.Renew(t.Context(), g.owner, id, version, lifetimeDays)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return subscription
+	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() + $3 * interval '1 day',
+		version = version + 1 WHERE id = $1 AND version = $2`, id, version, lifetimeDays)
+	return g.get(t, id)
 }
 
 func (g githubFixture) cancel(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {
 	t.Helper()
-	subscription, err := g.Cancel(t.Context(), g.owner, id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return subscription
+	postgres.Exec(t, g.db, "UPDATE subscription SET cancelled = true, version = version + 1 WHERE id = $1 AND NOT cancelled", id)
+	return g.get(t, id)
 }
 
 func (g githubFixture) get(t *testing.T, id uuid.UUID) subscriptionstore.Subscription {

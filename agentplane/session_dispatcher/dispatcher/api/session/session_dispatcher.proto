@@ -413,13 +413,10 @@ message ListSessionDispatchesResponse {
   // Empty when all retained rows through the first page have been covered.
   string next_page_token = 2;
   enum Coverage {
-    // Prefixed aliases (buf lint ENUM_VALUE_PREFIX): readers accept both names, writers emit the first declared.
-    // CLEANUP(added 2026-12-17): step 3 reserves the old names once this is deployed (TODO.md).
-    option allow_alias = true;
     COVERAGE_UNSPECIFIED = 0;
     // Excludes legacy watch-only tombstones and any previously pruned evidence.
     COVERAGE_RETAINED_DISPATCH_ROWS = 1;
-    RETAINED_DISPATCH_ROWS = 1;
+    reserved "RETAINED_DISPATCH_ROWS";
   }
   Coverage coverage = 3;
   reserved 4;
@@ -454,21 +451,14 @@ message CreateSessionRequest {
 // admission, not proof of harness readiness or completion.
 message SessionStatus {
   enum Materialization {
-    // Prefixed aliases (buf lint ENUM_VALUE_PREFIX): readers accept both names, writers emit the first declared.
-    // CLEANUP(added 2026-12-17): step 3 reserves the old names once this is deployed (TODO.md).
-    option allow_alias = true;
     MATERIALIZATION_UNSPECIFIED = 0;
     MATERIALIZATION_WAITING = 1;
     MATERIALIZATION_IN_PROGRESS = 2;
     MATERIALIZATION_ACCEPTED = 3;
     MATERIALIZATION_FAILED = 4;
     MATERIALIZATION_UNKNOWN = 5;
-    SESSION_MATERIALIZATION_UNSPECIFIED = 0;
-    SESSION_MATERIALIZATION_WAITING = 1;
-    SESSION_MATERIALIZATION_IN_PROGRESS = 2;
-    SESSION_MATERIALIZATION_ACCEPTED = 3;
-    SESSION_MATERIALIZATION_FAILED = 4;
-    SESSION_MATERIALIZATION_UNKNOWN = 5;
+    reserved "SESSION_MATERIALIZATION_UNSPECIFIED", "SESSION_MATERIALIZATION_WAITING", "SESSION_MATERIALIZATION_IN_PROGRESS",
+      "SESSION_MATERIALIZATION_ACCEPTED", "SESSION_MATERIALIZATION_FAILED", "SESSION_MATERIALIZATION_UNKNOWN";
   }
   enum RequiredEnvironment {
     REQUIRED_ENVIRONMENT_UNSPECIFIED = 0;
@@ -512,27 +502,19 @@ message SessionActivity {
   }
   message Unknown {
     enum Reason {
-      // Prefixed aliases (buf lint ENUM_VALUE_PREFIX): readers accept both names, writers emit the first declared.
-      // CLEANUP(added 2026-12-17): step 3 reserves the old names once this is deployed (TODO.md).
-      option allow_alias = true;
       REASON_UNSPECIFIED = 0;
       REASON_NOT_YET_OBSERVED = 1;
       REASON_STREAM_LOST = 2;
-      NOT_YET_OBSERVED = 1;
-      STREAM_LOST = 2;
+      reserved "NOT_YET_OBSERVED", "STREAM_LOST";
     }
     Reason reason = 1;
   }
   message EnvironmentDown {
     enum Cause {
-      // Prefixed aliases (buf lint ENUM_VALUE_PREFIX): readers accept both names, writers emit the first declared.
-      // CLEANUP(added 2026-12-17): step 3 reserves the old names once this is deployed (TODO.md).
-      option allow_alias = true;
       CAUSE_UNSPECIFIED = 0;
       CAUSE_SUSPENDED = 1;
       CAUSE_DELETED = 2;
-      SUSPENDED = 1;
-      DELETED = 2;
+      reserved "SUSPENDED", "DELETED";
     }
     Cause cause = 1;
   }

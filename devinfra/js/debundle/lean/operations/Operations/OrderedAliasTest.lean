@@ -1,5 +1,6 @@
 module
 
+import Operations.FixedLayoutContract
 import Operations.OrderedMachine
 import Operations.StartupTransfer
 import EsmSplit.CoreJS.Runtime.ECMAScript.Startup
@@ -179,7 +180,19 @@ private def bareRead : IO Unit := do
       checkBeforeJobs admitted pair.before pair.after 92 (some ⟨pair, checked.proof⟩)
     | throw (IO.userError "startup bypassed the missing scope proof")
 
+/-- Changing only the export keeps the linked rows and initial values.
+The selected entry must still expose the live cell, not its snapshot. -/
+private def exportCell : IO Unit := do
+  let program (target : Name) : Program :=
+    ⟨"entry", [⟨"entry", [], [(0, .decl .let_ "live" (.num 1)),
+      (1, .decl .const "snapshot" (.var "live"))], [("value", target)]⟩]⟩
+  let pair ← IO.ofExcept (checkProbePair (program "live") (program "snapshot"))
+  let .error refusal := checkLinkBoundary pair (OrderedMachine.scheduleRows pair)
+    | throw (IO.userError "a snapshot replaced the live entry export")
+  unless refusal.reason.contains "entry exports" do throw (IO.userError refusal.reason)
+
 public def main (args : List String) : IO Unit := do
+  exportCell
   emptyAtZero
   opaqueCutoff
   tinyBounds
@@ -199,6 +212,16 @@ public def main (args : List String) : IO Unit := do
     ⟨(← IO.ofExcept next.originalLink).link, ← IO.ofExcept next.layout.link⟩
   let left := pair.before.forWorld world next.startupDisplay
   let right := pair.after.forWorld world next.startupDisplay
+  let contract := FixedLayout.ordered (ps := [.ecmascript]) pair saved
+  have observed := HostPremises.ecmascript.satisfied_specialize ECMAScriptStartup.world
+  let src ← IO.ofExcept (MachineStartup.produce [.ecmascript] next.installed next.startupDisplay 256 observed)
+  let .isTrue checked := decEq (saved.before? pair 256).isSome true
+    | throw (IO.userError "missing ordered startup evidence")
+  have _normal := FixedLayout.orderedStartup pair saved src checked
+  have _transfer := contract.startup src (((saved.before? pair 256).get checked).down world next.startupDisplay)
+  have _all := contract.allOutcomes world src.admitted next.startupDisplay
+  if (MachineStartup.produce [.ecmascript] next.installed next.startupDisplay 1 observed).isOk then
+    throw (IO.userError "equal low-fuel outcomes counted as normal startup")
   let alias := fun (u : LinkedUnit) => u.stmt matches .decl .const "alias" (.var "seed")
   let [a] := (OrderedMachine.active left).filter alias | throw (IO.userError "missing source alias")
   let [b] := (OrderedMachine.active right).filter alias | throw (IO.userError "missing moved alias")

@@ -196,9 +196,9 @@ async def rejected_opening(
     ):
         with attempt:
             session = await dispatcher.get_session(session_id)
-            assert (
-                session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_FAILED
-            ), session
+            assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_FAILED, (
+                session
+            )
 
 
 async def submit_input(

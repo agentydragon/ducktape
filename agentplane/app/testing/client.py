@@ -269,11 +269,11 @@ class Client:
         """Wait until the Dispatcher observes acceptance by the placement owner."""
         deadline = time.monotonic() + timeout_s
         while True:
-            if session.status.materialization == session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_ACCEPTED:
+            if session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_ACCEPTED:
                 return
             if session.status.materialization in (
-                session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_FAILED,
-                session_dispatcher_pb2.SessionStatus.SESSION_MATERIALIZATION_UNKNOWN,
+                session_dispatcher_pb2.SessionStatus.MATERIALIZATION_FAILED,
+                session_dispatcher_pb2.SessionStatus.MATERIALIZATION_UNKNOWN,
             ):
                 raise RuntimeError(
                     f"Session {session.session_id} ended in {session.status.materialization}: {session.status.reason}"

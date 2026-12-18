@@ -76,7 +76,7 @@ func TestSessionWatchGeneratedJSONFacade(t *testing.T) {
 		return frame
 	}
 	first := read()
-	if first.GetSession().GetSessionId() != "test-facade-unrecorded-session" || first.GetSession().GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_SESSION_MATERIALIZATION_WAITING {
+	if first.GetSession().GetSessionId() != "test-facade-unrecorded-session" || first.GetSession().GetStatus().GetMaterialization() != dispatcherpb.SessionStatus_MATERIALIZATION_WAITING {
 		t.Fatalf("first JSON frame = %v", first)
 	}
 	if frame := read(); frame.GetCaughtUp() == nil {

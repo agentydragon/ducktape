@@ -369,6 +369,40 @@ js_test(
 )
 
 lean_library(
+    name = "operations_schedule_frontier",
+    srcs = ["Operations/ScheduleFrontier.lean"],
+    module_system = True,
+)
+
+lean_library(
+    name = "operations_schedule_frontier_test",
+    srcs = ["Operations/ScheduleFrontierTest.lean"],
+    module_system = True,
+    deps = [":operations_schedule_frontier"],
+)
+
+lean_proof_test(
+    name = "operations_schedule_frontier_axioms_test",
+    modules = [
+        "Operations.ScheduleFrontier",
+        "Operations.ScheduleFrontierTest",
+    ],
+    required_theorems = [
+        "ScheduleFrontier.covered_here",
+        "ScheduleFrontier.Covered.keep",
+        "ScheduleFrontier.Covered.inversion",
+        "ScheduleFrontier.scan_sound",
+        "ScheduleFrontier.validate_sound",
+        "ScheduleFrontier.transfer",
+        "ScheduleFrontier.writerOrder",
+    ],
+    deps = [
+        ":operations_schedule_frontier",
+        ":operations_schedule_frontier_test",
+    ],
+)
+
+lean_library(
     name = "operations_enum_crossing",
     testonly = True,
     srcs = ["Operations/EnumCrossing.lean"],
@@ -3402,6 +3436,7 @@ test_runner(
     src = "Operations/OrderedAliasTest.lean",
     module_system = True,
     deps = [
+        ":operations_fixed_layout_contract",
         ":operations_ordered_machine",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
@@ -5880,6 +5915,34 @@ executable_test(
         ":operations_machine_startup_evidence",
         ":operations_reference",
     ],
+)
+
+lean_library(
+    name = "operations_fixed_layout_contract",
+    testonly = True,
+    srcs = ["Operations/FixedLayoutContract.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        ":operations_machine_startup_evidence",
+        ":operations_ordered_placement",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "fixed_layout_contract_axioms_test",
+    modules = ["Operations.FixedLayoutContract"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.FixedLayout.Exact.allOutcomes",
+        "EsmSplit.Approaches.Operations.FixedLayout.Exact.startup",
+        "EsmSplit.Approaches.Operations.FixedLayout.ordered",
+        "EsmSplit.Approaches.Operations.FixedLayout.orderedStartup",
+        "EsmSplit.Approaches.Operations.FixedLayout.published",
+    ],
+    deps = [":operations_fixed_layout_contract"],
 )
 
 lean_library(

@@ -34,11 +34,12 @@ as a baseline. They establish no new proof.
 
 <a id="stage-c"></a>
 
-**C · Semantic contract · Semantics owner · Open.** Start from the
-[publication contract](../SPEC.md). Resolve which observations cross the
-linked boundary. Require a reviewed Lean statement covering admitted worlds,
-starts, display, bounds, abrupt exits and stops. Show how it implies today's
-`all-outcomes` obligation. Check a [live alias and snapshot](corpus_exports_test.mjs).
+**C · Semantic contract · Semantics owner · Partial.** The
+[linked contract](Operations/FixedLayoutContract.lean) derives `all-outcomes`
+and separates normal startup from equal stops. The [ordered instance](Operations/OrderedAliasTest.lean)
+exercises both obligations. Check a [live alias and snapshot](corpus_exports_test.mjs).
+The strict caller still needs to supply the [contract premises](ALGORITHM.md#contract)
+for the captured input and staged files.
 
 <a id="stage-r"></a>
 
