@@ -101,7 +101,7 @@ func TestConfigurationRejectsSVIDProxyPortOutsideRange(t *testing.T) {
 func configurationPodExecutor() map[string]any {
 	return map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
-		"owner": map[string]any{"kind": backend.OwnerCompanion, "socket": "/run/test/executor.sock"},
+		"owner": map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}},
 		"shell": map[string]string{"name": "bash", "path": "/bin/bash"},
 	}
 }
@@ -109,7 +109,7 @@ func configurationPodExecutor() map[string]any {
 func configurationVMExecutor(environment map[string]any) {
 	environment["executor"] = map[string]any{
 		"url": "ws://127.0.0.1:4501", "placement": backend.PlacementDirect, "implementation": backend.ImplementationNative,
-		"owner": map[string]any{"kind": backend.OwnerSystemd},
+		"owner": map[string]any{"systemd": map[string]any{}},
 		"shell": map[string]string{"name": "bash", "path": "/run/current-system/sw/bin/bash"},
 	}
 	resources := environment["resources"].(map[string]any)
@@ -283,8 +283,8 @@ func TestConfigurationExecutorPlacementWireContract(t *testing.T) {
 
 func TestConfigurationExecutorOwnerWireContract(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
-	companion := map[string]any{"kind": backend.OwnerCompanion, "socket": "/run/test/executor.sock"}
-	systemd := map[string]any{"kind": backend.OwnerSystemd}
+	companion := map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}}
+	systemd := map[string]any{"systemd": map[string]any{}}
 	for _, test := range []struct {
 		name      string
 		kind      string
@@ -294,21 +294,12 @@ func TestConfigurationExecutorOwnerWireContract(t *testing.T) {
 	}{
 		{name: "missing owner for Pod", kind: "pod", want: "environment.executor.owner"},
 		{name: "missing owner for VM", kind: "vm", want: "environment.executor.owner"},
-		{name: "unknown owner", kind: "pod", owner: map[string]any{"kind": "automatic"}, want: "environment.executor.owner.kind"},
-		{name: "missing companion socket", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion}, want: "requires its ownership socket"},
-		{name: "relative companion socket", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion, "socket": "executor.sock"}, want: "environment.executor.owner.socket"},
-		{name: "systemd with socket", kind: "vm", owner: map[string]any{"kind": backend.OwnerSystemd, "socket": "/run/test/executor.sock"}, want: "a systemd owner takes none"},
+		{name: "no owner form", kind: "pod", owner: map[string]any{}, want: "environment.executor.owner"},
+		{name: "companion without socket", kind: "pod", owner: map[string]any{"companion": map[string]any{}}, want: "environment.executor.owner.companion.socket"},
+		{name: "relative companion socket", kind: "pod", owner: map[string]any{"companion": map[string]any{"socket": "executor.sock"}}, want: "environment.executor.owner.companion.socket"},
 		{name: "systemd cannot own Pod executor", kind: "pod", owner: systemd, want: "pid1 supervision requires a companion executor owner"},
 		{name: "companion cannot own VM executor", kind: "vm", owner: companion, want: "systemd supervision a systemd one"},
 		{name: "systemd placement under companion", kind: "pod", owner: companion, placement: backend.PlacementSystemd, want: "requires a native executor with a systemd owner"},
-		// CLEANUP(added 2026-12-17): the cases above keep the deprecated kind form until it is reserved.
-		{name: "kind beside companion", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion, "companion": map[string]any{"socket": "/run/test/executor.sock"}}, want: "environment.executor.owner"},
-		{name: "no owner form", kind: "pod", owner: map[string]any{}, want: "environment.executor.owner"},
-		{name: "companion message without socket", kind: "pod", owner: map[string]any{"companion": map[string]any{}}, want: "environment.executor.owner.companion.socket"},
-		{name: "flat socket beside systemd message", kind: "vm", owner: map[string]any{"systemd": map[string]any{}, "socket": "/run/test/executor.sock"}, want: "a systemd owner takes none"},
-		{name: "systemd message cannot own Pod executor", kind: "pod", owner: map[string]any{"systemd": map[string]any{}}, want: "pid1 supervision requires a companion executor owner"},
-		{name: "companion message cannot own VM executor", kind: "vm", owner: map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}}, want: "systemd supervision a systemd one"},
-		{name: "systemd placement under companion message", kind: "pod", owner: map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}}, placement: backend.PlacementSystemd, want: "requires a native executor with a systemd owner"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			value, path, launch := configurationFixture(t)
@@ -337,8 +328,7 @@ func TestConfigurationExecutorOwnerWireContract(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the kind forms once kind and socket are reserved.
-func TestConfigurationExecutorOwnerOneofReadsLikeTheKindString(t *testing.T) {
+func TestConfigurationExecutorOwnerResolves(t *testing.T) {
 	t.Setenv("RUNNER_TEST_PROVIDER_TOKEN", "provider-secret")
 	for _, test := range []struct {
 		name, kind string
@@ -346,9 +336,7 @@ func TestConfigurationExecutorOwnerOneofReadsLikeTheKindString(t *testing.T) {
 		want       backend.Owner
 		socket     string
 	}{
-		{name: "companion kind", kind: "pod", owner: map[string]any{"kind": backend.OwnerCompanion, "socket": "/run/test/executor.sock"}, want: backend.OwnerCompanion, socket: "/run/test/executor.sock"},
 		{name: "companion message", kind: "pod", owner: map[string]any{"companion": map[string]any{"socket": "/run/test/executor.sock"}}, want: backend.OwnerCompanion, socket: "/run/test/executor.sock"},
-		{name: "systemd kind", kind: "vm", owner: map[string]any{"kind": backend.OwnerSystemd}, want: backend.OwnerSystemd},
 		{name: "systemd message", kind: "vm", owner: map[string]any{"systemd": map[string]any{}}, want: backend.OwnerSystemd},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -502,7 +490,7 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"unknown environment supervision", func(v map[string]any) { v["environment"] = map[string]any{"supervision": "unknown"} }},
 		{"partial container executor", func(v map[string]any) {
 			executor := configurationPodExecutor()
-			delete(executor["owner"].(map[string]any), "socket")
+			delete(executor["owner"].(map[string]any)["companion"].(map[string]any), "socket")
 			v["environment"] = map[string]any{"supervision": "pid1", "executor": executor}
 		}},
 		{"VM launcher in Pod", func(v map[string]any) {
@@ -511,7 +499,7 @@ func TestConfigurationRejectsInvalidPolicyBeforeEnvironmentChanges(t *testing.T)
 		{"container executor in VM", func(v map[string]any) {
 			env := configurationSystemdEnvironment()
 			configurationVMExecutor(env)
-			env["executor"].(map[string]any)["owner"] = map[string]any{"kind": backend.OwnerCompanion, "socket": "/test/socket"}
+			env["executor"].(map[string]any)["owner"] = map[string]any{"companion": map[string]any{"socket": "/test/socket"}}
 			v["environment"] = env
 		}},
 		{"executor URL off loopback", func(v map[string]any) {

@@ -184,7 +184,7 @@ message Environment {
   option (buf.validate.message).cel = {
     id: "environment.executor_owner"
     message: "pid1 supervision requires a companion executor owner; systemd supervision a systemd one"
-    expression: "!has(this.executor) || (this.supervision == 'pid1' ? has(this.executor.owner.companion) || this.executor.owner.kind == 'companion' : has(this.executor.owner.systemd) || this.executor.owner.kind == 'systemd')"
+    expression: "!has(this.executor) || (this.supervision == 'pid1' ? has(this.executor.owner.companion) : has(this.executor.owner.systemd))"
   };
   option (buf.validate.message).cel = {
     id: "environment.executor_budget"
@@ -322,7 +322,7 @@ message Executor {
   option (buf.validate.message).cel = {
     id: "executor.systemd_placement"
     message: "systemd executor placement requires a native executor with a systemd owner"
-    expression: "this.placement != 'systemd' || (this.implementation == 'native' && (has(this.owner.systemd) || this.owner.kind == 'systemd'))"
+    expression: "this.placement != 'systemd' || (this.implementation == 'native' && has(this.owner.systemd))"
   };
 
   ExecutorShell shell = 1;
@@ -354,19 +354,8 @@ message Executor {
 
 // `companion` claims a separate container's executor through its ownership socket; `systemd` starts it in the guest.
 message ExecutorOwner {
-  option (buf.validate.message).oneof = {
-    fields: [
-      "kind",
-      "companion",
-      "systemd"
-    ]
-    required: true
-  };
-  option (buf.validate.message).cel = {
-    id: "executor_owner.socket"
-    message: "a companion owner requires its ownership socket; a systemd owner takes none"
-    expression: "(this.kind == 'companion') == has(this.socket)"
-  };
+  reserved 1, 2;
+  reserved kind, socket;
 
   message Companion {
     // The ownership socket through which Runtime claims the companion container's executor.
@@ -377,29 +366,11 @@ message ExecutorOwner {
   }
   message Systemd {}
 
-  // Named `owned_by` because `kind` holds the deprecated string form.
   oneof owned_by {
+    option (buf.validate.oneof).required = true;
     Companion companion = 3;
     Systemd systemd = 4;
   }
-  // Deprecated: use companion or systemd.
-  // CLEANUP(added 2026-12-17): step 2, producers write companion/systemd once no Sandbox runs a Runtime from before
-  //   this release; step 3, reserve kind and socket and drop the executor_owner.socket rule and the kind clauses of
-  //   environment.executor_owner and executor.systemd_placement.
-  string kind = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "companion",
-        "systemd"
-      ]
-    }
-  ];
-  // Deprecated: use companion.socket.
-  string socket = 2 [
-    deprecated = true,
-    (buf.validate.field).string.prefix = "/"
-  ];
 }
 
 message ExecutorShell {

@@ -99,17 +99,12 @@ func resourceLimits(limits *envconfig.ResourceLimits) supervision.ResourceLimits
 	}
 }
 
-// executorOwner reads the companion/systemd oneof, else the deprecated kind string and flat socket.
-// CLEANUP(added 2026-12-17): read the oneof alone once kind and socket are reserved.
+// executorOwner reads the owner and, for a companion, its ownership socket; the schema requires one of the two.
 func executorOwner(owner *envconfig.ExecutorOwner) (backend.Owner, string) {
-	switch {
-	case owner.GetCompanion() != nil:
-		return backend.OwnerCompanion, owner.GetCompanion().GetSocket()
-	case owner.GetSystemd() != nil:
-		return backend.OwnerSystemd, ""
-	default:
-		return backend.Owner(owner.GetKind()), owner.GetSocket()
+	if companion := owner.GetCompanion(); companion != nil {
+		return backend.OwnerCompanion, companion.GetSocket()
 	}
+	return backend.OwnerSystemd, ""
 }
 
 // resolveExecutor composes the executor backend; vm is nil under PID 1 supervision. The schema already pairs each
