@@ -52,7 +52,7 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.service_group"
     message: "an environments, session_dispatcher or history executor serves only the environments, sessions or history group"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.kind == 'environments' ? k == 'environments' : this.action_groups[k].executor.kind == 'session_dispatcher' ? k == 'sessions' : this.action_groups[k].executor.kind != 'history' || k == 'history')"
+    expression: "this.action_groups.all(k, (this.action_groups[k].executor.kind == 'environments' || this.action_groups[k].executor.executor_kind == 5) ? k == 'environments' : (this.action_groups[k].executor.kind == 'session_dispatcher' || this.action_groups[k].executor.executor_kind == 6) ? k == 'sessions' : !(this.action_groups[k].executor.kind == 'history' || this.action_groups[k].executor.executor_kind == 7) || k == 'history')"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_tool_separator"
@@ -285,11 +285,19 @@ message ActionGroup {
 // Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` and
 // `orchestration_v1` run in this service, as the caller; `environments`, `session_dispatcher` and `history` forward
 // the admitted caller to their owning Session APIs.
+// While both kind forms remain, rules here and in settings.service_group match either: the string, or executor_kind's
+// number (1 mcp, 2 pod, 3 orchestration_v1, 5 environments, 6 session_dispatcher, 7 history). They compare values
+// rather than has(): see ActionGroup.
 message Executor {
+  option (buf.validate.message).cel = {
+    id: "executor.kind.one_form"
+    message: "set exactly one of kind or executor_kind"
+    expression: "(this.kind != '') != (this.executor_kind != 0)"
+  };
   option (buf.validate.message).cel = {
     id: "executor.mcp_fields"
     message: "config, presentation_binding_id and presentation_contracts are for an mcp executor"
-    expression: "this.kind == 'mcp' || !has(this.config) && !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
+    expression: "(this.kind == 'mcp' || this.executor_kind == 1) || !has(this.config) && !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
   };
   option (buf.validate.message).cel = {
     id: "executor.presentation"
@@ -299,7 +307,7 @@ message Executor {
   option (buf.validate.message).cel = {
     id: "executor.pod_fields"
     message: "templates, max_timeout, max_timeout_seconds and max_output_bytes are for a pod executor, which needs a template"
-    expression: "this.kind == 'pod' ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_timeout_seconds) && !has(this.max_output_bytes)"
+    expression: "(this.kind == 'pod' || this.executor_kind == 2) ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_timeout_seconds) && !has(this.max_output_bytes)"
   };
   option (buf.validate.message).cel = {
     id: "executor.max_timeout.one_form"
@@ -314,16 +322,18 @@ message Executor {
   option (buf.validate.message).cel = {
     id: "executor.namespace"
     message: "pod and orchestration_v1 executors, and only they, need a namespace"
-    expression: "(this.kind == 'pod' || this.kind == 'orchestration_v1') == has(this.namespace)"
+    expression: "((this.kind == 'pod' || this.executor_kind == 2) || (this.kind == 'orchestration_v1' || this.executor_kind == 3)) == has(this.namespace)"
   };
   option (buf.validate.message).cel = {
     id: "executor.presets"
     message: "presets are for an orchestration_v1 executor"
-    expression: "this.kind == 'orchestration_v1' || !has(this.presets)"
+    expression: "(this.kind == 'orchestration_v1' || this.executor_kind == 3) || !has(this.presets)"
   };
 
+  // Deprecated: use executor_kind. CLEANUP(added 2026-12-17): step 2, producers write executor_kind once every Action
+  //   Service runs this release; step 3, reserve this field.
   string kind = 1 [
-    (buf.validate.field).required = true,
+    deprecated = true,
     (buf.validate.field).string = {
       in: [
         "mcp",
@@ -335,6 +345,18 @@ message Executor {
       ]
     }
   ];
+  // Named apart from kind, which keeps the string form until producers move. EXECUTOR_KIND_SESSION_DELEGATION is an API
+  // value only, never a setting.
+  agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).enum = {
+    in: [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7
+    ]
+  }];
   // The executor as a caller sees it, such as whose account it acts as.
   string description = 2 [
     (buf.validate.field).required = true,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
@@ -47,7 +48,8 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
 	settings.PolicyNamespace = new(PolicyNamespace)
 	for _, group := range settings.GetActionGroups() {
-		if executor := group.GetExecutor(); executor.GetKind() == "orchestration_v1" {
+		if executor := group.GetExecutor(); executor.GetKind() == "orchestration_v1" ||
+			executor.GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1 {
 			settings.PolicyNamespace = new(executor.GetNamespace())
 			settings.SessionDispatcher = peer("test-sessions:8080", "session-dispatcher")
 			settings.HistoryService = peer("test-history:8080", "history-ingress")
