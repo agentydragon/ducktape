@@ -331,6 +331,7 @@ data:
     mailbox_notice_quiet: 2s
     mailbox_notice_max_wait: 10s
     runner_request_timeout: 10s
+    runtime_gateway_default: true
 immutable: false
 ---
 apiVersion: cilium.io/v2
