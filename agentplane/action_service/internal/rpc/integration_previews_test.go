@@ -494,7 +494,7 @@ test-group:
   title: Work mailbox
   description: Mail for work
   executor:
-    kind: mcp
+    executor_kind: EXECUTOR_KIND_MCP
     description: Work provider
     presentation_binding_id: work-mail
     presentation_contracts: {relabel: gmail.threads_modify_labels}
@@ -503,7 +503,7 @@ test-github:
   title: Personal mailbox
   description: Personal mail
   executor:
-    kind: mcp
+    executor_kind: EXECUTOR_KIND_MCP
     description: Personal provider
     presentation_binding_id: personal-mail
     presentation_contracts: {relabel: gmail.threads_modify_labels}
@@ -511,7 +511,7 @@ test-github:
 test-offline:
   title: Other integration
   description: An unrelated tool with the same name
-  executor: {kind: mcp, description: Other provider}
+  executor: {executor_kind: EXECUTOR_KIND_MCP, description: Other provider}
   actions: {relabel: {description: An unrelated operation}}
 `
 	providers := map[string]GmailPreviewProvider{}

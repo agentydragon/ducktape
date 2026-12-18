@@ -156,19 +156,19 @@ func (n policyNamespace) watch(t *testing.T) *informer.Index {
 // submissionCatalog are the ActionGroups submissions name. test-group's and test-github's Actions run and
 // test-offline's would, while no Executor runs test-unbound's; test-broken's input schema is no JSON Schema.
 const submissionCatalog = `{
-	"test-group": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"}, "actions": {
+	"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "actions": {
 		"test-action": {"description": "d", "input_schema": {
 			"type": "object", "properties": {"target": {"type": "string", "maxLength": 20}}, "additionalProperties": false}},
 		"test-other-action": {"description": "d"}}},
-	"test-github": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"}, "actions": {
+	"test-github": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "actions": {
 		"get_file_contents": {"description": "d", "input_schema": {
 			"type": "object", "properties": {"owner": {"type": "string"}, "repo": {"type": "string"}},
 			"required": ["owner", "repo"]}}}},
-	"test-offline": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+	"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 		"available": false, "actions": {"test-action": {"description": "d"}}},
-	"test-unbound": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+	"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 		"actions": {"test-action": {"description": "d"}}},
-	"test-broken": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+	"test-broken": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 		"actions": {"test-action": {"description": "d", "input_schema": {"type": 5}}}}
 }`
 

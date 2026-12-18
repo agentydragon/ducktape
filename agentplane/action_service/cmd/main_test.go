@@ -386,7 +386,7 @@ func echoUpstream(t *testing.T, down *atomic.Bool) string {
 
 // mcpGroup is the settings of a group bound to the MCP server at endpoint.
 func mcpGroup(endpoint string) string {
-	return `{"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e",
+	return `{"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e",
 		"config": {"transport": "streamable-http", "url": "` + endpoint + `", "auth": "none"}}}`
 }
 
@@ -424,7 +424,7 @@ func TestTheServiceRunsAnMCPGroupsActionOnceItsServerIsBack(t *testing.T) {
 // ID Metadata Document.
 func TestTheServiceFinishesALinkAndAnOAuthGroupFollowsItsLinkage(t *testing.T) {
 	var down atomic.Bool
-	groups := newCatalog(t, `{"test-linked": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e",
+	groups := newCatalog(t, `{"test-linked": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e",
 		"config": {"transport": "streamable-http", "url": "`+echoUpstream(t, &down)+`", "server_id": "test-linked", "auth": "oauth"}}}}`)
 	provider := oauthprovider.New(t, oauthprovider.Options{ExpiresIn: 3600})
 	shared := provider.Server("test-shared")
@@ -657,7 +657,7 @@ func TestTheServiceAnswersActionPolicyFromItsPolicyIndexOverGRPC(t *testing.T) {
 func TestTheServiceAnswersItsCatalogOverGRPC(t *testing.T) {
 	namespace := sandboxNamespace(t, kube, true)
 	service := start(t, kube.Config, newCatalog(t, `{"test-sandbox": {"title": "t", "description": "d",
-		"executor": {"kind": "pod", "description": "e", "namespace": "`+namespace+`",
+		"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "`+namespace+`",
 			"templates": {"test-template": "the test box"}}}}`))
 	ctx, cancel := context.WithTimeout(t.Context(), callDeadline)
 	defer cancel()

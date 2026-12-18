@@ -48,8 +48,7 @@ func ActionGroups(document string, profiles map[string]*actionconfig.ExecutionPr
 	settings.PolicyService = &peertlsconfig.PolicyServicePeer{Target: new("test-policy-controller:8443"), Tls: svid("policy-controller")}
 	settings.PolicyNamespace = new(PolicyNamespace)
 	for _, group := range settings.GetActionGroups() {
-		if executor := group.GetExecutor(); executor.GetKind() == "orchestration_v1" ||
-			executor.GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1 {
+		if executor := group.GetExecutor(); executor.GetExecutorKind() == action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1 {
 			settings.PolicyNamespace = new(executor.GetNamespace())
 			settings.SessionDispatcher = peer("test-sessions:8080", "session-dispatcher")
 			settings.HistoryService = peer("test-history:8080", "history-ingress")

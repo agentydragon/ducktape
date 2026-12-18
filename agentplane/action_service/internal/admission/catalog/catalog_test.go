@@ -27,9 +27,9 @@ func parseWith(document string, profiles map[string]*actionconfig.ExecutionProfi
 
 func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 	c, err := parse(`{
-		"test-group": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 			"actions": {"test-action": {"description": "the offered Action"}}},
-		"test-offline": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+		"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 			"available": false, "actions": {"test-action": {"description": "d"}}}
 	}`)
 	if err != nil {
@@ -76,7 +76,7 @@ func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
 sessions:
   title: Sessions
   description: Control a Session
-  executor: {kind: session_dispatcher, description: Dispatcher}
+  executor: {executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER, description: Dispatcher}
   actions: {change_model: {allowed_profiles: %s%s}}
   direct_tools: [change_model]
 `, tc.allowed, pin), profiles)
@@ -95,7 +95,7 @@ sessions:
 
 func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 	c, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_dispatcher", "description": "forward caller identity"},
+		"executor": {"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "forward caller identity"},
 		"actions": {"create": {"description": "create a Session"}}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -108,47 +108,21 @@ func TestServiceBindingIsStrictAndTyped(t *testing.T) {
 		t.Fatalf("executor = %#v, want a typed Session Dispatcher binding", group.Executor)
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_dispatcher", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
+		"executor": {"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "forward caller identity", "namespace": "unexpected"}}}`); err == nil {
 		t.Fatal("accepted an unsupported service executor field")
 	}
 	if _, err := parse(`{"sessions": {"title": "Sessions", "description": "delegated Sessions",
-		"executor": {"kind": "session_delegation", "description": "forward caller identity"}}}`); err == nil {
+		"executor": {"executor_kind": "EXECUTOR_KIND_SESSION_DELEGATION", "description": "forward caller identity"}}}`); err == nil {
 		t.Fatal("accepted the retired shared executor kind")
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the kind string forms once the field is reserved.
-func TestExecutorKindReadsEitherFormButNotBoth(t *testing.T) {
+func TestExecutorKindValidation(t *testing.T) {
 	group := func(key, executor string) string {
 		return `{"` + key + `": {"title": "t", "description": "d", "executor": ` + executor + `, "actions": {"a": {"description": "an action"}}}}`
 	}
-	for _, tc := range []struct {
-		executor string
-		want     Binding
-	}{
-		{`{"kind": "session_dispatcher", "description": "e"}`, ServiceBinding{Kind: SessionDispatcher, Description: "e"}},
-		{`{"executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "e"}`, ServiceBinding{Kind: SessionDispatcher, Description: "e"}},
-	} {
-		c, err := parse(group("sessions", tc.executor))
-		if err != nil {
-			t.Fatalf("%s: %v", tc.executor, err)
-		}
-		if got, _, _ := c.Resolve("sessions", "a"); got.Executor != tc.want {
-			t.Errorf("%s read as %#v, want %#v", tc.executor, got.Executor, tc.want)
-		}
-	}
-	for _, kind := range []string{`"kind": "pod"`, `"executor_kind": "EXECUTOR_KIND_POD"`} {
-		c, err := parse(group("boxes", `{`+kind+`, "description": "e", "namespace": "test-boxes", "templates": {"box": "test-box"}}`))
-		if err != nil {
-			t.Fatalf("%s: %v", kind, err)
-		}
-		if got, _, _ := c.Resolve("boxes", "a"); got.Executor.(PodBinding).Namespace != "test-boxes" {
-			t.Errorf("%s read as %#v", kind, got.Executor)
-		}
-	}
 	for _, tc := range []struct{ key, executor, rule string }{
-		{"sessions", `{"kind": "session_dispatcher", "executor_kind": "EXECUTOR_KIND_SESSION_DISPATCHER", "description": "e"}`, "executor.kind.one_form"},
-		{"sessions", `{"description": "e"}`, "executor.kind.one_form"},
+		{"sessions", `{"description": "e"}`, "required"},
 		{"sessions", `{"executor_kind": "EXECUTOR_KIND_SESSION_DELEGATION", "description": "e"}`, "enum.in"},
 		{"boxes", `{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-boxes"}`, "executor.pod_fields"},
 		{"sessions", `{"executor_kind": "EXECUTOR_KIND_ENVIRONMENTS", "description": "e"}`, "settings.service_group"},
@@ -163,10 +137,10 @@ func TestExecutorKindReadsEitherFormButNotBoth(t *testing.T) {
 // Refusals of the schema and of New.
 func TestRefusalsDoNotEchoValues(t *testing.T) {
 	for name, document := range map[string]string{
-		"server_id":                 `{"g": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e", "config": {"server_id": "never-print-this"}}}}`,
-		"server_id of another type": `{"g": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e", "config": {"server_id": ["never-print-this"]}}}}`,
-		"long title":                `{"g": {"title": "never-print-this` + strings.Repeat("x", 200) + `", "description": "d", "executor": {"kind": "mcp", "description": "e"}}}`,
-		"direct tool":               `{"g": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"}, "direct_tools": ["never-print-this.x"]}}`,
+		"server_id":                 `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "config": {"server_id": "never-print-this"}}}}`,
+		"server_id of another type": `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e", "config": {"server_id": ["never-print-this"]}}}}`,
+		"long title":                `{"g": {"title": "never-print-this` + strings.Repeat("x", 200) + `", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}}`,
+		"direct tool":               `{"g": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}, "direct_tools": ["never-print-this.x"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := parse(document)
@@ -181,7 +155,7 @@ func TestRefusalsDoNotEchoValues(t *testing.T) {
 }
 
 func TestAnUpdateReplacesTheGroupAndWakesTheReadersWaitingForIt(t *testing.T) {
-	c, err := parse(`{"test-group": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+	c, err := parse(`{"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 		"actions": {"test-action": {"description": "d"}}}}`)
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +190,7 @@ first:
   title: First
   description: First mailbox
   executor:
-    kind: mcp
+    executor_kind: EXECUTOR_KIND_MCP
     description: First mailbox
     presentation_binding_id: mailbox
     presentation_contracts: {threads_get: gmail.threads_get}
@@ -224,7 +198,7 @@ second:
   title: Second
   description: Second mailbox
   executor:
-    kind: mcp
+    executor_kind: EXECUTOR_KIND_MCP
     description: Second mailbox
     presentation_binding_id: mailbox
     presentation_contracts: {threads_get: gmail.threads_get}
@@ -235,7 +209,7 @@ second:
 }
 
 func TestServiceExecutorCannotExposeAnotherGroupsActions(t *testing.T) {
-	if _, err := parse(`{"sessions":{"title":"Sessions","description":"Session operations","executor":{"kind":"history","description":"History"}}}`); err == nil {
+	if _, err := parse(`{"sessions":{"title":"Sessions","description":"Session operations","executor":{"executor_kind":"EXECUTOR_KIND_HISTORY","description":"History"}}}`); err == nil {
 		t.Fatal("accepted history executor for sessions")
 	}
 }

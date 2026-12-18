@@ -34,11 +34,11 @@ func (*unusedExecutor) Execute(context.Context, store.ExecutionRequest, *worker.
 
 func TestAnActionRoutesToItsGroupsExecutorWhileTheCatalogOffersIt(t *testing.T) {
 	groups := newCatalog(t, `{
-		"test-group": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+		"test-group": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 			"actions": {"test-action": {"description": "d"}}},
-		"test-offline": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+		"test-offline": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 			"available": false, "actions": {"test-action": {"description": "d"}}},
-		"test-unbound": {"title": "t", "description": "d", "executor": {"kind": "mcp", "description": "e"},
+		"test-unbound": {"title": "t", "description": "d", "executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"},
 			"actions": {"test-action": {"description": "d"}}}
 	}`)
 	executor := &unusedExecutor{}
@@ -121,15 +121,15 @@ func TestAStartupCheckRefusesASandboxGroup(t *testing.T) {
 func TestAnOrchestrationGroupOffersItsActionsAndRunsThem(t *testing.T) {
 	groups := newCatalog(t, `{
 		"test-orchestration": {"title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
-			"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}},
+			"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}},
 		"test-unknown-tool": {"title": "t", "description": "d", "direct_tools": ["test-unoffered"],
-			"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}
+			"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}
 	}`)
 	if _, err := orchestrationExecutors(groups, nil, nil, nil, 30*time.Second, time.Second, serviceexec.Peers{}); err == nil {
 		t.Error("a group whose direct tools name an Action it does not offer was accepted")
 	}
 	groups = newCatalog(t, `{"test-orchestration": {"title": "t", "description": "d", "direct_tools": ["launch_sandbox"],
-		"executor": {"kind": "orchestration_v1", "description": "e", "namespace": "test-agentplane"}}}`)
+		"executor": {"executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1", "description": "e", "namespace": "test-agentplane"}}}`)
 	byGroup, err := orchestrationExecutors(groups, nil, nil, nil, 30*time.Second, time.Second, serviceexec.Peers{})
 	if err != nil {
 		t.Fatal(err)

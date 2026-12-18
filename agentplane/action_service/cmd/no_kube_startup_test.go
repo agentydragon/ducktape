@@ -207,7 +207,7 @@ test-mcp:
   title: Echo fixture
   description: Echo messages through MCP
   executor:
-    kind: mcp
+    executor_kind: EXECUTOR_KIND_MCP
     description: Loopback MCP server
     config:
       transport: streamable-http

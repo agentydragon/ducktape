@@ -38,7 +38,7 @@ func TestInventoryProfileChangesVisibilityOnlyAfterOperatorApproval(t *testing.T
 		func(settings map[string]any, leaf peertls.Config) {
 			settings["action_groups"] = map[string]any{"environments": map[string]any{
 				"title": "Environments", "description": "Read environment inventory",
-				"executor": map[string]string{"kind": "environments", "description": "Read inventory with the selected authority"},
+				"executor": map[string]string{"executor_kind": "EXECUTOR_KIND_ENVIRONMENTS", "description": "Read inventory with the selected authority"},
 				"actions":  map[string]any{"list": map[string]any{"allowed_profiles": []string{callerProfile, serviceProfile}}},
 			}}
 			settings["execution_profiles"] = map[string]any{
