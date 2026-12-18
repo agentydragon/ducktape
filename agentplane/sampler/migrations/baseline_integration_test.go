@@ -3,6 +3,7 @@ package migrations
 import (
 	"database/sql"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate/migratetest"
@@ -26,6 +27,44 @@ func TestBaselinePreservesDeployedHistory(t *testing.T) {
 	}
 	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id BETWEEN 15 AND 47 AND is_applied`) != 33 {
 		t.Fatal("changed deployed history")
+	}
+}
+
+func TestRetireHTTPBodyPreservesSamplerJournal(t *testing.T) {
+	ctx := t.Context()
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 68)
+	postgres.Exec(t, db, `WITH c AS (
+		INSERT INTO sampler_conversation(id,api) VALUES(gen_random_uuid(),'responses') RETURNING id
+	) INSERT INTO sampler_session(id,conversation_id,account_uid,configuration,model,effort,source_id,cursor)
+	SELECT 'session',id,'owner','','model','medium','source',3 FROM c`)
+	postgres.Exec(t, db, `INSERT INTO sampler_event_block(session_id,first_sequence,last_sequence,payload)
+		VALUES('session',1,2,'packed')`)
+	postgres.Exec(t, db, `INSERT INTO sampler_event(session_id,sequence,entry) VALUES('session',3,'loose')`)
+	postgres.Exec(t, db, `INSERT INTO sampler_export_checkpoint(session_id,destination,cursor) VALUES('session','history',2)`)
+	postgres.Exec(t, db, `INSERT INTO sampler_http_body(session_id,sequence,destination,payload)
+		VALUES('session',3,'history','pending')`)
+	if err := Up(ctx, db); err == nil || !strings.Contains(err.Error(), "sampler_http_body still contains") {
+		t.Fatalf("expected nonempty table to block retirement, got %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_http_body WHERE payload='pending'`) != 1 {
+		t.Fatal("failed retirement lost a body")
+	}
+	postgres.Exec(t, db, `DELETE FROM sampler_http_body WHERE session_id='session'`)
+	migratetest.UpTo(t, db, schema, 69)
+	if postgres.Count(t, db, `SELECT count(*) FROM pg_class WHERE oid=to_regclass('sampler_http_body')`) != 0 {
+		t.Fatal("empty detached table survived retirement")
+	}
+	if err := migratetest.Through(t, schema, 68).Up(ctx, db); err != nil {
+		t.Fatalf("capture-free rollback failed: %v", err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_event e
+		JOIN sampler_event_block b USING (session_id)
+		JOIN sampler_export_checkpoint c USING (session_id)
+		JOIN sampler_session s ON s.id=e.session_id
+		WHERE s.cursor=3 AND e.sequence=3 AND e.entry='loose' AND b.first_sequence=1
+			AND b.last_sequence=2 AND b.payload='packed' AND c.destination='history' AND c.cursor=2`) != 1 {
+		t.Fatal("retirement changed the journal or export checkpoint")
 	}
 }
 
