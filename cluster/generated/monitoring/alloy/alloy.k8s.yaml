@@ -1987,27 +1987,6 @@ spec:
       labels:
         app.kubernetes.io/name: alloy-talos
     spec:
-      affinity:
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: alloy-node
-              namespaces:
-                - monitoring
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: alloy-journal
-              namespaces:
-                - monitoring
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchLabels:
-                  app: vector-talos-logs
-              namespaces:
-                - vector-talos-logs
-              topologyKey: kubernetes.io/hostname
       containers:
         - args:
             - run
@@ -2188,27 +2167,6 @@ spec:
       labels:
         app.kubernetes.io/name: alloy-nixos
     spec:
-      affinity:
-        podAntiAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            - labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: alloy-node
-              namespaces:
-                - monitoring
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchLabels:
-                  app.kubernetes.io/name: alloy-journal
-              namespaces:
-                - monitoring
-              topologyKey: kubernetes.io/hostname
-            - labelSelector:
-                matchLabels:
-                  app: vector-talos-logs
-              namespaces:
-                - vector-talos-logs
-              topologyKey: kubernetes.io/hostname
       containers:
         - args:
             - run

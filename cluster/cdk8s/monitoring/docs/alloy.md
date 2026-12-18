@@ -59,8 +59,8 @@ writer's queue is in memory (indefinite retries, including HTTP 429; no WAL or v
 Preserve `/var/lib/alloy-node`: both OS collectors keep their predecessor's path. It holds
 the pod-log positions, journal cursor and metrics remote-write WAL. Keep component names
 `loki.source.file.pods`, `loki.source.journal.journal` and `prometheus.remote_write.mimir`
-stable so restarts reuse that state. Two collectors must never share it: the replaced
-collectors' Pods block new ones on their node (`_after_replaced`, a `CLEANUP` in `alloy.py`).
+stable so restarts reuse that state. Two collectors must never share it: `alloy-talos` and
+`alloy-nixos` select disjoint OSes.
 
 After a rollout, check one Ready `alloy-talos` per online Talos node and one Ready
 `alloy-nixos` per online NixOS node. Query recent Loki logs by `node_name` for pod
