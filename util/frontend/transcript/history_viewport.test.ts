@@ -296,6 +296,31 @@ describe("HistoryViewport DOM boundary", () => {
     expect(rig.writes).toEqual([]);
   });
 
+  it("renders on scroll only when the reader nears rows that are not mounted", () => {
+    const rig = new ViewportRig(
+      Array.from({ length: 40 }, (_, index) => ({ key: `scroll:${index}`, height: 50 })),
+      400,
+      200
+    );
+    rig.mount();
+    rig.flush();
+    // Unmount the upper half, as the virtualizer would far above a reader at the bottom.
+    for (const row of rig.rows.slice(0, 20)) row.node.remove();
+    rig.flush();
+    rig.userScrollTo(1700);
+    rig.controller.scrolled();
+    rig.flush();
+
+    rig.renderRequests.length = 0;
+    rig.userScrollTo(1500);
+    rig.controller.scrolled();
+    expect(rig.renderRequests).toEqual([]);
+
+    rig.userScrollTo(950);
+    rig.controller.scrolled();
+    expect(rig.renderRequests).toEqual([true]);
+  });
+
   it("follows growth at the bottom but keeps an upward reader anchor steady", () => {
     const rig = new ViewportRig(
       Array.from({ length: 7 }, (_, index) => ({ key: `tall:${index}`, height: 100 })),

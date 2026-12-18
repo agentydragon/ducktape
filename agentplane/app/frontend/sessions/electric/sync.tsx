@@ -15,7 +15,16 @@
  * scrolling back or opening a disclosure finds them there. Those reads go one batch at a time and
  * after any read a reader is waiting on.
  */
-import { createContext, type JSX, type ReactNode, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  createContext,
+  type JSX,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { fromJson } from "@bufbuild/protobuf";
 import { displayableError, HttpError } from "../../transport/client";
 import { ThreadCache } from "../thread_cache";
@@ -292,12 +301,14 @@ function useThread(): ThreadState {
   const thread = useContext(ThreadContext);
   const { window: shown, error } = useEpochs();
   const state = useSyncExternalStore(shown?.subscribe ?? noSubscription, shown?.getState ?? (() => NO_WINDOW));
+  // Readers memoize on these rows; a new array on every render would redo their work over the whole thread.
+  const rows = useMemo(() => (state.hasCaughtUp ? state.rows.filter(threadRow) : []), [state.hasCaughtUp, state.rows]);
   return {
     window:
       thread === null || shown === null
         ? null
         : {
-            rows: state.hasCaughtUp ? state.rows.filter(threadRow) : [],
+            rows,
             caughtUp: state.caughtUp,
             olderAvailable: state.olderAvailable,
             loadingOlder: state.loadingOlder,
@@ -317,8 +328,10 @@ function useCommandRows(commandIds: readonly string[]): ThreadEntity[] {
   useEffect(() => {
     if (key) shown.selectCommands(key.split("\u0000"));
   }, [key, shown]);
-  const selected = new Set(commandIds);
-  return rows.filter((row) => row.entity.case === "command" && selected.has(row.entityId));
+  return useMemo(() => {
+    const selected = new Set(key ? key.split("\u0000") : []);
+    return rows.filter((row) => row.entity.case === "command" && selected.has(row.entityId));
+  }, [rows, key]);
 }
 
 function usePayload(reference: ThreadPayloadReference): Payload {

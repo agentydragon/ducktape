@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, memo, useCallback } from "react";
+import { type JSX, type ReactNode, memo, useCallback, useMemo } from "react";
 import { VirtualizedHistory as History } from "../../../../util/frontend/transcript/virtualized_history";
 import type { ThreadEntity } from "../../../history_service/api/history/history_service_pb";
 import { type ThreadWindow } from "./thread_sync";
@@ -37,16 +37,10 @@ export function VirtualizedHistory({
     (entity: ThreadEntity) => running && threadEntityTurnId(entity) === activeTurn,
     [running, activeTurn]
   );
-  return (
-    <History
-      scopeId={threadId}
-      label="Thread history"
-      showJumpToLatest={running}
-      earlier={{ available: history.olderAvailable, loading: history.loadingOlder, load: history.loadOlder }}
-      tail={tail}
-      onClick={revealEvidenceOnTap}
-      diagnostics={threadViewRecorder}
-      rows={rows.map((row) => ({
+  // Reused while rows are, so the virtualizer can reuse its plan and maps too.
+  const items = useMemo(
+    () =>
+      rows.map((row) => ({
         key: rowKey(row),
         revision:
           `${row.kind}:` +
@@ -60,7 +54,19 @@ export function VirtualizedHistory({
         anchorKeys: row.entities.map((entity) => `${threadEntityKind(entity)}:${entity.entityId}`),
         dataAttributes: { "data-thread-anchor": row.entities[0].cursor.toString() },
         presentation: { kind: row.kind, entityCount: row.entities.length },
-      }))}
+      })),
+    [rows]
+  );
+  return (
+    <History
+      scopeId={threadId}
+      label="Thread history"
+      showJumpToLatest={running}
+      earlier={{ available: history.olderAvailable, loading: history.loadingOlder, load: history.loadOlder }}
+      tail={tail}
+      onClick={revealEvidenceOnTap}
+      diagnostics={threadViewRecorder}
+      rows={items}
       renderRow={(row) => (
         <MemoizedHistoryRowView
           threadId={threadId}

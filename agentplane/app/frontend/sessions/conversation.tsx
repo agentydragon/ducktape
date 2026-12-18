@@ -24,7 +24,7 @@ import { HarnessAttachment_State } from "../../../harness_host/harness_host_pb";
 import { Harness, SetupState } from "../../../proto/session_pb";
 import { GrafanaIcon, LangfuseIcon } from "../ui/brand_icons";
 import { IconChevronDown, IconDotsVertical, IconHistory, SessionBox } from "../ui/icons";
-import { type JSX, useCallback, useEffect, useState } from "react";
+import { type JSX, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 
 import { displayableError } from "../transport/client";
@@ -269,7 +269,7 @@ function ConversationBody({
     [commands.store]
   );
   const openDebug = useOpenChronologicalDebug();
-  const view = entities.find((row) => row.entity.case === "viewState");
+  const view = useMemo(() => entities.find((row) => row.entity.case === "viewState"), [entities]);
   const controls = view?.entity.case === "viewState" ? view.entity.value.controls : null;
   const operational = view?.entity.case === "viewState" ? view.entity.value.operational : null;
   const syncWritable = history.caughtUp && history.error === null;
@@ -379,15 +379,19 @@ function ConversationBody({
       active = false;
     };
   }, [harness]);
-  const confirmedIds = new Set(
-    entities.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
+  const confirmedIds = useMemo(
+    () =>
+      new Set(
+        entities.flatMap((row) => (row.entity.case === "confirmedInput" ? row.entity.value.originCommandIds : []))
+      ),
+    [entities]
   );
   const localCommands = commands.local.commands;
   const deliveryAttention = delivery.attention;
   const inline = inlineDispatches(delivery);
   // Invite History to surface the older exact IDs before showing a second representation.
   useThreadSync().useCommandRows(inline.map((item) => item.commandId));
-  const historyIds = selectedHistoryCommands(entities);
+  const historyIds = useMemo(() => selectedHistoryCommands(entities), [entities]);
   const localIds = new Set(localCommands.map(({ command }) => command.commandId));
   // An older browser record may have a receipt without the current attempt flag.
   const attemptedLocalIds = new Set(
@@ -432,9 +436,8 @@ function ConversationBody({
       .filter(({ command }) => command.operation.case === "submitInput")
       .map(({ command }) => command.commandId)
   );
-  const projectedCommands = new Map(
-    [...localSendRows, ...entities].filter((row) => row.entity.case === "command").map((row) => [row.entityId, row])
-  );
+  const commandEntities = useMemo(() => entities.filter((row) => row.entity.case === "command"), [entities]);
+  const projectedCommands = new Map([...localSendRows, ...commandEntities].map((row) => [row.entityId, row]));
   const executionFailures = Array.from(projectedCommands.values()).flatMap((row) => executionNotice(row) ?? []);
   const executionAttention = useNoticeAcknowledgements(threadId, executionFailures);
   const dismissedExecutionIds = new Set(
@@ -442,20 +445,37 @@ function ConversationBody({
       .filter((notice) => executionAttention.state(notice).acknowledged)
       .map((notice) => notice.commandId)
   );
-  const rows = historyRows(
-    entities
-      .filter(
-        (row) =>
-          row.entity.case === "item" ||
-          row.entity.case === "confirmedInput" ||
-          row.entity.case === "lifecycle" ||
-          (row.entity.case === "command" &&
-            !dismissedExecutionIds.has(row.entityId) &&
-            ((pendingSentMessage(row) && !confirmedIds.has(row.entityId)) ||
-              row.entity.value.operation !== Operation.SUBMIT_INPUT))
-      )
-      .sort((left, right) => (left.cursor < right.cursor ? -1 : left.cursor > right.cursor ? 1 : 0))
+  const historyCandidates = useMemo(
+    () =>
+      entities
+        .filter(
+          (row) =>
+            row.entity.case === "item" ||
+            row.entity.case === "confirmedInput" ||
+            row.entity.case === "lifecycle" ||
+            row.entity.case === "command"
+        )
+        .sort((left, right) => (left.cursor < right.cursor ? -1 : left.cursor > right.cursor ? 1 : 0)),
+    [entities]
   );
+  // Which commands show changes with local state on renders that leave the entities alone; key the
+  // regrouping on that choice so those renders reuse the rows instead of regrouping the whole thread.
+  const hiddenCommandsKey = commandEntities
+    .filter(
+      (row) =>
+        row.entity.case === "command" &&
+        !(
+          !dismissedExecutionIds.has(row.entityId) &&
+          ((pendingSentMessage(row) && !confirmedIds.has(row.entityId)) ||
+            row.entity.value.operation !== Operation.SUBMIT_INPUT)
+        )
+    )
+    .map((row) => row.entityId)
+    .join("\u0000");
+  const rows = useMemo(() => {
+    const hidden = new Set(hiddenCommandsKey ? hiddenCommandsKey.split("\u0000") : []);
+    return historyRows(historyCandidates.filter((row) => row.entity.case !== "command" || !hidden.has(row.entityId)));
+  }, [historyCandidates, hiddenCommandsKey]);
   const projectedProgress = new Map<string, JSX.Element | null>(
     inline
       .filter((item) => {
@@ -478,12 +498,16 @@ function ConversationBody({
     })
   );
   for (const [id, progress] of executionProgress) projectedProgress.set(id, progress);
-  const inputEchoes = new Map(commands.local.inputEchoes.map(({ commandId, text }) => [commandId, text]));
-  for (const local of localCommands) {
-    if (local.command.operation.case === "submitInput") {
-      inputEchoes.set(local.command.commandId, local.command.operation.value.text);
+  // Every mounted history row receives this map; a new one each render would re-render them all.
+  const inputEchoes = useMemo(() => {
+    const echoes = new Map(commands.local.inputEchoes.map(({ commandId, text }) => [commandId, text]));
+    for (const local of localCommands) {
+      if (local.command.operation.case === "submitInput") {
+        echoes.set(local.command.commandId, local.command.operation.value.text);
+      }
     }
-  }
+    return echoes;
+  }, [commands.local.inputEchoes, localCommands]);
   const commandTail = (
     <Stack gap="xs">
       <PendingInputMessages

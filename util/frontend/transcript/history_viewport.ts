@@ -30,6 +30,9 @@ interface PendingWrite {
 const close = (left: number, right: number): boolean => Math.abs(left - right) <= 1;
 const clamp = (value: number, maximum: number): number => Math.max(0, Math.min(value, maximum));
 const OVERSCAN_PIXELS = 256;
+// A scroll renders only once the rows within this distance of the viewport are not all mounted;
+// the render then mounts OVERSCAN_PIXELS around it, so slow scrolling renders every ~190 px.
+const SCROLL_MARGIN_PIXELS = 64;
 
 /** The DOM boundary: observers report changes; only reconcile() can move the viewport. */
 export class HistoryViewport {
@@ -147,6 +150,14 @@ export class HistoryViewport {
   }
 
   range(plan: LayoutPlan, entities: ReadonlyMap<string, string>): ReturnType<typeof mountedRange> {
+    return this.rangeWithin(plan, entities, OVERSCAN_PIXELS);
+  }
+
+  private rangeWithin(
+    plan: LayoutPlan,
+    entities: ReadonlyMap<string, string>,
+    overscan: number
+  ): ReturnType<typeof mountedRange> {
     const height = this.height || 600;
     let top = this.lastTop;
     const retained = new Set<string>();
@@ -163,7 +174,7 @@ export class HistoryViewport {
         }
       }
     }
-    return mountedRange(plan, top, height, OVERSCAN_PIXELS, retained);
+    return mountedRange(plan, top, height, overscan, retained);
   }
 
   /** A React commit is acknowledged only after its current boxes have been read. */
@@ -561,7 +572,15 @@ export class HistoryViewport {
       followed,
     });
     this.updateEndVisible();
-    this.request();
+    const committed = this.committed;
+    // The mounted rows still cover the reader: verify the committed layout in place instead of
+    // re-rendering, the same check a resize runs.
+    if (
+      committed &&
+      this.rangeWithin(committed.plan, this.entities, SCROLL_MARGIN_PIXELS).every((row) => this.nodes.has(row.key))
+    )
+      this.refresh();
+    else this.request();
   }
 
   private scrollEnded = (): void => {
