@@ -36,7 +36,7 @@ func beginWorkingSetFixture(t *testing.T, ctx context.Context, store *Store, ses
 		t.Fatalf("provider body (%d bytes) differs from cold historical render (%d bytes)", len(wire), len(retained.Body))
 	}
 	var raw []byte
-	if err := store.DB().QueryRowContext(ctx, `SELECT request_json FROM sampler_intent WHERE id=$1`, id).Scan(&raw); err != nil {
+	if err := store.DB().QueryRowContext(ctx, `SELECT `+intentInput+` FROM `+intentInputRows+` WHERE i.id=$1`, id).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var recipe ProviderRequest

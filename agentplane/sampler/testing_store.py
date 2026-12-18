@@ -352,7 +352,10 @@ class Store:
             rows = (
                 await connection.execute(
                     text(
-                        "SELECT id::text, request_json::text AS request, result_json::text AS result FROM sampler_intent ORDER BY id"
+                        "SELECT i.id::text, COALESCE(i.request_json,r.request_json)::text AS request, "
+                        "i.result_json::text AS result FROM sampler_intent i "
+                        "LEFT JOIN sampler_provider_attempt a ON a.intent_id=i.id "
+                        "LEFT JOIN sampler_request_recipe r USING (step_id,recipe_id) ORDER BY i.id"
                     )
                 )
             ).all()
