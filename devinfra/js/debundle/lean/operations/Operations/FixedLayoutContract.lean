@@ -1,6 +1,7 @@
 module
 
 public import Operations.GraphRealization
+public import Operations.GraphTrace
 public import Operations.MachineStartupEvidence
 public import Operations.OrderedPlacement
 public import EsmSplit.CoreJS.OrderedRunComparison
@@ -59,25 +60,31 @@ theorem orderedStartup {ps p q w d k} (pair : CheckedProbePair p q) (saved : Ord
   have same := ((saved.before? pair k).get checked).down w d
   exact (MachineCheckpoint.transfer same).symm.trans src.normal
 
-/-- The realized files, physical sites and placement belong to the same tree
-whose template installation produces the program covered by the two proofs.
-A changed source lowering must separately justify the raw-to-installed relation:
-this result starts at the installed source. -/
-theorem published {ps entry input initial final ops existing tree w d k}
+/-- For a supplied checked readback, recover placement, scanned sites, import-write
+accounting and reinstallation. The graph log supplies the original modules' live
+exports independently of the selected entry in Exact. Startup uses the final display.
+The caller must bind the input and operations to the frozen spec, verify the deployment
+and staged paths/bytes, and justify any change from raw to installed source. -/
+theorem published {ps entry input initial final ops existing tree w k}
     (initialized : GraphState.init ps entry input = .ok initial)
     (applied : applyAll (·.apply · existing) initial ops = .ok final)
     (readback : GraphRealization.Checked input initial final tree)
     (c : Exact ps initial.installed final.layout.installed)
-    (src : MachineStartup.Evidence ps initial.installed w d k)
-    (checkpoint : beforeJobs w d k initial.installed = beforeJobs w d k final.layout.installed) :
+    (src : MachineStartup.Evidence ps initial.installed w final.startupDisplay k)
+    (checkpoint : beforeJobs w final.startupDisplay k initial.installed =
+      beforeJobs w final.startupDisplay k final.layout.installed) :
     LinkedInput.installTemplates initial.before initial.templates = .ok initial.installed ∧
     GraphRealization.Realized input initial final ops tree ∧
     ∃ q, reinstall (GraphRealization.decode input final tree) final.templates = .ok q ∧
-      SameExports initial.installed q ∧ Strength.Holds .allOutcomes (HostPromise.Worlds ps) initial.installed q ∧
-      Machine.runProgram w d k q = .ok () src.final := by
+      SameExports initial.installed q ∧ PreservesPublicExports initial.before.modules initial.installed q ∧
+      Strength.Holds .allOutcomes (HostPromise.Worlds ps) initial.installed q ∧
+      beforeJobs w final.startupDisplay k q = .ok () src.evaluated ∧
+      Machine.runProgram w final.startupDisplay k q = .ok () src.final := by
   obtain ⟨_, _, _, normal⟩ := c.startup src checkpoint
   have artifact := readback.strict initialized applied
-  exact ⟨GraphState.init_installation initialized, artifact, _, artifact.installed, c.exports, c.allOutcomes, normal⟩
+  exact ⟨GraphState.init_installation initialized, artifact, _, artifact.installed, c.exports,
+    GraphState.applyAll_preservesPublicExports applied, c.allOutcomes,
+    checkpoint.symm.trans src.beforeJobs_eq, normal⟩
 
 end EsmSplit.Approaches.Operations.FixedLayout
 

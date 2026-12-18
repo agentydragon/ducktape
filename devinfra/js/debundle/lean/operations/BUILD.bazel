@@ -3436,6 +3436,7 @@ test_runner(
     src = "Operations/OrderedAliasTest.lean",
     module_system = True,
     deps = [
+        ":operations_fixed_layout_contract",
         ":operations_ordered_machine",
         ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
@@ -5923,6 +5924,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_realization",
+        ":operations_graph_trace",
         ":operations_machine_startup_evidence",
         ":operations_ordered_placement",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
