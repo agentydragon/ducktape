@@ -312,12 +312,14 @@ other callers of each law.
       equivalent to preserving every conflicting pair. Coalesce repeated
       touches in a row before scanning. [Static segments](Operations/StaticSegment.lean)
       use the theorem for ranks and barriers.
-- [ ] **L3** Replace per-inversion [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean)
-      for stable segments with the scan and frame transport proof. Integrate
-      bounded graph search and actual entry traversal. [Batch retries](ENGINEERING_LOG.md#2026-12-17-batch-retries)
-      now share static checks. Measure remaining costs on A1 and reversed
-      independent writes. Check cycles from different roots and interleaved
-      owners, including an impossible effect order.
+- [ ] **L3** Reduce repeated selection checks in the graph planner.
+      [Batch measurements](ENGINEERING_LOG.md#2026-12-17-batch-retries)
+      put reuse of immutable row facts ahead of optimizing
+      [exchange scripts](../EsmSplit/CoreJS/ExchangeScript.lean).
+      Preserve per-move owner checks and the first refusal. Integrate
+      bounded search with actual entry traversal. Check cycles from
+      different roots and interleaved owners, including an impossible
+      effect order.
 - [x] **L4** [Split catchall intervals](https://github.com/agentydragon/ducktape/pull/26090)
       on request. Check the parts independently at readback and preserve
       exact startup order. [Zod](../integration/library_splits/zod/MULTIFILE_LAYOUT.md)
@@ -439,12 +441,14 @@ other callers of each law.
       checks queued descendants and reentrant throws. [Checking appended payloads](https://github.com/agentydragon/ducktape/pull/26113)
       still needs the initial roots. Derive them from the installed prefix,
       call and suffix. Carry payload safety through enqueue and settlement;
-      preserving the old queue prefix alone is insufficient.
-      Preserve effects before throws and across suspension. Require
-      progress for each admitted reply.
+      [pending jobs differ](ENGINEERING_LOG.md#2026-12-17-roots-across-a-reply)
+      between a real throw and a supplied throw. Preserve effects across
+      suspension and require progress for each admitted reply.
 - [ ] **H2** Prove the [interaction law](#the-first-theorem) for a reader
       and writer sharing a cell. Resume a job and call again. Cover
-      retained aliases and reentrant normal and throwing replies. Relate
+      retained aliases and reentrant normal and throwing replies. Derive
+      the client's roots from actual acquisitions, including callbacks
+      saved before their export was reassigned. Relate
       reachable fresh identities; reject an observable private write.
       D1 stays open until this composes for all permitted continuations.
 

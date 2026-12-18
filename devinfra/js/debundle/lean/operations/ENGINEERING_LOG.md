@@ -5,6 +5,36 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: roots across a reply
+
+In a [machine request](https://app.buildbuddy.io/invocation/974ca574-364a-4e87-8b30-24444d390c75)
+with an old job O, the prefix enqueues P, dispatch enqueues D and the
+suffix enqueues S before throwing. The pending queue depends on how the
+call ended:
+
+| Path                                  | Pending jobs |
+| ------------------------------------- | ------------ |
+| Dispatch returns, suffix throws       | O, P, D, S   |
+| Dispatch throws after enqueueing      | O, P, D      |
+| Protocol supplies a throw at the call | O, P         |
+
+Checking only the additions misses O. Checking only the state at dispatch
+misses D. Carry the incoming jobs and errors through each reached reply
+and check both appended slices, even on a throw.
+
+A [saved reader](https://app.buildbuddy.io/invocation/9794a11d-8eda-42ca-9ac3-f0da49cb894c)
+can outlive its export. In two independently linked programs, save
+`read` before the module assigns `read = 0`. One closure reads `live`,
+the other reads `twin`. Both return 1 until a queued job sets `live = 2`.
+The saved calls then return 2 and 1. Comparing current exports with a
+frame that excludes the former reader accepts the pair. Adding the
+saved address to the roots or requiring exact state rejects it.
+
+This fixture models a client acquiring the reader during initialization.
+It does not show a certified move that changes behavior. An installed
+client proof must establish where the client acquired each reference it
+can still call and keep that reference visible across reassignments.
+
 ## 2026-12-17: batch retries
 
 [Batch planning](https://github.com/agentydragon/ducktape/pull/26150)
@@ -20,6 +50,14 @@ probes matched 121 normalized verdicts and 55 output trees. The
 registration-first control halved static unit checks from 14 to 7;
 both runs still visited import settlement eight times. Reusing a unit
 ID across batches would miss ownership changes after the first move.
+
+[Reversing 512 independent writes](https://app.buildbuddy.io/invocation/e3329d89-25b1-4210-9df0-02a4e17c82ac)
+creates 130,816 inversions but uses no exchange script. The planner
+compares two lexical prefixes. [Zod](https://app.buildbuddy.io/invocation/ba45300d-e760-4bb2-94b2-7a4f1d833999)
+instead spends time checking selections: 76 calls visit 3,212 rows for
+1,070 units. Of the 25 selections in the serial proposal only one sees
+the same graph and owners as in the final batch. Reuse immutable row
+facts separately from ownership and target checks.
 
 ## 2026-12-17: finite request plans
 
