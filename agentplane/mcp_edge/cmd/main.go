@@ -18,6 +18,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/linkage_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/grpc/graceful"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/api/connection/connection_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/mcp_edge/internal/actionclient"
@@ -50,7 +51,7 @@ func run(ctx context.Context, c config) error {
 	if err := migrate.Run(ctx, c.databaseURL, migrations.Up); err != nil {
 		return err
 	}
-	rpcTLSListener, err := net.Listen("tcp", c.settings.GetRpcTls().GetListen())
+	rpcTLSListener, err := net.Listen("tcp", listener.ListenAddressOrLegacy(c.settings.GetRpc(), c.settings.GetRpcTls()))
 	if err != nil {
 		return fmt.Errorf("TLS gRPC listener: %w", err)
 	}
@@ -109,7 +110,7 @@ func serve(ctx context.Context, c config, rpcTLSListener, httpListener net.Liste
 	// A replica whose Identity view has not listed refuses every caller as UNAVAILABLE, so it is not ready.
 	health := probes.New(db, hub, probes.Dependency{Name: "identity view", Ready: identities.ready})
 	tlsGate := admission.NewGateWithOperatorServices(operators, c.settings.GetOperatorServices())
-	credentials, err := peertls.ServerTLSListenerFromConfig(c.settings.GetRpcTls()).Credentials(peertls.MCPEdgeURI)
+	credentials, err := listener.ServerCredentialsWithServicesOrLegacy(c.settings.GetRpc(), c.settings.GetRpcTls(), peertls.MCPEdgeURI)
 	if err != nil {
 		return fmt.Errorf("configure TLS gRPC listener: %w", err)
 	}
