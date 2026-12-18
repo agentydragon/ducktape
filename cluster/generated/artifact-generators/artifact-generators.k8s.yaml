@@ -267,11 +267,6 @@ spec:
       name: haku-rbac
       originRevision: "@repo"
     - copy:
-        - from: "@repo/cluster/generated/seaweedfs-csi/**"
-          to: "@artifact/cluster/generated/seaweedfs-csi/"
-      name: seaweedfs-csi
-      originRevision: "@repo"
-    - copy:
         - from: "@repo/cluster/generated/seaweedfs/public-s3/**"
           to: "@artifact/cluster/generated/seaweedfs/public-s3/"
       name: seaweedfs-public-s3

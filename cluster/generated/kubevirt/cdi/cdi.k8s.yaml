@@ -48,17 +48,3 @@ spec:
         - ReadWriteOnce
       volumeMode: Filesystem
   cloneStrategy: copy
----
-apiVersion: cdi.kubevirt.io/v1beta1
-kind: StorageProfile
-metadata:
-  name: seaweedfs-ovh-ssd
-spec:
-  claimPropertySets:
-    - accessModes:
-        - ReadWriteMany
-      volumeMode: Filesystem
-    - accessModes:
-        - ReadWriteOnce
-      volumeMode: Filesystem
-  cloneStrategy: copy

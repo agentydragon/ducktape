@@ -36,10 +36,7 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 OUTPUT_DIR = f"{GENERATED_ROOT}/kubevirt/cdi"
 _FILESYSTEM = StorageProfileSpecClaimPropertySetsVolumeMode.FILESYSTEM
 # storage class -> (clone strategy, [(access mode, volume mode)])
-_STORAGE_PROFILES = {
-    piraeus_storage.HDD_LOCAL: ("copy", [("ReadWriteOnce", _FILESYSTEM)]),
-    "seaweedfs-ovh-ssd": ("copy", [("ReadWriteMany", _FILESYSTEM), ("ReadWriteOnce", _FILESYSTEM)]),
-}
+_STORAGE_PROFILES = {piraeus_storage.HDD_LOCAL: ("copy", [("ReadWriteOnce", _FILESYSTEM)])}
 
 
 def chart(app: App) -> Chart:

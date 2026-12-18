@@ -291,8 +291,7 @@ VOLUME_TOPOLOGY: dict[str, SeaweedSpecVolumeTopology] = {
             "storage.allegedly.works/piraeus-ready": "true",
         },
     ),
-    # The OVH NVMe groups serve Forgejo git via the seaweedfs-ovh-ssd
-    # StorageClass (diskType=ssd -> -disk=ssd).
+    # The OVH NVMe groups hold the `ssd` disk type (-disk=ssd).
     # metricsPort also makes the operator create this group's ServiceMonitor.
     "ssd-piraeus": _volume_topology(
         rack="hil-ovh-h108b01",

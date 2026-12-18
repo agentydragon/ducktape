@@ -7,7 +7,7 @@ FUSE-backed) was stood up to evaluate whether `seaweedfs-ovh` is suitable
 storage for a Chromium-profile workload (`tana-mcp`'s `~/.config/tana`,
 ~200 MB, heavy small writes + sync from SQLite/IndexedDB).
 
-The companion install lives at <../generated/seaweedfs-csi/>.
+The driver is uninstalled; its manifests are parked at <../parked/seaweedfs-csi/>.
 
 ## Test setup (2026-05-23)
 
