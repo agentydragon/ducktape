@@ -15,19 +15,23 @@ open CoreJS CoreJS.LinkedBehavior
 private theorem returned {w : World} {α} (x : α) (s : State w) :
     (pure x : M w α) s = .ok x s := rfl
 
-private theorem ReachedRecord.Definitions.eval {a s ps t} (defs : ReachedRecord.Definitions a s ps t)
-    (own : a.region ≠ 0) (w : World) (d : Display) (env : Env) (n : Nat) :
+private theorem ReachedRecord.Definitions.eval {env a s ps t} (defs : ReachedRecord.Definitions env a s ps t)
+    (own : a.region ≠ 0) (w : World) (d : Display) (n : Nat) :
     evalProps n env a ps (linkState w d s) =
       if n < ps.length+1 then .fuel else .ok () (linkState w d t) := by
   induction defs generalizing n with
   | nil => cases n <;> rfl
-  | @cons s mid t text key rhs v ps decoded literal wrote rest ih =>
+  | @cons s mid t text key rhs v ps decoded input wrote rest ih =>
     match n with
     | 0 => rfl
     | 1 => simp only [evalProps, evalExpr, M.bind_apply, List.length_cons, show 1 < ps.length+1+1 by omega, ↓reduceIte]; rfl
     | k+2 =>
-      rw [RecordInitializer.evalCons decoded, evalExpr_literalValue literal, pure_bind]
-      simp only [M.bind_apply, createData_from_probe own wrote w d, ih (k+1), List.length_cons]
+      have step : evalExpr (k+1) env rhs (linkState w d s) = .ok v (linkState w d s) := by
+        cases input with
+        | literal hit => exact congrFun (evalExpr_literalValue hit k env) _
+        | binding read => exact read w d
+      rw [RecordInitializer.evalCons decoded]
+      simp only [M.bind_apply, step, createData_from_probe own wrote w d, ih (k+1), List.length_cons]
       simp only [show k+2 < ps.length+1+1 ↔ k+1 < ps.length+1 by omega]
 
 theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u next a) (w : World)
@@ -41,7 +45,7 @@ theorem ReachedRecord.Built.eval {s u next a} (built : ReachedRecord.Built s u n
     match fuel with
     | 0 | 1 => rw [ite_eq_left (by omega)] <;> cases kind <;> rfl
     | k+2 =>
-      have props := defs.eval own w d env k
+      have props := defs.eval own w d k
       have stored := pub w d
       cases kind <;>
         (first | change writeVar env name (.obj a) (linkState w d defined) = _ at stored
