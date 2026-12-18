@@ -758,16 +758,16 @@ private def testDiscardedArrayPrefix : IO Unit := do
   if (MachinePrefix.prefixBudget? linked.ready rows false).isSome then
     throw (IO.userError "accepted a discarded spread without native iteration")
 
-/-- Advancing an allocation across a discarded number uses the real linked
-machine budget, even though the evaluator's generic pivot reports less. -/
+/-- An allocation can cross a discarded number at every evaluator budget.
+The linked machine still needs six ticks, and a throw would expose a different heap. -/
 private def testAllocationPivot : IO Unit := do
   let move := extract "early.mjs" [1]
   let graph ← graphSource "7; const box = {}; export { box };"
   let moved ← IO.ofExcept (moveIn graph move)
   let .behavioral level _ (.machine machine) := moved.layout.proof
     | throw (IO.userError "allocation pivot did not retain its machine proof")
-  if level == .allOutcomes then
-    throw (IO.userError "changed the evaluator strength of the pivot")
+  unless level == .allOutcomes do
+    throw (IO.userError "allocation across a discarded number lost all-outcomes coverage")
   let d := moved.startupDisplay
   for fuel in [0, 1, 3, 4, 5, 6] do
     have _same := machine.before World.probe d fuel
