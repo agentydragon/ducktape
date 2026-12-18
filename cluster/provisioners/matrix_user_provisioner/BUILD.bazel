@@ -1,4 +1,4 @@
-"""Matrix/Synapse OCI image for provisioning the admin."""
+"""Matrix/Synapse OCI image for provisioning the admin and any bots."""
 
 load("//devinfra/oci:py_image.bzl", "py_oci_image")
 load("//devinfra/python:defs.bzl", "py_library", "py_test")
