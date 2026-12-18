@@ -7088,6 +7088,46 @@ lean_proof_test(
     deps = [":operations_scalar_authored"],
 )
 
+lean_library(
+    name = "operations_scalar_authored_receipt",
+    testonly = True,
+    srcs = ["Operations/ScalarAuthoredReceipt.lean"],
+    module_system = True,
+    deps = [
+        ":operations_scalar_authored",
+        ":operations_scalar_joined",
+    ],
+)
+
+test_runner(
+    name = "scalar_authored_receipt_runner",
+    src = "Operations/ScalarAuthoredReceiptTest.lean",
+    module_system = True,
+    deps = [":operations_scalar_authored_receipt"],
+)
+
+js_test(
+    name = "scalar_authored_receipt_test",
+    data = [
+        ":scalar_authored_capture",
+        ":scalar_authored_receipt_runner",
+        ":scalar_authored_runner",
+    ] + glob(["fixtures/cli/scalar_authored/**"]),
+    entry_point = "scalar_authored_receipt_test.mjs",
+    env = {
+        "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
+        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
+        "SCALAR_RECEIPT": "$(rootpath :scalar_authored_receipt_runner)",
+    },
+)
+
+lean_proof_test(
+    name = "scalar_authored_receipt_axioms_test",
+    modules = ["Operations.ScalarAuthoredReceipt"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ScalarAuthored.Receipt.normalResult"],
+    deps = [":operations_scalar_authored_receipt"],
+)
+
 test_runner(
     name = "selector_bindings_runner",
     src = "Operations/SelectorBindingsTest.lean",
