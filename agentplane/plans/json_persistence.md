@@ -8,8 +8,29 @@ removes seven and migration 45 removes two. These merges update source code and 
 migrations; source status and deployment status are tracked separately below and in
 [`AGENT_JSON_PERSISTENCE`](task_dag.md#agent_json_persistence--preserve-agent-controlled-json).
 This count covers persisted columns, not temporary JSONB expressions.
-The typed GitHub fields below leave all nine Notification payloads available for replay.
+The typed GitHub fields below leave the retained webhook, event and snapshot documents in place
+for display and replay. `github_delivery.fact` is a derived fanout input.
 Keep the App’s pending login attempts together.
+
+The [Notifications baseline](../notification_service/migrations/notifications/00036_baseline.sql)
+and [App baseline](../app/internal/migrations/app/00008_baseline.sql) define this inventory:
+
+| Store         | Table                                   | Persisted JSONB columns |
+| ------------- | --------------------------------------- | ----------------------- |
+| Notifications | `github_delivery`                       | `payload`, `fact`       |
+| Notifications | `github_commit_current`                 | `payload`               |
+| Notifications | `github_commit_event`                   | `payload`               |
+| Notifications | `github_pr_state_current`               | `payload`               |
+| Notifications | `github_pr_state_event`                 | `payload`               |
+| Notifications | `github_mergeability_event`             | `payload`               |
+| Notifications | `github_commit_subscription_snapshot`   | `payload`               |
+| Notifications | `github_pr_state_subscription_snapshot` | `payload`               |
+| App           | `operator_browser_session`              | `payload`               |
+
+MCP Edge and Dispatcher no longer have persisted JSONB columns after migrations 8 and 45.
+The staging checks below confirmed those retired columns and their compatibility triggers were
+absent. Migrations 41 and 42 add typed GitHub observations and filters while retaining the nine
+Notification JSONB columns listed above.
 
 ## 1. Dispatcher — typed service attribution
 
@@ -43,12 +64,25 @@ repair or unbind against staging.
       projects provider ID, check App ID, name, status, conclusion, commit state and observation
       time on current rows. Status context already lives in `entity_key`. Events carry check
       status for completed-only filters. Triggers project payload-only writes before the
-      resumable 500-row backfill. Verify rerun selection, retention and delivery on rollout.
+      resumable 500-row backfill. Migration tests cover projection, backfill resume and
+      writers that update only the payload. Publication tests cover check-run reruns, completed-only filters,
+      snapshot delivery and retention.
 - [x] **PR observations in source.** [Migration 42](../notification_service/migrations/notifications/00042_github_pr_observations.sql)
       uses stored generated columns for lifecycle state, head SHA, base ref, reviewer ID,
       review state and commit SHA. Both current rows and events carry the action. PostgreSQL
-      rewrites these two small tables when adding the columns. Verify that initial snapshots
-      and later delivery agree and a dismissed review cannot be revived by a stale poll.
+      rewrites these two small tables when adding the columns. Migration tests cover backfill
+      and writers that update only the payload. Publication tests cover close and reopen, review dismissal,
+      action filters, stale polls, display-only edits, snapshot delivery, and retention.
+- **Staging rollout verified.** A read-only `information_schema` check on 2026-12-18 06:28 UTC
+  found all nine Notification JSONB columns above and the typed columns from migrations 41 and
+  42 on four current and event tables. The migration checks are in
+  [the commit tests](../notification_service/migrations/baseline_integration_test.go) and
+  [the PR tests](../notification_service/migrations/pr_observations_integration_test.go);
+  publication behavior is covered by the
+  [commit](../notification_service/internal/sources/github/publication/fanout/github_commit_integration_test.go),
+  [PR state](../notification_service/internal/sources/github/publication/fanout/github_pr_state_integration_test.go),
+  and [snapshot](../notification_service/internal/sources/github/publication/fanout/github_snapshot_integration_test.go)
+  integration tests.
 - [ ] **Delivery retention, lower priority.** Replace the JSON null sentinel in
       `github_delivery.fact` with SQL NULL for no fact. Change both partial indexes and
       fanout predicates together. Keep the signed `github_delivery.payload` as opaque bytes

@@ -1340,7 +1340,7 @@ flowchart LR
     CENTRAL_SAMPLER_BACKGROUND_COMPACTION --> CENTRAL_SAMPLER_BACKGROUND_ROLLOUT[Unscheduled: enable a verified route]
     CENTRAL_SAMPLER_BACKGROUND_REPLAY -->|per route| CENTRAL_SAMPLER_BACKGROUND_ROLLOUT
     CENTRAL_SAMPLER_DRAIN_BUDGET[Unscheduled: consider longer sampling drain]
-    AGENT_JSON_PERSISTENCE[Roll out typed GitHub observation comparisons and filters]
+    AGENT_JSON_PERSISTENCE[Unscheduled: preserve remaining opaque JSON inputs]
     CENTRAL_SAMPLER_DYNAMIC_TOOLS[Deferred: dynamic tool definitions when needed]
     CODE_MODE_HOST_DESIGN[Decision, unscheduled: keep Codex's code-mode host or own one]
     CLAUDE_REMOTE_EXECUTION_SPIKE[In review: gated native Claude remote tools]
@@ -1591,20 +1591,20 @@ ordered replay and rejection of stale writers.
 
 ### `AGENT_JSON_PERSISTENCE` — preserve agent-controlled JSON
 
-**Next up** — [GitHub observation state and event filters](json_persistence.md#3-github-notifications--move-comparisons-and-filters-out-of-payloads-9).
-The [Dispatcher and MCP Edge checks](json_persistence.md) confirmed the typed storage cutovers
-on staging. Nine persisted JSONB columns remain in Notifications and one in App.
+The typed GitHub observation comparisons and filters are deployed. Staging schema evidence and
+deterministic coverage for reruns, old writers, PR lifecycle, dismissal, filters, snapshots,
+retention and delivery are recorded in the [JSON persistence inventory](json_persistence.md).
+Keep those payloads for display and replay; the [delivery retention follow-up](json_persistence.md#3-github-notifications--move-comparisons-and-filters-out-of-payloads-9)
+is deferred separately.
 
-- Verify migration 41 on staging. Compare typed commit state with the retained payloads,
-  check reruns and completed-only subscriptions, and confirm old writers still project updates.
-- Verify migration 42 on staging after 41. Check PR close and reopen, review dismissal,
-  stale reviews and action filters. Display-only edits must leave the sequence unchanged.
+**Remaining acceptance** — test the [remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
+for lossless storage and readback, including escaped NUL and lone surrogates. The current
+inventory identifies GitHub webhook bodies and derived facts as reachable through `jsonb` casts.
 
-**Exit:** Upgrades preserve deduplication, filtering, snapshot values and replay. Keep payloads
-for display and replay, defer webhook retention changes and leave pending browser logins together.
-Separately test
-[remaining arbitrary inputs](../sampler/docs/effect_json_rollout.md#remaining-reachability)
-for lossless round trips, including escaped NUL and lone surrogates in opaque JSON.
+**Exit:** each intended opaque JSON path preserves escaped NUL and lone surrogates through
+storage and readback, or rejects them at an explicit typed input boundary before persistence.
+Cover the behavior with deterministic tests. Keep exact-replay byte handling separate from parsed
+JSON documents.
 
 ### `CENTRAL_SAMPLER_DRAIN_BUDGET` — consider a longer sampling drain
 
@@ -2081,7 +2081,7 @@ flowchart LR
 ### `PC_KUBERNETES_POLICY_SET` — public-coder's Kubernetes access as one role set
 
 **Unscheduled; operator, 2026-10-12 PDT: wants it eventually.** The grant and role-set reconciler
-is in place ([Policy Controller accounts](../policy_controller/internal/controller/accounts.go)). Move
+is in place ([Policy Controller grant expansion](../policy_controller/internal/controller/grants.go)). Move
 public-coder-agent's whole set of RoleBindings and ClusterRoleBindings (logs, pods, node and
 cluster-metadata reads, VolSync status and the rest, in `cluster/cdk8s/public_coder/app.py` and its
 entries in `cluster/cdk8s/agent_access_profiles.py`) into one `KubernetesRoleSet` with a Flux-owned
@@ -2695,7 +2695,6 @@ flowchart TD
     SANDBOX_BOX_CONVERGENCE[Unify Action boxes and Environments] --> ACTION_BOX_IDLE_REAPER[Unscheduled: delete Action boxes nobody uses]
     SANDBOX_ENVIRONMENT_RENAME_DESIGN[Later proposed: scope Sandbox to Environment naming]
     HISTORY_SERVICE_RENAME[Decision, unscheduled: History as a transcript service]
-    SERVICE_SETTINGS_RETHINK[Decision, unscheduled: choose a shared service settings framework]
 ```
 
 ### `SANDBOX_ENVIRONMENT_RENAME_DESIGN` — review a scoped Sandbox-to-Environment rename
@@ -2735,47 +2734,6 @@ Cover idle boxes (no `exec` for a configured interval), boxes whose caller Ident
 and orphaned `WorkloadCredential` registrations after a Pod disappears outside `dispose`.
 See `TODO(sandbox-lifetime)` in `action_service/sandbox/inventory.go` and the earlier
 [expiry prototype](https://github.com/agentydragon/ducktape/pull/7859).
-
-### `SERVICE_SETTINGS_RETHINK` — how Agentplane services are configured
-
-**Decision, then migration. Unscheduled (operator, 2026-12-11).** Use one settings contract
-across Agentplane. Define each service's settings once and derive both the Python deployment
-model and the Go startup model from that schema. Protobuf is the leading candidate. The
-schema choice and on-disk format remain open.
-
-Skip the standalone parity experiment for today's separately maintained Sessions models.
-Test defaults, invalid nested settings and credential-safe errors as part of the migration.
-
-- Compare protobuf-aware YAML, textproto and binary protobuf for the settings file. Check presence,
-  defaults, unknown fields, deployment diffs and startup diagnostics.
-- Prefer forward-compatible settings where safe: an older reader should survive additive fields in
-  newer configuration. Specify how each format and decoder handles unknown fields; protobuf alone
-  does not determine that behavior. Keep explicit validation and rollout gates where an ignored
-  field would change required or security-critical behavior. Test old-reader/new-config overlap.
-- Go must reject invalid settings at startup. Go-only validation is acceptable initially. Python may
-  render well-formed settings that Go rejects on semantic grounds. Consider shared schema rules
-  such as Protovalidate if synthesis-time checking is worth the integration cost. Keep runtime
-  Secret inputs explicit.
-
-The [sidecar and LLM ingress spike](https://github.com/agentydragon/ducktape/pull/12232) tried
-generated bindings, Buf protoyaml and Protovalidate. Decide whether the App's generated configuration
-API can reuse settings schemas for fields it exposes to the browser. Start from the
-[current settings contract](../AGENTS.md#settings).
-
-**Example, 2026-12-08:** staging Sandbox `public-coder-ducktape-2` retained a runtime image from
-before [#22926](https://github.com/agentydragon/ducktape/pull/22926), while its shared ConfigMap
-gained `environment.executor.shell` in [#22928](https://github.com/agentydragon/ducktape/pull/22928).
-After restarting, its strict JSON reader rejected the field (`json: unknown field "shell"`) and
-crash-looped. Updating the template image did not update the existing Pod. Include long-lived
-Sandboxes and projected config updates in the compatibility and rollout design.
-
-The Sandbox egress sidecar is the first opt-in to the shared permissive YAML decoder. Migrate
-other services one at a time, starting with long-lived workloads whose image and projected
-configuration roll independently. For each service, test the preceding permissive reader with an
-additive settings file and verify that invalid known fields still fail startup. Keep strict
-rendering and gate features on the image that implements them. Preserve settings mounted by
-existing strict readers until those workloads are gone. Choose the schema and file format before
-planning a wider migration.
 
 ## 10. Runner ingress and control split
 
@@ -4917,14 +4875,11 @@ has empty `ready_filesystem_moves` and `next_prs` lists. Its follow-on inventory
 the execution backend rename in [#19100](https://github.com/agentydragon/ducktape/pull/19100).
 The remaining opportunities have specific gates.
 
-- [Shared service settings](#service_settings_rethink--how-agentplane-services-are-configured)
-  owns the schema decision. The [protocol-shapes audit](https://agentydragon.github.io/ducktape/agentplane-protocol-shapes/)
-  compares 15 corresponding top-level key names.
 - For `orchestration_v1`, review the [brokered launch](../action_service/orchestration_v1/README.md#the-contract)
   and its rollback. PolicyService owns Identity and launcher grant writes. Review who may create
   the child Identity and grant lifecycle rights before migrating callers and removing the adapter.
-  The Notification split, History journals, settings ownership and protobuf wire-name migration each
-  retain their own decision.
+  The Notification split, History journals and protobuf wire-name migration each retain their own
+  decision.
 - In the [test architecture report](https://agentydragon.github.io/ducktape/agentplane-test-architecture/),
   the required KubeVirt suite still included App at the evidence revision.
   [#19148](https://github.com/agentydragon/ducktape/pull/19148) has since removed that dependency.
@@ -4932,11 +4887,11 @@ The remaining opportunities have specific gates.
   the current selector before splitting another fixture. Measure matched warm and cold required
   feedback in the [existing qualification tracker](https://github.com/agentydragon/ducktape/issues/16099).
 
-| Plan stage                      | DAG node                                                                                  |
-| ------------------------------- | ----------------------------------------------------------------------------------------- |
-| 3. Agreed moves                 | `orchestration_v1` retirement is `SESSION_TOOL_SURFACE_CONSOLIDATION`                     |
-| 5. Waiting on service decisions | `NOTIFICATION_SERVICE_SPLIT`, `JOURNAL_REPRESENTATION_DESIGN`, `SERVICE_SETTINGS_RETHINK` |
-| 6. Deferred                     | `PROTO_PACKAGE_ALIGNMENT`                                                                 |
+| Plan stage                      | DAG node                                                              |
+| ------------------------------- | --------------------------------------------------------------------- |
+| 3. Agreed moves                 | `orchestration_v1` retirement is `SESSION_TOOL_SURFACE_CONSOLIDATION` |
+| 5. Waiting on service decisions | `NOTIFICATION_SERVICE_SPLIT`, `JOURNAL_REPRESENTATION_DESIGN`         |
+| 6. Deferred                     | `PROTO_PACKAGE_ALIGNMENT`                                             |
 
 ```mermaid
 flowchart LR
