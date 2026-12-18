@@ -5,6 +5,40 @@ proof, name the production caller and the property the caller consumes.
 For a regression, record the smallest failing case, the control and the
 remaining limitation. Link the library evaluation separately.
 
+## 2026-12-17: where the remaining work joins
+
+[Reusing conversions](https://github.com/agentydragon/ducktape/pull/26193)
+cut conversion counts from 62 to 1 on D3 Array, 11 to 1 on Marked and
+222 to 76 on YAML. The [baseline](https://app.buildbuddy.io/invocation/978de932-7be9-4abc-ba41-510a68fe4ce2)
+and [repeat](https://app.buildbuddy.io/invocation/d0864b9b-9ccf-40d9-993a-a1c57bc20f23)
+kept the same outputs and validation order. [Row reuse](https://github.com/agentydragon/ducktape/pull/26202)
+on top of that cut the [Zod median](https://app.buildbuddy.io/invocation/4b6943d4-5063-4417-89d8-f320009701d1)
+from 3566.5 to 1999.5 ms in six interleaved uninstrumented runs per
+version after warmup. Stdout and emitted trees matched. A stale owner
+still failed at operation 1, move 2 without writing files. Profile the
+remaining stages before investing in more selection work.
+
+Three controls constrain the [handoffs](PLAN.md#parallel-work):
+
+- **F4:** In a [nullary call](https://app.buildbuddy.io/invocation/ae91ef5a-8e0d-42ff-8bc4-6f44a9ab82e4),
+  replacing `true ? 1 : undefined` with `true ? 1 : arguments` preserves
+  the projected value and empty read set. Entry allocates an extra
+  arguments object. A summary promising unchanged state must account for
+  function entry even when the body ignores that object.
+- **R6:** [Prepared rows](https://app.buildbuddy.io/invocation/f955a14b-a627-4560-a5ff-1597dc830b4f)
+  can enter the ordered graph without passing through the decoder. At one
+  tick a leading await of a missing name throws and permits reading an
+  exported `var` as undefined. Moving padding ahead exhausts fuel and
+  loses that read. This defeats unrestricted transfer for keep-going
+  graphs. Check which strict callers actually have a startup witness.
+- **H2:** A [host receiving a reader](https://app.buildbuddy.io/invocation/3564cb5f-2e74-4700-ba39-1cd93da479a6)
+  calls it immediately, saves it and returns or throws into a catch.
+  After reassignment the current reader gives 1 before drain and 2
+  afterwards in both variants. Calling the saved reader distinguishes
+  2 from 1. The proof needs the identity acquired at the request even
+  when the current export is callable. These traces do not establish
+  equivalence for other hosts.
+
 ## 2026-12-17: roots across a reply
 
 In a [machine request](https://app.buildbuddy.io/invocation/974ca574-364a-4e87-8b30-24444d390c75)
