@@ -1,0 +1,16 @@
+# Used by devinfra/precommit/buf_breaking.sh. Bazel builds the protos; buf only checks them.
+version: v2
+modules:
+  - path: .
+    includes:
+      - agentplane
+    excludes:
+      # Imports `policy_types.proto`, which Bazel generates.
+      - agentplane/policy/v1
+deps:
+  - buf.build/googleapis/googleapis
+  # Keep in step with `bazel_dep(name = "protovalidate")` in MODULE.bazel.
+  - buf.build/bufbuild/protovalidate:v1.3.0
+breaking:
+  use:
+    - WIRE_JSON
