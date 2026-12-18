@@ -152,9 +152,6 @@ and rejects this setting.
 | `{"companion": {"socket": "/run/…"}}` | PID 1 Runtime supervision and an absolute ownership socket to the separate companion PID 1 | `direct`                                             |
 | `{"systemd": {}}`                     | systemd Runtime supervision and the guest's `resources.executor` budget                    | `direct` or `systemd` with the native implementation |
 
-The deprecated `{"kind": "companion", "socket": …}` and `{"kind": "systemd"}` forms are still read; a file sets one
-form.
-
 `placement: "direct"` runs commands in the executor process domain. `placement: "systemd"` runs
 native commands in separate transient units under the shared `agentplane-commands.slice`.
 
