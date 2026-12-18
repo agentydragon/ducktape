@@ -569,6 +569,7 @@ def configure_port_forward_tls(documents: list[dict[str, Any]]) -> None:
     """Give port-forwarded Python gRPC clients DNS SANs to verify in the k3s-only fixture."""
     names_by_certificate = {
         "agentplane-egress-proxy": f"egress-admin.{NAMESPACE}.svc.cluster.local",
+        "runtime-gateway-workload": runtime_gateway.service(NAMESPACE).fqdn,
         "sessions-workload": runner_gateway.sessions_service(NAMESPACE).fqdn,
         "environments-client-workload": environment_service.environments_service(NAMESPACE).fqdn,
         "policy-controller-workload": policy_controller.tls_service(NAMESPACE).fqdn,

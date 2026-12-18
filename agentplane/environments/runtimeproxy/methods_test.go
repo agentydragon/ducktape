@@ -39,28 +39,6 @@ func bearing(t *testing.T, token string) context.Context {
 	return metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 }
 
-func TestEmbeddedRuntimeServicesAfterDrain(t *testing.T) {
-	g := newSandboxFixture(t).newServer(t)
-	g.config.SessionServices = nil
-	g.config.RuntimeReaders = nil
-	server := grpc.NewServer()
-	defer server.Stop()
-	g.RegisterProxy(server)
-	g.RegisterExecutor(server)
-	services := server.GetServiceInfo()
-	if _, ok := services[environmentruntimepb.EnvironmentRuntime_ServiceDesc.ServiceName]; !ok || len(services) != 1 {
-		t.Fatalf("expected only EnvironmentRuntime after drain, got %v", services)
-	}
-
-	g.config.RuntimeReaders = []string{peertls.AppURI}
-	readerServer := grpc.NewServer()
-	defer readerServer.Stop()
-	g.RegisterProxy(readerServer)
-	if _, ok := readerServer.GetServiceInfo()[harnesshostpb.HarnessHost_ServiceDesc.ServiceName]; !ok {
-		t.Fatal("configured readers lost HarnessHost.ListSessions")
-	}
-}
-
 func TestEveryRPCRefusesLegacyBearerCallers(t *testing.T) {
 	f := newSandboxFixture(t)
 	g := f.newServer(t, peertls.CentralSamplerURI)

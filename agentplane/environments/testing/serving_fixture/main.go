@@ -73,9 +73,7 @@ func run() error {
 				},
 			},
 			Readers:           split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_READERS")),
-			SessionCallers:    split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_SESSION_CALLERS")),
 			ControllerCallers: split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_CONTROLLER_CALLERS")),
-			ExecutorCallers:   split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS")),
 		}
 	}
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.Peer{
@@ -127,6 +125,11 @@ func run() error {
 	}, namespace, config, scheme, policyClient, identities, sandboxclaims.Disabled(), registrations, records)
 	if err != nil {
 		return err
+	}
+	if runtimeProxy != nil {
+		if err := server.AddFixtureGateway(split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_SESSION_CALLERS")), split(os.Getenv("ENVIRONMENTS_TEST_RUNTIME_EXECUTOR_CALLERS"))); err != nil {
+			return err
+		}
 	}
 	return server.Start(ctx)
 }

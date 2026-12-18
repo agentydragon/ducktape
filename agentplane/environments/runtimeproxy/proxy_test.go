@@ -81,7 +81,7 @@ func TestRuntimeProxyAuthenticatesCallerAndSandboxIdentity(t *testing.T) {
 	_, observerDone, _ := runObserver(t, server, destination)
 	awaitConnection(t, server, string(f.sandbox.UID), "proxy-test-boot", observerDone)
 
-	proxy := serveServer(t, server, server.RegisterProxy)
+	proxy := serveServer(t, server, func(s *grpc.Server) { server.RegisterProxy(s); server.RegisterGateway(s) })
 	client := environmentruntimepb.NewEnvironmentRuntimeClient(proxy)
 	if _, err := client.GetStatus(f.callerContext(peertls.AppURI), &sessionpb.GetStatusRequest{}); err != nil {
 		t.Fatalf("authorized app call did not reach Runtime: %v", err)
