@@ -27,8 +27,9 @@ For every such input that passes, return the staged tree and a verdict
 identifying the layout, entry, assumptions and evidence for all of:
 
 1. **Realization.** Every executable unit occurs once at its assigned
-   implementation owner. Public names resolve uniquely to corresponding
-   live cells. The staged files realize the checked graph.
+   implementation owner. Each original module keeps its public names and
+   their unique live cells. Check new helper exports against the layout;
+   they have no original namespace to equate. The staged files realize the checked graph.
 2. **Synchronous behavior.** For original and reinstalled CoreJS programs
    `P,Q` under a common identity mapping, require
    [all-outcomes](../EsmSplit/CoreJS/LinkedBehavior.lean):
@@ -73,14 +74,23 @@ validate(capture, spec, premises):
     S = index(lower(discover(capture)))
     L = freeze(resolve(spec, S), S)
     T = assemble(S, L)
-    P, Q = installAndLink(S), installAndLink(T)
-    A, B, actions = align(P, Q, L)
+    P, Q = install(S), install(T)
+    pair = checkLinks(P, Q, premises)
+    A, B, actions, bridge = align(pair, L)
     effects = summarize(A, actions, premises)
     order = scan(A, B, effects)
-    exact = compose(P, Q, actions, effects, order)
-    startup = transfer(normalSource(P, premises), Q, order)
+    exact = compose(pair, bridge, effects.evaluatorLaws, order)
+    run = normalSource(P, premises)
+    checkpoint = composeAt(pair, bridge, effects.machineLaws, order, run)
+    startup = transfer(pair, run, checkpoint)
     return publish(stage(T), L, Q, exact, startup)
 ```
+
+`P,Q` are installed programs. The checked pair supplies both real links
+for each admitted world and display. The bridge connects each side's
+ready state and full execution to common actions, including empty lists
+and low bounds. Normalized equality alone cannot establish equality of
+raw results: require transport back to the installed programs.
 
 **Index and freeze.** Key a unit by original chunk and ordinal. Store
 span, syntax, normalized body and source position. Index declarations by
@@ -109,7 +119,7 @@ two moves may share an edge, even when neither intermediate graph links.
 Instantiate module environments before evaluating bodies. Resolve cyclic
 imports and re-exports with the linker; reject unresolved or ambiguous
 required exports. Check every original module's public name-to-cell map.
-Check local shadowing, captures and mutability at every use. An import
+Check shadowing, captures and reference kind at each write or read. An import
 forwards a live cell but cannot become an assignment target. Distinguish
 a default expression's snapshot from a live default export.
 A snapshot needs its own cell and action; alias glue cannot replace it.
@@ -162,8 +172,15 @@ function entry, captured reads at invocation, getters, conversion hooks,
 allocation, host actions and pending jobs or make the row a barrier.
 Creating a closure need not execute its body.
 
-Charge every guard dependency (even one affecting only fuel) to `R`, including the facts used to select
-the summary. Charge every possible change to `W`. Use common keys for
+For example, suppose `mark` starts at 0 and an opaque call replaces
+`f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)
+{ observe(e, mark) }`, moving the store ahead of `f()` changes the
+observation from `(7, 0)` to `(7, 1)`. Both actions are still after
+the opaque call. Keeping its rank does not preserve an old fact about
+`f`. Even an identical thrown value can expose a different partial state.
+
+Charge every guard dependency to `R`, including facts used to select
+the summary and branches affecting only the fuel threshold. Charge every possible change to `W`. Use common keys for
 aliases, conservatively overlapping sets for possible aliases, or a
 barrier. For example, two lexical names for one object can mask a write
 to a method. Treating a captured method as the entry intrinsic after
@@ -174,7 +191,10 @@ object with a conversion hook.
 **Proof obligation.** Direct a dependency from earlier to later in `A`
 for any write/read, read/write or write/write overlap and for every pair
 involving a barrier. A cut `D` is a completed set closed under these
-predecessors. For each admitted world, display and bound, prove:
+predecessors. A row outside `D` is enabled when all its predecessors
+belong to `D`. Every ordering requirement must appear in those edges;
+use a barrier if the footprint cannot express it. For each runner at
+each required world, display and bound, prove:
 
 - The aligned initial state satisfies `I(∅)`. For every cut and state
   satisfying `I(D)`, each enabled known row's guard holds. Each normal
@@ -212,10 +232,11 @@ scan(A, B, effects):
             barrier = p
         else:
             R, W = effects[id].sets
-            for k in R union W: require writer[k] < p
-            for k in W:         require readers[k] < p
-            for k in R minus W: readers[k] = max(readers[k], p)
-            for k in W:         writer[k], readers[k] = p, 0
+            for k in R: require writer[k] < p
+            for k in W: require writer[k] < p
+            for k in W: require readers[k] < p
+            for k in R: readers[k] = max(readers[k], p)
+            for k in W: writer[k], readers[k] = p, 0
         prefixMax = max(prefixMax, p)
 ```
 
@@ -226,16 +247,23 @@ the last writer bounds every preceding writer's rank. The maximum of
 that writer and all reader ranks since it bounds every touch. A new write
 must exceed both, so it can reset the readers. A read need only exceed
 the writer. A read-modify-write checks the old state before either update.
+The loops use access lists directly. A repeated access is harmless.
+Equivalently store the maximum rank of any touch alongside the writer.
 A barrier exceeds everything earlier and everything later must exceed it.
 
-**Semantic lemma.** At any reached cut with two adjacent actions to
-exchange, both are enabled there: all dependencies go forward in both
-orders. Each preserves the other's guard and inputs. For a common per-row
+**Semantic lemma.** In a legal list, exchanging adjacent `i,j` requires
+that `i` is not a predecessor of `j` under any rule. Then both are enabled
+at the cut before `i`. Either order leaves the same completed set.
+Each preserves the other's guard and inputs. For a common per-row
 bound below either threshold both orders exhaust, provided exhaustion
 carries no distinguishing state. Otherwise the two disjoint updates
 commute on the full state. Require equal pair results at every relevant
 bound, including entry costs. If the executor observes remaining fuel
 or exposes partial effects, prove equality there or block the exchange.
+
+For example, `MachineExchange.Framed.step` requires equality of the
+whole incoming heap. It cannot transport a guard across another
+allocation by itself. Keep those rows ordered without a stronger law.
 
 **Composition.** Fix the next target ID, pull it left across its remaining
 source predecessors, then recurse on the tail. Every crossing inverts
@@ -244,7 +272,10 @@ cut invariant applies. A common prefix that throws, stops or exhausts
 returns the identical exit without executing the pair. Following a
 normal prefix apply the semantic lemma and run the same suffix from
 equal states, including callbacks and pending jobs. This also handles
-an unchanged opaque suffix by congruence. Compose with alignment to get
+an unchanged opaque suffix by congruence. For each runner prove that
+every intermediate list is legal and produces the original result. Only
+successful steps of the common prefix need to transport the cut
+invariant for this swap. Compose with alignment to get
 the synchronous equation. The validator builds neither a swap list nor
 the dependency graph.
 
@@ -357,7 +388,7 @@ combines [file checks](../EsmSplit/ModuleFiles.lean),
 pieces of evidence. The proposed scan and its composition proof are
 not established by these routes.
 
-**Replacement gates.** Follow [PLAN](PLAN.md). Fix the contract first.
+**Replacement gates.** Follow the [proof DAG](PLAN.md#current-priorities). Fix the contract first.
 Develop representation and effect laws in parallel, then connect both
 to validation. Feed the same checked rows into startup and readback.
 Compare the two validators offline on identical linked inputs
@@ -377,6 +408,18 @@ and redundant proofs only after the last consumer migrates. Audit other
 modes, tests and proof targets first. Keep the current evaluator theorem
 until a proved bridge or a separately approved contract change permits
 retirement. Run the [build guards and axiom audits](BUILD.bazel).
+
+**Cost gate.** Measure both proofs through physical publication. On a
+covered path require zero calls to `ExchangeScript.planFor` (even compact
+planning searches the remaining list), expansion or replay, including
+deferred diagnostics. Alternate two owners' independent initializers
+in source order, each reading one common immutable seed and writing a
+distinct cell. Group by owner at 256, 512 and 1024 rows. Inversions grow
+quadratically; require a scan hit, roughly twice the row and access
+visits per doubling and no repeated scope build per row. Add a neighbor
+that moves a write across a read and check the conflict. Record hits
+and fallbacks, wall time and peak memory on fixed YAML and Zod consumers.
+Zero hits test parity only. These are proposed checks, not measurements.
 
 ## Design updates
 
