@@ -139,6 +139,7 @@ from cluster.cdk8s.agentplane import (
     policy_controller_rbac,
     runner_gateway,
     runner_gateway_workload,
+    runtime_gateway,
     sandbox_controller,
     sandbox_pod,
     workload_certificate_admission,
@@ -439,7 +440,6 @@ def environment(
     return Environment(
         namespace=NAMESPACE,
         description="Agentplane k3s fixture",
-        embedded_runtime_for_tests=True,
         replicas=_ONE_REPLICA,
         # These scenarios check delivery and acknowledgement; worker integration tests cover
         # debounce deadlines. Keep batching enabled without a minute-long wait per notice.
@@ -766,6 +766,7 @@ def add_backend_services(
         memory_request=Size.mebibytes(48),
         memory_limit=None,
     )
+    runtime_gateway.RuntimeGateway(chart, "runtime-gateway", env, placement=None, registry_secret_name=None)
     action_service = actions.Actions(
         chart,
         "actions",

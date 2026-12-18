@@ -879,8 +879,8 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert "kubeconfig" not in llm_config
     assert "resolve_workloads_via_policy_service" not in llm_config
     gateway_config = mounted_settings.sessions(docs)
-    assert not gateway_config.get("runtime_gateway_default", False)
-    assert not settings.runtime_gateway_default
+    assert gateway_config["runtime_gateway_default"]
+    assert settings.runtime_gateway_default
     sampler_target = gateway_config["central_sampler"]
     assert sampler_target["target"] == central_sampler.service(NAMESPACE).authority
     assert sampler_target["tls"]["server_uri"] == CENTRAL_SAMPLER_URI
@@ -889,10 +889,12 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
         assert sampler_target["tls"][field] == gateway_config["gateway_tls"][field]
     sampler_certificate = find_resource(docs, "Certificate", f"{central_sampler.NAME}-workload")["spec"]
     controller = mounted_settings.environments(docs)
-    assert controller["environment_service"]["runtime_proxy"]["session_callers"] == [GATEWAY_SESSIONS_URI]
-    assert set(sampler_certificate["uris"]) <= set(
-        controller["environment_service"]["runtime_proxy"]["executor_callers"]
-    )
+    assert sampler_certificate["uris"] == [CENTRAL_SAMPLER_URI]
+    proxy = controller["environment_service"]["runtime_proxy"]
+    assert not proxy.get("session_callers")
+    assert not proxy.get("executor_callers")
+    gateway = find_resource(docs, "Deployment", "runtime-gateway")
+    assert gateway["spec"]["replicas"] == 1
     history_config = mounted_settings.history(docs)
     assert history_config["migration_timeout"] == "600s"
     assert history_config["fold_concurrency"] == 4

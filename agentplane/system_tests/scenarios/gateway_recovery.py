@@ -337,14 +337,14 @@ async def _stopped_runtime_proxy_process(
     assert isinstance(metadata, dict)
     current = await cluster.get_object("pod", metadata["name"])
     assert current["metadata"]["uid"] == metadata["uid"], current["metadata"]
-    (container,) = [status for status in current["status"]["containerStatuses"] if status["name"] == "environments"]
+    (container,) = [status for status in current["status"]["containerStatuses"] if status["name"] == "runtime-gateway"]
     container_id = container["containerID"].removeprefix("containerd://")
     assert container_id, container
     assert container_id != container["containerID"], container
     async with stopped_container_task(
         crictl_command,
         container_id,
-        executable="sandbox-controller",
+        executable="runtime-gateway",
         evidence=undeclared_outputs_dir() / "runtime-proxy-crash-process.json",
         evidence_context={"pod": metadata, "container": container},
     ):
@@ -389,7 +389,7 @@ async def _runtime_proxy_outage(
     cluster: Cluster, *, crash_with: tuple[str, ...] | None = None
 ) -> AsyncIterator[dict[str, str | float]]:
     """Keep the disposable k3s proxy down inside the block. Complete its diagnostic fields on recovery."""
-    (old_pod,) = await _current_pods(cluster, "environments")
+    (old_pod,) = await _current_pods(cluster, "runtime-gateway")
     old_uid = old_pod["metadata"]["uid"]
     diagnostics: dict[str, str | float] = {"old_gateway_uid": old_uid}
     try:
@@ -399,7 +399,7 @@ async def _runtime_proxy_outage(
             )
             # SIGSTOP prevents cleanup while deletion removes this Pod from kubelet's desired set.
             async with _stopped_runtime_proxy_process(cluster, old_pod, crash_with):
-                await cluster.kubectl("scale", "deployment/environments", "--replicas=0")
+                await cluster.kubectl("scale", "deployment/runtime-gateway", "--replicas=0")
                 await cluster.kubectl(
                     "wait",
                     f"pod/{old_pod['metadata']['name']}",
@@ -411,24 +411,24 @@ async def _runtime_proxy_outage(
                     json.dumps(terminating_pod, indent=2) + "\n"
                 )
         else:
-            await cluster.kubectl("scale", "deployment/environments", "--replicas=0")
+            await cluster.kubectl("scale", "deployment/runtime-gateway", "--replicas=0")
         await cluster.kubectl("wait", f"pod/{old_pod['metadata']['name']}", "--for=delete", "--timeout=45s")
         # A missing readiness flag cannot prove that routing stopped.
-        endpoints = await _service_endpoints(cluster, "environments")
+        endpoints = await _service_endpoints(cluster, "runtime-gateway")
         assert not any(endpoint.get("conditions", {}).get("ready", True) for endpoint in endpoints), (
             "Runtime proxy Service retained a ready endpoint after its only Pod was deleted"
         )
         unavailable_started = asyncio.get_running_loop().time()
         yield diagnostics
     finally:
-        await cluster.kubectl("scale", "deployment/environments", "--replicas=1")
-        await cluster.wait_for_rollout("deployment/environments")
-    (new_pod,) = await _current_pods(cluster, "environments")
+        await cluster.kubectl("scale", "deployment/runtime-gateway", "--replicas=1")
+        await cluster.wait_for_rollout("deployment/runtime-gateway")
+    (new_pod,) = await _current_pods(cluster, "runtime-gateway")
     new_uid = new_pod["metadata"]["uid"]
     assert new_uid != old_uid
     async with asyncio.timeout(45):
         while True:
-            ready = await _service_endpoint_addresses(cluster, "environments", condition="ready")
+            ready = await _service_endpoint_addresses(cluster, "runtime-gateway", condition="ready")
             if new_pod["status"]["podIP"] in ready:
                 diagnostics["outage_seconds"] = asyncio.get_running_loop().time() - unavailable_started
                 diagnostics["new_gateway_uid"] = new_uid

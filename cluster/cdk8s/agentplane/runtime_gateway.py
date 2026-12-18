@@ -38,7 +38,15 @@ def service(namespace: str) -> ServiceRef:
 
 
 class RuntimeGateway(Construct):
-    def __init__(self, scope: Construct, construct_id: str, env: Environment) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        env: Environment,
+        *,
+        placement: node_scheduling.Placement | None = node_scheduling.HIL_OVH,
+        registry_secret_name: str | None = image_automation.GITLAB_PULL_SECRET,
+    ) -> None:
         super().__init__(scope, construct_id)
         namespace = env.namespace
         gateway = service(namespace)
@@ -50,8 +58,8 @@ class RuntimeGateway(Construct):
             serves=[gateway, metrics],
             container=NAME,
             image=f"{image_automation.GITLAB_REGISTRY}/agentplane-runtime-gateway:unset",
-            registry_secret_name=image_automation.GITLAB_PULL_SECRET,
-            placement=node_scheduling.HIL_OVH,
+            registry_secret_name=registry_secret_name,
+            placement=placement,
             telemetry_enabled=True,
             automount_service_account_token=False,
             read_only_root_filesystem=True,
