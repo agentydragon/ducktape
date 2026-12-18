@@ -2637,7 +2637,6 @@ lean_library(
         ":operations_machine_regexp",
         ":operations_machine_schedule",
         ":operations_ordered_placement",
-        ":operations_private_throw",
         ":operations_schedule_evidence",
         ":operations_seed_read_pivot",
         ":operations_stable_read",
@@ -2767,6 +2766,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean:corejs_open_call$",
         "//devinfra/js/debundle/lean/operations:operations_joint_placement$",
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
+        "//devinfra/js/debundle/lean/operations:operations_private_throw$",
         "//devinfra/js/debundle/lean:corejs_ordered_run_comparison$",
         "//devinfra/js/debundle/lean:corejs_split$",
         "//devinfra/js/debundle/lean:semantics$",
@@ -2787,7 +2787,6 @@ lean_library(
         ":operations_dense_audit",
         ":operations_graph",
         ":operations_joint_placement",
-        ":operations_private_throw_audit",
         ":operations_property_read_audit",
         ":operations_record_rotation_audit",
         ":operations_record_scalar_audit",
@@ -10885,7 +10884,7 @@ executable_test(
 
 lean_library(
     name = "operations_private_throw",
-    testonly = False,
+    testonly = True,
     srcs = ["Operations/PrivateThrow.lean"],
     module_system = True,
     deps = [
@@ -10897,6 +10896,7 @@ lean_library(
 
 lean_library(
     name = "operations_private_throw_audit",
+    testonly = True,
     srcs = ["Operations/PrivateThrowAudit.lean"],
     module_system = True,
     deps = [
