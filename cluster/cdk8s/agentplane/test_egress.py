@@ -232,7 +232,6 @@ def test_llm_runner_traffic_uses_its_svid_listener(staging_manifests: list[dict[
     assert llm_settings["rpc"]["listen_address"] == f"0.0.0.0:{llm_port}"
     assert {mode["mode"] for mode in llm_settings["rpc"]["auth"]} == {"spiffe"}
     assert llm_settings["central_sampler_services"] == [CENTRAL_SAMPLER_URI]
-    assert llm_settings["central_sampler_identity_callers"] is True
 
     pod = find_resource(staging_manifests, "Deployment", "llm-ingress")["spec"]["template"]["spec"]
     ingress = one(container for container in pod["containers"] if container["name"] == "ingress")

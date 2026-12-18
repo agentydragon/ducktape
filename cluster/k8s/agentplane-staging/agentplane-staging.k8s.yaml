@@ -4074,7 +4074,6 @@ data:
         client_uri: spiffe://agentplane/llm-ingress
     central_sampler_services:
       - spiffe://agentplane/central-sampler
-    central_sampler_identity_callers: true
     log_llm_requests: false
     attribution:
       baggage:

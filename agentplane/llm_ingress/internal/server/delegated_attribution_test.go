@@ -61,7 +61,6 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 	identities := identityViewOf(t, policyNamespace)
 	callers := named.SVIDResolver(t, []string{testNamespace}, identities)
 	c := testConfig(backend.URL)
-	c.settings.CentralSamplerIdentityCallers = proto.Bool(true)
 	c.settings.CentralSamplerServices = []string{peertls.CentralSamplerURI}
 	c.settings.Attribution.Baggage = []*llmingressconfig.Field{
 		claimField("litellm.metadata.spend_logs_metadata.agentplane.identity", llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY),
@@ -122,7 +121,6 @@ func TestServiceSamplerDelegationOverMTLS(t *testing.T) {
 		})
 	}
 	// The same verified service receives no delegated grant when it is not configured.
-	c.settings.CentralSamplerIdentityCallers = nil
 	c.settings.CentralSamplerServices = nil
 	ungranted, err := newIngressHandler(c, callers, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
