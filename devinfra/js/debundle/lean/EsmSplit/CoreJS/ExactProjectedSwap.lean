@@ -1443,15 +1443,14 @@ private theorem discardNumber {ready : State World.probe} (pre : List LinkedUnit
       exact congrArg (Res.ok ()) (runUnit_region_zero h)
     | _ => simp only [unitStep, LinkedUnit.env, LinkedUnit.id, LinkedUnit.stmt, h]
 
-private def discardNumber? (ready : State World.probe) (pre : List LinkedUnit) (a b : LinkedUnit) :
-    Option (PLift (EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a]))) := do
-  let (id, .expr (.num v), env) := a | none
-  match b with
-  | (_, .expr (.num _), _) | (_, .decl .const _ _, _) =>
-    return ⟨discardNumber pre id v env _ (by
+private def discardNumber? (ready : State World.probe) (pre : List LinkedUnit) :
+    (a b : LinkedUnit) → Option (PLift (EqualRuns ready (pre ++ [a,b]) (pre ++ [b,a])))
+  | (id, .expr (.num v), env), b@(_, .expr (.num _), _)
+  | (id, .expr (.num v), env), b@(_, .decl .const _ _, _) =>
+    some ⟨discardNumber pre id v env b (by
       intro w n s low
       match n with | 0 | 1 => rfl | n+2 => omega)⟩
-  | _ => none
+  | _, _ => none
 
 /-- Retain the selected certificate at its original place in replay. -/
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
