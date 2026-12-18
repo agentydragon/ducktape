@@ -7,13 +7,28 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
+	retentionpb "github.com/agentydragon/ducktape/agentplane/proto/retention"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
-	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
 )
+
+func retainFor(facts, bodies time.Duration) *notificationconfig.GitHub {
+	period := func(d time.Duration) *retentionpb.Retention {
+		return &retentionpb.Retention{Period: &retentionpb.Retention_Duration{Duration: durationpb.New(d)}}
+	}
+	return &notificationconfig.GitHub{Retention: &notificationconfig.GitHubRetention{Facts: period(facts), RawBodies: period(bodies)}}
+}
+
+func retainIndefinitely() *notificationconfig.GitHub {
+	forever := func() *retentionpb.Retention {
+		return &retentionpb.Retention{Period: &retentionpb.Retention_Indefinite_{Indefinite: &retentionpb.Retention_Indefinite{}}}
+	}
+	return &notificationconfig.GitHub{Retention: &notificationconfig.GitHubRetention{Facts: forever(), RawBodies: forever()}}
+}
 
 func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.T) {
 	h := newHarness(t)
-	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: &notificationconfig.GitHub{FactRetentionHours: proto.Int32(3), RawBodyRetentionHours: proto.Int32(3)}}
+	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainFor(3*time.Hour, 3*time.Hour)}
 	repositoryID := seedMergeabilityHistory(t, h)
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, event, digest, payload, fact, received_at)
@@ -41,7 +56,7 @@ func TestCleanupUsesConfiguredGitHubRetentionWithoutEnablingProvider(t *testing.
 func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 	h := newHarness(t)
 	repositoryID := seedMergeabilityHistory(t, h)
-	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: &notificationconfig.GitHub{FactRetentionHours: proto.Int32(7), RawBodyRetentionHours: proto.Int32(3)}}
+	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainFor(7*time.Hour, 3*time.Hour)}
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery
 		(app_id, delivery_id, installation_id, repository_id, event, digest, payload, fact, received_at)
 		VALUES
@@ -84,7 +99,7 @@ func TestPayloadRetentionExpiresBodiesBeforeFactReceipts(t *testing.T) {
 
 func TestInfiniteGitHubRetentionKeepsRawReceiptsAndMergeabilityHistory(t *testing.T) {
 	h := newHarness(t)
-	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: &notificationconfig.GitHub{RetainFactsIndefinitely: proto.Bool(true), RetainRawBodiesIndefinitely: proto.Bool(true)}}
+	maintenance := Maintenance{Fanout: h.provider.fanout, Retention: retainIndefinitely()}
 	repositoryID := seedMergeabilityHistory(t, h)
 	h.follow(pullRequestSource(7), "retention")
 	postgres.Exec(h.t, h.db, `INSERT INTO github_delivery

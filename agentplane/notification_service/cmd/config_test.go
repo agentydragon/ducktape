@@ -81,8 +81,7 @@ policy_service:
     key_file: /test/notifications.key
     client_uri: spiffe://agentplane/notifications
 github:
-  fact_retention_hours: 85
-  raw_body_retention_hours: 3
+  retention: {facts: {duration: 85h}, raw_bodies: {duration: 3h}}
   app_id: 1234
   api_url: https://api.github.com/
   request_timeout_s: 5
@@ -126,7 +125,7 @@ func TestTheSettingsTheDeploymentManifestsSetLoadWithTheirSecretsFromTheEnvironm
 		s.GetSourceWorkers() != 6 || s.GetDatabaseMaxOpen() != 20 || s.GetDatabaseMaxIdle() != 0 ||
 		github.GetWebhookQueueSize() != 16 || github.GetWebhookQueueWaitMs() != 175 || github.GetWebhookTimeoutMs() != 9000 ||
 		len(s.GetOperatorReaderServices()) != 1 || s.GetOperatorReaderServices()[0] != peertls.AppURI ||
-		github.GetFactRetentionHours() != 85 || github.GetRawBodyRetentionHours() != 3 ||
+		durations.FactRetention(github) != 85*time.Hour || durations.RawBodyRetention(github) != 3*time.Hour ||
 		s.GetSessionDispatcher().GetTarget() != "test-dispatcher.invalid:8080" ||
 		s.GetRequestTimeoutS() != 15 || github.GetApiVersion() != "2022-11-28" {
 		t.Errorf("settings were not read: %v", s)
@@ -156,8 +155,8 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 	if quotas := c.quotas(); quotas.SessionsPerAccount != 64 || quotas.ActiveSubscriptionsPerSession != 64 {
 		t.Errorf("quota defaults: %+v", quotas)
 	}
-	if github := s.GetGithub(); github.GetFactRetentionHours() != 168 || github.GetRawBodyRetentionHours() != 72 ||
-		github.GetRetainFactsIndefinitely() || github.GetRetainRawBodiesIndefinitely() {
+	if github := s.GetGithub(); durations.FactRetention(github) != 168*time.Hour || durations.RawBodyRetention(github) != 72*time.Hour ||
+		durations.FactsKeptIndefinitely(github) || durations.RawBodiesKeptIndefinitely(github) {
 		t.Errorf("retention defaults: %v", github)
 	}
 	if s.GetSessionDispatcher().GetRequestTimeoutS() != 15 {
@@ -169,14 +168,14 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 }
 
 func TestStaticEnvironmentVariablesDoNotOverrideTheSettingsFile(t *testing.T) {
-	c, err := loadTestConfig(t, strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1)+"github:\n  fact_retention_hours: 85\n",
+	c, err := loadTestConfig(t, strings.Replace(requiredFile, "0.0.0.0:8080", "127.0.0.1:9000", 1)+"github:\n  retention: {facts: {duration: 85h}}\n",
 		settingPrefix+"RPC__LISTEN_ADDRESS=127.0.0.1:9001",
-		settingPrefix+"GITHUB__FACT_RETENTION_HOURS=3")
+		settingPrefix+"GITHUB__RETENTION__FACTS__DURATION=3h")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := c.settings
-	if s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || s.GetGithub().GetFactRetentionHours() != 85 {
+	if s.GetRpc().GetListenAddress() != "127.0.0.1:9000" || durations.FactRetention(s.GetGithub()) != 85*time.Hour {
 		t.Errorf("static settings were affected by environment variables: %v", s)
 	}
 }
@@ -453,24 +452,22 @@ func TestSettingsFilePathIsRequiredAndMustBeReadable(t *testing.T) {
 
 func TestGitHubRetentionWindows(t *testing.T) {
 	for _, tc := range []struct {
-		name, github          string
+		name, retention       string
 		valid                 bool
 		keepFacts, keepBodies bool
-		factsHours, bodyHours int32
+		facts, bodies         time.Duration
 	}{
-		{name: "zero body with finite facts", github: "  fact_retention_hours: 1\n  raw_body_retention_hours: 0\n", valid: true, factsHours: 1},
-		{name: "body longer than facts", github: "  fact_retention_hours: 1\n  raw_body_retention_hours: 2\n"},
-		{name: "default body longer than facts", github: "  fact_retention_hours: 71\n"},
-		{name: "indefinite body and facts", github: "  retain_facts_indefinitely: true\n  retain_raw_bodies_indefinitely: true\n", valid: true, keepFacts: true, keepBodies: true},
-		{name: "indefinite body with finite facts", github: "  retain_raw_bodies_indefinitely: true\n"},
-		{name: "finite body with indefinite facts", github: "  retain_facts_indefinitely: true\n", valid: true, keepFacts: true, bodyHours: 72},
-		{name: "indefinite facts and fact hours", github: "  retain_facts_indefinitely: true\n  fact_retention_hours: 7\n"},
-		{name: "indefinite bodies and body hours", github: "  retain_facts_indefinitely: true\n  retain_raw_bodies_indefinitely: true\n  raw_body_retention_hours: 7\n"},
-		{name: "zero facts", github: "  fact_retention_hours: 0\n"},
-		{name: "excessive facts", github: "  fact_retention_hours: 87601\n"},
+		{name: "zero body with finite facts", retention: "{facts: {duration: 1h}, raw_bodies: {duration: 0s}}", valid: true, facts: time.Hour},
+		{name: "body longer than facts", retention: "{facts: {duration: 1h}, raw_bodies: {duration: 2h}}"},
+		{name: "default body longer than facts", retention: "{facts: {duration: 71h}}"},
+		{name: "indefinite body and facts", retention: "{facts: {indefinite: {}}, raw_bodies: {indefinite: {}}}", valid: true, keepFacts: true, keepBodies: true},
+		{name: "indefinite body with finite facts", retention: "{raw_bodies: {indefinite: {}}}"},
+		{name: "finite body with indefinite facts", retention: "{facts: {indefinite: {}}}", valid: true, keepFacts: true, bodies: 72 * time.Hour},
+		{name: "zero facts", retention: "{facts: {duration: 0s}}"},
+		{name: "excessive facts", retention: "{facts: {duration: 87601h}}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, err := loadTestConfig(t, requiredFile+"github:\n"+tc.github)
+			c, err := loadTestConfig(t, requiredFile+"github:\n  retention: "+tc.retention+"\n")
 			if (err == nil) != tc.valid {
 				t.Fatalf("loadTestConfig() error = %v, valid = %v", err, tc.valid)
 			}
@@ -481,21 +478,11 @@ func TestGitHubRetentionWindows(t *testing.T) {
 				t.Fatal("retention enabled GitHub ingestion")
 			}
 			github := c.settings.GetGithub()
-			if github.GetRetainFactsIndefinitely() != tc.keepFacts || github.GetRetainRawBodiesIndefinitely() != tc.keepBodies ||
-				(!tc.keepFacts && github.GetFactRetentionHours() != tc.factsHours) || (!tc.keepBodies && github.GetRawBodyRetentionHours() != tc.bodyHours) {
+			if durations.FactsKeptIndefinitely(github) != tc.keepFacts || durations.RawBodiesKeptIndefinitely(github) != tc.keepBodies ||
+				(!tc.keepFacts && durations.FactRetention(github) != tc.facts) || (!tc.keepBodies && durations.RawBodyRetention(github) != tc.bodies) {
 				t.Fatalf("retention = %v", github)
 			}
 		})
-	}
-}
-
-// Before retain_facts_indefinitely, an explicit YAML null meant indefinite retention: such a file fails startup
-// rather than expiring data on the default window.
-func TestNullGitHubRetentionIsRefused(t *testing.T) {
-	for _, key := range []string{"fact_retention_hours", "raw_body_retention_hours"} {
-		if _, err := loadTestConfig(t, requiredFile+"github:\n  "+key+": null\n"); err == nil {
-			t.Errorf("accepted %s: null", key)
-		}
 	}
 }
 
