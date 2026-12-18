@@ -1324,9 +1324,7 @@ flowchart LR
     AGENT_AUTHORED_CONVERSATIONS_DESIGN[Decision, unscheduled: conversations agents act on through tools]
     STRUCTURED_TOOL_OUTPUT[Unscheduled: tool results as ordered text and image parts]
     STRUCTURED_TOOL_OUTPUT -. multi-block output .-> CODEX_CODE_MODE_CELLS[Unscheduled: Codex code-mode cells as runner items]
-    SAMPLER_RESTORE_MEASURE[Awaiting rollout: measure bounded context restores]
-    SAMPLER_RESTORE_MEASURE -->|if locked reads still dominate| SAMPLER_READ_LOCKS[Conditional: shorten Store.Read transactions]
-    SAMPLER_RECOVERY_AUDIT[Check recovery across the sampler rollout]
+    SAMPLER_READ_LOCKS[Conditional: shorten Store.Read transactions]
     CENTRAL_SAMPLER_STREAM_LAG[Remeasure provider streaming through the UI]
     CENTRAL_SAMPLER_MODEL_CAPABILITIES[Unscheduled: live route check for standard-mode routes]
     SAMPLER_OPENAI_INCREMENTAL_INPUT[Unscheduled: evaluate incremental input for OpenAI Responses]
@@ -1544,35 +1542,17 @@ script and what it emitted) as runner items. Codex app-server has no `ThreadItem
 only the nested `commandExecution`. Needs upstream support, or reading the rollout or the native frames. Multi-block
 cell output likely needs `STRUCTURED_TOOL_OUTPUT`.
 
-### `SAMPLER_RESTORE_MEASURE` — measure bounded context restores
-
-**Awaiting rollout.** Confirm both staging replicas run [#26082](https://github.com/agentydragon/ducktape/pull/26082)
-or later. Compare cold restores against the 90 minutes ending 2026-12-17 23:31 UTC
-(content fetch p99 19.9 s). Record versions, windows, counts and workload mix. Separate
-first restores that still need a settled write to establish the boundary from later reads
-where possible. Compare reference lookup, fetch, verification, decode and lock waits.
-Use slow logs for query counts, rows and bytes. Check the Grafana panels against Mimir
-and confirm slow or failed transaction spans reach the trace backend. Report remaining
-expensive operations and distinguish lock acquisition time from time holding a lock.
-
 ### `SAMPLER_READ_LOCKS` — shorten locked reads
 
-**Conditional on the restore measurements.** If loading immutable content still holds
+**Conditional on contention.** The [rollout measurements](../debug/2026_12_18_sampler_storage.md#restore-and-recovery-rollout)
+show faster fetches with a different workload mix. Correlate slow fetches with competing
+transactions on the same conversation. If loading immutable content still holds
 conversation locks long enough to delay other operations, start with `Store.Read`.
 Capture the fenced snapshot, release the transaction, then fetch and decode content.
 Revalidate owner, lease, generation, heads and control state before returning. Retry or
 reject stale reads. Test concurrent appends, compaction and ownership changes, including
 the loss of referenced content. Compare lock duration and retries before extending this
 pattern to other operations. Close without a rewrite if contention is no longer material.
-
-### `SAMPLER_RECOVERY_AUDIT` — check recovery during a rollout
-
-**Ready for the next sampler rollout.** Compare waiting Sessions, oldest wait, repeated
-recoveries and operation failures across the rollout. Check deadline failures in host-loss
-reconciliation and execution-failure recording against transaction timings. Distinguish
-new unresolved work from historical stopped Sessions in the blocked gauge. Record any
-retry loops and their causes for `SAMPLER_BLOCK_CAUSE_DESIGN` and `SAMPLER_ADMIN_API_DESIGN`.
-This is a read-only check. Do not replay uncertain effects.
 
 ### `CENTRAL_SAMPLER_STREAM_LAG` — let the journal keep up with buffered provider events
 
