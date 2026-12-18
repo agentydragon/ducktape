@@ -572,10 +572,35 @@ other callers of each law.
 
 ### CLI corpus migration
 
-The [CLI tests](cli_fixture.mjs) now own the regression cases. The
-[engineering log](ENGINEERING_LOG.md#2026-12-16-cli-corpus) explains how
-we consolidated the old outcomes. When the checker learns a missing law,
-turn its TODO into a positive case and retain the unsafe near miss.
+Organize small end-to-end cases by the JavaScript feature that makes
+the split interesting. Start simple and combine features gradually:
+
+1. Literal expression statements, then constants initialized with literals.
+2. `var` and `let`, then reads across declarations. Distinguish hoisting
+   from reading a lexical binding before initialization.
+3. Arithmetic, assignment and mutation. Check which value a read sees.
+4. Independent function swaps, then calls between functions and writes
+   through closures.
+5. Public exports, snapshots and live bindings across calls.
+
+Reuse the same bundle with multiple handwritten specs when only the
+placement changes. For example, if `f` reassigns `g`, moving just `f`
+would write to a read-only import. Moving both can preserve the write.
+An ordinary call from `f` to `g` alone is no reason to require co-location.
+Add a negative case when there is a semantic reason for refusal.
+
+Choose each expected result from the JavaScript semantics and the
+authored split. The [CLI tests](cli_fixture.mjs) should survive a rewrite
+of the checker. For a safe split, require acceptance and compare a
+public observation with the original. For an unsafe split, explain what
+would change and require the relevant error category and no publication.
+Avoid exact diagnostic text, unit IDs, intermediate steps and proof names.
+
+As we revisit [older cases](ENGINEERING_LOG.md#2026-12-16-cli-corpus),
+move expectations that merely record a missing feature or a bug into
+the backlog. Keep the reproducer and desired result. Use that result
+as the failing test when taking up the work. A fix should never fail
+an end-to-end test because the old limitation disappeared.
 
 - Keep proof invariants such as a corrupted capture or a one-tick
   suspension in small Lean tests. Exercise user-visible behavior through
@@ -584,10 +609,8 @@ turn its TODO into a positive case and retain the unsafe near miss.
   `operations/fixtures/cli/<case>/`. Share `entry.mjs` across `config.yaml`
   and alternative configs, module specs or flags. Use one runner with a
   fresh output path per invocation and explicit host assumptions.
-- For strict refusal check the failing obligation and absence of output.
-  For publication check the certificate and the relevant observable:
-  implementation placement in the emitted AST, a public name or consumer
-  behavior. For partial results check the precise retained and refused
+- For publication check the certificate and any explicit placement
+  requirements. For partial results check the precise retained and refused
   requests, including a partially refused rename. Include a normal
   prefix whose queued job stops. Compare abrupt completions with native
   JavaScript, including which ones a `catch` can observe.
@@ -897,23 +920,30 @@ against the original and emitted entries. Minimize any difference to
 the first public read, call or write that distinguishes them. Check the
 model and the emitted files before attributing it to a weak theorem.
 
-The [client tests](corpus_clients_test.mjs) use handwritten YAML. In the
-[counter pair](fixtures/cli/clients_defaults/), both default exports
+The [export tests](corpus_exports_test.mjs) apply two specs to the same
+[bundle](fixtures/cli/exports_defaults/entry.mjs). Moving
+[only the counter](fixtures/cli/exports_defaults/state_only.yaml)
+would make `advance()` write to an import. Moving
+[both together](fixtures/cli/exports_defaults/config.yaml) must work.
+
+Vary the source under that second spec. In the first two cases, both default exports
 start at zero. After one call to `advance()`, `export default current`
 still reads zero while `export { current as default }` reads one. Both
-splits preserve the distinction. This is a control for a later call,
-not evidence of a broken split.
+splits must preserve the distinction. In [the third](fixtures/cli/exports_defaults/early.mjs),
+the default expression reads a hoisted `var` before its initializer.
+Moving the initializer into a dependency would change the snapshot from
+`undefined` to zero. Require an ordering refusal.
 
-Two accepted splits **outside this milestone** change behavior without
-a diagnostic about the consequence. Keep them as examples for later:
+Two examples **outside this milestone** changed behavior without a
+diagnostic about the consequence. Keep them for future work:
 
-- [Dispatch by name](fixtures/cli/clients_dispatch/). Moving `invoice`
+- [Dispatch by name](examples/name_dispatch/). Moving `invoice`
   keeps the initial status at 200. Renaming it to `handleInvoice` makes
   `dispatch("invoice")` return 404 even during startup. The CLI reports
   the rename. A guarantee for the original spelling would need to preserve
   the observed name or rule out that rename. Proving more calls under a
   [shared spelling](../SPEC.md#acceptance) would still miss this.
-- [Fresh imports](fixtures/cli/clients_cache/). A test runner imports
+- [Fresh imports](examples/fresh_imports/). A test runner imports
   `entry.mjs?test=a` and `entry.mjs?test=b` in Node. Appending in order
   A, B, A returns lengths `[1, 1, 2]` before the split and `[1, 2, 3]`
   after it. Both entries now import the same state module. Supporting

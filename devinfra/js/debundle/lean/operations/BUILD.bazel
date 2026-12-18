@@ -1965,8 +1965,8 @@ filegroup(
     for group in [
         "admission",
         "bindings",
-        "clients",
         "emission",
+        "exports",
         "initialization",
         "loaders",
         "member",
