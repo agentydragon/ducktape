@@ -23,9 +23,12 @@ reports its stop and per-move coverage. It is a diagnostic run, not a proof
 that all worlds run the same prefix. For the faithful stand-in interpretation
 and coverage limits, see the specification.
 
-A publication policy that requires the reference run to cover moved code is
-still being developed in the [Operations plan](../../operations/PLAN.md#publication-gates).
-A reference stop by itself does not establish that every browser-faithful
+[Strict publication](../../operations/PLAN.md#publication-gates) requires
+`all-outcomes` and normal startup through the job drain in an admitted
+world. A reference stop prevents that publication. The
+[verification roadmap](../../operations/VERIFICATION_ROADMAP.md) traces the
+witness through reinstallation and explains which later calls still need
+evidence. A reference stop alone does not establish that every admitted
 world stops there.
 
 ## Diagnostics

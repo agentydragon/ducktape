@@ -26,7 +26,8 @@ and [host features](#deferred-work) are outside this milestone.
 4. **Check whole libraries.** Verify [Zod ownership](../integration/library_splits/zod/MULTIFILE_LAYOUT.md#ownership-on-this-pin)
    and try an unseen complete minified library. Measure recovery against
    the [intended source layout](../integration/library_splits/COMPLEXITY_LADDER.md#library-standard).
-5. **Support these checks.** Simplify [duplicated proofs](PROOF_INVENTORY.md)
+5. **Support these checks.** Follow the [verification roadmap](VERIFICATION_ROADMAP.md)
+   from authored requests to published files. Simplify [duplicated proofs](PROOF_INVENTORY.md)
    at their production callers. [Measure cost](../integration/library_splits/PLAIN_COST.md)
    and explain the first failed check without weakening publication.
 
@@ -471,12 +472,14 @@ a more general relation between heaps. Each step is a separate research
 question. Stop at the last proved claim if the next one needs substantial
 new machinery.
 
-1. **One export read.** Show that a specified public name resolves to the
-   same live cell on both sides. Equal stores alone do not identify the
-   export. Try redirecting the name to another cell with the same value.
-2. **One call.** Invoke a corresponding exported function with the same
-   receiver, arguments and modeled host. Start with a synchronous call
-   without reentry. Compare the result or throw and the successor state.
+1. **One export read.** [Strict readback](Operations/GraphTrace.lean)
+   already transports an observation before the job drain given a checked
+   link on each side and an unambiguous source namespace. For a later
+   read, use the common post-drain state and the same live address.
+2. **One call.** [Transfer a successful modeled call](VERIFICATION_ROADMAP.md#what-can-be-removed)
+   by lookup and state equality at the certified world and bound. To
+   advertise a call result, identify the function, receiver, arguments and
+   budget and obtain the source execution. Account for throws separately.
 3. **Repeated calls.** Use the successor state for a second call, such as
    a read after a write. Generalize to finite sequences only once each
    step reestablishes the premises for the next.
