@@ -487,6 +487,17 @@ func TestCompactionNotificationsRetainAnsweredCallProvenanceAfterReload(t *testi
 			if conversation.boundary.Count == 0 || conversation.Transcript.RecordCount() != 2 {
 				t.Fatalf("expected only the late outputs in the working tail, got %d records", conversation.Transcript.RecordCount())
 			}
+			var results, notices int
+			if err := store.DB().QueryRowContext(ctx, `SELECT
+				count(*) FILTER (WHERE output_kind='result' AND source_record=$3),
+				count(*) FILTER (WHERE output_kind='notification' AND source_record BETWEEN $3+1 AND $3+4)
+				FROM sampler_tool_output WHERE conversation_id=$1 AND call_id=$2`,
+				owner.ConversationID, []byte(call.CallID), call.SourceRecord+1).Scan(&results, &notices); err != nil {
+				t.Fatal(err)
+			}
+			if results != 1 || notices != 4 {
+				t.Fatalf("linked %d results and %d notifications, want 1 and 4", results, notices)
+			}
 			history := fullTranscript(t, store, conversation)
 			if got, err := history.FindCall("async-call"); err != nil || got != call {
 				t.Fatalf("originating transcript call changed: call=%+v err=%v", got, err)

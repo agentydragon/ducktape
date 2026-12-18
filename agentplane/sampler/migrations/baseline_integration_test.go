@@ -89,7 +89,9 @@ func TestTranscriptUpgradeAndOldWriter(t *testing.T) {
 			('first','responses',NULL,'same',1), ('second','responses','first','same',2),
 			('other','responses','first','same',2), ('third','responses','second','same',3);
 		INSERT INTO sampler_conversation(id,api,transcript_context_id,active_context_id)
-		VALUES (gen_random_uuid(),'responses','second','other'), (gen_random_uuid(),'responses','first',NULL)`)
+		VALUES (gen_random_uuid(),'responses','second','other'), (gen_random_uuid(),'responses','first',NULL);
+		INSERT INTO sampler_archived_call SELECT id,decode('6100','hex'),'json',2
+		FROM sampler_conversation WHERE transcript_context_id='second'`)
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatal(err)
 	}
@@ -100,6 +102,12 @@ func TestTranscriptUpgradeAndOldWriter(t *testing.T) {
 	}
 	if err := migratetest.Through(t, schema, 54).Up(t.Context(), db); err != nil {
 		t.Fatalf("pre-upgrade binary restarting against upgraded schema: %v", err)
+	}
+	postgres.Exec(t, db, `INSERT INTO sampler_archived_call SELECT id,decode('6200','hex'),'freeform',1
+		FROM sampler_conversation WHERE transcript_context_id='first'`)
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_archived_call JOIN sampler_tool_call
+		USING (conversation_id,call_id,encoding,source_record)`) != 2 {
+		t.Fatal("lost a backfilled or newly archived call from the old writer")
 	}
 	// Old code only publishes a head. A divergent branch must leave it untouched.
 	if _, err := db.ExecContext(t.Context(), `UPDATE sampler_conversation SET transcript_context_id='other'

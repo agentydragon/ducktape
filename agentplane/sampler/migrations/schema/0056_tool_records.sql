@@ -13,6 +13,21 @@ CREATE TABLE sampler_tool_call (
         REFERENCES sampler_transcript_record(conversation_id, sequence) DEFERRABLE INITIALLY DEFERRED
 );
 
+-- Block archive inserts until the backfill and trigger are visible together.
+LOCK TABLE sampler_archived_call IN SHARE ROW EXCLUSIVE MODE;
+
+-- +goose StatementBegin
+CREATE FUNCTION sampler_index_tool_call() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    INSERT INTO sampler_tool_call (conversation_id, call_id, encoding, source_record)
+    VALUES (NEW.conversation_id, NEW.call_id, NEW.encoding, NEW.source_record);
+    RETURN NULL;
+END $$;
+-- +goose StatementEnd
+
+CREATE TRIGGER sampler_index_tool_call AFTER INSERT ON sampler_archived_call
+    FOR EACH ROW EXECUTE FUNCTION sampler_index_tool_call();
+
 INSERT INTO sampler_tool_call (conversation_id, call_id, encoding, source_record)
 SELECT conversation_id, call_id, encoding, source_record
 FROM sampler_archived_call;
