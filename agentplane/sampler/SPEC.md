@@ -717,8 +717,7 @@ The sampler retries transient failures until `provider_retry_window_seconds` has
 failure (default 600; zero disables retries). An eligible failure before that deadline schedules the next attempt
 at the usual backoff, even if it comes due just after the deadline. The window does not cancel an in-flight
 request. PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to
-32,767 total attempts per step. During rollout, if the new setting is absent, the sampler uses the existing
-`provider_capacity_retry_window_seconds` value; deploy an image accepting the new field before setting it.
+32,767 total attempts per step.
 The legacy `provider_attempt_budget` still governs host-loss recovery, but does not cap transient retries.
 Changed routing or parser profiles fail the command rather than silently rerouting its request.
 Compaction also pins its kept-suffix and effort-restoration policy, so a configuration change

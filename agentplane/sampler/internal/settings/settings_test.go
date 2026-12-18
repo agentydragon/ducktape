@@ -431,20 +431,19 @@ func TestProviderLeasesCoverPhasesAndTheLongerDatabaseSlack(t *testing.T) {
 	}
 }
 
-func TestProviderRetryWindowPrefersTheUnifiedSetting(t *testing.T) {
+func TestProviderRetryWindow(t *testing.T) {
 	for _, tc := range []struct {
-		unified, legacy *int32
-		want            time.Duration
+		window *int32
+		want   time.Duration
 	}{
-		{nil, nil, 10 * time.Minute},
-		{nil, proto.Int32(90), 90 * time.Second},
-		{proto.Int32(75), proto.Int32(90), 75 * time.Second},
-		{proto.Int32(0), nil, 0},
+		{nil, 10 * time.Minute},
+		{proto.Int32(75), 75 * time.Second},
+		{proto.Int32(0), 0},
 	} {
 		s := fixtureSettings()
-		s.ProviderRetryWindowSeconds, s.ProviderCapacityRetryWindowSeconds = tc.unified, tc.legacy
+		s.ProviderRetryWindowSeconds = tc.window
 		if got := s.ProviderRetryWindow(); got != tc.want {
-			t.Errorf("unified=%v legacy=%v: window %s, want %s", tc.unified, tc.legacy, got, tc.want)
+			t.Errorf("window=%v: %s, want %s", tc.window, got, tc.want)
 		}
 	}
 }
