@@ -1,10 +1,9 @@
 module
 
 public import EsmSplit.CoreJS.HiddenRegion
-public import EsmSplit.CoreJS.LinkedPivot
+public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.LinkedPivotStructure
 public import EsmSplit.CoreJS.LinkWorld
-public import EsmSplit.CoreJS.ThrowEquivalent
 
 public section
 
@@ -151,16 +150,15 @@ theorem keptPivot_move {ready : State W} {pre crossed suffix : List LinkedUnit}
     (localStep : PivotLocal W n pivot) (checks : KeptPivot ready pre crossed pivot A) :
     runUnits n (pre ++ crossed ++ [pivot] ++ suffix) ready = .ok () final ↔
       runUnits n (pre ++ [pivot] ++ crossed ++ suffix) ready = .ok () final := by
-  refine runUnits_pivot_normal (G := Admits A) n final (fun _ => False) A checks.access localStep ?_
-  intro u hu
-  have step := checks.frame n hu
-  refine ⟨(checks.scope u hu).1, (checks.scope u hu).2.1, [], by simp, step.replace,
-    step.preserves, ?_⟩
-  intro s access runs
-  have result := step.accessible s access runs
-  cases h : execStmt n u.env u.stmt s <;> rw [h] at result
-  case ok v t => exact ⟨trivial, result.2⟩
-  all_goals exact result
+  refine (runUnits_pivot n pre crossed suffix pivot (Access [] A) ready final ?_ ?_ ?_).symm
+  · intro t run
+    exact (checks.prefix pre (fun _ h => List.mem_append_left _ h) ready t checks.access run).1
+  · intro u hu s t f hs run
+    exact (checks.step (List.mem_append_right _ hu) hs run).1
+  · intro u hu
+    have mem := List.mem_append_right pre hu
+    obtain ⟨different, admitted, _⟩ := checks.scope u mem
+    exact (checks.frame n mem).local_commuteOn different.symm admitted localStep
 
 /-! ## Checking a proposed envelope -/
 

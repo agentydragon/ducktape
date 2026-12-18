@@ -3,7 +3,6 @@ module
 public import EsmSplit.CoreJS.AbruptRegion
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedBehavior
-public import EsmSplit.CoreJS.OpaqueFrame
 public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.StepWindow
 public import EsmSplit.CoreJS.Strength
@@ -228,15 +227,49 @@ theorem throwsAt_append {n : Nat} {a b : List LinkedUnit} {s : State W} {v : Val
   rw [runUnits_append]
   exact M.then_abrupt_iff (fun r => r.ThrowsWith v out world view) (by simp [Res.ThrowsWith]) s
 
-/-- Crossed units that ignore a replaced region carry the replacement through every outcome. -/
-theorem runUnits_put {n r : Nat} {P : State W → Prop} {H : Array Obj} {C : Array Binding}
-    {crossed : List LinkedUnit}
-    (keep : ∀ t t' f u, u ∈ crossed → P t → unitStep n u t = .ok f t' → P t')
-    (replace : ∀ u ∈ crossed, ∀ t, P t → unitStep n u (t.put r H C) = (unitStep n u t).put r H C) :
-    ∀ (us : List LinkedUnit), (∀ u ∈ us, u ∈ crossed) → ∀ t, P t →
-      runUnits n us (t.put r H C) = (runUnits n us t).put r H C
-  | us, mem, t, ht => StepWindow.put (runUnits n) (unitStep n) (fun _ _ => rfl) rfl us
-      (fun u hu s t' f => keep s t' f u (mem u hu)) (fun u hu => replace u (mem u hu)) t ht
+/-- Normal endpoints account for observations in the suffix. Inside the
+window the pivot completes on either side, so only the crossed block can
+produce an abrupt observation. Each observer supplies its own hiding law. -/
+private theorem pivot_abrupt (n r : Nat) (pre crossed suffix : List LinkedUnit) (pivot : LinkedUnit)
+    (P : State W → Prop) (s : State W) (hprefix : ∀ t, runUnits n pre s = .ok () t → P t)
+    (hkeep : ∀ u ∈ crossed, ∀ t t' f, P t → unitStep n u t = .ok f t' → P t')
+    (hcomm :
+      ∀ u ∈ crossed,
+        CommuteOn P (unitStep n pivot) (unitStep n u) ∧
+          CommuteOn P (unitStep n u) (unitStep n pivot))
+    (completes : ∀ t, P t → ∃ f H C, unitStep n pivot t = .ok f (t.put r H C))
+    (replace : ∀ u ∈ crossed, ∀ t, P t → ∀ H C,
+      unitStep n u (t.put r H C) = (unitStep n u t).put r H C)
+    (observe : Res W Unit → Prop) (noOk : ∀ t, ¬ observe (.ok () t))
+    (hidden : ∀ t, P t → ∀ H C,
+      observe ((runUnits n crossed t).put r H C) ↔ observe (runUnits n crossed t)) :
+    observe (runUnits n (pre ++ crossed ++ [pivot] ++ suffix) s) ↔
+      observe (runUnits n (pre ++ [pivot] ++ crossed ++ suffix) s) := by
+  have append (a b : List LinkedUnit) (t : State W) :
+      observe (runUnits n (a ++ b) t) ↔ observe (runUnits n a t) ∨
+        ∃ u, runUnits n a t = .ok () u ∧ observe (runUnits n b u) := by
+    rw [runUnits_append]
+    exact M.then_abrupt_iff observe noOk t
+  have same (t : State W) := runUnits_pivot n pre crossed [] pivot P s t hprefix hkeep hcomm
+  simp only [List.append_nil] at same
+  rw [append (pre ++ crossed ++ [pivot]) suffix, append (pre ++ [pivot] ++ crossed) suffix]
+  refine or_congr ?_ (exists_congr fun t => and_congr_left fun _ => (same t).symm)
+  rw [List.append_assoc pre crossed, List.append_assoc pre [pivot],
+    append pre (crossed ++ [pivot]), append pre ([pivot] ++ crossed)]
+  refine or_congr Iff.rfl (exists_congr fun t => and_congr_right fun reached => ?_)
+  have ht := hprefix t reached
+  obtain ⟨f, H, C, hp⟩ := completes t ht
+  rw [append crossed [pivot]]
+  simp only [List.singleton_append, runUnits_cons_apply n pivot crossed t, hp]
+  have transport := StepWindow.put (runUnits n) (unitStep n) (fun _ _ => rfl) rfl crossed
+    hkeep (fun u hu z hz => replace u hu z hz H C) t ht
+  rw [transport, hidden t ht H C]
+  refine ⟨?_, Or.inl⟩
+  rintro (h | ⟨u, ran, observed⟩)
+  · exact h
+  · obtain ⟨_, _, _, done⟩ := completes u (runUnits_preserve n crossed hkeep ht ran)
+    rw [runUnits_cons_apply, done] at observed
+    exact (noOk _ observed).elim
 
 /-- A unit that completes normally by replacing its region, moved across units
 that ignore that region, ends with the same uncaught exceptions. -/
@@ -255,49 +288,17 @@ theorem runUnits_pivot_throw (n r : Nat) (pre crossed suffix : List LinkedUnit) 
     (v : Val) (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
     ThrowsAt n (pre ++ crossed ++ [pivot] ++ suffix) s v out world view ↔
       ThrowsAt n (pre ++ [pivot] ++ crossed ++ suffix) s v out world view := by
-  have keep : ∀ t t' f u, u ∈ crossed → P t → unitStep n u t = .ok f t' → P t' :=
-    fun t t' f u hu ht h => hkeep u hu t t' f ht h
-  have same (t : State W) := runUnits_pivot n pre crossed [] pivot P s t hprefix hkeep hcomm
-  simp only [List.append_nil] at same
-  rw [throwsAt_append (a := pre ++ crossed ++ [pivot]) (b := suffix),
-    throwsAt_append (a := pre ++ [pivot] ++ crossed) (b := suffix)]
-  refine or_congr ?_ (exists_congr fun t => and_congr_left fun _ => (same t).symm)
-  rw [List.append_assoc pre crossed, List.append_assoc pre [pivot],
-    throwsAt_append (a := pre) (b := crossed ++ [pivot]),
-    throwsAt_append (a := pre) (b := [pivot] ++ crossed)]
-  refine or_congr Iff.rfl (exists_congr fun t0 => and_congr_right fun hpre => ?_)
-  have p0 := hprefix t0 hpre
-  -- The source cannot throw at the pivot: after the crossed units it completes.
-  have source : ThrowsAt n (crossed ++ [pivot]) t0 v out world view ↔
-      ThrowsAt n crossed t0 v out world view := by
-    rw [throwsAt_append (a := crossed) (b := [pivot])]
-    refine ⟨?_, Or.inl⟩
-    rintro (h | ⟨t1, hcross, t, hrun, _⟩)
-    · exact h
-    · obtain ⟨f, H, C, hp⟩ := completes t1
-        (runUnits_preserve n crossed (fun u hu s t f hp step => keep s t f u hu hp step) p0 hcross)
-      rw [runUnits_cons_apply, hp] at hrun
-      cases hrun
-  -- In the candidate the crossed units see the pivot's region replaced.
-  obtain ⟨f, H, C, hp⟩ := completes t0 p0
-  have candidate : ThrowsAt n ([pivot] ++ crossed) t0 v out world view ↔
-      ThrowsAt n crossed t0 v out world view := by
-    simp only [List.singleton_append, ThrowsAt, runUnits_cons_apply, hp]
-    rw [runUnits_put keep (fun u hu t ht => replace u hu t ht H C) crossed (fun _ h => h) t0 p0]
-    constructor
-    · rintro ⟨t, hrun, hout, hworld, hjobs, hview⟩
-      cases h : runUnits n crossed t0 with
-      | throw v' t' =>
-        rw [h] at hrun
-        simp only [Res.put, Res.throw.injEq] at hrun
-        obtain ⟨rfl, rfl⟩ := hrun
-        exact ⟨t', rfl, hout, hworld, hjobs, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
-      | ok _ _ | unknown _ _ => rw [h] at hrun; simp [Res.put] at hrun
-      | fuel => rw [h] at hrun; simp [Res.put] at hrun
-      | violated _ => rw [h] at hrun; simp [Res.put] at hrun
-    · rintro ⟨t, hrun, hout, hworld, hjobs, hview⟩
-      exact ⟨t.put r H C, by rw [hrun]; rfl, hout, hworld, hjobs, (hidden t0 p0 v t hrun H C).trans hview⟩
-  exact source.trans candidate.symm
+  apply pivot_abrupt n r pre crossed suffix pivot P s hprefix hkeep hcomm completes replace
+    (fun result => result.ThrowsWith v out world view) (by simp [Res.ThrowsWith])
+  intro t ht H C
+  cases run : runUnits n crossed t with
+  | throw x u =>
+    by_cases eq : x = v
+    · subst x
+      simp [Res.ThrowsWith, Res.put, hidden t ht v u run H C]
+      rfl
+    · simp [Res.ThrowsWith, Res.put, eq]
+  | _ => simp [Res.ThrowsWith, Res.put]
 
 /-- A run of `units` stops after the output `out`, in `world`, with the handed
 heap `view`. -/
@@ -332,50 +333,14 @@ theorem runUnits_pivot_stop (n r : Nat) (pre crossed suffix : List LinkedUnit) (
     (out : Array String) (world : Host W) (view : HeapNode → Option (Obj ⊕ Binding)) :
     StopsAt n (pre ++ crossed ++ [pivot] ++ suffix) s out world view ↔
       StopsAt n (pre ++ [pivot] ++ crossed ++ suffix) s out world view := by
-  have keep : ∀ t t' f u, u ∈ crossed → P t → unitStep n u t = .ok f t' → P t' :=
-    fun t t' f u hu ht h => hkeep u hu t t' f ht h
-  have same (t : State W) := runUnits_pivot n pre crossed [] pivot P s t hprefix hkeep hcomm
-  simp only [List.append_nil] at same
-  rw [stopsAt_append (a := pre ++ crossed ++ [pivot]) (b := suffix),
-    stopsAt_append (a := pre ++ [pivot] ++ crossed) (b := suffix)]
-  refine or_congr ?_ (exists_congr fun t => and_congr_left fun _ => (same t).symm)
-  rw [List.append_assoc pre crossed, List.append_assoc pre [pivot],
-    stopsAt_append (a := pre) (b := crossed ++ [pivot]),
-    stopsAt_append (a := pre) (b := [pivot] ++ crossed)]
-  refine or_congr Iff.rfl (exists_congr fun t0 => and_congr_right fun hpre => ?_)
-  have p0 := hprefix t0 hpre
-  -- The source cannot stop at the pivot: after the crossed units it completes.
-  have source : StopsAt n (crossed ++ [pivot]) t0 out world view ↔
-      StopsAt n crossed t0 out world view := by
-    rw [stopsAt_append (a := crossed) (b := [pivot])]
-    refine ⟨?_, Or.inl⟩
-    rintro (h | ⟨t1, hcross, why, t, hrun, _⟩)
-    · exact h
-    · obtain ⟨f, H, C, hp⟩ := completes t1
-        (runUnits_preserve n crossed (fun u hu s t f hp step => keep s t f u hu hp step) p0 hcross)
-      rw [runUnits_cons_apply, hp] at hrun
-      cases hrun
-  -- In the candidate the crossed units see the pivot's region replaced.
-  obtain ⟨f, H, C, hp⟩ := completes t0 p0
-  have candidate : StopsAt n ([pivot] ++ crossed) t0 out world view ↔
-      StopsAt n crossed t0 out world view := by
-    simp only [List.singleton_append, StopsAt, runUnits_cons_apply, hp]
-    rw [runUnits_put keep (fun u hu t ht => replace u hu t ht H C) crossed (fun _ h => h) t0 p0]
-    constructor
-    · rintro ⟨why, t, hrun, hout, hworld, hview⟩
-      cases h : runUnits n crossed t0 with
-      | unknown why' t' =>
-        rw [h] at hrun
-        simp only [Res.put, Res.unknown.injEq] at hrun
-        obtain ⟨rfl, rfl⟩ := hrun
-        exact ⟨_, t', rfl, hout, hworld, (hidden t0 p0 _ t' h H C).symm.trans hview⟩
-      | ok _ _ | throw _ _ => rw [h] at hrun; simp [Res.put] at hrun
-      | fuel => rw [h] at hrun; simp [Res.put] at hrun
-      | violated _ => rw [h] at hrun; simp [Res.put] at hrun
-    · rintro ⟨why, t, hrun, hout, hworld, hview⟩
-      exact ⟨why, t.put r H C, by rw [hrun]; rfl, hout, hworld,
-        (hidden t0 p0 why t hrun H C).trans hview⟩
-  exact source.trans candidate.symm
+  apply pivot_abrupt n r pre crossed suffix pivot P s hprefix hkeep hcomm completes replace
+    (fun result => result.UnknownWith out world view) (by simp [Res.UnknownWith])
+  intro t ht H C
+  cases run : runUnits n crossed t with
+  | unknown why u =>
+    simp [Res.UnknownWith, Res.put, and_assoc, hidden t ht why u run H C]
+    rfl
+  | _ => simp [Res.UnknownWith, Res.put]
 
 end CoreJS.LinkedBehavior
 

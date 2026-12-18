@@ -1,6 +1,5 @@
 module
 
-public import EsmSplit.CoreJS.LinkedBehavior
 public import EsmSplit.CoreJS.Request.EvalFrame
 public import EsmSplit.CoreJS.LinkedImage
 
