@@ -22,7 +22,7 @@ a second priority queue.
 [Operations priorities](lean/operations/PLAN.md#current-priorities). Look for
 accepted splits that change observable effects, extend the [feature ladder](lean/operations/FEATURE_LADDER.md)
 and fix refusals of safe layouts. Rerun the [complete minified workloads](lean/integration/library_splits/COMPLEXITY_LADDER.md#strict-checks-on-complete-bundles),
-including Marked. Extend [Zod recovery](lean/integration/library_splits/zod/MULTIFILE_LAYOUT.md)
+including Marked. Verify [Zod recovery](lean/integration/library_splits/zod/MULTIFILE_LAYOUT.md)
 and try an unseen library. Keep [host interaction](lean/operations/PLAN.md#deferred-work)
 separate. Use the [acceptance audit](docs/acceptance_gaps.md) for selector follow-ups.
 
