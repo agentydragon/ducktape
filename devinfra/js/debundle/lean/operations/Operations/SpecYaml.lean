@@ -57,51 +57,42 @@ private partial def skipIgnorable (lines : Array String) (index : Nat) : Nat :=
 private def lineError (lines : Array String) (index : Nat) (message : String) : String :=
   s!"YAML line {index + 1}: {message}: {repr (lines[index]?.getD "<end of input>")}"
 
+/-- Track delimiters only; scalar decoding belongs to parseQuoted. In a
+single-quoted scalar the two adjacent quotes of an escape close and reopen
+the quoted region with no intervening character to interpret. -/
+private inductive Quote where
+  | outside | single | double | escaped
+  deriving BEq
+
+private def Quote.step : Quote → Char → Quote
+  | .outside, '\'' => .single
+  | .outside, '"' => .double
+  | .single, '\'' => .outside
+  | .double, '"' => .outside
+  | .double, '\\' => .escaped
+  | .escaped, _ => .double
+  | state, _ => state
+
 private def stripComment (value : String) : String := Id.run do
-  let mut quote : Option Char := none
-  let mut escaped := false
-  let mut singleEscaped := false
+  let mut quote := Quote.outside
   let mut result : List Char := []
   let chars := value.toList
   for (char, index) in chars.zipIdx do
-    match quote with
-    | some '"' =>
-      if escaped then escaped := false
-      else if char == '\\' then escaped := true
-      else if char == '"' then quote := none
-    | some '\'' =>
-      if singleEscaped then singleEscaped := false
-      else if char == '\'' then
-        if chars[index + 1]?.getD '\u0000' == '\'' then singleEscaped := true
-        else quote := none
-    | _ =>
-      if char == '"' || char == '\'' then quote := some char
-      else if char == '#' && (index == 0 || chars[index - 1]! == ' ' || chars[index - 1]! == '\t') then
-        break
+    quote := quote.step char
+    if quote == .outside && char == '#' && (index == 0 || chars[index - 1]! == ' ' || chars[index - 1]! == '\t') then
+      break
     result := char :: result
   return String.ofList result.reverse
 
 private def splitPair (line : String) : Option (String × String) := Id.run do
   let chars := line.toList.toArray
-  let mut quote : Option Char := none
-  let mut escaped := false
-  let mut singleEscaped := false
+  let mut quote := Quote.outside
   let mut depth := 0
   for index in [:chars.size] do
     let char := chars[index]!
-    match quote with
-    | some '"' =>
-      if escaped then escaped := false
-      else if char == '\\' then escaped := true
-      else if char == '"' then quote := none
-    | some '\'' =>
-      if singleEscaped then singleEscaped := false
-      else if char == '\'' then
-        if chars[index + 1]?.getD '\u0000' == '\'' then singleEscaped := true
-        else quote := none
-    | _ =>
-      if char == '"' || char == '\'' then quote := some char
-      else if char == '[' || char == '{' then depth := depth + 1
+    quote := quote.step char
+    if quote == .outside then
+      if char == '[' || char == '{' then depth := depth + 1
       else if char == ']' || char == '}' then depth := depth - 1
       else if char == ':' && depth == 0 &&
           (index + 1 == chars.size || chars[index + 1]! == ' ' || chars[index + 1]! == '\t') then
@@ -231,8 +222,7 @@ private def parseInline (raw : String) : Except String Yaml := do
 
 private structure FlowScanState where
   closers : List Char := []
-  quote : Option Char := none
-  escaped : Bool := false
+  quote : Quote := .outside
 
 /-- Scan one physical line of an open flow collection. This only finds the
 collection boundary and removes YAML comments; `parseFlowValue` remains the
@@ -243,44 +233,23 @@ private def scanFlowLine (raw : String) (initial : FlowScanState) :
   let chars := raw.toList.toArray
   let mut state := initial
   let mut result : List Char := []
-  let mut index := 0
-  let mut comment := false
   let mut complete := false
-  while index < chars.size && !comment do
+  for index in [:chars.size] do
     let char := chars[index]!
-    let next := chars[index + 1]?.getD '\u0000'
-    if complete then
-      result := char :: result
-    else
-      match state.quote with
-      | some '"' =>
-        result := char :: result
-        if state.escaped then state := { state with escaped := false }
-        else if char == '\\' then state := { state with escaped := true }
-        else if char == '"' then state := { state with quote := none }
-      | some '\'' =>
-        result := char :: result
-        if char == '\'' then
-          if next == '\'' then
-            result := next :: result
-            index := index + 1
-          else state := { state with quote := none }
-      | _ =>
+    if !complete then
+      state := { state with quote := state.quote.step char }
+      if state.quote == .outside then
         if char == '#' && (index == 0 || chars[index - 1]! == ' ' || chars[index - 1]! == '\t') then
-          comment := true
-        else
-          result := char :: result
-          if char == '"' || char == '\'' then
-            state := { state with quote := some char, escaped := false }
-          else if char == '[' then
-            state := { state with closers := ']' :: state.closers }
-          else if char == '{' then
-            state := { state with closers := '}' :: state.closers }
-          else if (char == ']' || char == '}') && state.closers.head? == some char then
-            let closers := state.closers.tail!
-            state := { state with closers }
-            complete := closers.isEmpty
-    index := index + 1
+          break
+        else if char == '[' then
+          state := { state with closers := ']' :: state.closers }
+        else if char == '{' then
+          state := { state with closers := '}' :: state.closers }
+        else if (char == ']' || char == '}') && state.closers.head? == some char then
+          let closers := state.closers.tail!
+          state := { state with closers }
+          complete := closers.isEmpty
+    result := char :: result
   return (state, String.ofList result.reverse, complete)
 
 /-- Read a flow collection starting on this line, folding its continuation
@@ -297,7 +266,7 @@ private def parseFlowContinuation (lines : Array String) (start : Nat) (raw : St
   while !complete do
     if index >= lines.size then
       throw (lineError lines (index - 1) "unterminated multiline flow collection")
-    let wasQuoted := state.quote.isSome
+    let wasQuoted := state.quote != .outside
     let (nextState, lineText, lineComplete) := scanFlowLine lines[index]! state
     let text := trim lineText
     if wasQuoted && text.isEmpty && (trim lines[index]!).isEmpty then
