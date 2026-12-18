@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.ConstWriterLowering
 public import EsmSplit.CoreJS.LinkedInput
 public import EsmSplit.CoreJS.PlanPlacement
 public import EsmSplit.CoreJS.SyntaxMatch
@@ -17,6 +18,36 @@ def checkNoWrittenImports (written : Std.TreeMap String (List String)) : Except 
   for (path, names) in written do
     if let name :: _ := names then
       throw s!"{path}: assignment to imported binding {name}"
+
+/-- Physical evidence for one literal writer. The parser reports names per file,
+not statement ordinals. Recover the ordinal from the independently lowered
+module, whose entire executable body must be this one declaration. This
+witness says where the write is; it does not authorize publishing the split. -/
+structure LiteralImportWrite (written : Std.TreeMap String (List String)) (actual : Program)
+    (owner : String) (ordinal : Nat) (target : Name) : Prop where
+  reports : written.toList.filter (fun row => !row.2.isEmpty) = [(owner, [target])]
+  body : ∃ m label value site, actual.find owner = some m ∧
+    m.body = [(ordinal, .funDecl (.mk label .normal false []
+      [.expr (.assign (.frozen target) (.num value))] site))]
+
+/-- Check both independent descriptions without deleting a path from the
+parser report or changing the raw program to match the proposed layout. -/
+def checkLiteralImportWrite (written : Std.TreeMap String (List String)) (actual : Program)
+    (owner : String) (ordinal : Nat) (target : Name) :
+    Except String (PLift (LiteralImportWrite written actual owner ordinal target)) := do
+  if reports : written.toList.filter (fun row => !row.2.isEmpty) = [(owner, [target])] then
+    match found : actual.find owner with
+    | none => throw "missing writer module"
+    | some m =>
+      match body : m.body with
+      | [(i, .funDecl (.mk label .normal false [] [.expr (.assign (.frozen x) (.num v))] site))] =>
+        if hi : i = ordinal then
+          if hx : x = target then
+            return ⟨⟨reports, m, label, v, site, found, hi ▸ hx ▸ body⟩⟩
+          else throw "wrong written import"
+        else throw "wrong writer ordinal"
+      | _ => throw "expected one direct literal assignment to an import"
+  else throw "written imports do not match the writer site"
 
 /-- Lower the independently parsed files using the constructor's file names
 and source ordinals. Bodies, binding names, imports and exports come from the
@@ -41,7 +72,8 @@ def decodeConstructedOutput (files : ESTree.Files) (constructed : Program)
     LinkedInput.parseLinkedModuleWithOrdinals m.name nodes (m.body.map Prod.fst) profile sourceNodes
       (pinned := pinned.contains m.name) (absentKeys := absentKeys) (emptyMap := emptyMap)
   let modules : List Module ← lowered.mapM Task.get
-  return { entry := constructed.entry, modules }
+  let raw := { entry := constructed.entry, modules : Program }
+  return if standIns.isEmpty then ConstWriterLowering.lower raw else raw
 
 /-- Share the independent decode with clients that also install templates. -/
 def checkDecodedOutput (decoded : Except String Program) (constructed : Program) :

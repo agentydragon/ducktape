@@ -2151,10 +2151,44 @@ lean_library(
 )
 
 lean_library(
+    name = "corejs_const_writer_lowering",
+    srcs = ["EsmSplit/CoreJS/ConstWriterLowering.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_const_writer_entry",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_const_writer_lowering_axioms_test",
+    modules = ["EsmSplit.CoreJS.ConstWriterLowering"],
+    required_theorems = [
+        "CoreJS.ConstWriterLowering.Local.assignment",
+        "CoreJS.ConstWriterLowering.check?",
+        "CoreJS.ConstWriterLowering.lower_changed",
+    ],
+    deps = [":corejs_const_writer_lowering"],
+)
+
+executable_test(
+    name = "corejs_const_writer_lowering_test",
+    src = "EsmSplit/CoreJS/ConstWriterLoweringTest.lean",
+    module_system = True,
+    deps = [
+        ":corejs_const_writer_lowering",
+        ":corejs_constructed_output",
+        ":corejs_syntax_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_library(
     name = "corejs_constructed_output",
     srcs = ["EsmSplit/CoreJS/ConstructedOutput.lean"],
     module_system = True,
     deps = [
+        ":corejs_const_writer_lowering",
         ":corejs_linked_input",
         ":corejs_plan_placement",
         ":corejs_syntax_match",
@@ -2169,6 +2203,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.ConstructedOutput.checkConstructedOutput_sound",
         "CoreJS.ConstructedOutput.checkDecodedOutput",
+        "CoreJS.ConstructedOutput.checkLiteralImportWrite",
         "CoreJS.ConstructedOutput.checkRealizedOutput_sound",
     ],
     deps = [":corejs_constructed_output"],
@@ -8293,4 +8328,48 @@ test_runner(
         ":estree_units",
         ":module_files",
     ],
+)
+
+lean_library(
+    name = "corejs_const_writer_entry",
+    srcs = ["EsmSplit/CoreJS/ConstWriterEntry.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_cell_assignment",
+        ":corejs_link_world",
+        ":corejs_machine",
+        ":corejs_syntax_match",
+    ],
+)
+
+lean_library(
+    name = "corejs_const_writer_entry_audit",
+    srcs = ["EsmSplit/CoreJS/ConstWriterEntryAudit.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_const_writer_entry",
+        ":corejs_eval",
+    ],
+)
+
+lean_proof_test(
+    name = "corejs_const_writer_entry_axioms_test",
+    modules = ["EsmSplit.CoreJS.ConstWriterEntryAudit"],
+    required_theorems = [
+        "CoreJS.ConstWriterEntry.Source.entry",
+        "CoreJS.ConstWriterEntry.Source.evaluator",
+        "CoreJS.ConstWriterEntry.Source.initialized",
+        "CoreJS.ConstWriterEntry.Source.machine",
+        "CoreJS.ConstWriterEntry.Source.write",
+        "CoreJS.ConstWriterEntry.machineAssignment",
+        "CoreJS.ConstWriterEntry.put",
+    ],
+    deps = [":corejs_const_writer_entry_audit"],
+)
+
+executable_test(
+    name = "corejs_const_writer_entry_test",
+    src = "EsmSplit/CoreJS/ConstWriterEntryTest.lean",
+    module_system = True,
+    deps = [":corejs_const_writer_entry_audit"],
 )

@@ -137,17 +137,39 @@ private def scan (initial final : GraphState) (tree : Readback) (m : CoreJS.Modu
 
 structure Checked (input : GraphInput) (initial final : GraphState) (tree : Readback) : Prop where
   decoded : decode input final tree = .ok final.checked.program
+  writes : LiteralWriterRoute.Accounted tree.writtenImports final.checked.program (literalSplit? final.parts)
   sites : ∀ m ∈ final.checked.program.modules, Scanned initial final tree m
+
+/-- Keep the artifact equality stated in terms of the independent decoder.
+Changing a wrapper before comparison must not silently change this theorem. -/
+theorem Checked.rawDecoded {input initial final tree} (h : Checked input initial final tree) :
+    ConstructedOutput.decodeConstructedOutput (restoredFiles final tree) final.checked.program
+      input.profile (some (originals input)) (pinned input) [] input.absentKeys input.emptyMap =
+      .ok final.checked.program := h.decoded
+
+/-- Physical writer evidence is indexed by the same readback for the full
+parser report, raw program equality and locations. Scope and initialization
+are separate obligations before any such write can be allowed. -/
+structure LiteralWriterSite (input : GraphInput) (initial final : GraphState) (tree : Readback)
+    (owner : String) (ordinal : Nat) (target : Name) : Prop extends Checked input initial final tree where
+  written : ∃ actual, decode input final tree = .ok actual ∧
+    ConstructedOutput.LiteralImportWrite tree.writtenImports actual owner ordinal target
+
+def Checked.literalWriterSite {input initial final tree} (h : Checked input initial final tree)
+    (owner : String) (ordinal : Nat) (target : Name) :
+    Except String (PLift (LiteralWriterSite input initial final tree owner ordinal target)) := do
+  let ⟨found⟩ ← ConstructedOutput.checkLiteralImportWrite tree.writtenImports final.checked.program owner ordinal target
+  return ⟨⟨h, final.checked.program, h.rawDecoded, found⟩⟩
 
 def check (input : GraphInput) (initial final : GraphState) (tree : Readback) :
     Except String (PLift (Checked input initial final tree)) := do
   unless input.standIns.isEmpty do throw "physical placement requires fully decoded modules"
-  ConstructedOutput.checkNoWrittenImports tree.writtenImports
   let ⟨decoded⟩ ← ConstructedOutput.checkConstructedOutput (restoredFiles final tree) final.checked.program
     input.profile (some (originals input)) (pinned input) []
     input.absentKeys input.emptyMap
+  let ⟨writes⟩ ← LiteralWriterRoute.account (literalSplit? final.parts) tree.writtenImports final.checked.program
   let ⟨sites⟩ ← checkEach (p := Scanned initial final tree) (scan initial final tree) final.checked.program.modules
-  return ⟨⟨decoded, sites⟩⟩
+  return ⟨⟨decoded, writes, sites⟩⟩
 
 /-- Placement, physical locations and reinstallation all concern one
 decoder result and the exact moves retained from this run. -/
