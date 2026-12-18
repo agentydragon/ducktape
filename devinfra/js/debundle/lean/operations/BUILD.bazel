@@ -2003,6 +2003,26 @@ _CLI_FIXTURE_DATA = _PARSE_DATA + [
     "//devinfra/js/debundle/lean:operations",
 ]
 
+test_runner(
+    name = "cyclic_entry_rows_runner",
+    src = "Operations/CyclicEntryRowsTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+js_test(
+    name = "cyclic_entry_rows_test",
+    data = _CLI_FIXTURE_DATA + [":cyclic_entry_rows_runner"] + glob(["fixtures/cli/realizability_init/**"]),
+    entry_point = "cyclic_entry_rows_test.mjs",
+    env = dict(
+        _PARSE_ENV,
+        CYCLIC_ROWS = "$(rootpath :cyclic_entry_rows_runner)",
+    ),
+)
+
 js_test(
     name = "record_read_window_test",
     data = _CLI_FIXTURE_DATA + glob(["fixtures/cli/record_read_window/**"]),
