@@ -496,10 +496,11 @@ Both validators provide [ProjectedSchedule.Plan](Operations/ProjectedSchedule.le
 with the same permutation, rank order and scan evidence. With checked
 keys, `ScheduleIndex.agrees` proves their verdicts coincide for the same
 footprints and ranks. The indexed path does not run the reference list
-decisions. Pass the prepared index and source rows to the scan so the
-effect lookup does not rebuild them per slot. Row lookup still searches
-a list, so this does not establish
-a linear bound for the caller.
+decisions. After key coverage succeeds, [alignment](Operations/AlignedScalarRows.lean)
+builds one source row table. Both sides and the effect scan use the same
+lookup. The scan still translates each slot through `sourceKeys`.
+`indexedRow_eq` recovers the original first-match `rowAt` on every ID,
+including duplicate keys and misses. Key coverage still rejects duplicates.
 
 Using the cell index alone falsely rejected the interleaved split:
 `b` and `c` both occupy slot 0, in regions 2 and 3 respectively. Use the
@@ -708,10 +709,12 @@ entries. Do not size arrays by raw IDs. Assume constant-time lookups and
 in-place updates. Hash maps give expected bounds; collisions or copying
 a whole table per step can make a linear-size scan quadratic.
 
-The test-only `rowAt` searches the source list once per occurrence.
-Looking up all distinct rows takes quadratic time before the scan.
-A production alignment index should check uniqueness and coverage once
-and reuse its ID-to-row mapping.
+The scalar checker used to rebuild the source rows inside the alignment
+lookup and search that list for each occurrence. Its table now uses one
+insertion per source row and one lookup per row on each side and in the
+scan. This costs additional space proportional to the number of rows.
+Expected constant-time probes do not bound the cost of comparing linked
+statements, checking scopes or running startup.
 
 These bounds exclude selector matching, linking and proof discovery.
 With indexed adjacency, one traversal costs linear time and space in

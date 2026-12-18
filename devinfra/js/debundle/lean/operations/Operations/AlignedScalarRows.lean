@@ -1,5 +1,6 @@
 module
 
+public import Std.Data.HashMap.Lemmas
 public import Operations.FixedLayoutContract
 public import Operations.OrderedExecution
 public import EsmSplit.CoreJS.CapturedRun
@@ -15,6 +16,28 @@ open CoreJS CoreJS.LinkedBehavior
 totalizes the function outside the source IDs: permutation and nodup are checked. -/
 def rowAt (rows : List LinkedUnit) (id : Nat) : LinkedUnit :=
   (rows.find? (fun u => u.id == id)).getD (id, .expr .undef, ⟨[], .undef, none⟩)
+
+/-- Insert in reverse so the first occurrence wins, even on duplicate IDs. -/
+@[noinline] def rowIndex (rows : List LinkedUnit) : Std.HashMap Nat LinkedUnit :=
+  rows.foldr (fun u t => t.insert u.id u) {}
+
+theorem rowIndex_find (rows : List LinkedUnit) (id : Nat) :
+    (rowIndex rows)[id]? = rows.find? (fun u => u.id == id) := by
+  induction rows with
+  | nil => simp [rowIndex]
+  | cons u us ih =>
+    simp only [rowIndex, List.foldr_cons] at ih ⊢
+    rw [Std.HashMap.getElem?_insert]
+    by_cases h : u.id = id
+    · simp [h]
+    · simp [h, ih]
+
+def indexedRow (t : Std.HashMap Nat LinkedUnit) (id : Nat) : LinkedUnit :=
+  t[id]?.getD (id, .expr .undef, ⟨[], .undef, none⟩)
+
+theorem indexedRow_eq (rows : List LinkedUnit) : indexedRow (rowIndex rows) = rowAt rows := by
+  funext id
+  simp [indexedRow, rowAt, rowIndex_find]
 
 def ids (rows : List LinkedUnit) : List Nat := rows.map (·.id)
 
@@ -88,26 +111,39 @@ structure Alignment (pair : CheckedProbePair p q) : Prop where
   left : Side (sourceRows pair) (row pair)
   right : Side (targetRows pair) (row pair)
 
+/-- Share the lookup checked on both sides with the subsequent effect scan. -/
+structure Prepared (pair : CheckedProbePair p q) (C : Prop) where
+  lookup : Nat → LinkedUnit
+  agrees : lookup = row pair
+  aligned : Alignment pair
+  coverage : C
+
 /-- Check occurrence coverage after ready state and exports, before either
 row comparison. The caller may retain the witness for its schedule scan. -/
 def checkWith (pair : CheckedProbePair p q) {C : Prop}
     (cover : Unit → Except String (PLift (C ∧ (source pair).Nodup ∧ (source pair).Perm (target pair)))) :
-    Except String (PLift (Alignment pair ∧ C)) := do
+    Except String (Prepared pair C) := do
   let some ⟨ready⟩ := StateMatch.probe pair.before.ready pair.after.ready | throw "different initialized links"
   if exports : exportsMatchFrom pair.before pair.after then
     let ⟨⟨evidence, left, perm⟩⟩ ← cover ()
-    let some ⟨a⟩ := side? (sourceRows pair) (row pair) | throw "source row mismatch"
-    let some ⟨b⟩ := side? (targetRows pair) (row pair) | throw "candidate row mismatch"
-    return ⟨⟨⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, a, b⟩, evidence⟩⟩
+    let rows := sourceRows pair
+    let table := rowIndex rows
+    let lookup := indexedRow table
+    have agrees : lookup = row pair := indexedRow_eq rows
+    let some ⟨a⟩ := side? rows lookup | throw "source row mismatch"
+    let some ⟨b⟩ := side? (targetRows pair) lookup | throw "candidate row mismatch"
+    return ⟨lookup, agrees,
+      ⟨ready, pair.sameExports exports, left, perm.nodup_iff.mp left, perm, agrees ▸ a, agrees ▸ b⟩,
+      evidence⟩
   else throw "changed entry exports"
 
 def check (pair : CheckedProbePair p q) : Except String (PLift (Alignment pair)) := do
-  let ⟨h⟩ ← checkWith pair (C := True) fun _ => do
+  let h ← checkWith pair (C := True) fun _ => do
     let .isTrue left := (inferInstance : Decidable (source pair).Nodup) | throw "duplicate source occurrence"
     unless (target pair).Nodup do throw "duplicate target occurrence"
     let .isTrue perm := (inferInstance : Decidable ((source pair).Perm (target pair))) | throw "different occurrence sets"
     return ⟨⟨trivial, left, perm⟩⟩
-  return ⟨h.1⟩
+  return ⟨h.aligned⟩
 
 private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
     actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=

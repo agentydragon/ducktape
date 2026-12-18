@@ -5992,6 +5992,8 @@ lean_proof_test(
     name = "aligned_scalar_rows_axioms_test",
     modules = ["Operations.AlignedScalarRows"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.rowIndex_find",
+        "EsmSplit.Approaches.Operations.AlignedScalarRows.indexedRow_eq",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.eval",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.Side.machine",
         "EsmSplit.Approaches.Operations.AlignedScalarRows.checkpoint",
