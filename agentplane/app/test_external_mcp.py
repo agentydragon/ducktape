@@ -309,7 +309,7 @@ async def external_mcp(
                         client_tls(APP_URI, MCP_EDGE_URI), preserving_proto_field_name=True
                     ),
                     "action_federation": {
-                        "mode": "direct",
+                        "direct": {},
                         "service_url": f"https://{action_target}",
                         "login_jwks_uri": operator.jwks_uri,
                         "target": json_format.MessageToDict(operator, preserving_proto_field_name=True),

@@ -7225,9 +7225,9 @@ data:
         jwks_uri: https://auth.allegedly.works/application/o/agentplane-staging-actions/jwks/
         profile: TOKEN_PROFILE_AUTHENTIK
       scope: openid
-      mode: exchange
-      token_endpoint: https://auth.allegedly.works/application/o/token/
       login_profile: TOKEN_PROFILE_AUTHENTIK
+      exchange:
+        token_endpoint: https://auth.allegedly.works/application/o/token/
     frontend_config:
       trace_search:
         grafana_base_url: https://grafana.allegedly.works/

@@ -78,7 +78,6 @@ async def federation_review(
             jwks_uri = issuer + "jwks/"
             return {
                 "action_federation": {
-                    "mode": "exchange",
                     "service_url": f"http://{target}",
                     "login_jwks_uri": jwks_uri,
                     "login_profile": "TOKEN_PROFILE_AUTHENTIK",
@@ -89,7 +88,7 @@ async def federation_review(
                         "profile": "TOKEN_PROFILE_AUTHENTIK",
                     },
                     "scope": "openid actions",
-                    "token_endpoint": token_endpoint,
+                    "exchange": {"token_endpoint": token_endpoint},
                 },
                 "oidc": {"token_renew_before_seconds": token_renew_before_seconds},
             }
