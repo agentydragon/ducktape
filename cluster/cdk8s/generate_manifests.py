@@ -1368,7 +1368,7 @@ def generate_manifests(root: Path) -> None:
             root, monitoring_alloy_artifact, app=monitoring_alloy_app, namespace=monitoring_namespace.NAMESPACE
         ),
         monitoring_crds_kustomization,
-        health_checks=flux.health_checks(monitoring_alloy_chart, ["HelmRelease"]),
+        health_checks=flux.health_checks(monitoring_alloy_chart, ["HelmRelease", "DaemonSet"]),
     )
     public_coder_agent_backup_artifact = artifact("public-coder-agent-backup", public_coder_backup.OUTPUT_DIR)
     public_coder_backup.public_coder_agent_backup(

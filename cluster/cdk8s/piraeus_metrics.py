@@ -189,6 +189,8 @@ def add_thin_pool_monitoring(
             annotations={"description": "Allow only node-local Alloy to scrape the LVM textfile exporter."},
         ),
         endpoint_selector=pod_labels,
+        # Satellites run on every storage node, wyrm2 included: this rule admits wyrm2's
+        # collector; on a Talos node, alloy-talos reaches the exporter as the local host.
         ingress=[alloy_endpoints.NIXOS.admit(_METRICS_PORT)],
     )
 

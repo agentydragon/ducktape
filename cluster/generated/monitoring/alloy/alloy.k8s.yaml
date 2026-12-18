@@ -1818,6 +1818,48 @@ data:
     }
 immutable: false
 ---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: alloy-node-collector
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+      - pods
+      - services
+      - namespaces
+      - configmaps
+      - secrets
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - nodes/metrics
+    verbs:
+      - get
+  - apiGroups:
+      - discovery.k8s.io
+    resources:
+      - endpointslices
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - monitoring.coreos.com
+    resources:
+      - servicemonitors
+      - podmonitors
+    verbs:
+      - get
+      - list
+      - watch
+---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
 metadata:
@@ -1872,71 +1914,76 @@ spec:
     serviceMonitor:
       enabled: true
 ---
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-talos
+  name: alloy-talos
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-talos
+  name: alloy-talos
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alloy-node-collector
+subjects:
+  - kind: ServiceAccount
+    name: alloy-talos
+    namespace: monitoring
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-talos
+  name: alloy-talos
+  namespace: monitoring
+spec:
+  ports:
+    - name: http-metrics
+      port: 12345
+      targetPort: 12345
+  selector:
+    app.kubernetes.io/name: alloy-talos
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
 metadata:
   name: alloy-talos
   namespace: monitoring
 spec:
-  chart:
+  endpoints:
+    - path: /metrics
+      port: http-metrics
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-talos
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-talos
+  name: alloy-talos
+  namespace: monitoring
+spec:
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-talos
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: alloy
+      labels:
+        app.kubernetes.io/name: alloy-talos
     spec:
-      chart: alloy
-      interval: 12h
-      sourceRef:
-        kind: HelmRepository
-        name: grafana
-        namespace: flux-system
-      version: 1.17.0
-  interval: 30m
-  timeout: 15m
-  values:
-    alloy:
-      configMap:
-        create: false
-        key: node.alloy
-        name: alloy-talos-config
-      extraEnv:
-        - name: MIMIR_PUSH_URL
-          value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
-        - name: LOKI_PUSH_URL
-          value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
-        - name: NODE_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: spec.nodeName
-        - name: HOST_IP
-          valueFrom:
-            fieldRef:
-              fieldPath: status.hostIP
-        - name: TALOS_LISTEN_ADDRESS
-          value: 127.0.0.1:13333
-      listenAddr: $(HOST_IP)
-      mounts:
-        extra:
-          - mountPath: /var/lib/alloy-node
-            name: wal
-            readOnly: false
-          - mountPath: /var/log/pods
-            name: pod-logs
-            readOnly: true
-      resources:
-        limits:
-          memory: 2304Mi
-        requests:
-          cpu: 120m
-          memory: 768Mi
-      securityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - ALL
-        readOnlyRootFilesystem: true
-        runAsUser: 0
-      stabilityLevel: experimental
-      storagePath: /var/lib/alloy-node
-    configReloader:
-      enabled: false
-    controller:
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -1958,8 +2005,61 @@ spec:
               namespaces:
                 - vector-talos-logs
               topologyKey: kubernetes.io/hostname
-      dnsPolicy: ClusterFirstWithHostNet
-      extraContainers:
+      containers:
+        - args:
+            - run
+            - /etc/alloy/node.alloy
+            - --storage.path=/var/lib/alloy-node
+            - --server.http.listen-addr=$(HOST_IP):12345
+            - --stability.level=experimental
+            - --disable-reporting
+          env:
+            - name: MIMIR_PUSH_URL
+              value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
+            - name: LOKI_PUSH_URL
+              value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: TALOS_LISTEN_ADDRESS
+              value: 127.0.0.1:13333
+          image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+          name: alloy
+          ports:
+            - containerPort: 12345
+              name: http-metrics
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 12345
+            initialDelaySeconds: 10
+          resources:
+            limits:
+              memory: 2304Mi
+            requests:
+              cpu: 120m
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /etc/alloy
+              name: config
+              readOnly: true
+            - mountPath: /var/lib/alloy-node
+              name: wal
+            - mountPath: /var/log/pods
+              name: pod-logs
+              readOnly: true
         - args:
             - -listen-address=127.0.0.1:13232
             - -cgroup=podruntime/runtime
@@ -1983,95 +2083,105 @@ spec:
             - mountPath: /sys/fs/cgroup
               name: cgroup
               readOnly: true
+      dnsPolicy: ClusterFirstWithHostNet
       hostNetwork: true
       nodeSelector:
         feature.node.kubernetes.io/system-os_release.ID: talos
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: alloy-talos
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/control-plane
           operator: Exists
-      type: daemonset
       volumes:
-        extra:
-          - hostPath:
-              path: /var/lib/alloy-node
-              type: DirectoryOrCreate
-            name: wal
-          - hostPath:
-              path: /var/log/pods
-              type: Directory
-            name: pod-logs
-          - hostPath:
-              path: /sys/fs/cgroup
-              type: Directory
-            name: cgroup
-    image:
-      digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
-    nameOverride: alloy-talos
-    serviceMonitor:
-      enabled: true
+        - configMap:
+            name: alloy-talos-config
+          name: config
+        - hostPath:
+            path: /var/lib/alloy-node
+            type: DirectoryOrCreate
+          name: wal
+        - hostPath:
+            path: /var/log/pods
+            type: Directory
+          name: pod-logs
+        - hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
+          name: cgroup
 ---
-apiVersion: helm.toolkit.fluxcd.io/v2
-kind: HelmRelease
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-nixos
+  name: alloy-nixos
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-nixos
+  name: alloy-nixos
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: alloy-node-collector
+subjects:
+  - kind: ServiceAccount
+    name: alloy-nixos
+    namespace: monitoring
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-nixos
+  name: alloy-nixos
+  namespace: monitoring
+spec:
+  ports:
+    - name: http-metrics
+      port: 12345
+      targetPort: 12345
+  selector:
+    app.kubernetes.io/name: alloy-nixos
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
 metadata:
   name: alloy-nixos
   namespace: monitoring
 spec:
-  chart:
+  endpoints:
+    - path: /metrics
+      port: http-metrics
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-nixos
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  labels:
+    app.kubernetes.io/name: alloy-nixos
+  name: alloy-nixos
+  namespace: monitoring
+spec:
+  minReadySeconds: 10
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alloy-nixos
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: alloy
+      labels:
+        app.kubernetes.io/name: alloy-nixos
     spec:
-      chart: alloy
-      interval: 12h
-      sourceRef:
-        kind: HelmRepository
-        name: grafana
-        namespace: flux-system
-      version: 1.17.0
-  interval: 30m
-  timeout: 15m
-  values:
-    alloy:
-      configMap:
-        create: false
-        key: node.alloy
-        name: alloy-nixos-config
-      extraEnv:
-        - name: MIMIR_PUSH_URL
-          value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
-        - name: LOKI_PUSH_URL
-          value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
-        - name: NODE_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: spec.nodeName
-      mounts:
-        extra:
-          - mountPath: /var/lib/alloy-node
-            name: wal
-            readOnly: false
-          - mountPath: /var/log/pods
-            name: pod-logs
-            readOnly: true
-          - mountPath: /var/log/journal
-            name: journal
-            readOnly: true
-          - mountPath: /etc/machine-id
-            name: machine-id
-            readOnly: true
-      resources:
-        limits:
-          memory: 2304Mi
-        requests:
-          cpu: 120m
-          memory: 768Mi
-      securityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - ALL
-        readOnlyRootFilesystem: true
-        runAsUser: 0
-      storagePath: /var/lib/alloy-node
-    controller:
       affinity:
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -2093,37 +2203,94 @@ spec:
               namespaces:
                 - vector-talos-logs
               topologyKey: kubernetes.io/hostname
+      containers:
+        - args:
+            - run
+            - /etc/alloy/node.alloy
+            - --storage.path=/var/lib/alloy-node
+            - --server.http.listen-addr=0.0.0.0:12345
+            - --stability.level=generally-available
+            - --disable-reporting
+          env:
+            - name: MIMIR_PUSH_URL
+              value: http://mimir-gateway.monitoring.svc.cluster.local/api/v1/push
+            - name: LOKI_PUSH_URL
+              value: http://loki-write.loki.svc.cluster.local:3100/loki/api/v1/push
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+          name: alloy
+          ports:
+            - containerPort: 12345
+              name: http-metrics
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 12345
+            initialDelaySeconds: 10
+          resources:
+            limits:
+              memory: 2304Mi
+            requests:
+              cpu: 120m
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsUser: 0
+          volumeMounts:
+            - mountPath: /etc/alloy
+              name: config
+              readOnly: true
+            - mountPath: /var/lib/alloy-node
+              name: wal
+            - mountPath: /var/log/pods
+              name: pod-logs
+              readOnly: true
+            - mountPath: /var/log/journal
+              name: journal
+              readOnly: true
+            - mountPath: /etc/machine-id
+              name: machine-id
+              readOnly: true
+      dnsPolicy: ClusterFirst
+      hostNetwork: false
       nodeSelector:
         feature.node.kubernetes.io/system-os_release.ID: nixos
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: alloy-nixos
       tolerations:
         - effect: NoSchedule
           key: node-role.kubernetes.io/roaming
           operator: Equal
           value: "true"
-      type: daemonset
       volumes:
-        extra:
-          - hostPath:
-              path: /var/lib/alloy-node
-              type: DirectoryOrCreate
-            name: wal
-          - hostPath:
-              path: /var/log/pods
-              type: Directory
-            name: pod-logs
-          - hostPath:
-              path: /var/log/journal
-              type: Directory
-            name: journal
-          - hostPath:
-              path: /etc/machine-id
-              type: File
-            name: machine-id
-    image:
-      digest: sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
-    nameOverride: alloy-nixos
-    serviceMonitor:
-      enabled: true
+        - configMap:
+            name: alloy-nixos-config
+          name: config
+        - hostPath:
+            path: /var/lib/alloy-node
+            type: DirectoryOrCreate
+          name: wal
+        - hostPath:
+            path: /var/log/pods
+            type: Directory
+          name: pod-logs
+        - hostPath:
+            path: /var/log/journal
+            type: Directory
+          name: journal
+        - hostPath:
+            path: /etc/machine-id
+            type: File
+          name: machine-id
 ---
 apiVersion: helm.toolkit.fluxcd.io/v2
 kind: HelmRelease
