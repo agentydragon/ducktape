@@ -37,7 +37,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/policy/identitycache"
 	"github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/postgres/migrate"
-	loglevelpb "github.com/agentydragon/ducktape/agentplane/proto/loglevel"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
@@ -73,11 +72,7 @@ func main() {
 	if c != nil {
 		settings = c.settings
 	}
-	level, err := logLevel(settings)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "egress-proxy:", err)
-		os.Exit(2)
-	}
+	level := protosettings.SlogLevel(settings.GetLogLevel())
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: level})))
 	shutdownTracing, err := observability.Init(ctx, "egress-proxy")
 	if err != nil {
@@ -90,24 +85,6 @@ func main() {
 		slog.Error("egress-proxy stopped", "error", err)
 		os.Exit(1)
 	}
-}
-
-// logLevel reads log_level, else the deprecated log_levels root name; absent is INFO.
-func logLevel(settings *egressconfig.Settings) (slog.Level, error) {
-	if level := settings.GetLogLevel(); level != loglevelpb.LogLevel_LOG_LEVEL_UNSPECIFIED {
-		return protosettings.SlogLevel(level), nil
-	}
-	switch settings.GetLogLevels()["root"] {
-	case "", "INFO":
-		return slog.LevelInfo, nil
-	case "DEBUG":
-		return slog.LevelDebug, nil
-	case "WARNING":
-		return slog.LevelWarn, nil
-	case "ERROR":
-		return slog.LevelError, nil
-	}
-	return 0, errors.New("log_levels values must be DEBUG, INFO, WARNING, or ERROR")
 }
 
 func kubernetesConfig(kubeconfig string) (*rest.Config, error) {

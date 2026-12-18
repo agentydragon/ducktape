@@ -13,7 +13,6 @@ import "google/protobuf/duration.proto";
 option go_package = "github.com/agentydragon/ducktape/agentplane/egress/egressconfig";
 
 message Settings {
-  option (buf.validate.message).oneof = {fields: ["log_level", "log_levels"]};
   option (buf.validate.message).cel = {
     id: "settings.github_author_timeout_once"
     message: "set github_author_timeout or github_author_timeout_seconds, not both"
@@ -138,22 +137,6 @@ message Settings {
     defined_only: true
     not_in: [0]
   }];
-  // Deprecated: use log_level. Only the root logger is configurable.
-  // CLEANUP(added 2026-12-17): reserve once the producers write log_level (step 2 of the LogLevel enum roll).
-  map<string, string> log_levels = 18 [
-    deprecated = true,
-    (buf.validate.field).map.keys.string = {
-      in: ["root"]
-    },
-    (buf.validate.field).map.values.string = {
-      in: [
-        "DEBUG",
-        "INFO",
-        "WARNING",
-        "ERROR"
-      ]
-    }
-  ];
   // Absent means 200. The bound is history.MaxCapacity.
   int32 decision_history_size = 19 [(buf.validate.field).int32 = {
     gte: 1
@@ -191,6 +174,9 @@ message Settings {
 
   // Retired; a file still carrying one gets the unknown-key warning. The database URL comes only from its Secret.
   reserved resolve_workloads_via_policy_service, database_url, listen_port;
+  // Retired per-logger map; log_level replaces it.
+  reserved 18;
+  reserved log_levels;
 }
 
 message FeatureGates {

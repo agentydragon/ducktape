@@ -106,14 +106,5 @@ def test_exempt_networks_are_network_prefixes(network: str, valid: bool) -> None
     assert (_rule_ids(settings) == set()) == valid
 
 
-@pytest.mark.parametrize(
-    ("logger", "level", "valid"), [("root", "DEBUG", True), ("root", "TRACE", False), ("agentplane", "INFO", False)]
-)
-def test_log_levels_name_only_root(logger: str, level: str, valid: bool) -> None:
-    settings = _settings()
-    settings.log_levels[logger] = level
-    assert (_rule_ids(settings) == set()) == valid
-
-
 if __name__ == "__main__":
     pytest_bazel.main()
