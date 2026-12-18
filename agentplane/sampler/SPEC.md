@@ -1126,6 +1126,10 @@ updates the canonical tables directly. [0064](migrations/schema/0064_retire_prov
 removes both write views. Deploy 0063 on every replica and make it the oldest supported
 rollback image before applying 0064.
 
+[0065](migrations/schema/0065_provider_recipe_routes.sql) adds the route (API, connection,
+provider model and URL) to each recipe as typed columns, written by a new Store entry point.
+The 0063 entry point remains for 0064 replicas and rollback; their recipes leave the route NULL.
+
 Profiles share instructions/system text and individual tool definitions; per-call attribution does
 not duplicate them. The first request's authored system/instructions and tool definitions remain
 fixed across sampler rolls. Preparation runs against the authoritative conversation in the intent
