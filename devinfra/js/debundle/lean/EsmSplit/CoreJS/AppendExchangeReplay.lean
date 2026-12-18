@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.BindingUpdate
+public import EsmSplit.CoreJS.ExactProjectedSwap
 public import EsmSplit.CoreJS.LinkWorld
 public import EsmSplit.CoreJS.LinkedImage
 public import EsmSplit.CoreJS.LinkedPivotCheck
@@ -134,5 +135,45 @@ theorem replay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre 
       ⟨[], rfl⟩ initial
 
 end CoreJS.AppendExchange
+
+namespace CoreJS.ExactProjectedSwap
+
+open LinkedBehavior
+
+theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre u pivot) :
+    EqualRuns ready (pre ++ [u, pivot]) (pre ++ [pivot, u]) :=
+  AppendExchange.replay cert uniformAppendPeer
+
+/-- Retain the checked steps. A grouped exchange counts once, and extra
+rules take precedence over ordinary adjacent exchanges. -/
+def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
+    Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
+  checkTraceUsing extra ready (fun cert => some ⟨fun w _ => certReplay cert w⟩) before after plan
+
+/-- Compatibility for callers that still request an immediate audit. -/
+def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
+    Except ExchangeRefusal (Nat × PLift (RunsFor P ready before after)) := do
+  let (count, ⟨trace⟩) ← checkTraceFor extra ready before after plan
+  return (count, ⟨TraceFor.runs trace⟩)
+
+def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
+  let (count, ⟨runs⟩) ← checkScheduleFor (liftRule (fun _ => True) extra) ready before after plan
+  return (count, ⟨fun w => runs w trivial⟩)
+
+def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
+    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) :=
+  checkScheduleWith (fun _ _ _ _ => none) ready before after plan
+
+def checkSchedule (ready : State World.probe) (before after : List LinkedUnit)
+    (plan : Option (List Nat) := scriptFor before after) :
+    Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=
+  (checkScheduleSteps ready before after plan).map Prod.snd
+
+end CoreJS.ExactProjectedSwap
 
 end

@@ -1,7 +1,7 @@
 module
 
 import Operations.MachineStringAppendPlacement
-import EsmSplit.CoreJS.ExactProjectedSwap
+import EsmSplit.CoreJS.AppendExchangeReplay
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

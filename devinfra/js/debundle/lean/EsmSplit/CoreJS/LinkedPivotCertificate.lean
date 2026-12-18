@@ -1124,12 +1124,16 @@ def checkDenseExchangeRows? (promises : List HostPromise) {source candidate : Pr
     Option (PLift (RowAgreement promises before.ready rows.left rows.right .allOutcomes)) := do
   let ⟨a, i, ⟨left⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready rows.left
   let ⟨b, j, ⟨right⟩⟩ := PrefixProjection.prepareAtOrAbove true promises {} before.ready rows.right
-  let (_, ⟨runs⟩) ← (ExactProjectedSwap.checkScheduleWith ExactProjectedSwap.discardArray
-    before.ready a b plan).toOption
+  -- Dense depth accepts only arrays and scalar literals. A string += row
+  -- cannot pass that check; keep its replay in the general schedule audit.
+  let (_, ⟨trace⟩) ← (ExactProjectedSwap.checkTraceUsing
+    (ExactProjectedSwap.liftRule (fun _ => True) ExactProjectedSwap.discardArray)
+    before.ready (fun _ => none) a b plan).toOption
   denseExact? promises before after rows (max i j) (by
     intro w hw display m enough t
     rw [left w hw display m (Nat.le_trans (Nat.le_max_left _ _) enough),
-      right w hw display m (Nat.le_trans (Nat.le_max_right _ _) enough), runs w display m])
+      right w hw display m (Nat.le_trans (Nat.le_max_right _ _) enough),
+      ExactProjectedSwap.TraceFor.runs trace w trivial display m])
 
 private theorem projectedHolds {promises : List HostPromise} {source candidate : Program}
     (before : CheckedLink source World.probe []) (after : CheckedLink candidate World.probe [])

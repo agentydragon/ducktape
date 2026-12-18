@@ -1,76 +1,13 @@
 module
 
-public import EsmSplit.CoreJS.ArgumentRead
-public import EsmSplit.CoreJS.EvaluatorFrame
-public import EsmSplit.CoreJS.LinkedStep
-public import EsmSplit.CoreJS.OpaqueFrame
-public import EsmSplit.CoreJS.Scope
-public import EsmSplit.CoreJS.StateImage
+public import EsmSplit.CoreJS.ClassAliasWindow
 
 @[expose] public section
 
-/-! A plain argument `receiver` passes its current value, without giving the
-callee its binding cell. Other argument expressions and callbacks may run
-arbitrary code. The frame therefore checks their complete capability envelope. -/
+/-! Check a concrete reached state in the field helper tests. The production
+window proves the call frame for every state satisfying its invariant. -/
 
 namespace CoreJS
-
-private def finishArgumentCall (n : Nat) (env : Env) (tail : List Expr) (callee receiver : Val) : M W Flow := do
-  let args ← evalArgs (n + 1) env tail
-  let _ ← callFn (n + 2) callee .undef (receiver :: args)
-  pure .normal
-
-private theorem capturedArgs (env : Env) (tail : List Expr) (n : Nat) :
-    evalArgs (W := W) n (env.capture (freeExprs tail)) tail = evalArgs n env tail :=
-  (same n).args _ _ tail (Agree.capture env (freeExprs tail))
-
-private theorem readArgumentCall_eq {s : State W} (env : Env) (fn x : Name) (tail : List Expr)
-    {f v : Val} (callee : readVar env fn s = .ok f s) (receiver : readVar env x s = .ok v s) (n : Nat) :
-    execStmt (n + 4) env (.expr (.call (.var fn) (.var x :: tail))) s =
-      finishArgumentCall n (env.capture (freeExprs tail)) tail f v s := by
-  unfold finishArgumentCall
-  rw [capturedArgs]
-  simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, bind_assoc, pure_bind,
-    M.bind_apply, callee, receiver, List.cons_append, List.nil_append]
-  simp only [Bool.false_eq_true, ↓reduceIte, M.bind_apply]
-  cases evalArgs (W := W) (n + 1) env tail s <;> rfl
-
-/-- The real expression statement's reached-state frame. Both live values and
-the captures of the *remaining* arguments must be safe. In particular, a class
-method that closes over the protected receiver binding invalidates the envelope.
-Callbacks, host calls and abrupt outcomes use the same evaluator as the move checker. -/
-theorem readArgumentCall_frame {s : State W} {G : Nat → Prop} {R : Addr → Prop}
-    {A : HeapNode → Prop} {r : Nat} (env : Env) (fn x : Name) (tail : List Expr)
-    {f v : Val} (callee : ArgumentRead r s env fn f) (receiver : ArgumentRead r s env x v)
-    (hf : SafeVal A f) (hv : SafeVal A v) (hs : ∀ node ∈ (env.capture (freeExprs tail)).nodes, A node)
-    (away : Away r R A) (fresh : ∀ a : Addr, Runs G r a.region → A (.obj a) ∧ A (.cell a))
-    (intrinsic : ∀ i, A (.obj ⟨0, i⟩)) (access : Access [] A s) (runs : Runs G r s.region) (n : Nat) :
-    let step := execStmt n env (.expr (.call (.var fn) (.var x :: tail)))
-    FramesAt r R step s ∧ (step s).Accessible [] A (FlowSafe A) := by
-  match n with
-  | 0 | 1 | 2 => exact ⟨⟨fun _ _ => rfl, trivial⟩, trivial⟩
-  | 3 =>
-    refine ⟨⟨fun H C => ?_, ?_⟩, ?_⟩ <;>
-      simp only [execStmt, evalExpr, directExprCall, evalArgs, Expr.argument, M.bind_apply, callee.live, callee.put] <;>
-      first | rfl | trivial
-  | n + 4 =>
-    dsimp only
-    let tailEnv := env.capture (freeExprs tail)
-    have frame : ReachFrame G r R [] A (FlowSafe A) (finishArgumentCall (W := W) n tailEnv tail f v) := by
-      apply ((evaluatorFramesIn W away fresh intrinsic (n + 1)).args [] tailEnv tail hs).bind
-      intro args hargs
-      apply ((evaluatorFramesIn W away fresh intrinsic (n + 2)).call [] f .undef (v :: args) hf
-        (by simp [SafeVal, Val.nodes]) (by simpa only [List.forall_mem_cons] using And.intro hv hargs)).bind
-      intro _ _
-      exact reachFrame_pure r R [] A Flow.normal (P := FlowSafe A) (FlowSafe.normal A)
-    have orig := readArgumentCall_eq env fn x tail callee.live receiver.live n
-    refine ⟨⟨fun H C => ?_, ?_⟩, ?_⟩
-    · rw [orig, readArgumentCall_eq env fn x tail (callee.put H C) (receiver.put H C) n]
-      exact (frame.framesAt s access runs).replace H C
-    · rw [orig]
-      exact (frame.framesAt s access runs).preserves
-    · rw [orig]
-      exact frame.accessible s access runs
 
 /-- Certify a direct call at a reached state. The checked result covers every
 fuel and outcome, including reentry through getters or host functions. An

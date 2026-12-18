@@ -84,7 +84,8 @@ def checkPlan (ps : List HostPromise) (ready : State World.probe) (a b : List Li
     lexical? ps ready pre x y <|> capture? ps ready pre x y <|>
       ((RegExpFactory.check? ps ready pre x y).map fun ⟨h⟩ => ⟨.exactRuns h⟩)
   let replay := ExactProjectedSwap.checkTraceWith (P := HostPromise.Worlds ps) (ready := ready)
-    (Step := Step ps ready) Step.exactRuns Step.batch Step.single Step.constant Step.aliases Step.partner Step.append rule
+    (Step := Step ps ready) Step.exactRuns Step.batch Step.single Step.constant Step.aliases Step.partner
+    (fun cert => some ⟨Step.append cert⟩) rule
   match replay a b plan with
   | .ok (_, ⟨trace⟩) => return .raw trace
   | .error reason =>

@@ -36,3 +36,16 @@ for (const mode of ["alias", "alias-callback", "alias-tail"]) {
     exports: {},
   });
 }
+
+// The method captures only replace. Its earlier closure retains the outer
+// binding, so moving Alias before the call saves the wrong class.
+const replace = "var replace = () => { Bounds = class Replacement {}; };";
+const indirect = "var Bounds = class Local { static update() { replace(); } };";
+const report = "console.log(Alias === Bounds);";
+const entry = program(replace, indirect, set, alias, report);
+checkField("alias-callback");
+assert.deepEqual(observeModule(entry, callback), { output: "true\n", exports: {} });
+const refused = split("alias-prefix", [1, 2, 4], 1);
+assert.equal(refused.verdict.refusal.scheduleFailure.obligationCode, "structural_moved_region_access");
+program(replace, indirect, alias, set, report);
+assert.deepEqual(observeModule(entry, callback), { output: "false\n", exports: {} });

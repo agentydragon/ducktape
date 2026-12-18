@@ -4,6 +4,7 @@ import Operations.JointPlacement
 import Operations.RecordScalarAudit
 import Operations.StartupTransfer
 import Operations.Schedule
+import EsmSplit.CoreJS.AppendExchangeReplay
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 

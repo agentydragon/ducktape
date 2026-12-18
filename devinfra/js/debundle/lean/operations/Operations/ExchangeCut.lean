@@ -1,7 +1,7 @@
 module
 
 public import Operations.GraphTrace
-public import EsmSplit.CoreJS.ExactProjectedSwap
+public import EsmSplit.CoreJS.AppendExchangeReplay
 public import EsmSplit.CoreJS.LinkedPivotCheck
 public import EsmSplit.CoreJS.OrderedLinks
 public import EsmSplit.CoreJS.StateMatch

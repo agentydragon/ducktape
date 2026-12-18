@@ -2,7 +2,7 @@ module
 
 public import EsmSplit.CoreJS.AliasLocal
 public import EsmSplit.CoreJS.AliasPair
-public import EsmSplit.CoreJS.AppendExchangeReplay
+public import EsmSplit.CoreJS.AppendExchange
 public import EsmSplit.CoreJS.CaughtAllocation
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.ConstantCallSwap
@@ -1396,10 +1396,8 @@ abbrev ExchangeRule :=
   (ready : State World.probe) → (pre : List LinkedUnit) → (a b : LinkedUnit) →
     Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a])))
 
-theorem certReplay {ready pre u pivot} (cert : AppendExchange.Certificate ready pre u pivot) :
-    EqualRuns ready (pre ++ [u, pivot]) (pre ++ [pivot, u]) := by
-  apply AppendExchange.replay cert
-  intro peer
+theorem uniformAppendPeer {ready pivot} (peer : AppendExchange.Closure ready pivot) :
+    UniformUnit (fun w display => linkState w display ready) pivot := by
   cases peer with
   | decl bound writable rows => exact uniformFresh bound writable rows rfl rfl rfl rfl rfl
 
@@ -1418,7 +1416,7 @@ theorem ConstantCallPair.runs {ready pre a b} (pair : ConstantCallPair ready pre
 def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List LinkedUnit)
     (a b : LinkedUnit)
     (ordinary : EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]) → α)
-    (append : AppendExchange.Certificate ready pre a b → α)
+    (append : AppendExchange.Certificate ready pre a b → Option α)
     (single : VarCallPair ready pre a b → α := fun pair => ordinary pair.runs)
     (constant : ConstantCallPair ready pre a b → α := fun pair => ordinary pair.runs)
     (aliases : AliasPair ready a b → α := fun cert => ordinary (cert.runs pre))
@@ -1433,7 +1431,7 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     use (checkScalarArray ready pre a b <|>
     ((checkScalarArray ready pre b a).map fun ⟨reverse⟩ => ⟨fun w display n => (reverse w display n).symm⟩) <|>
     trueWriteSwap? ready pre a b) <|>
-    ((AppendExchange.check? ready pre a b).map fun ⟨cert⟩ => append cert) <|>
+    ((AppendExchange.check? ready pre a b).bind fun ⟨cert⟩ => append cert) <|>
     use (CaughtAllocation.check? ready pre a b) <|>
     ((varUndefinedCallSwap? ready pre a b).map fun ⟨frame⟩ => single (.forward frame)) <|>
     ((varUndefinedCallSwap? ready pre b a).map fun ⟨frame⟩ => single (.backward frame)) <|>
@@ -1444,10 +1442,6 @@ def checkExchangeWithAppend {α : Type} (ready : State World.probe) (pre : List 
     (do
       guard (mayProjectClosed a && mayProjectClosed b)
       check {} ready (pre ++ [a, b]) (pre ++ [b, a])))
-
-private def checkExchange (ready : State World.probe) (pre : List LinkedUnit)
-    (a b : LinkedUnit) : Option (PLift (EqualRuns ready (pre ++ [a, b]) (pre ++ [b, a]))) :=
-  checkExchangeWithAppend ready pre a b PLift.up (fun cert => ⟨certReplay cert⟩)
 
 private theorem discardUniform {ready : State World.probe} {id : Nat} {env : Env} {es : List Expr}
     (checked : LiteralElements es)
@@ -1502,7 +1496,8 @@ def discardArray : ExchangeRule := fun ready pre a b =>
 The result supplies no proof about the requested schedule. -/
 def diagnoseExchanges (ready : State World.probe) (before : List LinkedUnit) (script : List Nat) :
     Option (Nat × Array (Nat × Nat)) :=
-  ExchangeScript.diagnoseWith (fun pre a b => (checkExchange ready pre a b).isSome) before script
+  ExchangeScript.diagnoseWith (fun pre a b =>
+    (checkExchangeWithAppend ready pre a b (fun _ => ()) (fun _ => some ())).isSome) before script
 
 /-- Each step and the full schedule use the same class of admitted worlds. -/
 abbrev RunsFor (P : World → Prop) (ready : State World.probe) (a b : List LinkedUnit) :=
@@ -1538,7 +1533,7 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (aliases : ∀ (pre : List LinkedUnit) {a b}, AliasPair ready a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (partner : ∀ {pre a b}, AliasLocalPair ready pre a b → Step (pre ++ [a,b]) (pre ++ [b,a]))
     (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
-      Step (pre ++ [a,b]) (pre ++ [b,a]))
+      Option (PLift (Step (pre ++ [a,b]) (pre ++ [b,a]))))
     (extra : (pre : List LinkedUnit) → (a b : LinkedUnit) →
       Option (PLift (Step (pre ++ [a, b]) (pre ++ [b, a]))))
     (before after : List LinkedUnit) (plan : Option ExchangeScript.Plan) :
@@ -1549,19 +1544,22 @@ def checkTraceWith {P : World → Prop} {ready : State World.probe}
     (groupedVarCallBatch? ready group)
     (fun pre a b => extra pre a b <|>
       checkExchangeWithAppend ready pre a b (fun runs => ⟨embed (fun w _ => runs w)⟩)
-        (fun cert => ⟨append cert⟩) (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩)
+        append (fun pair => ⟨single pair⟩) (fun pair => ⟨constant pair⟩)
         (fun cert => ⟨aliases pre cert⟩) (fun pair => ⟨partner pair⟩))
     after before script
 
 /-- Retain the checked steps. A grouped exchange counts once, and extra
 rules take precedence over ordinary adjacent exchanges. -/
-def checkTraceFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
+def checkTraceUsing {P : World → Prop} (extra : RuleFor P) (ready : State World.probe)
+    (append : ∀ {pre a b}, AppendExchange.Certificate ready pre a b →
+      Option (PLift (RunsFor P ready (pre ++ [a,b]) (pre ++ [b,a]))))
+    (before after : List LinkedUnit)
     (plan : Option (List Nat) := scriptFor before after) :
     Except ExchangeRefusal (Nat × PLift (TraceFor P ready before after)) :=
   checkTraceWith (P := P) (ready := ready) (fun h => h)
     (fun batch w _ => batch.runs w) (fun pair w _ => pair.runs w) (fun pair w _ => pair.runs w)
     (fun pre {_ _} cert w _ => cert.runs pre w) (fun pair w _ => pair.runs w)
-    (fun cert w _ => certReplay cert w) (extra ready) before after (plan.map ExchangeScript.Plan.ofList)
+    append (extra ready) before after (plan.map ExchangeScript.Plan.ofList)
 
 /-- Audit an accepted trace at any display and fuel. A prefix that throws
 or exhausts fuel delivers the same result to both untouched tails. -/
@@ -1581,28 +1579,5 @@ theorem TraceFor.runs {P : World → Prop} {ready : State World.probe} {before a
     rw [runUnits_append n (pre ++ [a, b]) tail, runUnits_append n (pre ++ [b, a]) tail]
     change RunsFor P ready (pre ++ [a, b]) (pre ++ [b, a]) at step
     simp only [M.bind_apply, step w hw display n]
-
-/-- Compatibility for callers that still request an immediate audit. -/
-def checkScheduleFor {P : World → Prop} (extra : RuleFor P) (ready : State World.probe) (before after : List LinkedUnit)
-    (plan : Option (List Nat) := scriptFor before after) :
-    Except ExchangeRefusal (Nat × PLift (RunsFor P ready before after)) := do
-  let (count, ⟨trace⟩) ← checkTraceFor extra ready before after plan
-  return (count, ⟨TraceFor.runs trace⟩)
-
-def checkScheduleWith (extra : ExchangeRule) (ready : State World.probe) (before after : List LinkedUnit)
-    (plan : Option (List Nat) := scriptFor before after) :
-    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) := do
-  let (count, ⟨runs⟩) ← checkScheduleFor (liftRule (fun _ => True) extra) ready before after plan
-  return (count, ⟨fun w => runs w trivial⟩)
-
-def checkScheduleSteps (ready : State World.probe) (before after : List LinkedUnit)
-    (plan : Option (List Nat) := scriptFor before after) :
-    Except ExchangeRefusal (Nat × PLift (EqualRuns ready before after)) :=
-  checkScheduleWith (fun _ _ _ _ => none) ready before after plan
-
-def checkSchedule (ready : State World.probe) (before after : List LinkedUnit)
-    (plan : Option (List Nat) := scriptFor before after) :
-    Except ExchangeRefusal (PLift (EqualRuns ready before after)) :=
-  (checkScheduleSteps ready before after plan).map Prod.snd
 
 end CoreJS.ExactProjectedSwap
