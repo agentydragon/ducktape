@@ -856,7 +856,7 @@ message Action {
   // The backend's MCP behavior hints; absent when it gives none. Advisory: they shape how a client presents the
   // Action, never what the service allows.
   ToolAnnotations annotations = 6;
-  // Status of Agentplane's tool-schema check. Missing or UNKNOWN never implies enforcement.
+  // Status of Agentplane's tool-schema check. Missing or UNSPECIFIED never implies enforcement.
   InputSchemaValidation input_schema_validation = 7;
   // UNPROFILED means no profile declaration and preserves the Action's existing executor behavior. PROFILED means
   // the caller must select one of allowed_profile_ids, except a sole option is selected implicitly.
@@ -882,7 +882,7 @@ message InputSchemaValidation {
 }
 
 enum InputSchemaValidationStatus {
-  INPUT_SCHEMA_VALIDATION_STATUS_UNKNOWN = 0;
+  INPUT_SCHEMA_VALIDATION_STATUS_UNSPECIFIED = 0;
   INPUT_SCHEMA_VALIDATION_STATUS_ENFORCED = 1;
   INPUT_SCHEMA_VALIDATION_STATUS_NOT_ENFORCED = 2;
 }
