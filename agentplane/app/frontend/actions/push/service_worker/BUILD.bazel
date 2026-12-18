@@ -74,6 +74,7 @@ vitest_test(
         "//:node_modules/@types/node",
         "//:node_modules/vitest",
         "//agentplane/action_service/api/contracts:action_service_pb",
+        "//agentplane/action_service/api/contracts:execution_profile_mode_pb",
         "//agentplane/action_service/api/contracts:operator_action_service_pb",
         "//agentplane/app/frontend/actions/testing:proto_fixtures",
     ],

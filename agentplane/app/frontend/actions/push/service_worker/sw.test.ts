@@ -8,10 +8,10 @@ import { describe, expect, it } from "vitest";
 import {
   ActionState,
   ExecutionProfileSchema,
-  ExecutionProfileMode,
   Verdict as ProtoVerdict,
   type ActionRequest,
 } from "../../../../../action_service/api/contracts/action_service_pb";
+import { ExecutionProfileMode } from "../../../../../action_service/api/contracts/execution_profile_mode_pb";
 import { DecideActionRequestRequestSchema } from "../../../../../action_service/api/contracts/operator_action_service_pb";
 import {
   actionRequest,

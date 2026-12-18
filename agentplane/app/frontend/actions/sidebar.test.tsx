@@ -8,10 +8,10 @@ import { create } from "@bufbuild/protobuf";
 import {
   ActionIdentitySchema,
   ExecutionProfileSchema,
-  ExecutionProfileMode,
   ActionState,
   type ActionRequest,
 } from "../../../action_service/api/contracts/action_service_pb";
+import { ExecutionProfileMode } from "../../../action_service/api/contracts/execution_profile_mode_pb";
 import { ActionsAttentionBar, ActionsSidebarSection } from "./sidebar";
 import { ActionRequestsProvider } from "./requests";
 import { answerApi, mount, request, send, unmountLast } from "./testing/harness";
