@@ -6053,7 +6053,10 @@ lean_library(
 lean_proof_test(
     name = "scalar_joined_axioms_test",
     modules = ["Operations.ScalarJoined"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ScalarJoined.verify"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarJoined.Verified.ofSchedule",
+        "EsmSplit.Approaches.Operations.ScalarJoined.verify",
+    ],
     deps = [":operations_scalar_joined"],
 )
 

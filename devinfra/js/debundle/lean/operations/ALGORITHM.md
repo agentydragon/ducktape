@@ -610,10 +610,12 @@ the batch for placement, installation and original module exports.
 
 Before rename, [ScalarJoined.verify](Operations/ScalarJoined.lean) reinstalls
 the checked readback and runs `ScalarSchedule.check` on the installed
-source and that candidate. Both the evaluator and checkpoint proofs
-come from this check. `FixedLayout.published` ties them to the same
-readback and normal source startup in `ScalarStartup.world` (the admitted
-ECMAScript world) at the final startup display, here empty.
+source and that candidate. `Verified.ofSchedule` uses the witness for
+that linked pair and the reinstallation equality for that tree. It
+transfers the normal source run in `ScalarStartup.world` to the candidate
+at the same display and fuel, both before jobs and after draining them.
+The caller still checks the staged files and proves placement with
+`GraphRealization.Checked.strict`.
 
 At 128 ticks the [test](Operations/ScalarTreeTest.lean) independently
 reads 14 in the probe world and promotes the entry. At one tick the
