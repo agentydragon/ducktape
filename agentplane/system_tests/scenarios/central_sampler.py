@@ -466,18 +466,21 @@ async def pod_exec_session_rebinds_after_sandbox_suspend_resume(
         terminal = await wait_for_turn_status(deployed, session_id, resumed_command_id, event_pb2.TURN_STATUS_COMPLETED)
 
         host_status = await deployed.sampler_session_status(session_id)
-        assert len(resumed_tool_outputs) == 2, (
-            "expected the exec result followed by the Sandbox incarnation notice; "
-            f"resumed_incarnation={resumed.kubernetes_diagnostics.pod.uid!r}, host_status={host_status}, "
-            f"tool_outputs={resumed_tool_outputs!r}"
-        )
-        exec_output, notice_output = resumed_tool_outputs
+        # A rebind before the model call emits a developer notice. During the call
+        # the same notice follows its result as an additional tool output.
+        exec_output, *later_outputs = resumed_tool_outputs
         exec_output_text = "\n".join(exec_output.blocks)
-        notice_output_text = "\n".join(notice_output.blocks)
+        prefix = "The execution Sandbox changed incarnation"
+        notices = [line for line in request.system_text.splitlines() if line.startswith(prefix)]
+        notices.extend("\n".join(output.blocks) for output in later_outputs)
+        assert len(notices) == 1, notices
+        assert notices[0].startswith(
+            f"{prefix} from {previous_incarnation} to {resumed.kubernetes_diagnostics.pod.uid} "
+            f"while retaining Sandbox UID {deployed.sandbox_uid}"
+        ), notices
         assert exec_output_text.startswith("Script completed\n"), exec_output_text
         _, separator, result_json = exec_output_text.partition("Output:\n")
         assert separator, f"exec result omitted the output envelope: {exec_output_text!r}"
-        assert notice_output_text.startswith("The execution Sandbox changed incarnation"), notice_output_text
         result = json.loads(result_json.strip())
         assert result["exit_code"] == 0, result
         assert result["output"].splitlines() == ["before-resume", "after-resume"]
