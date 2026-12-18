@@ -1,0 +1,5 @@
+members:
+  - selector: { binding: { name: seed } }
+  - selector: { binding: { name: alias } }
+  - selector: { binding: { name: write } }
+  - selector: { binding: { name: read } }
