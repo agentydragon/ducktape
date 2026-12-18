@@ -143,7 +143,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode`: stop writing in
         progress (#26364), then reserve, gate `a07ff91c88`.
-  - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`.
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2,
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)

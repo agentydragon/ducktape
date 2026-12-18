@@ -237,10 +237,6 @@ func validHostPort(address string) bool {
 }
 
 func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[string]string, error) {
-	logLevel, err := runtimeLogLevel(f)
-	if err != nil {
-		return Resolved{}, nil, err
-	}
 	sessionReconcileConcurrency := DefaultSessionReconcileConcurrency
 	if f.SessionReconcileConcurrency != nil {
 		sessionReconcileConcurrency = int(f.GetSessionReconcileConcurrency())
@@ -278,7 +274,10 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 	if _, ok := child["CODEX_EXEC_SERVER_URL"]; ok {
 		return Resolved{}, nil, errors.New("CODEX_EXEC_SERVER_URL is owned by Environment Runtime executor configuration")
 	}
-	var claude, codex *harness.LaunchConfig
+	var (
+		claude, codex *harness.LaunchConfig
+		err           error
+	)
 	if c := f.GetClaude(); c != nil {
 		if claude, err = resolveHarness(c.GetBinary(), c.GetBaseUrl(), c.GetTokenEnv(), environ); err != nil {
 			return Resolved{}, nil, err
@@ -325,7 +324,7 @@ func compose(f *envconfig.Configuration, launchPath string) (Resolved, map[strin
 		return Resolved{}, nil, err
 	}
 	config := Resolved{
-		LogLevel:                    logLevel,
+		LogLevel:                    runtimeLogLevel(f),
 		Control:                     f.GetControl(),
 		StateDir:                    f.GetStateDir(),
 		SessionReconcileConcurrency: sessionReconcileConcurrency,
@@ -358,17 +357,10 @@ var zapLevels = map[loglevelpb.LogLevel]zapcore.Level{
 	loglevelpb.LogLevel_LOG_LEVEL_ERROR:   zapcore.ErrorLevel,
 }
 
-// runtimeLogLevel reads runtime_log_level, else the deprecated log_level string; omitted is INFO.
-// CLEANUP(added 2026-12-17): read runtime_log_level alone once log_level is reserved.
-func runtimeLogLevel(f *envconfig.Configuration) (zapcore.Level, error) {
+// runtimeLogLevel reads runtime_log_level; omitted is INFO.
+func runtimeLogLevel(f *envconfig.Configuration) zapcore.Level {
 	if level, ok := zapLevels[f.GetRuntimeLogLevel()]; ok {
-		return level, nil
+		return level
 	}
-	level := zapcore.InfoLevel
-	if f.LogLevel != nil {
-		if err := level.UnmarshalText([]byte(f.GetLogLevel())); err != nil {
-			return level, err
-		}
-	}
-	return level, nil
+	return zapcore.InfoLevel
 }
