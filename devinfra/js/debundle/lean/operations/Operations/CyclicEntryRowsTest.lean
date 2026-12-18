@@ -1,6 +1,8 @@
 module
 
 import Operations.GraphRealization
+import Operations.InertCrossing
+import Operations.ScalarStartup
 public import Operations.ScalarSchedule
 import NativeJs.Input
 
@@ -46,6 +48,15 @@ private def checkPair (pair : CheckedProbePair p q) (expected : List Nat) (block
   let prefixOK := fun n => ScheduleFrontier.scan effect rank {} ((source pair).take n)
   unless prefixOK blocked && !prefixOK (blocked + 1) && (effect blocked).isNone do
     throw s!"expected the first barrier refusal at original row {blocked}"
+
+  if expected == [0,2,1,3,4] then
+    let ⟨witness⟩ ← InertCrossing.check pair
+    let exact := witness.exactLayout [.ecmascript]
+    have _all := exact.allOutcomes
+    let normal ← ScalarStartup.source p []
+    have _normal := ScalarStartup.transfer exact normal (witness.checkpoint _ _ _)
+  else
+    let .error "changed non-inert order" := InertCrossing.check pair | throw "accepted the early seed read"
 
 /-- Relink the files from disk. Read the row names from the linker result, independently
 of the selector verdict and the file order passed to GraphInput. -/
