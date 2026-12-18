@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { runSpec } from "./cli_fixture.mjs";
@@ -170,6 +170,47 @@ test("explicit entry imports cannot reverse registration writes", () => {
     expected: 1,
   });
   assert.match(verdict.reason, /move changes executable source order/);
+});
+
+test("the checked and emitted entry requests preserve registration order", async () => {
+  const fixture = "realizability_registration_order";
+  const options = { ecmascript: true, flags: ["--renames=off"] };
+  const ordered = runSpec(fixture, { ...options, config: "ordered_imports.yaml" });
+  const forward = ["main/state.mjs", "main/first.mjs", "main/second.mjs"];
+  assert.deepEqual(ordered.verdict.checks[0].request.imports["entry.mjs"], forward);
+
+  const { body, sourceText } = ordered.ast("entry.mjs");
+  const requests = body.filter((stmt) => stmt.source);
+  assert.deepEqual(
+    requests.map((stmt) => stmt.source.value),
+    forward.map((name) => "./" + name)
+  );
+  assert.equal((await import(ordered.entry)).state.value, 12);
+  assert.equal((await ordered.importOutput()).state.value, 12);
+
+  const reversed = runSpec(fixture, { ...options, config: "reversed_imports.yaml", expected: 1 });
+  assert.deepEqual(reversed.verdict.batchCheck.request.imports["entry.mjs"], [
+    "main/state.mjs",
+    "main/second.mjs",
+    "main/first.mjs",
+  ]);
+  assert.match(reversed.verdict.reason, /move changes executable source order/);
+
+  // Refusal leaves no output. Swap just the two requests in a copy of the
+  // accepted tree so Node evaluates both writes again in a fresh module graph.
+  const replay = ordered.out + "-reversed";
+  cpSync(ordered.out, replay, { recursive: true });
+  const [, first, second] = requests;
+  const entry = path.join(replay, "entry.mjs");
+  writeFileSync(
+    entry,
+    sourceText.slice(0, first.start) +
+      sourceText.slice(second.start, second.end) +
+      sourceText.slice(first.end, second.start) +
+      sourceText.slice(first.start, first.end) +
+      sourceText.slice(second.end)
+  );
+  assert.equal((await import(entry)).state.value, 21);
 });
 
 test("starting the state owner first cannot repair an original TDZ throw", async () => {
