@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"database/sql"
 	"os"
 	"testing"
 
@@ -246,5 +247,118 @@ func TestTranscriptBackfillRollsBackBrokenChain(t *testing.T) {
 	postgres.Exec(t, db, "UPDATE sampler_context SET item_count=1 WHERE id='head'")
 	if err := Up(t.Context(), db); err != nil {
 		t.Fatalf("resume after repairing the fixture: %v", err)
+	}
+}
+
+func TestOnlineRecipeCaptureAndRestart(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 56)
+	ctx := t.Context()
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES(md5('conversation')::uuid,'responses');
+ INSERT INTO sampler_content(id,kind,payload) VALUES('profile','profile','{}');
+ INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json,
+ provider_step_id,provider_attempt_no,provider_attempt_budget,provider_attempt_lease_until)
+ SELECT id,md5('conversation')::uuid,1,'sampling','{}',id,1,1,now()
+ FROM (SELECT md5(n::text)::uuid AS id FROM generate_series(1,300) n) steps`)
+	advance := func() bool {
+		t.Helper()
+		done, err := recipeTransaction(ctx, db, advanceRecipes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return done
+	}
+	if advance() || advance() {
+		t.Fatal("cut over before scanning the second page")
+	}
+	if n := postgres.Count(t, db, "SELECT count(*) FROM sampler_model_step"); n != 256 {
+		t.Fatalf("first batch = %d", n)
+	}
+	// A writer that reserved a lower queue sequence commits after another
+	// writer and the next batch. A sequence watermark would lose its update.
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Rollback()
+	if _, err = writer.ExecContext(ctx, `UPDATE sampler_intent SET provider_attempt_budget=4
+ WHERE id=(SELECT step_id FROM sampler_model_step ORDER BY step_id LIMIT 1)`); err != nil {
+		t.Fatal(err)
+	}
+	postgres.Exec(t, db, `INSERT INTO sampler_model_request(id,conversation_id,profile_id,projection_key)
+ SELECT step_id,conversation_id,'profile','late' FROM sampler_model_step ORDER BY step_id DESC LIMIT 1`)
+	if advance() {
+		t.Fatal("missed second batch")
+	}
+	if err = writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	// Abort a transaction after it claimed the change. A new Goose invocation
+	// must resume from the last committed cursor and reprocess this queue row.
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err = advanceRecipes(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err = Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, "SELECT count(*) FROM sampler_provider_attempt") != 300 ||
+		postgres.Count(t, db, "SELECT count(*) FROM sampler_model_step WHERE budget=4") != 1 ||
+		postgres.Count(t, db, "SELECT count(*) FROM sampler_request_recipe WHERE projection_key='late'") != 1 {
+		t.Fatal("lost in-flight changes on resume")
+	}
+}
+
+func TestRecipeCutoverRechecksQueue(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	migratetest.UpTo(t, db, schema, 56)
+	ctx := t.Context()
+	for {
+		done, err := recipeTransaction(ctx, db, advanceRecipes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done {
+			break
+		}
+	}
+	postgres.Exec(t, db, `INSERT INTO sampler_conversation(id,api) VALUES(md5('conversation')::uuid,'responses');
+ INSERT INTO sampler_intent(id,conversation_id,generation,effect_kind,request_json,
+ provider_step_id,provider_attempt_no,provider_attempt_budget,provider_attempt_lease_until)
+ VALUES(md5('late')::uuid,md5('conversation')::uuid,1,'sampling','{}',md5('late')::uuid,1,1,now())`)
+	if done, err := recipeTransaction(ctx, db, cutoverRecipes); err != nil || done {
+		t.Fatalf("missed a writer before cutover: %v %v", done, err)
+	}
+	// Simulate a process dying after the switch but before Goose records 57.
+	if err := migrateRecipes(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err := Up(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM sampler_provider_attempt WHERE intent_id=md5('late')::uuid`) != 1 ||
+		postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=57 AND is_applied`) != 1 {
+		t.Fatal("cutover did not survive restart")
+	}
+}
+
+func TestAlreadyAppliedOfflineRecipes(t *testing.T) {
+	db := postgres.Open(t, integrationDatabase.Clone(t))
+	original := schema
+	original.ExcludeNames = nil
+	original.GoMigrations = nil
+	migratetest.UpTo(t, db, original, 57)
+	if err := Up(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+	if postgres.Count(t, db, `SELECT count(*) FROM central_sampler_goose_version WHERE version_id=57 AND is_applied`) != 1 {
+		t.Fatal("repeated an applied migration")
 	}
 }
