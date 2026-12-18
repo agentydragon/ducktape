@@ -219,13 +219,17 @@ def output_for(body: dict, call_id: str) -> list[str]:
 
 
 async def test_pending_action_does_not_block_another_cell(
-    endpoint: Endpoint, config: sampler_config.Settings, action_fixture: ActionFixture, tmp_path: Path
+    database_url: str,
+    endpoint: Endpoint,
+    config: sampler_config.Settings,
+    action_fixture: ActionFixture,
+    tmp_path: Path,
 ) -> None:
     request = create_request(tmp_path)
     request.execution_identity.uid = action_fixture.identity_uid
     marker = f"echo-{uuid4()}"
     command_id = str(uuid4())
-    async with service(with_fields(config, actions=action_fixture.config)) as sampler:
+    async with service(with_fields(config, actions=action_fixture.config), database_url) as sampler:
         await sampler.harness_host.CreateSession(request, timeout=10)
         await submit_input(sampler, request.session_id, command_id, "Run the echo Action.")
         async with await endpoint.next() as exchange:

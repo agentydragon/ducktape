@@ -45,8 +45,7 @@ import (
 )
 
 const (
-	samplerConfigEnv      = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
-	samplerDatabaseURLEnv = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
+	samplerConfigEnv = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
 )
 
 type startupFailure struct {
@@ -98,15 +97,15 @@ func safeErrorType(err error) string {
 	}
 }
 
-func run(ctx context.Context, settings samplersettings.Settings) error {
+func run(ctx context.Context, settings samplersettings.Settings, databaseURL string) error {
 	if settings.PlatformInstructions == nil {
 		slog.Warn("Agentplane platform guidance is not configured; new Sessions retain caller-only instructions")
 	}
-	if err := migrate.Run(ctx, settings.GetDatabaseUrl(), migrations.Up); err != nil {
+	if err := migrate.Run(ctx, databaseURL, migrations.Up); err != nil {
 		return atStartupStage("database_migrations", err)
 	}
 	// Allow session state writes and lease renewals, eight exporter workers, and sixteen RPCs.
-	db, err := postgres.Open(ctx, settings.GetDatabaseUrl(), 2*int(settings.GetMaxLiveSessions())+8+16, 16)
+	db, err := postgres.Open(ctx, databaseURL, 2*int(settings.GetMaxLiveSessions())+8+16, 16)
 	if err != nil {
 		return atStartupStage("service_database", err)
 	}
@@ -135,7 +134,7 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 		}
 		defer registration.Unregister()
 	}
-	hub, err := wakeups.Listen(ctx, settings.GetDatabaseUrl(), sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
+	hub, err := wakeups.Listen(ctx, databaseURL, sessionstore.OutboxChannel, sessionstore.WorkChannel, sessionstore.TurnChannel)
 	if err != nil {
 		return atStartupStage("database_wakeups", err)
 	}
@@ -224,9 +223,9 @@ func run(ctx context.Context, settings samplersettings.Settings) error {
 
 // Journal commands use one connection and must not log credentials from a driver error.
 func openJournalDatabase(ctx context.Context) (*sql.DB, error) {
-	databaseURL := os.Getenv(samplerDatabaseURLEnv)
-	if databaseURL == "" {
-		return nil, fmt.Errorf("%s is required", samplerDatabaseURLEnv)
+	databaseURL, err := samplersettings.DatabaseURL()
+	if err != nil {
+		return nil, err
 	}
 	connectCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -241,7 +240,7 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
-	if handled, err := migrate.RunOnly(ctx, os.Args[1:], samplerDatabaseURLEnv, migrations.Up); handled {
+	if handled, err := migrate.RunOnly(ctx, os.Args[1:], samplersettings.DatabaseURLEnv, migrations.Up); handled {
 		if err != nil {
 			slog.Error("central sampler migration stopped", startupLogAttrs(atStartupStage("migration_only", err))...)
 			os.Exit(1)
@@ -300,11 +299,15 @@ func main() {
 	configuration := flag.String("config", os.Getenv(samplerConfigEnv), "JSON settings path")
 	flag.Parse()
 	settings, err := samplersettings.LoadSettings(*configuration)
+	var databaseURL string
+	if err == nil {
+		databaseURL, err = samplersettings.DatabaseURL()
+	}
 	if err == nil {
 		var shutdownTracing func()
 		shutdownTracing, err = observability.Init(ctx, "central-sampler")
 		if err == nil {
-			err = run(ctx, settings)
+			err = run(ctx, settings, databaseURL)
 			shutdownTracing()
 		} else {
 			err = atStartupStage("tracing", err)

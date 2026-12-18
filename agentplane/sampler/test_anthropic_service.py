@@ -105,7 +105,7 @@ def assert_reconstructed_request(intent: IntentSnapshot, expected: dict[str, Any
 
 @pytest.mark.parametrize("compact", [False, True])
 async def test_anthropic_group_switch_replays_signed_window(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, compact: bool
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, compact: bool
 ) -> None:
     native_config(config)
     config.models["replacement"].CopyFrom(with_fields(config.models[ROUTE], provider_model="claude-next"))
@@ -114,7 +114,7 @@ async def test_anthropic_group_switch_replays_signed_window(
     text_block = {"type": "text", "text": "Saved."}
     expected = [thinking, text_block]
 
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         request.session_id = SESSION_ID
         request.spec.model = ROUTE
@@ -160,10 +160,10 @@ async def test_anthropic_group_switch_replays_signed_window(
 
 @pytest.mark.parametrize("operation", ["partial_exec", "failed_compaction"])
 async def test_anthropic_truncated_stream_retries_without_committing_partial_data(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, operation: str, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, operation: str, tmp_path: Path
 ) -> None:
     config = native_config(config)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         request.session_id = SESSION_ID
         request.spec.model = ROUTE

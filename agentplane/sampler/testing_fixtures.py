@@ -43,13 +43,9 @@ async def endpoint() -> AsyncIterator[Endpoint]:
 
 
 @pytest.fixture
-def config(
-    database_url: str, endpoint: Endpoint, execution_target: str, codex_binary: str, code_mode_host: str
-) -> config_pb2.Settings:
+def config(endpoint: Endpoint, execution_target: str, codex_binary: str, code_mode_host: str) -> config_pb2.Settings:
     """Settings that sample from `endpoint` and execute through the shared adapter."""
-    return settings(
-        database_url, endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-    )
+    return settings(endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
 
 
 @pytest.fixture

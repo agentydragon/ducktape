@@ -58,7 +58,7 @@ def with_json_exec(config: config_pb2.Settings, dialect: Literal["lite", "standa
 
 
 async def test_flat_model_routes_enforce_effort_and_session_contract(
-    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
     test_model = config.models["test-model"]
     config.models["restricted-model"].CopyFrom(with_fields(test_model, reasoning_efforts=["high"]))
@@ -74,7 +74,7 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
             exec_encoding="json",
         )
     )
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         request.spec.model = "unknown-model"
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
@@ -141,9 +141,9 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
 
 
 async def test_session_store_survives_idle_turns_and_is_separate_between_sessions(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         first = create_request(tmp_path)
         second = create_request(tmp_path)
         second.session_id = "ad901ef2-5cf6-443a-b456-f15fa74c9b07"
@@ -178,7 +178,7 @@ async def test_session_store_survives_idle_turns_and_is_separate_between_session
 
 
 async def test_api_wait_stdin_queue_compaction_and_restart(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     sampled_inputs: list[list[dict[str, Any]]] = []
 
@@ -189,7 +189,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
             assert items[: len(previous)] == previous
         sampled_inputs.append(items)
 
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         opened = await stub.harness_host.CreateSession(create_request(tmp_path), timeout=10)
         assert opened.attached.session_id == SESSION_ID
         request = harness_host_pb2.SubmitInputRequest(
@@ -313,7 +313,7 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
             timeout_s=10,
         )
     # Independent runtime instance resumes canonical context and idempotent receipts.
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         assert await stub.harness_host.SubmitInput(request, timeout=10) == first
         await submit_input(stub, session_id=SESSION_ID, command_id="after", text="After compaction")
         async with await endpoint.next() as exchange:
@@ -340,9 +340,9 @@ async def test_api_wait_stdin_queue_compaction_and_restart(
 
 
 async def test_interrupt_streaming_evidence_and_service_svid_admission(
-    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(create_request(tmp_path), timeout=10)
         with pytest.raises(grpc.aio.AioRpcError) as error:
             await stub.admin.Compact(
@@ -373,9 +373,9 @@ async def test_interrupt_streaming_evidence_and_service_svid_admission(
 
 
 async def test_nested_command_inherits_executor_environment(
-    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="env", text="Show the environment.")
@@ -399,10 +399,10 @@ async def test_nested_command_inherits_executor_environment(
 
 
 async def test_reasoning_summaries_are_requested_and_reach_history(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="think", text="Think, then answer.")
         async with await endpoint.next() as exchange:
@@ -431,11 +431,11 @@ async def test_reasoning_summaries_are_requested_and_reach_history(
 
 
 async def test_extra_headers_reach_provider_and_persist_in_request(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     extra = {"x-codex-exclude": "tools,usage.attribution", "provider-option": "a b"}
     config.models["test-model"].extra_headers.update(extra)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="headers", text="Reply briefly.")
@@ -456,13 +456,13 @@ async def test_extra_headers_reach_provider_and_persist_in_request(
 
 
 async def test_restart_abandons_cut_provider_request_and_resamples(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     # Exercise the forced drain deadline; 16 seconds is the smallest budget a 1-second drain allows.
     config.shutdown_drain.FromSeconds(1)
     config.shutdown_budget.FromSeconds(16)
     async with AsyncExitStack() as active:
-        stub = await active.enter_async_context(service(config))
+        stub = await active.enter_async_context(service(config, database_url))
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
         command = harness_host_pb2.SubmitInputRequest(
@@ -476,7 +476,7 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
             intent_id = intents[0].id
             await active.aclose()
     config.models["test-model"].extra_headers["x-codex-exclude"] = "tools,usage.attribution"
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         # The successor abandons the cut request without committing its stream and samples
         # again; the abandoned request itself is never re-sent.
         async with await endpoint.next() as exchange:
@@ -497,9 +497,14 @@ async def test_restart_abandons_cut_provider_request_and_resamples(
 
 
 async def test_interrupt_admission_survives_unavailable_executor(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, executor_server: ExecutorServer, tmp_path: Path
+    database_url: str,
+    endpoint: Endpoint,
+    config: config_pb2.Settings,
+    store: Store,
+    executor_server: ExecutorServer,
+    tmp_path: Path,
 ) -> None:
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="remote", text="Start a supervised process")
@@ -553,10 +558,10 @@ async def test_interrupt_admission_survives_unavailable_executor(
 
 
 async def test_restart_settles_live_javascript_and_continues(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="yielded", text="Retain a live JS cell")
         async with await endpoint.next() as exchange:
@@ -574,7 +579,7 @@ async def test_restart_settles_live_javascript_and_continues(
             assert "Script running with cell ID" in json.dumps(exchange.request.body)
             await exchange.send(*response_stream([Message("cell remains live")], model="test-model").events)
         await turn_completed(stub, SESSION_ID, "yielded")
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         # The new host cannot reconstruct the cell; the resident driver that picks the Session
         # up abandons it with a recorded loss and the Session stays usable.
         await follow_until(
@@ -598,11 +603,11 @@ async def test_restart_settles_live_javascript_and_continues(
 
 
 async def test_exited_process_with_open_output_yields_and_preserves_late_output(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     release = tmp_path / "release-late-output"
     request = create_request(tmp_path)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         try:
             await stub.harness_host.CreateSession(request, timeout=10)
             await submit_input(
@@ -669,14 +674,14 @@ async def test_exited_process_with_open_output_yields_and_preserves_late_output(
 
 
 async def test_unpolled_process_exit_releases_capacity_and_retains_output(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     config.max_live_sessions = 1
     release = tmp_path / "release-process"
     request = create_request(tmp_path)
     second = create_request(tmp_path)
     second.session_id = "11111111-1111-4111-8111-111111111111"
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         for session in (request, second):
             await stub.harness_host.CreateSession(session, timeout=10)
         await submit_input(
@@ -756,12 +761,12 @@ def tool_outputs(body: dict[str, Any]) -> list[tuple[str, list[str]]]:
 
 
 async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
     release = tmp_path / "release-unknown-custom-process"
     process_id: int | None = None
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="unknown-custom", text="Continue after an unknown tool."
@@ -857,6 +862,7 @@ async def test_unknown_custom_call_returns_failure_and_preserves_live_state(
 @pytest.mark.parametrize("dialect", ["lite", "standard"])
 @pytest.mark.parametrize("function_name", ["missing_function", "wait"])
 async def test_unknown_json_function_call_returns_function_output(
+    database_url: str,
     endpoint: Endpoint,
     config: config_pb2.Settings,
     store: Store,
@@ -867,7 +873,7 @@ async def test_unknown_json_function_call_returns_function_output(
     config = with_json_exec(config, dialect)
     request = create_request(tmp_path)
     request.spec.reasoning_effort = ""
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub,
@@ -924,7 +930,7 @@ def chat_completion(reply: str, *, tokens: int = 12, reasoning: str = "") -> tup
 
 @pytest.mark.parametrize("compact", [False, True])
 async def test_chat_completions_tool_round_trip(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, compact: bool
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, compact: bool
 ) -> None:
     config.models["test-model"].CopyFrom(
         config_pb2.Model(
@@ -953,7 +959,7 @@ async def test_chat_completions_tool_round_trip(
     user_text = "Use the tool. " * 100 if compact else "Use the tool."
     reasoning = "Think through the tool call."
     public_progress = "Checking the result."
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="chat", text=user_text)
         call_chunk = {
@@ -1114,6 +1120,7 @@ async def test_chat_completions_tool_round_trip(
 
 @pytest.mark.parametrize("case", ["manual", "automatic", "overlong_input", "context_limit"])
 async def test_chat_completions_compaction(
+    database_url: str,
     endpoint: Endpoint,
     config: config_pb2.Settings,
     store: Store,
@@ -1149,7 +1156,7 @@ async def test_chat_completions_compaction(
     old_answer = "old answer " * 32
     old_reasoning = "Reasoning from the older prefix."
     recent = "Long user request. " * 300 if overlong else "Keep this request verbatim."
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="old", text=old)
         async with await endpoint.next() as exchange:
@@ -1241,13 +1248,17 @@ async def test_chat_completions_compaction(
 
 @pytest.mark.parametrize("dialect", ["lite", "standard"])
 async def test_json_exec_runs_shell_resumes_and_recovers(
-    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path, dialect: Literal["lite", "standard"]
+    database_url: str,
+    endpoint: Endpoint,
+    config: config_pb2.Settings,
+    tmp_path: Path,
+    dialect: Literal["lite", "standard"],
 ) -> None:
     config = with_json_exec(config, dialect)
     Image.new("RGB", (1, 1), (255, 0, 0)).save(tmp_path / "small.png")
     request = create_request(tmp_path)
     request.spec.reasoning_effort = ""
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="standard-json", text="Run a shell command.")
 
@@ -1427,10 +1438,10 @@ async def test_json_exec_runs_shell_resumes_and_recovers(
 
 
 async def test_notify_outputs_follow_the_step_that_emitted_them(
-    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="notify", text="Notify from cells.")
         async with await endpoint.next() as exchange:
@@ -1479,12 +1490,12 @@ async def test_notify_outputs_follow_the_step_that_emitted_them(
 
 
 async def test_interrupt_preserves_another_sessions_live_command(
-    endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, tmp_path: Path
 ) -> None:
     first = create_request(tmp_path)
     second = create_request(tmp_path)
     second.session_id = "ad901ef2-5cf6-443a-b456-f15fa74c9b07"
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         for request in (first, second):
             await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=first.session_id, command_id="first", text="Start a long cell.")
@@ -1530,10 +1541,10 @@ async def test_interrupt_preserves_another_sessions_live_command(
 
 
 async def test_interrupt_discards_queued_notify_output(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(
             stub, session_id=request.session_id, command_id="interrupted", text="Notify, then get interrupted."
@@ -1574,7 +1585,7 @@ async def test_interrupt_discards_queued_notify_output(
 
 
 async def test_view_image_reads_executor_file_and_prepares_cell_image(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     oversized = io.BytesIO()
     Image.new("RGB", (3000, 1000), (255, 0, 0)).save(oversized, format="PNG")
@@ -1594,7 +1605,7 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
         }
         """
     )
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="view-image", text="Look at the image.")
@@ -1620,10 +1631,10 @@ async def test_view_image_reads_executor_file_and_prepares_cell_image(
 
 
 async def test_input_yields_a_running_cell_and_joins_the_turn(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     request = create_request(tmp_path)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         await stub.harness_host.CreateSession(request, timeout=10)
         await submit_input(stub, session_id=request.session_id, command_id="steered", text="Run a long cell.")
         async with await endpoint.next() as exchange:

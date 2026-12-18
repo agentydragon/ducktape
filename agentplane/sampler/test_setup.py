@@ -56,9 +56,7 @@ async def test_setup_runs_at_open_and_gates_queued_sampling(
     gate = tmp_path / "release"
     os.mkfifo(gate)
     async with SetupEndpoint(workspace / "complete") as endpoint:
-        config = settings(
-            database_url, endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-        )
+        config = settings(endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
         request = create_request(workspace)
         request.setup_script = dedent(f"""\
             printf x >> attempts
@@ -68,7 +66,7 @@ async def test_setup_runs_at_open_and_gates_queued_sampling(
             pwd > setup-cwd
             printf done > complete
             """)
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             opened = await stub.harness_host.CreateSession(request, timeout=10)
             assert opened.attached.setup_state == session_pb2.SETUP_STATE_RUNNING
             await through_event(stub, request.session_id, "setup_output")
@@ -100,7 +98,7 @@ async def test_setup_runs_at_open_and_gates_queued_sampling(
             assert finished < started
             assert sum(event.HasField("setup_started") for event in events) == 1
             assert await stub.harness_host.SubmitInput(command, timeout=10) == admission
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             reopened = await stub.harness_host.CreateSession(request, timeout=10)
             assert reopened.attached.setup_state == session_pb2.SETUP_STATE_SUCCEEDED
             events = await recorded_events(stub, request.session_id)
@@ -119,18 +117,16 @@ async def test_failed_setup_remains_terminal_after_reopen(
     database_url: str, execution_target: str, codex_binary: str, code_mode_host: str, tmp_path: Path, failure: str
 ) -> None:
     async with SetupEndpoint(tmp_path / "unreachable") as endpoint:
-        config = settings(
-            database_url, endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-        )
+        config = settings(endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
         request = create_request(tmp_path)
         request.setup_script = f"printf x >> attempts\n{failure}\nprintf done > unreachable\n"
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             await stub.harness_host.CreateSession(request, timeout=10)
             events = await through_event(stub, request.session_id, "setup_finished")
             assert events[-1].setup_finished.exit_code != 0
             if failure == "exit 23":
                 assert events[-1].setup_finished.exit_code == 23
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             reopened = await stub.harness_host.CreateSession(request, timeout=10)
             assert reopened.attached.setup_state == session_pb2.SETUP_STATE_FAILED
             snapshot = await stub.store.get_session(request.session_id)
@@ -155,9 +151,7 @@ async def test_restart_during_setup_interrupts_without_replaying_effects(
     gate = tmp_path / "never-release"
     os.mkfifo(gate)
     async with SetupEndpoint(tmp_path / "unreachable") as endpoint:
-        config = settings(
-            database_url, endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir()
-        )
+        config = settings(endpoint.origin, execution_target, codex_binary, code_mode_host, undeclared_outputs_dir())
         # Exercise the drain-deadline fallback; 16 seconds is the smallest budget a 1-second drain allows.
         config.shutdown_drain.FromSeconds(1)
         config.shutdown_budget.FromSeconds(16)
@@ -168,14 +162,14 @@ async def test_restart_during_setup_interrupts_without_replaying_effects(
             cat {shlex.quote(str(gate))} >/dev/null
             printf done > unreachable
             """)
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             await stub.harness_host.CreateSession(request, timeout=10)
             await through_event(stub, request.session_id, "setup_output")
             command = harness_host_pb2.SubmitInputRequest(
                 session_id=request.session_id, command_id="waiting-for-setup", text="Never sample this input."
             )
             receipt = await stub.harness_host.SubmitInput(command, timeout=10)
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             await through_event(stub, request.session_id, "setup_interrupted")
             reopened = await stub.harness_host.CreateSession(request, timeout=10)
             assert reopened.attached.setup_state == session_pb2.SETUP_STATE_INTERRUPTED
@@ -191,10 +185,12 @@ async def test_restart_during_setup_interrupts_without_replaying_effects(
             assert endpoint.requests == 0
 
 
-async def test_setup_script_limit_counts_utf8_bytes(config: config_pb2.Settings, tmp_path: Path) -> None:
+async def test_setup_script_limit_counts_utf8_bytes(
+    database_url: str, config: config_pb2.Settings, tmp_path: Path
+) -> None:
     request = create_request(tmp_path)
     request.setup_script = "#" + "λ" * 32768 + "\n"
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         with pytest.raises(grpc.aio.AioRpcError) as rejected:
             await stub.harness_host.CreateSession(request, timeout=10)
         assert rejected.value.code() == grpc.StatusCode.INVALID_ARGUMENT

@@ -6,7 +6,7 @@ NAME = "central-sampler"
 HEALTH_PORT = 8081
 PORT = 8083
 CONFIG_FILE_ENV = "AGENTPLANE_CENTRAL_SAMPLER_CONFIG"
-# Overrides the settings file's database_url.
+# The Sampler's only database URL source; the settings file has none.
 DATABASE_URL_ENV = "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL"
 
 

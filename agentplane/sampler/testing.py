@@ -73,7 +73,6 @@ class Endpoint(ModelEndpoint[Request]):
 
 
 def settings(
-    database_url: str,
     endpoint: str,
     executor_target: str | None,
     codex_binary: str,
@@ -86,7 +85,6 @@ def settings(
 ) -> config_pb2.Settings:
     return config_pb2.Settings(
         environment_namespace="test",
-        database_url=database_url,
         listen_tls=peertls_config_pb2.ServerTLSListener(
             listen="127.0.0.1:0",
             cert_file="/fixture/tls.crt",
@@ -156,12 +154,12 @@ def create_request(cwd: Path) -> harness_host_pb2.CreateSessionRequest:
 
 
 @asynccontextmanager
-async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncIterator[SamplerTestClient]:
+async def go_sampler(
+    config: config_pb2.Settings, directory: Path, database_url: str
+) -> AsyncIterator[SamplerTestClient]:
     """Run the Go binary with a verified service-SVID application listener."""
     await asyncio.to_thread(directory.mkdir, parents=True, exist_ok=True)
     binary = Runfiles.CreateOrRaise().root() / "ducktape/agentplane/sampler/cmd/main_bin_/main_bin"
-    if not config.database_url:
-        raise ValueError("system-test sampler settings require database_url")
     with (
         listen_tcp() as health_listener,
         listen_tcp() as bound,
@@ -186,7 +184,6 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
         )
         fd = bound.socket.fileno()
         values = json_format.MessageToDict(config, preserving_proto_field_name=True)
-        values["database_url"] = go_postgres_url(config.database_url)
         values["health_listen"] = f"fd:{health_fd}"
         values["listen_tls"] = {
             "listen": f"fd:{fd}",
@@ -210,10 +207,13 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
         config_path = directory / "sampler-config.json"
         config_path.write_text(json.dumps(values))
         async with (
-            postgres_async_engine(config.database_url) as engine,
+            postgres_async_engine(database_url) as engine,
             go_process(
                 binary,
-                env={"AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path)},
+                env={
+                    "AGENTPLANE_CENTRAL_SAMPLER_CONFIG": str(config_path),
+                    "AGENTPLANE_CENTRAL_SAMPLER_DATABASE_URL": go_postgres_url(database_url),
+                },
                 stderr=directory / "sampler.log",
                 readiness=GrpcHealth(port=health_port),
                 # After TERM the sampler lets a turn still waiting on its provider drain, then cleans up,
@@ -245,8 +245,8 @@ async def go_sampler(config: config_pb2.Settings, directory: Path) -> AsyncItera
 
 
 @asynccontextmanager
-async def service(config: config_pb2.Settings) -> AsyncIterator[SamplerTestClient]:
-    async with go_sampler(config, Path(config.logs) / ("go-sampler-" + uuid4().hex)) as stub:
+async def service(config: config_pb2.Settings, database_url: str) -> AsyncIterator[SamplerTestClient]:
+    async with go_sampler(config, Path(config.logs) / ("go-sampler-" + uuid4().hex), database_url) as stub:
         yield stub
 
 

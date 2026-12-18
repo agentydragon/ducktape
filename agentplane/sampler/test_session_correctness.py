@@ -243,9 +243,9 @@ async def assert_lost_start_ack_settled(proxy: ExecutorProxy, store: Store, mark
 
 @pytest.mark.parametrize("failure", ["permanent", "failed", "429", "503", "partial", "invalid_wait"])
 async def test_turn_outcomes_preserve_safe_continuation(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, failure: str
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path, failure: str
 ) -> None:
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request)
         await submit_input(stub, session_id=request.session_id, command_id="first", text="Start", timeout_s=None)
@@ -347,12 +347,17 @@ async def test_turn_outcomes_preserve_safe_continuation(
 
 
 async def test_lost_process_read_reply_resumes_same_process_and_cursor(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
+    database_url: str,
+    endpoint: Endpoint,
+    config: config_pb2.Settings,
+    store: Store,
+    execution_target: str,
+    tmp_path: Path,
 ) -> None:
     output = "RECOVERED_PROCESS_OUTPUT"
     async with faulting_executor_proxy(execution_target, drop="read", marker=output) as proxy:
         config.insecure_localtest_direct_executor.target = proxy.url
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
             await submit_input(
@@ -388,7 +393,12 @@ async def test_lost_process_read_reply_resumes_same_process_and_cursor(
 
 
 async def test_lost_process_read_after_observed_output_is_catchable_without_replay(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
+    database_url: str,
+    endpoint: Endpoint,
+    config: config_pb2.Settings,
+    store: Store,
+    execution_target: str,
+    tmp_path: Path,
 ) -> None:
     observed_output = "OBSERVED_BEFORE_FAILURE"
     lost_output = "FAULT_PAGE_MARKER"
@@ -402,7 +412,7 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
         execution_target, drop="read", marker=lost_output, drop_count=2, prior_output_marker=observed_output
     ) as proxy:
         config.insecure_localtest_direct_executor.target = proxy.url
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
             await submit_input(
@@ -500,12 +510,17 @@ async def test_lost_process_read_after_observed_output_is_catchable_without_repl
 
 
 async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
+    database_url: str,
+    endpoint: Endpoint,
+    config: config_pb2.Settings,
+    store: Store,
+    execution_target: str,
+    tmp_path: Path,
 ) -> None:
     output = "START_EFFECT_OBSERVED"
     async with faulting_executor_proxy(execution_target, drop="start", marker=output) as proxy:
         config.insecure_localtest_direct_executor.target = proxy.url
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
             await submit_input(
@@ -546,13 +561,18 @@ async def test_lost_process_start_ack_rejects_tool_and_caught_call_continues(
 
 
 async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, execution_target: str, tmp_path: Path
+    database_url: str,
+    endpoint: Endpoint,
+    config: config_pb2.Settings,
+    store: Store,
+    execution_target: str,
+    tmp_path: Path,
 ) -> None:
     marker = "APPLY_PATCH_EFFECT_OBSERVED"
     patch = "*** Begin Patch\n*** Add File: applied.txt\n+" + marker + "\n*** End Patch"
     async with faulting_executor_proxy(execution_target, drop="start", marker=marker) as proxy:
         config.insecure_localtest_direct_executor.target = proxy.url
-        async with service(config) as stub:
+        async with service(config, database_url) as stub:
             request = create_request(tmp_path)
             await stub.harness_host.CreateSession(request)
             await submit_input(
@@ -601,13 +621,13 @@ async def test_uncaught_lost_apply_patch_ack_reaches_model_and_thread_continues(
 
 
 async def test_host_loss_settles_and_resets_javascript_session(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     host_logs = undeclared_outputs_dir() / "recovery-host-loss"
     # Isolate this service's host so the test can deliberately terminate it without
     # affecting another test's shared fixture or host process.
     config.logs = str(host_logs)
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request)
         await submit_input(
@@ -680,7 +700,7 @@ async def test_host_loss_settles_and_resets_javascript_session(
 
 
 async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
-    endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
+    database_url: str, endpoint: Endpoint, config: config_pb2.Settings, store: Store, tmp_path: Path
 ) -> None:
     release = tmp_path / "release-background-process"
     sampled_inputs: list[list[dict[str, Any]]] = []
@@ -697,7 +717,7 @@ async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
         return output
 
     config = with_fields(config, models={"test-model": with_fields(config.models["test-model"], exec_encoding="json")})
-    async with service(config) as stub:
+    async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request)
         await submit_input(
