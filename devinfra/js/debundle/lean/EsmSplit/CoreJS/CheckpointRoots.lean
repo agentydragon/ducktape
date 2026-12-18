@@ -1,5 +1,6 @@
 module
 
+public import EsmSplit.CoreJS.Runtime.HostInteraction
 public import EsmSplit.CoreJS.VisibleFrame
 
 @[expose] public section
@@ -13,6 +14,24 @@ structure CheckpointRoots {W : World} (A : HeapNode → Prop) (s : State W) : Pr
   errors : ∀ v ∈ s.microtaskErrors, SafeVal A v
 
 variable {W : World} {A : HeapNode → Prop} {s : State W} {hidden : Addr}
+
+/-- A host enqueue retains only the decoded callback. Recover its roots
+from the incoming handle table, before dispatching any pending work. -/
+theorem CheckpointRoots.enqueueMicrotask {cells call construct code callback reply t}
+    (roots : CheckpointRoots A s) (access : Access cells A s)
+    (ran : perform call construct code cells (.enqueueMicrotask callback) s = .ok reply t) :
+    CheckpointRoots A t ∧ Access cells A t := by
+  rcases access.decode callback with ⟨v, decoded, safe⟩ | ⟨_, stopped⟩
+  case inr => simp [perform, M.bind_apply, stopped] at ran
+  simp only [perform, M.bind_apply, decoded] at ran
+  cases ran
+  refine ⟨⟨?_, roots.errors⟩, access.withCheckpoint _ _⟩
+  intro job mem
+  change job ∈ s.jobs ++ [Job.microtask v].toArray at mem
+  have member : job ∈ s.jobs ∨ job = Job.microtask v := by simpa using mem
+  rcases member with old | rfl
+  · exact roots.queued job old
+  · exact safe
 
 /-- Dispatch removes the head before the handler starts. All other
 roots, including earlier reports, are still admitted. -/

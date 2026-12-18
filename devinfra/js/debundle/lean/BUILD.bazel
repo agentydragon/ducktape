@@ -1997,6 +1997,7 @@ lean_proof_test(
     required_theorems = [
         "CoreJS.accessOk_iff",
         "CoreJS.Access.assign",
+        "CoreJS.Access.decode",
         "CoreJS.Access.withCheckpoint",
         "CoreJS.Access.world",
         "CoreJS.existsUnusedRegion",
@@ -4914,13 +4915,17 @@ lean_library(
     name = "corejs_checkpoint_roots",
     srcs = ["EsmSplit/CoreJS/CheckpointRoots.lean"],
     module_system = True,
-    deps = [":corejs_visible_frame"],
+    deps = [
+        ":corejs_runtime_host_interaction",
+        ":corejs_visible_frame",
+    ],
 )
 
 lean_proof_test(
     name = "corejs_checkpoint_roots_axioms_test",
     modules = ["EsmSplit.CoreJS.CheckpointRoots"],
     required_theorems = [
+        "CoreJS.CheckpointRoots.enqueueMicrotask",
         "CoreJS.CheckpointRoots.extend",
         "CoreJS.CheckpointRoots.pop",
         "CoreJS.CheckpointRoots.visible",
