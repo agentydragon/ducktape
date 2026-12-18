@@ -106,7 +106,8 @@ func TestRuntimeContinuesPreviousResponseWithOnlyNewItems(t *testing.T) {
 	}
 	waitProviderCommandOutcome(t, store, session.ID, "third-fixture-command", samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 	var attempts int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT max(provider_attempt_no) FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind=$2`,
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT max(a.attempt_no) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
+		WHERE s.command_id=$1 AND s.kind=$2`,
 		"third-fixture-command", string(sessionstore.IntentSampling)).Scan(&attempts); err != nil {
 		t.Fatal(err)
 	}
