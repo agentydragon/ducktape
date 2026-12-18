@@ -19,8 +19,10 @@ def decode (files : List (String × List Nat × String)) : Except String Program
     ({ name := path, imports := [], exports := [], body := ordinals.map fun i => (i, .expr .undef) } : CoreJS.Module)
   ConstructedOutput.decodeConstructedOutput (.ofList parsed) ⟨"main.mjs", modules⟩
 
+def sourceText := "const a = 2; const b = 3; const c = 9; export const result = a + b + c;"
+
 def sourceProgram : Except String Program :=
-  decode [("main.mjs", [0,1,2,3], "const a = 2; const b = 3; const c = 9; export const result = a + b + c;")]
+  decode [("main.mjs", [0,1,2,3], sourceText)]
 
 def targetProgram (redirect := false) : Except String Program :=
   let names := if redirect then "c as a, c" else "a, c"

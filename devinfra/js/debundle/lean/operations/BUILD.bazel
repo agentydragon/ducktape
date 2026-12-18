@@ -5961,6 +5961,36 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_scalar_tree",
+    testonly = True,
+    srcs = ["Operations/ScalarTree.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "scalar_tree_test",
+    src = "Operations/ScalarTreeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_scalar_tree",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_tree_axioms_test",
+    modules = ["Operations.ScalarTree"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ScalarTree.realized"],
+    deps = [":operations_scalar_tree"],
+)
+
+lean_library(
     name = "operations_fixed_layout_contract",
     testonly = True,
     srcs = ["Operations/FixedLayoutContract.lean"],
