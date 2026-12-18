@@ -42,20 +42,21 @@ private def withoutIdentifierSpans (program : ESTree.Program) : ESTree.Program :
     return { top with item }
   return { program with body }
 
-private def parsedNative (resolved : NativeJs.ResolvedProgram) (identifierSpans : Bool)
-    (constructorOffsets : Option (Array Nat) := none) : ParsedModule :=
-  { program := if identifierSpans then withoutIdentifierSpans resolved.program else resolved.program
-    writtenImports := some resolved.writtenImports.toList
-    constructorOffsets
-    resolvedWithSpans := if identifierSpans then some resolved else none }
+private def readNative (path : System.FilePath) (collectConstructorOffsets : Bool)
+    (identifierSpans := false) : IO (NativeJs.ResolvedProgram × Option (Array Nat)) := do
+  if collectConstructorOffsets then
+    let parsed ← NativeJs.readModuleWithConstructorOffsets path identifierSpans
+    return (parsed.resolved, some parsed.constructorOffsets)
+  return (← NativeJs.readModule path identifierSpans, none)
 
 def loadModule (path : System.FilePath) (collectConstructorOffsets := false)
     (identifierSpans := false) : IO ParsedModule := do
-  if collectConstructorOffsets then
-    let parsed ← NativeJs.readModuleWithConstructorOffsets path identifierSpans
-    return parsedNative parsed.resolved identifierSpans (some parsed.constructorOffsets)
-  let resolved ← NativeJs.readModule path identifierSpans
-  return parsedNative resolved identifierSpans
+  let (resolved, constructorOffsets) ← readNative path collectConstructorOffsets identifierSpans
+  return {
+    program := if identifierSpans then withoutIdentifierSpans resolved.program else resolved.program
+    writtenImports := some resolved.writtenImports.toList
+    constructorOffsets
+    resolvedWithSpans := if identifierSpans then some resolved else none }
 
 private def readProviders (root : System.FilePath) (requests : Array String)
     (read : System.FilePath → IO α) : IO (Std.TreeMap String α) := do
@@ -175,12 +176,7 @@ private def compareDirectory
         | true, true, _ => pure ({ program := planned, writtenImports := #[] }, none)
         | true, false, some written => pure ({ program := planned, writtenImports := written.toArray }, none)
         | true, false, none => pure (← IO.ofExcept (NativeJs.resolveSource part.source), none)
-        | false, _, _ =>
-          if collectConstructorOffsets then
-            let parsed ← NativeJs.readModuleWithConstructorOffsets path
-            pure (parsed.resolved, some parsed.constructorOffsets)
-          else
-            pure (← NativeJs.readModule path, none)
+        | false, _, _ => readNative path collectConstructorOffsets
       let program ← match original with
         | some original =>
           IO.ofExcept <| (ESTree.OutputCheck.checkLeading planned parsed.program (part.leading.getD name #[])).mapError
