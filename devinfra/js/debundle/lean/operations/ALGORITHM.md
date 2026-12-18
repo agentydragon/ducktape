@@ -906,6 +906,12 @@ exports and motion fail, inspection can report an export mismatch while
 production reports the motion refusal first. Only successful inspection
 guarantees that resuming gives the same verdict as the ordinary check.
 
+Use `BatchAttempt.parts` to inspect owners, renames and effective import
+declarations before resuming. `inspectBatch_parts` proves that these parts
+produce the inspected program and came from the batch planner with the
+supplied retention flag. This includes the last declaration for each
+module, even when it replaces an earlier list with an empty one.
+
 [BatchAttemptTest](Operations/BatchAttemptTest.lean) changes just the order
 of two requests. Both layouts reach inspection; only one keeps the first
 potentially throwing read in place. An explicit empty list fails earlier.
