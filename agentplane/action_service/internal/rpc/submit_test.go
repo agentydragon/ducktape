@@ -111,7 +111,7 @@ func TestPolicyMatchesTheResolvedProfileAndArguments(t *testing.T) {
 sessions:
   title: Session controls
   description: Queued Session changes
-  executor: {kind: session_dispatcher, description: Session Dispatcher}
+  executor: {executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER, description: Session Dispatcher}
   actions:
     change: {description: Choose an authority, allowed_profiles: [caller, service]}
     single: {description: Use the configured authority, allowed_profiles: [caller]}
@@ -487,7 +487,7 @@ func TestTheHTTPFacadeSubmits(t *testing.T) {
 
 // A schema evaluation timeout is a service failure, not a claim that the caller supplied invalid input.
 func TestSubmitReportsPatternEvaluationFailureAsUnavailable(t *testing.T) {
-	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"kind":"mcp","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object","properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}}}}}`
+	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object","properties":{"value":{"not":{"pattern":"^(?=a)(a+)+$"}}}}}}}}`
 	s := serveWith(t, newCatalog(t, definitions))
 	request := envelope(t, "test-pattern-timeout", "test-group", "test-action", map[string]any{"value": strings.Repeat("a", 96) + "!"})
 	_, err := s.submitAs(t, callerCertificate, request)
@@ -499,7 +499,7 @@ func TestSubmitReportsPatternEvaluationFailureAsUnavailable(t *testing.T) {
 
 // A failed first policy must not fall through to an otherwise approving later rule.
 func TestPolicyEvaluationFailureStopsLaterAutoApproval(t *testing.T) {
-	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"kind":"mcp","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object"}}}}}`
+	const definitions = `{"test-group":{"title":"t","description":"d","executor":{"executor_kind":"EXECUTOR_KIND_MCP","description":"e"},"actions":{"test-action":{"description":"d","input_schema":{"type":"object"}}}}}`
 	s := serveWith(t, newCatalog(t, definitions))
 	s.bind(t, actionPolicy(policyapi.ActionPolicy{
 		Type: "argument_schema", Actions: map[string]policyapi.ActionNames{"test-group": {"test-action"}},

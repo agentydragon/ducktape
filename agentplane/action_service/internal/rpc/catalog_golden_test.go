@@ -109,8 +109,8 @@ func TestServiceDiscoveryFollowsConfiguredKind(t *testing.T) {
 		groups, err := parseCatalog(fmt.Sprintf(`%s:
   title: Service
   description: Service actions
-  executor: {kind: %s, description: RPC}
-`, key, executorKindNames[want]))
+  executor: {executor_kind: %s, description: RPC}
+`, key, want))
 		if err != nil {
 			t.Fatal(err)
 		}

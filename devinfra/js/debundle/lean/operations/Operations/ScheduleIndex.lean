@@ -1,0 +1,158 @@
+module
+
+public import Operations.ScheduleFrontier
+
+/-! The caller supplies occurrence keys in both actual schedules, plus a
+proposed slot bijection. Only dense slots index arrays. Keys do not
+certify which linked rows or footprints the caller attached to them. -/
+
+public section
+
+namespace ScheduleFrontier
+
+structure ScheduleIndex where
+  sourceKeys : Array Nat
+  targetKeys : Array Nat
+  forward : Array Nat
+  inverse : Array Nat
+
+namespace ScheduleIndex
+
+abbrev source (x : ScheduleIndex) := List.range x.sourceKeys.size
+abbrev target (x : ScheduleIndex) := x.inverse.toList
+
+/-- The default is irrelevant: both directions require in-bounds slots. -/
+@[expose] def slot (xs : Array Nat) (i : Nat) := xs[i]?.getD xs.size
+
+@[expose] def rank (x : ScheduleIndex) (i : Nat) := slot x.forward i + 1
+
+private def fresh (seen : Std.HashMap Nat Unit) : List Nat → Bool
+  | [] => true
+  | k :: ks => !(seen.contains k) && fresh (seen.insert k ()) ks
+
+private theorem fresh_sound {seen : Std.HashMap Nat Unit} {ks : List Nat}
+    (ok : fresh seen ks = true) : ks.Nodup ∧ ∀ k ∈ ks, k ∉ seen := by
+  induction ks generalizing seen with
+  | nil => simp
+  | cons k ks ih =>
+    simp only [fresh, Bool.and_eq_true] at ok
+    obtain ⟨nd, away⟩ := ih ok.2
+    constructor
+    · exact List.nodup_cons.mpr ⟨fun h => away k h (by simp), nd⟩
+    · intro v hv
+      rcases List.mem_cons.mp hv with rfl | h
+      · simpa using ok.1
+      · exact fun mem => away v h (by simp [mem])
+
+@[expose] def Matches (a b f g : Array Nat) (i : Nat) : Prop :=
+  slot f i < b.size ∧ slot g (slot f i) = i ∧ slot b (slot f i) = slot a i
+
+private def checkWay (a b f g : Array Nat) :=
+  (List.range a.size).all fun i =>
+    let j := slot f i
+    decide (j < b.size) && decide (slot g j = i) && decide (slot b j = slot a i)
+
+private theorem checkWay_sound {a b f g : Array Nat} (ok : checkWay a b f g = true) :
+    ∀ i, i < a.size → Matches a b f g i := by
+  simp only [checkWay, List.all_eq_true, List.mem_range, Bool.and_eq_true, decide_eq_true_eq] at ok
+  intro i hi
+  exact ⟨(ok i hi).1.1, (ok i hi).1.2, (ok i hi).2⟩
+
+def check (x : ScheduleIndex) : Bool :=
+  let n := x.sourceKeys.size
+  decide (x.targetKeys.size = n ∧ x.forward.size = n ∧ x.inverse.size = n) &&
+  fresh {} x.sourceKeys.toList &&
+  checkWay x.sourceKeys x.targetKeys x.forward x.inverse &&
+  checkWay x.targetKeys x.sourceKeys x.inverse x.forward
+
+def validate (x : ScheduleIndex) (effect : Nat → Effect) :=
+  x.check && scan effect x.rank {} x.source
+
+
+/-- A finite list with no duplicates cannot be a proper subset of
+another list of the same length. This proof is erased. -/
+private theorem sameSize {xs ys : List Nat} (nd : xs.Nodup) (incl : xs ⊆ ys)
+    (size : xs.length = ys.length) : xs.Perm ys := by
+  induction xs generalizing ys with
+  | nil =>
+    have h := List.eq_nil_of_length_eq_zero size.symm
+    subst ys
+    exact .nil
+  | cons a xs ih =>
+    obtain ⟨l, r, rfl⟩ := List.append_of_mem (incl (List.mem_cons_self (a := a) (l := xs)))
+    obtain ⟨absent, tail⟩ := List.nodup_cons.mp nd
+    apply List.Perm.trans _ List.perm_middle.symm
+    apply List.Perm.cons
+    apply ih tail
+    · intro i hi
+      have h := incl (List.mem_cons_of_mem a hi)
+      have ne : i ≠ a := by rintro rfl; exact absent hi
+      simpa [ne] using h
+    · simp at size ⊢
+      omega
+
+private theorem lookup {a : Array Nat} {j : Nat} (h : j < a.toList.length) :
+    slot a j = a.toList[j] := by
+  have hj : j < a.size := by simpa using h
+  simp [slot, Array.getElem?_eq_getElem hj]
+
+private theorem keys (a : Array Nat) : (List.range a.size).map (slot a) = a.toList := by
+  apply List.ext_getElem
+  · simp
+  · intro i hi hj
+    simpa using (lookup hj)
+
+structure Coverage (x : ScheduleIndex) : Prop where
+  sizes : x.targetKeys.size = x.sourceKeys.size ∧ x.forward.size = x.sourceKeys.size ∧
+    x.inverse.size = x.sourceKeys.size
+  forward : ∀ i, i < x.sourceKeys.size → Matches x.sourceKeys x.targetKeys x.forward x.inverse i
+  backward : ∀ j, j < x.targetKeys.size → Matches x.targetKeys x.sourceKeys x.inverse x.forward j
+  distinct : x.sourceKeys.toList.Nodup
+  keyPerm : x.sourceKeys.toList.Perm x.targetKeys.toList
+  perm : x.source.Perm x.target
+  ordered : x.target.Pairwise (fun i j => x.rank i < x.rank j)
+
+
+theorem coverage {x : ScheduleIndex} (ok : x.check = true) : x.Coverage := by
+  simp only [check, Bool.and_eq_true, decide_eq_true_eq] at ok
+  obtain ⟨⟨⟨sizes, unique⟩, fw⟩, bw⟩ := ok
+  have back := checkWay_sound bw
+  have n : x.target.length = x.targetKeys.size := by simp [target, sizes.2.2, sizes.1]
+  have atSlot (j : Nat) (hj : j < x.target.length) :
+      x.target[j] < x.sourceKeys.size ∧ x.rank x.target[j] = j + 1 ∧
+      slot x.sourceKeys x.target[j] = slot x.targetKeys j := by
+    have h := back j (n ▸ hj)
+    rw [← lookup hj]
+    exact ⟨h.1, congrArg (· + 1) h.2.1, h.2.2⟩
+  have sorted : x.target.Pairwise (fun i j => x.rank i < x.rank j) := by
+    apply List.pairwise_iff_getElem.mpr
+    intro i j hi hj lt
+    rw [(atSlot i hi).2.1, (atSlot j hj).2.1]
+    omega
+  have nd : x.target.Nodup := sorted.imp fun {i j} lt eq => by subst j; exact Nat.lt_irrefl _ lt
+  have perm : x.source.Perm x.target := by
+    apply List.Perm.symm
+    apply sameSize nd
+    · intro i hi
+      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hi
+      exact List.mem_range.mpr (atSlot j hj).1
+    · simp [source, n, sizes.1]
+  have aligned : x.target.map (slot x.sourceKeys) = x.targetKeys.toList := by
+    apply List.ext_getElem
+    · simp [n]
+    · intro j hj hj'
+      have h : j < x.target.length := by simpa using hj
+      rw [List.getElem_map, (atSlot j h).2.2, lookup hj']
+  refine ⟨sizes, checkWay_sound fw, back, (fresh_sound unique).1, ?_, perm, sorted⟩
+  have keyPerm := perm.map (slot x.sourceKeys)
+  rw [aligned, source, keys] at keyPerm
+  exact keyPerm
+
+theorem checked {x : ScheduleIndex} {effect : Nat → Effect} (ok : x.validate effect = true) :
+    x.Coverage ∧ scan effect x.rank {} x.source = true :=
+  ⟨coverage (Bool.and_eq_true_iff.mp ok).1, (Bool.and_eq_true_iff.mp ok).2⟩
+
+end ScheduleIndex
+end ScheduleFrontier
+
+end

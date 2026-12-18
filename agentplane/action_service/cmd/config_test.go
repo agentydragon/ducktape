@@ -123,7 +123,7 @@ const testActionGroups = `action_groups:
     description: A group of the settings file.
     available: true
     executor:
-      kind: mcp
+      executor_kind: EXECUTOR_KIND_MCP
       description: Test MCP executor.
       config:
         server_id: test-group
@@ -309,8 +309,8 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 `,
 		"action group":                       requiredFile + strings.Replace(testActionGroups, "server_id: test-group", "server_id: never-print-this", 1),
 		"action group field of another type": requiredFile + strings.Replace(testActionGroups, "available: true", "available: never-print-this", 1),
-		"executor kind":                      requiredFile + strings.Replace(testActionGroups, "kind: mcp", "kind: never-print-this", 1),
-		"executor field of another kind":     requiredFile + strings.Replace(testActionGroups, "kind: mcp", "kind: mcp\n      namespace: never-print-this", 1),
+		"executor kind":                      requiredFile + strings.Replace(testActionGroups, "executor_kind: EXECUTOR_KIND_MCP", "executor_kind: never-print-this", 1),
+		"executor field of another kind":     requiredFile + strings.Replace(testActionGroups, "executor_kind: EXECUTOR_KIND_MCP", "executor_kind: EXECUTOR_KIND_MCP\n      namespace: never-print-this", 1),
 		"web push without its key":           requiredFile + testWebPush,
 		"MCP server without a client": requiredFile + `mcp_servers:
   test_server:
@@ -344,7 +344,7 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
   test-orchestration:
     title: Test orchestration
     description: test group description
-    executor: {kind: orchestration_v1, description: test executor, namespace: test-agentplane}
+    executor: {executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: test executor, namespace: test-agentplane}
 `
 	const dispatcher = `session_dispatcher:
   target: test-dispatcher:8080
@@ -356,10 +356,6 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout: 10s
 `
-	typed := strings.Replace(orchestration, "kind: orchestration_v1", "executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1", 1)
-	if _, err := loadTestConfig(t, requiredFile+typed+dispatcher+history); err != nil {
-		t.Fatal(err)
-	}
 	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher+history)
 	if err != nil {
 		t.Fatal(err)
@@ -373,9 +369,9 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 		t.Errorf("history_service = %v", peer)
 	}
 	for name, file := range map[string]string{
-		"typed executor without the Dispatcher":         typed + history,
-		"typed executor without History":                typed + dispatcher,
-		"typed executor outside the policy namespace":   strings.Replace(typed, "test-agentplane", "another-namespace", 1) + dispatcher + history,
+		"executor without the Dispatcher":               orchestration + history,
+		"executor without History":                      orchestration + dispatcher,
+		"executor outside the policy namespace":         strings.Replace(orchestration, "test-agentplane", "another-namespace", 1) + dispatcher + history,
 		"an orchestration group without the Dispatcher": orchestration + history,
 		"an orchestration group without History":        orchestration + dispatcher,
 		"the peers without an orchestration group":      dispatcher + history,
@@ -395,7 +391,7 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
   environments:
     title: Environments
     description: same-principal environments
-    executor: {kind: environments, description: forwards the caller}
+    executor: {executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller}
 `
 	const dispatcher = `session_delegation_dispatcher:
   target: test-dispatcher:8080
@@ -411,7 +407,7 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
   history:
     title: History
     description: Retained history
-    executor: {kind: history, description: forwards the caller}
+    executor: {executor_kind: EXECUTOR_KIND_HISTORY, description: forwards the caller}
 `
 	if _, err := loadTestConfig(t, requiredFile+historyGroup+history); err != nil {
 		t.Fatal(err)
@@ -450,7 +446,7 @@ action_groups:
   orchestration_v1:
     title: Orchestration
     description: Launch and drive a Session Sandbox.
-    executor: {kind: orchestration_v1, description: brokered orchestration, namespace: test-agentplane}
+    executor: {executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: brokered orchestration, namespace: test-agentplane}
     actions:
       launch_sandbox: {description: Create a Sandbox, allowed_profiles: [broker]}
       submit_input: {description: Submit input, allowed_profiles: [caller, broker]}
@@ -536,7 +532,7 @@ action_groups:
   %s:
     title: Existing operations
     description: Operate on an existing resource.
-    executor: {kind: %s, description: Existing resources}
+    executor: {executor_kind: EXECUTOR_KIND_%s, description: Existing resources}
     actions:
       %s: {allowed_profiles: [selected]}
 `
@@ -550,7 +546,7 @@ action_groups:
 		if group == "sessions" {
 			kind = "session_dispatcher"
 		}
-		settings := requiredFile + fmt.Sprintf(profile, group, kind, action)
+		settings := requiredFile + fmt.Sprintf(profile, group, strings.ToUpper(kind), action)
 		switch group {
 		case "sessions":
 			settings += fmt.Sprintf(delegatedPeer, "session_delegation_dispatcher")
@@ -664,7 +660,7 @@ func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
   environments:
     title: Environments
     description: same-principal environments
-    executor: {kind: environments, description: forwards the caller}
+    executor: {executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller}
 `
 	const peer = `
   target: peer:8443
@@ -693,7 +689,7 @@ func TestActionsPeersPresentTheActionServiceSVID(t *testing.T) {
 	// Orchestration peers share the same validation and service role.
 	source = strings.ReplaceAll(source, "session_delegation_dispatcher:", "session_dispatcher:")
 	source += "history_service:" + peer
-	source = strings.Replace(source, "kind: environments, description: forwards the caller", "kind: orchestration_v1, description: test executor, namespace: test-agentplane", 1)
+	source = strings.Replace(source, "executor_kind: EXECUTOR_KIND_ENVIRONMENTS, description: forwards the caller", "executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1, description: test executor, namespace: test-agentplane", 1)
 	if _, err := loadTestConfig(t, source); err != nil {
 		t.Fatal(err)
 	}

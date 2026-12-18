@@ -25,7 +25,7 @@ import (
 // is unavailable, and a sandbox group.
 const testCatalog = `{
 	"test-mcp": {"title": "test MCP group", "description": "test MCP group description",
-		"executor": {"kind": "mcp", "description": "test MCP executor", "config": {"url": "https://mcp.test.example/mcp"}},
+		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test MCP executor", "config": {"url": "https://mcp.test.example/mcp"}},
 		"actions": {
 			"test-read": {"description": "test read description", "title": "Test read",
 				"input_schema": {"type": "object", "properties": {"test-path": {"type": "string"}}, "required": ["test-path"]},
@@ -34,10 +34,10 @@ const testCatalog = `{
 			"test-delete": {"description": "test delete description"}},
 		"direct_tools": ["test-read", "test-undiscovered"]},
 	"test-offline": {"title": "test offline group", "description": "test offline group description",
-		"executor": {"kind": "mcp", "description": "test offline executor"}, "available": false,
+		"executor": {"executor_kind": "EXECUTOR_KIND_MCP", "description": "test offline executor"}, "available": false,
 		"actions": {"test-read": {"description": "test read description"}}, "direct_tools": ["test-read"]},
 	"test-sandbox": {"title": "test sandbox group", "description": "test sandbox group description",
-		"executor": {"kind": "pod", "description": "test pod executor", "namespace": "test-namespace",
+		"executor": {"executor_kind": "EXECUTOR_KIND_POD", "description": "test pod executor", "namespace": "test-namespace",
 			"templates": {"test-template": "a test box"}}}
 }`
 
@@ -259,7 +259,7 @@ func TestAGroupWatchOfACatalogThatDoesNotChangeHoldsUntilTheClientsDeadline(t *t
 func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 	settings := map[string]any{"test-sandbox": map[string]any{
 		"title": "t", "description": "d",
-		"executor": map[string]any{"kind": "pod", "description": "e", "namespace": "test-namespace", "templates": map[string]any{"test-template": "t"}},
+		"executor": map[string]any{"executor_kind": "EXECUTOR_KIND_POD", "description": "e", "namespace": "test-namespace", "templates": map[string]any{"test-template": "t"}},
 	}}
 	empty, err := json.Marshal(settings)
 	if err != nil {
@@ -269,7 +269,7 @@ func TestAGroupWatchSendsItsSnapshotInKeyOrderAndBoundedChunks(t *testing.T) {
 	for i := range snapshotChunk + 1 {
 		key := fmt.Sprintf("test-group-%03d", i)
 		keys = append(keys, key)
-		settings[key] = map[string]any{"title": "t", "description": "d", "executor": map[string]any{"kind": "mcp", "description": "e"}}
+		settings[key] = map[string]any{"title": "t", "description": "d", "executor": map[string]any{"executor_kind": "EXECUTOR_KIND_MCP", "description": "e"}}
 	}
 	full, err := json.Marshal(settings)
 	if err != nil {

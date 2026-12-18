@@ -30,22 +30,22 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.session_dispatcher"
     message: "configure session_dispatcher exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1' || this.action_groups[k].executor.executor_kind == 3) == has(this.session_dispatcher)"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.session_dispatcher)"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_service"
     message: "configure history_service exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1' || this.action_groups[k].executor.executor_kind == 3) == has(this.history_service)"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.executor_kind == 3) == has(this.history_service)"
   };
   option (buf.validate.message).cel = {
     id: "settings.orchestration_namespace"
     message: "an orchestration_v1 group launches in policy_namespace, where its launcher grants are read"
-    expression: "this.action_groups.all(k, !(this.action_groups[k].executor.kind == 'orchestration_v1' || this.action_groups[k].executor.executor_kind == 3) || this.action_groups[k].executor.namespace == this.policy_namespace)"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind != 3 || this.action_groups[k].executor.namespace == this.policy_namespace)"
   };
   option (buf.validate.message).cel = {
     id: "settings.service_group"
     message: "an environments, session_dispatcher or history executor serves only the environments, sessions or history group"
-    expression: "this.action_groups.all(k, (this.action_groups[k].executor.kind == 'environments' || this.action_groups[k].executor.executor_kind == 5) ? k == 'environments' : (this.action_groups[k].executor.kind == 'session_dispatcher' || this.action_groups[k].executor.executor_kind == 6) ? k == 'sessions' : !(this.action_groups[k].executor.kind == 'history' || this.action_groups[k].executor.executor_kind == 7) || k == 'history')"
+    expression: "this.action_groups.all(k, this.action_groups[k].executor.executor_kind == 5 ? k == 'environments' : this.action_groups[k].executor.executor_kind == 6 ? k == 'sessions' : this.action_groups[k].executor.executor_kind != 7 || k == 'history')"
   };
   option (buf.validate.message).cel = {
     id: "settings.direct_tool_separator"
@@ -249,19 +249,14 @@ message ActionGroup {
 // Where a group's Actions run, and the settings of that kind. `mcp` reaches a reviewed upstream server; `pod` and
 // `orchestration_v1` run in this service, as the caller; `environments`, `session_dispatcher` and `history` forward
 // the admitted caller to their owning Session APIs.
-// While both kind forms remain, rules here and in settings.service_group match either: the string, or executor_kind's
-// number (1 mcp, 2 pod, 3 orchestration_v1, 5 environments, 6 session_dispatcher, 7 history). They compare values
-// rather than has(): see ActionGroup.
 message Executor {
-  option (buf.validate.message).cel = {
-    id: "executor.kind.one_form"
-    message: "set exactly one of kind or executor_kind"
-    expression: "(this.kind != '') != (this.executor_kind != 0)"
-  };
+  reserved 1;
+  reserved kind;
+
   option (buf.validate.message).cel = {
     id: "executor.mcp_fields"
     message: "config, presentation_binding_id and presentation_contracts are for an mcp executor"
-    expression: "(this.kind == 'mcp' || this.executor_kind == 1) || !has(this.config) && !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
+    expression: "this.executor_kind == 1 || !has(this.config) && !has(this.presentation_binding_id) && size(this.presentation_contracts) == 0"
   };
   option (buf.validate.message).cel = {
     id: "executor.presentation"
@@ -270,13 +265,8 @@ message Executor {
   };
   option (buf.validate.message).cel = {
     id: "executor.pod_fields"
-    message: "templates, max_timeout, max_timeout_seconds and max_output_bytes are for a pod executor, which needs a template"
-    expression: "(this.kind == 'pod' || this.executor_kind == 2) ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_timeout_seconds) && !has(this.max_output_bytes)"
-  };
-  option (buf.validate.message).cel = {
-    id: "executor.max_timeout.one_form"
-    message: "set max_timeout or max_timeout_seconds, not both"
-    expression: "!(has(this.max_timeout) && has(this.max_timeout_seconds))"
+    message: "templates, max_timeout and max_output_bytes are for a pod executor, which needs a template"
+    expression: "this.executor_kind == 2 ? size(this.templates) > 0 : size(this.templates) == 0 && !has(this.max_timeout) && !has(this.max_output_bytes)"
   };
   option (buf.validate.message).cel = {
     id: "executor.max_timeout.whole_seconds"
@@ -286,32 +276,16 @@ message Executor {
   option (buf.validate.message).cel = {
     id: "executor.namespace"
     message: "pod and orchestration_v1 executors, and only they, need a namespace"
-    expression: "((this.kind == 'pod' || this.executor_kind == 2) || (this.kind == 'orchestration_v1' || this.executor_kind == 3)) == has(this.namespace)"
+    expression: "(this.executor_kind == 2 || this.executor_kind == 3) == has(this.namespace)"
   };
   option (buf.validate.message).cel = {
     id: "executor.presets"
     message: "presets are for an orchestration_v1 executor"
-    expression: "(this.kind == 'orchestration_v1' || this.executor_kind == 3) || !has(this.presets)"
+    expression: "this.executor_kind == 3 || !has(this.presets)"
   };
 
-  // Deprecated: use executor_kind. CLEANUP(added 2026-12-17): step 2, producers write executor_kind once every Action
-  //   Service runs this release; step 3, reserve this field.
-  string kind = 1 [
-    deprecated = true,
-    (buf.validate.field).string = {
-      in: [
-        "mcp",
-        "pod",
-        "orchestration_v1",
-        "environments",
-        "session_dispatcher",
-        "history"
-      ]
-    }
-  ];
-  // Named apart from kind, which keeps the string form until producers move. EXECUTOR_KIND_SESSION_DELEGATION is an API
-  // value only, never a setting.
-  agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).enum = {
+  // EXECUTOR_KIND_SESSION_DELEGATION is an API value only.
+  agentplane.action_service.ExecutorKind executor_kind = 12 [(buf.validate.field).required = true, (buf.validate.field).enum = {
     in: [
       1,
       2,
@@ -352,16 +326,9 @@ message Executor {
   // pod: the boxes a caller may create: each names a PodTemplate in the namespace and says what a box made from it
   // holds. Only these: a caller free to name any would start whatever Pod the namespace holds a template for.
   map<string, string> templates = 7;
-  // Deprecated: use max_timeout. CLEANUP(added 2026-12-16): remove after producers write max_timeout (contract PRs).
-  int32 max_timeout_seconds = 8 [
-    deprecated = true,
-    default = 1800,
-    (buf.validate.field).int32 = {
-      gte: 1
-      lte: 3600
-    }
-  ];
-  // pod: the longest timeout a caller may ask for; 30m when neither form is set.
+  reserved 8;
+  reserved max_timeout_seconds;
+  // pod: the longest timeout a caller may ask for; defaults to 30 minutes.
   google.protobuf.Duration max_timeout = 11 [(buf.validate.field).duration = {
     gte: {seconds: 1}
     lte: {seconds: 3600}

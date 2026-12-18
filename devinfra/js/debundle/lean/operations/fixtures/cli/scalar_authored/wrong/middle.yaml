@@ -1,0 +1,3 @@
+members:
+  - name: c
+    selector: { binding: { name: c, kind: variable_declarator } }

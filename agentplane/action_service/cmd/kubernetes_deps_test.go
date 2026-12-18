@@ -44,7 +44,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
     title: Test MCP
     description: Remote MCP server
     executor:
-      kind: mcp
+      executor_kind: EXECUTOR_KIND_MCP
       description: Remote server
       config:
         transport: streamable-http
@@ -67,7 +67,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
     title: Test orchestration
     description: EnvironmentService executor
     executor:
-      kind: orchestration_v1
+      executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1
       description: EnvironmentService executor
       namespace: test-agentplane
 `)
@@ -103,7 +103,7 @@ func TestRuntimeLoadsKubernetesOnlyForConfiguredFeatures(t *testing.T) {
     title: Test Pod
     description: Kubernetes executor
     executor:
-      kind: pod
+      executor_kind: EXECUTOR_KIND_POD
       description: Kubernetes executor
       namespace: test-agentplane
       templates: {test-template: test-template}
@@ -137,7 +137,7 @@ func TestKubernetesBackedExecutorsFailClosedWithoutKubernetes(t *testing.T) {
     title: Test Pod
     description: Kubernetes executor
     executor:
-      kind: pod
+      executor_kind: EXECUTOR_KIND_POD
       description: Kubernetes executor
       namespace: test-agentplane
       templates: {test-template: test-template}

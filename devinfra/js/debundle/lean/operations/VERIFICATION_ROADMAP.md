@@ -71,6 +71,12 @@ whether the first divergence occurs in selection, linking, execution or
 readback. The following controls distinguish failures that a final value
 alone could miss.
 
+- [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
+  `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
+  batch must stage the selected input. Refuse a fifth executable unit,
+  swapped owners or reversed effective entry requests. Check the
+  [emitted exports](scalar_authored_test.mjs) in Node.
+
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.
@@ -93,6 +99,9 @@ an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
 dispatch, body effects and fuel together. For [S](PLAN.md#stage-s),
 verify the linked startup witness even when the exchange proof succeeds.
+Run `scalar_startup_axioms_test` and `scalar_startup_test` for the
+[standalone witness](ALGORITHM.md#publication). Check the one-tick
+refusal on the split and the one-job cutoff on the separate FIFO control.
 
 **Separate conservative refusals from changed effects.** See the
 [safe layout backlog](FEATURE_LADDER.md#safe-layouts-still-to-certify).

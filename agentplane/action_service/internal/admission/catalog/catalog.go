@@ -355,25 +355,9 @@ func newGroup(key string, s *actionconfig.ActionGroup, patternBudget time.Durati
 	return g, nil
 }
 
-// settingKinds names each executor_kind setting by its string kind form.
-// CLEANUP(added 2026-12-17): switch on executor_kind alone once kind is reserved.
-var settingKinds = map[action_servicepb.ExecutorKind]string{
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:                "mcp",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:                "pod",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:   "orchestration_v1",
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:       Environments,
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER: SessionDispatcher,
-	action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:            History,
-}
-
-// binding is the executor settings as the Binding of their kind: executor_kind, else the deprecated kind string.
 func binding(key string, s *actionconfig.Executor) (Binding, error) {
-	kind := s.GetKind()
-	if s.ExecutorKind != nil {
-		kind = settingKinds[s.GetExecutorKind()]
-	}
-	switch kind {
-	case "mcp":
+	switch s.GetExecutorKind() {
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_MCP:
 		// The operator settings page joins a group to its MCP server's linkage by this key.
 		if serverID, set := s.GetConfig().GetFields()["server_id"]; set {
 			if _, null := serverID.GetKind().(*structpb.Value_NullValue); !null && serverID.GetStringValue() != key {
@@ -388,19 +372,25 @@ func binding(key string, s *actionconfig.Executor) (Binding, error) {
 			Description: s.GetDescription(), Config: config,
 			PresentationBindingID: s.GetPresentationBindingId(), PresentationContracts: maps.Clone(s.GetPresentationContracts()),
 		}, nil
-	case "pod":
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_POD:
 		return PodBinding{
 			Description: s.GetDescription(), Namespace: s.GetNamespace(), Templates: maps.Clone(s.GetTemplates()),
-			MaxTimeoutSeconds: int(protosettings.Duration(s.GetMaxTimeout(), s.GetMaxTimeoutSeconds(), time.Second) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
+			MaxTimeoutSeconds: int(protosettings.DurationOr(s.GetMaxTimeout(), 30*time.Minute) / time.Second), MaxOutputBytes: int(s.GetMaxOutputBytes()),
 		}, nil
-	case "orchestration_v1":
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ORCHESTRATION_V1:
 		presets, err := jsonObject(s.GetPresets())
 		if err != nil {
 			return nil, fmt.Errorf("presets %w", err)
 		}
 		return OrchestrationBinding{Description: s.GetDescription(), Namespace: s.GetNamespace(), Presets: presets}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_ENVIRONMENTS:
+		return ServiceBinding{Kind: Environments, Description: s.GetDescription()}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_SESSION_DISPATCHER:
+		return ServiceBinding{Kind: SessionDispatcher, Description: s.GetDescription()}, nil
+	case action_servicepb.ExecutorKind_EXECUTOR_KIND_HISTORY:
+		return ServiceBinding{Kind: History, Description: s.GetDescription()}, nil
 	default:
-		return ServiceBinding{Kind: kind, Description: s.GetDescription()}, nil
+		return nil, errors.New("unsupported executor kind")
 	}
 }
 

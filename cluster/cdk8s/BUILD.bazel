@@ -135,7 +135,6 @@ py_library(
         ":service_ref",
         "//cluster/cdk8s/gitlab:image_automation",
         "//cluster/cdk8s/kubevirt:virtual_machine_pool",
-        "//cluster/cdk8s/monitoring:alloy_endpoints",
         "//cluster/cdk8s/monitoring:mimir",
         "//cluster/cdk8s/oci_cache:zot",
         "//cluster/cdk8s/providers/cilium:network_policy",
@@ -469,6 +468,7 @@ py_test(
         ":config_format_fixture_pb2",
         "//:conftest",
         "//agentplane/action_service:config_pb2",
+        "//agentplane/action_service/api/contracts:executor_kind_pb2",
         "//agentplane/net/peertls:config_pb2",
         "//cluster/rotators/attic_jwt_rotation:config",
         "//util:settings_contract",
@@ -2283,7 +2283,6 @@ py_library(
     deps = [
         ":container_resources",
         ":node_scheduling",
-        "//cluster/cdk8s/monitoring:alloy_endpoints",
         "//cluster/cdk8s/providers/cilium:network_policy",
         "//cluster/cdk8s/providers/prometheus_operator:prometheus_rule",
         "//cluster/cdk8s/providers/prometheus_operator:prometheusrule",

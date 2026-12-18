@@ -28,7 +28,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -73,7 +73,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -226,7 +226,7 @@
        "url": "https://mcp.test.example/mcp"
       },
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -280,9 +280,9 @@
      ],
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": 1000000,
-      "max_timeout_seconds": 3600,
+      "max_timeout": "3600s",
       "namespace": "test-namespace",
       "templates": {
        "empty": "",
@@ -345,7 +345,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     },
@@ -353,7 +353,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -419,7 +419,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -478,7 +478,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -537,7 +537,7 @@
      "description": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
      "executor": {
       "description": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "tttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
     }
@@ -602,7 +602,7 @@
      "description": "\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d\u540d",
      "executor": {
       "description": "\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "\u540d",
       "templates": {
        "test-template": "a test box"
@@ -658,9 +658,9 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": 0,
-      "max_timeout_seconds": 1,
+      "max_timeout": "1s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -709,7 +709,7 @@
        "server_id": "test-group"
       },
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -754,7 +754,7 @@
        "server_id": null
       },
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -794,7 +794,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -824,7 +824,7 @@
      ],
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -857,7 +857,7 @@
      ],
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -891,7 +891,7 @@
      "direct_tools": null,
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -909,7 +909,7 @@
      "executor": {
       "config": {},
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -957,7 +957,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1026,7 +1026,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1095,7 +1095,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1164,7 +1164,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1206,7 +1206,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1221,7 +1221,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1236,7 +1236,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1251,7 +1251,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1267,7 +1267,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1283,7 +1283,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1306,7 +1306,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1320,9 +1320,9 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": " +1_000 ",
-      "max_timeout_seconds": "60",
+      "max_timeout": "60s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -1360,8 +1360,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": "60.00",
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "60.00s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -1370,7 +1370,7 @@
      "title": "test group"
     }
    },
-   "name": "a limit as integer text with a zero fraction",
+   "name": "whole seconds with a zero fraction",
    "views": null
   },
   {
@@ -1399,9 +1399,9 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": 0.0,
-      "max_timeout_seconds": 60.0,
+      "max_timeout": "60s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -1431,9 +1431,9 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": false,
-      "max_timeout_seconds": true,
+      "max_timeout": true,
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -1466,7 +1466,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "health": {
       "state": "available"
@@ -1512,7 +1512,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1527,7 +1527,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1542,7 +1542,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1557,7 +1557,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1572,7 +1572,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1587,7 +1587,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1602,7 +1602,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1622,7 +1622,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1642,7 +1642,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1662,7 +1662,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1691,7 +1691,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "extra": 1,
      "title": "test group"
@@ -1707,7 +1707,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      }
     }
    },
@@ -1721,7 +1721,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": ""
     }
@@ -1736,7 +1736,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt"
     }
@@ -1751,7 +1751,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80"
     }
@@ -1780,7 +1780,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": 1
     }
@@ -1795,7 +1795,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": null
     }
@@ -1809,7 +1809,7 @@
     "test-group": {
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1824,7 +1824,7 @@
      "description": "",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1839,7 +1839,7 @@
      "description": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1903,7 +1903,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "http"
+      "executor_kind": "http"
      },
      "title": "test group"
     }
@@ -1918,7 +1918,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "MCP"
+      "executor_kind": "MCP"
      },
      "title": "test group"
     }
@@ -1933,7 +1933,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": null
+      "executor_kind": null
      },
      "title": "test group"
     }
@@ -1947,7 +1947,7 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1962,7 +1962,7 @@
      "description": "test group description",
      "executor": {
       "description": "",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1977,7 +1977,7 @@
      "description": "test group description",
      "executor": {
       "description": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -1992,7 +1992,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp",
+      "executor_kind": "EXECUTOR_KIND_MCP",
       "namespace": "test-namespace"
      },
      "title": "test group"
@@ -2008,7 +2008,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp",
+      "executor_kind": "EXECUTOR_KIND_MCP",
       "namespace": null
      },
      "title": "test group"
@@ -2039,7 +2039,7 @@
      "executor": {
       "config": null,
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2055,7 +2055,7 @@
      "executor": {
       "config": [],
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2073,7 +2073,7 @@
        "server_id": "other"
       },
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2091,7 +2091,7 @@
        "server_id": 1
       },
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2105,7 +2105,7 @@
     "test-group": {
      "description": "test group description",
      "executor": {
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2125,7 +2125,7 @@
      "executor": {
       "config": {},
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2164,7 +2164,7 @@
      "executor": {
       "config": null,
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2183,7 +2183,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "templates": {
        "test-template": "a test box"
       }
@@ -2201,7 +2201,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "",
       "templates": {
        "test-template": "a test box"
@@ -2220,7 +2220,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace"
      },
      "title": "test group"
@@ -2236,7 +2236,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {}
      },
@@ -2272,7 +2272,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": 1
@@ -2291,7 +2291,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": null
@@ -2310,8 +2310,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": 0,
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "0s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2320,7 +2320,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds of 0",
+   "name": "max_timeout of 0",
    "views": null
   },
   {
@@ -2330,8 +2330,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": 3601,
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "3601s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2340,7 +2340,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds above 3600",
+   "name": "max_timeout above 3600",
    "views": null
   },
   {
@@ -2350,8 +2350,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": 60.5,
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "60.5s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2360,7 +2360,7 @@
      "title": "test group"
     }
    },
-   "name": "fractional max_timeout_seconds",
+   "name": "fractional max_timeout",
    "views": null
   },
   {
@@ -2370,8 +2370,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": "sixty",
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "sixtys",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2380,7 +2380,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds as a word",
+   "name": "max_timeout as a word",
    "views": null
   },
   {
@@ -2390,8 +2390,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": "60.5",
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "60.5s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2400,7 +2400,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds as text with a fraction",
+   "name": "max_timeout as text with a fraction",
    "views": null
   },
   {
@@ -2429,8 +2429,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": "6e1",
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "1m",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2439,7 +2439,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds as text with an exponent",
+   "name": "one minute pod timeout",
    "views": null
   },
   {
@@ -2449,8 +2449,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": "6__0",
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "6__0s",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2459,7 +2459,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds as text with a doubled underscore",
+   "name": "max_timeout as text with a doubled underscore",
    "views": null
   },
   {
@@ -2488,8 +2488,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": "60.",
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "60000ms",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2498,7 +2498,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds as text with a trailing point",
+   "name": "whole seconds as milliseconds",
    "views": null
   },
   {
@@ -2508,8 +2508,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": null,
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": "not-a-duration",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2518,7 +2518,7 @@
      "title": "test group"
     }
    },
-   "name": "null max_timeout_seconds",
+   "name": "malformed max_timeout",
    "views": null
   },
   {
@@ -2528,8 +2528,8 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
-      "max_timeout_seconds": false,
+      "executor_kind": "EXECUTOR_KIND_POD",
+      "max_timeout": false,
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2538,7 +2538,7 @@
      "title": "test group"
     }
    },
-   "name": "max_timeout_seconds as false",
+   "name": "max_timeout as false",
    "views": null
   },
   {
@@ -2548,7 +2548,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": -1,
       "namespace": "test-namespace",
       "templates": {
@@ -2568,7 +2568,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": 1000001,
       "namespace": "test-namespace",
       "templates": {
@@ -2588,7 +2588,7 @@
      "description": "test group description",
      "executor": {
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "max_output_bytes": "99999999999999999999999",
       "namespace": "test-namespace",
       "templates": {
@@ -2623,7 +2623,7 @@
      "description": "test group description",
      "executor": {
       "description": "test orchestration executor",
-      "kind": "orchestration_v1",
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1",
       "namespace": "test-namespace"
      },
      "title": "test group"
@@ -2679,7 +2679,7 @@
      "description": "test group description",
      "executor": {
       "description": "test orchestration executor",
-      "kind": "orchestration_v1",
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1",
       "namespace": "test-namespace",
       "presets": {
        "test-preset": {
@@ -2721,7 +2721,7 @@
      "description": "test group description",
      "executor": {
       "description": "test orchestration executor",
-      "kind": "orchestration_v1"
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1"
      },
      "title": "test group"
     }
@@ -2735,7 +2735,7 @@
      "description": "test group description",
      "executor": {
       "description": "test orchestration executor",
-      "kind": "orchestration_v1",
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2754,7 +2754,7 @@
      "executor": {
       "config": {},
       "description": "test orchestration executor",
-      "kind": "orchestration_v1",
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1",
       "namespace": "test-namespace"
      },
      "title": "test group"
@@ -2787,7 +2787,7 @@
        ""
       ],
       "description": "test orchestration executor",
-      "kind": "orchestration_v1",
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1",
       "namespace": "test-namespace"
      },
      "title": "test group"
@@ -2802,7 +2802,7 @@
      "description": "test group description",
      "executor": {
       "description": "test orchestration executor",
-      "kind": "orchestration_v1",
+      "executor_kind": "EXECUTOR_KIND_ORCHESTRATION_V1",
       "namespace": "test-namespace",
       "presets": []
      },
@@ -2818,7 +2818,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp",
+      "executor_kind": "EXECUTOR_KIND_MCP",
       "presets": {}
      },
      "title": "test group"
@@ -2855,7 +2855,7 @@
        "test-policy"
       ],
       "description": "test pod executor",
-      "kind": "pod",
+      "executor_kind": "EXECUTOR_KIND_POD",
       "namespace": "test-namespace",
       "templates": {
        "test-template": "a test box"
@@ -2874,7 +2874,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2890,7 +2890,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2906,7 +2906,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2922,7 +2922,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2938,7 +2938,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2954,7 +2954,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2970,7 +2970,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -2986,7 +2986,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3004,7 +3004,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3022,7 +3022,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3042,7 +3042,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3062,7 +3062,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3104,7 +3104,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3146,7 +3146,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3167,7 +3167,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3188,7 +3188,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3230,7 +3230,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3251,7 +3251,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3272,7 +3272,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3295,7 +3295,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3345,7 +3345,7 @@
      "description": "test group description",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3375,7 +3375,7 @@
      "direct_tools": [],
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3391,7 +3391,7 @@
      "direct_tools": "create",
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3409,7 +3409,7 @@
      },
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3427,7 +3427,7 @@
      ],
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3445,7 +3445,7 @@
      ],
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
@@ -3463,7 +3463,7 @@
      ],
      "executor": {
       "description": "test MCP executor",
-      "kind": "mcp"
+      "executor_kind": "EXECUTOR_KIND_MCP"
      },
      "title": "test group"
     }
