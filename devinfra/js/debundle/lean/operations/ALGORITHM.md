@@ -220,6 +220,24 @@ function entry, captured reads at invocation, getters, conversion hooks,
 allocation, host actions and pending jobs or make the row a barrier.
 Creating a closure need not execute its body.
 
+[ScalarFrames](Operations/ScalarFrames.lean) proves a test-only case for
+linked `let` and `const` declarations with primitive literal initializers.
+Resolving the name gives an address `(region, index)`. The initializer reads
+no cells and updates at most that cell. Its normal exit restores region 0
+and preserves every other cell. The evaluator needs two ticks per row and
+the machine needs four. Each runner gives both rows the same bound: below
+its threshold either order exhausts fuel, and at or above it both orders
+produce the same state when the full addresses differ.
+
+Lookup alone proves neither that storage exists nor that a write is
+permitted. CoreJS initialization updates an existing slot, leaves a missing
+slot absent and can overwrite an initialized slot. This law does not justify
+a JavaScript assignment: `PutValue` must still check initialization and
+writability. The [literal fixture](Operations/ScalarFramesTest.lean) uses
+index 0 in two regions, then redirects both names to the same cell. In the
+latter case the last initializer wins. The [cut fixture](Operations/SemanticCutTest.lean)
+shows why state-dependent actions also need checks after the prefix.
+
 For example, suppose `mark` starts at 0 and an opaque call replaces
 `f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)
 { observe(e, mark) }`, moving the store ahead of `f()` changes the

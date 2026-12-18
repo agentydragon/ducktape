@@ -11256,6 +11256,38 @@ lean_proof_test(
     deps = [":operations_numeric_call_audit"],
 )
 
+lean_library(
+    name = "operations_scalar_frames",
+    testonly = True,
+    srcs = ["Operations/ScalarFrames.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_frames_axioms_test",
+    modules = ["Operations.ScalarFrames"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluator",
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluatorFrame",
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.machine",
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.machineFrame",
+    ],
+    deps = [":operations_scalar_frames"],
+)
+
+executable_test(
+    name = "scalar_frames_test",
+    src = "Operations/ScalarFramesTest.lean",
+    module_system = True,
+    deps = [":operations_scalar_frames"],
+)
+
 executable_test(
     name = "numeric_call_test",
     src = "Operations/NumericCallTest.lean",
