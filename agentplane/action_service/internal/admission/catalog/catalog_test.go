@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
+	"github.com/agentydragon/ducktape/agentplane/action_service/api/contracts/action_servicepb"
 	"github.com/agentydragon/ducktape/agentplane/action_service/testing/settingstest"
 )
 
@@ -53,8 +54,8 @@ func TestResolveFindsOnlyTheActionsOfAvailableGroups(t *testing.T) {
 
 func TestDirectToolsResolveTheConfiguredProfile(t *testing.T) {
 	profiles := map[string]*actionconfig.ExecutionProfile{
-		"user":     {Mode: new("caller_identity"), Description: new("Use caller authority")},
-		"operator": {Mode: new("action_service"), Description: new("Use service authority")},
+		"user":     {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_CALLER_IDENTITY), Description: new("Use caller authority")},
+		"operator": {ExecutionMode: new(action_servicepb.ExecutionProfileMode_EXECUTION_PROFILE_MODE_ACTION_SERVICE), Description: new("Use service authority")},
 	}
 	for _, tc := range []struct {
 		allowed, pin string

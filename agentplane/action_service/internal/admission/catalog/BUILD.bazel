@@ -35,6 +35,7 @@ go_test(
     embedsrcs = ["golden.json"],
     deps = [
         "//agentplane/action_service:config_go_proto",
+        "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/action_service/testing/settingstest",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/yamltest",
