@@ -127,6 +127,14 @@ Every hop needs work:
    (`sdk/api/handlers/openai/openai_responses_websocket.go`, `responsesWebsocketNativePassthroughAllowed`),
    so a continuation never crosses accounts. Unverified: that it forwards `client_metadata`.
 
+### Lanes and forks
+
+Not in the first cut: one socket per resident Session, one default lane. OpenAI's named `stream_id` lanes
+could later carry a fork of the Session's last response, such as background compaction or a side call, while
+the main lane continues. Sharing one socket between Sessions would save connections but loses attribution:
+LiteLLM takes `session_id` from the handshake and the ingress authenticates one delegation per socket.
+Whether LiteLLM 1.112.1 relays `stream_id` is unverified. DAG: `SAMPLER_RESPONSES_WS_LANES`.
+
 ## Langfuse and attribution
 
 LiteLLM exports one Langfuse generation per call, HTTP or WebSocket turn, with the request's
