@@ -374,14 +374,8 @@ message Settings {
     default = 30,
     (buf.validate.field).int32.gt = 0
   ];
-  // Legacy retry window for rolling upgrades; used for all transient errors when neither provider_retry_window nor
-  // provider_retry_window_seconds is set.
-  // CLEANUP(added 2026-12-17): producers write provider_retry_window instead. Reserve 42 and its name, and delete the
-  //   fallback in Settings.ProviderRetryWindow, once a central-sampler image with that switch runs in staging.
-  int32 provider_capacity_retry_window_seconds = 42 [
-    deprecated = true,
-    (buf.validate.field).int32.gte = 0
-  ];
+  reserved 42;
+  reserved provider_capacity_retry_window_seconds;
   // Retry transient provider failures for this long after the first failure; zero disables retries. Defaults to 600s
   // when no retry window is set.
   google.protobuf.Duration provider_retry_window = 66 [(buf.validate.field).duration.gte = {}];

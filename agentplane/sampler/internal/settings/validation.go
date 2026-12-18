@@ -278,10 +278,6 @@ func (s Settings) ProviderRetryWindow() time.Duration {
 	if window, ok := protosettings.OptionalDuration(s.GetProviderRetryWindow(), s.ProviderRetryWindowSeconds, time.Second); ok {
 		return window
 	}
-	// Older deployed configurations use this key until their accepting images roll out.
-	if s.ProviderCapacityRetryWindowSeconds != nil {
-		return time.Duration(s.GetProviderCapacityRetryWindowSeconds()) * time.Second
-	}
 	return 10 * time.Minute
 }
 
