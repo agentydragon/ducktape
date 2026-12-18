@@ -6,6 +6,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 from google.protobuf import struct_pb2
+from google.protobuf.duration_pb2 import Duration
 from more_itertools import one
 from pydantic import AnyHttpUrl
 
@@ -138,11 +139,11 @@ def runtime_catalog(
 
 def write_service_timeouts(settings: config_pb2.Settings) -> None:
     """Write out the timeouts the app would otherwise default, so the file states each one it runs with."""
-    settings.notifications_request_timeout_s = 5
-    settings.session_dispatcher_request_timeout_s = 20
-    settings.history_service_request_timeout_s = 20
-    settings.egress_admin_timeout = 5
-    settings.shutdown_timeout = 5
+    settings.notifications_request_timeout.FromSeconds(5)
+    settings.session_dispatcher_request_timeout.FromSeconds(20)
+    settings.history_service_request_timeout.FromSeconds(20)
+    settings.egress_admin_request_timeout.FromSeconds(5)
+    settings.shutdown_drain_timeout.FromSeconds(5)
 
 
 def thread_preset(
@@ -193,10 +194,10 @@ def oidc(*, issuer: str, public_base_url: str, static_ed25519_keys: list[str] | 
     return config_pb2.Oidc(
         issuer=issuer,
         public_base_url=public_base_url,
-        session_max_seconds=604800,
-        session_idle_seconds=86400,
-        session_activity_step_seconds=300,
-        token_renew_before_seconds=30,
+        session_max=Duration(seconds=604800),
+        session_idle=Duration(seconds=86400),
+        session_activity_step=Duration(seconds=300),
+        token_renew_before=Duration(seconds=30),
         static_ed25519_keys=static_ed25519_keys,
     )
 
@@ -281,7 +282,7 @@ def settings(
         session_dispatcher_tls=workload_tls.service_client_tls(SESSION_DISPATCHER_URI, client_uri=APP_URI),
         environment_service=config_pb2.EnvironmentServicePeer(
             target=environment_service.environments_service(namespace).authority,
-            request_timeout_s=20,
+            request_timeout=Duration(seconds=20),
             tls=workload_tls.service_client_tls(SANDBOX_CONTROLLER_URI, client_uri=APP_URI),
         ),
         history_service_target=history_service.service(namespace).authority,

@@ -185,7 +185,7 @@ class App(Construct):
                 cpu=CpuResources(request=Cpu.millis(50)),
                 memory=MemoryResources(request=self.memory_request, limit=self.memory_limit),
             ),
-            # The Go HTTP/SSE drain is bounded by shutdown_timeout (5s by default); the rest
+            # The Go HTTP/SSE drain is bounded by shutdown_drain_timeout (5s by default); the rest
             # of the grace period allows background workers and stores to close cleanly.
             termination_grace=Duration.seconds(60),
             placement=self.placement,

@@ -181,7 +181,7 @@ async def test_thread_metadata_list_does_not_depend_on_history(
             history_service,
             sandboxes=SandboxesAccess(api_server.kubeconfig, namespace.name),
             gateway=gateway_access,
-            config=app_config | {"history_service_target": refused_address, "history_service_request_timeout_s": 0.5},
+            config=app_config | {"history_service_target": refused_address, "history_service_request_timeout": "0.5s"},
         ) as app,
         httpx.AsyncClient(base_url=app.url, cookies=app.cookies, headers={"Origin": app.url}) as http,
         asyncio.timeout(10),

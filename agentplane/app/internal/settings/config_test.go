@@ -52,7 +52,7 @@ func requiredSettings() map[string]any {
 		"history_service_target":    "history.test.invalid:9090",
 		"history_service_tls":       appSVIDTLS(peertls.HistoryIngressURI),
 		"environment_service": map[string]any{
-			"target": "sandbox-controller.test.invalid:8082", "request_timeout_s": 12,
+			"target": "sandbox-controller.test.invalid:8082", "request_timeout": "12s",
 			"tls": appSVIDTLS(peertls.SandboxControllerURI),
 		},
 		"egress_admin_tls": appSVIDTLS(peertls.EgressProxyURI),
@@ -203,7 +203,7 @@ func TestEnvironmentServiceIsTheSandboxControllerReachedAsTheApp(t *testing.T) {
 		want   string
 	}{
 		"missing":    {func(s map[string]any) { delete(s, "environment_service") }, "environment_service"},
-		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout_s") }, "environment_service.request_timeout.required"},
+		"no timeout": {func(s map[string]any) { delete(section(s, "environment_service"), "request_timeout") }, "environment_service.request_timeout.required"},
 		"wrong server": {
 			func(s map[string]any) {
 				section(s, "environment_service")["tls"] = appSVIDTLS(peertls.SessionDispatcherURI)
@@ -399,7 +399,7 @@ func TestOIDCComesFromTheFileAndSecretInputs(t *testing.T) {
 	settings := requiredSettings()
 	settings["oidc"] = map[string]any{
 		"issuer": "https://auth.example.test/application/o/agentplane/", "public_base_url": "https://app.example.test",
-		"token_renew_before_seconds": 0,
+		"token_renew_before": "0s",
 	}
 	writeSettings(t, settings)
 	t.Setenv("AGENTPLANE_OIDC_CLIENT_ID", "client")
@@ -419,7 +419,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 	for name, contents := range map[string]string{
 		"second document": "sandbox_namespace: sandboxes\n---\nsandbox_namespace: other\n",
 		"malformed YAML":  "thread_presets: [\n",
-		"wrong type":      "system_status_timeout_s: soon\n",
+		"wrong type":      "system_status_timeout: soon\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(configFileEnv, configtest.WriteSettings(t, contents))
@@ -428,7 +428,7 @@ func TestInvalidSettingsFilesAreRefused(t *testing.T) {
 			}
 		})
 	}
-	refused(t, func(s map[string]any) { s["http_read_header_timeout_s"] = 61 }, "http_read_header_timeout_s")
+	refused(t, func(s map[string]any) { s["http_read_header_timeout"] = "61s" }, "http_read_header_timeout")
 }
 
 func TestSandboxPresetsKeepTheListOrder(t *testing.T) {

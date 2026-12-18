@@ -518,9 +518,9 @@ existing heartbeat, Lease and Sandbox watches; browser countdown ticks send no r
 
 ## Server timeouts
 
-The mounted App YAML accepts `system_status_timeout_s` (default 5) for status probes and
-`http_read_header_timeout_s` (default 10) for reading an incoming request's headers.
-Both accept whole seconds from 1 through 60. The header deadline does not limit the length
+The mounted App YAML accepts `system_status_timeout` (default `5s`) for status probes and
+`http_read_header_timeout` (default `10s`) for reading an incoming request's headers.
+Both accept durations from `1s` through `60s`. The header deadline does not limit the length
 of a streaming response. Deploy an App image that accepts the keys before adding them to
 a ConfigMap; old images reject unknown settings.
 
@@ -529,7 +529,7 @@ a ConfigMap; old images reject unknown settings.
 SIGTERM or SIGINT begins the Go server's drain. `/readyz` answers 503 while `/healthz` remains a
 liveness check. The server stops accepting new connections; long-lived SSE and upstream stream
 handlers that watch the drain signal end promptly. `http.Server.Shutdown` waits up to
-`shutdown_timeout` seconds from the mounted YAML (5 by default) for active requests. When that wait ends, the runtime
+`shutdown_drain_timeout` from the mounted YAML (`5s` by default) for active requests. When that wait ends, the runtime
 cancels the app context before closing the database and clients.
 The Deployment keeps its 60-second termination grace period for this sequence; no preStop delay
 consumes that budget.
