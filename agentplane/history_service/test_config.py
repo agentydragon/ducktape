@@ -42,19 +42,9 @@ def _set_sampler(settings: config_pb2.Settings) -> None:
     settings.ingress.allow_sampler_protection = True
 
 
-# CLEANUP(added 2026-12-18): drop with Listener.auth (its roll's step 3).
-def _legacy_auth_listener(settings: config_pb2.Settings) -> None:
-    settings.rpc.ClearField("spiffe")
-    settings.rpc.auth.append(listener_pb2.Auth(mode="spiffe", ca_file="/test/workload-ca.crt"))
-
-
 @pytest.mark.parametrize(
     "change",
-    [
-        pytest.param(lambda settings: None, id="required only"),
-        pytest.param(_set_sampler, id="protection with sampler"),
-        pytest.param(_legacy_auth_listener, id="deprecated auth listener"),
-    ],
+    [pytest.param(lambda settings: None, id="required only"), pytest.param(_set_sampler, id="protection with sampler")],
 )
 def test_valid_settings(change: Callable[[config_pb2.Settings], None]) -> None:
     settings = _settings()
@@ -74,8 +64,8 @@ def _agent_reader(settings: config_pb2.Settings) -> None:
     settings.reader_service_callers.append("spiffe://agentplane/agents/worker")
 
 
-def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
-    settings.rpc.auth.append(listener_pb2.Auth(mode="spiffe", ca_file="/test/workload-ca.crt"))
+def _listener_without_spiffe(settings: config_pb2.Settings) -> None:
+    settings.rpc.ClearField("spiffe")
 
 
 @pytest.mark.parametrize(
@@ -84,7 +74,7 @@ def _both_listener_auth_forms(settings: config_pb2.Settings) -> None:
         pytest.param(_protection_without_sampler, id="protection without sampler"),
         pytest.param(_policy_service_as_app, id="policy service as another caller"),
         pytest.param(_agent_reader, id="agent identity as reader service"),
-        pytest.param(_both_listener_auth_forms, id="spiffe beside auth"),
+        pytest.param(_listener_without_spiffe, id="listener without spiffe"),
     ],
 )
 def test_invalid_settings(change: Callable[[config_pb2.Settings], None]) -> None:

@@ -71,9 +71,9 @@ The LiteLLM virtual key is sent only on the internal LiteLLM hop. It is never lo
 errors, returned to callers, or mounted into a runner or harness container. Ingress does not call
 TokenReview or admit Kubernetes bearers.
 
-The `rpc` setting uses the shared listener schema: `listen_address`, serving `tls`, and `auth`
-with `spiffe` roots. `spiffe` is the only mode the schema declares, so a bearer entry fails settings
-decoding instead of starting an unauthenticated receiver.
+The `rpc` setting uses the shared listener schema: `listen_address`, serving `tls`, and `spiffe`
+roots. Both are required, so a listener without client trust fails validation instead of starting an
+unauthenticated receiver.
 
 The complete non-secret service settings, including `log_level`, come from the required YAML file
 named by `AGENTPLANE_LLM_INGRESS_CONFIG_FILE` and checked against [`config.proto`](config.proto). Static

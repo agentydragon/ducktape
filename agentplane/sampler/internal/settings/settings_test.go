@@ -146,7 +146,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"rpc without spiffe", func(c *samplerconfig.Settings) {
 			c.ListenTls, c.Rpc = nil, rpcListener()
 			c.Rpc.Spiffe = nil
-		}, "", "settings.rpc_spiffe"},
+		}, "rpc.spiffe", "required"},
 		{"rpc shares the health listener", func(c *samplerconfig.Settings) {
 			c.ListenTls, c.Rpc = nil, rpcListener()
 			c.Rpc.ListenAddress = proto.String(":8081")

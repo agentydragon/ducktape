@@ -14,7 +14,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/testing/configtest"
 )
 
-// CLEANUP(added 2026-12-18): drop with rpc_tls; keep the rpc-without-spiffe case until listener.proto requires spiffe.
+// CLEANUP(added 2026-12-18): drop with rpc_tls.
 
 const legacyRPCTLS = `rpc_tls:
   listen: 0.0.0.0:8443
@@ -50,8 +50,8 @@ func TestRPCListenerRefusesMixedMissingOrIncompleteForms(t *testing.T) {
 	}{
 		"both forms":         {rpcListener + legacyRPCTLS, []string{"settings.rpc_one_form"}},
 		"neither form":       {"", []string{"settings.rpc_one_form"}},
-		"rpc without spiffe": {strings.Replace(rpcListener, "  spiffe: {ca_file: /etc/agentplane/tls/client-ca.crt}\n", "", 1), []string{"listener.auth_one_form", "settings.rpc_spiffe"}},
-		"rpc without tls":    {strings.Replace(rpcListener, "  tls: {cert_file: /etc/agentplane/tls/tls.crt, key_file: /etc/agentplane/tls/tls.key}\n", "", 1), []string{"listener.spiffe_requires_tls", "settings.rpc_spiffe"}},
+		"rpc without spiffe": {strings.Replace(rpcListener, "  spiffe: {ca_file: /etc/agentplane/tls/client-ca.crt}\n", "", 1), []string{"required"}},
+		"rpc without tls":    {strings.Replace(rpcListener, "  tls: {cert_file: /etc/agentplane/tls/tls.crt, key_file: /etc/agentplane/tls/tls.key}\n", "", 1), []string{"required"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			settings := &mcpedgeconfig.Settings{}

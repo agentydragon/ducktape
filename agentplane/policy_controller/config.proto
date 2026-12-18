@@ -46,12 +46,6 @@ message Settings {
     message: "set exactly one of rpc and grpc_tls"
     expression: "has(this.rpc) != has(this.grpc_tls)"
   };
-  // CLEANUP(added 2026-12-18): drop once listener.proto requires tls and spiffe.
-  option (buf.validate.message).cel = {
-    id: "settings.rpc_spiffe"
-    message: "rpc requires tls and spiffe"
-    expression: "!has(this.rpc) || has(this.rpc.tls) && has(this.rpc.spiffe)"
-  };
 
   // Kubernetes mode: Kubernetes reconciliation and live target reads. Absent means API-only.
   Kubernetes kubernetes = 22;
