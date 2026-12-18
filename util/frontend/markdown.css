@@ -188,8 +188,7 @@
 .ui-mermaid-fullpage {
   position: fixed;
   inset: 0;
-  /* Matches the Mantine modal layer; app chrome sits far below (mobile drawer 30,
-     sticky headings 100+). */
+  /* Body-level layer (Portaled out of the transcript); shell chrome sits below. */
   z-index: 1000;
   display: flex;
   background: var(--mantine-color-body);

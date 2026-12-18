@@ -826,6 +826,14 @@ async def test_session_mermaid_large_diagrams(view: VisualPage, app: AgentplaneF
     # fitOnInit scales the whole diagram into the view; the wide diagram fills the width.
     viewport_size = view.page.viewport_size
     assert viewport_size is not None
+    # The view is a body-level layer covering the viewport, not an in-tree overlay.
+    layer = await dialog.evaluate(
+        "el => { const r = el.getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width, height: r.height}; }"
+    )
+    assert layer["x"] == 0
+    assert layer["y"] == 0
+    assert layer["width"] == pytest.approx(viewport_size["width"], abs=1)
+    assert layer["height"] == pytest.approx(viewport_size["height"], abs=1)
     fitted = await full.evaluate(
         "img => { const r = img.getBoundingClientRect(); "
         "return {x: r.x, y: r.y, width: r.width, right: r.right, bottom: r.bottom}; }"
