@@ -13,7 +13,7 @@ func TestEnvironmentServiceDelegationAllowsReadsAndResumeWithoutConnectionProven
   rpc:
     listen_address: ":8082"
     tls: {cert_file: /tmp/server-cert, key_file: /tmp/server-key}
-    auth: [{mode: spiffe, ca_file: /tmp/ca}]
+    spiffe: {ca_file: /tmp/ca}
   service_delegation:
     actors: [{spiffe_id: "spiffe://agentplane/actions"}]
     methods: [/agentplane.environments.v1.EnvironmentService/ListEnvironments, /agentplane.environments.v1.EnvironmentService/ResumeEnvironment]

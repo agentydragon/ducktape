@@ -80,7 +80,7 @@ func serveIdentitySVIDsWithPolicy(
 	listenerConfig := &listenerconfig.Listener{
 		ListenAddress: new(":8080"),
 		Tls:           &listenerconfig.TLS{CertFile: new(serverCredential.CertFile), KeyFile: new(serverCredential.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: new(listener.SPIFFE), CaFile: new(ca.RootFile)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: new(ca.RootFile)},
 	}
 	serverTLS, err := listener.TLSConfig(listenerConfig, peertls.SessionDispatcherURI)
 	if err != nil {

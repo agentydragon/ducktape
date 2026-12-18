@@ -172,7 +172,7 @@ async def run_dispatcher(
             rpc_settings = listener_pb2.Listener(
                 listen_address=f"fd:{rpc_listener.socket.fileno()}",
                 tls=listener_pb2.TLS(cert_file=str(rpc_cert), key_file=str(rpc_key)),
-                auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(environment_runtime_ca_file))],
+                spiffe=listener_pb2.SpiffeAuth(ca_file=str(environment_runtime_ca_file)),
             )
             service_certificates = {}
             for service in (runtime_transport.APP_URI, runtime_transport.CENTRAL_SAMPLER_URI):

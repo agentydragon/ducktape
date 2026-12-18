@@ -860,7 +860,7 @@ func rpcListener(certificate peertls.Config, root string) *listenerconfig.Listen
 	return &listenerconfig.Listener{
 		ListenAddress: proto.String("127.0.0.1:0"),
 		Tls:           &listenerconfig.TLS{CertFile: proto.String(certificate.CertFile), KeyFile: proto.String(certificate.KeyFile)},
-		Auth:          []*listenerconfig.Auth{{Mode: proto.String("spiffe"), CaFile: proto.String(root)}},
+		Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(root)},
 	}
 }
 

@@ -21,7 +21,7 @@ const testLiteLLMKey = "test-provider-secret"
 const settingsWithoutPolicyService = `allowed_service_account_namespaces: [yaml-namespace]
 litellm_url: http://127.0.0.1:8100/prefix
 log_llm_requests: true
-rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, auth: [{mode: spiffe, ca_file: /tls/ca}]}
+rpc: {listen_address: "127.0.0.1:6060", tls: {cert_file: /tls/cert, key_file: /tls/key}, spiffe: {ca_file: /tls/ca}}
 codex_model_catalog_file: /yaml/codex_models.json
 log_level: LOG_LEVEL_INFO
 models:

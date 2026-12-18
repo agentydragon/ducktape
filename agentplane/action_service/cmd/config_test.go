@@ -28,9 +28,8 @@ const requiredRPC = `rpc:
   tls:
     cert_file: /test/actions.crt
     key_file: /test/actions.key
-  auth:
-    - mode: spiffe
-      ca_file: /test/workload-ca.crt
+  spiffe:
+    ca_file: /test/workload-ca.crt
 `
 
 const requiredPolicyService = `policy_service:
@@ -94,7 +93,7 @@ func TestSessionDelegationServiceIsOptionalAndNamesOnlyTheCentralSampler(t *test
 	}
 
 	for name, file := range map[string]string{
-		"requires SPIFFE listener": strings.Replace(requiredFile, "    - mode: spiffe\n      ca_file: /test/workload-ca.crt\n", "", 1) + "session_delegation_service: " + peertls.CentralSamplerURI + "\n",
+		"requires SPIFFE listener": strings.Replace(requiredFile, "  spiffe:\n    ca_file: /test/workload-ca.crt\n", "", 1) + "session_delegation_service: " + peertls.CentralSamplerURI + "\n",
 		"another valid service":    withSPIFFE + "session_delegation_service: " + peertls.MCPEdgeURI + "\n",
 		"malformed service":        withSPIFFE + "session_delegation_service: not-a-service\n",
 	} {
@@ -612,7 +611,7 @@ func TestListenerRequiresExplicitAddressAndAuthentication(t *testing.T) {
 	for _, fragment := range []string{
 		"rpc: {auth: [{mode: kubernetes_bearer, audiences: [test-actions]}]}\n",
 		"rpc: {listen_address: ':8080'}\n",
-		"rpc: {listen_address: ':8080', auth: [{mode: spiffe, ca_file: /trust/ca.crt}]}\n",
+		"rpc: {listen_address: ':8080', spiffe: {ca_file: /trust/ca.crt}}\n",
 	} {
 		if _, err := loadTestConfig(t, strings.Replace(requiredFile, requiredRPC, fragment, 1)); err == nil {
 			t.Fatalf("accepted invalid RPC listener: %s", fragment)

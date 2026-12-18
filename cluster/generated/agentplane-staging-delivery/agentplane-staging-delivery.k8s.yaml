@@ -261,9 +261,8 @@ data:
       tls:
         cert_file: /run/agentplane/workload-tls/tls.crt
         key_file: /run/agentplane/workload-tls/tls.key
-      auth:
-        - mode: spiffe
-          ca_file: /run/agentplane/workload-trust/ca-certificates.crt
+      spiffe:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     gateway_tls:
       ca_file: /run/agentplane/workload-trust/ca-certificates.crt
       server_uri: spiffe://agentplane/sandbox-controller

@@ -248,7 +248,7 @@ async def run_environment_service(
                 settings.rpc.listen_address = f"fd:{runtime_listener.socket.fileno()}"
                 settings.rpc.tls.cert_file = str(runtime_proxy_cert)
                 settings.rpc.tls.key_file = str(runtime_proxy_key)
-                settings.rpc.auth.add(mode="spiffe", ca_file=str(ca_file))
+                settings.rpc.spiffe.ca_file = str(ca_file)
                 settings.runner_security.mtls.CopyFrom(
                     config_pb2.TLS(
                         cert_file=str(runtime_proxy_cert), key_file=str(runtime_proxy_key), ca_file=str(ca_file)

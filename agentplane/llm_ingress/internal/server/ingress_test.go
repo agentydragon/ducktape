@@ -865,7 +865,7 @@ func TestRealBinaryStartsWithSettingsFileAndExplicitSecret(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	address := listener.Addr().String()
 	_ = listener.Close()
-	rpcYAML := fmt.Sprintf("rpc: {listen_address: %q, tls: {cert_file: %q, key_file: %q}, auth: [{mode: spiffe, ca_file: %q}]}\n", address, serverFiles.CertFile, serverFiles.KeyFile, ca.RootFile)
+	rpcYAML := fmt.Sprintf("rpc: {listen_address: %q, tls: {cert_file: %q, key_file: %q}, spiffe: {ca_file: %q}}\n", address, serverFiles.CertFile, serverFiles.KeyFile, ca.RootFile)
 	if err := os.WriteFile(settings, []byte(settingsYAML+rpcYAML), 0o600); err != nil {
 		t.Fatal(err)
 	}

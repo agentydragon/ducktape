@@ -12,7 +12,6 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/history_service/historyconfig"
 	"github.com/agentydragon/ducktape/agentplane/history_service/internal/storage"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth"
-	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener"
 	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	workloadauthtesting "github.com/agentydragon/ducktape/agentplane/identity/auth/testing"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -48,7 +47,7 @@ func svidConfig(t *testing.T, ca *peertlstesting.CA) config {
 			Rpc: &listenerconfig.Listener{
 				ListenAddress: proto.String("0.0.0.0:8080"),
 				Tls:           &listenerconfig.TLS{CertFile: proto.String(serving.CertFile), KeyFile: proto.String(serving.KeyFile)},
-				Auth:          []*listenerconfig.Auth{{Mode: proto.String(listener.SPIFFE), CaFile: proto.String(serving.CAFile)}},
+				Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String(serving.CAFile)},
 			},
 			ReaderServiceCallers: []string{peertls.AppURI},
 			Ingress: &historyconfig.Ingress{

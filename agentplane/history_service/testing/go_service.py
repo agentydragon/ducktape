@@ -68,7 +68,7 @@ def _listener(listen_address: str, *, cert_file: Path, key_file: Path, ca_file: 
     return listener_pb2.Listener(
         listen_address=listen_address,
         tls=listener_pb2.TLS(cert_file=str(cert_file), key_file=str(key_file)),
-        auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(ca_file))],
+        spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
     )
 
 

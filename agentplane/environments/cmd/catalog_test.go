@@ -37,7 +37,7 @@ const catalogSettings = `environment_service:
   rpc:
     listen_address: ":8082"
     tls: {cert_file: /tmp/server-cert, key_file: /tmp/server-key}
-    auth: [{mode: spiffe, ca_file: /tmp/ca}]
+    spiffe: {ca_file: /tmp/ca}
   service_readers: [spiffe://agentplane/app]
   runtime_catalog:
     models:

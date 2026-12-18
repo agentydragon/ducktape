@@ -19,8 +19,7 @@ gateway_tls: {ca_file: /tmp/workload-ca, server_uri: spiffe://agentplane/sandbox
 rpc:
   listen_address: ':8080'
   tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}
-  auth:
-    - {mode: spiffe, ca_file: /tmp/workload-ca}
+  spiffe: {ca_file: /tmp/workload-ca}
 policy_service:
   target: policy-controller.test:8443
   tls:
@@ -109,7 +108,7 @@ func TestInvalidSettingsAreRefusedWithoutEchoingTheDatabaseURL(t *testing.T) {
 		"no sandbox_namespace":           strings.Replace(requiredFile, "sandbox_namespace: agentplane\n", "", 1),
 		"no Gateway caller SVID":         strings.Replace(requiredFile, ", "+sessionsSVID+"}", "}", 1),
 		"listener SVID without TLS":      strings.Replace(requiredFile, "  tls: {cert_file: /tmp/workload-cert, key_file: /tmp/workload-key}\n", "", 1),
-		"listener without SPIFFE":        strings.Replace(requiredFile, "    - {mode: spiffe, ca_file: /tmp/workload-ca}\n", "", 1),
+		"listener without SPIFFE":        strings.Replace(requiredFile, "  spiffe: {ca_file: /tmp/workload-ca}\n", "", 1),
 		"invalid service caller":         requiredFile + "dispatcher_service_callers: [not-an-account]\n",
 		"partial subscription limits":    requiredFile + "subscription_limits: {active_per_session: 2}\n",
 		"negative subscription limit":    requiredFile + "subscription_limits: {sessions_per_identity: 2, active_per_session: -1}\n",

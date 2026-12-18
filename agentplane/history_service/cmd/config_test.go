@@ -53,9 +53,8 @@ func TestServiceReaderAndDelegationTrustRequireExactSPIFFECallers(t *testing.T) 
 	const spiffe = `rpc:
   listen_address: 0.0.0.0:8080
   tls: {cert_file: /test/tls.crt, key_file: /test/tls.key}
-  auth:
-    - mode: spiffe
-      ca_file: /test/workload-ca.crt
+  spiffe:
+    ca_file: /test/workload-ca.crt
 reader_service_callers: [spiffe://agentplane/app, spiffe://agentplane/actions]
 service_delegation:
   actors: [{spiffe_id: spiffe://agentplane/actions}]
@@ -80,7 +79,7 @@ service_delegation:
 		t.Fatalf("service caller settings were not decoded: %+v", c)
 	}
 	for name, file := range map[string]string{
-		"reader service without SPIFFE": strings.Replace(spiffe, "    - mode: spiffe\n      ca_file: /test/workload-ca.crt\n", "", 1),
+		"reader service without SPIFFE": strings.Replace(spiffe, "  spiffe:\n    ca_file: /test/workload-ca.crt\n", "", 1),
 		"invalid reader service":        strings.Replace(spiffe, "spiffe://agentplane/app", "spiffe://agentplane/agents/worker", 1),
 		"invalid delegation actor":      strings.Replace(spiffe, "spiffe://agentplane/actions", "spiffe://agentplane/agents/worker", 1),
 		"invalid sampler actor":         strings.Replace(spiffe, "spiffe://agentplane/central-sampler", "spiffe://agentplane/agents/worker", 1),
@@ -177,8 +176,8 @@ func TestSettingsAreRefusedWithoutEchoingTheirValues(t *testing.T) {
 }
 
 func TestSettingsRequireSPIFFEClientTrust(t *testing.T) {
-	bearerOnly := strings.Replace(requiredFile, "    - mode: spiffe\n      ca_file: /test/workload-ca.crt\n",
-		"    - mode: kubernetes_bearer\n      audiences: [legacy-reader]\n", 1)
+	bearerOnly := strings.Replace(requiredFile, "  spiffe:\n    ca_file: /test/workload-ca.crt\n",
+		"  auth:\n    - mode: kubernetes_bearer\n      audiences: [legacy-reader]\n", 1)
 	if _, err := loadTestConfig(t, bearerOnly); err == nil {
 		t.Fatalf("bearer-only listener error = %v", err)
 	}

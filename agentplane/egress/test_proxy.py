@@ -223,7 +223,7 @@ def replica_settings(
         forward=listener_pb2.Listener(
             listen_address="0.0.0.0:8888",
             tls=listener_pb2.TLS(cert_file=str(svid_cert[0]), key_file=str(svid_cert[1])),
-            auth=[listener_pb2.Auth(mode="spiffe", ca_file=str(svid_ca_file))],
+            spiffe=listener_pb2.SpiffeAuth(ca_file=str(svid_ca_file)),
         ),
         exempt_networks=["127.0.0.0/8", "::1/128"],
     )

@@ -37,7 +37,7 @@ def _settings() -> config_pb2.Settings:
         rpc=listener_pb2.Listener(
             listen_address=":8080",
             tls=listener_pb2.TLS(cert_file="/test/workload-cert", key_file="/test/workload-key"),
-            auth=[listener_pb2.Auth(mode="spiffe", ca_file="/test/workload-ca")],
+            spiffe=listener_pb2.SpiffeAuth(ca_file="/test/workload-ca"),
         ),
     )
 

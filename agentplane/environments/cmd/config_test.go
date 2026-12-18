@@ -194,9 +194,8 @@ const environmentServiceSettings = `environment_service:
     tls:
       cert_file: /run/test/tls.crt
       key_file: /run/test/tls.key
-    auth:
-      - mode: spiffe
-        ca_file: /run/test/ca.crt
+    spiffe:
+      ca_file: /run/test/ca.crt
   service_readers: [spiffe://agentplane/app]
   service_managers: [spiffe://agentplane/app]
   service_operators: [spiffe://agentplane/app]

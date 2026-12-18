@@ -22,6 +22,16 @@ const forwardSettings = `forward:
   tls:
     cert_file: /svid/tls.crt
     key_file: /svid/tls.key
+  spiffe:
+    ca_file: /svid/ca.crt
+`
+
+// CLEANUP(added 2026-12-18): drop with Listener.auth (its roll's step 3).
+const legacyForwardSettings = `forward:
+  listen_address: 127.0.0.1:5555
+  tls:
+    cert_file: /svid/tls.crt
+    key_file: /svid/tls.key
   auth:
     - mode: spiffe
       ca_file: /svid/ca.crt
@@ -64,9 +74,8 @@ rpc:
   tls:
     cert_file: /tls/tls.crt
     key_file: /tls/tls.key
-  auth:
-    - mode: spiffe
-      ca_file: /tls/ca
+  spiffe:
+    ca_file: /tls/ca
 `
 
 func clearRuntimeEnvironment(t *testing.T) {
@@ -448,7 +457,7 @@ func TestForwardListenerUsesOneExplicitSPIFFEAllowlist(t *testing.T) {
 		t.Fatal(err)
 	}
 	if forward := c.settings.GetForward(); forward.GetListenAddress() != "127.0.0.1:5555" || forward.GetTls() == nil ||
-		len(forward.GetAuth()) != 1 {
+		forward.GetSpiffe() == nil {
 		t.Fatalf("unexpected SPIFFE-only forward listener: %v", forward)
 	}
 	invalid := map[string]string{
@@ -473,8 +482,8 @@ func TestForwardListenerUsesOneExplicitSPIFFEAllowlist(t *testing.T) {
     - mode: kubernetes_bearer
       audiences: [test-non-sandbox]
 `),
-		"missing auth mode": withForward(validSettings, strings.Replace(forwardSettings, "- mode: spiffe\n", "-\n", 1)),
-		"unknown auth mode": withForward(validSettings, strings.Replace(forwardSettings, "mode: spiffe", "mode: unknown", 1)),
+		"missing auth mode": withForward(validSettings, strings.Replace(legacyForwardSettings, "- mode: spiffe\n", "-\n", 1)),
+		"unknown auth mode": withForward(validSettings, strings.Replace(legacyForwardSettings, "mode: spiffe", "mode: unknown", 1)),
 		"relative ca_file":  withForward(validSettings, strings.Replace(forwardSettings, "ca_file: /svid/ca.crt", "ca_file: svid/ca.crt", 1)),
 	}
 	for name, contents := range invalid {

@@ -6,9 +6,8 @@ const requiredFile = requiredHead + policyServiceFile + requiredTail
 const requiredHead = `rpc:
   listen_address: 0.0.0.0:8080
   tls: {cert_file: /test/history.crt, key_file: /test/history.key}
-  auth:
-    - mode: spiffe
-      ca_file: /test/workload-ca.crt
+  spiffe:
+    ca_file: /test/workload-ca.crt
 `
 
 const policyServiceFile = `policy_service:
