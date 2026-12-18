@@ -34,11 +34,11 @@ def _samples() -> str:
     lines: list[str] = []
     totals: Counter[tuple[str, str]] = Counter()
 
-    def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False) -> None:
+    def sample(metric: str, value: int, labels: str = "", *, gauge: bool = False, job: str = "notifications") -> None:
         if not gauge:
             totals[metric, labels] += value
             value = totals[metric, labels]
-        lines.append(f'{metric}{{job="agentplane/notifications"{labels}}} {value} {timestamp}')
+        lines.append(f'{metric}{{job="agentplane/{job}"{labels}}} {value} {timestamp}')
 
     def histogram(metric: str, scale: float, labels: str = "") -> None:
         # Move observations from the fast bucket to the slow one as pressure rises.
@@ -56,6 +56,19 @@ def _samples() -> str:
         pressure = round(
             30 * math.exp(-(((i - 42) / 8) ** 2)) + 48 * math.exp(-(((i - 97) / 12) ** 2)) + 8 * (1 + math.sin(i / 6))
         )
+        for provider, job in (("actions", "actions"), ("github", "notifications")):
+            labels = f',provider="{provider}"'
+            prefix = "agentplane_notification_provider_"
+            sample(prefix + "watch_ready", int(pressure < 54), labels, gauge=True, job=job)
+            sample(prefix + "pending", pressure // 5, labels, gauge=True, job=job)
+            sample(prefix + "oldest_pending_seconds", pressure * 3, labels, gauge=True, job=job)
+            sample(prefix + "retries_total", pressure // 20, labels, job=job)
+            sample(prefix + "disconnects_total", pressure // 50, labels, job=job)
+        sample("agentplane_actions_subscription_checkpoint_writes_total", pressure, job="actions")
+        for bound, count in (("1", 98 - pressure), ("10", 100), ("+Inf", 100)):
+            sample(
+                "agentplane_actions_subscription_delivery_lag_seconds_bucket", count, f',le="{bound}"', job="actions"
+            )
         accepted = 30 + pressure * 3
         timeout = max(0, pressure - 20) // 3
         overflow = max(0, pressure - 40) // 2
@@ -194,6 +207,7 @@ async def test_notifications_dashboard_visual(tmp_path: Path, test_outputs: Boun
             "p50",
             "p95",
             "p99",
+            "Action replay and delivery",
             "Over 1 s",
             "Over 10 s",
             "Over 30 s",

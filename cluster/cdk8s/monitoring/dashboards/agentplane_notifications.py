@@ -42,9 +42,9 @@ def _pages(*, candidate: bool, matched: bool) -> str:
 
 def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
-        "GitHub notifications",
+        "Notifications",
         "agentplane-notifications",
-        "Follow GitHub API budget decisions, refresh age, webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
+        "Follow provider watches, Action delivery, GitHub API budget decisions, refresh age, webhook admission, PostgreSQL, subscription wakeups and mailbox writes in staging.",
         "github",
         crosshair=True,
     )
@@ -336,5 +336,61 @@ def build_dashboard() -> dashboard.Dashboard:
         "short",
         "Active selected refresh resources with no retained successful refresh or with their last success invalidated, by resource. Replicas sample the same database, so the dashboard takes their maximum.",
         (f"max by (resource) ({_PR_REFRESH_WITHOUT_SUCCESS}{{{_JOB}}})", "{{resource}}"),
+    )
+    provider = "agentplane_notification_provider"
+    jobs = 'job=~"agentplane/(actions|notifications)"'
+    ready = f"{provider}_watch_ready{{{jobs}}}"
+    result.chart(
+        37,
+        "Ready provider watches",
+        "short",
+        "Replicas with a complete Dispatcher snapshot. A missing series can also indicate telemetry loss.",
+        (f"sum by (provider) ({ready})", "{{provider}}"),
+    )
+    for number, metric, title, unit in (
+        (38, "pending", "Pending subscription decisions", "short"),
+        (39, "oldest_pending_seconds", "Oldest pending decision", "s"),
+    ):
+        result.chart(
+            number,
+            title,
+            unit,
+            "Maximum across ready replicas. Each replica sees the same subscriptions.",
+            (f"max by (provider) ({provider}_{metric}{{{jobs}}} and ({ready} == 1))", "{{provider}}"),
+        )
+    for number, metric, title in (
+        (40, "disconnects", "Provider disconnects"),
+        (41, "retries", "Subscription reconciliation retries"),
+    ):
+        result.chart(
+            number,
+            f"{title} · 5 min",
+            "short",
+            "Estimated attempts across replicas. Counters start on the first occurrence.",
+            (
+                f"sum by (provider) (increase({provider}_{metric}_total{{{jobs}}}[5m])) or 0 * sum by (provider) ({ready})",
+                "{{provider}}",
+            ),
+        )
+    result.chart(
+        42,
+        "Action checkpoint writes · 5 min",
+        "short",
+        "Confirmed writes across replicas, including concurrent writes and terminal exclusions.",
+        (
+            'sum(increase(agentplane_actions_subscription_checkpoint_writes_total{job="agentplane/actions"}[5m]))',
+            "Writes",
+        ),
+    )
+    result.chart(
+        43,
+        "Delivery lag · p95",
+        "s",
+        "Five-minute p95 from Action event to checkpoint (including historical replay), or from GitHub webhook receipt to queued publication.",
+        (
+            'histogram_quantile(0.95, sum by (le) (rate(agentplane_actions_subscription_delivery_lag_seconds_bucket{job="agentplane/actions"}[5m])))',
+            "Action replay and delivery",
+        ),
+        (_quantile(_PUBLICATION), "GitHub queued publication"),
     )
     return result.build()

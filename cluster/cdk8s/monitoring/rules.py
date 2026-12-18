@@ -38,6 +38,30 @@ _CLIENT_CERTIFICATE_EXPIRY = [
     for severity, threshold, duration in (("warning", 604800, "7 days"), ("critical", 86400, "24 hours"))
 ]
 
+_WATCH = "agentplane_notification_provider_watch_ready"
+_PROVIDER_ALERTS = [
+    *[
+        Rule.alert(
+            "AgentplaneNotificationProviderUnavailable",
+            f'(max({_WATCH}{{provider="{provider}",job="agentplane/{job}"}}) or vector(0)) == 0',
+            for_="5m",
+            labels={"severity": "warning", "provider": provider},
+            summary=f"No ready {provider} subscription watch",
+            description="No provider replica reports a complete Dispatcher snapshot. Check replicas, Dispatcher connectivity and OTLP ingestion.",
+        )
+        for provider, job in (("github", "notifications"), ("actions", "actions"))
+    ],
+    Rule.alert(
+        "AgentplaneNotificationDecisionStalled",
+        'max by (provider) (agentplane_notification_provider_oldest_pending_seconds{job=~"agentplane/(actions|notifications)"} '
+        f"and ({_WATCH} == 1)) > 300",
+        for_="5m",
+        labels={"severity": "warning"},
+        summary="Subscription decisions stalled for {{ $labels.provider }}",
+        description="A ready watch has reported decisions older than five minutes for five minutes. Check reconciliation retries and Dispatcher receipts.",
+    ),
+]
+
 _CONTROL_PLANE_IO = [
     # Worker nodes have no explicit `worker` role label. Include every node exporter
     # /var filesystem here and keep control-plane-only consumers filtered below.
@@ -571,6 +595,7 @@ _ROAMING_NODE_WORKLOAD = [
 def chart(app: App) -> Chart:
     chart = Chart(app, NAME, disable_resource_name_hashes=True)
     for name, groups in (
+        ("agentplane-notification-alerts", [group("agentplane-notifications", _PROVIDER_ALERTS)]),
         ("client-certificate-expiry-alerts", [group("client-certificate-expiry", _CLIENT_CERTIFICATE_EXPIRY)]),
         (
             "control-plane-io-alerts",

@@ -1,0 +1,32 @@
+rule_files:
+  - agentplane-notification-alerts.yaml
+evaluation_interval: 1m
+tests:
+  - name: missing GitHub telemetry and one healthy Actions replica with a stalled decision
+    interval: 1m
+    input_series:
+      - series: agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions",instance="a"}
+        values: 0+0x12
+      - series: agentplane_notification_provider_watch_ready{provider="actions",job="agentplane/actions",instance="b"}
+        values: 1+0x12
+      - series: agentplane_notification_provider_oldest_pending_seconds{provider="actions",job="agentplane/actions",instance="a"}
+        values: 600+60x12
+      - series: agentplane_notification_provider_oldest_pending_seconds{provider="actions",job="agentplane/actions",instance="b"}
+        values: 0+60x11 0
+    promql_expr_test:
+      - expr: ALERTS{alertname="AgentplaneNotificationProviderUnavailable",alertstate="firing"}
+        eval_time: 5m
+        exp_samples:
+          - labels: ALERTS{alertname="AgentplaneNotificationProviderUnavailable",alertstate="firing",provider="github",severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname="AgentplaneNotificationDecisionStalled",alertstate="firing"}
+        eval_time: 10m
+        exp_samples: []
+      - expr: ALERTS{alertname="AgentplaneNotificationDecisionStalled",alertstate="firing"}
+        eval_time: 11m
+        exp_samples:
+          - labels: ALERTS{alertname="AgentplaneNotificationDecisionStalled",alertstate="firing",provider="actions",severity="warning"}
+            value: 1
+      - expr: ALERTS{alertname="AgentplaneNotificationDecisionStalled",alertstate="firing"}
+        eval_time: 12m
+        exp_samples: []
