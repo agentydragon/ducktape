@@ -130,16 +130,5 @@ agentplane/history_service/internal/threadfold/golden.json linguist-generated=tr
 # Golden vectors the retired Python Notification Service generated; the Go inbox tests hold the store to them.
 agentplane/notification_service/internal/subscriptionstore/golden.json linguist-generated=true
 
-# Golden vectors the Python Action Service generates; test_golden checks the exact output.
-agentplane/action_service/internal/store/golden.json linguist-generated=true
-# Golden vectors the Python Action Service generates; test_catalog_golden checks the exact output.
-agentplane/action_service/internal/admission/catalog/golden.json linguist-generated=true
-
-# MCP tools and vectors the Python Action Service generates; test_mcp_golden checks the exact output.
-agentplane/mcp_edge/internal/mcpserver/golden.json linguist-generated=true
-agentplane/mcp_edge/internal/mcpserver/tools.json linguist-generated=true
-# Golden vectors the Python Action Service generates; sandbox/test_golden checks the exact output.
-agentplane/action_service/sandbox/golden.json linguist-generated=true
-
 # Tracked unified patches contain diff context that looks like whitespace to diff --check.
 third_party/cli_proxy_api/patches/*.patch whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof
