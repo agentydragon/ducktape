@@ -426,7 +426,7 @@ func TestReceiverRequiresSVIDTrust(t *testing.T) {
 
 func TestSettingsIgnoreAdditionsAndRetiredKeys(t *testing.T) {
 	file := strings.Replace(requiredFile, "  target: test-dispatcher.invalid:8080\n", "  target: test-dispatcher.invalid:8080\n  future_nested: true\n", 1)
-	if _, err := loadTestConfig(t, file+"future_setting: true\nrunner_gateway:\n  control_target: environments.test.svc:8082\n"); err != nil {
+	if _, err := loadTestConfig(t, file+"future_setting: true\nrunner_gateway:\n  control_target: environments.test.svc:8082\npolicy_service:\n  target: test-policy.invalid:8443\n"); err != nil {
 		t.Fatal(err)
 	}
 }
