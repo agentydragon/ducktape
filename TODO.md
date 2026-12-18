@@ -153,7 +153,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
       (`peertls.ServerTLSListener`) → `rpc` (shared `listener.Listener`): step 1 in progress (#26389). Step 3 also
       deletes `ServerTLSListener`, `ServerTLSListenerFromConfig`, `BearerServerTLSConfig` and
       `identity/auth/listener/legacy.go`.
-- [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
 
 ## Agentplane identity claims
 

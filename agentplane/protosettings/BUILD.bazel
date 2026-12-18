@@ -26,13 +26,11 @@ go_library(
 go_test(
     name = "protosettings_test",
     srcs = [
-        "duration_test.go",
         "protosettings_test.go",
     ],
     embed = [":protosettings"],
     deps = [
         "//agentplane/protosettings/settingstest",
         "//agentplane/protosettings/testdata:fixture_go_proto",
-        "@org_golang_google_protobuf//types/known/durationpb",
     ],
 )
