@@ -3257,8 +3257,8 @@ executable_test(
     deps = [
         ":operations_graph_readback_trace",
         ":operations_graph_realization",
-        ":operations_ordered_machine",
         ":operations_startup_transfer",
+        ":operations_suspend_exchange",
         "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",

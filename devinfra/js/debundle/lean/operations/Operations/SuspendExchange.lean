@@ -34,8 +34,8 @@ theorem completes (l : CheckedLink p w d) {fuel : Nat} {paused final : State w}
     (hit : startup l fuel = .ok () paused)
     (done : Machine.drainJobs fuel fuel paused = .ok () final) :
     Machine.runProgram w d fuel p = .ok () final := by
-  unfold startup at hit
-  simp only [Machine.runProgram, M.bind_apply, l.equation, hit, done]
+  apply MachineCheckpoint.of_drain (error := none) _ done
+  simpa only [startup, beforeJobs, M.bind_apply, l.equation, MachineCheckpoint.ending] using hit
 
 /-- Only the source runs. The accepted graph log supplies installation
 and the export permutation. The checked exchange transports the full
@@ -78,9 +78,11 @@ theorem staged {ps entry input} {state next : GraphState} {ops : List Operation}
     exports before after original member cells resolved
   obtain ⟨named, returned, final, drain, read, identity, settled⟩ := observed_success done
   have target := same.symm.trans hit
+  have source := completes before hit drain
+  have resumed := (Machine.Suspending.run_eq_of_units before after same).symm.trans source
   refine ⟨?_, target, saved, published, final, resolve,
     perm.mem_iff.mp (lookup_mem named), perm.mem_iff.mp (lookup_mem returned),
-    completes _ hit drain, completes _ target drain, read, identity, settled⟩
+    source, resumed, read, identity, settled⟩
   · rw [decoded]
     exact GraphState.applyAll_installation initialized (GraphState.applyKeepGoing_accepted log)
 

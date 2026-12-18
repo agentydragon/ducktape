@@ -332,9 +332,9 @@ const callMove = { ...graphReadbackTraceMove, units: [0, 1, 3] };
 for (const [layout, prefix, operand, move] of [
   [
     "ordered",
-    "function tag(strings) { return 7; }",
+    "function tag(strings) { return 7; } const unused = 0;",
     "tag`x`",
-    { source: "entry.mjs", target: "tag.mjs", units: [0], importOrder: [] },
+    { source: "entry.mjs", target: "tag.mjs", units: [0, 1], importOrder: [] },
   ],
   ["alias", "", "7", { ...graphReadbackTraceMove, units: [0, 1, 2, 3, 4, 6] }],
   ["exchange", "const left = 5; const right = 2;", "left + right", graphReadbackTraceMove],
