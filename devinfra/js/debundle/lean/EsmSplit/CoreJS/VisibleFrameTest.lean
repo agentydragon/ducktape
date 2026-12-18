@@ -72,15 +72,21 @@ def main : IO Unit := do
     | .cell a => a != hidden
   if (VisibleFrame.checkVisible allowClosure [live] [] {s with jobs} {t with jobs}).isOk then
     throw (IO.userError "missed a private binding captured by a public callback")
-  let publicJob := { setup true live with jobs }
-  let ⟨pending⟩ ← IO.ofExcept (CheckpointRoots.check allowClosure publicJob)
-  if closed : accessOk publicJob [some live] allowClosure then
-    have _frame := pending.visible (accessOk_sound closed) (hidden := hidden) (by decide) (.bool false)
-    pure ()
-  else throw (IO.userError "expected the public callback to be closed")
-  unless (VisibleFrame.checkVisible allowClosure [live] [] publicJob
-      (publicJob.assign hidden (.bool false))).isOk do
-    throw (IO.userError "refused a callback reading a public binding")
+  let base := setup true live
+  let before := { base with world := { base.world with handed := #[⟨2, 0⟩] } }
+  let .isTrue closed := (inferInstance : Decidable (accessOk before [some live] allowClosure = true))
+    | throw (IO.userError "expected the public callback to be closed")
+  have initial : CheckpointRoots (fun n => allowClosure n) before :=
+    ⟨by simp [before, base, setup, initialState], by simp [before, base, setup, initialState]⟩
+  match ran : perform (Machine.call 128) (fun f => Machine.construct 128 f f)
+      hostCode [some live] (.enqueueMicrotask (.handle 0)) before with
+  | .ok _ publicJob =>
+    have ⟨pending, access⟩ := initial.enqueueMicrotask (accessOk_sound closed) ran
+    have _frame := pending.visible access (hidden := hidden) (by decide) (.bool false)
+    unless publicJob.jobs == jobs && (VisibleFrame.checkVisible allowClosure [live] [] publicJob
+        (publicJob.assign hidden (.bool false))).isOk do
+      throw (IO.userError "refused a callback reading a public binding")
+  | _ => throw (IO.userError "failed to enqueue a handed callback")
   checkDrain live (.num 7) (.num 7)
   checkDrain hidden (.bool true) (.bool false)
   let corruptHeap := t.heap.modify globalObject.region

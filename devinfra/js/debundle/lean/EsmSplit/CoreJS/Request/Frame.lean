@@ -198,16 +198,9 @@ theorem reachFrame_fromW (r R cells A) (v : WVal) :
     ReachFrame G r R cells A (SafeVal A) (fromW v : M W Val) := by
   apply ReachFrame.of_frames (frames_fromW r R v)
   intro s hs hr
-  cases v with
-  | prim p => exact ⟨by cases p <;> simp [SafeVal, Primitive.val, Val.nodes], hs⟩
-  | handle k =>
-    simp only [fromW]
-    split
-    · rename_i a ha
-      exact ⟨safeVal_obj.2 (hs.handed a (Array.mem_of_getElem? ha)), hs⟩
-    · exact hs
-  | error => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
-  | host | wellKnownSymbol => exact ⟨by simp [SafeVal, Val.nodes], hs⟩
+  rcases hs.decode v with ⟨_, ok, safe⟩ | ⟨_, stopped⟩
+  · rw [ok]; exact ⟨safe, hs⟩
+  · rw [stopped]; exact hs
 
 theorem reachFrame_toW (r R cells A) (v : Val) (hv : SafeVal A v) :
     ReachFrame G r R cells A (fun _ => True) (toW v : M W WVal) := by

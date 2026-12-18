@@ -200,6 +200,20 @@ def SafeVal (A : HeapNode → Prop) (v : Val) : Prop :=
 theorem safeVal_obj {A : HeapNode → Prop} {a : Addr} : SafeVal A (.obj a) ↔ A (.obj a) := by
   simp [SafeVal, Val.nodes]
 
+/-- Decoding leaves the state unchanged. Only a handed handle can
+name an object; a missing handle stops the request. -/
+theorem Access.decode {cells A} {s : State W} (access : Access cells A s) (w : WVal) :
+    (∃ v, fromW w s = .ok v s ∧ SafeVal A v) ∨ ∃ why, fromW w s = .unknown why s := by
+  cases w with
+  | handle k =>
+    simp only [fromW]
+    split
+    · rename_i a found
+      exact .inl ⟨_, rfl, safeVal_obj.2 (access.handed a (Array.mem_of_getElem? found))⟩
+    · exact .inr ⟨_, rfl⟩
+  | prim p => exact .inl ⟨_, rfl, by cases p <;> simp [SafeVal, Primitive.val, Val.nodes]⟩
+  | error | host | wellKnownSymbol => exact .inl ⟨_, rfl, by simp [SafeVal, Val.nodes]⟩
+
 theorem Access.reachable {cells : List (Option Addr)} {A : HeapNode → Prop} {s : State W}
     (h : Access cells A s) {node : HeapNode} (hr : Reachable s cells node) : A node := by
   induction hr with
