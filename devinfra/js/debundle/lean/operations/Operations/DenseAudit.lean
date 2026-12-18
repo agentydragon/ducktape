@@ -2,6 +2,7 @@ module
 
 public import Operations.DenseDecision
 public import Operations.JointPlacement
+public import Operations.RecordRotationAudit
 public import EsmSplit.CoreJS.LinkedRun
 public import EsmSplit.CoreJS.OrderedRun
 public import EsmSplit.CoreJS.ThrowEquivalent
@@ -29,6 +30,15 @@ private theorem Arguments.run (args : Arguments s env es vs n frames need) (w : 
       rw [M.bind_apply, ih]
       simp only [Nat.max_le, Nat.succ_le_succ_iff,
         Nat.zero_le, true_and]
+      by_cases h : n ≤ m+1 <;> simp only [h, ↓reduceIte] <;> rfl
+  | @binding es vs n frames need x v read tail ih =>
+    match fuel with
+    | 0 => rfl
+    | 1 => rw [ite_eq_right (by omega)]; rfl
+    | m+2 =>
+      change (readVar env x >>= fun head => evalArgs (m+1) env es >>= fun ys =>
+        pure (head :: ys)) (linkState w d s) = _
+      simp only [M.bind_apply, read, ih, Nat.max_le, Nat.succ_le_succ_iff, Nat.zero_le, true_and]
       by_cases h : n ≤ m+1 <;> simp only [h, ↓reduceIte] <;> rfl
   | @spread x c a b o es vs n frames need bound live found snapshot native tail ih =>
     have read : readVar env x (linkState w d s) = .ok (.obj a) (linkState w d s) := by
@@ -73,6 +83,8 @@ private theorem Step.run (row : Step s u t n cost) (w : World) (d : Display) (fu
     unitStep fuel u (linkState w d s) =
       if n ≤ fuel then .ok .normal (linkState w d t) else .fuel := by
   cases row with
+  | record built =>
+    simpa only [unitStep, ← Nat.not_lt, ite_not] using built.eval w d fuel
   | @declare id env x e v mid n cost c bound value =>
     cases fuel with
     | zero => rfl

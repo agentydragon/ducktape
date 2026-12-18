@@ -1,6 +1,7 @@
 module
 
 public import Operations.ConstantCallPlacement
+public import Operations.DenseDecision
 public import Operations.MachineRegExpDispatch
 public import Operations.MachineStringAppendPlacement
 public import Operations.RecordScalar
@@ -22,6 +23,10 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
   | factory {ps : List HostPromise}
       (rows : MachineRegExp.FactorySwap ps work.pair.before.ready work.left work.right) :
       Prefix work (HostPromise.Worlds ps)
+  | aggregates {last n cost}
+      (left : DenseDecision.Trace work.pair.before.ready work.left last n cost)
+      (right : DenseDecision.Trace work.pair.before.ready work.right last n cost) :
+      Prefix work (fun _ => True)
   | recordScalar (rows : RecordScalar.Witness work.pair.before.ready work.left work.right) :
       Prefix work (fun _ => True)
   | record {ps : List HostPromise}
@@ -53,6 +58,28 @@ inductive Prefix (work : MachineFamily.Prepared p q) : (World → Prop) → Prop
 structure Placement (worlds : World → Prop) (work : MachineFamily.Prepared p q) where
   saved : JointPlacement.Saved worlds work
   rows : Prefix work worlds
+
+/-- Mixed plain records and arrays can cross several declarations. Require
+the same linked units and compare both actual prefixes, including the two
+fuel thresholds and the complete store. No spread or iterator is involved. -/
+def aggregates? (work : MachineFamily.Prepared p q)
+    (plan : Thunk (Option ExchangeScript.Plan))
+    (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
+    Option (Placement (fun _ => True) work) := do
+  guard (work.left.any (fun u => u.stmt matches .decl .const _ (.arr _)) &&
+    work.left.any (fun u => u.stmt matches .decl .const _ (.obj _)))
+  let _ ← plan.get
+  guard (unmatchedUnitIds work.left work.right).isEmpty
+  let start := work.pair.before.ready
+  let ⟨t, n, cost, _, _, ⟨left⟩⟩ ← DenseDecision.plainTrace? start work.left
+  let ⟨u, m, price, _, _, ⟨right⟩⟩ ← DenseDecision.plainTrace? start work.right
+  let .isTrue depth := (inferInstance : Decidable (n = m)) | none
+  let .isTrue budget := (inferInstance : Decidable (cost = price)) | none
+  let ⟨same⟩ ← StateMatch.probe t u
+  let saved ← JointPlacement.finishMachineFor (fun _ => True) work boundary (by
+    intro w _ d fuel
+    rw [left.machine, right.machine, same, budget])
+  return ⟨saved, .aggregates left (by rw [same, depth, budget]; exact right)⟩
 
 def regexp? (ps : List HostPromise) (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat)))
     (boundary : Thunk (Option (PLift (MachineFamily.Boundary work.pair)))) :
