@@ -15,3 +15,17 @@ breaking:
   except:
     # Moving one field into a new oneof is wire-safe, and buf can't tell a new oneof from an existing one.
     - FIELD_SAME_ONEOF
+# Proposed, not wired into any hook yet: STANDARD minus the rules that contradict the
+# package/directory layout. Remaining violations are listed in the draft PR for a decision.
+lint:
+  use:
+    - STANDARD
+  except:
+    # Packages are unversioned (`agentplane.app.config`); renaming one changes gRPC method paths.
+    - PACKAGE_VERSION_SUFFIX
+    # Packages follow the service, not the directory (`agentplane.action_service` spans `api/contracts`, `api/web_push`).
+    - PACKAGE_DIRECTORY_MATCH
+    - PACKAGE_SAME_DIRECTORY
+    - DIRECTORY_SAME_PACKAGE
+    # `go_package` follows the `go_proto_library` target (`appconfig`, `publicconfig`), not the proto package.
+    - PACKAGE_SAME_GO_PACKAGE
