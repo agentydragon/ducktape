@@ -165,7 +165,7 @@ func TestLostExecutorNoticeFollowsPendingToolResultForEachProvider(t *testing.T)
 				}
 				noticeText := "retained exec-server session was definitively lost"
 				if incarnationChange {
-					noticeText = "execution Sandbox changed incarnation"
+					noticeText = "The execution Sandbox changed incarnation from original to replacement while retaining Sandbox UID sandbox-uid"
 					err = store.RebindExecutorIncarnation(t.Context(), owner, "sandbox-uid", "original", "replacement", "")
 				} else {
 					err = store.RetireLostExecutorSession(t.Context(), owner, "retained-executor", "")

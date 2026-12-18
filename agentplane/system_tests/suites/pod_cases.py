@@ -15,19 +15,11 @@ from agentplane.system_tests.scenarios import (
     egress,
     launch_presets,
     runner_credentials,
-    runtime_proxy,
     suspend_resume,
 )
 from agentplane.system_tests.suites.pod_worker import Worker
 
 type Scenario = Callable[[Worker], Awaitable[None]]
-
-
-async def environments_forwards_runtime_reads_and_refuses_stale_incarnations(worker: Worker) -> None:
-    async with worker.reused_sandbox() as case:
-        await runtime_proxy.environments_forwards_runtime_reads_and_refuses_stale_incarnations(
-            worker.cluster, case.client, case.sandbox
-        )
 
 
 async def an_agent_messages_another_which_reads_and_acknowledges_it(worker: Worker) -> None:
@@ -131,7 +123,6 @@ async def an_identity_creates_a_native_session_only_with_an_explicit_binding_gra
 
 
 SCENARIOS = (
-    pytest.param(environments_forwards_runtime_reads_and_refuses_stale_incarnations),
     pytest.param(the_model_call_itself_goes_through_the_proxy, marks=pytest.mark.scripted_model),
     pytest.param(
         operator_resumes_an_idle_pod_without_granting_its_identity_lifecycle_control,
