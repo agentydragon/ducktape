@@ -554,6 +554,33 @@ and empty declared requests for both leaves. The entry requests `pair`
 then `middle`. This checks the effective lists after conversion, not every
 intermediate request or whether the author supplied each list explicitly.
 
+**Authored receipt (test only).** The [receipt](Operations/ScalarAuthoredReceipt.lean)
+compares the captured text's UTF-8 bytes with a reference supplied by the
+caller. The [test](scalar_authored_receipt_test.mjs) also computes the listed
+file's SHA-256 independently and checks it against the selector snapshot.
+Neither check authenticates the reference or establishes what was on disk
+at an earlier time. Swapping `a` and `b` from 2 and 3 to 3 and 2 keeps the
+result at 14. The old reference fails; a fresh reference succeeds and
+Node reads the new values from the emitted helpers.
+
+`h.parsed` ties the graph input and selectors to that same capture.
+`h.prepare` runs the single resolved log `[Resolved.Step.batch h.steps]`.
+The legacy graph checks must still succeed: `p.initialized` witnesses
+initialization and `p.applied` witnesses strict `applyAll` for that log.
+The [staging callback](Operations/ScalarAuthoredReceiptTest.lean) uses
+both witnesses and the same checked tree for placement, reinstallation
+and startup. It retains the log in `physical`, checks that unit 3 stays
+inline, locates unit 2 at executable rank 1 in the pair's actual slots
+and carries public export preservation to the reinstalled program.
+
+`ScalarJoined.verify` checks the installed pair as described below.
+`Receipt.normalResult` resolves the reinstalled entry's live `result`
+binding and reads 14 from its cell in the same normal state after draining
+jobs. The test uses `ScalarStartup.world`, the empty final display and
+128 ticks. One tick exhausts startup. Changing only `a` to 5 gives 17 in
+the generic authored test; even with matching bytes the receipt refuses it.
+The directory is renamed only after the callback succeeds.
+
 **Staging control.** The standalone [ScalarTree](Operations/ScalarTree.lean)
 test fixes one input, a hardcoded batch and no renames. Only independent literal
 initializations cross. The legacy `applyAll` checker still has to accept

@@ -87,8 +87,14 @@ template installation. Require provenance, physical owner and slot checks.
 Reject [stale sites](Operations/GraphRealizationTest.lean). A proof about
 a [rewritten closure](debug/const_writer/README.md) misses the code on disk.
 The [scalar staging control](Operations/ScalarTreeTest.lean) checks a
-hardcoded batch. A stays open until the same readback is tied to the
-external authored layout and V's target.
+hardcoded batch. The [authored receipt](Operations/ScalarAuthoredReceipt.lean)
+joins V, S and A for one test fixture. It binds the supplied reference
+bytes, resolved log and staged readback to a bounded normal run with
+live `result` equal to 14. It still requires strict legacy graph acceptance.
+Run `scalar_authored_receipt_test` and `scalar_authored_receipt_axioms_test`
+for the [contract and limits](ALGORITHM.md#publication). A stays open for
+general authored layouts. This test neither authenticates the input's
+history nor changes the [CLI publication gates](#publication-gates).
 
 <a id="stage-m"></a>
 
