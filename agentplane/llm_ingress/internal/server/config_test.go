@@ -118,33 +118,32 @@ func TestAttributionConfig(t *testing.T) {
 		fails bool
 	}{
 		{name: "default"},
-		{name: "baggage only", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: Custom.PodUid\n      source: pod_uid\n    - key: Custom.Identity\n      source: identity\n"},
-		{name: "session_id source", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: custom.session\n          source: session_id\n  baggage:\n    - key: langfuse.session.id\n      source: session_id\n"},
+		{name: "baggage only", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: Custom.PodUid\n      claim: VERIFIED_CLAIM_POD_UID\n    - key: Custom.Identity\n      claim: VERIFIED_CLAIM_IDENTITY\n"},
+		{name: "session_id claim", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: custom.session\n          claim: VERIFIED_CLAIM_SESSION_ID\n  baggage:\n    - key: langfuse.session.id\n      claim: VERIFIED_CLAIM_SESSION_ID\n"},
 		{name: "provider call claims", yaml: "attribution:\n  baggage:\n    - key: call.step\n      claim: VERIFIED_CLAIM_STEP_ID\n    - key: call.attempt\n      claim: VERIFIED_CLAIM_ATTEMPT_ID\n    - key: call.number\n      claim: VERIFIED_CLAIM_ATTEMPT_NO\n"},
 		{name: "strip headers", yaml: "attribution:\n  baggage:\n    - key: k\n      claim: VERIFIED_CLAIM_IDENTITY\n  strip_headers: [x-litellm-trace-id, session-id]\n"},
 		{name: "strip header upper case", yaml: "attribution:\n  baggage:\n    - key: k\n      claim: VERIFIED_CLAIM_IDENTITY\n  strip_headers: [X-Litellm-Trace-Id]\n", fails: true},
 		{name: "strip header repeated", yaml: "attribution:\n  baggage:\n    - key: k\n      claim: VERIFIED_CLAIM_IDENTITY\n  strip_headers: [x-a, x-a]\n", fails: true},
 		{name: "strip header an output", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n  strip_headers: [x-litellm-session-id]\n", fails: true},
 		{name: "strip essential header", yaml: "attribution:\n  baggage:\n    - key: k\n      claim: VERIFIED_CLAIM_IDENTITY\n  strip_headers: [content-type]\n", fails: true},
-		{name: "plain header", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      source: session_id\n"},
-		{name: "plain header reserved name", yaml: "attribution:\n  headers:\n    - key: x-litellm-spend-logs-metadata\n      source: session_id\n", fails: true},
-		{name: "plain header without x- prefix", yaml: "attribution:\n  headers:\n    - key: session-id\n      source: session_id\n", fails: true},
-		{name: "plain header duplicated", yaml: "attribution:\n  headers:\n    - key: x-a\n      source: session_id\n    - key: x-a\n      source: identity\n", fails: true},
-		{name: "plain header not lowercase", yaml: "attribution:\n  headers:\n    - key: X-A\n      source: session_id\n", fails: true},
-		{name: "plain header shares JSON header name", yaml: "attribution:\n  json_headers:\n    - name: x-a\n      fields:\n        - key: k\n          source: identity\n  headers:\n    - key: x-a\n      source: session_id\n", fails: true},
-		{name: "mixed-case custom key", yaml: "attribution:\n  json_headers:\n    - name: X-Custom-Verified\n      fields:\n        - key: Agentplane.PodName\n          source: pod_name\n        - key: Agentplane.Identity\n          source: identity\n"},
+		{name: "plain header", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n"},
+		{name: "plain header reserved name", yaml: "attribution:\n  headers:\n    - key: x-litellm-spend-logs-metadata\n      claim: VERIFIED_CLAIM_SESSION_ID\n", fails: true},
+		{name: "plain header without x- prefix", yaml: "attribution:\n  headers:\n    - key: session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n", fails: true},
+		{name: "plain header duplicated", yaml: "attribution:\n  headers:\n    - key: x-a\n      claim: VERIFIED_CLAIM_SESSION_ID\n    - key: x-a\n      claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
+		{name: "plain header not lowercase", yaml: "attribution:\n  headers:\n    - key: X-A\n      claim: VERIFIED_CLAIM_SESSION_ID\n", fails: true},
+		{name: "plain header shares JSON header name", yaml: "attribution:\n  json_headers:\n    - name: x-a\n      fields:\n        - key: k\n          claim: VERIFIED_CLAIM_IDENTITY\n  headers:\n    - key: x-a\n      claim: VERIFIED_CLAIM_SESSION_ID\n", fails: true},
+		{name: "mixed-case custom key", yaml: "attribution:\n  json_headers:\n    - name: X-Custom-Verified\n      fields:\n        - key: Agentplane.PodName\n          claim: VERIFIED_CLAIM_POD_NAME\n        - key: Agentplane.Identity\n          claim: VERIFIED_CLAIM_IDENTITY\n"},
 		{name: "empty", yaml: "attribution: {json_headers: [], baggage: []}\n", fails: true},
 		{name: "empty JSON fields", yaml: "attribution:\n  json_headers:\n    - name: x-custom-verified\n      fields: []\n", fails: true},
-		{name: "duplicate key", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: same\n      source: pod_uid\n    - key: same\n      source: namespace\n", fails: true},
-		{name: "unknown source", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: claim\n      source: body_metadata\n", fails: true},
-		{name: "credential header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Api-Key\n      fields:\n        - key: a\n          source: pod_name\n", fails: true},
-		{name: "routing header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Forwarded-For\n      fields:\n        - key: a\n          source: pod_name\n", fails: true},
-		{name: "header without x- prefix", yaml: "attribution:\n  json_headers:\n    - name: verified\n      fields:\n        - key: a\n          source: identity\n", fails: true},
-		{name: "duplicate JSON key", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          source: identity\n        - key: a\n          source: pod_name\n", fails: true},
-		{name: "header duplicated across case", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          source: identity\n    - name: X-Verified\n      fields:\n        - key: a\n          source: identity\n", fails: true},
+		{name: "duplicate key", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: same\n      claim: VERIFIED_CLAIM_POD_UID\n    - key: same\n      claim: VERIFIED_CLAIM_NAMESPACE\n", fails: true},
+		{name: "unknown claim", yaml: "attribution:\n  json_headers: []\n  baggage:\n    - key: claim\n      claim: VERIFIED_CLAIM_BODY_METADATA\n", fails: true},
+		{name: "credential header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Api-Key\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_POD_NAME\n", fails: true},
+		{name: "routing header", yaml: "attribution:\n  baggage: []\n  json_headers:\n    - name: X-Forwarded-For\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_POD_NAME\n", fails: true},
+		{name: "header without x- prefix", yaml: "attribution:\n  json_headers:\n    - name: verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
+		{name: "duplicate JSON key", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n        - key: a\n          claim: VERIFIED_CLAIM_POD_NAME\n", fails: true},
+		{name: "header duplicated across case", yaml: "attribution:\n  json_headers:\n    - name: x-verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n    - name: X-Verified\n      fields:\n        - key: a\n          claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
 		{name: "claim enum", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n"},
-		{name: "claim and source", yaml: "attribution:\n  headers:\n    - key: x-litellm-session-id\n      claim: VERIFIED_CLAIM_SESSION_ID\n      source: session_id\n", fails: true},
-		{name: "baggage key not a token", yaml: "attribution:\n  baggage:\n    - key: not a token\n      source: identity\n", fails: true},
+		{name: "baggage key not a token", yaml: "attribution:\n  baggage:\n    - key: not a token\n      claim: VERIFIED_CLAIM_IDENTITY\n", fails: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			settings := strings.Replace(validSettings, "log_llm_requests: true\n", test.yaml+"log_llm_requests: true\n", 1)
@@ -178,12 +177,18 @@ func TestAttributionConfig(t *testing.T) {
 	}
 }
 
-// The provider call claims exist only as enum values; the deprecated source strings never name them.
-func TestFieldClaimReadsProviderCallClaims(t *testing.T) {
+func TestFieldClaim(t *testing.T) {
 	for claim, want := range map[llmingressconfig.VerifiedClaim]verifiedClaim{
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID:    verifiedStepID,
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID: verifiedAttemptID,
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO: verifiedAttemptNo,
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE:       "namespace",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SERVICE_ACCOUNT: "service_account",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME:        "pod_name",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID:         "pod_uid",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        "identity",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    "identity_uid",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      "session_id",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_STEP_ID:         "step_id",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_ID:      "attempt_id",
+		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO:      "attempt_no",
 	} {
 		field := &llmingressconfig.Field{Key: proto.String("k"), Claim: claim.Enum()}
 		if err := protovalidate.Validate(field); err != nil {
@@ -193,37 +198,11 @@ func TestFieldClaimReadsProviderCallClaims(t *testing.T) {
 			t.Errorf("%v read as %q, want %q", claim, got, want)
 		}
 	}
-}
-
-// CLEANUP(added 2026-12-17): drop the source forms once the field is reserved.
-func TestFieldClaimReadsEitherFormButNotBoth(t *testing.T) {
-	for claim, source := range map[llmingressconfig.VerifiedClaim]verifiedClaim{
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_NAMESPACE:       "namespace",
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SERVICE_ACCOUNT: "service_account",
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_NAME:        "pod_name",
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_POD_UID:         "pod_uid",
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY:        "identity",
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY_UID:    "identity_uid",
-		llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_SESSION_ID:      "session_id",
-	} {
-		for _, field := range []*llmingressconfig.Field{
-			{Key: proto.String("k"), Source: proto.String(string(source))},
-			{Key: proto.String("k"), Claim: claim.Enum()},
-		} {
-			if err := protovalidate.Validate(field); err != nil {
-				t.Fatal(err)
-			}
-			if got := fieldClaim(field); got != source {
-				t.Errorf("%v read as %q, want %q", field, got, source)
-			}
-		}
-	}
 	for _, tc := range []struct {
 		field *llmingressconfig.Field
 		rule  string
 	}{
-		{&llmingressconfig.Field{Key: proto.String("k"), Source: proto.String("identity"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_IDENTITY.Enum()}, "message.oneof"},
-		{&llmingressconfig.Field{Key: proto.String("k")}, "message.oneof"},
+		{&llmingressconfig.Field{Key: proto.String("k")}, "required"},
 		{&llmingressconfig.Field{Key: proto.String("k"), Claim: llmingressconfig.VerifiedClaim(99).Enum()}, "enum.defined_only"},
 		{&llmingressconfig.Field{Key: proto.String("k"), Claim: llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_UNSPECIFIED.Enum()}, "enum.not_in"},
 	} {

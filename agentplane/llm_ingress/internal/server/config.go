@@ -52,13 +52,9 @@ var settingsClaims = map[llmingressconfig.VerifiedClaim]verifiedClaim{
 	llmingressconfig.VerifiedClaim_VERIFIED_CLAIM_ATTEMPT_NO:      verifiedAttemptNo,
 }
 
-// fieldClaim is the claim field reads: claim, else the deprecated source string.
-// CLEANUP(added 2026-12-17): read claim alone once source is reserved.
+// fieldClaim is the claim field reads.
 func fieldClaim(field *llmingressconfig.Field) verifiedClaim {
-	if claim, ok := settingsClaims[field.GetClaim()]; ok {
-		return claim
-	}
-	return verifiedClaim(field.GetSource())
+	return settingsClaims[field.GetClaim()]
 }
 
 func claimField(key string, claim llmingressconfig.VerifiedClaim) *llmingressconfig.Field {

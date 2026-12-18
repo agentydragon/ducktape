@@ -164,7 +164,6 @@ Step 3: same check against the step-2 SHA. Old form written by no producer → s
   - [ ] `http_body_retention` → `retain_http_bodies`: step 2, gate `49d6ef864b`.
 - [ ] **LLM ingress** (`llm_ingress/config.proto`)
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `cdcab0a6f0`.
-  - [ ] `Field.source` → `claim`: step 2 in progress (#25637), gate `268c740512`.
   - [ ] `central_sampler_identity_callers`: producers stop writing it, then reserve; gate `d1767f0b1a`.
 - [ ] **Egress proxy** (`egress/config.proto`; readers also in `cluster/cdk8s/{haku_gitlab_ci,public_coder}`)
   - [ ] `*_seconds`, `decision_retention_days` → Duration: step 2, gate `07a3fd59c2`.
