@@ -4,6 +4,7 @@ go_library(
     name = "migrations",
     srcs = [
         "migrations.go",
+        "recipe_input.go",
         "recipes.go",
     ],
     embedsrcs = [
