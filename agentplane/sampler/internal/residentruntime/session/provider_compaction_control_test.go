@@ -58,7 +58,7 @@ func TestCompactionRecoveryRejectsChangedPolicy(t *testing.T) {
 			}
 			if api == protocol.APIStyleChatCompletions {
 				config = &samplerconfig.Model{
-					Api: proto.String(string(api)), ProviderModel: proto.String("fixture-model"), Connection: proto.String("chat"), ExecEncoding: proto.String("json"),
+					Api: proto.String(string(api)), ProviderModel: proto.String("fixture-model"), Connection: proto.String("chat"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 					ChatCompaction: &samplerconfig.ChatCompaction{
 						MaxTokens: proto.Int32(1000), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
 						Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_USER.Enum(), Template: proto.String("Handoff: {{.Summary}}")},

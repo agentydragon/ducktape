@@ -16,10 +16,10 @@ import (
 
 func TestPreparationFreezesAuthoredPrefixAcrossRequests(t *testing.T) {
 	configs := []*samplerconfig.Model{
-		{Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json")},
-		{Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}},
-		{Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")}},
-		{Api: proto.String("anthropic_messages"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"), AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}},
+		{Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()},
+		{Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}},
+		{Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()}},
+		{Api: proto.String("anthropic_messages"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}},
 	}
 	for _, config := range configs {
 		t.Run(string(samplersettings.API(config))+"/"+string(samplersettings.Dialect(config)), func(t *testing.T) {
@@ -95,8 +95,8 @@ func TestResponsesCompactionFollowsProjectedHistory(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	instructions := "current instructions"
 	config := &samplerconfig.Model{
-		Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
-		Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
+		Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
+		Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
 	}
 	recipe, err := Prepare(memory, Snapshot{API: samplersettings.API(config), Instructions: &instructions}, Preparation{Model: config, Compaction: true})
 	if err != nil {
@@ -132,8 +132,8 @@ func TestResponsesRouteStoreReachesSamplingAndCompactionRequests(t *testing.T) {
 		t.Run(test.dialect+"/"+map[bool]string{false: "sampling", true: "compaction"}[test.compaction], func(t *testing.T) {
 			memory := providertest.MemoryContent{}
 			config := &samplerconfig.Model{
-				Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
-				Responses: &samplerconfig.Responses{Dialect: proto.String(test.dialect), Store: proto.Bool(true)},
+				Api: proto.String("responses"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
+				Responses: &samplerconfig.Responses{ApiDialect: map[string]*samplerconfig.ResponsesDialect{"lite": samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum(), "standard": samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()}[test.dialect], Store: proto.Bool(true)},
 			}
 			recipe, err := Prepare(memory, Snapshot{API: samplersettings.API(config)}, Preparation{Model: config, Compaction: test.compaction})
 			if err != nil {
@@ -227,7 +227,7 @@ func TestAnthropicCompactionTakesPreviousMessageUnderTheLock(t *testing.T) {
 func TestChatCompactionUpgradesLegacySamplingProfileForNewRequests(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	config := &samplerconfig.Model{
-		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 	}
 	preparation := Preparation{Model: config}
 	snapshot := Snapshot{API: samplersettings.API(config)}
@@ -273,7 +273,7 @@ func TestChatCompactionUpgradesLegacySamplingProfileForNewRequests(t *testing.T)
 func TestChatEffortUpdatesNewRequestsWithoutChangingRetainedRequests(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	config := &samplerconfig.Model{
-		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 		ChatCompaction: &samplerconfig.ChatCompaction{
 			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
 			Replacement: &samplerconfig.ChatCompactionReplacement{MessageRole: samplerconfig.ChatRole_CHAT_ROLE_ASSISTANT.Enum(), Template: proto.String("{{.Summary}}")},
@@ -334,7 +334,7 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	topP, topK, maxTokens := 0.95, 20, 4096
 	base := &samplerconfig.Model{
-		Api: proto.String("chat_completions"), ProviderModel: proto.String("qwen"), ExecEncoding: proto.String("json"),
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("qwen"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 	}
 	snapshot := Snapshot{API: samplersettings.API(base)}
 	first, err := Prepare(memory, snapshot, Preparation{Model: base, SessionEffort: "medium"})
@@ -395,7 +395,7 @@ func TestChatSamplingIsPerModelAndOmitsNeutralDefaults(t *testing.T) {
 func TestChatCompactionBudgetReplacesSamplingMaxTokens(t *testing.T) {
 	memory := providertest.MemoryContent{}
 	config := &samplerconfig.Model{
-		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecEncoding: proto.String("json"),
+		Api: proto.String("chat_completions"), ProviderModel: proto.String("fixture-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 		ChatSampling: &samplerconfig.ChatSampling{MaxTokens: proto.Int32(4096)},
 		ChatCompaction: &samplerconfig.ChatCompaction{
 			MaxTokens: proto.Int32(100), KeepRecentTokens: proto.Int32(32), SummaryPromptTemplate: proto.String("Write a handoff."),
@@ -420,7 +420,7 @@ func TestChatCompactionBudgetReplacesSamplingMaxTokens(t *testing.T) {
 
 func TestChatModelSwitchUpdatesNewRequestWithoutChangingRetainedRequest(t *testing.T) {
 	memory := providertest.MemoryContent{}
-	config := &samplerconfig.Model{Api: proto.String("chat_completions"), ProviderModel: proto.String("old-model"), ExecEncoding: proto.String("json")}
+	config := &samplerconfig.Model{Api: proto.String("chat_completions"), ProviderModel: proto.String("old-model"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()}
 	preparation := Preparation{Model: config, SessionEffort: "low"}
 	snapshot := Snapshot{API: samplersettings.API(config)}
 	first, err := Prepare(memory, snapshot, preparation)

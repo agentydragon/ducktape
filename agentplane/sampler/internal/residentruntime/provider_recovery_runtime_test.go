@@ -41,7 +41,7 @@ func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettin
 		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
 				Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"),
-				Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"),
+				Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(),
 			},
 		},
 	}}

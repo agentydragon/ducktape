@@ -187,7 +187,7 @@ func TestSamplerRefusesUnsupportedEffortAndCompaction(t *testing.T) {
 	h, _ := newHostFixture(t)
 	h.Settings.Models["fixed-effort"] = &samplerconfig.Model{
 		Connection: proto.String("provider"), ProviderModel: proto.String("fixed-effort"), Api: proto.String("anthropic_messages"),
-		AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, ExecEncoding: proto.String("json"),
+		AnthropicMessages: &samplerconfig.AnthropicMessages{MaxTokens: proto.Int32(1024)}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(),
 		ReasoningEfforts: []string{"low", "high"},
 	}
 	h.Settings.AdminServiceCallers = []string{peertls.SessionsURI}
@@ -436,16 +436,16 @@ func TestResponsesModelChangeContinuesRetainedConversation(t *testing.T) {
 				old.ProviderModel, replacement.ProviderModel = proto.String("provider-a"), proto.String("provider-b")
 				settings.ContextCompatibilityRouteGroups = map[string]*samplerconfig.RouteGroup{"fixture": {Routes: []string{oldModel, newModel}}}
 				if scenario == "group-standard" {
-					old.Responses.Dialect, replacement.Responses.Dialect = proto.String("standard"), proto.String("standard")
-					old.ExecEncoding, replacement.ExecEncoding = proto.String("json"), proto.String("json")
+					old.Responses.ApiDialect, replacement.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum(), samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
+					old.ExecToolEncoding, replacement.ExecToolEncoding = samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum()
 				}
 			}
 			settings.Connections[old.GetConnection()] = connection
 			settings.Models[oldModel], settings.Models[newModel] = old, replacement
-			chat := &samplerconfig.Model{Connection: old.Connection, ProviderModel: proto.String("fixture-chat"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
+			chat := &samplerconfig.Model{Connection: old.Connection, ProviderModel: proto.String("fixture-chat"), Api: proto.String("chat_completions"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{""}}
 			settings.Models["fixture-chat"] = chat
 			standard := cloneModel(replacement)
-			standard.Responses.Dialect = proto.String("standard")
+			standard.Responses.ApiDialect = samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()
 			settings.Models["fixture-standard"] = standard
 			otherProvider := cloneModel(replacement)
 			otherProvider.ProviderModel = proto.String("fixture-account/oai-responses/fixture-new")
@@ -640,7 +640,7 @@ func TestRemovedChatRouteSwitchFollowsContextCompatibilityGroups(t *testing.T) {
 	for _, scenario := range []string{"grouped", "ungrouped", "foreign-history"} {
 		t.Run(scenario, func(t *testing.T) {
 			h, _ := newHostFixture(t)
-			chat := &samplerconfig.Model{Connection: proto.String("provider"), ProviderModel: proto.String("old-provider-model"), Api: proto.String("chat_completions"), ExecEncoding: proto.String("json"), ReasoningEfforts: []string{""}}
+			chat := &samplerconfig.Model{Connection: proto.String("provider"), ProviderModel: proto.String("old-provider-model"), Api: proto.String("chat_completions"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_JSON.Enum(), ReasoningEfforts: []string{""}}
 			h.Settings.Models["old-chat"] = chat
 			// The removed route's provider model stays served under another route ID.
 			h.Settings.Models["renamed-chat"] = cloneModel(chat)

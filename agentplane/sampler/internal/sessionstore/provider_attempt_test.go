@@ -98,7 +98,7 @@ func providerAttemptTestPreparation(kind PendingIntentKind) (IntentPayload, *pro
 	connection := &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}
 	model := &samplerconfig.Model{
 		Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"), Api: proto.String("responses"),
-		ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
+		ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
 	}
 	return ProviderRequestIntent(kind, connection, model), &providerrequest.Preparation{Model: model, Compaction: kind == PendingIntentCompaction}
 }

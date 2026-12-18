@@ -837,8 +837,8 @@ func newCodeModeAdvanceFixture(t *testing.T, call protocol.ToolInvocation) (*ses
 		},
 		Models: map[string]*samplerconfig.Model{
 			"fixture-model": {
-				Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
-				ExecEncoding: proto.String(string(execEncoding)), ReasoningEfforts: []string{""},
+				Connection: proto.String("provider"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
+				ExecToolEncoding: testsupport.ExecToolEncoding(execEncoding), ReasoningEfforts: []string{""},
 			},
 		},
 		RpcTimeout: durationpb.New(2 * time.Second),

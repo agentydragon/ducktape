@@ -32,7 +32,7 @@ func TestRequestRecipesShareHistoryAcrossChangingPrefixes(t *testing.T) {
 	configs := []*samplerconfig.Model{testsupport.AnthropicTestConfig()}
 	for _, dialect := range []responses.Dialect{responses.DialectLite, responses.DialectStandard} {
 		for _, encoding := range []protocol.ExecEncoding{protocol.ExecEncodingJSON, protocol.ExecEncodingFreeform} {
-			configs = append(configs, &samplerconfig.Model{Connection: proto.String("fixture"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), ExecEncoding: proto.String(string(encoding)), Responses: &samplerconfig.Responses{Dialect: proto.String(string(dialect))}})
+			configs = append(configs, &samplerconfig.Model{Connection: proto.String("fixture"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), ExecToolEncoding: testsupport.ExecToolEncoding(encoding), Responses: &samplerconfig.Responses{ApiDialect: testsupport.APIDialect(dialect)}})
 		}
 	}
 	for _, config := range configs {
@@ -419,7 +419,7 @@ func TestRequestRecipeReconstructsIndependentSuffix(t *testing.T) {
 	if err := store.AppendInput(t.Context(), owner, "question"); err != nil {
 		t.Fatal(err)
 	}
-	config := &samplerconfig.Model{Connection: proto.String("fixture"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}}
+	config := &samplerconfig.Model{Connection: proto.String("fixture"), ProviderModel: proto.String("fixture-model"), Api: proto.String("responses"), ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}}
 	conversation, err := store.Read(t.Context(), owner)
 	if err != nil {
 		t.Fatal(err)
