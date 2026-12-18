@@ -123,7 +123,9 @@ the new form → 3 reserve the old field, drop its fallback reader and both-set 
 (`kubectl -n agentplane-staging get deploy -o jsonpath=…` → `devel-<date>-<sha>`;
 `git merge-base --is-ancestor <step-1> <sha>`). Readers in Sandbox images (Environment Runtime, egress sidecar,
 Firecracker launcher; the peertls `Security` message reaches them) also wait for no running Sandbox older than step 1.
-Step 3: same check against the step-2 SHA. Old form written by no producer → step 3 directly, gated on step 1.
+Step 3: step 2 changes only producers, so not the step-2 SHA in an image. Gate on: the step-1 SHA in every reader's
+running image (as above), the live ConfigMap (or other deployed settings) carrying only the new form, and no producer
+on devel writing the old form. Old form never written → step 3 directly on the same gate.
 
 - [ ] **App** (`app/config.proto`, `app/public_config.proto`)
   - [ ] Duration siblings (`*_timeout_s`, `egress_admin_timeout`, `shutdown_timeout`, `Oidc.*_seconds`,
