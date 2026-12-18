@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/action_service/actionconfig"
-	"github.com/agentydragon/ducktape/agentplane/action_service/executionprofile"
 	"github.com/agentydragon/ducktape/agentplane/action_service/internal/admission/catalog"
 	"github.com/agentydragon/ducktape/agentplane/identity/operator"
 	"github.com/agentydragon/ducktape/agentplane/net/peertls"
@@ -64,7 +63,7 @@ func TestWhatADeploymentLeavesUnsetTakesItsDefault(t *testing.T) {
 func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	const settings = requiredFile + `execution_profiles:
   broker:
-    mode: action_service
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
     description: Use service authority.
 `
 	c, err := loadTestConfig(t, settings)
@@ -73,24 +72,6 @@ func TestExecutionProfileSettingsTakeTheIDFromTheMapKey(t *testing.T) {
 	}
 	if profile, found := c.actionGroups.Profile("broker"); !found || profile.ID != "broker" {
 		t.Fatalf("profile = %+v, found = %v", profile, found)
-	}
-}
-
-func TestExecutionProfileModeReadsEitherForm(t *testing.T) {
-	const settings = requiredFile + `execution_profiles:
-  test-string: {mode: caller_identity, description: Use caller authority.}
-  test-enum: {execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE, description: Use service authority.}
-`
-	c, err := loadTestConfig(t, settings)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for id, want := range map[string]executionprofile.Mode{
-		"test-string": executionprofile.CallerIdentity, "test-enum": executionprofile.ActionService,
-	} {
-		if profile, _ := c.actionGroups.Profile(id); profile.Mode != want {
-			t.Errorf("profile %s mode = %q, want %q", id, profile.Mode, want)
-		}
 	}
 }
 
@@ -483,10 +464,10 @@ func TestSessionDelegationPeersAreSetExactlyWhenADelegationGroupCallsThem(t *tes
 func TestOrchestrationCallerProfilesRequireOnlyDelegatedPeers(t *testing.T) {
 	const profiles = `execution_profiles:
   caller:
-    mode: caller_identity
+    execution_mode: EXECUTION_PROFILE_MODE_CALLER_IDENTITY
     description: Use the submitting Identity.
   broker:
-    mode: action_service
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
     description: Use Action Service authority.
 action_groups:
   orchestration_v1:
@@ -572,7 +553,7 @@ func TestEnvironmentServicePeerIsOptionalAndPinsControllerSVID(t *testing.T) {
 func TestServiceProfileRequiresOnlyTheDirectPeersItsActionCalls(t *testing.T) {
 	const profile = `execution_profiles:
   selected:
-    mode: action_service
+    execution_mode: EXECUTION_PROFILE_MODE_ACTION_SERVICE
     description: Use service authority.
 action_groups:
   %s:

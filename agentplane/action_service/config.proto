@@ -441,18 +441,6 @@ message ToolAnnotations {
 
 // A service-configured authority context that Agents may select on profile-aware Actions.
 message ExecutionProfile {
-  option (buf.validate.message).oneof = {
-    fields: ["mode", "execution_mode"]
-    required: true
-  };
-
-  // Deprecated: use execution_mode. CLEANUP(added 2026-12-17): once producers write execution_mode, reserve this field.
-  string mode = 1 [(buf.validate.field).string = {
-    in: [
-      "caller_identity",
-      "action_service"
-    ]
-  }];
   string description = 2 [
     (buf.validate.field).required = true,
     (buf.validate.field).string = {
@@ -460,11 +448,17 @@ message ExecutionProfile {
       max_len: 2000
     }
   ];
-  // Named apart from mode, which keeps the string form until producers move.
-  agentplane.action_service.ExecutionProfileMode execution_mode = 3 [(buf.validate.field).enum = {
-    defined_only: true
-    not_in: [0]
-  }];
+  agentplane.action_service.ExecutionProfileMode execution_mode = 3 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }
+  ];
+
+  // Retired string form of execution_mode.
+  reserved 1;
+  reserved mode;
 }
 
 // An MCP server an operator can link an account to. URL rules live in the service's Go validation.
