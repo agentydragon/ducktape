@@ -48,3 +48,17 @@ test("a startup call reads its initialized capture across an independent move", 
 test("moving the call before its captured var would publish NaN as the snapshot", () => {
   runSpec("alias_local/snapshot", { config: "snapshot.yaml", flags: ["--renames=off"], expected: 1 });
 });
+
+test("extract two nonadjacent bindings across an independent startup call", async () => {
+  const { entry, importOutput } = runSpec("alias_local/pair", { flags: ["--renames=off"] });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual([api.anchor, api.first, api.second], [17, 7, 9]);
+  }
+  assert.equal((await importOutput("main/pair.mjs")).second, 9);
+});
+
+test("a moved call must not read the other call's result before initialization", async () => {
+  const { entry } = runSpec("alias_local/pair", { entry: "dependent.mjs", flags: ["--renames=off"], expected: 1 });
+  const api = await import(entry);
+  assert.deepEqual([api.first, api.second], [7, 9]);
+});
