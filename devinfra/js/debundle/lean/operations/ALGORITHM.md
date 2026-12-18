@@ -220,6 +220,24 @@ function entry, captured reads at invocation, getters, conversion hooks,
 allocation, host actions and pending jobs or make the row a barrier.
 Creating a closure need not execute its body.
 
+[ScalarFrames](Operations/ScalarFrames.lean) proves a test-only case for
+linked `let` and `const` declarations with primitive literal initializers.
+Resolving the name gives an address `(region, index)`. The initializer reads
+no cells and updates at most that cell. Its normal exit restores region 0
+and preserves every other cell. The evaluator needs two ticks per row and
+the machine needs four. Each runner gives both rows the same bound: below
+its threshold either order exhausts fuel, and at or above it both orders
+produce the same state when the full addresses differ.
+
+Lookup alone proves neither that storage exists nor that a write is
+permitted. CoreJS initialization updates an existing slot, leaves a missing
+slot absent and can overwrite an initialized slot. This law does not justify
+a JavaScript assignment: `PutValue` must still check initialization and
+writability. The [literal fixture](Operations/ScalarFramesTest.lean) uses
+index 0 in two regions, then redirects both names to the same cell. In the
+latter case the last initializer wins. The [cut fixture](Operations/SemanticCutTest.lean)
+shows why state-dependent actions also need checks after the prefix.
+
 For example, suppose `mark` starts at 0 and an opaque call replaces
 `f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)
 { observe(e, mark) }`, moving the store ahead of `f()` changes the
@@ -314,6 +332,23 @@ neither coverage nor rank order. The module checks the
 [two-reader counterexample](#rejected-shortcuts), barriers against empty
 actions, read-modify-write and duplicate IDs.
 
+**Indexed experiment.** [ScheduleIndex](Operations/ScheduleIndex.lean)
+checks two supplied arrays between dense source and target slots. Check
+sizes, bounds and both round trips. Separately require unique source
+occurrence keys and compare the keys at matched slots. For example,
+identity arrays pass the slot checks even when the target swaps the keys
+of two identical statements. Sparse keys never size an array.
+
+The source is `range n`, the target is the inverse array in list order
+and the rank of source slot `i` is `forward[i] + 1`. The
+[importing consumer](Operations/ScheduleIndexTest.lean) passes permutation
+and order proofs to `transferOfScan` without running the reference list
+checks. The passes use a constant number of lookups per slot. Total cost
+also depends on hashing, key equality and array construction. Tests compare
+both wrappers on small permutations with the same ranks. Callers still
+owe actual occurrence alignment, sound footprints and the legal exchange
+rule below.
+
 **Semantic lemma.** In a legal list, exchanging adjacent `i,j` requires
 that `i` is not a predecessor of `j` under any rule. Then both are enabled
 at the cut before `i`. Either order leaves the same completed set.
@@ -374,6 +409,22 @@ An in-module proof missed an import failure: callers could not unfold
 with `transfer` to show that the known writers of each cell retain their
 order. `operations_schedule_frontier_axioms_test` audits both modules.
 
+**Scalar caller (test only).** [ScalarSchedule.check](Operations/ScalarSchedule.lean)
+aligns both links, ranks source occurrences by their actual target order
+and validates the literal writes. Every other row is a barrier. Since
+independent literal writes commute in every state, the cut invariant is
+`True`. The witness supplies evaluator equality through `exactLayout` and
+machine equality before jobs through `checkpoint`. Startup still needs a
+normal source run. This caller uses list lookups and the reference validator.
+
+Using the cell index alone falsely rejected the interleaved split:
+`b` and `c` both occupy slot 0, in regions 2 and 3 respectively. Use the
+full address to derive the conflict key. Equal addresses must always give
+equal keys. [The regression](Operations/ScalarScheduleTest.lean) compares
+both key choices on those same links. It also rejects a redirected import
+during alignment and a read moved before initialization during validation.
+Run `scalar_schedule_test` and `scalar_schedule_axioms_test`.
+
 ## Publication
 
 For startup, require a normal source execution and a transfer proof
@@ -383,6 +434,21 @@ machine's own transport and exchange laws. Include pending activations,
 closure environments and the job queue. From identical checkpoints
 prove identical FIFO drains to a normal final state. Evaluator equality
 alone supplies neither machine equality nor a normal run.
+
+**[Stage S](PLAN.md#stage-s) · Test-only witness.** [ScalarStartup](Operations/ScalarStartup.lean)
+obtains normal source execution in an admitted ECMAScript world. Given
+`FixedLayout.Exact` and equal pre-drain checkpoints, it transfers that
+execution at the same display and budget. The [scalar test](Operations/ScalarStartupTest.lean)
+parses the source, applies the interleaved batch with renames off and uses
+the final startup display. Both orders export 14 at 128 ticks and exhaust
+fuel at one tick. The standalone test uses the existing schedule checker
+for evaluator and checkpoint evidence. Supplying both from [V](PLAN.md#stage-v)
+remains open.
+
+The scalar split queues no jobs. A separate control compares an async
+program with itself. Two suspended calls append digits in FIFO order,
+changing 0 to 12. A one-job budget exhausts before completion. This
+checks the drain without moving async code.
 
 Stage into a fresh tree. Check the exact paths and bytes; reuse a parse
 only for byte-identical files. Reparse changes, resolve imports relative
@@ -394,6 +460,15 @@ with its multiplicity and every extra item against a closed set of
 glue rules. Reinstall templates and require the restored
 program to realize `Q`. Transfer both proofs to that installation before
 renaming the directory into place.
+
+**Staging control.** [ScalarTree](Operations/ScalarTree.lean) uses a hardcoded
+batch and the legacy `applyAll` checker. The [test](Operations/ScalarTreeTest.lean)
+reads 14 from the staged program and checks that the entry is promoted.
+For the negative control it changes the emitter input **before writing**:
+import `c as a` instead of `a`. The files reparse consistently with that
+input. Owners and request order still match, but the result is 21.
+`GraphRealization.check` compares the decoded program with the unchanged
+`p.final` and refuses promotion, leaving no destination.
 
 On failure leave the destination untouched. Distinguish invalid intent
 or linkage, an unproved order (show both spans, ranks and resource or

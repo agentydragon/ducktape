@@ -93,6 +93,9 @@ an independent marker must preserve the counter and its snapshot. Moving
 it before the snapshot can change 0 to 1. Check argument evaluation,
 dispatch, body effects and fuel together. For [S](PLAN.md#stage-s),
 verify the linked startup witness even when the exchange proof succeeds.
+Run `scalar_startup_axioms_test` and `scalar_startup_test` for the
+[standalone witness](ALGORITHM.md#publication). Check the one-tick
+refusal on the split and the one-job cutoff on the separate FIFO control.
 
 **Separate conservative refusals from changed effects.** See the
 [safe layout backlog](FEATURE_LADDER.md#safe-layouts-still-to-certify).

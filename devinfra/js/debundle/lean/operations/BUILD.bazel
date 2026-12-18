@@ -403,6 +403,39 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_schedule_index",
+    srcs = ["Operations/ScheduleIndex.lean"],
+    module_system = True,
+    deps = [":operations_schedule_frontier"],
+)
+
+executable_test(
+    name = "operations_schedule_index_test",
+    src = "Operations/ScheduleIndexTest.lean",
+    module_system = True,
+    deps = [":operations_schedule_index"],
+)
+
+lean_proof_test(
+    name = "operations_schedule_index_axioms_test",
+    modules = [
+        "Operations.ScheduleIndex",
+        "Operations.ScheduleIndexTest",
+    ],
+    required_theorems = [
+        "ScheduleFrontier.transferOfScan",
+        "ScheduleFrontier.ScheduleIndex.coverage",
+        "ScheduleFrontier.ScheduleIndex.checked",
+        "ScheduleFrontier.indexedTransfer",
+    ],
+    deps = [
+        ":operations_schedule_frontier",
+        ":operations_schedule_index",
+        ":operations_schedule_index_test_runner_modules",
+    ],
+)
+
+lean_library(
     name = "operations_enum_crossing",
     testonly = True,
     srcs = ["Operations/EnumCrossing.lean"],
@@ -5961,6 +5994,36 @@ executable_test(
 )
 
 lean_library(
+    name = "operations_scalar_tree",
+    testonly = True,
+    srcs = ["Operations/ScalarTree.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_graph_realization",
+        ":operations_graph_trace",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "scalar_tree_test",
+    src = "Operations/ScalarTreeTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_scalar_tree",
+        "//devinfra/js/debundle/lean:corejs_machine",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_tree_axioms_test",
+    modules = ["Operations.ScalarTree"],
+    required_theorems = ["EsmSplit.Approaches.Operations.ScalarTree.realized"],
+    deps = [":operations_scalar_tree"],
+)
+
+lean_library(
     name = "operations_fixed_layout_contract",
     testonly = True,
     srcs = ["Operations/FixedLayoutContract.lean"],
@@ -5986,6 +6049,39 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.FixedLayout.published",
     ],
     deps = [":operations_fixed_layout_contract"],
+)
+
+lean_library(
+    name = "operations_scalar_startup",
+    testonly = True,
+    srcs = ["Operations/ScalarStartup.lean"],
+    module_system = True,
+    deps = [
+        ":operations_fixed_layout_contract",
+        "//devinfra/js/debundle/lean:corejs_runtime_ecmascript_startup",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_startup_axioms_test",
+    modules = ["Operations.ScalarStartup"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarStartup.source",
+        "EsmSplit.Approaches.Operations.ScalarStartup.transfer",
+    ],
+    deps = [":operations_scalar_startup"],
+)
+
+executable_test(
+    name = "scalar_startup_test",
+    src = "Operations/ScalarStartupTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_legacy_holds",
+        ":operations_scalar_startup",
+        ":operations_startup_transfer",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
 )
 
 lean_library(
@@ -11256,6 +11352,38 @@ lean_proof_test(
     deps = [":operations_numeric_call_audit"],
 )
 
+lean_library(
+    name = "operations_scalar_frames",
+    testonly = True,
+    srcs = ["Operations/ScalarFrames.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_binding_update",
+        "//devinfra/js/debundle/lean:corejs_eval_literal_value",
+        "//devinfra/js/debundle/lean:corejs_ordered_rows",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_frames_axioms_test",
+    modules = ["Operations.ScalarFrames"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluator",
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.evaluatorFrame",
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.machine",
+        "EsmSplit.Approaches.Operations.ScalarFrames.Write.machineFrame",
+    ],
+    deps = [":operations_scalar_frames"],
+)
+
+executable_test(
+    name = "scalar_frames_test",
+    src = "Operations/ScalarFramesTest.lean",
+    module_system = True,
+    deps = [":operations_scalar_frames"],
+)
+
 executable_test(
     name = "numeric_call_test",
     src = "Operations/NumericCallTest.lean",
@@ -11320,4 +11448,38 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.ProjectedSchedule.machine",
     ],
     deps = [":operations_projected_schedule"],
+)
+
+lean_library(
+    name = "operations_scalar_schedule",
+    testonly = True,
+    srcs = ["Operations/ScalarSchedule.lean"],
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_rows",
+        ":operations_projected_schedule",
+        ":operations_scalar_frames",
+    ],
+)
+
+lean_proof_test(
+    name = "scalar_schedule_axioms_test",
+    modules = ["Operations.ScalarSchedule"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarSchedule.separate",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.cuts",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.exactLayout",
+        "EsmSplit.Approaches.Operations.ScalarSchedule.Witness.checkpoint",
+    ],
+    deps = [":operations_scalar_schedule"],
+)
+
+executable_test(
+    name = "scalar_schedule_test",
+    src = "Operations/ScalarScheduleTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_aligned_scalar_fixture",
+        ":operations_scalar_schedule",
+    ],
 )

@@ -242,6 +242,14 @@ private theorem reorder (step : Closed effect rank P) (pre source target : List 
       ⟨l, (List.pairwise_cons.mp tail).2, fun i hi k hk => between i hi k (List.mem_cons_of_mem _ hk)⟩
     simpa using ih (pre ++ [j]) (left ++ right) rest ordered' remaining (by simpa using mid)
 
+/-- The order evidence can come from any checked representation. These
+premises are proofs; no list permutation decision runs here. -/
+theorem transferOfScan {source target : List Nat} (perm : source.Perm target)
+    (ordered : target.Pairwise (fun i j => rank i < rank j))
+    (ok : scan effect rank {} source = true)
+    (step : Closed effect rank P) (start : P source) : P target :=
+  reorder step [] source target perm ordered (scan_sound ok) start
+
 /-- Any schedule property preserved by each actual adjacent exchange
 is preserved by the whole accepted permutation. -/
 theorem transfer {source target : List Nat} (ok : validate effect rank source target = true)
