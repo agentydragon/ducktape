@@ -93,31 +93,6 @@ message Settings {
     expression: "!has(this.history_tls) || this.history_tls.server_uri == 'spiffe://agentplane/history-ingress'"
   };
   option (buf.validate.message).cel = {
-    id: "settings.gateway_target"
-    message: "gateway_tls requires gateway_target"
-    expression: "has(this.gateway_target) || !has(this.gateway_tls)"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.gateway_caller"
-    message: "gateway_target needs gateway_tls with the central Sampler SVID"
-    expression: "!has(this.gateway_target) || this.gateway_tls.client_uri == 'spiffe://agentplane/central-sampler'"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.gateway_server"
-    message: "gateway_tls.server_uri must name the Gateway or Environments Runtime proxy listener"
-    expression: "!has(this.gateway_tls) || this.gateway_tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.execution_target"
-    message: "configure exactly one of gateway, insecure_localtest_direct_executor and the deprecated gateway_target and direct_executor_target"
-    expression: "[has(this.gateway), has(this.insecure_localtest_direct_executor), has(this.gateway_target), has(this.direct_executor_target)].filter(set, set).size() == 1"
-  };
-  option (buf.validate.message).cel = {
-    id: "settings.direct_executor_insecure_localtest"
-    message: "direct_executor_target and direct_executor_insecure_localtest must be configured together"
-    expression: "has(this.direct_executor_target) == this.direct_executor_insecure_localtest"
-  };
-  option (buf.validate.message).cel = {
     id: "settings.provider_retry_backoff"
     message: "the provider retry initial backoff must not exceed the maximum backoff"
     expression: "(has(this.provider_retry_initial_backoff) ? this.provider_retry_initial_backoff : duration(string(this.provider_retry_initial_backoff_seconds) + 's')) <= (has(this.provider_retry_max_backoff) ? this.provider_retry_max_backoff : duration(string(this.provider_retry_max_backoff_seconds) + 's'))"
@@ -159,8 +134,6 @@ message Settings {
     }
   ];
   agentplane.net.peertls.ClientTLS history_tls = 2;
-  // Deprecated: use gateway. See gateway_target.
-  agentplane.net.peertls.ClientTLS gateway_tls = 3 [deprecated = true];
   Actions actions = 4;
   // From this file or the environment, which wins.
   string database_url = 5 [
@@ -256,29 +229,15 @@ message Settings {
   // Deprecated: use http_body_capture HTTP_BODY_CAPTURE_OMIT. See keep_http_bodies_after_export.
   bool omit_http_body_capture = 20 [deprecated = true];
   string history_target = 21 [(buf.validate.field).string.min_len = 1];
-  reserved 22, 24;
-  reserved history_token_file, gateway_token_file;
+  reserved 3, 22 to 26;
+  reserved history_token_file, gateway_token_file, gateway_target, gateway_tls, direct_executor_target,
+    direct_executor_insecure_localtest;
   // Where executor RPCs go.
   oneof executor {
+    option (buf.validate.oneof).required = true;
     Gateway gateway = 83;
     DirectExecutor insecure_localtest_direct_executor = 84;
   }
-  // Deprecated: use gateway. gateway_target and gateway_tls, or direct_executor_target with
-  // direct_executor_insecure_localtest, are the legacy form.
-  // CLEANUP(added 2026-12-17): reserve gateway_target, gateway_tls, direct_executor_target and
-  // direct_executor_insecure_localtest once the producers write the executor oneof (step 2 of the roll) and step 2 is
-  // deployed.
-  string gateway_target = 23 [
-    deprecated = true,
-    (buf.validate.field).string.pattern = "^[^{}]+$"
-  ];
-  // Deprecated: use insecure_localtest_direct_executor. See gateway_target.
-  string direct_executor_target = 25 [
-    deprecated = true,
-    (buf.validate.field).string.min_len = 1
-  ];
-  // Deprecated: use insecure_localtest_direct_executor. See gateway_target.
-  bool direct_executor_insecure_localtest = 26 [deprecated = true];
   int32 max_live_sessions = 27 [
     (buf.validate.field).required = true,
     (buf.validate.field).int32.gt = 0

@@ -50,7 +50,7 @@ actor remains the journal producer identity and is retained separately by Histor
 Gateway connections verify the exact receiver service URI and present
 `spiffe://agentplane/central-sampler` over mTLS. Their typed client settings retain a legacy token
 choice until the separate outbound-setting cleanup; a selected SVID connection never falls back
-to a bearer. During the Runtime proxy cutover, `gateway_tls.server_uri` may pin
+to a bearer. During the Runtime proxy cutover, `gateway.tls.server_uri` may pin
 `spiffe://agentplane/session-dispatcher` (Gateway) or `spiffe://agentplane/sandbox-controller`
 (Environments). Each connection verifies only its configured identity; it never falls back between
 receivers. Staging selects the Environments receiver at `environments.<namespace>.svc:8082`.

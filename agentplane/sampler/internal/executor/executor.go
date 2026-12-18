@@ -54,7 +54,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 		connection *grpc.ClientConn
 		err        error
 	)
-	if gateway := settings.ExecutorGateway(); gateway != nil {
+	if gateway := settings.GetGateway(); gateway != nil {
 		// Keep this transport for OpenSession and every operation on its handles.
 		target, tls, selectErr := environmentruntimeclient.SelectProxy(
 			request.GetExecutor().GetTarget().GetUid(), settings.GetRuntimeGatewayDefault(), settings.GetRuntimeGatewayCanaryUids(),
@@ -68,7 +68,7 @@ func New(ctx context.Context, store *sessionstore.Store, owner sessionstore.Owne
 			return nil, nil, err
 		}
 	} else {
-		connection, err = grpc.NewClient(settings.DirectExecutorAddress(), observability.GRPCClientOptions(insecure.NewCredentials(),
+		connection, err = grpc.NewClient(settings.GetInsecureLocaltestDirectExecutor().GetTarget(), observability.GRPCClientOptions(insecure.NewCredentials(),
 			grpc.WithDisableRetry(),
 		)...)
 		if err != nil {

@@ -23,26 +23,6 @@ type Settings struct {
 // MaxJournalPageEntries is the store limit for a single Events call.
 const MaxJournalPageEntries = 4096
 
-// ExecutorGateway is gateway, else the deprecated gateway_target and gateway_tls; nil for a direct executor.
-func (s Settings) ExecutorGateway() *samplerconfig.Gateway {
-	if gateway := s.GetGateway(); gateway != nil {
-		return gateway
-	}
-	if s.GatewayTarget == nil {
-		return nil
-	}
-	return &samplerconfig.Gateway{Target: s.GatewayTarget, Tls: s.GatewayTls}
-}
-
-// DirectExecutorAddress is insecure_localtest_direct_executor's target, else the deprecated direct_executor_target; ""
-// with a Gateway.
-func (s Settings) DirectExecutorAddress() string {
-	if direct := s.GetInsecureLocaltestDirectExecutor(); direct != nil {
-		return direct.GetTarget()
-	}
-	return s.GetDirectExecutorTarget()
-}
-
 func (s Settings) ExportPageEntries() int {
 	return int(s.GetHistoryExportPageEntries())
 }
