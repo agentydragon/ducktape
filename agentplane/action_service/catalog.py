@@ -6,6 +6,8 @@ from typing import Annotated
 
 from pydantic import StringConstraints
 
+from agentplane.action_service.api.contracts import executor_kind_pb2
+
 # The service peers each Action of a service-backed group calls under an action_service profile.
 SERVICE_PROFILE_PEERS_BY_GROUP = {
     "environments": {name: {"environment_service"} for name in ("list", "get", "resume")},
@@ -33,6 +35,10 @@ SERVICE_PROFILE_PEERS_BY_GROUP = {
 }
 
 # config.proto's settings.service_group rule pins each service-backed group to its executor kind.
-EXECUTOR_KIND_BY_GROUP = {"environments": "environments", "sessions": "session_dispatcher", "history": "history"}
+EXECUTOR_KIND_BY_GROUP = {
+    "environments": executor_kind_pb2.EXECUTOR_KIND_ENVIRONMENTS,
+    "sessions": executor_kind_pb2.EXECUTOR_KIND_SESSION_DISPATCHER,
+    "history": executor_kind_pb2.EXECUTOR_KIND_HISTORY,
+}
 
 Key = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]*$", min_length=1, max_length=200)]

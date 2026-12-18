@@ -12727,8 +12727,8 @@ data:
         title: Environments
         description: Find, refresh, and resume existing environments using each Action's selected authority.
         executor:
-          kind: environments
           description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_ENVIRONMENTS
         available: true
         actions:
           get:
@@ -12754,7 +12754,6 @@ data:
         title: GitHub MCP
         description: GitHub's operator-linked MCP tools; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: GitHub MCP executed with the linked operator GitHub account.
           config:
             auth: oauth
@@ -12815,12 +12814,12 @@ data:
             update_issue_comment: github.update_issue_comment
             update_pull_request: github.update_pull_request
             update_pull_request_branch: github.update_pull_request_branch
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       gmail:
         title: Gmail
         description: Gmail read/write tools; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: Gmail MCP backend (google-mcp), on a write-scoped Google credential.
           config:
             auth: static_bearer
@@ -12847,12 +12846,12 @@ data:
             threads_get: gmail.threads_get
             threads_list: gmail.threads_list
             threads_modify_labels: gmail.threads_modify_labels
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       google_calendar:
         title: Google Calendar
         description: Google Calendar read/write tools; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: Google Calendar MCP backend (google-mcp), on a write-scoped Google credential.
           config:
             auth: static_bearer
@@ -12867,12 +12866,12 @@ data:
             list_event_instances: google_calendar.list_event_instances
             list_events: google_calendar.list_events
             update_event: google_calendar.update_event
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       grocy_sf:
         title: Grocy SF MCP
         description: Grocy SF household MCP tools; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: Grocy SF MCP executed with the linked operator Grocy account.
           config:
             auth: oauth
@@ -12923,13 +12922,14 @@ data:
             stock_set: grocy.stock_set
             stock_transfer: grocy.stock_transfer
             transaction_undo: grocy.transaction_undo
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       history:
         title: History
         description: Read retained Session turns, summaries, and event pages, and wait for a turn to complete, using each Action's selected authority.
         executor:
-          kind: history
           description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_HISTORY
         available: true
         actions:
           get_session_summary:
@@ -12961,19 +12961,18 @@ data:
         title: Home Assistant MCP
         description: Home Assistant tools; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: Home Assistant MCP backend (ha-mcp).
           config:
             auth: static_bearer
             bearer_file: /run/secrets/ha-mcp/bearer-token
             transport: streamable-http
             url: http://ha-mcp.ha-mcp.svc:8765/mcp
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       kubernetes_admin:
         title: Kubernetes admin
         description: The Kubernetes API with the linked operator's own permissions. Use it only for what your own Kubernetes identity cannot do; each call waits for the operator's approval.
         executor:
-          kind: mcp
           description: kubectl-passthrough-mcp, run as the linked operator's Kubernetes identity.
           config:
             auth: oauth
@@ -12983,12 +12982,12 @@ data:
           presentation_binding_id: staging-kubernetes-admin
           presentation_contracts:
             pods_exec: shell.pods_exec
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       orchestration_v1:
         title: Orchestration
         description: Launch Session Sandboxes and drive their Sessions. A launch creates its acting Identity and grants through the Action Service's PolicyService authority; configured caller_identity profiles are available only for Session operations that their owning services authorize. A launch grants its caller what it names on the new Sandbox.
         executor:
-          kind: orchestration_v1
           description: Run with Action Service authority by default, or the selected profile where offered, after each request's Decision.
           namespace: agentplane-staging
           presets:
@@ -13845,6 +13844,7 @@ data:
                   - send-to-public-coder
                 template: environment-tools-ssd
               title: Public coder / ducktape / SSD
+          executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1
         available: true
         actions:
           launch_sandbox:
@@ -13858,14 +13858,14 @@ data:
         title: Sandbox
         description: Sandboxes that run as the calling ServiceAccount, and bounded commands in them. A sandbox reaches what its caller's egress bindings allow and is admitted back to this service as that same caller, so it confers no authority the caller did not hold.
         executor:
-          kind: pod
           description: Created and exec'd by this service, as the caller, in its own namespace.
           namespace: agentplane-staging
           templates:
             sandbox: "A box to run commands in: bash and coreutils, git, curl, ripgrep, jq, openssl, kubectl (Kubernetes access follows the caller Identity's reviewed egress rules) and python3 (install packages into a `python3 -m venv`). 1 core and 2Gi, and no volume: files last as long as the box's Pod."
             sandbox-build: "The sandbox box sized for a build: the same tools plus bazel (bazelisk, which runs the version a workspace's `.bazelversion` names) and gcc, 2 cores and 4Gi, and a home directory that survives the container being killed for running out of memory, though not the box's Pod."
-          max_timeout_seconds: 1800
           max_output_bytes: 200000
+          max_timeout: 1800s
+          executor_kind: EXECUTOR_KIND_POD
         available: true
         direct_tools:
           - create
@@ -13878,8 +13878,8 @@ data:
         title: Sessions
         description: Create and control Sessions using each Action's selected authority. Submit input after creation.
         executor:
-          kind: session_dispatcher
           description: Uses the authority selected for the Action. See its allowed execution profiles.
+          executor_kind: EXECUTOR_KIND_SESSION_DISPATCHER
         available: true
         actions:
           cancel_input:
@@ -13941,7 +13941,6 @@ data:
         title: SSH
         description: SSH commands on configured targets; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: SSH MCP backend (ssh-mcp); Agentplane retains approval and execution authority.
           config:
             auth: static_bearer
@@ -13951,12 +13950,12 @@ data:
           presentation_binding_id: staging-ssh
           presentation_contracts:
             exec: shell.ssh_exec
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
       tana:
         title: Tana MCP
         description: Tana read/write tools; every Action remains subject to operator approval.
         executor:
-          kind: mcp
           description: Tana MCP backend (tana-mcp).
           config:
             auth: static_bearer
@@ -13984,6 +13983,7 @@ data:
             tag: tana.tag
             trash_node: tana.trash_node
             uncheck_node: tana.uncheck_node
+          executor_kind: EXECUTOR_KIND_MCP
         available: true
     execution_profiles:
       action_service:

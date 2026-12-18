@@ -91,7 +91,7 @@ async def workload_actions(
                 group: config_pb2.ActionGroup(
                     title=group.title(),
                     description=f"Test {group} caller delegation.",
-                    executor=config_pb2.Executor(kind=kind, description="Execute as the caller's Identity."),
+                    executor=config_pb2.Executor(executor_kind=kind, description="Execute as the caller's Identity."),
                 )
                 for group, kind in EXECUTOR_KIND_BY_GROUP.items()
             },

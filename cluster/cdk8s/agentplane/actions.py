@@ -27,7 +27,7 @@ from google.protobuf import duration_pb2
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
 from agentplane.action_service import config_pb2
-from agentplane.action_service.api.contracts import execution_profile_mode_pb2
+from agentplane.action_service.api.contracts import execution_profile_mode_pb2, executor_kind_pb2
 from agentplane.action_service.catalog import EXECUTOR_KIND_BY_GROUP, SERVICE_PROFILE_PEERS_BY_GROUP
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
@@ -232,7 +232,7 @@ def _service_action_groups(
         result[group_key] = config_pb2.ActionGroup(
             title=title,
             description=group_description,
-            executor=config_pb2.Executor(kind=EXECUTOR_KIND_BY_GROUP[group_key], description=description),
+            executor=config_pb2.Executor(executor_kind=EXECUTOR_KIND_BY_GROUP[group_key], description=description),
             available=True,
             direct_tools=sorted(group_props.direct_tools or ()),
             actions=_profile_definitions(group_props.action_profiles, group_props.direct_tool_profiles),
@@ -268,7 +268,7 @@ def _orchestration_group(env: Environment, props: OrchestrationProps) -> config_
             "caller what it names on the new Sandbox."
         ),
         executor=config_pb2.Executor(
-            kind="orchestration_v1",
+            executor_kind=executor_kind_pb2.EXECUTOR_KIND_ORCHESTRATION_V1,
             description=(
                 "Run with Action Service authority by default, or the selected profile where offered, after each "
                 "request's Decision."
