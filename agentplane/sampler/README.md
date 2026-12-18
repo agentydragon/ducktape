@@ -684,7 +684,8 @@ central Session into a native harness Session.
 ## Service certificate admission
 
 `service_callers` and `admin_service_callers` grant exact service SPIFFE IDs access to their
-respective RPC services and require `listen_tls.client_ca_file`. Both default empty, which admits
+respective RPC services and require a client CA: `rpc.spiffe.ca_file`, or `client_ca_file` in the
+deprecated `listen_tls`. Both default empty, which admits
 no caller. RPCs require a verified client SVID and do not accept bearer tokens or perform
 account/Pod lookup.
 

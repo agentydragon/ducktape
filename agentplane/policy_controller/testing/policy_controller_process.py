@@ -26,6 +26,7 @@ from agentplane.environments.testing.environment_service_endpoint import (
     environment_service_endpoint,
 )
 from agentplane.environments.testing.sandbox_records import SandboxRecords
+from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
@@ -278,11 +279,10 @@ async def policy_controller(
             else None,
             metrics_bind_address="0",
             health_probe_bind_address=f"fd:{probe.socket.fileno()}",
-            grpc_tls=peertls_config_pb2.ServerTLSListener(
-                listen=f"fd:{grpc_listener.socket.fileno()}",
-                cert_file=str(server_cert),
-                key_file=str(server_key),
-                client_ca_file=str(ca_file),
+            rpc=listener_pb2.Listener(
+                listen_address=f"fd:{grpc_listener.socket.fileno()}",
+                tls=listener_pb2.TLS(cert_file=str(server_cert), key_file=str(server_key)),
+                spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
             reader_services=client_uris | {POLICY_MANAGER_URI},
             writer_services=writer_uris,

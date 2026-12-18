@@ -87,8 +87,7 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 		"ingress over the central Sampler SVID": func(c *samplerconfig.Settings) { ingressConnection(c) },
 		"Anthropic route":                       func(c *samplerconfig.Settings) { c.Models["claude"] = anthropicModel() },
 		"chat route":                            func(c *samplerconfig.Settings) { c.Models["chat"] = chatModel() },
-		"admin callers with a CA": func(c *samplerconfig.Settings) {
-			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")
+		"admin callers": func(c *samplerconfig.Settings) {
 			c.AdminServiceCallers = []string{peertls.ActionsURI}
 			c.ServiceCallers = []string{peertls.AppURI}
 		},
@@ -121,9 +120,16 @@ func TestSettingsAcceptSupportedConfigurations(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-18): drop once fixtureConfig writes rpc.
-func TestRPCListenerReplacesListenTLS(t *testing.T) {
-	if _, err := newSettings(func(c *samplerconfig.Settings) { c.ListenTls, c.Rpc = nil, rpcListener() }); err != nil {
+// CLEANUP(added 2026-12-18): drop the listen_tls cases once listen_tls is reserved.
+func legacyListenTLS() *peertlsconfig.ServerTLSListener {
+	return &peertlsconfig.ServerTLSListener{
+		Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"),
+		ClientCaFile: proto.String("/fixture/ca.crt"),
+	}
+}
+
+func TestLegacyListenTLSStillReads(t *testing.T) {
+	if _, err := newSettings(func(c *samplerconfig.Settings) { c.Rpc, c.ListenTls = nil, legacyListenTLS() }); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -140,20 +146,18 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 		{"long namespace", func(c *samplerconfig.Settings) { c.EnvironmentNamespace = proto.String(strings.Repeat("a", 64)) }, "environment_namespace", "string.max_len"},
 		{"empty platform guide", func(c *samplerconfig.Settings) { c.PlatformInstructions = proto.String(" \n\t") }, "platform_instructions", "string.pattern"},
 		{"empty health listener", func(c *samplerconfig.Settings) { c.HealthListen = proto.String("") }, "health_listen", "string.pattern"},
-		// CLEANUP(added 2026-12-18): once listen_tls is reserved, a missing rpc is "required"; drop "both listener forms".
-		{"missing TLS listener", func(c *samplerconfig.Settings) { c.ListenTls = nil }, "", "settings.rpc_one_form"},
-		{"both listener forms", func(c *samplerconfig.Settings) { c.Rpc = rpcListener() }, "", "settings.rpc_one_form"},
-		{"rpc without spiffe", func(c *samplerconfig.Settings) {
-			c.ListenTls, c.Rpc = nil, rpcListener()
-			c.Rpc.Spiffe = nil
-		}, "rpc.spiffe", "required"},
-		{"rpc shares the health listener", func(c *samplerconfig.Settings) {
-			c.ListenTls, c.Rpc = nil, rpcListener()
-			c.Rpc.ListenAddress = proto.String(":8081")
-		}, "", "settings.listeners"},
-		{"relative listener certificate", func(c *samplerconfig.Settings) { c.ListenTls.CertFile = proto.String("relative.pem") }, "listen_tls.cert_file", "string.prefix"},
+		// CLEANUP(added 2026-12-18): once listen_tls is reserved, a missing rpc is "required"; drop the legacy cases.
+		{"missing TLS listener", func(c *samplerconfig.Settings) { c.Rpc = nil }, "", "settings.rpc_one_form"},
+		{"both listener forms", func(c *samplerconfig.Settings) { c.ListenTls = legacyListenTLS() }, "", "settings.rpc_one_form"},
+		{"legacy callers without client CA", func(c *samplerconfig.Settings) {
+			c.Rpc, c.ListenTls = nil, legacyListenTLS()
+			c.ListenTls.ClientCaFile = nil
+			c.AdminServiceCallers = []string{peertls.ActionsURI}
+		}, "", "settings.service_callers_client_ca"},
+		{"rpc without spiffe", func(c *samplerconfig.Settings) { c.Rpc.Spiffe = nil }, "rpc.spiffe", "required"},
+		{"rpc shares the health listener", func(c *samplerconfig.Settings) { c.Rpc.ListenAddress = proto.String(":8081") }, "", "settings.listeners"},
+		{"relative listener certificate", func(c *samplerconfig.Settings) { c.Rpc.Tls.CertFile = proto.String("relative.pem") }, "rpc.tls.cert_file", "string.prefix"},
 		{"unknown admin caller", func(c *samplerconfig.Settings) {
-			c.ListenTls.ClientCaFile = proto.String("/fixture/ca.crt")
 			c.AdminServiceCallers = []string{"not-a-service"}
 		}, "admin_service_callers", "string.service_spiffe_id"},
 		{"no connections", func(c *samplerconfig.Settings) { c.Connections = nil }, "connections", "map.min_pairs"},
@@ -205,8 +209,7 @@ func TestSchemaRulesRejectInconsistentSettings(t *testing.T) {
 			c.Actions = &samplerconfig.Actions{Target: proto.String("actions.fixture.invalid:8081"), Tls: &peertlsconfig.TLS{}}
 		}, "", "tls.one_source"},
 
-		{"shared listener", func(c *samplerconfig.Settings) { c.ListenTls.Listen = proto.String(":8081") }, "", "settings.listeners"},
-		{"callers without client CA", func(c *samplerconfig.Settings) { c.AdminServiceCallers = []string{peertls.ActionsURI} }, "", "settings.service_callers_client_ca"},
+		{"shared listener", func(c *samplerconfig.Settings) { c.Rpc.ListenAddress = proto.String(":8081") }, "", "settings.listeners"},
 		{"unknown model connection", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("missing") }, "", "settings.model_connection"},
 		{"incompatible connection auth", func(c *samplerconfig.Settings) { c.Models["test-model"].Connection = proto.String("anthropic") }, "", "settings.model_auth"},
 		{"History TLS without target", func(c *samplerconfig.Settings) { c.HistoryTls = svid(peertls.HistoryIngressURI) }, "", "settings.history_target"},

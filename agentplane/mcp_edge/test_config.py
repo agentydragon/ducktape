@@ -6,6 +6,7 @@ import pytest_bazel
 from google.protobuf.duration_pb2 import Duration
 from google.protobuf.message import Message
 
+from agentplane.identity.auth import listener_pb2
 from agentplane.identity.operator import config_pb2 as operator_config_pb2  # collides with this module's config_pb2
 from agentplane.mcp_edge import config_pb2
 
@@ -31,9 +32,18 @@ def _policy_service(client_uri: str) -> peertls_config.PolicyServicePeer:
     )
 
 
+def _listener(listen_address: str) -> listener_pb2.Listener:
+    return listener_pb2.Listener(
+        listen_address=listen_address,
+        tls=listener_pb2.TLS(cert_file=_CERT, key_file=_KEY),
+        spiffe=listener_pb2.SpiffeAuth(ca_file=_CLIENT_CA),
+    )
+
+
 def _settings(**overrides: object) -> config_pb2.Settings:
+    """None clears a field."""
     settings = config_pb2.Settings(
-        rpc_tls=peertls_config.ServerTLSListener(listen="0.0.0.0:8443", cert_file=_CERT, key_file=_KEY),
+        rpc=_listener("0.0.0.0:8443"),
         actions_target="actions:8080",
         docs_url="http://docs:8080",
         docs_timeout=Duration(seconds=10),
@@ -46,7 +56,9 @@ def _settings(**overrides: object) -> config_pb2.Settings:
         ),
     )
     for name, value in overrides.items():
-        if isinstance(value, Message):
+        if value is None:
+            settings.ClearField(name)
+        elif isinstance(value, Message):
             getattr(settings, name).CopyFrom(value)
         elif isinstance(value, list):
             getattr(settings, name).extend(value)
@@ -58,16 +70,19 @@ def _settings(**overrides: object) -> config_pb2.Settings:
 _OAUTH_FILE = {"oauth_file": "/etc/agentplane-mcp/oauth"}
 _SERVER_TLS = peertls_config.ClientTLS(ca_file=_CA, server_uri=ACTIONS_URI)
 _EDGE_SVID = _svid(ACTIONS_URI)
+# CLEANUP(added 2026-12-18): drop the rpc_tls cases once rpc_tls is reserved.
 _OPERATOR_LISTENER = peertls_config.ServerTLSListener(
     listen="0.0.0.0:8082", cert_file=_CERT, key_file=_KEY, client_ca_file=_CLIENT_CA
 )
+_LEGACY = {"rpc": None, "rpc_tls": _OPERATOR_LISTENER}
 
 
 @pytest.mark.parametrize(
     "overrides",
     [
         pytest.param({}, id="no OAuth"),
-        pytest.param({"rpc_tls": _OPERATOR_LISTENER, "operator_services": [APP_URI]}, id="operator listener"),
+        pytest.param({"operator_services": [APP_URI]}, id="operator services"),
+        pytest.param({**_LEGACY, "operator_services": [APP_URI]}, id="legacy operator listener"),
         pytest.param({**_OAUTH_FILE, "actions_tls": _EDGE_SVID}, id="OAuth with edge SVID"),
     ],
 )
@@ -78,12 +93,18 @@ def test_valid_settings(overrides: dict[str, object]) -> None:
 @pytest.mark.parametrize(
     "overrides",
     [
-        pytest.param({"operator_services": [APP_URI]}, id="operator services without client CA"),
-        pytest.param({"rpc_tls": _OPERATOR_LISTENER}, id="client CA without operator services"),
         pytest.param(
-            {"rpc_tls": peertls_config.ServerTLSListener(listen="0.0.0.0:8081", cert_file=_CERT, key_file=_KEY)},
-            id="shared listener",
+            {
+                "rpc": None,
+                "rpc_tls": peertls_config.ServerTLSListener(listen="0.0.0.0:8443", cert_file=_CERT, key_file=_KEY),
+                "operator_services": [APP_URI],
+            },
+            id="legacy operator services without client CA",
         ),
+        pytest.param(_LEGACY, id="legacy client CA without operator services"),
+        pytest.param({"rpc_tls": _OPERATOR_LISTENER}, id="both listener forms"),
+        pytest.param({"rpc": None}, id="no listener"),
+        pytest.param({"rpc": _listener("0.0.0.0:8081")}, id="shared listener"),
         pytest.param({"policy_service": _policy_service(APP_URI)}, id="policy caller is another service"),
         pytest.param(_OAUTH_FILE, id="OAuth without Action credential"),
         pytest.param({**_OAUTH_FILE, "actions_tls": _SERVER_TLS}, id="OAuth with server TLS only"),

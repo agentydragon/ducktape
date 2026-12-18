@@ -49,8 +49,8 @@ go_test(
     deps = [
         "//agentplane/harness_host:harness_host_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
-        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sampler:config_go_proto",
@@ -82,8 +82,8 @@ go_test(
     deps = [
         "//agentplane/harness_host",
         "//agentplane/harness_host:harness_host_go_proto",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
-        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:session_go_proto",
         "//agentplane/sampler:config_go_proto",

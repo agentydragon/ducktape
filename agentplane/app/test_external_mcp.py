@@ -259,8 +259,10 @@ async def external_mcp(
         secret.write_text("fixture-edge-client-secret")
         edge = config_pb2.Settings(
             actions_tls=client_tls(MCP_EDGE_URI, ACTIONS_URI),
-            rpc_tls=peertls_config_pb2.ServerTLSListener(
-                listen=edge_target, cert_file=str(edge_cert), key_file=str(edge_key), client_ca_file=str(ca_file)
+            rpc=listener_pb2.Listener(
+                listen_address=edge_target,
+                tls=listener_pb2.TLS(cert_file=str(edge_cert), key_file=str(edge_key)),
+                spiffe=listener_pb2.SpiffeAuth(ca_file=str(ca_file)),
             ),
             operator_services=[APP_URI],
             actions_target=action_target,

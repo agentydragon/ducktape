@@ -22,7 +22,6 @@ from cdk8s_plus_34 import (
 from constructs import Construct
 from google.protobuf import duration_pb2
 
-from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
@@ -84,12 +83,7 @@ class CentralSampler(Construct):
         settings = config_pb2.Settings(
             environment_namespace=namespace,
             health_listen=f"0.0.0.0:{central_sampler.HEALTH_PORT}",
-            listen_tls=peertls_config_pb2.ServerTLSListener(
-                listen=f"0.0.0.0:{self.service.pod_port}",
-                cert_file=workload_tls.CERT_FILE,
-                key_file=workload_tls.KEY_FILE,
-                client_ca_file=workload_tls.TRUST_BUNDLE_FILE,
-            ),
+            rpc=workload_tls.service_listener(self.service.pod_port),
             connections=dict(props.connections),
             actions=props.actions,
             models=dict(props.models),

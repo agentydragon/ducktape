@@ -11,7 +11,6 @@ from google.protobuf import duration_pb2
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
-from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this service's config_pb2
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
@@ -112,12 +111,7 @@ class PolicyController(Construct):
             ),
             metrics_bind_address=f":{endpoint.port.number}",
             health_probe_bind_address=f":{_HEALTH_PORT}",
-            grpc_tls=peertls_config_pb2.ServerTLSListener(
-                listen=f":{grpc_tls_service.pod_port}",
-                cert_file=workload_tls.CERT_FILE,
-                key_file=workload_tls.KEY_FILE,
-                client_ca_file=workload_tls.TRUST_BUNDLE_FILE,
-            ),
+            rpc=workload_tls.service_listener(grpc_tls_service.pod_port),
             workload_reader_scopes={
                 caller: config_pb2.Namespaces(namespaces=sorted(workload_reader_namespaces[caller]))
                 for caller in sorted(workload_reader_namespaces)

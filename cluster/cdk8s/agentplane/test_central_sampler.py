@@ -133,11 +133,10 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert config["service_callers"] == [GATEWAY_SESSIONS_URI]
     assert "admin_service_callers" not in config
     assert config["health_listen"] == f"0.0.0.0:{central_sampler.HEALTH_PORT}"
-    assert config["listen_tls"] == {
-        "listen": f"0.0.0.0:{central_sampler.PORT}",
-        "cert_file": workload_tls.CERT_FILE,
-        "key_file": workload_tls.KEY_FILE,
-        "client_ca_file": workload_tls.TRUST_BUNDLE_FILE,
+    assert config["rpc"] == {
+        "listen_address": f"0.0.0.0:{central_sampler.PORT}",
+        "tls": {"cert_file": workload_tls.CERT_FILE, "key_file": workload_tls.KEY_FILE},
+        "spiffe": {"ca_file": workload_tls.TRUST_BUNDLE_FILE},
     }
     assert config["platform_instructions"]
     assert {route: model["extra_headers"] for route, model in config["models"].items() if "extra_headers" in model} == {
@@ -195,7 +194,7 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     ):
         assert tls["server_uri"] == server_uri
         assert tls["client_uri"] == serving_certificate["spec"]["uris"][0]
-        assert tls["ca_file"] == config["listen_tls"]["client_ca_file"]
+        assert tls["ca_file"] == config["rpc"]["spiffe"]["ca_file"]
         assert "configMap" in mounts[PurePosixPath(tls["ca_file"]).parent]
         for field in ("cert_file", "key_file"):
             path = PurePosixPath(tls[field])

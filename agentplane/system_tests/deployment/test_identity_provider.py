@@ -15,6 +15,7 @@ from google.protobuf import duration_pb2, json_format
 from python.runfiles import Runfiles
 
 from agentplane.grpc.calls import dial
+from agentplane.identity.auth import listener_pb2
 from agentplane.net.peertls import config_pb2 as peertls_config_pb2  # collides with this module's config_pb2
 from agentplane.net.peertls.config import (
     APP_URI,
@@ -73,11 +74,10 @@ async def _install(cluster: Cluster, root: Path, directory: Path, ca: Certificat
     ca_file.write_bytes(ca.cert_pem)
     policy = config_pb2.Settings(
         policy_namespace=_NAMESPACE,
-        grpc_tls=peertls_config_pb2.ServerTLSListener(
-            listen=f":{_POLICY_PORT}",
-            cert_file=str(_TLS_DIR / "cert.pem"),
-            key_file=str(_TLS_DIR / "key.pem"),
-            client_ca_file=str(_TLS_DIR / "ca.pem"),
+        rpc=listener_pb2.Listener(
+            listen_address=f":{_POLICY_PORT}",
+            tls=listener_pb2.TLS(cert_file=str(_TLS_DIR / "cert.pem"), key_file=str(_TLS_DIR / "key.pem")),
+            spiffe=listener_pb2.SpiffeAuth(ca_file=str(_TLS_DIR / "ca.pem")),
         ),
         reader_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],
         writer_services=[APP_URI, CROSSPLANE_PROVIDER_AGENTPLANE_URI],

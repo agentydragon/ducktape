@@ -5642,12 +5642,6 @@ data:
         }
       },
       "health_listen": "0.0.0.0:8081",
-      "listen_tls": {
-        "listen": "0.0.0.0:8083",
-        "cert_file": "/run/agentplane/workload-tls/tls.crt",
-        "key_file": "/run/agentplane/workload-tls/tls.key",
-        "client_ca_file": "/run/agentplane/workload-trust/ca-certificates.crt"
-      },
       "connections": {
         "anthropic-api": {
           "base_url": "https://api.anthropic.com",
@@ -6161,6 +6155,16 @@ data:
           "cert_file": "/run/agentplane/workload-tls/tls.crt",
           "key_file": "/run/agentplane/workload-tls/tls.key",
           "client_uri": "spiffe://agentplane/central-sampler"
+        }
+      },
+      "rpc": {
+        "listen_address": "0.0.0.0:8083",
+        "tls": {
+          "cert_file": "/run/agentplane/workload-tls/tls.crt",
+          "key_file": "/run/agentplane/workload-tls/tls.key"
+        },
+        "spiffe": {
+          "ca_file": "/run/agentplane/workload-trust/ca-certificates.crt"
         }
       }
     }
@@ -14637,11 +14641,6 @@ data:
       cert_file: /run/agentplane/workload-tls/tls.crt
       key_file: /run/agentplane/workload-tls/tls.key
       client_uri: spiffe://agentplane/mcp-edge
-    rpc_tls:
-      listen: 0.0.0.0:8443
-      cert_file: /run/agentplane/workload-tls/tls.crt
-      key_file: /run/agentplane/workload-tls/tls.key
-      client_ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     operator_services:
       - spiffe://agentplane/app
     actions_target: actions.agentplane-staging.svc.cluster.local:8080
@@ -14669,6 +14668,13 @@ data:
     docs_timeout: 10s
     max_wait: 30s
     direct_wait: 30s
+    rpc:
+      listen_address: 0.0.0.0:8443
+      tls:
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+      spiffe:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
 immutable: false
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -17434,11 +17440,6 @@ data:
     policy_namespace: agentplane-staging
     metrics_bind_address: :8080
     health_probe_bind_address: :8081
-    grpc_tls:
-      listen: :8083
-      cert_file: /run/agentplane/workload-tls/tls.crt
-      key_file: /run/agentplane/workload-tls/tls.key
-      client_ca_file: /run/agentplane/workload-trust/ca-certificates.crt
     reader_services:
       - spiffe://agentplane/actions
       - spiffe://agentplane/app
@@ -17510,6 +17511,13 @@ data:
           - agentplane-staging
           - haku-gitlab-ci
           - haku-sandbox
+    rpc:
+      listen_address: 0.0.0.0:8083
+      tls:
+        cert_file: /run/agentplane/workload-tls/tls.crt
+        key_file: /run/agentplane/workload-tls/tls.key
+      spiffe:
+        ca_file: /run/agentplane/workload-trust/ca-certificates.crt
 immutable: false
 ---
 apiVersion: v1

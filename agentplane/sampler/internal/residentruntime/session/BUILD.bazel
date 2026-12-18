@@ -78,8 +78,8 @@ go_test(
     deps = [
         "//agentplane/action_service/api/contracts:action_service_go_proto",
         "//agentplane/identity/auth",
+        "//agentplane/identity/auth:listener_go_proto",
         "//agentplane/net/peertls",
-        "//agentplane/net/peertls:config_go_proto",
         "//agentplane/net/peertls/testing",
         "//agentplane/proto:command_go_proto",
         "//agentplane/proto:delegation_go_proto",

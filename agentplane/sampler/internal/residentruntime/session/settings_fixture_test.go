@@ -3,7 +3,7 @@ package session
 import (
 	"time"
 
-	"github.com/agentydragon/ducktape/agentplane/net/peertls/peertlsconfig"
+	"github.com/agentydragon/ducktape/agentplane/identity/auth/listener/listenerconfig"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/testsupport"
 	"github.com/agentydragon/ducktape/agentplane/sampler/samplerconfig"
@@ -21,8 +21,10 @@ func fixtureSettings() samplersettings.Settings {
 		Connections: map[string]*samplerconfig.Connection{"provider": {
 			BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential"),
 		}},
-		ListenTls: &peertlsconfig.ServerTLSListener{
-			Listen: proto.String("127.0.0.1:8083"), CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key"),
+		Rpc: &listenerconfig.Listener{
+			ListenAddress: proto.String("127.0.0.1:8083"),
+			Tls:           &listenerconfig.TLS{CertFile: proto.String("/fixture/tls.crt"), KeyFile: proto.String("/fixture/tls.key")},
+			Spiffe:        &listenerconfig.SpiffeAuth{CaFile: proto.String("/fixture/ca.crt")},
 		},
 		PlatformInstructions: proto.String("Fixture Agentplane guidance."),
 		CodeModeHost:         proto.String("/fixture/host"), ExecutorCodex: proto.String("/fixture/codex"), Logs: proto.String("/fixture/logs"),
