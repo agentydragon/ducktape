@@ -266,6 +266,7 @@ py_test(
         "OTEL_SDK_DISABLED": "true",
     },
     requires_docker = True,
+    shard_count = 2,
     deps = [
         "//:conftest",
         "//agentplane/app/testing:integration_fixtures",

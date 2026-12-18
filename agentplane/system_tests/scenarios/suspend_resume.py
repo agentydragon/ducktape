@@ -462,7 +462,9 @@ class _ResumeRun:
             cwd=cwd,
             instructions=instructions,
         )
-        snapshot = await self.client.runtime_diagnostics(self.view)
+        async for attempt in environment_runtime_startup_retries():
+            with attempt:
+                snapshot = await self.client.runtime_diagnostics(self.view)
         self.initial_boot_id = snapshot.environment_runtime_boot_id
         async for attempt in AsyncRetrying(
             stop=stop_after_delay(30), wait=wait_fixed(0.1), retry=retry_if_exception_type(AssertionError)
