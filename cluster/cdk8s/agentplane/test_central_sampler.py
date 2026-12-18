@@ -232,8 +232,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert target["tls"]["client_uri"] == GATEWAY_SESSIONS_URI
     for field in ("cert_file", "key_file", "ca_file"):
         assert target["tls"][field] == gateway["gateway_tls"][field]
-    controller = mounted_settings.environments(staging_manifests)
-    assert controller["environment_service"]["runtime_proxy"]["executor_callers"] == serving_certificate["spec"]["uris"]
 
     app_config = mounted_settings.app(staging_manifests)
     assert app_config["policy_service_target"] == policy_controller.tls_service(namespace).authority

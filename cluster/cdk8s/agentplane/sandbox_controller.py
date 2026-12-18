@@ -288,9 +288,13 @@ class SandboxController(Construct):
             runtime_proxy=config_pb2.RuntimeProxy(
                 runner_security=proxy_client.mtls(),
                 readers=sorted(runtime_proxy_readers),
-                session_callers=[GATEWAY_SESSIONS_URI],
+                session_callers=[] if env.retire_embedded_runtime_services else [GATEWAY_SESSIONS_URI],
                 controller_callers=[SANDBOX_CONTROLLER_URI],
-                executor_callers=[CENTRAL_SAMPLER_URI] if env.central_sampler is not None else [],
+                executor_callers=(
+                    [CENTRAL_SAMPLER_URI]
+                    if env.central_sampler is not None and not env.retire_embedded_runtime_services
+                    else []
+                ),
             ),
             runtime_catalog=env.runtime_catalog,
             resource_metrics=(

@@ -11551,12 +11551,8 @@ data:
             cert_file: /run/agentplane/environments-runtime-proxy-client-tls/tls.crt
             key_file: /run/agentplane/environments-runtime-proxy-client-tls/tls.key
             ca_file: /run/agentplane/workload-trust/ca-certificates.crt
-        session_callers:
-          - spiffe://agentplane/sessions
         controller_callers:
           - spiffe://agentplane/sandbox-controller
-        executor_callers:
-          - spiffe://agentplane/central-sampler
       resource_metrics:
         url: http://mimir-gateway.monitoring.svc.cluster.local/prometheus
         request_timeout: 3s

@@ -184,3 +184,7 @@ unreadable files select no additional UID. A failed RPC is never retried on the 
    `agentplane_runtime_proxy_active_calls` for that service are zero through the drain.
    Retire only that service's registration and grants. Preserve the shared listener,
    EnvironmentRuntime lifecycle RPCs and the controller's binding observer.
+6. Once both services have drained, set `retire_embedded_runtime_services` in staging.
+   To roll back after retirement, clear that flag first and verify every Environments
+   replica has restored both services and their caller grants before changing either
+   client's routing default.

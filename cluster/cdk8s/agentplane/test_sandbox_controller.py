@@ -19,7 +19,6 @@ from agentplane.environments.config_pb2 import RuntimeGatewaySettings, Settings
 from agentplane.net.peertls.config import (
     ACTIONS_URI,
     APP_URI,
-    CENTRAL_SAMPLER_URI,
     GATEWAY_RUNTIME_PROXY_URI,
     GATEWAY_SESSIONS_URI,
     POLICY_CONTROLLER_URI,
@@ -349,9 +348,9 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     assert controller_settings.environment_service.HasField("runtime_proxy")
     proxy = controller_settings.environment_service.runtime_proxy
     assert not proxy.readers
-    assert set(proxy.session_callers) == {GATEWAY_SESSIONS_URI}
+    assert not proxy.session_callers
     assert set(proxy.controller_callers) == {SANDBOX_CONTROLLER_URI}
-    assert set(proxy.executor_callers) == {CENTRAL_SAMPLER_URI}
+    assert not proxy.executor_callers
     assert proxy.runner_security.mode == "mtls"
     assert controller_settings.runner_security.mode == "mtls"
     assert proxy.runner_security.tls.cert_file != controller_settings.runner_security.tls.cert_file
