@@ -142,8 +142,8 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
   - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode` stop being written,
         then reserve, gate `a07ff91c88`;
-        `RouteTransport.{mode,token_file,server_uri}` → `plaintext`/`tls_connect` oneof: step 2
-        (`cluster/cdk8s/agentplane/platform_routes.py`), gate `4b758b732c`.
+        `RouteTransport.{mode,token_file,server_uri}` → `plaintext`/`tls_connect` oneof: step 2 in progress (#26368),
+        then reserve, gate `4b758b732c`.
   - [ ] Environment Runtime (`env/config.proto`): `log_level` → `runtime_log_level`, gate `ea1f1b6bfd`;
         `CodexReadiness.*_ms`, `NativeExecutionLimits.*_retention_seconds` → Duration: step 2 in progress, gate
         `891959a90a`.
