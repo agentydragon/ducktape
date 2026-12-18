@@ -509,7 +509,7 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert actions_config["environment_service"]["tls"]["server_uri"] == SANDBOX_CONTROLLER_URI
     assert "resolve_workloads_via_policy_service" not in sessions_config
     policy_config = mounted_settings.policy_controller(docs)
-    assert policy_config["workload_reader_namespaces"][GATEWAY_SESSIONS_URI] == [NAMESPACE]
+    assert policy_config["workload_reader_scopes"][GATEWAY_SESSIONS_URI] == {"namespaces": [NAMESPACE]}
     # The fixture's one Pod execution environment, on its local-path storage.
     template = _template(docs, fixture_chart.POD_TEMPLATE)
     assert template["stateVolume"]["claim"]["storageClassName"] == "local-path"
@@ -625,14 +625,14 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     controller = mounted_settings.policy_controller(docs)
     assert "identity_store" not in controller
     assert controller["database_max_connections"] == 8
-    assert controller["workload_reader_namespaces"] == {
-        ACTIONS_URI: [NAMESPACE],
-        EGRESS_PROXY_URI: [NAMESPACE],
-        GATEWAY_SESSIONS_URI: [NAMESPACE],
-        HISTORY_SERVICE_URI: [NAMESPACE],
-        LLM_INGRESS_URI: [NAMESPACE],
-        NOTIFICATIONS_URI: [NAMESPACE],
-        SANDBOX_CONTROLLER_URI: [NAMESPACE],
+    assert controller["workload_reader_scopes"] == {
+        ACTIONS_URI: {"namespaces": [NAMESPACE]},
+        EGRESS_PROXY_URI: {"namespaces": [NAMESPACE]},
+        GATEWAY_SESSIONS_URI: {"namespaces": [NAMESPACE]},
+        HISTORY_SERVICE_URI: {"namespaces": [NAMESPACE]},
+        LLM_INGRESS_URI: {"namespaces": [NAMESPACE]},
+        NOTIFICATIONS_URI: {"namespaces": [NAMESPACE]},
+        SANDBOX_CONTROLLER_URI: {"namespaces": [NAMESPACE]},
     }
     policy = find_resource(docs, "PolicySet", "mcp-edge-test-caller-session-delegation")
     assert policy["spec"]["forProvider"]["rules"] == [

@@ -7,7 +7,7 @@ from collections.abc import Mapping, Set
 from cdk8s import ApiObjectMetadata, Size
 from cdk8s_plus_34 import ContainerResources, Cpu, CpuResources, EnvValue, MemoryResources
 from constructs import Construct
-from google.protobuf import duration_pb2, struct_pb2
+from google.protobuf import duration_pb2
 from prometheus_operator_crds.com.coreos.monitoring import ServiceMonitor
 from prometheus_operator_prometheusrule_crds.com.coreos.monitoring import PrometheusRule, PrometheusRuleSpec
 
@@ -119,10 +119,8 @@ class PolicyController(Construct):
                 key_file=workload_tls.KEY_FILE,
                 client_ca_file=workload_tls.TRUST_BUNDLE_FILE,
             ),
-            workload_reader_namespaces={
-                caller: struct_pb2.ListValue(
-                    values=[struct_pb2.Value(string_value=name) for name in sorted(workload_reader_namespaces[caller])]
-                )
+            workload_reader_scopes={
+                caller: config_pb2.Namespaces(namespaces=sorted(workload_reader_namespaces[caller]))
                 for caller in sorted(workload_reader_namespaces)
             },
             workload_writer_namespaces=workload_writer_namespaces,
