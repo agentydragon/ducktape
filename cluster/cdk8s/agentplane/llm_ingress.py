@@ -138,7 +138,6 @@ class LlmIngress(Construct):
                 tls=serving_tls.client_tls(POLICY_CONTROLLER_URI, client_uri=LLM_INGRESS_URI),
             ),
             central_sampler_services=([CENTRAL_SAMPLER_URI] if env.central_sampler is not None else []),
-            central_sampler_identity_callers=env.central_sampler is not None,
             log_llm_requests=env.llm_ingress.log_llm_requests,
             models=list(env.llm_ingress.models),
             attribution=env.llm_ingress.attribution,

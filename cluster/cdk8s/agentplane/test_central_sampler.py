@@ -251,7 +251,6 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
     assert serving_certificate["spec"]["uris"] == [history["ingress"]["sampler_service_actor"]]
     llm = mounted_settings.llm_ingress(staging_manifests)
     assert llm["central_sampler_services"] == [serving_certificate["spec"]["uris"][0]]
-    assert llm["central_sampler_identity_callers"] is True
     baggage = {field["key"]: field for field in llm["attribution"]["baggage"]}
     prefix = "litellm.metadata.spend_logs_metadata.agentplane."
     assert baggage[prefix + "identity"]["claim"] == "VERIFIED_CLAIM_IDENTITY"
