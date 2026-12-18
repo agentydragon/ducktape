@@ -1976,6 +1976,7 @@ filegroup(
         "syntax",
         # Ordinary module splits in FEATURE_LADDER.md order.
         "literals",
+        "functions",
         "declarations",
         "captures",
         "abrupt",
