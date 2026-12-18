@@ -30,17 +30,17 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.session_dispatcher"
     message: "configure session_dispatcher exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1') == has(this.session_dispatcher)"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1' || this.action_groups[k].executor.executor_kind == 3) == has(this.session_dispatcher)"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_service"
     message: "configure history_service exactly when an orchestration_v1 group calls it"
-    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1') == has(this.history_service)"
+    expression: "this.action_groups.exists(k, this.action_groups[k].executor.kind == 'orchestration_v1' || this.action_groups[k].executor.executor_kind == 3) == has(this.history_service)"
   };
   option (buf.validate.message).cel = {
     id: "settings.orchestration_namespace"
     message: "an orchestration_v1 group launches in policy_namespace, where its launcher grants are read"
-    expression: "this.action_groups.all(k, this.action_groups[k].executor.kind != 'orchestration_v1' || this.action_groups[k].executor.namespace == this.policy_namespace)"
+    expression: "this.action_groups.all(k, !(this.action_groups[k].executor.kind == 'orchestration_v1' || this.action_groups[k].executor.executor_kind == 3) || this.action_groups[k].executor.namespace == this.policy_namespace)"
   };
   option (buf.validate.message).cel = {
     id: "settings.service_group"

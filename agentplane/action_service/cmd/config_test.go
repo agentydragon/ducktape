@@ -356,6 +356,10 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
   tls: {ca_file: /test/ca.pem, server_uri: "spiffe://agentplane/history-ingress", cert_file: /test/actions.crt, key_file: /test/actions.key, client_uri: "spiffe://agentplane/actions"}
   request_timeout: 10s
 `
+	typed := strings.Replace(orchestration, "kind: orchestration_v1", "executor_kind: EXECUTOR_KIND_ORCHESTRATION_V1", 1)
+	if _, err := loadTestConfig(t, requiredFile+typed+dispatcher+history); err != nil {
+		t.Fatal(err)
+	}
 	c, err := loadTestConfig(t, requiredFile+orchestration+dispatcher+history)
 	if err != nil {
 		t.Fatal(err)
@@ -369,6 +373,9 @@ func TestTheOrchestrationPeersAreSetExactlyWhenAnOrchestrationGroupCallsThem(t *
 		t.Errorf("history_service = %v", peer)
 	}
 	for name, file := range map[string]string{
+		"typed executor without the Dispatcher":         typed + history,
+		"typed executor without History":                typed + dispatcher,
+		"typed executor outside the policy namespace":   strings.Replace(typed, "test-agentplane", "another-namespace", 1) + dispatcher + history,
 		"an orchestration group without the Dispatcher": orchestration + history,
 		"an orchestration group without History":        orchestration + dispatcher,
 		"the peers without an orchestration group":      dispatcher + history,
