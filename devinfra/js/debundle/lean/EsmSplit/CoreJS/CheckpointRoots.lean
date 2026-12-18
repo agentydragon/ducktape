@@ -91,6 +91,14 @@ def CheckpointRoots.check (allowed : HeapNode → Bool) (s : State W) :
     else throw "callback error exposes private state"
   else throw "queued job exposes private state"
 
+/-- Reuse admitted prefixes and check only the payloads appended by this transition. -/
+def CheckpointRoots.checkExtension (allow : HeapNode → Bool) {s t : State W}
+    (roots : CheckpointRoots (fun n => allow n) s) (jobs : s.jobs.toList <+: t.jobs.toList)
+    (errors : s.microtaskErrors.toList <+: t.microtaskErrors.toList) :
+    Except String (PLift (CheckpointRoots (fun n => allow n) t)) := do
+  let ⟨added⟩ ← check allow (additions s t)
+  return ⟨roots.extend jobs errors added⟩
+
 end CoreJS
 
 end

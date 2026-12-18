@@ -42,6 +42,24 @@ value on an empty saved stack. The activation rejects it via mismatch. -/
   | .paused v stack => SafeVal A v ∧ ∀ node ∈ stack.flatMap CoreJS.Frame.nodes, A node
   | _ => True
 
+/-- A throwing async body can already have queued work. Admit those additions
+at the reached state; rejection then gets its reaction payloads from the promise slot. -/
+def checkRejectedActivation (allow : HeapNode → Bool) {G r R cells P} {s t : State W}
+    {promise reason} (call : Call W) (execute : Config → M W Ret) (c : Config)
+    (frame : ReachFrame G r R cells (fun n => allow n) P (execute c))
+    (access : Access cells (fun n => allow n) s) (active : Runs G r s.region)
+    (roots : CheckpointRoots (fun n => allow n) s) (hp : allow (.obj promise))
+    (ran : execute c s = .throw reason t) :
+    Except String (PLift ((asyncActivation call execute promise c s).StateOutcome
+      (CheckpointRoots (fun n => allow n)))) := do
+  have kept : Preserves r R s t := by simpa only [ran, Res.Preserves] using frame.preserves s access active
+  have reached : SafeVal (fun n => allow n) reason ∧ Access cells (fun n => allow n) t := by
+    simpa only [ran, Res.Accessible] using frame.accessible s access active
+  let ⟨pending⟩ ← roots.checkExtension allow kept.jobs kept.errors
+  return ⟨by
+    simpa only [asyncActivation, attempt, M.bind_apply, ran, AsyncPrefix.complete] using
+      AsyncPrefix.settle_roots pending reached.2 hp reached.1 true⟩
+
 /-- Transfer an activation frame through settlement, suspension, or an
 immediate rejection when resolving the awaited value throws. -/
 theorem asyncActivationInput_frame {G r R cells A} (away : Away r R A)

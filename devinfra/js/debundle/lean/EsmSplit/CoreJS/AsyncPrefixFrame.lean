@@ -1,6 +1,7 @@
 module
 
 public import EsmSplit.CoreJS.AsyncPrefix
+public import EsmSplit.CoreJS.CheckpointRoots
 public import EsmSplit.CoreJS.Frame
 public import EsmSplit.CoreJS.Request.Allocation
 
@@ -51,6 +52,53 @@ theorem settle_frame {s t : State W} {promise : Addr} {reject : Bool} {value v :
             unknown] at done
         rcases done with ⟨rfl, rfl⟩
         exact ⟨rfl, fun a ha => objAt_modify s promise _ a ha, rfl, rfl, rfl, rfl⟩
+
+/-- The jobs inherit their capabilities and selected handlers from the
+pending slot we actually read. Only the argument comes from the caller. -/
+theorem settlePending_roots {s : State W} {cells A promise obj reactions value}
+    (roots : CheckpointRoots A s) (access : Access cells A s) (hp : A (.obj promise))
+    (found : s.objAt promise = some obj) (slot : obj.promise = some (.pending reactions))
+    (safe : SafeVal A value) (reject : Bool) :
+    (settlePending promise reactions reject value s).StateOutcome (CheckpointRoots A) := by
+  let kind : ReactionType := if reject then .reject else .fulfill
+  refine ⟨?_, roots.errors⟩
+  intro job mem
+  have member : job ∈ s.jobs ∨ job ∈ reactions.map (·.job kind value) := by
+    change job ∈ s.jobs ++ (reactions.map (·.job kind value)).toArray at mem
+    simpa using mem
+  rcases member with old | added
+  · exact roots.queued job old
+  obtain ⟨reaction, saved, rfl⟩ := List.mem_map.mp added
+  intro node edge
+  simp only [PromiseReaction.job, Job.nodes, List.mem_append] at edge
+  rcases edge with retained | argument
+  · refine access.closed _ _ hp (.obj found (Obj.promise_nodes slot ?_))
+    refine List.mem_flatMap.mpr ⟨reaction, saved, ?_⟩
+    simp only [PromiseReaction.nodes, List.mem_append]
+    cases reject
+    · exact Or.inl retained
+    · exact Or.imp Or.inl id retained
+  · exact safe node argument
+
+/-- Failed reads and nonpending slots leave the checkpoint alone. -/
+theorem settle_roots {s : State W} {cells A promise value}
+    (roots : CheckpointRoots A s) (access : Access cells A s) (hp : A (.obj promise))
+    (safe : SafeVal A value) (reject : Bool) :
+    (settle promise reject value s).StateOutcome (CheckpointRoots A) := by
+  cases found : s.objAt promise with
+  | none => simp [settle, getNonProxyObj, found, M.bind_apply, Res.StateOutcome, roots]
+  | some obj =>
+    cases ordinary : obj.proxy with
+    | some _ => simp [settle, getNonProxyObj, found, ordinary, M.bind_apply, unknown, Res.StateOutcome, roots]
+    | none =>
+      simp only [settle, getNonProxyObj, found, ordinary, M.bind_apply, Option.isSome_none, Bool.false_eq_true,
+        ↓reduceIte]
+      cases slot : obj.promise with
+      | none => exact roots
+      | some current =>
+        cases current with
+        | pending reactions => exact settlePending_roots roots access hp found slot safe reject
+        | fulfilled | rejected => exact roots
 
 /-- A rejection reason can itself be an object; the promise's internal edge
 keeps that object in the same reachability envelope as the caller. -/

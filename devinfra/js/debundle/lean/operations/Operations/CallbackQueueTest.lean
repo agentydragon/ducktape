@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.MachineCallIsolation
 import Operations.CallbackQueue
 import Operations.GraphRealization
 import Operations.StartupTransfer
@@ -91,6 +92,31 @@ private def stage (text : String) (world : World)
       pure (.ok ())
     IO.ofExcept result
 
+/-- Exercise the real callback turn, then substitute a framed hook that
+returns normally after enqueueing a callback outside the allowed region. -/
+private def callbackRoots (k : BindingSpec) (a : Pending w n) : IO Unit := do
+  let fuel+1 := a.remaining | throw (IO.userError "missing callback budget")
+  let .isTrue ticks := (inferInstance : Decidable (a.remaining = fuel+1)) | throw (IO.userError "wrong budget")
+  let allow := CallIsolation.outside 999
+  let .isTrue ok := (inferInstance : Decidable (accessOk a.state [] allow = true)) | throw (IO.userError "unsafe input")
+  let .isTrue outside := (inferInstance : Decidable (a.state.region ≠ 999)) | throw (IO.userError "inside region")
+  let ⟨roots⟩ ← IO.ofExcept (CheckpointRoots.check allow a.state)
+  let access := accessOk_sound ok
+  have active : Runs (fun _ => True) 999 a.state.region := ⟨outside, trivial⟩
+  have frame : CallFramed (fun _ => True) 999 (fun _ => False) [] (fun node => allow node)
+      (Machine.call (W := w) fuel) := by
+    simpa only [allow, Machine.outside_iff] using (Machine.outsideRowFrames w (r := 999) (by decide) fuel).calls [] (by simp)
+  let ⟨next, _, _⟩ ← IO.ofExcept (checkCallResponse allow k a .undef [.num 1] ticks frame access active roots)
+  unless (next.msg matches .threw (.prim (.str "delivery"))) && next.state.jobs.size == a.state.jobs.size + 2 do
+    throw (IO.userError "lost effects of the caught callback")
+  let bad : Call w := fun _ _ _ => do enqueueJobs [.microtask (.obj ⟨999,0⟩)]; return .undef
+  have badFrame : CallFramed (fun _ => True) 999 (fun _ => False) [] (fun node => allow node) bad := by
+    intro _ _ _ _ _ _
+    exact (reachFrame_enqueueJobs _).bind fun _ _ => reachFrame_pure _ _ _ _ _ (fun _ h => by cases h)
+  let issue := perform bad (fun f => Machine.construct fuel f f) hostCode [] (.call (.handle k.slot) (.prim .undef) [])
+  let check := CheckpointRoots.checkCall allow badFrame access active roots (issue a.state) (show issue a.state = _ from rfl)
+  unless check matches .error "queued job exposes private state" do throw (IO.userError "accepted hidden callback")
+
 public def main : IO Unit := do
   let text := "export const marker = true; export let live = 0; export let twin = 0; " ++
     "function receive(v) { live = v; queueMicrotask(() => { live = live * 10 + 2; }); " ++
@@ -113,6 +139,9 @@ public def main : IO Unit := do
           let ⟨site, _⟩ ← IO.ofExcept (MachineDirectCall.locate (pair.before.forWorld w d) 85 count)
           let .obj address := site.argument | throw (IO.userError "missing callback")
           let k : BindingSpec := ⟨address, 0, "live", cell, "live", "current"⟩
+          let ⟨_, turn, _, _⟩ ← IO.ofExcept (CallbackSimulation.root pair w d 85 count "register" k [(0, "decide")])
+          let .ask registration := turn | throw (IO.userError "registration never reached callback")
+          callbackRoots k registration
           let ⟨alias⟩ ← IO.ofExcept (CallbackDelivery.aliases k cells)
           let expected : Expect := ⟨"decide", .num 1, [.num 12, .num 123]⟩
           let inspect := fun binding e protocol =>
