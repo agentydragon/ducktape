@@ -1,6 +1,7 @@
 module
 
 public import Operations.JointPlacementMachine
+public import Operations.NullaryWriter
 public import Operations.NumericCall
 public import Operations.MachineCapture
 public import EsmSplit.CoreJS.BindingUpdate
@@ -29,6 +30,11 @@ different cutoffs, but on success both retain the full post-state. -/
 inductive Replayed (s : State World.probe) : LinkedUnit → State World.probe → Nat → Nat → Prop where
   | marker {id env x e dest v} (bound : env.vars.lookup x = some dest) (lit : e.literalValue? = some v) :
       Replayed s (id, .decl .const x e, env) {s.assign dest v with region := 0} 4 2
+  | writer {id env f x src fn mutable dest}
+      (linked : env.vars.lookup f = some src) (live : s.cellAt src = some ⟨some fn, mutable⟩)
+      (target : env.vars.lookup x = some dest) (call : NullaryWriter.Checked {s with region := id+1} fn) :
+      Replayed s (id, .decl .const x (.call (.var f) []), env)
+        {call.post.assign dest call.value with region := 0} (call.machineCost+6) (max 3 (call.evalCost+2))
   | numeric {id env f x arg src fn mutable dest}
       (linked : env.vars.lookup f = some src) (live : s.cellAt src = some ⟨some fn, mutable⟩)
       (target : env.vars.lookup x = some dest) (call : NumericCall.Checked {s with region := id+1} fn arg) :
@@ -37,6 +43,14 @@ inductive Replayed (s : State World.probe) : LinkedUnit → State World.probe �
 
 private def replay? (s : State World.probe) : (u : LinkedUnit) →
     Option ((t : State World.probe) × (m : Nat) × (e : Nat) × PLift (Replayed s u t m e))
+  | (id, .decl .const x (.call (.var f) []), env) => do
+    let ⟨src, linked⟩ ← (env.vars.lookup f).attach
+    let ⟨dst, target⟩ ← (env.vars.lookup x).attach
+    match live : s.cellAt src with
+    | some ⟨some fn, _⟩ =>
+      let h ← NullaryWriter.check? {s with region := id+1} fn
+      return ⟨_, _, _, ⟨.writer linked live target h⟩⟩
+    | _ => none
   | (id, .decl .const x (.call (.var f) [.num arg]), env) => do
     let ⟨src, linked⟩ ← (env.vars.lookup f).attach
     let ⟨dst, target⟩ ← (env.vars.lookup x).attach
@@ -61,6 +75,15 @@ private def Replayed.budget {s u t m e} (h : Replayed s u t m e) : MachineDeclar
       | n+2 =>
         simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, show n+2 < 4 ↔ n < 2 by omega]
         exact SharedPrefix.literalWrite (by decide) bound lit n
+    | @writer id env f x src fn mutable dest linked live target call =>
+      let active := linkState w d {s with region := id+1}
+      have run := SharedPrefix.callBudget (s := active) (cost := call.machineCost) (by change 3 ≤ 16; decide) linked live
+        (call.machine w d) x fuel
+      change Machine.execStmt fuel env (.decl .const x (.call (.var f) []))
+        {linkState w d s with region := id+1} = _ at run
+      change inRegion id (Machine.execStmt fuel env (.decl .const x (.call (.var f) [])) ) (linkState w d s) = _
+      rw [inRegion_result, run]
+      by_cases low : fuel < call.machineCost+6 <;> simp only [low, ↓reduceIte, initVar, target] <;> rfl
     | @numeric id env f x arg src fn mutable dest linked live target call =>
       let active := linkState w d {s with region := id+1}
       have run := SharedPrefix.numericCallBudget (s := active) call.minimum linked live
@@ -78,8 +101,8 @@ inductive ReplayPair (s : State World.probe) (a b : LinkedUnit) : Prop where
       (machineCost : max m n = max p q) (evalCost : max e f = max g h) : ReplayPair s a b
 
 private def replayPair? (s : State World.probe) (a b : LinkedUnit) : Option (PLift (ReplayPair s a b)) := do
-  let numeric (u : LinkedUnit) := u.stmt matches .decl .const _ (.call (.var _) [.num _])
-  guard (numeric a || numeric b)
+  let call (u : LinkedUnit) := u.stmt matches .decl .const _ (.call (.var _) _)
+  guard (call a || call b)
   let ⟨l,m,e,⟨first⟩⟩ ← replay? s a
   let ⟨t,n,f,⟨second⟩⟩ ← replay? l b
   let ⟨r,p,g,⟨other⟩⟩ ← replay? s b

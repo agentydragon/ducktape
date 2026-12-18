@@ -2533,6 +2533,7 @@ lean_library(
     deps = [
         ":operations_joint_placement_machine",
         ":operations_machine_capture",
+        ":operations_nullary_writer",
         ":operations_numeric_call",
         "//devinfra/js/debundle/lean:corejs_binding_update",
     ],
@@ -2546,6 +2547,7 @@ lean_library(
     deps = [
         ":operations_constant_call_placement",
         ":operations_lexical_exchange",
+        ":operations_nullary_writer_audit",
         ":operations_numeric_call_audit",
         ":operations_stable_projection_audit",
     ],
@@ -3890,6 +3892,17 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "writer_order_test",
+    src = "Operations/WriterOrderTest.lean",
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_eval",
+        "//devinfra/js/debundle/lean:corejs_machine",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+    ],
+)
+
+executable_test(
     name = "machine_read_argument_test",
     src = "Operations/MachineReadArgumentTest.lean",
     module_system = True,
@@ -4276,6 +4289,48 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_region_local",
     ],
+)
+
+lean_library(
+    name = "operations_nullary_writer",
+    testonly = False,
+    srcs = ["Operations/NullaryWriter.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_initializer",
+        "//devinfra/js/debundle/lean:corejs_link_world",
+        "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
+    ],
+)
+
+lean_library(
+    name = "operations_nullary_writer_audit",
+    testonly = True,
+    srcs = ["Operations/NullaryWriterAudit.lean"],
+    module_system = True,
+    deps = [
+        ":operations_nullary_writer",
+        "//devinfra/js/debundle/lean:corejs_eval",
+    ],
+)
+
+executable_test(
+    name = "nullary_writer_test",
+    src = "Operations/NullaryWriterTest.lean",
+    module_system = True,
+    deps = [":operations_nullary_writer_audit"],
+)
+
+lean_proof_test(
+    name = "nullary_writer_axioms_test",
+    modules = ["Operations.NullaryWriterAudit"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.NullaryWriter.Checked.eval",
+        "EsmSplit.Approaches.Operations.NullaryWriter.Checked.machine",
+        "EsmSplit.Approaches.Operations.NullaryWriter.check?",
+    ],
+    deps = [":operations_nullary_writer_audit"],
 )
 
 lean_library(
@@ -11022,6 +11077,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_projection",
+        ":operations_nullary_writer",
         "//devinfra/js/debundle/lean:corejs_function_entry_transport",
         "//devinfra/js/debundle/lean:corejs_machine_call",
         "//devinfra/js/debundle/lean:corejs_suspending_fuel",
@@ -11040,6 +11096,7 @@ lean_library(
     srcs = ["Operations/NumericCallAudit.lean"],
     module_system = True,
     deps = [
+        ":operations_nullary_writer_audit",
         ":operations_numeric_call",
         "//devinfra/js/debundle/lean:corejs_eval",
         "//devinfra/js/debundle/lean:corejs_eval_literal_value",
@@ -11050,5 +11107,12 @@ lean_proof_test(
     name = "numeric_call_audit_axioms_test",
     modules = ["Operations.NumericCallAudit"],
     required_theorems = ["EsmSplit.Approaches.Operations.NumericCall.Checked.eval"],
+    deps = [":operations_numeric_call_audit"],
+)
+
+executable_test(
+    name = "numeric_call_test",
+    src = "Operations/NumericCallTest.lean",
+    module_system = True,
     deps = [":operations_numeric_call_audit"],
 )
