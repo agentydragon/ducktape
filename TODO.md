@@ -133,8 +133,6 @@ on devel writing the old form. Old form never written → step 3 directly on the
   - [ ] AC3 `McpServer` `client_id`/`client_id_file`/`use_shared_cimd` → a oneof: shape undecided (TODO on
         `McpServer`). Not blocked on protovalidate-py: rules on the message itself evaluate correctly.
 - [ ] **Sandbox-image readers**: each waits for no running Sandbox older than its gate.
-  - [ ] Egress sidecar (`egress/sidecar/config.proto`): `ProxyTransport.mode`, `ProxyAuth.mode`: stop writing in
-        progress (#26364), then reserve, gate `a07ff91c88`.
   - [ ] peertls `Security.mode`, `tls` → `mtls`/`insecure` (`net/peertls/config.proto`): step 2 in progress,
         gate `1bc750e4d5`.
 - [ ] **Sampler** (`sampler/config.proto`)

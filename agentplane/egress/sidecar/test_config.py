@@ -68,22 +68,13 @@ def test_valid_settings_pass() -> None:
     protovalidate.validate(_settings())
 
 
-def test_proxy_transport_and_auth_modes_are_optional() -> None:
-    settings = _settings()
-    settings.proxy.transport.ClearField("mode")
-    settings.proxy.transport.auth.ClearField("mode")
-    protovalidate.validate(settings)
-
-
 @pytest.mark.parametrize(
     "transport",
     [
-        ProxyTransport(mode="plaintext", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
         ProxyTransport(auth=ProxyAuth(cert_file="/c", key_file="/k")),
         ProxyTransport(ca_file="relative", auth=ProxyAuth(cert_file="/c", key_file="/k")),
         ProxyTransport(ca_file="/ca", auth=ProxyAuth(cert_file="relative", key_file="/k")),
         ProxyTransport(ca_file="/ca", auth=ProxyAuth(cert_file="/c")),
-        ProxyTransport(ca_file="/ca", auth=ProxyAuth(mode="token", cert_file="/c", key_file="/k")),
         ProxyTransport(ca_file="/ca"),
     ],
 )
