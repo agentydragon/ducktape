@@ -104,8 +104,8 @@ def test_controller_uses_its_mounted_service_certificate(
     assert Path(client.cert_file) == cert_path / "tls.crt"
     assert Path(client.key_file) == cert_path / "tls.key"
 
-    assert controller_settings.runner_security.mode == "mtls"
-    listener = controller_settings.runner_security.tls
+    assert controller_settings.runner_security.HasField("mtls")
+    listener = controller_settings.runner_security.mtls
     assert listener.cert_file == client.cert_file
     assert listener.key_file == client.key_file
     assert listener.ca_file == client.ca_file == workload_tls.TRUST_BUNDLE_FILE
@@ -188,10 +188,10 @@ def test_environment_receiver_owns_authority_and_uses_controller_certificate(
         "/agentplane.environments.v1.EnvironmentService/WatchEnvironment",
         "/agentplane.environments.v1.EnvironmentService/ResumeEnvironment",
     }
-    assert controller_settings.runner_security.mode == "mtls"
+    assert controller_settings.runner_security.HasField("mtls")
     assert receiver.rpc.HasField("tls")
-    assert receiver.rpc.tls.cert_file == controller_settings.runner_security.tls.cert_file
-    assert receiver.rpc.tls.key_file == controller_settings.runner_security.tls.key_file
+    assert receiver.rpc.tls.cert_file == controller_settings.runner_security.mtls.cert_file
+    assert receiver.rpc.tls.key_file == controller_settings.runner_security.mtls.key_file
     service = find_resource(staging_manifests, "Service", sandbox_controller.NAME)
     port = one(port for port in service["spec"]["ports"] if port["name"] == "grpc")
     assert int(receiver.rpc.listen_address.rsplit(":", 1)[1]) == port["targetPort"]
@@ -348,9 +348,9 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     proxy = controller_settings.environment_service.runtime_proxy
     assert not proxy.readers
     assert set(proxy.controller_callers) == {SANDBOX_CONTROLLER_URI}
-    assert proxy.runner_security.mode == "mtls"
-    assert controller_settings.runner_security.mode == "mtls"
-    assert proxy.runner_security.tls.cert_file != controller_settings.runner_security.tls.cert_file
+    assert proxy.runner_security.HasField("mtls")
+    assert controller_settings.runner_security.HasField("mtls")
+    assert proxy.runner_security.mtls.cert_file != controller_settings.runner_security.mtls.cert_file
     certificate = find_resource(staging_manifests, "Certificate", f"{name}-runtime-proxy-client-workload")
     assert certificate["spec"]["uris"] == [GATEWAY_RUNTIME_PROXY_URI]
     deployment = find_resource(staging_manifests, "Deployment", name)
@@ -362,7 +362,7 @@ def test_runtime_proxy_receiver_limits_service_grants_and_separates_binding_iden
     )
     mount = one(mount for mount in one(pod["containers"])["volumeMounts"] if mount["name"] == volume["name"])
     assert mount["readOnly"]
-    assert proxy.runner_security.tls.cert_file == f"{mount['mountPath']}/tls.crt"
+    assert proxy.runner_security.mtls.cert_file == f"{mount['mountPath']}/tls.crt"
 
 
 def test_environment_receiver_network_reachability_matches_enabled_callers(

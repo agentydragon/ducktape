@@ -237,7 +237,7 @@ def test_runner_template_renders_mtls_server_listener(
     port = one(runner["ports"])
     assert len(port["name"]) <= 15  # Kubernetes port names are limited to 15 characters.
     assert config["control"]["listen_address"] == f"0.0.0.0:{port['containerPort']}"
-    assert config["control"]["security"]["mode"] == "mtls"
+    assert "mtls" in config["control"]["security"]
 
 
 def test_pod_template_projects_the_buildbuddy_key_to_runner_and_executor(
