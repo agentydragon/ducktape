@@ -12,12 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// defaultLifetimeDays is how long a subscription lasts when the request names no lifetime.
-const defaultLifetimeDays = 7
-
-// The functions below read a request into what the store takes. A request that no store type can hold fails with
-// model.ErrInvalid, as a request the store refuses does.
-
 func invalidRequest(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", model.ErrInvalid, fmt.Sprintf(format, args...))
 }
@@ -28,29 +22,6 @@ func parseID(field, value string) (uuid.UUID, error) {
 		return uuid.Nil, invalidRequest("%s must be a UUID", field)
 	}
 	return id, nil
-}
-
-func parseOptionalID(field string, value *string) (*uuid.UUID, error) {
-	if value == nil {
-		return nil, nil
-	}
-	id, err := parseID(field, *value)
-	return &id, err
-}
-
-func subscribeBody(request *notificationspb.CreateSubscriptionRequest) (sourceadapter.Subscribe, error) {
-	source, err := sourceBody(request.GetSource())
-	if err != nil {
-		return sourceadapter.Subscribe{}, err
-	}
-	body := sourceadapter.Subscribe{
-		SessionID: request.GetSessionId(), IdempotencyKey: request.GetIdempotencyKey(), Source: source,
-		LifetimeDays: int64(request.GetLifetimeDays()),
-	}
-	if request.LifetimeDays == nil {
-		body.LifetimeDays = defaultLifetimeDays
-	}
-	return body, nil
 }
 
 func sourceBody(source *notificationspb.Source) (sourceadapter.Source, error) {
@@ -70,14 +41,6 @@ func sourceBody(source *notificationspb.Source) (sourceadapter.Source, error) {
 	default:
 		return nil, invalidRequest("source must be an Action request or a GitHub subject")
 	}
-}
-
-// lifetimeDays is the lifetime a renewal asks for.
-func lifetimeDays(requested *int32) int64 {
-	if requested == nil {
-		return defaultLifetimeDays
-	}
-	return int64(*requested)
 }
 
 // errNoSession is a Session the Session Dispatcher does not hold, which is as unknown as a missing subscription.
