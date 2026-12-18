@@ -9539,10 +9539,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -9612,10 +9610,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -10037,10 +10033,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -10110,10 +10104,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -10557,10 +10549,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -10630,10 +10620,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -15313,10 +15301,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -15386,10 +15372,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/environment-runtime-tls/workload-ca.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/environment-runtime-tls/tls.crt
           key_file: /run/agentplane/environment-runtime-tls/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -15981,10 +15965,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /etc/agentplane-workload-ca/ca-certificates.crt
         auth:
-          mode: spiffe
           cert_file: /var/run/agentplane-svid/tls.crt
           key_file: /var/run/agentplane-svid/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -16250,10 +16232,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/workload-svid/tls.crt
           key_file: /run/agentplane/workload-svid/tls.key
       max_connect_refusal_body_bytes: 65536
@@ -16284,10 +16264,8 @@ data:
     proxy:
       address: egress.agentplane-staging.svc.cluster.local:8888
       transport:
-        mode: tls
         ca_file: /run/agentplane/workload-trust/ca-certificates.crt
         auth:
-          mode: spiffe
           cert_file: /run/agentplane/workload-svid/tls.crt
           key_file: /run/agentplane/workload-svid/tls.key
       max_connect_refusal_body_bytes: 65536

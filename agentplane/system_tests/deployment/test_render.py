@@ -549,8 +549,6 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
     assert rules_route["upstream"] in egress_config["tls_passthrough_targets"]
     assert _host_port(runtime_env["AGENTPLANE_EGRESS_GRPC_URL"]) == pod_listener
     assert "AGENTPLANE_EGRESS_GRPC_CREDENTIAL" not in runtime_env
-    assert sidecar_settings["proxy"]["transport"]["mode"] == "tls"
-    assert sidecar_settings["proxy"]["transport"]["auth"]["mode"] == "spiffe"
     for name in ("sandbox", "sandbox-build"):
         pod_template = find_resource(docs, "PodTemplate", name)
         command_pod = pod_template["template"]["spec"]
@@ -564,10 +562,8 @@ def test_direct_fixture_uses_sessions_and_embedded_migrations(mcp_fixture: rende
         assert settings_volume["name"] in {mount["name"] for mount in sidecar["volumeMounts"]}
         settings = config_map_yaml(docs, settings_volume["configMap"]["name"], "settings.yaml")
         transport = settings["proxy"]["transport"]
-        assert transport["mode"] == "tls"
         # The Action Service mounts the box's SVID there (agentplane/action_service/sandbox/inventory.go).
         assert transport["auth"] == {
-            "mode": "spiffe",
             "cert_file": "/run/agentplane/workload-svid/tls.crt",
             "key_file": "/run/agentplane/workload-svid/tls.key",
         }

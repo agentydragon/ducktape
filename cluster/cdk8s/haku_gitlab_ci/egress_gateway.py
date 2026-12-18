@@ -103,11 +103,8 @@ def add_gateway(scope: Construct, env: Environment, *, namespace: str, clients: 
                     max_connect_refusal_body_bytes=egress.MAX_CONNECT_REFUSAL_BODY_BYTES,
                     address=proxy.authority,
                     transport=ProxyTransport(
-                        mode="tls",
                         ca_file=str(_WORKLOAD_CA_DIR / cluster_ca.BUNDLE_KEY),
-                        auth=ProxyAuth(
-                            mode="spiffe", cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")
-                        ),
+                        auth=ProxyAuth(cert_file=str(_SVID_DIR / "tls.crt"), key_file=str(_SVID_DIR / "tls.key")),
                     ),
                 ),
                 listen_address=f"0.0.0.0:{gateway.pod_port}",

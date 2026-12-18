@@ -18,7 +18,7 @@ from agentplane.egress.sidecar.config_pb2 import (
 
 
 def _transport() -> ProxyTransport:
-    return ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/cert", key_file="/key"))
+    return ProxyTransport(ca_file="/ca", auth=ProxyAuth(cert_file="/cert", key_file="/key"))
 
 
 def _proxy() -> Proxy:
@@ -79,12 +79,12 @@ def test_proxy_transport_and_auth_modes_are_optional() -> None:
     "transport",
     [
         ProxyTransport(mode="plaintext", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
-        ProxyTransport(mode="tls", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
-        ProxyTransport(mode="tls", ca_file="relative", auth=ProxyAuth(mode="spiffe", cert_file="/c", key_file="/k")),
-        ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="relative", key_file="/k")),
-        ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="spiffe", cert_file="/c")),
-        ProxyTransport(mode="tls", ca_file="/ca", auth=ProxyAuth(mode="token", cert_file="/c", key_file="/k")),
-        ProxyTransport(mode="tls", ca_file="/ca"),
+        ProxyTransport(auth=ProxyAuth(cert_file="/c", key_file="/k")),
+        ProxyTransport(ca_file="relative", auth=ProxyAuth(cert_file="/c", key_file="/k")),
+        ProxyTransport(ca_file="/ca", auth=ProxyAuth(cert_file="relative", key_file="/k")),
+        ProxyTransport(ca_file="/ca", auth=ProxyAuth(cert_file="/c")),
+        ProxyTransport(ca_file="/ca", auth=ProxyAuth(mode="token", cert_file="/c", key_file="/k")),
+        ProxyTransport(ca_file="/ca"),
     ],
 )
 def test_rejects_invalid_proxy_transport(transport: ProxyTransport) -> None:

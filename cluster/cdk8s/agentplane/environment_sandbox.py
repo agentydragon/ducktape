@@ -395,10 +395,8 @@ class EnvironmentSandboxTemplate(Construct):
             workload_routes=workload_routes.sidecar_routes(self.env.namespace),
             listen_address=(f"{bind_host}:{sandbox_pod.SIDECAR_LISTEN_PORT}" if listen_host is not None else None),
             proxy_transport=ProxyTransport(
-                mode="tls",
                 ca_file=str(sidecar_config.RUNNER_WORKLOAD_TRUST_FILE),
                 auth=ProxyAuth(
-                    mode="spiffe",
                     cert_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.crt"),
                     key_file=str(Path(sidecar_config.RUNNER_TLS_MOUNT_PATH) / "tls.key"),
                 ),
