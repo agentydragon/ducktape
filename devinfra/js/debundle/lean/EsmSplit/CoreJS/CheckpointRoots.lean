@@ -99,6 +99,29 @@ def CheckpointRoots.checkExtension (allow : HeapNode → Bool) {s t : State W}
   let ⟨added⟩ ← check allow (additions s t)
   return ⟨roots.extend jobs errors added⟩
 
+/-- A previously admitted checkpoint. Comparing the two persistent prefixes needs no
+payload policy; only newly appended jobs and errors are submitted to that policy. -/
+abbrev CheckpointRoots.Prior (allow : HeapNode → Bool) (W : World) :=
+  Option { s : State W // CheckpointRoots (fun n => allow n) s }
+
+structure CheckpointRoots.Since {allow : HeapNode → Bool} (prior : Prior allow W) (s : State W) : Prop where
+  roots : CheckpointRoots (fun n => allow n) s
+  kept : ∀ old ∈ prior, old.val.jobs.toList <+: s.jobs.toList ∧
+    old.val.microtaskErrors.toList <+: s.microtaskErrors.toList
+
+def CheckpointRoots.checkSince (allow : HeapNode → Bool) : (prior : Prior allow W) → (s : State W) →
+    Except String (PLift (Since prior s))
+  | none, s => do
+    let ⟨roots⟩ ← check allow s
+    return ⟨roots, by simp⟩
+  | some old, s => do
+    let .isTrue jobs := (inferInstance : Decidable (old.val.jobs.toList <+: s.jobs.toList))
+      | throw "lost queued prefix"
+    let .isTrue errors := (inferInstance : Decidable (old.val.microtaskErrors.toList <+: s.microtaskErrors.toList))
+      | throw "lost error prefix"
+    let ⟨roots⟩ ← old.property.checkExtension allow jobs errors
+    return ⟨roots, by intro x hx; cases hx; exact ⟨jobs, errors⟩⟩
+
 end CoreJS
 
 end
