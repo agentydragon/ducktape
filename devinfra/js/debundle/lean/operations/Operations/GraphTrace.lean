@@ -145,18 +145,7 @@ theorem GraphState.CertifiedOutput.observe {state : GraphState} {actual output w
     state.preservesPublicExports source target original member rows resolved
   have keys := (perm.map Prod.fst).nodup_iff.mp unique
   refine ⟨startup.checkpoint.symm.trans hit, published, found, keys, ?_⟩
-  have same : (fun name => published.lookup name) = (fun name => rows.lookup name) := by
-    funext name
-    change published.lookup name = rows.lookup name
-    cases lookup : rows.lookup name with
-    | none =>
-      exact lookup_none_iff_not_mem_keys.mpr fun mem =>
-        lookup_none_iff_not_mem_keys.mp lookup ((perm.map Prod.fst).mem_iff.mpr mem)
-    | some a =>
-      have mem := perm.mem_iff.mp (lookup_mem lookup)
-      exact lookup_of_mem mem fun _ other => nodup_keys keys other mem
-  rw [same]
-  exact seen
+  rwa [← funext (EntryExports.lookup_eq_of_perm perm unique)]
 
 /-- Source identity and declarations for one linked unit. `node` is the exact
 source node, while `module` and `ordinal` provide its stable human-readable
