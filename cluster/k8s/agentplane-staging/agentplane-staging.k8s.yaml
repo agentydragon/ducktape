@@ -4215,9 +4215,6 @@ data:
       - docs.agentplane-staging.svc.cluster.local:8443
     feature_gates:
       git_smart_http: true
-      github_api: true
-    github_author_timeout_seconds: 5
-    github_stack_pr_lookup_parallelism: 4
     forward:
       listen_address: 0.0.0.0:8888
       tls:
@@ -4250,6 +4247,9 @@ data:
     idle_timeout: 120s
     read_header_timeout: 30s
     decision_retention: 604800s
+    github_api:
+      author_timeout: 5s
+      stack_pr_lookup_parallelism: 4
 immutable: false
 ---
 apiVersion: v1
@@ -4276,15 +4276,12 @@ data:
       - docs.agentplane-staging.svc.cluster.local:8443
     feature_gates:
       git_smart_http: true
-      github_api: true
     postgres:
       cancel_capacity: 2000
       cancel_workers: 8
       cancel_timeout: 10s
       setup_timeout: 30s
       drain_grace: 3s
-    github_author_timeout_seconds: 5
-    github_stack_pr_lookup_parallelism: 4
     forward:
       listen_address: 0.0.0.0:8888
       tls:
@@ -4317,6 +4314,9 @@ data:
     idle_timeout: 120s
     read_header_timeout: 30s
     decision_retention: 604800s
+    github_api:
+      author_timeout: 5s
+      stack_pr_lookup_parallelism: 4
 immutable: false
 ---
 apiVersion: v1
