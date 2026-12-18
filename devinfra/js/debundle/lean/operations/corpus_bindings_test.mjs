@@ -314,3 +314,31 @@ for (const [entry, config, imports] of [
     assert.equal((await importOutput("main/multiply.mjs")).mul, (await importOutput()).result);
   });
 }
+
+test("a static relay keeps the class binding live while its first constructor stays fixed", async () => {
+  function exercise(api) {
+    const First = api.first;
+    assert.equal(api.current, First);
+    const initial = new First();
+    for (let i = 0; i < 2; i++) {
+      const previous = api.current;
+      assert.equal(api.read(), previous);
+      api.replace();
+      assert.notEqual(api.current, previous);
+      assert.equal(api.current, api.read());
+      assert.equal(api.current, api.alias);
+      assert.equal(api.first, First);
+      assert.ok(initial instanceof First);
+      assert.ok(!(initial instanceof api.current));
+    }
+  }
+  const chunks = ["relay=relay.mjs", "provider=provider.mjs"];
+  for (const placement of ["read", "both", "whole"]) {
+    const { entry, importOutput } = runSpec("bindings_class_relay", { config: placement + ".yaml", chunks });
+    if (placement === "read") exercise(await import(entry));
+    exercise(await importOutput());
+  }
+  // Reassigning the class in a module that only imports it would throw.
+  const { verdict } = runSpec("bindings_class_relay", { config: "write.yaml", chunks, expected: 1 });
+  assert.match(verdict.reason, /assignment to imported binding/);
+});
