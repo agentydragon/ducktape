@@ -130,7 +130,7 @@ on devel writing the old form. Old form never written → step 3 directly on the
 - [ ] **App** (`app/config.proto`, `app/public_config.proto`)
   - [ ] Duration siblings (`*_timeout_s`, `egress_admin_timeout`, `shutdown_timeout`, `Oidc.*_seconds`,
         `EnvironmentServicePeer.request_timeout_s`, `idle_suspend_after_seconds`; the last also needs the frontend
-        reading `idle_suspend_after`): step 2 in progress (#PR), gate `fbd5272058`.
+        reading `idle_suspend_after`): step 2 in progress (#26191), gate `fbd5272058`.
   - [ ] `log_levels` → `log_level`: step 3, never written; gate `9dc17d1075`.
   - [ ] `ActionFederation.mode`, `token_endpoint` → `exchange`/`direct`: step 2 in progress (#26211), gate `b74e4af1b6`.
   - [ ] `login_token_profile`, `token_profile` → `login_profile`, `profile` (also `OperatorOidc.token_profile` in
