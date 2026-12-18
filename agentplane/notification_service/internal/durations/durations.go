@@ -1,13 +1,10 @@
-// Package durations resolves config.proto's durations, each set either as a google.protobuf.Duration or as the bare
-// number field it replaces.
+// Package durations resolves config.proto's durations, applying each absent one's default.
 package durations
 
 import (
-	"math"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/notificationconfig"
-	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"google.golang.org/protobuf/types/known/durationpb"
 )
 
@@ -67,9 +64,4 @@ func orDefault(value *durationpb.Duration, absent time.Duration) time.Duration {
 		return absent
 	}
 	return value.AsDuration()
-}
-
-// saturated caps a huge seconds setting so its time.Duration doesn't overflow.
-func saturated(seconds float64) float64 {
-	return min(seconds, math.MaxInt32)
 }
