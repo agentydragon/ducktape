@@ -1047,6 +1047,14 @@ filegroup(
 )
 '''
 
+http_archive(
+    name = "colord_bundle",
+    build_file_content = 'exports_files(["index.mjs"])',
+    sha256 = "4fd5b015410e305d8561ba500ef75ce17f80e69a09be94e112a3e375e1b0d1be",
+    strip_prefix = "package",
+    urls = ["https://registry.npmjs.org/colord/-/colord-2.9.3.tgz"],
+)
+
 # Published D3 Array 3.2.5 ESM includes its internmap implementation.
 http_archive(
     name = "d3_array_bundle",

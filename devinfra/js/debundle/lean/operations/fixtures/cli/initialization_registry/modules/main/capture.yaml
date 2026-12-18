@@ -1,0 +1,3 @@
+imports: [{ module: registry }]
+members:
+  - selector: { export: parse }

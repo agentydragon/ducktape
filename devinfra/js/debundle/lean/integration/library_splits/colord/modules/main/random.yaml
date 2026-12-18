@@ -1,0 +1,3 @@
+imports: [{ module: colord }]
+members:
+  - selector: { export: random }

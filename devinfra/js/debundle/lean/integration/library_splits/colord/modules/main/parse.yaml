@@ -1,0 +1,11 @@
+imports: [{ module: numbers }, { module: rgb }, { module: hex }, { module: hsv }, { module: hsl }]
+members:
+  # Legacy and modern HSL/RGB forms, parser registry and dispatch.
+  - selector: { binding: { name: l } }
+  - selector: { binding: { name: p } }
+  - selector: { binding: { name: v } }
+  - selector: { binding: { name: m } }
+  - selector: { binding: { name: y } }
+  - selector: { binding: { name: N } }
+  - selector: { binding: { name: x } }
+  - selector: { export: getFormat }

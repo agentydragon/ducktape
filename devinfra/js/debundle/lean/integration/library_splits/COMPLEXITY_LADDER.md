@@ -107,12 +107,13 @@ p=//devinfra/js/debundle/lean/integration/library_splits
 bbr test --test_output=all \
   "$p:semver_split_test" "$p:operations_d3_shape_test" "$p:acorn_split_test" \
   "$p:operations_d3_array_test" "$p:operations_marked_test" "$p:zod_split_test" \
-  "$p:operations_d3_polygon_test" "$p:operations_yaml_test"
+  "$p:operations_d3_polygon_test" "$p:operations_yaml_test" "$p:operations_colord_test"
 ```
 
 | Hand-written spec           | Input bytes | Recovered grouping                                                       | Public consumer                                |
 | --------------------------- | ----------: | ------------------------------------------------------------------------ | ---------------------------------------------- |
 | [Acorn 8.19.0](acorn/)      |     122,054 | 25 contributing files under `acorn/src`                                  | Parse a declaration and inspect its expression |
+| [colord 2.9.3](colord/)     |       5,868 | 31 bindings in ten authored modules plus the entry                       | Convert colors and install a parser once       |
 | [SemVer 7.8.6](semver/)     |      29,296 | 47 CommonJS factories and a separate runtime                             | Parse versions and evaluate ranges             |
 | [D3 Shape 1.3.7](d3_shape/) |      30,630 | 51 Shape files and the Path dependency                                   | Draw curves, arcs and symbols and stack data   |
 | [D3 Array 3.2.5](d3_array/) |      17,259 | 60 Array files and internmap                                             | Sort, group, bin and intersect data            |
@@ -120,7 +121,7 @@ bbr test --test_output=all \
 | [yaml 2.9.1](yaml/)         |     103,834 | 71 implementation files from 73 contributors, plus two namespace modules | Parse and stringify a configuration            |
 | [Zod 4.6.7](zod/)           |     462,048 | 95 contributing distribution files plus runtime helpers                  | Parse values and format validation errors      |
 
-The [shared harness](library_split_test.mjs) and [D3, Marked and yaml replay](operations_ladder/replay.mjs)
+The [shared harness](library_split_test.mjs) and [library replay](operations_ladder/replay.mjs)
 load the emitted entries. For D3 Array the public aliases cover 57 groups;
 the [four private groups](d3_array/README.md#recovery-on-this-pin) are inferred.
 
@@ -130,6 +131,17 @@ and three private binding pins [place eight functions](d3_polygon/modules/main/)
 in six groups plus the entry. The
 consumer builds a hull around an interior point and checks vertex order,
 area, perimeter, centroid and containment.
+
+The [colord 2.9.3 run](https://app.buildbuddy.io/invocation/f3b70ff5-90e5-4663-9b0a-067e5fd779ab)
+checks the published minified ESM with renames off under
+[stable ECMAScript intrinsics](../../operations/README.md#host-promises).
+Five exports and 26 private names in one `var` statement define the
+[groups](colord/modules/main/). These describe the implementation on this
+pin; they do not establish the original source file boundaries.
+The [consumer](colord/colord_test.mjs) registers a parser twice, checks
+that it installs once and observes it through both `getFormat` and `colord`.
+The [registration control](colord/debug/import_order.md) shows how to fix
+the import order when testing an early read.
 
 If a selector fails, look above the assertion in the test log for the CLI's
 `selectorFailure` report. A generic declaration such as `var local;` can

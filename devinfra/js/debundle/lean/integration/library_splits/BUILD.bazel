@@ -227,6 +227,26 @@ js_test(
 )
 
 js_test(
+    name = "operations_colord_test",
+    size = "small",
+    args = ["$(rootpath @colord_bundle//:index.mjs)"],
+    data = [
+        "colord/config.yaml",
+        "colord/js-files.txt",
+        "entry_graph.mjs",
+        "operations_ladder/replay.mjs",
+        "//devinfra/js/debundle/lean:operations",
+        "@colord_bundle//:index.mjs",
+    ] + glob(["colord/modules/**/*.yaml"]),
+    entry_point = "colord/colord_test.mjs",
+    env = {
+        "NODE_OPTIONS": "--experimental-vm-modules",
+        "OPERATIONS": "$(rootpath //devinfra/js/debundle/lean:operations)",
+    },
+    no_copy_to_bin = ["@colord_bundle//:index.mjs"],
+)
+
+js_test(
     name = "operations_d3_array_test",
     size = "small",
     args = ["$(rootpath @d3_array_bundle//:dist/d3-array.min.mjs)"],
