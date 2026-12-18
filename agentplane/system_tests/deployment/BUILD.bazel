@@ -316,6 +316,7 @@ py_library(
         "//cluster/cdk8s/agentplane:policy_controller_rbac",
         "//cluster/cdk8s/agentplane:runner_gateway",
         "//cluster/cdk8s/agentplane:runner_gateway_workload",
+        "//cluster/cdk8s/agentplane:runtime_gateway",
         "//cluster/cdk8s/agentplane:sandbox_controller",
         "//cluster/cdk8s/agentplane:sandbox_pod",
         "//cluster/cdk8s/agentplane:service_database",

@@ -619,6 +619,7 @@ image_manifest(
             "//agentplane/egress/cmd:image",
             "//agentplane/egress:sidecar_image",
             "//agentplane/environments:image",
+            "//agentplane/environments:runtime_gateway_image",
             "//agentplane/llm_ingress:image",
             "//agentplane/policy_controller:image",
             "//agentplane/session_dispatcher:image",
