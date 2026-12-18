@@ -132,8 +132,8 @@ The executor Sandbox UID is fixed for the Session (V1 requires an exact executor
 execution-session initialization, including after suspend and resume.
 
 The executor `OpenSession` initialization handshake has its own positive
-`executor_initialize_timeout_seconds` setting, defaulting to 30 seconds independently of
-`rpc_timeout_seconds`. The Code Mode host binding does not depend on executor reachability:
+`executor_initialize_timeout` setting, defaulting to 30 seconds independently of
+`rpc_timeout`. The Code Mode host binding does not depend on executor reachability:
 attaching the JavaScript host does not open an executor stream. The sampler lazily acquires or
 resumes that stream when a command, patch, configured setup script, or other executor RPC needs it.
 Workspace creation is likewise deferred until `exec_command`, `apply_patch`, or configured setup
@@ -145,16 +145,16 @@ The deployment rolls sampler replicas when the public trust ConfigMap changes so
 processes load the new roots. Rollout uses the normal bounded drain and ownership
 reconciliation described below; an in-flight provider request may be interrupted.
 
-Provider requests have independent `provider_response_header_timeout_seconds` and
-`provider_idle_timeout_seconds` budgets, defaulting to 120 and 600 seconds. The header budget
+Provider requests have independent `provider_response_header_timeout` and
+`provider_idle_timeout` budgets, defaulting to 120 and 600 seconds. The header budget
 covers request transmission through response headers; each model route may override this budget with
-`response_header_timeout_seconds`. The selected budget also extends that attempt's initial lease. The
+`response_header_timeout`. The selected budget also extends that attempt's initial lease. The
 header budget preserves the connection's configured
 transport and TLS behavior. The semantic-idle budget bounds provider silence: time the sampler
 waits on the stream for the next semantic event. It starts after the response head is durably
 recorded and stops while any provider evidence is being written, so a slow store never counts as a
 silent provider, cancels a healthy stream or aborts its own write; each write is bounded by the
-store's operation timeout (`database_operation_timeout_seconds`, falling back to `rpc_timeout_seconds`) instead. Recording a validated semantic event
+store's operation timeout (`database_operation_timeout`, falling back to `rpc_timeout`) instead. Recording a validated semantic event
 starts a fresh window: nonempty content,
 function-argument, and custom-tool-input deltas; first valid item-added/item-done transitions for a
 real item identity; and valid message start or finish transitions. SSE comments, keep-alives, ping
@@ -323,8 +323,8 @@ pre-dispatch environment failure. That structured error includes `environment_st
 `request_outcome`; a process/read error also retains the observed cursor and output. Large result records use the normal `record_id` and
 `fragment_index` reassembly contract.
 
-Code-mode request sends and execution-start acknowledgements use `rpc_timeout_seconds`.
-`code_mode_observation_timeout_seconds` caps each requested JavaScript yield wait (default 300
+Code-mode request sends and execution-start acknowledgements use `rpc_timeout`.
+`code_mode_observation_timeout` caps each requested JavaScript yield wait (default 300
 seconds); an observation reply has that capped wait plus the RPC budget. The cap applies to both
 execute and wait hints, before duration conversion. A timeout sends a best-effort cancellation
 signal, but proves neither that the cell stopped nor that an external effect was absent. Recovery
@@ -629,14 +629,14 @@ item. A rejected summary preserves the old context.
 The terminal event can omit `response.completed.output` when the item arrives through
 `response.output_item.done`. [Compaction validation](providers/responses/compaction.go)
 
-Agent turns have no elapsed-time deadline by default. Optional `turn_timeout_seconds` sets a positive
+Agent turns have no elapsed-time deadline by default. Optional `turn_timeout` sets a positive
 elapsed-time limit while a driver serves a command, including provider retries and backoff; a new
 owner starts a fresh limit. Expiry cancels active work and joins it before settlement. A completed
 provider response persisted during cancellation can finish its exact active input turn from the durable
 settled transcript, under the same ownership fence. Otherwise expiry settles provider-only failure and
 preserves uncertain executor effects for reconciliation. Provider phase budgets, durable attempt budgets,
 database operation limits and native observation limits still bound each step. Shutdown and explicit
-interruption also cancel active work. Setup scripts have a separate `setup_timeout_seconds` limit
+interruption also cancel active work. Setup scripts have a separate `setup_timeout` limit
 (3600 seconds when omitted); setup policy and Session ownership leases do not set the turn limit.
 
 Database-clock leases and generations fence stale sampler writes. They cannot atomically fence an
@@ -655,7 +655,7 @@ handle still live. Active owners
 keep renewing their leases during drain. The runtime joins resident drivers and completes
 ownership release before shutting down the shared host;
 the next replica can then claim the released Session and resume its committed command.
-`shutdown_drain_seconds` defaults to 40 and `shutdown_budget_seconds` to 55;
+`shutdown_drain` defaults to 40s and `shutdown_budget` to 55s;
 the latter must fit within the Pod's 60-second termination grace and leave at least 15 seconds
 after the drain deadline for cancellation and cleanup. At the drain deadline, the runtime cancels active work
 and retains any unresolved intent and partial evidence. A provider attempt cut off there is abandoned as
@@ -710,11 +710,11 @@ is retried for now, like the other 429 responses it arrives as. No tool from the
 After the joined call ends, the
 owner abandons its exact intent, retains raw evidence,
 and passes only the failure class and the provider's `Retry-After` hint; the store alone computes
-the retry due time and window in PostgreSQL. Backoff starts at `provider_retry_initial_backoff_seconds` (default 1) and doubles, honoring
-`Retry-After` up to `provider_retry_max_backoff_seconds` (default 30). A retry has a fresh intent ID, the same accepted command and step,
+the retry due time and window in PostgreSQL. Backoff starts at `provider_retry_initial_backoff` (default 1s) and doubles, honoring
+`Retry-After` up to `provider_retry_max_backoff` (default 30s). A retry has a fresh intent ID, the same accepted command and step,
 and the frozen prepared body; steering input and notifications wait until that step settles.
-The sampler retries transient failures until `provider_retry_window_seconds` has elapsed since the first transient
-failure (default 600; zero disables retries). An eligible failure before that deadline schedules the next attempt
+The sampler retries transient failures until `provider_retry_window` has elapsed since the first transient
+failure (default 600s; zero disables retries). An eligible failure before that deadline schedules the next attempt
 at the usual backoff, even if it comes due just after the deadline. The window does not cancel an in-flight
 request. PostgreSQL retains the deadline across sampler restarts. The stored attempt number supports up to
 32,767 total attempts per step.
@@ -810,8 +810,8 @@ incarnation fence and reuses the read intent, process ID and cursor. The read do
 output; only its durable result advances the sampler's cursor. An expired session, changed session
 ID, failed reconnect or second transport failure settles the affected intent and process as unknown.
 For a retained session, a reconnect retries `OpenSession` on `Unavailable` or an attempt deadline
-until the separate `executor_reconnect_timeout_seconds` budget (120 seconds by default) or the
-caller's earlier deadline. The first-open `executor_initialize_timeout_seconds` remains 30 seconds
+until the separate `executor_reconnect_timeout` budget (120 seconds by default) or the
+caller's earlier deadline. The first-open `executor_initialize_timeout` remains 30 seconds
 by default. Each attempt
 has a five-second handshake limit and a separate durable initialization intent. The old stream ends
 before another attempt starts. A temporary Gateway outage therefore leaves the native session ID,
@@ -950,15 +950,15 @@ permanently, without resampling. [HTTP diagnostics](README.md#provider-http-diag
 exclude raw response bodies, including error bodies and incomplete SSE tails. The parser can
 preserve the JSON of a complete provider event without recording its HTTP or SSE framing.
 
-Database operations are bounded by `database_operation_timeout_seconds` (or `rpc_timeout_seconds` when omitted) and the caller's earlier cancellation or
+Database operations are bounded by `database_operation_timeout` (or `rpc_timeout` when omitted) and the caller's earlier cancellation or
 deadline. Expiry does not establish the outcome of a dispatched effect.
-`executor_cleanup_timeout_seconds` bounds individual executor process and cell termination requests
-and transport close waits (default 5 seconds); `interrupt_cleanup_timeout_seconds` bounds the
+`executor_cleanup_timeout` bounds individual executor process and cell termination requests
+and transport close waits (default 5 seconds); `interrupt_cleanup_timeout` bounds the
 interrupt cleanup context (default 15 seconds). Termination requests honor the interrupt deadline;
 transport close uses its own timeout and its in-process mutex is not deadline-aware.
-`history_export_timeout_seconds` bounds History connection and push attempts (default 30 seconds).
+`history_export_timeout` bounds History connection and push attempts (default 30 seconds).
 A received executor response gets a bounded evidence and outcome journal window independent of the
-RPC deadline, configured by `effect_journal_timeout_seconds` (default 5 seconds). Each write is also
+RPC deadline, configured by `effect_journal_timeout` (default 5 seconds). Each write is also
 bounded by the store's database operation timeout and checks the owner lease. A DB write failure prevents further effect
 dispatch or leaves an already-dispatched intent unknown. History is a separate retained evidence/read model. A transactional event outbox emits
 raw `BoundaryRecord` observations plus source-linked normalized reasoning, text, tool and turn
@@ -1135,7 +1135,7 @@ non-semantic writes can outlast a progress lease; the next evidence append then 
 check rather than duplicating the attempt. Initial leases cover response-head and semantic-idle
 budgets plus three bounded database operations. On semantic progress, the sampler adds the idle
 budget and two operation budgets to the PostgreSQL time and rounds the expiry up to the next
-`provider_progress_lease_coalescing_seconds` boundary (default 30). It writes the attempt row only when that deadline changes. Every evidence
+`provider_progress_lease_coalescing` boundary (default 30s). It writes the attempt row only when that deadline changes. Every evidence
 append still checks the live lease and owner generation.
 A new owner can abandon an unfinished provider intent while old-owner writes remain fenced.
 Proven host loss prepares fresh model-visible reset context while preserving step ancestry,

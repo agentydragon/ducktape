@@ -95,35 +95,14 @@ message Settings {
   option (buf.validate.message).cel = {
     id: "settings.provider_retry_backoff"
     message: "the provider retry initial backoff must not exceed the maximum backoff"
-    expression: "(has(this.provider_retry_initial_backoff) ? this.provider_retry_initial_backoff : duration(string(this.provider_retry_initial_backoff_seconds) + 's')) <= (has(this.provider_retry_max_backoff) ? this.provider_retry_max_backoff : duration(string(this.provider_retry_max_backoff_seconds) + 's'))"
+    expression: "(has(this.provider_retry_initial_backoff) ? this.provider_retry_initial_backoff : duration('1s')) <= (has(this.provider_retry_max_backoff) ? this.provider_retry_max_backoff : duration('30s'))"
   };
   option (buf.validate.message).cel = {
     id: "settings.shutdown_cleanup"
     message: "the shutdown budget must leave at least 15 seconds after the shutdown drain for cleanup"
-    expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration(string(this.shutdown_budget_seconds) + 's')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration(string(this.shutdown_drain_seconds) + 's')) >= duration('15s')"
+    expression: "(has(this.shutdown_budget) ? this.shutdown_budget : duration('55s')) - (has(this.shutdown_drain) ? this.shutdown_drain : duration('40s')) >= duration('15s')"
   };
   option (buf.validate.message).oneof = {fields: ["http_body_gc_interval", "http_body_gc_interval_s"]};
-  option (buf.validate.message).oneof = {fields: ["history_export_coalesce_window", "history_export_coalesce_window_ms"]};
-  option (buf.validate.message).oneof = {fields: ["provider_response_header_timeout", "provider_response_header_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["provider_idle_timeout", "provider_idle_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["provider_progress_lease_coalescing", "provider_progress_lease_coalescing_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["provider_retry_initial_backoff", "provider_retry_initial_backoff_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["provider_retry_max_backoff", "provider_retry_max_backoff_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["provider_retry_window", "provider_retry_window_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["turn_timeout", "turn_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["setup_timeout", "setup_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["rpc_timeout", "rpc_timeout_seconds"] required: true};
-  option (buf.validate.message).oneof = {fields: ["effect_journal_timeout", "effect_journal_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["database_operation_timeout", "database_operation_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["executor_cleanup_timeout", "executor_cleanup_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["interrupt_cleanup_timeout", "interrupt_cleanup_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["history_export_timeout", "history_export_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["code_mode_observation_timeout", "code_mode_observation_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["executor_initialize_timeout", "executor_initialize_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["executor_reconnect_timeout", "executor_reconnect_timeout_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["shutdown_drain", "shutdown_drain_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["shutdown_budget", "shutdown_budget_seconds"]};
-  option (buf.validate.message).oneof = {fields: ["lease", "lease_seconds"] required: true};
 
   // Namespace of executor environments.
   string environment_namespace = 1 [
@@ -262,14 +241,6 @@ message Settings {
     gte: {}
     lte: {seconds: 1}
   }];
-  // Deprecated: use history_export_coalesce_window. CLEANUP(added 2026-12-16): remove after producers write history_export_coalesce_window (contract PRs).
-  int32 history_export_coalesce_window_ms = 32 [
-    deprecated = true,
-    (buf.validate.field).int32 = {
-      gte: 0
-      lte: 1000
-    }
-  ];
   // Pending entries that end a collection window, capped by the export page size.
   int32 history_export_coalesce_entries = 33 [
     default = 64,
@@ -283,21 +254,9 @@ message Settings {
   // Time allowed for provider request transmission through response headers.
   // Defaults to 120s.
   google.protobuf.Duration provider_response_header_timeout = 61 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use provider_response_header_timeout. CLEANUP(added 2026-12-16): remove after producers write provider_response_header_timeout (contract PRs).
-  int32 provider_response_header_timeout_seconds = 35 [
-    deprecated = true,
-    default = 120,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Provider silence allowed between semantic events after response headers; time spent writing evidence is excluded.
   // Defaults to 600s.
   google.protobuf.Duration provider_idle_timeout = 62 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use provider_idle_timeout. CLEANUP(added 2026-12-16): remove after producers write provider_idle_timeout (contract PRs).
-  int32 provider_idle_timeout_seconds = 36 [
-    deprecated = true,
-    default = 600,
-    (buf.validate.field).int32.gt = 0
-  ];
   int32 provider_batch_events = 37 [(buf.validate.field).int32 = {
     gte: 1
     lte: 4096
@@ -309,40 +268,17 @@ message Settings {
   // Round progress lease expiry up to this interval.
   // Defaults to 30s.
   google.protobuf.Duration provider_progress_lease_coalescing = 63 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use provider_progress_lease_coalescing. CLEANUP(added 2026-12-16): remove after producers write provider_progress_lease_coalescing (contract PRs).
-  int32 provider_progress_lease_coalescing_seconds = 39 [
-    deprecated = true,
-    default = 30,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Initial delay for a transient provider failure.
   // Defaults to 1s.
   google.protobuf.Duration provider_retry_initial_backoff = 64 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use provider_retry_initial_backoff. CLEANUP(added 2026-12-16): remove after producers write provider_retry_initial_backoff (contract PRs).
-  int32 provider_retry_initial_backoff_seconds = 40 [
-    deprecated = true,
-    default = 1,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Maximum provider retry delay, including Retry-After.
   // Defaults to 30s.
   google.protobuf.Duration provider_retry_max_backoff = 65 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use provider_retry_max_backoff. CLEANUP(added 2026-12-16): remove after producers write provider_retry_max_backoff (contract PRs).
-  int32 provider_retry_max_backoff_seconds = 41 [
-    deprecated = true,
-    default = 30,
-    (buf.validate.field).int32.gt = 0
-  ];
   reserved 42;
   reserved provider_capacity_retry_window_seconds;
   // Retry transient provider failures for this long after the first failure; zero disables retries. Defaults to 600s
   // when no retry window is set.
   google.protobuf.Duration provider_retry_window = 66 [(buf.validate.field).duration.gte = {}];
-  // Deprecated: use provider_retry_window. CLEANUP(added 2026-12-16): remove after producers write provider_retry_window (contract PRs).
-  int32 provider_retry_window_seconds = 43 [
-    deprecated = true,
-    (buf.validate.field).int32.gte = 0
-  ];
   // Attempt budget for host-loss recovery, including the first; transient errors use the retry window.
   int32 provider_attempt_budget = 44 [
     default = 3,
@@ -353,120 +289,54 @@ message Settings {
   ];
   // Optional elapsed turn limit; unset means no maximum.
   google.protobuf.Duration turn_timeout = 67 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use turn_timeout. CLEANUP(added 2026-12-16): remove after producers write turn_timeout (contract PRs).
-  int32 turn_timeout_seconds = 45 [
-    deprecated = true,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Maximum setup script duration.
   // Defaults to 3600s.
   google.protobuf.Duration setup_timeout = 68 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use setup_timeout. CLEANUP(added 2026-12-16): remove after producers write setup_timeout (contract PRs).
-  int32 setup_timeout_seconds = 46 [
-    deprecated = true,
-    default = 3600,
-    (buf.validate.field).int32.gt = 0
-  ];
-  google.protobuf.Duration rpc_timeout = 69 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use rpc_timeout. CLEANUP(added 2026-12-16): remove after producers write rpc_timeout (contract PRs).
-  int32 rpc_timeout_seconds = 47 [
-    deprecated = true,
-    (buf.validate.field).int32.gt = 0
+  google.protobuf.Duration rpc_timeout = 69 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {}
   ];
   // Time allowed to record executor outcomes and native evidence.
   // Defaults to 5s.
   google.protobuf.Duration effect_journal_timeout = 70 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use effect_journal_timeout. CLEANUP(added 2026-12-16): remove after producers write effect_journal_timeout (contract PRs).
-  int32 effect_journal_timeout_seconds = 48 [
-    deprecated = true,
-    default = 5,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Database operation deadline; defaults to the RPC timeout.
   google.protobuf.Duration database_operation_timeout = 71 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use database_operation_timeout. CLEANUP(added 2026-12-16): remove after producers write database_operation_timeout (contract PRs).
-  int32 database_operation_timeout_seconds = 49 [
-    deprecated = true,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Per-operation process and cell termination and close deadline.
   // Defaults to 5s.
   google.protobuf.Duration executor_cleanup_timeout = 72 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use executor_cleanup_timeout. CLEANUP(added 2026-12-16): remove after producers write executor_cleanup_timeout (contract PRs).
-  int32 executor_cleanup_timeout_seconds = 50 [
-    deprecated = true,
-    default = 5,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Overall interrupt cleanup deadline.
   // Defaults to 15s.
   google.protobuf.Duration interrupt_cleanup_timeout = 73 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use interrupt_cleanup_timeout. CLEANUP(added 2026-12-16): remove after producers write interrupt_cleanup_timeout (contract PRs).
-  int32 interrupt_cleanup_timeout_seconds = 51 [
-    deprecated = true,
-    default = 15,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Deadline for a History export push, including connection establishment.
   // Defaults to 30s.
   google.protobuf.Duration history_export_timeout = 74 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use history_export_timeout. CLEANUP(added 2026-12-16): remove after producers write history_export_timeout (contract PRs).
-  int32 history_export_timeout_seconds = 52 [
-    deprecated = true,
-    default = 30,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Maximum requested wait for a JavaScript observation; execution can continue after yielding.
   // Defaults to 300s.
   google.protobuf.Duration code_mode_observation_timeout = 75 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use code_mode_observation_timeout. CLEANUP(added 2026-12-16): remove after producers write code_mode_observation_timeout (contract PRs).
-  int32 code_mode_observation_timeout_seconds = 53 [
-    deprecated = true,
-    default = 300,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Time allowed for the executor OpenSession initialization handshake.
   // Defaults to 30s.
   google.protobuf.Duration executor_initialize_timeout = 76 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use executor_initialize_timeout. CLEANUP(added 2026-12-16): remove after producers write executor_initialize_timeout (contract PRs).
-  int32 executor_initialize_timeout_seconds = 54 [
-    deprecated = true,
-    default = 30,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Time allowed to resume a retained executor session during a connection outage.
   // Defaults to 120s.
   google.protobuf.Duration executor_reconnect_timeout = 77 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use executor_reconnect_timeout. CLEANUP(added 2026-12-16): remove after producers write executor_reconnect_timeout (contract PRs).
-  int32 executor_reconnect_timeout_seconds = 55 [
-    deprecated = true,
-    default = 120,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Wait for active effects to settle before canceling them during shutdown.
   // Defaults to 40s.
   google.protobuf.Duration shutdown_drain = 78 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use shutdown_drain. CLEANUP(added 2026-12-16): remove after producers write shutdown_drain (contract PRs).
-  int32 shutdown_drain_seconds = 56 [
-    deprecated = true,
-    default = 40,
-    (buf.validate.field).int32.gt = 0
-  ];
   // Maximum shutdown cleanup budget; must fit inside the Pod termination grace.
   // Defaults to 55s.
   google.protobuf.Duration shutdown_budget = 79 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use shutdown_budget. CLEANUP(added 2026-12-16): remove after producers write shutdown_budget (contract PRs).
-  int32 shutdown_budget_seconds = 57 [
-    deprecated = true,
-    default = 55,
-    (buf.validate.field).int32.gt = 0
+  google.protobuf.Duration lease = 80 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration.gt = {seconds: 30}
   ];
-  google.protobuf.Duration lease = 80 [(buf.validate.field).duration.gt = {seconds: 30}];
-  // Deprecated: use lease. CLEANUP(added 2026-12-16): remove after producers write lease (contract PRs).
-  int32 lease_seconds = 58 [
-    deprecated = true,
-    (buf.validate.field).int32.gt = 30
-  ];
+  reserved 32, 35, 36, 39 to 41, 43, 45 to 58;
+  reserved history_export_coalesce_window_ms, provider_response_header_timeout_seconds, provider_idle_timeout_seconds,
+    provider_progress_lease_coalescing_seconds, provider_retry_initial_backoff_seconds, provider_retry_max_backoff_seconds,
+    provider_retry_window_seconds, turn_timeout_seconds, setup_timeout_seconds, rpc_timeout_seconds,
+    effect_journal_timeout_seconds, database_operation_timeout_seconds, executor_cleanup_timeout_seconds,
+    interrupt_cleanup_timeout_seconds, history_export_timeout_seconds, code_mode_observation_timeout_seconds,
+    executor_initialize_timeout_seconds, executor_reconnect_timeout_seconds, shutdown_drain_seconds,
+    shutdown_budget_seconds, lease_seconds;
 }
 
 // What the Sampler does with raw provider HTTP bodies.
@@ -630,7 +500,6 @@ message Model {
     message: "auto_compact_tokens requires compaction support"
     expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
   };
-  option (buf.validate.message).oneof = {fields: ["response_header_timeout", "response_header_timeout_seconds"]};
   option (buf.validate.message).oneof = {
     fields: ["exec_tool_encoding", "exec_encoding"]
     required: true
@@ -648,11 +517,8 @@ message Model {
   map<string, string> extra_headers = 3;
   // Overrides the service-wide provider response-header timeout for this route.
   google.protobuf.Duration response_header_timeout = 13 [(buf.validate.field).duration.gt = {}];
-  // Deprecated: use response_header_timeout. CLEANUP(added 2026-12-16): remove after producers write response_header_timeout (contract PRs).
-  int32 response_header_timeout_seconds = 4 [
-    deprecated = true,
-    (buf.validate.field).int32.gt = 0
-  ];
+  reserved 4;
+  reserved response_header_timeout_seconds;
   int32 auto_compact_tokens = 5 [(buf.validate.field).int32.gt = 0];
   string api = 6 [
     (buf.validate.field).required = true,
