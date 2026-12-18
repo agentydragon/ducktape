@@ -33,7 +33,7 @@ def _settings() -> config_pb2.Settings:
         policy_service=peertls_config_pb2.PolicyServicePeer(
             target="test-policy-controller:8443", tls=_svid("spiffe://agentplane/policy-controller")
         ),
-        gateway_tls=_svid("spiffe://agentplane/session-dispatcher"),
+        gateway_tls=_svid("spiffe://agentplane/sandbox-controller"),
         rpc=listener_pb2.Listener(
             listen_address=":8080",
             tls=listener_pb2.TLS(cert_file="/test/workload-cert", key_file="/test/workload-key"),
@@ -65,7 +65,7 @@ def _gateway_svid(server_uri: str, client_uri: str = _SESSIONS_URI) -> Change:
 
 def _gateway_without_caller_svid(settings: config_pb2.Settings) -> None:
     settings.gateway_tls.CopyFrom(
-        peertls_config_pb2.ClientTLS(ca_file="/test/workload-ca", server_uri="spiffe://agentplane/session-dispatcher")
+        peertls_config_pb2.ClientTLS(ca_file="/test/workload-ca", server_uri="spiffe://agentplane/sandbox-controller")
     )
 
 
@@ -143,12 +143,15 @@ def test_valid_settings(change: Change) -> None:
         ),
         pytest.param(_claims("enabled", interval=10, timeout=0), "duration.gte", id="zero timeout"),
         pytest.param(
-            _gateway_svid("spiffe://agentplane/actions"),
-            "settings.gateway_tls_server_uri",
-            id="unrelated Runtime proxy server",
+            _gateway_svid("spiffe://agentplane/actions"), "settings.gateway_tls_server_uri", id="unrelated server"
         ),
         pytest.param(
-            _gateway_svid("spiffe://agentplane/session-dispatcher", "spiffe://agentplane/app"),
+            _gateway_svid("spiffe://agentplane/session-dispatcher"),
+            "settings.gateway_tls_server_uri",
+            id="the Dispatcher's own SVID",
+        ),
+        pytest.param(
+            _gateway_svid("spiffe://agentplane/sandbox-controller", "spiffe://agentplane/app"),
             "settings.gateway_caller",
             id="Gateway SVID of another service",
         ),

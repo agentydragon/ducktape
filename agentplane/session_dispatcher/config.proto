@@ -35,8 +35,8 @@ message Settings {
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_tls_server_uri"
-    message: "gateway_tls.server_uri must identify the Gateway or Environments Runtime proxy"
-    expression: "this.gateway_tls.server_uri in ['spiffe://agentplane/session-dispatcher', 'spiffe://agentplane/sandbox-controller']"
+    message: "gateway_tls.server_uri must be the Environments Service SVID"
+    expression: "this.gateway_tls.server_uri == 'spiffe://agentplane/sandbox-controller'"
   };
   option (buf.validate.message).cel = {
     id: "settings.gateway_caller"
