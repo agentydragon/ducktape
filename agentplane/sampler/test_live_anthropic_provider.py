@@ -83,7 +83,9 @@ def anthropic_settings(
         connections={
             "anthropic": config_pb2.Connection(
                 base_url=BASE_URL,
-                auth=config_pb2.Auth(type="anthropic_api_key", credential=os.environ["ANTHROPIC_API_KEY"]),
+                auth=config_pb2.Auth(
+                    anthropic_api_key=config_pb2.AnthropicApiKeyAuth(credential=os.environ["ANTHROPIC_API_KEY"])
+                ),
             )
         },
         models={

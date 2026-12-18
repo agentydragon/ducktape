@@ -74,7 +74,7 @@ func validStartupDiagnosticConfig(t *testing.T) *samplerconfig.Settings {
 	if err := protojson.Unmarshal([]byte(`{
 		"environment_namespace": "fixture",
 		"models": {"route": {"connection": "provider", "provider_model": "model", "api": "responses", "responses": {"dialect": "lite"}, "exec_encoding": "freeform", "reasoning_efforts": ["high"]}},
-		"connections": {"provider": {"base_url": "https://provider.invalid", "auth": {"type": "bearer", "credential": "fixture-secret"}}},
+		"connections": {"provider": {"base_url": "https://provider.invalid", "auth": {"bearer": {"credential": "fixture-secret"}}}},
 		"database_url": "postgresql://user:secret@db.invalid/sampler",
 		"listen_tls": {"listen": "127.0.0.1:8083", "cert_file": "/fixture/tls.crt", "key_file": "/fixture/tls.key"},
 		"code_mode_host": "/usr/local/bin/codex-code-mode-host",

@@ -42,7 +42,7 @@ def native_config(base: config_pb2.Settings) -> config_pb2.Settings:
     base.connections["anthropic"].CopyFrom(
         config_pb2.Connection(
             base_url=base.connections["provider"].base_url,
-            auth=config_pb2.Auth(type="anthropic_api_key", credential="fixture-anthropic-key"),
+            auth=config_pb2.Auth(anthropic_api_key=config_pb2.AnthropicApiKeyAuth(credential="fixture-anthropic-key")),
         )
     )
     base.models[ROUTE].CopyFrom(

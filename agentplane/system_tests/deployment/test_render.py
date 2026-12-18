@@ -851,9 +851,7 @@ def test_central_sampler_fixture_renders_app_ingress_gateway_and_history_wiring(
     assert action_settings["session_delegation_service"] == CENTRAL_SAMPLER_URI
     ingress_connection = settings.connections["llm-ingress"]
     assert ingress_connection.base_url == (f"https://{llm_ingress.service(NAMESPACE).authority}")
-    assert ingress_connection.auth.type == "agentplane_ingress"
-    assert not ingress_connection.auth.HasField("credential_file")
-    assert not ingress_connection.auth.HasField("credential")
+    assert ingress_connection.auth == sampler_config.Auth(agentplane_ingress=sampler_config.AgentplaneIngressAuth())
     assert ingress_connection.HasField("tls")
     assert str(ingress_connection.tls.ca_file) == "/run/agentplane/workload-trust/ca-certificates.crt"
     assert ingress_connection.tls.server_uri == LLM_INGRESS_URI
