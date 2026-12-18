@@ -1,5 +1,6 @@
 module
 
+public import Operations.ScalarTree
 public import Operations.SelectorResolution
 public import Operations.SelectorSpecTree
 public import Operations.Resolved
@@ -13,15 +14,7 @@ namespace EsmSplit.Approaches.Operations.ScalarAuthored
 
 open CoreJS
 
-def entry := "main.mjs"
-def pair := "main/pair.mjs"
-def middle := "main/middle.mjs"
-
-def moves : List MoveOperation :=
-  [⟨entry, pair, [0, 2], .declared []⟩, ⟨entry, middle, [1], .declared []⟩]
-
-def requests := [(entry, [pair, middle])]
-def expected := Operation.batch moves requests .checked
+open ScalarTree
 
 /-- Snapshot the source and parsed YAML once. Module paths and chunk request order
 come from the production filesystem loader; the selector sees the source AST used
@@ -56,6 +49,8 @@ structure Handoff (f : Frozen) where
   origin : SelectorResolution.WithOrigins input entry spec
   steps : List Resolved.Step
   converted : Resolved.steps input [origin.checked.chunk] [] [] = .ok steps
+  inventory : SelectorResolution.executable input entry = [0, 1, 2, 3]
+  remaining : origin.checked.remaining = [3]
   owners : (List.range 4).map (SelectorResolution.row origin.checked.chunk) = slots
   names : (SelectorResolution.placedMembers origin.checked.chunk).Perm spelling
   batch : Resolved.Step.batch steps = expected
@@ -76,6 +71,10 @@ def resolve (f : Frozen) : Except String (Handoff f) := do
   | .ok (input, spec) =>
     let origin ← SelectorResolution.certifyWithOrigins input entry spec
     let chunk := origin.checked.chunk
+    let .isTrue inventory := decEq (SelectorResolution.executable input entry) [0, 1, 2, 3]
+      | throw "wrong executable inventory"
+    let .isTrue remaining := decEq origin.checked.remaining [3]
+      | throw "wrong unclaimed units"
     let .isTrue owners := decEq ((List.range 4).map (SelectorResolution.row chunk)) slots
       | throw "wrong selector owners"
     let .isTrue names := (inferInstance : Decidable ((SelectorResolution.placedMembers chunk).Perm spelling))
@@ -84,12 +83,21 @@ def resolve (f : Frozen) : Except String (Handoff f) := do
     | .error why => throw why
     | .ok steps =>
       let ⟨batch⟩ ← checkBatch (Resolved.Step.batch steps)
-      return ⟨input, spec, parsed, origin, steps, converted, owners, names, batch⟩
+      return ⟨input, spec, parsed, origin, steps, converted, inventory, remaining, owners, names, batch⟩
 
 /-- A consumer running the actual resolved log can use the fixed-layout staging
 theorem on the same input and operation, without selecting a second plan. -/
 theorem Handoff.fixedLog {f} (h : Handoff f) :
-    [Resolved.Step.batch h.steps] = [expected] := by rw [h.batch]
+    [Resolved.Step.batch h.steps] = ScalarTree.ops := by rw [h.batch]; rfl
+
+def Handoff.prepare {f} (h : Handoff f) :
+    Except String (ScalarTree.Plan h.input [Resolved.Step.batch h.steps]) :=
+  ScalarTree.prepareFor h.input [Resolved.Step.batch h.steps]
+
+theorem Handoff.realized {f} (h : Handoff f) (p : ScalarTree.Plan h.input [Resolved.Step.batch h.steps])
+    {tree} (physical : GraphRealization.Checked h.input p.initial p.final tree) :
+    GraphRealization.Realized h.input p.initial p.final ScalarTree.ops tree :=
+  h.fixedLog ▸ ScalarTree.realized p physical
 
 end EsmSplit.Approaches.Operations.ScalarAuthored
 

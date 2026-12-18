@@ -71,6 +71,12 @@ whether the first divergence occurs in selection, linking, execution or
 readback. The following controls distinguish failures that a final value
 alone could miss.
 
+- [Authored scalar split](Operations/ScalarAuthoredTest.lean): run
+  `scalar_authored_test` and `scalar_authored_axioms_test`. The resolved
+  batch must stage the selected input. Refuse a fifth executable unit,
+  swapped owners or reversed effective entry requests. Check the
+  [emitted exports](scalar_authored_test.mjs) in Node.
+
 - [Two live aliases](debug/plain_trust/README.md) start at zero. Check
   the writer in the requested file with Acorn. After the two setters the
   entry must expose `[7, 0, 0]` then `[7, 9, 0]`, including the snapshot.

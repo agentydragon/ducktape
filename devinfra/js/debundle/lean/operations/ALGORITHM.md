@@ -445,8 +445,24 @@ glue rules. Reinstall templates and require the restored
 program to realize `Q`. Transfer both proofs to that installation before
 renaming the directory into place.
 
-**Staging control.** [ScalarTree](Operations/ScalarTree.lean) uses a hardcoded
-batch and the legacy `applyAll` checker. The [test](Operations/ScalarTreeTest.lean)
+**Authored control (test only).** [ScalarAuthored](Operations/ScalarAuthored.lean)
+reads one [main.mjs](fixtures/cli/scalar_authored/main.mjs) directly and uses
+[`AuthoredSpec.loadTree`](Operations/SelectorSpecTree.lean) for the config and
+module YAML. It passes the same parsed source to the selector and graph.
+It does not resolve the input root or use `js-files.txt` to select the source.
+
+The executable inventory must be exactly 0–3. The selectors place 0 and 2
+in `pair` and 1 in `middle`, preserving the source and readable spellings
+`a`, `c` and `b` respectively. Only 3 stays unclaimed in the entry.
+The resolved steps must form one checked batch with exactly those moves
+and empty declared requests for both leaves. The entry requests `pair`
+then `middle`. This checks the effective lists after conversion, not every
+intermediate request or whether the author supplied each list explicitly.
+
+**Staging control.** [ScalarTree](Operations/ScalarTree.lean) runs the legacy
+`applyAll` checker and stages that input and log. The realization proof
+requires successful application and checked readback. The standalone
+[test](Operations/ScalarTreeTest.lean) supplies its own fixed batch,
 reads 14 from the staged program and checks that the entry is promoted.
 For the negative control it changes the emitter input **before writing**:
 import `c as a` instead of `a`. The files reparse consistently with that
