@@ -18,24 +18,27 @@ for dep in "protovalidate:$PROTOVALIDATE_VERSION" "googleapis:$GOOGLEAPIS_VERSIO
   fi
 done
 
-link_deps() {
-  mkdir -p "$1/.buf-deps"
-  ln -sfn "$BUF_DEPS/protovalidate" "$1/.buf-deps/protovalidate"
-  ln -sfn "$BUF_DEPS/googleapis" "$1/.buf-deps/googleapis"
+# Builds each side in a temporary workspace (buf.yaml, the proto tree, links to the Nix-pinned deps), so the
+# checkout is never touched and a killed run leaves nothing in it.
+workspace() {
+  cp buf.yaml "$1/"
+  mkdir "$1/.buf-deps"
+  ln -s "$BUF_DEPS/protovalidate" "$1/.buf-deps/protovalidate"
+  ln -s "$BUF_DEPS/googleapis" "$1/.buf-deps/googleapis"
+  # An image, not a directory: buf maps `--path` onto a directory `--against` and rejects it.
+  buf build "$1" -o "$1.binpb"
 }
 
 against="${BUF_BREAKING_AGAINST:-HEAD}"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
-link_deps .
-mkdir "$scratch/base"
+mkdir "$scratch/head" "$scratch/base"
+ln -s "$PWD/agentplane" "$scratch/head/agentplane"
+workspace "$scratch/head"
 git archive "$against" agentplane | tar -x -C "$scratch/base"
-# Build the base with the current config: it may predate buf.yaml.
-cp buf.yaml "$scratch/base/"
-link_deps "$scratch/base"
-# An image, not a directory: buf maps `--path` onto a directory `--against` and rejects it.
-buf build "$scratch/base" -o "$scratch/base.binpb"
+# The base uses the current buf.yaml: it may predate it.
+workspace "$scratch/base"
 
 mapfile -t paths < <(git ls-files ':(glob)agentplane/**/config.proto' ':(glob)agentplane/**/public_config.proto')
-buf breaking --against "$scratch/base.binpb" "${paths[@]/#/--path=}"
+buf breaking "$scratch/head.binpb" --against "$scratch/base.binpb" "${paths[@]/#/--path=}"
