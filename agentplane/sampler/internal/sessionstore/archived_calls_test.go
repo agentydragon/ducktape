@@ -14,17 +14,9 @@ import (
 )
 
 func TestArchiveCalls(t *testing.T) {
-	store, session, _ := claimedSession(t)
+	store, session, owner := claimedSession(t)
 	conversationID := session.ConversationID
 	other := openSessionForStore(t, store, "").ConversationID
-	var contextID string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT transcript_context_id FROM sampler_conversation WHERE id=$1`, conversationID).Scan(&contextID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_transcript_record(conversation_id,sequence,context_id)
-		SELECT $1,sequence,$2 FROM generate_series(1,14) AS seq(sequence) ON CONFLICT(conversation_id,sequence) DO NOTHING`, conversationID, contextID); err != nil {
-		t.Fatal(err)
-	}
 	longID := strings.Repeat("é", 126) + "\x00end"
 	_, err := store.DB().ExecContext(t.Context(), `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
 		VALUES ($1,$2,'json',1)`, conversationID, []byte(longID+"x"))
@@ -66,10 +58,6 @@ func TestArchiveCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	appendAnswered(suffix, first)
-	if err := archive(suffix); err != nil {
-		t.Fatal(err)
-	}
-	// An older writer can restore the whole transcript before the next compaction.
 	whole := &responses.Context{}
 	for range 10 {
 		if err := whole.AppendUser([]protocol.ContentPart{{Type: "input_text", Text: "prefix"}}, protocol.RecordOrigin{}); err != nil {
@@ -77,6 +65,20 @@ func TestArchiveCalls(t *testing.T) {
 		}
 	}
 	appendAnswered(whole, first, second)
+	if err := withTx(func(ctx context.Context, tx *sql.Tx) error {
+		conversation, err := lockOwner(ctx, tx, owner)
+		if err != nil {
+			return err
+		}
+		conversation.Transcript = whole
+		return store.updateConversation(ctx, tx, conversation)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := archive(suffix); err != nil {
+		t.Fatal(err)
+	}
+	// An older writer can restore the whole transcript before the next compaction.
 	if err := archive(whole); err != nil {
 		t.Fatalf("rearchive with initial and new calls: %v", err)
 	}

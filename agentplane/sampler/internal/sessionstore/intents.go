@@ -33,7 +33,7 @@ func (s *Store) Begin(ctx context.Context, owner Owner, request IntentPayload, p
 	var prepared *ProviderRequest
 	err := s.transaction(ctx, "sampler.begin", func(ctx context.Context, tx *sql.Tx) error {
 		lock := lockOwnerHeader
-		if request.ProviderRequest != nil {
+		if request.ProviderRequest != nil || request.Kind == PendingIntentCell {
 			lock = lockOwnerWithContextRefs
 		}
 		conversation, err := lock(ctx, tx, owner)
@@ -112,7 +112,7 @@ func (s *Store) beginIntent(ctx context.Context, tx *sql.Tx, owner Owner, conver
 		return nil, err
 	}
 	if request.Kind == PendingIntentCell && request.Call != nil {
-		if err := persistCallForExecution(ctx, tx, owner.ConversationID, *request.Call); err != nil {
+		if err := persistCallForExecution(ctx, tx, conversation, *request.Call); err != nil {
 			return nil, err
 		}
 		if err := linkToolExecution(ctx, tx, owner, request.Call.CallID, id, IntentCell, ""); err != nil {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"iter"
+	"slices"
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
 	"github.com/lib/pq"
@@ -22,7 +23,7 @@ type toolOutputLink struct {
 }
 
 func persistPendingToolRecords(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
-	if err := persistToolCalls(ctx, tx, conversation.ID, slicesValues(conversation.pendingToolCalls)); err != nil {
+	if err := persistToolCalls(ctx, tx, conversation.ID, slices.Values(conversation.pendingToolCalls)); err != nil {
 		return err
 	}
 	if err := persistToolOutputs(ctx, tx, conversation.ID, conversation.pendingToolOutputs); err != nil {
@@ -31,16 +32,6 @@ func persistPendingToolRecords(ctx context.Context, tx *sql.Tx, conversation *Co
 	conversation.pendingToolCalls = nil
 	conversation.pendingToolOutputs = nil
 	return nil
-}
-
-func slicesValues[T any](values []T) iter.Seq[T] {
-	return func(yield func(T) bool) {
-		for _, value := range values {
-			if !yield(value) {
-				return
-			}
-		}
-	}
 }
 
 func archiveCalls(ctx context.Context, tx *sql.Tx, conversationID string, native protocol.Context) error {
@@ -73,33 +64,25 @@ func persistToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, ca
 	if len(ids) == 0 {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_call(conversation_id,call_id,encoding,source_record)
+	// Both writer generations publish through the same uniquely keyed table.
+	result, err := tx.ExecContext(ctx, `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
 		SELECT $1,call_id,encoding,source_record
 		FROM unnest($2::bytea[],$3::text[],$4::bigint[]) AS calls(call_id,encoding,source_record)
-		ON CONFLICT (conversation_id,call_id) DO NOTHING`, conversationID, ids, encodings, sourceRecords); err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_archived_call(conversation_id,call_id,encoding,source_record)
-		SELECT $1,call_id,encoding,source_record
-		FROM unnest($2::bytea[],$3::text[],$4::bigint[]) AS calls(call_id,encoding,source_record)
-		ON CONFLICT (conversation_id,call_id) DO NOTHING`, conversationID, ids, encodings, sourceRecords); err != nil {
-		return err
-	}
-
-	stored, err := readToolCalls(ctx, tx, conversationID, ids)
+		ON CONFLICT (conversation_id,call_id) DO NOTHING`, conversationID, ids, encodings, sourceRecords)
 	if err != nil {
 		return err
 	}
-	legacy, err := readLegacyArchivedCalls(ctx, tx, conversationID, ids)
+	inserted, err := result.RowsAffected()
+	if err != nil || inserted == int64(len(unique)) {
+		return err
+	}
+	stored, err := readToolCalls(ctx, tx, conversationID, ids)
 	if err != nil {
 		return err
 	}
 	for id, want := range unique {
 		if call, ok := stored[id]; !ok || call.Encoding != want.Encoding || call.SourceRecord != want.SourceRecord {
 			return &protocol.UnknownEffectError{Reason: fmt.Sprintf("tool call provenance changed at transcript record %d", want.SourceRecord)}
-		}
-		if call, ok := legacy[id]; !ok || call.Encoding != want.Encoding || call.SourceRecord != want.SourceRecord {
-			return &protocol.UnknownEffectError{Reason: fmt.Sprintf("archived tool call provenance changed at transcript record %d", want.SourceRecord)}
 		}
 	}
 	return nil
@@ -121,24 +104,10 @@ func persistToolOutputs(ctx context.Context, tx *sql.Tx, conversationID string, 
 		sequences = append(sequences, int64(output.SourceRecord))
 		kinds = append(kinds, output.Kind)
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_output(conversation_id,call_id,source_record,output_kind)
+	_, err := tx.ExecContext(ctx, `INSERT INTO sampler_tool_output(conversation_id,call_id,source_record,output_kind)
 		SELECT $1,call_id,source_record,output_kind
-		FROM unnest($2::bytea[],$3::bigint[],$4::text[]) AS outputs(call_id,source_record,output_kind)
-		ON CONFLICT (conversation_id,call_id,source_record) DO NOTHING`, conversationID, ids, sequences, kinds); err != nil {
-		return err
-	}
-	for i := range outputs {
-		var kind string
-		err := tx.QueryRowContext(ctx, `SELECT output_kind FROM sampler_tool_output
-			WHERE conversation_id=$1 AND call_id=$2 AND source_record=$3`, conversationID, ids[i], sequences[i]).Scan(&kind)
-		if err != nil {
-			return err
-		}
-		if kind != outputs[i].Kind {
-			return &protocol.UnknownEffectError{Reason: fmt.Sprintf("tool output provenance changed at transcript record %d", outputs[i].SourceRecord)}
-		}
-	}
-	return nil
+		FROM unnest($2::bytea[],$3::bigint[],$4::text[]) AS outputs(call_id,source_record,output_kind)`, conversationID, ids, sequences, kinds)
+	return err
 }
 
 func archivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, callIDs []string) (map[string]protocol.ToolInvocation, error) {
@@ -152,52 +121,11 @@ func archivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, callI
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	current, err := readToolCalls(ctx, tx, conversationID, ids)
-	if err != nil {
-		return nil, err
-	}
-	legacy, err := readLegacyArchivedCalls(ctx, tx, conversationID, ids)
-	if err != nil {
-		return nil, err
-	}
-	for id, call := range legacy {
-		if stored, ok := current[id]; ok {
-			if stored.Encoding != call.Encoding || stored.SourceRecord != call.SourceRecord {
-				return nil, &protocol.UnknownEffectError{Reason: fmt.Sprintf("archived tool call provenance changed at transcript record %d", call.SourceRecord)}
-			}
-			continue
-		}
-		current[id] = call
-	}
-	if len(legacy) > 0 {
-		if err := persistToolCalls(ctx, tx, conversationID, slicesValues(mapValues(legacy))); err != nil {
-			return nil, err
-		}
-	}
-	return current, nil
-}
-
-func mapValues(values map[string]protocol.ToolInvocation) []protocol.ToolInvocation {
-	out := make([]protocol.ToolInvocation, 0, len(values))
-	for _, value := range values {
-		out = append(out, value)
-	}
-	return out
+	return readToolCalls(ctx, tx, conversationID, ids)
 }
 
 func readToolCalls(ctx context.Context, tx *sql.Tx, conversationID string, ids pq.ByteaArray) (map[string]protocol.ToolInvocation, error) {
-	return readToolCallRows(ctx, tx, `sampler_tool_call`, conversationID, ids)
-}
-
-func readLegacyArchivedCalls(ctx context.Context, tx *sql.Tx, conversationID string, ids pq.ByteaArray) (map[string]protocol.ToolInvocation, error) {
-	return readToolCallRows(ctx, tx, `sampler_archived_call`, conversationID, ids)
-}
-
-func readToolCallRows(ctx context.Context, tx *sql.Tx, table, conversationID string, ids pq.ByteaArray) (map[string]protocol.ToolInvocation, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	query := `SELECT call_id,encoding,source_record FROM ` + table + `
+	const query = `SELECT call_id,encoding,source_record FROM sampler_tool_call
 		WHERE conversation_id=$1 AND call_id=ANY($2::bytea[])`
 	rows, err := tx.QueryContext(ctx, query, conversationID, ids)
 	if err != nil {
@@ -246,12 +174,32 @@ func requireKnownToolCall(ctx context.Context, tx *sql.Tx, conversationID, callI
 	return call, nil
 }
 
-func persistCallForExecution(ctx context.Context, tx *sql.Tx, conversationID string, call protocol.ToolInvocation) error {
-	if call.SourceRecord > 0 {
-		return persistToolCalls(ctx, tx, conversationID, slicesValues([]protocol.ToolInvocation{call}))
+// Validate against the owner-fenced native transcript. An indexed call may
+// already have been answered by an older writer without an output link.
+func persistCallForExecution(ctx context.Context, tx *sql.Tx, conversation *Conversation, call protocol.ToolInvocation) error {
+	if conversation.Transcript != nil {
+		// The direct handoff can only dispatch a call just accepted in this transaction.
+		if !slices.ContainsFunc(conversation.pendingToolCalls, call.MatchesRecord) {
+			return protocol.ErrPrecondition
+		}
+		return persistPendingToolRecords(ctx, tx, conversation)
 	}
-	_, err := requireKnownToolCall(ctx, tx, conversationID, call.CallID)
-	return err
+	// Do not publish a partial checkpoint after reading only the transcript.
+	snapshot := *conversation
+	if err := loadConversationContexts(ctx, tx, &snapshot, false); err != nil {
+		return err
+	}
+	pending, err := snapshot.Transcript.PendingCalls()
+	if err != nil {
+		return err
+	}
+	for _, original := range pending {
+		if call.MatchesRecord(original) {
+			// A pre-upgrade owner may have accepted this call before yielding.
+			return persistToolCalls(ctx, tx, conversation.ID, slices.Values([]protocol.ToolInvocation{original}))
+		}
+	}
+	return protocol.ErrPrecondition
 }
 
 func linkToolExecution(ctx context.Context, tx *sql.Tx, owner Owner, callID, intentID string, kind IntentKind, cellID string) error {
@@ -262,8 +210,10 @@ func linkToolExecution(ctx context.Context, tx *sql.Tx, owner Owner, callID, int
 		(kind != IntentCell && kind != IntentTool && kind != IntentExecutor && kind != IntentInterruptProcess) {
 		return protocol.ErrInvalid
 	}
-	if _, err := requireKnownToolCall(ctx, tx, owner.ConversationID, callID); err != nil {
-		return err
+	if kind != IntentCell {
+		if _, err := requireKnownToolCall(ctx, tx, owner.ConversationID, callID); err != nil {
+			return err
+		}
 	}
 	if cellID != "" {
 		var found bool

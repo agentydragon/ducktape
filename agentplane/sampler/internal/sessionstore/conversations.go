@@ -129,13 +129,13 @@ func (s *Store) updateConversation(ctx context.Context, tx *sql.Tx, conversation
 			return err
 		}
 	}
-	if err := persistPendingToolRecords(ctx, tx, conversation); err != nil {
-		return err
-	}
 	return persistConversationWithContextRefs(ctx, tx, conversation)
 }
 
 func persistConversationWithContextRefs(ctx context.Context, tx *sql.Tx, conversation *Conversation) error {
+	if err := persistPendingToolRecords(ctx, tx, conversation); err != nil {
+		return err
+	}
 	var activeControl any
 	if len(conversation.activeControl) != 0 {
 		activeControl = []byte(conversation.activeControl)
