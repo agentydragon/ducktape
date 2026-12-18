@@ -30,6 +30,23 @@ test("a packed declaration has independent dependencies for each owner", async (
 
 const unsafeOrder = /source order|throw ahead|cannot exchange/;
 
+test("a record can read initialized bindings across an independent declaration", async () => {
+  const split = runSpec("realizability_declarators", { entry: "record.mjs" });
+  for (const { result, second, other } of [await import(split.entry), await split.importOutput()]) {
+    assert.deepEqual(result, { base: 1, first: "x" });
+    assert.equal(second, result);
+    assert.equal(other, 42);
+  }
+});
+
+test("a record cannot read a binding from the owner that needs the record", async () => {
+  const split = runSpec("realizability_declarators", { entry: "record_cycle.mjs", expected: 1 });
+  assert.match(split.verdict.reason, unsafeOrder);
+  const { result, second } = await import(split.entry);
+  assert.equal(result.other, 42);
+  assert.equal(second, result);
+});
+
 for (const entry of ["cycle.mjs", "wrapped.mjs"]) {
   test(`neither owner can run first without an early lexical read in ${entry}`, async () => {
     const attempt = runSpec("realizability_declarators", { entry, expected: 1 });
