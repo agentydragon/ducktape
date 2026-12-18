@@ -3049,6 +3049,17 @@ lean_library(
     ],
 )
 
+executable_test(
+    name = "batch_attempt_test",
+    src = "Operations/BatchAttemptTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
 lean_proof_test(
     name = "graph_realization_axioms_test",
     modules = [
@@ -3060,6 +3071,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyAll_preservesPublicExports",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
+        "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.literalWriterSite",
