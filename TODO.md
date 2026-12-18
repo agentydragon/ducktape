@@ -151,6 +151,13 @@ on devel writing the old form. Old form never written → step 3 directly on the
         `api_dialect`, `message_role`: blocked on protovalidate-py (CEL enum names); gate `05bf620921`.
 - [ ] After the last Duration step 3: delete `protosettings.Duration`/`OptionalDuration` (`protosettings/duration.go`).
 
+## Agentplane identity claims
+
+- [ ] Owner hopes to remove identity claims soon. If they stay longer term, unify the three config shapes onto one
+      shared `Enabled{request_timeout, sync_interval}` / `Disabled{}` oneof: `environments` `IdentityClaims` (already that
+      oneof), `mcp_edge` `IdentityClaims` (`mode` off/on plus always-required timings), `session_dispatcher`
+      (`identity_claims` string plus two loose Durations and two CEL rules).
+
 ## Forgejo leftovers
 
 Forgejo is deleted (#26022), data included. Remaining in-git cleanups:
