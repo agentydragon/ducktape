@@ -1640,8 +1640,8 @@ allow today. Exit: a chosen use with a fake-upstream test, or a recorded reason 
 
 **In progress (operator request 2026-12-18).** [Plan](../sampler/plans/incremental_input.md#anthropic-message-threads):
 message threads as a route setting on the direct Messages routes, sharing the Responses continuation
-rule. Open decision (card, 2026-12-18): keep on-demand compaction and stop threading after a
-Session's first compaction, or move thread routes to threshold compaction.
+rule. Decided (operator, 2026-12-18): keep on-demand compaction; a Session stops threading after its
+first compaction.
 
 **Exit.** Compare the request bytes for a streamed tool exchange with full history and with only the
 new messages. Check signed thinking, tool pairing and a full resend when the provider loses the
