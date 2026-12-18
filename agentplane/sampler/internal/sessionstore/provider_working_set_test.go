@@ -201,12 +201,12 @@ func TestProviderWorkingSetSurvivesRollbackAndDispatchFences(t *testing.T) {
 	if len(body) != 0 || !errors.Is(err, context.Canceled) || turnCheckpoint(ctx).providerContent.Load() != published {
 		t.Fatalf("canceled render altered the working set or returned bytes: %d bytes, %v", len(body), err)
 	}
-	postgres.Exec(t, store.DB(), `UPDATE sampler_intent SET provider_attempt_lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, id)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_provider_attempt SET lease_until=clock_timestamp()-interval '1 second' WHERE intent_id=$1`, id)
 	_, body, err = store.renderStartedProviderRequest(ctx, owner, id, recipe)
 	if len(body) != 0 || !errors.Is(err, protocol.ErrPrecondition) || turnCheckpoint(ctx).providerContent.Load() != published {
 		t.Fatalf("expired attempt altered the working set or returned bytes: %d bytes, %v", len(body), err)
 	}
-	postgres.Exec(t, store.DB(), `UPDATE sampler_intent SET provider_attempt_lease_until=clock_timestamp()+interval '1 minute' WHERE id=$1`, id)
+	postgres.Exec(t, store.DB(), `UPDATE sampler_provider_attempt SET lease_until=clock_timestamp()+interval '1 minute' WHERE intent_id=$1`, id)
 	if _, err := store.RequestInterrupt(ctx, owner.ConversationID, owner.Generation); err != nil {
 		t.Fatal(err)
 	}

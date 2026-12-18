@@ -243,9 +243,9 @@ type compactionAttempt struct {
 
 func compactionAttempts(t *testing.T, store *sessionstore.Store, commandID string) []compactionAttempt {
 	t.Helper()
-	rows, err := store.DB().QueryContext(t.Context(), `SELECT id,provider_step_id::text,COALESCE(previous_provider_intent_id::text,''),
-		COALESCE(provider_command_id,''),provider_attempt_no,provider_attempt_budget,COALESCE(provider_result_status,''),result_json IS NOT NULL
-		FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind='compaction' ORDER BY provider_attempt_no`, commandID)
+	rows, err := store.DB().QueryContext(t.Context(), `SELECT a.intent_id,a.step_id::text,COALESCE(a.predecessor_id::text,''),
+		COALESCE(s.command_id,''),a.attempt_no,COALESCE(a.budget_at_retry,s.budget),COALESCE(a.result_status,''),result_json IS NOT NULL
+		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id WHERE s.command_id=$1 AND s.kind='compaction' ORDER BY a.attempt_no`, commandID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,8 +312,8 @@ func TestRuntimeCompactionRetriesFrozenProviderRequestAndPersistsOnce(t *testing
 		!first.resultPresent || second.status != "" || !second.resultPresent {
 		t.Fatalf("compaction attempt lineage/results=%+v", attempts)
 	}
-	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-		WHERE provider_command_id=$1 AND effect_kind='compaction' AND result_json IS NOT NULL AND NOT provider_has_result_status`, commandID)
+	completed := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.command_id=$1 AND s.kind='compaction' AND result_json IS NOT NULL AND NOT a.has_result_status`, commandID)
 	if completed != 1 {
 		t.Fatalf("persisted successful compaction results=%d, want one", completed)
 	}
@@ -371,7 +371,7 @@ func TestRuntimePermanentCompactionFailureLeavesNextInputUsable(t *testing.T) {
 		t.Fatalf("permanent provider rejection blocked the Session: state=%+v err=%v", sessionState, err)
 	}
 	var retryAt sql.NullTime
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_retry_not_before FROM sampler_intent WHERE provider_command_id=$1`, compactCommandID).Scan(&retryAt); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.retry_not_before FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE s.command_id=$1`, compactCommandID).Scan(&retryAt); err != nil {
 		t.Fatal(err)
 	}
 	if retryAt.Valid {

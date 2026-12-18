@@ -49,7 +49,7 @@ func providerSamplingSettings(baseURL string, maxLiveSessions int) samplersettin
 
 func setProviderRetryDueNow(t *testing.T, store *sessionstore.Store, intentID string) {
 	t.Helper()
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()-interval '1 millisecond' WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()-interval '1 millisecond' WHERE intent_id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -75,8 +75,8 @@ func waitProviderAttemptStatus(t *testing.T, store *sessionstore.Store, kind ses
 	var id string
 	eventually.Within(t, 10*time.Second, func() (bool, string) {
 		var status string
-		err := store.DB().QueryRowContext(t.Context(), `SELECT id,COALESCE(provider_result_status,'') FROM sampler_intent
-			WHERE provider_command_id=$1 AND provider_attempt_no=$2 AND effect_kind=$3`, commandID, attemptNo, string(kind)).Scan(&id, &status)
+		err := store.DB().QueryRowContext(t.Context(), `SELECT a.intent_id,COALESCE(a.result_status,'') FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
+			WHERE s.command_id=$1 AND a.attempt_no=$2 AND s.kind=$3`, commandID, attemptNo, string(kind)).Scan(&id, &status)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			t.Fatal(err)
 		}
@@ -227,10 +227,10 @@ func TestRuntimeSamplingRetriesFrozenBodyAfter429AndPartialStream(t *testing.T) 
 	waitProviderCommandOutcome(t, store, session.ID, commandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_APPLIED)
 
 	var attempts, abandoned, committed, configuredBudget int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER (WHERE provider_result_status='abandoned'),
-		count(*) FILTER (WHERE result_json IS NOT NULL AND NOT provider_has_result_status),
-		count(*) FILTER (WHERE provider_attempt_budget=$2) FROM sampler_intent
-		WHERE provider_command_id=$1 AND effect_kind='sampling'`, commandID, attemptBudget).Scan(&attempts, &abandoned, &committed, &configuredBudget); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*),count(*) FILTER (WHERE a.result_status='abandoned'),
+		count(*) FILTER (WHERE result_json IS NOT NULL AND NOT a.has_result_status),
+		count(*) FILTER (WHERE COALESCE(a.budget_at_retry,s.budget)=$2) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE s.command_id=$1 AND s.kind='sampling'`, commandID, attemptBudget).Scan(&attempts, &abandoned, &committed, &configuredBudget); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 3 || abandoned != 2 || committed != 1 || configuredBudget != 3 || count.Load() != 3 {
@@ -303,7 +303,7 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 				intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, failedCommandID, attempt, string(sessionstore.IntentResultAbandoned))
 				if attempt < tc.attempts {
 					if attempt == tc.attempts-1 {
-						if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' WHERE provider_command_id=$1 AND provider_attempt_no=1`, failedCommandID); err != nil {
+						if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET capacity_retry_until=clock_timestamp()-interval '1 second' FROM sampler_model_step s WHERE sampler_provider_attempt.step_id=s.step_id AND s.command_id=$1 AND attempt_no=1`, failedCommandID); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -313,8 +313,8 @@ func TestRuntimeTerminalSamplingFailureLeavesNextInputUsable(t *testing.T) {
 			}
 			failed := waitProviderCommandOutcome(t, store, session.ID, failedCommandID, samplerpb.CommandOutcome_COMMAND_OUTCOME_FAILED)
 			var lastAttemptReason string
-			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json->>'failure_reason' FROM sampler_intent
-				WHERE provider_command_id=$1 AND provider_attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptReason); err != nil {
+			if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json->>'failure_reason' FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) JOIN sampler_intent i ON i.id=a.intent_id
+				WHERE s.command_id=$1 AND a.attempt_no=$2`, failedCommandID, tc.attempts).Scan(&lastAttemptReason); err != nil {
 				t.Fatal(err)
 			}
 			if lastAttemptReason == "" || !strings.Contains(failed.FailureReason, lastAttemptReason) {
@@ -401,7 +401,7 @@ func TestRuntimeProviderBackoffReleasesPermitAndIgnoresRepeatedWake(t *testing.T
 	runtime.Wake(waitingSession.ID)
 	_ = receiveProviderRequest(t, firstRequest)
 	intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, waitingCommandID, 1, string(sessionstore.IntentResultAbandoned))
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()+interval '1 hour' WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()+interval '1 hour' WHERE intent_id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	waitProviderTaskReleased(t, runtime, waitingSession.ID)
@@ -520,7 +520,7 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	runtime.Wake(session.ID)
 	// The durable attempt state is the synchronization point; the response is already settled.
 	intentID := waitProviderAttemptStatus(t, store, sessionstore.IntentSampling, commandID, 1, string(sessionstore.IntentResultAbandoned))
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()+interval '1 hour' WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()+interval '1 hour' WHERE intent_id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	waitProviderTaskReleased(t, runtime, session.ID)
@@ -538,7 +538,7 @@ func TestRuntimeInterruptDuringProviderBackoffPreventsRetry(t *testing.T) {
 	}
 	var retryDue sql.NullTime
 	var suppressed string
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_retry_not_before,provider_retry_suppression FROM sampler_intent WHERE id=$1`, intentID).Scan(&retryDue, &suppressed); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.retry_not_before,a.retry_suppression FROM sampler_provider_attempt a WHERE a.intent_id=$1`, intentID).Scan(&retryDue, &suppressed); err != nil {
 		t.Fatal(err)
 	}
 	if retryDue.Valid || suppressed != string(sessionstore.ProviderRetrySuppressionInterrupted) {
@@ -650,11 +650,11 @@ func TestRuntimeReconcilesLostProviderOwnerWithFreshSamplingContext(t *testing.T
 	var number, budget int
 	var firstSuppression string
 	if err := store.DB().QueryRowContext(t.Context(), `SELECT count(*),
-		max(id::text) FILTER (WHERE provider_attempt_no=2),max(previous_provider_intent_id::text) FILTER (WHERE provider_attempt_no=2),
-		max(provider_step_id::text) FILTER (WHERE provider_attempt_no=2),max(provider_attempt_no) FILTER (WHERE provider_attempt_no=2),
-		max(provider_attempt_budget) FILTER (WHERE provider_attempt_no=2),
-		max(provider_retry_suppression) FILTER (WHERE provider_attempt_no=1)
-		FROM sampler_intent WHERE provider_command_id=$1 AND effect_kind='sampling'`, commandID).Scan(&attempts, &secondID, &previousID, &stepID, &number, &budget, &firstSuppression); err != nil {
+		max(a.intent_id::text) FILTER (WHERE a.attempt_no=2),max(a.predecessor_id::text) FILTER (WHERE a.attempt_no=2),
+		max(a.step_id::text) FILTER (WHERE a.attempt_no=2),max(a.attempt_no) FILTER (WHERE a.attempt_no=2),
+		max(COALESCE(a.budget_at_retry,s.budget)) FILTER (WHERE a.attempt_no=2),
+		max(a.retry_suppression) FILTER (WHERE a.attempt_no=1)
+		FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE s.command_id=$1 AND s.kind='sampling'`, commandID).Scan(&attempts, &secondID, &previousID, &stepID, &number, &budget, &firstSuppression); err != nil {
 		t.Fatal(err)
 	}
 	if attempts != 2 || previousID != intentID || stepID != intentID || number != 2 || budget != 3 || firstSuppression != string(sessionstore.ProviderRetrySuppressionHostLoss) || secondID == "" {
@@ -719,8 +719,8 @@ func TestRuntimeDrainDeadlineDuringProviderAttemptDoesNotSpendBudget(t *testing.
 	stopDraining()
 	var class string
 	var budget int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(provider_failure_class,''),provider_attempt_budget FROM sampler_intent
-		WHERE provider_command_id=$1 AND provider_attempt_no=1`, commandID).Scan(&class, &budget); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT COALESCE(a.failure_class,''),COALESCE(a.budget_at_retry,s.budget) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id)
+		WHERE s.command_id=$1 AND a.attempt_no=1`, commandID).Scan(&class, &budget); err != nil {
 		t.Fatal(err)
 	}
 	if class != string(sessionstore.ProviderAttemptDraining) || budget != 2 {

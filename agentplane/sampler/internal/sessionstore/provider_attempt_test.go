@@ -126,7 +126,7 @@ func admitProviderCommand(t *testing.T, store *Store, owner Owner, sessionID, co
 
 func setProviderRetryDueNow(t *testing.T, store *Store, intentID string) {
 	t.Helper()
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_retry_not_before=clock_timestamp()-interval '1 millisecond' WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET retry_not_before=clock_timestamp()-interval '1 millisecond' WHERE intent_id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -151,7 +151,7 @@ func TestProviderAttemptLeaseAndOwnerFences(t *testing.T) {
 	if err != nil || attempt == nil || attempt.IntentID != intentID || attempt.Generation != owner.Generation || attempt.Expired {
 		t.Fatalf("current attempt=%+v err=%v", attempt, err)
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_attempt_lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, intentID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET lease_until=clock_timestamp()-interval '1 second' WHERE intent_id=$1`, intentID); err != nil {
 		t.Fatal(err)
 	}
 	attempt, err = store.CurrentProviderAttempt(t.Context(), owner, session.ID)
@@ -302,8 +302,8 @@ func TestProviderAdvanceStateFencesStaleOwner(t *testing.T) {
 
 func readProviderAttemptLease(t *testing.T, store *Store, intentID string) (deadline, now time.Time) {
 	t.Helper()
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_lease_until,clock_timestamp()
-		FROM sampler_intent WHERE id=$1`, intentID).Scan(&deadline, &now); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.lease_until,clock_timestamp()
+		FROM sampler_provider_attempt a WHERE a.intent_id=$1`, intentID).Scan(&deadline, &now); err != nil {
 		t.Fatal(err)
 	}
 	return deadline, now
@@ -552,7 +552,10 @@ func TestReadProviderFinishDistinguishesOpenAndCommittedIntent(t *testing.T) {
 		t.Fatalf("committed provider finish readback=%+v err=%v", state, err)
 	}
 	for _, status := range []string{"rejected", "failed", "abandoned"} {
-		if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_result_status=$2::text,provider_has_result_status=TRUE,result_json=json_build_object('status',$2::text) WHERE id=$1`, intentID, status); err != nil {
+		if _, err := store.DB().ExecContext(t.Context(), `WITH settled AS (
+			UPDATE sampler_intent SET result_json=json_build_object('status',$2::text) WHERE id=$1 RETURNING id
+		) UPDATE sampler_provider_attempt SET result_status=$2::text,has_result_status=TRUE
+		FROM settled WHERE intent_id=settled.id`, intentID, status); err != nil {
 			t.Fatal(err)
 		}
 		state, err = store.ReadProviderFinish(t.Context(), owner, intentID)
@@ -716,7 +719,7 @@ func TestFailProviderCommandPreservesUnrelatedLiveCell(t *testing.T) {
 		t.Fatalf("failed provider command outcome=%s reason=%v err=%v", samplerpb.CommandOutcome(outcome), failureReason, err)
 	}
 	var retryDue bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_retry_not_before IS NOT NULL FROM sampler_intent WHERE id=$1`, intentID).Scan(&retryDue); err != nil || retryDue {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.retry_not_before IS NOT NULL FROM sampler_provider_attempt a WHERE a.intent_id=$1`, intentID).Scan(&retryDue); err != nil || retryDue {
 		t.Fatalf("provider retry due remained after command failure: due=%v err=%v", retryDue, err)
 	}
 }
@@ -807,7 +810,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	var result []byte
 	var due bool
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json,provider_retry_not_before IS NOT NULL FROM sampler_intent WHERE id=$1`, intentID).Scan(&result, &due); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT result_json,a.retry_not_before IS NOT NULL FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id WHERE a.intent_id=$1`, intentID).Scan(&result, &due); err != nil {
 		t.Fatal(err)
 	}
 	var resultValue map[string]any
@@ -884,7 +887,7 @@ func TestProviderAttemptRetryPersistsFrontierAndEvidenceAcrossStoreReopen(t *tes
 	}
 	var predecessor, stepID string
 	var number, budget int
-	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT previous_provider_intent_id::text,provider_step_id::text,provider_attempt_no,provider_attempt_budget FROM sampler_intent WHERE id=$1`, newID).
+	if err := reopened.DB().QueryRowContext(t.Context(), `SELECT a.predecessor_id::text,a.step_id::text,a.attempt_no,COALESCE(a.budget_at_retry,s.budget) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE a.intent_id=$1`, newID).
 		Scan(&predecessor, &stepID, &number, &budget); err != nil {
 		t.Fatal(err)
 	}
@@ -928,7 +931,7 @@ func TestTransientRetryWindowSurvivesRestartAndAttemptBudget(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent SET provider_capacity_retry_until=clock_timestamp()-interval '1 second' WHERE id=$1`, firstID); err != nil {
+	if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt SET capacity_retry_until=clock_timestamp()-interval '1 second' WHERE intent_id=$1`, firstID); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.AbandonProviderAttempt(t.Context(), owner, id, ProviderAttemptFailure{
@@ -1224,7 +1227,7 @@ func TestProviderRetryDueIsClearedOnHostLossWithoutErasingAncestry(t *testing.T)
 	var stepID, previous sql.NullString
 	var number, budget int
 	var retry sql.NullTime
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_step_id::text,previous_provider_intent_id::text,provider_attempt_no,provider_attempt_budget,provider_retry_not_before FROM sampler_intent WHERE id=$1`, intentID).
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.step_id::text,a.predecessor_id::text,a.attempt_no,COALESCE(a.budget_at_retry,s.budget),a.retry_not_before FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE a.intent_id=$1`, intentID).
 		Scan(&stepID, &previous, &number, &budget, &retry); err != nil {
 		t.Fatal(err)
 	}
@@ -1418,7 +1421,7 @@ func TestProviderDrainedAttemptResumesAfterHostLossWithoutSpendingBudget(t *test
 		t.Fatalf("successor could not resume a drained attempt with a one-attempt budget: %v", err)
 	}
 	var number, budget int
-	if err := store.DB().QueryRowContext(t.Context(), `SELECT provider_attempt_no,provider_attempt_budget FROM sampler_intent WHERE id=$1`, successorID).Scan(&number, &budget); err != nil {
+	if err := store.DB().QueryRowContext(t.Context(), `SELECT a.attempt_no,COALESCE(a.budget_at_retry,s.budget) FROM sampler_provider_attempt a JOIN sampler_model_step s USING (step_id) WHERE a.intent_id=$1`, successorID).Scan(&number, &budget); err != nil {
 		t.Fatal(err)
 	}
 	if number != 2 || budget != 2 {
@@ -1472,9 +1475,9 @@ func TestProviderResultKeepsStatusPresenceWithoutProjectingUnknownText(t *testin
 	if err := store.Finish(t.Context(), owner, intentID, json.RawMessage(wire), nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_intent
-		WHERE id=$1 AND result_json::text=$2 AND provider_has_result_status
-		  AND provider_result_status IS NULL AND NOT provider_has_retry_suppression`, intentID, wire); got != 1 {
+	if got := postgres.Count(t, store.DB(), `SELECT count(*) FROM sampler_provider_attempt a JOIN sampler_intent i ON i.id=a.intent_id
+		WHERE a.intent_id=$1 AND result_json::text=$2 AND a.has_result_status
+		  AND a.result_status IS NULL AND NOT a.has_retry_suppression`, intentID, wire); got != 1 {
 		t.Fatal("unknown status lost its presence bit or changed the retained result")
 	}
 }

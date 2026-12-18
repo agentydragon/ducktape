@@ -368,8 +368,8 @@ func TestPreparedSamplingFinishFences(t *testing.T) {
 				expireLease(t, store, session)
 				claim(t, store, session)
 			case "attempt expired":
-				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_intent
-					SET provider_attempt_lease_until=clock_timestamp()-interval '1 second' WHERE id=$1`, id); err != nil {
+				if _, err := store.DB().ExecContext(t.Context(), `UPDATE sampler_provider_attempt
+					SET lease_until=clock_timestamp()-interval '1 second' WHERE intent_id=$1`, id); err != nil {
 					t.Fatal(err)
 				}
 			case "wrong attempt":

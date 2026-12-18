@@ -24,6 +24,7 @@ go_library(
         "schema/0059_provider_request_writer.sql",
         "schema/0060_provider_request_recipes.sql",
         "schema/0062_provider_control_writers.sql",
+        "schema/0063_canonical_provider_control.sql",
     ],
     importpath = "github.com/agentydragon/ducktape/agentplane/sampler/migrations",
     visibility = [
