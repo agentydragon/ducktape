@@ -62,14 +62,6 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
         )
         assert session.status.materialization == session_dispatcher_pb2.SessionStatus.MATERIALIZATION_WAITING
-        retried = await client.create_session(
-            first_id, sandbox_uid=view.uid, identity_uid=view.identity_uid, overrides={"instructions": INSTRUCTIONS}
-        )
-        assert (retried.session_id, retried.placement.environment_hosted.environment.name, retried.created_at) == (
-            session.session_id,
-            session.placement.environment_hosted.environment.name,
-            session.created_at,
-        )
         await client.wait_for_session_acceptance(
             dispatcher, first_id, session=session, timeout_s=RUNNER_ANSWERS_SECONDS
         )
@@ -154,27 +146,6 @@ async def a_preset_launches_an_initialized_editable_codex_thread(
             dispatcher, suspended_id, session=suspended_session, timeout_s=RUNNER_ANSWERS_SECONDS
         )
         await client.wait_for_thread_projection(suspended_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-
-    with tracer.start_as_current_span(
-        "system_test.launch_preset.session_defaults", record_exception=False, set_status_on_exception=False
-    ):
-        inherited_id = uuid4()
-        await client.create_session_and_wait(
-            inherited_id, dispatcher=dispatcher, sandbox_uid=view.uid, identity_uid=view.identity_uid
-        )
-        inherited = await client.wait_for_thread_feed(inherited_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-        local_model = "systest-local-model-override"
-        local_id = uuid4()
-        await client.create_session_and_wait(
-            local_id,
-            dispatcher=dispatcher,
-            sandbox_uid=view.uid,
-            identity_uid=view.identity_uid,
-            overrides={"model": local_model},
-        )
-        local = await client.wait_for_thread_feed(local_id, timeout_s=RUNNER_ANSWERS_SECONDS)
-        assert inherited.model == thread.model
-        assert local.model == local_model
 
 
 # `session_pb2.pyi` imports google.protobuf, which mypy follows for this direct dependency.

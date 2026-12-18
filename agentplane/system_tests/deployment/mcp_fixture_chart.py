@@ -50,16 +50,13 @@ def mcp_actions_props(actions: ActionsProps, mcp: McpInputs) -> ActionsProps:
     return replace(
         actions,
         mcp_servers={
-            server_id: mcp_fixture_servers.oauth_fixture_server(
-                server_id, client_id=mcp_linkage.id, redirect_uri=mcp_linkage.redirect_uri
+            mcp_servers.OAUTH_SERVER: mcp_fixture_servers.oauth_fixture_server(
+                mcp_servers.OAUTH_SERVER, client_id=mcp_linkage.id, redirect_uri=mcp_linkage.redirect_uri
             )
-            for server_id in mcp_servers.OAUTH_SERVERS
         },
         action_groups={
             mcp_servers.EVERYTHING_GROUP: mcp_fixture_servers.everything_group(),
-            **{
-                server_id: mcp_fixture_servers.oauth_fixture_group(server_id) for server_id in mcp_servers.OAUTH_SERVERS
-            },
+            mcp_servers.OAUTH_SERVER: mcp_fixture_servers.oauth_fixture_group(mcp_servers.OAUTH_SERVER),
             "sandbox": actions.action_groups["sandbox"],
         },
         oauth_secret_items=("client-secret",),

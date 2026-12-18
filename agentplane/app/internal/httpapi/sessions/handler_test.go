@@ -32,6 +32,18 @@ func TestSessionDefaultsMergeExplicitFieldsAndHonorSetupPresence(t *testing.T) {
 	if defaults.GetPlacement().GetEnvironmentHosted().GetHarness() != sessionpb.Harness_HARNESS_CODEX || defaults.GetModel() != "model-a" || defaults.GetReasoningEffort() != "high" || setup == nil || *setup != "setup" {
 		t.Fatalf("unexpected preset defaults: spec=%v setup=%v", defaults, setup)
 	}
+	// A per-Session model choice must not change the next Session's inherited model.
+	override, err := structpb.NewStruct(map[string]any{"model": "model-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, err := parseSessionSpec(defaults, override)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if local.GetModel() != "model-b" || defaults.GetModel() != "model-a" || local.GetReasoningEffort() != "high" {
+		t.Fatalf("model override: local=%v defaults=%v", local, defaults)
+	}
 	fields, err := structpb.NewStruct(map[string]any{"model": "", "instructions": "request"})
 	if err != nil {
 		t.Fatal(err)
