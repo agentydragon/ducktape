@@ -287,7 +287,7 @@ Clear the window setting to end the trial.
 
 Set the repack flags `--event-block-target-bytes`, `--event-block-target-entries` and
 `--event-block-level` to match the live writer’s `target_bytes`, `target_entries` and `level`. The
-`codec` setting accepts zstd.
+`compression` setting accepts `EVENT_BLOCK_COMPRESSION_ZSTD`.
 
 A maintenance page seals its final partial block. Preview and apply compare the complete output
 (including ordinary rows) with the original stored payloads. If the page would grow,

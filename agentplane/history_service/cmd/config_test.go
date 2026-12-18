@@ -242,7 +242,7 @@ func violatedRules(t *testing.T, file string) []string {
 
 func TestEventBlockProfileFromYAML(t *testing.T) {
 	c, err := loadTestConfig(t, requiredFile+`  event_block_writes: true
-  event_block_profile: {target_bytes: 256, target_entries: 4, codec: zstd, level: 2}
+  event_block_profile: {target_bytes: 256, target_entries: 4, compression: EVENT_BLOCK_COMPRESSION_ZSTD, level: 2}
   event_block_target_bytes_by_kind: {BOUNDARY_RECORD: 8192}
 `)
 	if err != nil {
@@ -263,12 +263,11 @@ func TestEventBlockProfileFromYAML(t *testing.T) {
 	}
 }
 
-// CLEANUP(added 2026-12-17): drop the codec forms once the field is reserved.
-func TestEventBlockCompressionReadsEitherFormButNotBoth(t *testing.T) {
+func TestEventBlockCompression(t *testing.T) {
 	profile := func(fields string) string {
 		return requiredFile + "  event_block_profile: {" + fields + "}\n"
 	}
-	for _, fields := range []string{"codec: zstd", "compression: EVENT_BLOCK_COMPRESSION_ZSTD", "level: 2"} {
+	for _, fields := range []string{"compression: EVENT_BLOCK_COMPRESSION_ZSTD", "level: 2"} {
 		c, err := loadTestConfig(t, profile(fields))
 		if err != nil {
 			t.Fatal(err)
@@ -278,7 +277,6 @@ func TestEventBlockCompressionReadsEitherFormButNotBoth(t *testing.T) {
 		}
 	}
 	for fields, rule := range map[string]string{
-		"codec: zstd, compression: EVENT_BLOCK_COMPRESSION_ZSTD": "message.oneof",
 		"compression: 99": "enum.defined_only",
 		"compression: EVENT_BLOCK_COMPRESSION_UNSPECIFIED": "enum.not_in",
 	} {
