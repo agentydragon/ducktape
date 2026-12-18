@@ -292,6 +292,7 @@ class Environment:
     # Keep routes reachable through rollback until old watches and handles have drained.
     harness_gateway_access: bool = False
     executor_gateway_access: bool = False
+    harness_gateway_default: bool = False
     harness_gateway_canaries: tuple[str, ...] = ()
     executor_gateway_canaries: tuple[str, ...] = ()
     # Optional StorageClass for both claims owned by a VM Sandbox. If unset, they use the runner
@@ -323,8 +324,8 @@ class Environment:
     harness_inherited_env: Sequence[str] = ("TZDIR",)
 
     def __post_init__(self) -> None:
-        if self.harness_gateway_canaries and not self.harness_gateway_access:
-            raise ValueError("HarnessHost canaries require Runtime gateway access")
+        if (self.harness_gateway_default or self.harness_gateway_canaries) and not self.harness_gateway_access:
+            raise ValueError("HarnessHost routing requires Runtime gateway access")
         if self.executor_gateway_canaries and not self.executor_gateway_access:
             raise ValueError("Executor canaries require Runtime gateway access")
         if self.firecracker_sandboxes and self.vm_resources is None:
