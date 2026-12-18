@@ -6,7 +6,7 @@ Each complete snapshot replaces the local inventory. A disconnect or partial ref
 
 ## Settings
 
-The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing. The legacy report interval controls reconnect delay; the report timeout bounds inventory freshness and Runtime liveness.
+The binary reads a strict settings file from `AGENTPLANE_RUNTIME_GATEWAY_CONFIG_FILE`. The standalone `RuntimeGatewaySettings` message contains the gRPC listener, EnvironmentService target and client TLS, file-backed Runtime mTLS credentials, metrics and health-probe addresses, and optional timing. The reconnect delay applies to watch retries. Assignment freshness and Runtime heartbeat liveness have independent deadlines. A conflicting or regressing generation rejects the entire refresh without extending freshness. Each process keeps generation floors for removed UIDs until restart.
 
 ```yaml
 rpc:
@@ -30,8 +30,9 @@ runner_security:
     ca_file: /run/agentplane/workload-trust/ca.crt
 metrics_bind_address: ":8080"
 health_probe_bind_address: ":8081"
-report_interval: 5s
-report_timeout: 30s
+reconnect_delay: 5s
+assignment_timeout: 30s
+runtime_heartbeat_timeout: 30s
 ```
 
 The listener, EnvironmentService client and Runtime client use the `spiffe://agentplane/runtime-proxy` identity. EnvironmentService must admit that identity to WatchRuntimeAssignments. The Runtime assignment watch remains read-only. The gateway does not call any binding or lifecycle mutation API.

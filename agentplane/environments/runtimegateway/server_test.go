@@ -58,7 +58,7 @@ func TestGatewayListenerRequiresRuntimeProxyCertificate(t *testing.T) {
 	}
 }
 
-func TestSettingsDefaultReportTimingAndRequireAuthenticatedPeers(t *testing.T) {
+func TestSettingsDefaultWatchTimingAndRequireAuthenticatedPeers(t *testing.T) {
 	config := validSettings()
 	if err := protosettings.Validate(config); err != nil {
 		t.Fatal(err)
@@ -67,15 +67,15 @@ func TestSettingsDefaultReportTimingAndRequireAuthenticatedPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.reportInterval != 5*time.Second || got.reportTimeout != 30*time.Second {
-		t.Fatalf("report timing defaults = %s and %s", got.reportInterval, got.reportTimeout)
+	if got.reconnectDelay != 5*time.Second || got.assignmentTimeout != 30*time.Second {
+		t.Fatalf("watch timing defaults = %s and %s", got.reconnectDelay, got.assignmentTimeout)
 	}
 	if got.environmentsTLS.ClientURI != peertls.RuntimeProxyURI || got.runnerSecurity.Mode != peertls.MutualTLS {
 		t.Fatalf("gateway peer identities were not retained: %+v", got)
 	}
 }
 
-func TestSettingsRejectInsecureRuntimeAndReportTiming(t *testing.T) {
+func TestSettingsRejectInsecureRuntimeAndWatchTiming(t *testing.T) {
 	tests := map[string]func(*environmentsconfig.RuntimeGatewaySettings){
 		"insecure runtime": func(s *environmentsconfig.RuntimeGatewaySettings) {
 			s.RunnerSecurity = &peertlsconfig.Security{Transport: &peertlsconfig.Security_Insecure_{Insecure: &peertlsconfig.Security_Insecure{}}}
@@ -83,9 +83,9 @@ func TestSettingsRejectInsecureRuntimeAndReportTiming(t *testing.T) {
 		"wrong caller identity": func(s *environmentsconfig.RuntimeGatewaySettings) {
 			s.EnvironmentsTls.ClientUri = proto.String(peertls.SandboxControllerURI)
 		},
-		"report timeout before interval": func(s *environmentsconfig.RuntimeGatewaySettings) {
-			s.ReportInterval = durationpb.New(10 * time.Second)
-			s.ReportTimeout = durationpb.New(5 * time.Second)
+		"assignment timeout before interval": func(s *environmentsconfig.RuntimeGatewaySettings) {
+			s.ReconnectDelay = durationpb.New(10 * time.Second)
+			s.AssignmentTimeout = durationpb.New(5 * time.Second)
 		},
 	}
 	for name, change := range tests {

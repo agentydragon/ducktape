@@ -23,6 +23,7 @@ from agentplane.environments.testing.environment_service_process import (
     EnvironmentServiceProcess,
     run_environment_service,
 )
+from agentplane.grpc.calls import ServiceError
 from agentplane.net.peertls.config import APP_URI, CENTRAL_SAMPLER_URI, GATEWAY_RUNTIME_PROXY_URI, GATEWAY_SESSIONS_URI
 from agentplane.policy_controller.testing.policy_controller_process import PolicyControllers
 from agentplane.proto import session_pb2
@@ -85,6 +86,7 @@ class TestGatewayContinuity:
         async with run_environment_service(
             api_server.kubeconfig,
             gateway_service.policy_controller,
+            assignment_timeout_s=8,
             caller_uri=APP_URI,
             environment_runtime_ca=gateway_service.environment_service.ca,
             runtime_proxy_executor_callers=(CENTRAL_SAMPLER_URI,),
@@ -287,6 +289,24 @@ class TestGatewayContinuity:
                 resumed.cancel()
 
             await gateway_service.environment_service.restart(while_stopped=check_environment_a_gap)
+
+            async def check_expired_peer() -> None:
+                # A healthy Runtime cannot keep a disconnected replica's inventory fresh.
+                async with asyncio.timeout(15):
+                    while True:
+                        try:
+                            await gateway_b_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                        except ServiceError as exc:
+                            if exc.code != grpc.StatusCode.UNAVAILABLE:
+                                raise
+                            break
+                        await asyncio.sleep(0.2)
+                await gateway_a_runner.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
+                replacement = await resume(executor_a)
+                replacement.cancel()
+
+            await sibling_environment_service.restart(while_stopped=check_expired_peer)
+            await sibling_environment_service.wait_for_runner(gateway_b_client, sandbox)
             opened.cancel()
             await gateway_service.environment_service.wait_for_runner(gateway_a_client, sandbox)
             await check_runtime(gateway_a_runner)
@@ -344,6 +364,15 @@ class TestGatewayContinuity:
                 assert await fresh.read_to_exit(executor_a) == b"fresh"
             assert len(fresh_marker.read_text().splitlines()) == 1
             resumed.cancel()
+
+        await runner.restart()
+        await sibling_environment_service.wait_for_runner(gateway_b_client, sandbox)
+        new_boot = (await gateway_a_runner.status()).environment_runtime_boot_id
+        assert new_boot
+        assert new_boot != boot_id
+        assert (await gateway_b_runner.status()).environment_runtime_boot_id == new_boot
+        for peer in (gateway_a_runner, gateway_b_runner):
+            await peer.list_sessions(expected_incarnation_uid=sandbox.pod_uid)
 
 
 if __name__ == "__main__":
