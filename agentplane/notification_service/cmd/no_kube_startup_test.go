@@ -56,7 +56,6 @@ func TestRunServesAuthenticatedNotificationsWithoutKubernetes(t *testing.T) {
 			Host: proto.String("127.0.0.1"), HttpPort: proto.Int32(0),
 			Rpc:               spiffeListener(grpcAddressFD, serving),
 			SessionDispatcher: sessionDispatcher,
-			PolicyService:     policyServiceSettings(policy.Peer()),
 		},
 		databaseURL: noKubeTestDatabase.URL,
 	}

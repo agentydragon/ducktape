@@ -19,8 +19,7 @@ failures. Both providers require a Dispatcher with streaming support.
 `:service_image` contains `notification-service`, which applies
 [Goose migrations](../postgres/migrate/README.md) before opening listeners or starting workers.
 The startup probe waits for initialization. For migration-only startup, pass `--migrate-only` with `AGENTPLANE_NOTIFICATIONS_DATABASE_URL`.
-Serving needs a PostgreSQL database, Dispatcher and PolicyService endpoints with client TLS.
-PolicyService supplies live workload credential resolution and Identity attribution. Verify an Action
+Serving needs a PostgreSQL database and a Dispatcher endpoint with client TLS. Verify an Action
 subscription through a newly opened harness after rollout.
 
 Replicas use the environment's rolling profile: existing replicas keep accepting webhooks and serving requests
