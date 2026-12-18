@@ -2469,7 +2469,6 @@ lean_library(
         ":operations_constant_call_placement",
         ":operations_lexical_exchange",
         ":operations_stable_projection_audit",
-        "//devinfra/js/debundle/lean:corejs_constant_call_swap",
     ],
 )
 
@@ -4207,7 +4206,9 @@ lean_library(
         "//devinfra/js/debundle/lean:corejs_cell_assignment",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean:corejs_machine_call",
+        "//devinfra/js/debundle/lean:corejs_machine_expression",
         "//devinfra/js/debundle/lean:corejs_primitive_literal",
+        "//devinfra/js/debundle/lean:corejs_suspending_fuel",
     ],
 )
 
@@ -5096,7 +5097,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.SharedPrefix.assignBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.assignReadBudget",
         "EsmSplit.Approaches.Operations.SharedPrefix.callBudget",
-        "EsmSplit.Approaches.Operations.SharedPrefix.ConstantCallee.dispatch",
+        "EsmSplit.Approaches.Operations.SharedPrefix.Callee.step",
         "EsmSplit.Approaches.Operations.SharedPrefix.aliasInitializer",
         "EsmSplit.Approaches.Operations.MachinePrefix.checkBudget?",
         "EsmSplit.Approaches.Operations.SharedPrefix.lexical",

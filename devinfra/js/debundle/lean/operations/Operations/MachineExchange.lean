@@ -352,23 +352,17 @@ def Framed.effect (x : Framed a s) (enough : x.threshold ≤ n+8) : LocalEffect 
   ⟨x.reads, x.cell, x.value, x.escape, fun t agree heap => by
     rw [x.step _ t agree heap, ite_eq_right (Nat.not_lt.mpr enough)]⟩
 
-/-- Only the callee cell and its closure object are read. The numeric result cannot
-introduce any new object into the destination. -/
-@[expose] def Framed.constantCall {ready : State w₀} {env f} (c : SharedPrefix.ConstantCallee ready env f)
-    {dst x} (target : env.vars.lookup x = some dst) (i : Nat) (s : State w)
-    (live : s.cellAt c.src = ready.cellAt c.src) (found : s.objAt c.fn = some c.obj) :
-    Framed (i, .decl .const x (.call (.var f) []), env) s :=
-  ⟨[c.src], dst, .num c.value, 13, fun _ h => by contradiction, by
+/-- The call reads its closure and the cells in the checked return expression. -/
+@[expose] def Framed.constantCall {ready : State u} {env f} (c : SharedPrefix.Callee ready env f)
+    {dst x} (target : env.vars.lookup x = some dst) (id : Nat) (s : State w)
+    (same : MachineProjection.Preserves ready (c.src :: c.summary.cells) s) (found : s.objAt c.fn = some c.obj) :
+    Framed (id, .decl .const x (.call (.var f) []), env) s :=
+  ⟨c.src :: c.summary.cells, dst, c.summary.value, c.summary.cost+12, fun a h => (c.primitive a h).elim, by
     intro fuel t agree heap
-    have cell := (agree c.src (by simp)).trans (live.trans c.cell)
-    have obj : t.objAt c.fn = some c.obj := by
-      change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
-      rw [heap]
-      exact found
-    have run := SharedPrefix.callBudget (s := {t with region := i+1})
-      (cost := 7) (by decide) c.linked cell (c.dispatch obj) x fuel
-    simp only [LinkedUnit.id, LinkedUnit.env, LinkedUnit.stmt, CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
-    by_cases low : fuel < 13 <;> simp only [low, ↓reduceIte] <;> rfl⟩
+    apply c.step target id fuel (fun a mem => (agree a mem).trans (same a mem))
+    change (t.heap[c.fn.region]?).bind (·[c.fn.index]?) = _
+    rw [heap]
+    exact found⟩
 
 /-- Assignment observes the entire destination binding. Lexical initialization
 does not read its previous value. Both execute at the original machine fuel. -/
@@ -451,11 +445,12 @@ def framed? (contract : MachineProjection.Contract w) (s : State w) :
 supplies the actual machine step once the budget clears its threshold. -/
 private def constantEffect? (n : Nat) (s : State w) : (u : LinkedUnit) → Option (LocalEffect u n s)
   | (id, .decl .const x (.call (.var f) []), env) => do
-    let c ← SharedPrefix.constantCallee? s env f
+    let c ← SharedPrefix.callee? s env f
     let ⟨dest, target⟩ ← (env.vars.lookup x).attach
     guard (dest != c.src)
-    if enough : 8 ≤ n then
-      return (Framed.constantCall c target id s rfl c.found).effect (by change 13 ≤ n+8; omega)
+    guard (8 ≤ n)
+    if enough : c.summary.cost+12 ≤ n+8 then
+      return (Framed.constantCall c target id s (fun _ _ => rfl) c.found).effect enough
     else none
   | _ => none
 

@@ -194,29 +194,49 @@ def lexicalValue? (s : State World.probe) (id : Nat) {env : Env} {kind : DeclKin
       refine lexical (s := linkState w d s) (id := id) (v := v) lex resolved.bound k ?_
       exact resolved.source.declaration hv w d id kind x k⟩
 
+/-- Resolve the return expression in the scope actually entered by the closure. -/
+structure Callee (s : State u) (env : Env) (f : Name) extends SharedPrefix.ReturnCallee s env f where
+  summary : MachineProjection.Intrinsic [] s {closed with this := .undef} body
+  primitive : ∀ a, summary.value ≠ .obj a
+
+def callee? (s : State u) (env : Env) (f : Name) : Option (Callee s env f) := do
+  let c ← SharedPrefix.returnCallee? s env f
+  let summary ← MachineProjection.intrinsic? [] s {c.closed with this := .undef} c.body
+  if h : (summary.value matches .obj _) = false then
+    return ⟨c, summary, fun a eq => by rw [eq] at h; contradiction⟩
+  else none
+
+/-- Replay this call in any store that preserves the closure and all reached cells. -/
+theorem Callee.step {ready : State u} {env f} (c : Callee ready env f) {s : State w}
+    {dest x} (target : env.vars.lookup x = some dest) (id fuel : Nat)
+    (same : MachineProjection.Preserves ready (c.src :: c.summary.cells) s) (obj : s.objAt c.fn = some c.obj) :
+    inRegion id (Machine.execStmt fuel env (.decl .const x (.call (.var f) []))) s =
+      if fuel < c.summary.cost+12 then .fuel else .ok .normal {s.assign dest c.summary.value with region := 0} := by
+  let active := {s with region := id+1}
+  have read := c.summary.derivation.read (s := active) (by simp [StableIntrinsic.Worlds])
+    (fun a mem => same a (List.mem_cons_of_mem _ mem))
+  have run := callBudget (s := active) (cost := c.summary.cost+6) (by omega)
+    c.linked ((same _ List.mem_cons_self).trans c.cell)
+    (returnCall obj c.plain c.code c.argsFree c.targetFree read) x fuel
+  dsimp only [active] at run
+  simp only [CoreJS.inRegion, modifyState, M.bind_apply, run, initVar, target]
+  by_cases low : fuel < c.summary.cost+12 <;> simp only [low, ↓reduceIte] <;> rfl
+
 def step? (s : State World.probe) (n id : Nat) (env : Env) (x : Name) (e : Expr) :
     Option {next // Step s n id env (.decl .const x e) next} := do
   match he : e with
   | .call (.var f) [] =>
-    match bound : env.vars.lookup x with
-    | none => none
-    | some dest =>
-      let write := fun v => {s.assign dest v with region := 0}
-      do
-        let c ← constantCallee? s env f
-        if enough : 8 ≤ n then
-          return ⟨write (.num c.value), by
-            intro w d k h
-            rw [he, ite_eq_right (show ¬ k < 2 by omega)]
-            let t := {linkState w d s with region := id + 1}
-            have call := callBudget (s := t) (cost := 7) (by decide) c.linked c.cell (c.dispatch c.found) x (k+2)
-            rw [ite_eq_right (by omega)] at call
-            unfold CoreJS.inRegion
-            simp only [M.bind_apply, modifyState]
-            rw [call]
-            simp only [initVar, bound]
-            rfl⟩
-        else none
+    do
+      let c ← callee? s env f
+      let ⟨dest, bound⟩ ← (env.vars.lookup x).attach
+      guard (8 ≤ n)
+      if enough : c.summary.cost+12 ≤ n+8 then
+        return ⟨{s.assign dest c.summary.value with region := 0}, by
+          intro w d k h
+          rw [he, c.step (s := linkState w d s) bound id (k+2) (fun _ _ => rfl) c.found,
+            ite_eq_right (by omega), ite_eq_right (by omega)]
+          rfl⟩
+      else none
   | _ => do
     let resolved ← resolve? env x e
     let ⟨next, _, run⟩ ← lexicalValue? s id (kind := .const) (by decide) resolved

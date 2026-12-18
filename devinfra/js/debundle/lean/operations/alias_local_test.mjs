@@ -36,3 +36,15 @@ test("a marker computed from the call result must stay after the call", async ()
   assert.deepEqual({ ...(await import(entry)) }, { copy: 1, marker: 6 });
   assert.match(verdict.reason, /import cycle|cannot exchange/);
 });
+
+test("a startup call reads its initialized capture across an independent move", async () => {
+  const { entry, importOutput } = runSpec("alias_local/snapshot", { config: "values.yaml", flags: ["--renames=off"] });
+  for (const api of [await import(entry), await importOutput()]) {
+    assert.deepEqual([api.root, api.copy, api.make(), api.marker], [6, 8, 8, 10]);
+  }
+  assert.equal((await importOutput("main/values.mjs")).marker, 10);
+});
+
+test("moving the call before its captured var would publish NaN as the snapshot", () => {
+  runSpec("alias_local/snapshot", { config: "snapshot.yaml", flags: ["--renames=off"], expected: 1 });
+});

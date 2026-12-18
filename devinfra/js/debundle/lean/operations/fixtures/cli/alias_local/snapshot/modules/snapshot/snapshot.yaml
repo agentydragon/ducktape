@@ -1,0 +1,3 @@
+members:
+  - selector: { binding: { name: make } }
+  - selector: { binding: { name: copy } }
