@@ -6045,6 +6045,16 @@ lean_proof_test(
 )
 
 executable_test(
+    name = "scalar_joined_queue_test",
+    src = "Operations/ScalarJoinedQueueTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_scalar_joined",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
     name = "scalar_tree_test",
     src = "Operations/ScalarTreeTest.lean",
     module_system = True,
