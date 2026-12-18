@@ -47,8 +47,6 @@ var (
 	ErrNotFound = errors.New("resource not found or not owned by this account")
 	// ErrIdempotencyKeyReused is a creation key that already names a subscription made with other arguments.
 	ErrIdempotencyKeyReused = errors.New("idempotency key already names another subscription")
-	// ErrVersionChanged is a renewal of a subscription whose version moved on, or that is cancelled.
-	ErrVersionChanged = errors.New("subscription version changed or subscription cancelled")
 )
 
 // Quota names a limit in Quotas.
