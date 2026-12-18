@@ -445,8 +445,8 @@ data:
             - /agentplane.egress.EgressRules/
           upstream: egress-admin.agentplane-staging.svc.cluster.local:8081
           transport:
-            mode: tls_connect
-            server_uri: spiffe://agentplane/egress-proxy
+            tls_connect:
+              server_uri: spiffe://agentplane/egress-proxy
     listen_address: 127.0.0.1:3128
     readiness_listen_address: 0.0.0.0:3129
     read_header_timeout: 30s

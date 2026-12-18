@@ -127,7 +127,7 @@ async def workload_actions(
                     "actions": PlatformRoute(
                         service_prefixes=["/agentplane.action_service.ActionService/"],
                         upstream=target,
-                        transport=RouteTransport(mode="tls_connect", server_uri=ACTIONS_URI),
+                        transport=RouteTransport(tls_connect=RouteTransport.TlsConnect(server_uri=ACTIONS_URI)),
                     )
                 },
             )

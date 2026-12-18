@@ -105,7 +105,7 @@ async def route_channel(
         "control": PlatformRoute(
             service_prefixes=["/test.Echo/"],
             upstream=f"127.0.0.1:{port}",
-            transport=RouteTransport(mode="plaintext", token_file=str(token_file)),
+            transport=RouteTransport(plaintext=RouteTransport.Plaintext(token_file=str(token_file))),
         )
     }
     async with (

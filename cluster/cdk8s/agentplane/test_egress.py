@@ -309,13 +309,13 @@ def test_managed_cli_service_origins_use_svid_routes(staging_manifests: list[dic
     for route in history_configured:
         assert route["service_prefixes"] == ["/agentplane.history_service.HistoryService/"]
         assert route["upstream"] == history.authority
-        assert route["transport"] == {"mode": "tls_connect", "server_uri": HISTORY_SERVICE_URI}
+        assert route["transport"] == {"tls_connect": {"server_uri": HISTORY_SERVICE_URI}}
 
     assert environments_configured
     for route in environments_configured:
         assert route["service_prefixes"] == ["/agentplane.environments.v1.EnvironmentService/"]
         assert route["upstream"] == environments.authority
-        assert route["transport"] == {"mode": "tls_connect", "server_uri": SANDBOX_CONTROLLER_URI}
+        assert route["transport"] == {"tls_connect": {"server_uri": SANDBOX_CONTROLLER_URI}}
 
     pod_template = find_resource(staging_manifests, "EnvironmentTemplate", "environment-tools")
     pod_runner = one(
