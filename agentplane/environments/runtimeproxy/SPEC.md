@@ -128,12 +128,4 @@ opens Executor sessions there and keeps the same transport for operations on the
 Both clients verify the Runtime proxy SVID. They do not retry a failed RPC on another route.
 Both clients dial the configured Runtime gateway address.
 
-Environments owns lifecycle calls and binding observation. The gateway checks the current
-assignment through GetRuntimeAssignment on every call using its RuntimeProxy SVID. It never
-establishes a binding. Only the App receives comparisons.
-
-To diagnose availability, refresh **Sandboxes → Runtime assignments** across multiple
-report intervals. Require fresh synchronized reports from every Runtime gateway replica.
-For a serving target, check CONNECTED at the
-same generation, incarnation, endpoint, peer and accepted boot. An empty assignment list
-or missing report is insufficient evidence.
+Environments owns lifecycle calls and binding observation. The gateway admits calls from its [bounded local assignment snapshot](../runtimegateway/SPEC.md). It never establishes a binding.

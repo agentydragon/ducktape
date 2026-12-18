@@ -19,7 +19,7 @@ that configuration before rolling back to an image that cannot decode it.
 the App has no raw-proxy grant. The Sessions binary serves neither EnvironmentService nor the proxy
 and Executor, and starts no direct Runtime watches.
 
-The standalone [Runtime Gateway](runtimegateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments and reports authenticated observations through EnvironmentService. Its image is `agentplane-runtime-gateway`.
+The standalone [Runtime Gateway](runtimegateway/SPEC.md) serves HarnessHost and Executor. It watches Runtime assignments through EnvironmentService and authenticates Runtime connections locally. Its image is `agentplane-runtime-gateway`.
 
 Reconciles each Sandbox, a row of the Environments database, into retained state and optional workspace
 PVCs and, while running as the `Identity` its spec names, one Pod or KubeVirt VM from the template it names.

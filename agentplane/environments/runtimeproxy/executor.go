@@ -30,7 +30,7 @@ func (s *executorServer) executionConnection(
 		scope.GetSessionId() == "" || len(scope.GetSessionId()) > 128 {
 		return nil, nil, nil, status.Error(codes.InvalidArgument, "destination UID, expected incarnation and Session ID are required")
 	}
-	connection, err := g.executionRoute(ctx, scope, newSession)
+	connection, err := g.executionRoute(scope, newSession)
 	if err != nil {
 		return nil, nil, nil, executionEnvironmentStatus(err)
 	}
@@ -163,9 +163,9 @@ func (s *executorServer) CloseFile(ctx context.Context, request *executorpb.Clos
 
 var _ executorpb.ExecutorServer = (*executorServer)(nil)
 
-func (g *Gateway) executionRoute(ctx context.Context, scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
+func (g *Gateway) executionRoute(scope *executorpb.ExecutionScope, newSession bool) (*runtimeConnection, error) {
 	uid := scope.GetDestination().GetTarget().GetUid()
-	c, err := g.gatewayConnection(ctx, uid, "", !newSession)
+	c, err := g.observer.admit(uid, "", !newSession)
 	if err == nil && scope.GetExpectedIncarnationUid() != "" && scope.GetExpectedIncarnationUid() != c.podUID {
 		return nil, incarnationChanged(uid, c.podUID)
 	}

@@ -2,14 +2,11 @@ package runtimegateway
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
-	"sync/atomic"
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
@@ -31,18 +28,13 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
-const reportVersion = "runtime-gateway/shadow-v1"
-
 // Server observes assigned Runtimes and serves HarnessHost and Executor calls.
 type Server struct {
-	config           *environmentsconfig.RuntimeGatewaySettings
-	runtime          settings
-	observer         *runtimeproxy.AssignmentObserver
-	rpc              *grpc.Server
-	health           *health.Server
-	acknowledged     atomic.Bool
-	streamGeneration atomic.Uint64
-	replicaID        string
+	config   *environmentsconfig.RuntimeGatewaySettings
+	runtime  settings
+	observer *runtimeproxy.AssignmentObserver
+	rpc      *grpc.Server
+	health   *health.Server
 }
 
 func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
@@ -68,7 +60,7 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 		return nil, err
 	}
 	s := &Server{config: config, runtime: validated, observer: observer}
-	proxy := runtimeproxy.NewGatewayProxy(observer, s.lookup)
+	proxy := runtimeproxy.NewGatewayProxy(observer)
 	methods, err := proxy.Methods()
 	if err != nil {
 		return nil, err
@@ -84,38 +76,14 @@ func New(config *environmentsconfig.RuntimeGatewaySettings) (*Server, error) {
 	healthServer.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(rpc, healthServer)
 
-	hostname, err := os.Hostname()
-	if err != nil || hostname == "" {
-		hostname = "runtime-gateway"
-	}
-	s.rpc, s.health, s.replicaID = rpc, healthServer, hostname+"-"+randomID()
+	s.rpc, s.health = rpc, healthServer
 	return s, nil
 }
 
-func (s *Server) lookup(ctx context.Context, uid string) (*environmentpb.RuntimeAssignment, error) {
-	if err := s.Check(); err != nil {
-		return nil, err
-	}
-	conn, err := s.environmentsConnection()
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	result, err := environmentpb.NewEnvironmentServiceClient(conn).GetRuntimeAssignment(ctx, &environmentpb.GetRuntimeAssignmentRequest{EnvironmentUid: uid})
-	return result.GetAssignment(), err
-}
-
-func randomID() string {
-	return rand.Text()
-}
-
-// Check reports readiness after assignment synchronization and one acknowledged report.
+// Check uses the same freshness bound as admission.
 func (s *Server) Check() error {
 	if !s.observer.Synchronized() {
 		return errors.New("Runtime assignment watch is not synchronized")
-	}
-	if !s.acknowledged.Load() {
-		return errors.New("Runtime observation report is not acknowledged")
 	}
 	return nil
 }
@@ -144,7 +112,6 @@ func (s *Server) Start(ctx context.Context) error {
 	group.Go(func() error { return serveHTTP(ctx, metricsListener, metrics) })
 	group.Go(func() error { return serveHTTP(ctx, healthListener, probes) })
 	group.Go(func() error { return s.watchAssignments(ctx) })
-	group.Go(func() error { return s.report(ctx) })
 	group.Go(func() error { return s.updateHealth(ctx) })
 
 	stopped := make(chan struct{})
@@ -171,72 +138,32 @@ func (s *Server) Start(ctx context.Context) error {
 }
 
 func (s *Server) watchAssignments(ctx context.Context) error {
+	conn, err := s.environmentsConnection()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	client := environmentpb.NewEnvironmentServiceClient(conn)
 	for ctx.Err() == nil {
-		if err := s.watchOnce(ctx); err != nil && ctx.Err() == nil {
+		if err := s.watchOnce(ctx, client); err != nil && ctx.Err() == nil {
 			slog.Warn("Runtime gateway assignment watch interrupted", "error", err)
 		}
 		if !wait(ctx, s.runtime.reportInterval) {
-			return nil
+			break
 		}
 	}
 	return nil
 }
 
-func (s *Server) watchOnce(ctx context.Context) error {
-	connection, err := s.environmentsConnection()
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
-	watch, err := environmentpb.NewEnvironmentServiceClient(connection).WatchRuntimeAssignments(ctx, &emptypb.Empty{})
+func (s *Server) watchOnce(ctx context.Context, client environmentpb.EnvironmentServiceClient) error {
+	// Cancel a stalled Recv on timeout without closing the channel or the Runtime workers.
+	streamCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watch, err := client.WatchRuntimeAssignments(streamCtx, &emptypb.Empty{})
 	if err != nil {
 		return err
 	}
 	return s.observer.Follow(ctx, watch.Recv)
-}
-
-func (s *Server) report(ctx context.Context) error {
-	for ctx.Err() == nil {
-		s.acknowledged.Store(false)
-		if err := s.reportOnce(ctx); err != nil && ctx.Err() == nil {
-			slog.Warn("Runtime gateway report stream interrupted", "error", err)
-		}
-		if !wait(ctx, s.runtime.reportInterval) {
-			return nil
-		}
-	}
-	return nil
-}
-
-func (s *Server) reportOnce(ctx context.Context) error {
-	connection, err := s.environmentsConnection()
-	if err != nil {
-		return err
-	}
-	defer connection.Close()
-	streamCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stream, err := environmentpb.NewRuntimeObservationServiceClient(connection).ReportRuntimeObservations(streamCtx)
-	if err != nil {
-		return err
-	}
-	generation := s.streamGeneration.Add(1)
-	for {
-		timeout := time.AfterFunc(s.runtime.reportTimeout, cancel)
-		frame := s.observer.Report(s.replicaID, reportVersion, generation)
-		err = stream.Send(frame)
-		if err == nil {
-			_, err = stream.Recv()
-		}
-		timeout.Stop()
-		if err != nil {
-			return err
-		}
-		s.acknowledged.Store(true)
-		if !wait(ctx, s.runtime.reportInterval) {
-			return nil
-		}
-	}
 }
 
 func (s *Server) environmentsConnection() (*grpc.ClientConn, error) {

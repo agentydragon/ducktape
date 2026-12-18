@@ -5,7 +5,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +21,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // AssignmentObserverConfig bounds authenticated Runtime observations driven only by the
@@ -40,19 +38,16 @@ type assignmentWorker struct {
 	done       chan struct{}
 }
 
-// AssignmentObserver observes the endpoints in complete EnvironmentService snapshots. Reports
-// are diagnostic evidence only; assignment admission and incarnation binding remain controller-owned.
+// AssignmentObserver observes the endpoints in complete EnvironmentService snapshots.
 type AssignmentObserver struct {
 	config AssignmentObserverConfig
 
-	mu            sync.Mutex
-	assignments   map[string]*environmentpb.RuntimeAssignment
-	observations  map[string]*environmentpb.RuntimeObservation
-	live          map[string]*runtimeConnection
-	workers       map[string]assignmentWorker
-	synchronized  bool
-	workerToken   uint64
-	connectionGen uint64
+	mu          sync.Mutex
+	assignments map[string]*environmentpb.RuntimeAssignment
+	live        map[string]*runtimeConnection
+	workers     map[string]assignmentWorker
+	expires     time.Time
+	workerToken uint64
 }
 
 func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver, error) {
@@ -74,19 +69,13 @@ func NewAssignmentObserver(config AssignmentObserverConfig) (*AssignmentObserver
 	}
 	return &AssignmentObserver{
 		config: config, live: make(map[string]*runtimeConnection), assignments: make(map[string]*environmentpb.RuntimeAssignment),
-		observations: make(map[string]*environmentpb.RuntimeObservation), workers: make(map[string]assignmentWorker),
+		workers: make(map[string]assignmentWorker),
 	}, nil
 }
 
 // Follow stages full replacement snapshots and keeps the last complete set while disconnected.
 // recv is the Recv method of WatchRuntimeAssignments. A failed or truncated snapshot is never applied.
 func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) error {
-	defer func() {
-		o.mu.Lock()
-		o.synchronized = false
-		o.mu.Unlock()
-	}()
-
 	staged := make(map[string]*environmentpb.RuntimeAssignment)
 	deadline := time.Now().Add(o.config.LivenessTimeout)
 	for {
@@ -123,34 +112,11 @@ func (o *AssignmentObserver) Follow(ctx context.Context, recv func() (*environme
 	}
 }
 
-// Report returns the full current observation set for one authenticated report stream.
-func (o *AssignmentObserver) Report(replicaID, version string, streamGeneration uint64) *environmentpb.RuntimeReport {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-
-	assignments := make([]string, 0, len(o.assignments))
-	for uid := range o.assignments {
-		assignments = append(assignments, uid)
-	}
-	sort.Strings(assignments)
-	report := &environmentpb.RuntimeReport{
-		ReplicaId: replicaID, Version: version, StreamGeneration: streamGeneration, Synchronized: o.synchronized,
-		Observations: make([]*environmentpb.RuntimeObservation, 0, len(assignments)),
-	}
-	for _, uid := range assignments {
-		observation := o.observations[uid]
-		if observation == nil {
-			observation = unavailableObservation(o.assignments[uid])
-		}
-		report.Observations = append(report.Observations, proto.Clone(observation).(*environmentpb.RuntimeObservation))
-	}
-	return report
-}
-
+// Synchronized remains true across brief outages, bounded by the last complete snapshot.
 func (o *AssignmentObserver) Synchronized() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.synchronized
+	return time.Now().Before(o.expires)
 }
 
 // Close fences callbacks, cancels each observer and waits for its stream to end.
@@ -162,7 +128,7 @@ func (o *AssignmentObserver) Close() {
 		worker.cancel()
 		workers = append(workers, worker)
 	}
-	o.synchronized = false
+	o.expires = time.Time{}
 	o.mu.Unlock()
 	for _, worker := range workers {
 		<-worker.done
@@ -175,7 +141,6 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 	for uid, worker := range o.workers {
 		// An admission-only transition must not cancel a held session.
 		if next := assignments[uid]; sameRuntime(worker.assignment, next) {
-			o.observations[uid].AssignmentGeneration = next.Generation
 			continue
 		}
 		worker.cancel()
@@ -183,18 +148,7 @@ func (o *AssignmentObserver) replaceSnapshot(ctx context.Context, assignments ma
 		stopping = append(stopping, worker)
 	}
 	o.assignments = assignments
-	o.synchronized = true
-	for uid := range o.observations {
-		if assignments[uid] == nil {
-			delete(o.observations, uid)
-		}
-	}
-	for uid, assignment := range assignments {
-		if _, active := o.workers[uid]; active {
-			continue
-		}
-		o.observations[uid] = unavailableObservation(assignment)
-	}
+	o.expires = time.Now().Add(o.config.LivenessTimeout)
 	o.mu.Unlock()
 
 	for _, worker := range stopping {
@@ -244,36 +198,13 @@ func assignmentCanBeObserved(assignment *environmentpb.RuntimeAssignment) bool {
 	}
 }
 
-func unavailableObservation(assignment *environmentpb.RuntimeAssignment) *environmentpb.RuntimeObservation {
-	observation := &environmentpb.RuntimeObservation{
-		EnvironmentUid: assignment.GetEnvironmentUid(), AssignmentGeneration: assignment.GetGeneration(),
-		State: environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_UNAVAILABLE,
-	}
-	if assignmentCanBeObserved(assignment) {
-		observation.IncarnationUid = assignment.GetIncarnationUid()
-		observation.Endpoint = net.JoinHostPort(assignment.GetHost(), strconv.Itoa(int(assignment.GetPort())))
-		observation.PeerUri = assignment.GetExpectedPeerUri()
-	}
-	return observation
-}
-
 func (o *AssignmentObserver) runWorker(ctx context.Context, uid string, worker assignmentWorker) {
 	defer close(worker.done)
 	for ctx.Err() == nil {
-		connectionGeneration := o.nextConnectionGeneration()
-		observation := unavailableObservation(worker.assignment)
-		observation.ConnectionGeneration = connectionGeneration
-		o.setObservation(uid, worker.token, observation)
-		err := o.observe(ctx, worker.assignment, worker.token, connectionGeneration)
+		_ = o.observe(ctx, worker.assignment, worker.token)
 		if ctx.Err() != nil {
 			return
 		}
-		observation = unavailableObservation(worker.assignment)
-		observation.ConnectionGeneration = connectionGeneration
-		if err != nil {
-			observation.State = observationErrorState(err)
-		}
-		o.setObservation(uid, worker.token, observation)
 		timer := time.NewTimer(o.config.ReconnectDelay)
 		select {
 		case <-ctx.Done():
@@ -284,7 +215,7 @@ func (o *AssignmentObserver) runWorker(ctx context.Context, uid string, worker a
 	}
 }
 
-func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmentpb.RuntimeAssignment, token, connectionGeneration uint64) error {
+func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmentpb.RuntimeAssignment, token uint64) error {
 	target := net.JoinHostPort(assignment.GetHost(), strconv.Itoa(int(assignment.GetPort())))
 	credentials, err := o.config.RunnerSecurity.ClientCredentials(assignment.GetExpectedPeerUri())
 	if err != nil {
@@ -325,11 +256,6 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 				return status.Error(codes.Aborted, "Environment Runtime boot changed")
 			}
 			observedBootID = response.GetEnvironmentRuntimeBootId()
-			observation := unavailableObservation(assignment)
-			observation.ConnectionGeneration = connectionGeneration
-			observation.BootId = observedBootID
-			observation.LastContact = timestamppb.Now()
-			observation.State = environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_CONNECTED
 			o.mu.Lock()
 			defer o.mu.Unlock()
 			uid := assignment.EnvironmentUid
@@ -341,53 +267,21 @@ func (o *AssignmentObserver) observe(ctx context.Context, assignment *environmen
 				live = authenticatedConnection(conn, dest, observedBootID, nil)
 				o.live[uid] = live
 			}
-			observation.AssignmentGeneration = o.assignments[uid].Generation
-			o.observations[uid] = observation
 			return nil
 		})
-}
-
-func observationErrorState(err error) environmentpb.RuntimeConnectionState {
-	switch status.Code(err) {
-	case codes.Unauthenticated, codes.PermissionDenied:
-		return environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_AUTHENTICATION_FAILED
-	case codes.InvalidArgument:
-		return environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_INVALID_IDENTITY
-	case codes.Aborted:
-		return environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_BOOT_CHANGED
-	default:
-		return environmentpb.RuntimeConnectionState_RUNTIME_CONNECTION_STATE_DIAL_FAILED
-	}
-}
-
-func (o *AssignmentObserver) nextConnectionGeneration() uint64 {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.connectionGen++
-	return o.connectionGen
-}
-
-func (o *AssignmentObserver) setObservation(uid string, token uint64, observation *environmentpb.RuntimeObservation) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	worker, current := o.workers[uid]
-	if current && worker.token == token {
-		observation.AssignmentGeneration = o.assignments[uid].Generation
-		o.observations[uid] = observation
-	}
 }
 
 func sameRuntime(a, b *environmentpb.RuntimeAssignment) bool {
 	return assignmentCanBeObserved(b) && a.EnvironmentUid == b.EnvironmentUid && a.EnvironmentName == b.EnvironmentName && a.IncarnationUid == b.IncarnationUid && a.ExpectedPeerUri == b.ExpectedPeerUri && a.Host == b.Host && a.Port == b.Port && a.AcceptedBootId == b.AcceptedBootId
 }
 
-// Revalidate the current row before taking a reference to the watched connection.
-// The controller can withdraw an assignment before this replica receives its watch update.
-func (o *AssignmentObserver) admit(a *environmentpb.RuntimeAssignment, uid, expected string, held bool) (*runtimeConnection, error) {
+// Admission and snapshot replacement share one lock. A disconnect never extends freshness.
+func (o *AssignmentObserver) admit(uid, expected string, held bool) (*runtimeConnection, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	a := o.assignments[uid]
 	c := o.live[uid]
-	if !o.synchronized || a == nil || a.EnvironmentUid != uid || !proto.Equal(a, o.assignments[uid]) || c == nil || !matchesEndpoint(a, c.destination) || a.AcceptedBootId != c.bootID ||
+	if !time.Now().Before(o.expires) || a == nil || a.EnvironmentUid != uid || c == nil || !matchesEndpoint(a, c.destination) || a.AcceptedBootId != c.bootID ||
 		(a.Admission != environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_SERVING && !(held && a.Admission == environmentpb.RuntimeAdmission_RUNTIME_ADMISSION_DRAINING)) {
 		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
 	}
@@ -395,18 +289,6 @@ func (o *AssignmentObserver) admit(a *environmentpb.RuntimeAssignment, uid, expe
 		return nil, status.Error(codes.Aborted, "Runtime incarnation changed")
 	}
 	return c, nil
-}
-
-type AssignmentLookup func(context.Context, string) (*environmentpb.RuntimeAssignment, error)
-
-func (g *Gateway) gatewayConnection(ctx context.Context, uid, expected string, held bool) (*runtimeConnection, error) {
-	ctx, cancel := context.WithTimeout(ctx, g.timeout)
-	defer cancel()
-	a, err := g.lookup(ctx, uid)
-	if err != nil {
-		return nil, environmentUnavailable(executorpb.ExecutionEnvironmentFailure_STATE_CONTROL_ROUTE_UNAVAILABLE)
-	}
-	return g.observer.admit(a, uid, expected, held)
 }
 
 func receiveAssignmentFrame(timeout time.Duration, recv func() (*environmentpb.WatchRuntimeAssignmentsResponse, error)) (*environmentpb.WatchRuntimeAssignmentsResponse, error) {
