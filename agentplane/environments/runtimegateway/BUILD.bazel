@@ -19,6 +19,7 @@ go_library(
         "//agentplane/net/peertls",
         "//agentplane/observability",
         "//agentplane/protosettings",
+        "@com_github_prometheus_client_golang//prometheus",
         "@com_github_prometheus_client_golang//prometheus/promhttp",
         "@org_golang_google_grpc//:grpc",
         "@org_golang_google_grpc//health",

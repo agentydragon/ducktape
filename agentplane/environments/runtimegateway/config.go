@@ -9,15 +9,16 @@ import (
 )
 
 const (
-	defaultReportInterval = 5 * time.Second
-	defaultReportTimeout  = 30 * time.Second
+	defaultReconnectDelay    = 5 * time.Second
+	defaultAssignmentTimeout = 30 * time.Second
 )
 
 type settings struct {
-	environmentsTLS *peertls.ClientTLS
-	runnerSecurity  peertls.Security
-	reportInterval  time.Duration
-	reportTimeout   time.Duration
+	environmentsTLS         *peertls.ClientTLS
+	runnerSecurity          peertls.Security
+	reconnectDelay          time.Duration
+	assignmentTimeout       time.Duration
+	runtimeHeartbeatTimeout time.Duration
 }
 
 func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settings, error) {
@@ -38,19 +39,26 @@ func validateSettings(config *environmentsconfig.RuntimeGatewaySettings) (settin
 	if runnerSecurity.Mode != peertls.MutualTLS {
 		return settings{}, fmt.Errorf("runner_security must use mutual TLS for authenticated observations")
 	}
-	interval := defaultReportInterval
-	if config.ReportInterval != nil {
-		interval = config.ReportInterval.AsDuration()
+	interval := defaultReconnectDelay
+	if config.ReconnectDelay != nil {
+		interval = config.ReconnectDelay.AsDuration()
 	}
-	timeout := defaultReportTimeout
-	if config.ReportTimeout != nil {
-		timeout = config.ReportTimeout.AsDuration()
+	timeout := defaultAssignmentTimeout
+	if config.AssignmentTimeout != nil {
+		timeout = config.AssignmentTimeout.AsDuration()
+	}
+	heartbeat := 30 * time.Second
+	if config.RuntimeHeartbeatTimeout != nil {
+		heartbeat = config.RuntimeHeartbeatTimeout.AsDuration()
+	}
+	if heartbeat <= 0 {
+		return settings{}, fmt.Errorf("runtime_heartbeat_timeout must be positive")
 	}
 	if interval <= 0 || timeout <= 0 || interval >= timeout {
-		return settings{}, fmt.Errorf("runtime_gateway requires report_interval < report_timeout and both must be positive")
+		return settings{}, fmt.Errorf("runtime_gateway requires reconnect_delay < assignment_timeout and both must be positive")
 	}
 	return settings{
 		environmentsTLS: environmentsTLS, runnerSecurity: runnerSecurity,
-		reportInterval: interval, reportTimeout: timeout,
+		reconnectDelay: interval, assignmentTimeout: timeout, runtimeHeartbeatTimeout: heartbeat,
 	}, nil
 }

@@ -129,6 +129,7 @@ async def run_environment_service(
     environment_runtime_ca: CertificateAuthority | None = None,
     sandbox_namespace: str | None = None,
     runtime_proxy: bool = True,
+    assignment_timeout_s: int = 30,
     actions_delegation: bool = False,
     runtime_proxy_controller_callers: Sequence[str] = (),
     runtime_proxy_executor_callers: Sequence[str] = (),
@@ -253,7 +254,8 @@ async def run_environment_service(
                         cert_file=str(runtime_proxy_cert), key_file=str(runtime_proxy_key), ca_file=str(ca_file)
                     )
                 )
-                settings.report_interval.FromMilliseconds(200)
+                settings.reconnect_delay.FromMilliseconds(200)
+                settings.assignment_timeout.FromSeconds(assignment_timeout_s)
                 path = directory / "runtime-gateway.json"
                 path.write_text(MessageToJson(settings, preserving_proto_field_name=True))
                 await stack.enter_async_context(

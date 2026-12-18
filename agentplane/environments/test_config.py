@@ -113,8 +113,8 @@ def test_runtime_gateway_settings() -> None:
         runner_security=peertls_pb2.Security(mtls=_FILES),
         metrics_bind_address=":8080",
         health_probe_bind_address=":8081",
-        report_interval=duration_pb2.Duration(seconds=5),
-        report_timeout=duration_pb2.Duration(seconds=30),
+        reconnect_delay=duration_pb2.Duration(seconds=5),
+        assignment_timeout=duration_pb2.Duration(seconds=30),
     )
     protovalidate.validate(gateway)
     gateway.environments_tls.client_uri = _CONTROLLER
