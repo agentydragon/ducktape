@@ -895,6 +895,23 @@ use that attempt's parts to check the emitted owners and executable
 slots. Prove that decoding and reinstalling those files yields the
 candidate from `beforeMotion`, without assuming `applyAll` succeeded.
 
+### Inspecting a fixed batch
+
+To compare a schedule check with a refusal, call `GraphState.inspectBatch`
+with the same current graph, existing paths, moves, import declarations,
+order and retention flag. It uses the batch planner, order guard and
+`beforeMotion` above. It checks the entry cells on the resulting linked
+pair and then the other original exports independently of motion. A failure
+here is an inspection diagnostic. Production still checks motion first.
+
+[BatchAttemptTest](Operations/BatchAttemptTest.lean) changes just the order
+of two requests. Both layouts reach inspection; only one keeps the first
+potentially throwing read in place. An explicit empty list fails earlier.
+`inspectBatch_checked` proves installation and placement for the accumulated
+moves. Resuming the same pair yields the exact refusal or strength of
+`batchVerdict` for that plan. Inspection neither chooses a retry nor
+establishes that a selector ran, startup succeeded or bytes were published.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement

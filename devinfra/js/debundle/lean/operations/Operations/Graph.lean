@@ -1285,11 +1285,11 @@ private theorem GraphState.beforeMotion_checked {state : GraphState} {parts move
     (prepared : state.beforeMotion parts moves = .ok prep) :
     LinkedInput.installTemplates (state.together parts) state.templates = .ok prep.candidate ∧
     PlacementIntent.Realizes state.before state.widths prep.moves (state.together parts) ∧
-    prep.moves = state.layout.moves ++ moves := by
+    prep.moves = state.layout.moves ++ moves ∧ prep.parts = parts ∧ prep.program = state.together parts := by
   simp only [GraphState.beforeMotion, named, bind, Except.bind, pure, Except.pure] at prepared
   repeat' first | contradiction | split at prepared
   cases prepared
-  refine ⟨?_, ‹PLift (PlacementIntent.Realizes ..)›.down, rfl⟩
+  refine ⟨?_, ‹PLift (PlacementIntent.Realizes ..)›.down, rfl, rfl, rfl⟩
   apply of_mapError_ok
   assumption
 
@@ -1299,7 +1299,7 @@ private theorem GraphState.check_installed {state : GraphState} {parts moves lay
   cases h : state.beforeMotion parts moves with
   | error => simp [GraphState.check, h, bind, Except.bind] at accepted
   | ok prep =>
-    obtain ⟨installed, placed, requested⟩ := beforeMotion_checked h
+    obtain ⟨installed, placed, requested, _⟩ := beforeMotion_checked h
     simp only [GraphState.check, h, PreparedLayout.finish, bind, Except.bind, pure, Except.pure] at accepted
     repeat' first | contradiction | split at accepted
     cases accepted
@@ -1606,6 +1606,83 @@ private def GraphState.checkBatch (state : GraphState) (moves : List MoveOperati
   state.checkBatchOrder order parts
   let layout ← (state.check parts moves).mapError (batchRefusal order selected .other)
   return { state with parts, layout }
+
+/-- A linked, export-checked candidate for inspection before the schedule check.
+Only the diagnostic result of that check is available, never a next graph. -/
+structure BatchAttempt (state : GraphState) where
+  private mk ::
+  program : Program
+  candidate : Program
+  pair : CheckedProbePair state.installed candidate
+  entryExports : SameExports state.installed candidate
+  publicExports : PreservesPublicExports state.before.modules state.installed candidate
+  resume : Thunk (Except Refusal Strength)
+
+private def PreparedLayout.resume {state : GraphState} (prep : PreparedLayout state)
+    (order : BatchOrder) (selected : List (List GraphUnitId)) : Except Refusal GraphState := do
+  let layout ← prep.finish.mapError (batchRefusal order selected .other)
+  return { state with parts := prep.parts, layout }
+
+/-- Inspect exactly one plan. The flag is a planning input, not a claim that
+the batch selector would try or choose this plan. Compare exports independently
+so a schedule refusal does not hide a change to a public cell. -/
+def GraphState.inspectBatch (state : GraphState) (existing : List String) (moves : List MoveOperation)
+    (imports : List (String × List String)) (order : BatchOrder) (retainRequests : Bool) :
+    Except Refusal (BatchAttempt state) := do
+  let (parts, selected) ← state.planBatch state.parts existing moves imports order retainRequests
+  state.checkBatchOrder order parts
+  let explain := batchRefusal order selected .other
+  let prep ← (state.beforeMotion parts moves).mapError explain
+  let pair := prep.pair
+  if matched : exportsMatchFrom pair.before pair.after then
+    let entry := pair.sameExports matched
+    let ⟨others⟩ ← (prep.checkExports entry).mapError explain
+    return ⟨prep.program, prep.candidate, pair, entry, others,
+      Thunk.mk fun _ => (prep.resume order selected).map (·.layout.strength)⟩
+  else throw (Refusal.ofReason "entry exports differ")
+
+/-- The ordinary check on one fixed plan, before retry selection. -/
+def GraphState.batchVerdict (state : GraphState) (existing : List String) (moves : List MoveOperation)
+    (imports : List (String × List String)) (order : BatchOrder) (retainRequests : Bool) :
+    Except Refusal Strength := do
+  let plan ← state.planBatch state.parts existing moves imports order retainRequests
+  (state.checkBatch moves order plan).map (·.layout.strength)
+
+private theorem PreparedLayout.resume_eq {state : GraphState} {parts moves order selected prep}
+    (ordered : state.checkBatchOrder order parts = .ok ())
+    (prepared : state.beforeMotion parts moves = .ok prep) :
+    prep.resume order selected = state.checkBatch moves order (parts, selected) := by
+  obtain ⟨_, _, _, same, _⟩ := GraphState.beforeMotion_checked prepared
+  simp only [PreparedLayout.resume, GraphState.checkBatch, GraphState.check, ordered, prepared,
+    bind, Except.bind, same]
+
+/-- The observed candidate installs the requested placement. Resuming gives the
+ordinary check's strength or exact refusal, even on a plan that would lose a retry. -/
+theorem GraphState.inspectBatch_checked {state : GraphState} {existing moves imports order retain attempt}
+    (ok : state.inspectBatch existing moves imports order retain = .ok attempt) :
+    LinkedInput.installTemplates attempt.program state.templates = .ok attempt.candidate ∧
+    PlacementIntent.Realizes state.before state.widths (state.layout.moves ++ moves) attempt.program ∧
+    attempt.resume.get = state.batchVerdict existing moves imports order retain := by
+  cases plan : state.planBatch state.parts existing moves imports order retain with
+  | error => simp [GraphState.inspectBatch, plan, bind, Except.bind] at ok
+  | ok p =>
+    obtain ⟨parts, selected⟩ := p
+    cases ordered : state.checkBatchOrder order parts with
+    | error => simp [GraphState.inspectBatch, plan, ordered, bind, Except.bind] at ok
+    | ok u =>
+      cases u
+      cases prepared : state.beforeMotion parts moves with
+      | error => simp [GraphState.inspectBatch, plan, ordered, prepared, bind, Except.bind, Except.mapError] at ok
+      | ok prep =>
+        obtain ⟨installed, placed, requested, _, program⟩ := beforeMotion_checked prepared
+        rw [requested] at placed
+        simp only [GraphState.inspectBatch, plan, ordered, prepared, bind, Except.bind,
+          Except.mapError, pure, Except.pure] at ok
+        repeat' first | contradiction | split at ok
+        cases ok
+        simp only [program, installed, placed, GraphState.batchVerdict, plan, bind, Except.bind,
+          PreparedLayout.resume_eq ordered prepared, true_and]
+        rfl
 
 /-- A plain layout is tried first. For ordinary batches, retry with earlier
 requests retained only when that changes module order. Inferred lists already

@@ -183,7 +183,7 @@ separately. Label temporary probes and any extra premises in the report.
 ```bash
 p=//devinfra/js/debundle/lean/operations
 bbr test "$p":{corpus_declarations,corpus_captures,corpus_exports,selector_gate}_test \
-  "$p":{operations_graph_trace,operations_graph_realization,operations_selector_realization}_test \
+  "$p":{batch_attempt,operations_graph_trace,operations_graph_realization,operations_selector_realization}_test \
   "$p":{certified_startup,materialize_publication,corpus_initialization,operations_named_slices}_test \
   "$p":{selector_realization,graph_realization,legacy_holds,operations_startup_transfer}_axioms_test \
   "$p"/debug/plain_trust:{live_alias,alias_resolution_axioms}_test
