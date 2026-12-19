@@ -1593,16 +1593,11 @@ resolver before a move runs:
   `import_order` ([why](../docs/import_cycles.md#evaluation-order)). The schedule check decides
   whether that order preserves the source's behavior.
 
-For a batch with entirely inferred imports, source order is a preference.
-If the derived order fails or changes startup order, the [batch planner](#startup-phases)
-also proposes edges in source order. It keeps each owner's target and selected
-units intact. The checker accepts the proposal only if the whole batch passes
-and preserves the original startup order. Otherwise the original result stands.
-For example, owners of units `[0, 2]` and `[1]` can keep a proven exchange
-without splitting the first owner. With a mix of authored and inferred lists, the planner can still try
-source order for the entry's moved owners. It keeps the entry's original
-providers first and leaves every other module's list intact. An explicit
-`chunk_imports:` for the entry fixes its list as well.
+The selector checks the converted rows once. It no longer tries an
+alternate entry order or asks the graph planner to replace inferred rows.
+Specify each owner's complete `imports:` list (including `[]`) and each
+original module's `chunk_imports:` row. A different order can change
+which initializer runs first, even if it names the same modules.
 
 For example, suppose `root` installs a getter that reads `external`, and both
 registrations close over bindings initialized later in the catchall `body`.

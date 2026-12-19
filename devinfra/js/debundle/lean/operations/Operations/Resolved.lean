@@ -390,47 +390,6 @@ def Step.batch (steps : List Step) : Operation :=
   let targets := moves.map (·.target)
   .batch moves (imports.filter fun (m, _) => !targets.contains m)
 
-/-- With some request lists fixed, try one permutation of the entry's existing
-requests. Keep its original providers first and visit its moved owners by
-their first source ordinal. Other modules keep their full converted lists. -/
-private def mixedEntryOrder? (entry : String) (chunks : List ChunkPlacement) (steps : List Step)
-    (moves : List Move) : Option Step := do
-  let chunk ← chunks.find? (·.file == entry)
-  guard chunk.placement.chunkImports.isNone
-  let rank := Std.HashMap.ofList (moves.filterMap fun m => do
-    guard (m.operation.source == entry)
-    return (m.operation.target, ← m.operation.units.head?))
-  let imports := steps.flatMap (·.imports)
-  let requests ← imports.reverse.lookup entry
-  let (providers, owners) := requests.span (!rank.contains ·)
-  guard (owners.all rank.contains)
-  let sorted := owners.mergeSort fun a b => rank.getD a 0 ≤ rank.getD b 0
-  guard (sorted != owners)
-  return ⟨moves, (imports.filter (·.1 != entry)) ++ [(entry, providers ++ sorted)]⟩
-
-/-- Ask the batch planner for a source-order proposal using the existing physical
-owners. In particular, never split an owner, move an unclaimed interval, or
-drop a selected unit to make a schedule fit. Only import lists are inferred.
-The caller checks the resulting batch again, including its selector readback. -/
-def sourceOrder? (initial : GraphState) (existing : List String) (chunks : List ChunkPlacement)
-    (steps : List Step) : Option (Step × Option (Array GraphPart)) := do
-  let moves := steps.flatMap (·.moves)
-  guard (!moves.isEmpty)
-  if chunks.any (fun c => !c.placement.imports.isEmpty || c.placement.chunkImports.isSome) then
-    return (← mixedEntryOrder? initial.entry chunks steps moves, none)
-  -- Discard only derived lists. The proposal is optional and owns no
-  -- placement decisions; the final check runs on the original owner order.
-  guard (moves.all (!·.authored))
-  let requests := moves.map fun move => { move.operation with importOrder := .exact [] }
-  let (lists, parts) ← (initial.inferredImports existing requests).toOption
-  let orders := Std.HashMap.ofList lists
-  let targets := Std.HashSet.ofList (moves.map (·.operation.target))
-  let planned ← moves.mapM fun move => do
-    let order ← orders[move.operation.target]?
-    return { move with derived := order, operation := { move.operation with importOrder := .declared order } }
-  let imports := lists.filter fun (name, _) => !targets.contains name
-  return ({ moves := planned, imports }, some parts)
-
 end EsmSplit.Approaches.Operations.Resolved
 
 end

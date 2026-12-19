@@ -22,7 +22,7 @@ deriving instance DecidableEq for Step
 
 /-- Read the batch out of the selection the production selector actually
 returned. The independent inspection supplies the request-order fixture and
-its receipt; identifying the outer choice does not force either resume. -/
+its receipt; it also checks the installed request lists. -/
 private def inspectSelected (current : GraphState) (run : Selection current [] false)
     (expected : List String) : IO Unit := do
   match batch : operations false run.steps.toList with
@@ -46,7 +46,7 @@ public def main : IO Unit := do
         let parsed ← NativeJs.resolveSource text
         input.push (← GraphModule.fromAST file parsed.program)
   let current ← IO.ofExcept (GraphState.init [] entry input)
-  let pin := fun (name : String) => ({ path := name, spec := { members := #[{ name := some name, binding := { name } }] } } : SelectorCandidates.ModuleSpec)
+  let pin := fun (name : String) => ({ path := name, spec := { imports := some #[], members := #[{ name := some name, binding := { name } }] } } : SelectorCandidates.ModuleSpec)
   let resolve := fun (file chunk : String) (owners : Array SelectorCandidates.ModuleSpec) chunkImports => do
     let some (src, _, _) := input.files.find? (·.1.name == file) | throw (IO.userError file)
     let origin ← IO.ofExcept <| SelectorResolution.certifyWithOrigins input file {
@@ -54,37 +54,21 @@ public def main : IO Unit := do
       sourceSha256 := some (Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 src.source.toUTF8)) }
     return origin.checked.chunk
   let importer ← resolve side "side" #[] (some #[.chunk "dep"])
-  -- Mixed explicit/inferred lists can reorder the entry only if it was
-  -- inferred. With every list inferred, an already ordered ordinary run
-  -- also has a fresh source-order proposal.
-  for (explicit, ordered) in [(true,false), (false,false), (false,true)] do
-    let row : Option (Array AuthoredSpec.DeclaredImport) :=
-      if explicit then some #[.chunk "side", .module "b", .module "a"] else none
-    let owners := if ordered then #[pin "a", pin "b"] else #[pin "b", pin "a"]
-    let main ← resolve entry "main" owners row
-    let chunks := if ordered then [main] else [main, importer]
-    let steps ← IO.ofExcept (Resolved.steps input chunks [⟨"side",side⟩, ⟨"dep",dep⟩] [])
-    let expected := if ordered then [side,a,b] else [side,b,a]
-    unless (steps.flatMap (·.imports)).reverse.lookup entry == some expected do
-      throw (IO.userError "unexpected ordinary request list")
-    let offer := sourceOrder? current [] chunks steps
-    match executePreferred current [] false chunks steps with
+  -- The owner order stays reversed. Only the explicitly authored entry row
+  -- determines whether the competing host reads retain their startup order.
+  for reversed in [false, true] do
+    let row : Array AuthoredSpec.DeclaredImport :=
+      if reversed then #[.chunk "side", .module "b", .module "a"]
+      else #[.chunk "side", .module "a", .module "b"]
+    let main ← resolve entry "main" #[pin "b", pin "a"] (some row)
+    let steps ← IO.ofExcept (Resolved.steps input [main, importer] [⟨"side",side⟩, ⟨"dep",dep⟩] [])
+    unless (steps.flatMap (·.moves)).all (fun m => m.authored && m.operation.importOrder.order.isEmpty) do
+      throw (IO.userError "missing explicit empty owner row")
+    match execute current [] false steps with
     | .error rejected =>
-      unless explicit && offer.isNone do throw (IO.userError rejected.refusal.reason)
-      let .error ordinary := execute current [] false steps | throw (IO.userError "ordinary succeeded")
-      unless rejected.operation == ordinary.operation && rejected.refusal.reason == ordinary.refusal.reason &&
-          rejected.refusal.scheduleFailure.isSome do throw (IO.userError "preferred selector lost first refusal")
+      unless reversed && rejected.refusal.scheduleFailure.isSome do throw (IO.userError rejected.refusal.reason)
     | .ok (run, _) =>
-      if explicit then throw (IO.userError "accepted reversed explicit row")
-      let some (proposal, _) := offer | throw (IO.userError "no source-order proposal")
-      if steps = [proposal] then throw (IO.userError "indistinguishable source steps")
-      unless run.state.startupUnits == current.startupUnits do throw (IO.userError "lost startup order")
-      if ordered then
-        unless run.steps.toList = steps do throw (IO.userError "ordered original lost priority")
-        let (alternate, _) ← IO.ofExcept ((execute current [] false [proposal]).mapError (·.refusal.reason))
-        unless alternate.state.startupUnits == current.startupUnits do throw (IO.userError "expected two ordered choices")
-      else
-        unless run.steps.toList = [proposal] do throw (IO.userError "wrong fallback request")
-        let .error ordinary := execute current [] false steps | throw (IO.userError "expected original refusal")
-        unless ordinary.refusal.scheduleFailure.isSome do throw (IO.userError ordinary.refusal.reason)
+      if reversed then throw (IO.userError "accepted reversed explicit row")
+      unless run.steps.toList = steps && run.state.startupUnits == current.startupUnits do
+        throw (IO.userError "changed the authored steps or startup order")
       inspectSelected current run [side,a,b]

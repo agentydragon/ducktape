@@ -106,7 +106,7 @@ private def splitGate (root : System.FilePath) : IO Unit := do
   match initialized : GraphState.init [] entry input with
   | .error why => throw (IO.userError why)
   | .ok initial =>
-    let (run, _) ← IO.ofExcept ((executePreferred initial [] false [chunk] steps).mapError (·.refusal.reason))
+    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
     let verify := fun claims => gate initialized claims attempts run (SelectorCoverage.noneRefused run) plan
     IO.ofExcept (← stage root "split" plan.names.state fun tree => do
