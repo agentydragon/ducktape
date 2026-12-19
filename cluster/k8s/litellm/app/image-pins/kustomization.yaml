@@ -2,4 +2,4 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: registry-gitlab.allegedly.works/agentydragon/ducktape/tana-litellm-proxy
-    newTag: devel-20261216025656-9e6bab8 # {"$imagepolicy": "flux-system:tana-litellm-proxy:tag"}
+    newTag: devel-20261219061709-95a8404 # {"$imagepolicy": "flux-system:tana-litellm-proxy:tag"}
