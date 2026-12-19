@@ -487,22 +487,22 @@ http_file(
 http_file(
     name = "cnpg_cluster_crd",
     downloaded_file_path = "postgresql.cnpg.io_clusters.yaml",
-    sha256 = "3a96b6aacc23ef070e9eaca232f79ba12856d0229dea932794d1894cca354bf1",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_clusters.yaml"],
+    sha256 = "c52d637d96fde0a1b5169b7da322b01fdf2e1530c9446b64c601a579c4a36fce",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_clusters.yaml"],
 )
 
 http_file(
     name = "cnpg_database_crd",
     downloaded_file_path = "postgresql.cnpg.io_databases.yaml",
-    sha256 = "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_databases.yaml"],
+    sha256 = "22095d584949042602b8804407017db7f133a79c8c8f2df1890c16f28cab9446",
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_databases.yaml"],
 )
 
 http_file(
     name = "cnpg_scheduledbackup_crd",
     downloaded_file_path = "postgresql.cnpg.io_scheduledbackups.yaml",
     sha256 = "4613bd236e1087f499e6f01a98740998d28e025a074ccac3db9b4a3911c1e768",
-    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.30.2/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
+    urls = ["https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/v1.31.0/config/crd/bases/postgresql.cnpg.io_scheduledbackups.yaml"],
 )
 
 # Match the plugin-barman-cloud chart 0.9.0 (appVersion v0.16.0) in cluster/cdk8s/cnpg/operator.py;
