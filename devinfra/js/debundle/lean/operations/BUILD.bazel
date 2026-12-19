@@ -3227,6 +3227,36 @@ executable_test(
     ],
 )
 
+lean_library(
+    name = "operations_prepared_readback",
+    testonly = True,
+    srcs = ["Operations/PreparedReadback.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph_realization",
+        "//devinfra/js/debundle/lean:corejs_syntax_match",
+    ],
+)
+
+executable_test(
+    name = "prepared_readback_test",
+    src = "Operations/PreparedReadbackTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_prepared_readback",
+        "//devinfra/js/debundle/lean:estree_emit",
+        "//devinfra/js/debundle/lean:module_files",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+lean_proof_test(
+    name = "prepared_readback_axioms_test",
+    modules = ["Operations.PreparedReadback"],
+    required_theorems = ["EsmSplit.Approaches.Operations.PreparedReadback.Evidence.installed"],
+    deps = [":operations_prepared_readback"],
+)
+
 lean_proof_test(
     name = "graph_realization_axioms_test",
     modules = [
