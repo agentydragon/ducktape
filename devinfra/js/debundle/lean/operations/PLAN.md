@@ -55,9 +55,10 @@ normal startup. No recursive fuel comparison remains a goal.
 
 **Current gap.** Only strict files with an ordered final proof require
 the all-bound machine family. Behavioral layouts can transfer startup at
-one bound. The [fuel example](Operations/MachineFuelBoundary.lean)
-shows why the old depth verdict can differ even with normal startup.
-Migrate its useful controls to machine observations and remove the depth test.
+one bound. Require machine agreement at every budget for these layouts too.
+The [moved-write proof](Operations/MachineFuelBoundary.lean) demonstrates the
+two obligations on different linked schedules: agreement at every budget and
+normal startup at reference fuel. Publication still requires checking the staged files.
 
 The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
 machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
