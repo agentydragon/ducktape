@@ -77,6 +77,18 @@ loki.source.file "pods" {
 
 loki.process "pods" {
   stage.cri {}
+  // Tetragon repeats the node's whole label set as `node_labels` on every event: 30 of 32 KB per
+  // event on a Talos node, about 6 MB/s of the 10 MB/s Loki tenant limit across the cluster. The
+  // agent cannot omit it (field filters apply only to the event payload; chart 1.8.0 has no
+  // option), and `node_name` still identifies the node. The field is the last key of the JSON
+  // object, and label values contain no braces. Drop this stage once Tetragon can omit it itself.
+  stage.match {
+    selector = `{namespace="tetragon", container="export-stdout"}`
+    stage.replace {
+      expression = `(,\s*"node_labels":\s*\{[^}]*\})`
+      replace    = ""
+    }
+  }
   // File paths contain Pod UIDs: retain the incident's cardinality protection.
   stage.label_drop {
     values = ["filename"]
