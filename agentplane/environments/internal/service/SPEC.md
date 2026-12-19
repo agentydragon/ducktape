@@ -164,6 +164,9 @@ connection itself.
 - The App pages `ListRuntimeAssignments` and reads one assignment by Environment UID.
   `WatchRuntimeAssignments` admits only the gateway service identity. Discovery grants no right to
   change a binding or submit work.
+- When reconciling a draining assignment, the controller publishes a boot ID only from a fresh
+  authenticated snapshot matching the current target, even if the workload has lost readiness.
+  Draining still blocks new work. A previous assignment alone cannot establish the boot ID.
 - An empty incarnation withdraws a route but keeps its generation. An absent assignment supplies no
   endpoint. Neither proves that compute stopped or that a disk is safe to move.
 - The [watch](runtime_assignments.go) sends a complete replacement snapshot on every change and
