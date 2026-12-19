@@ -3,8 +3,8 @@ node, host processes included. The agent writes JSON events to a file, and the c
 `hubble-export-stdout` sidecar prints them, so the node-local Alloy's pod-log collection ships them
 to Loki with no extra scrape or hostPath wiring.
 
-Spike scope: exec and exit events only, no `TracingPolicy`, no metrics scrape. Event-field and
-export-volume settings are in `_values`."""
+Spike scope: one node (`_NODE`), exec and exit events only, no `TracingPolicy`, no metrics scrape.
+Event-field and export-volume settings are in `_values`. To widen, drop `nodeSelector`."""
 
 from __future__ import annotations
 
@@ -16,11 +16,25 @@ from cluster.cdk8s.manifest_roots import GENERATED_ROOT
 NAME = "tetragon"
 NAMESPACE = "kube-system"
 OUTPUT_DIR = f"{GENERATED_ROOT}/tetragon"
+# The one node the agent runs on while we learn its event volume and kernel behaviour. `rugged` is
+# the NixOS laptop on the newest kernel (7.3), so it is where a probe or verifier problem shows
+# first; the DaemonSet pod failing there does not touch the CNI.
+_NODE = "rugged"
 
 
 def _values() -> dict[str, object]:
     return {
+        "nodeSelector": {"kubernetes.io/hostname": _NODE},
+        "extraVolumes": [{"name": "host-cgroup2", "hostPath": {"path": "/sys/fs/cgroup", "type": "Directory"}}],
         "tetragon": {
+            # On start the agent mounts cgroup2 at /run/tetragon/cgroup2 with no options. Being
+            # privileged in the host's cgroup namespace, that resets the whole node's hierarchy
+            # and clears `nsdelegate` and `memory_recursiveprot` (set by systemd at boot).
+            # Mounting the host's cgroup2 at that path makes the agent find one and mount
+            # nothing. Reported against 1.7.1: https://github.com/cilium/tetragon/issues/6034
+            # CLEANUP(added 2026-12-18): drop `extraVolumes` and this mount once the pinned chart
+            # version contains a fix for that issue (open on 2026-12-18; a draft PR exists).
+            "extraVolumeMounts": [{"name": "host-cgroup2", "mountPath": "/run/tetragon/cgroup2", "readOnly": True}],
             # Exec and exit only: with no TracingPolicy installed nothing else is emitted, and
             # naming the set keeps a later policy's events out of Loki until someone opts in.
             "exportAllowList": '{"event_set":["PROCESS_EXEC","PROCESS_EXIT"]}',

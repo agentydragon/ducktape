@@ -34,9 +34,20 @@ spec:
         requests:
           cpu: 10m
           memory: 32Mi
+    extraVolumes:
+      - hostPath:
+          path: /sys/fs/cgroup
+          type: Directory
+        name: host-cgroup2
+    nodeSelector:
+      kubernetes.io/hostname: rugged
     tetragon:
       exportAllowList: '{"event_set":["PROCESS_EXEC","PROCESS_EXIT"]}'
       exportDenyList: '{"health_check":true}'
+      extraVolumeMounts:
+        - mountPath: /run/tetragon/cgroup2
+          name: host-cgroup2
+          readOnly: true
       fieldFilters: '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}'
       resources:
         limits:
