@@ -3323,6 +3323,25 @@ lean_proof_test(
     deps = [":operations_prepared_readback"],
 )
 
+lean_library(
+    name = "operations_selected_receipt",
+    testonly = True,
+    srcs = ["Operations/SelectedReceipt.lean"],
+    module_system = True,
+    deps = [
+        ":operations_batch_selection",
+        ":operations_installed_startup",
+        ":operations_prepared_readback",
+    ],
+)
+
+lean_proof_test(
+    name = "selected_receipt_axioms_test",
+    modules = ["Operations.SelectedReceipt"],
+    required_theorems = ["EsmSplit.Approaches.Operations.BatchSelection.selectedReceipt"],
+    deps = [":operations_selected_receipt"],
+)
+
 lean_proof_test(
     name = "graph_realization_axioms_test",
     modules = [
@@ -3335,6 +3354,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_accepted",
         "EsmSplit.Approaches.Operations.GraphState.applyKeepGoing_checkedLayout",
         "EsmSplit.Approaches.Operations.GraphState.FromBatchPlan",
+        "EsmSplit.Approaches.Operations.GraphState.apply_batch_installation",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
@@ -7390,6 +7410,30 @@ js_test(
     entry_point = "scalar_authored_test.mjs",
     env = {
         "SCALAR_AUTHORED": "$(rootpath :scalar_authored_runner)",
+        "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
+    },
+)
+
+test_runner(
+    name = "selected_receipt_runner",
+    src = "Operations/SelectedReceiptTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_scalar_authored",
+        ":operations_scalar_joined",
+        ":operations_selected_receipt",
+    ],
+)
+
+js_test(
+    name = "selected_receipt_test",
+    data = [
+        ":scalar_authored_capture",
+        ":selected_receipt_runner",
+    ] + glob(["fixtures/cli/scalar_authored/**"]),
+    entry_point = "scalar_authored_test.mjs",
+    env = {
+        "SCALAR_AUTHORED": "$(rootpath :selected_receipt_runner)",
         "SCALAR_CAPTURE": "$(rootpath :scalar_authored_capture)",
     },
 )

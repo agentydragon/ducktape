@@ -71,11 +71,14 @@ def prepare : Except String Fixture := do
 
 variable {input : GraphInput} {log : List Operation} {shape : Shape}
 
-def Plan.parts (p : Plan input log shape) : Except String (List OutputPart) :=
-  p.final.checked.parts.mapM fun part => do
+def outputParts (state : GraphState) : Except String (List OutputPart) :=
+  state.checked.parts.mapM fun part => do
     let programs ← ESTreeEmit.corePrograms ⟨part.file.name, part.modules⟩
-      p.final.nodes part.file.source (some part.file.name) part.renames.display
+      state.nodes part.file.source (some part.file.name) part.renames.display
     return { programs, source := part.file.source, sourceNodes := part.file.nodes, renames := part.renames }
+
+def Plan.parts (p : Plan input log shape) : Except String (List OutputPart) :=
+  outputParts p.final
 
 /-- Check the freshly reread tree before the producer's rename. The caller may
 join other evidence on this exact tree and refuse promotion. -/
