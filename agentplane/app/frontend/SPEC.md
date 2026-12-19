@@ -287,6 +287,11 @@ controller's first unmet barrier and its resource/process identity, available ad
 journal seal identity, acknowledgement cursor, and surfaced lifecycle error. When progress belongs
 to an older generation, it is labeled as last progress and its blocker and error are withheld.
 
+The new Sandbox form fetches retained volumes automatically on open and after volume creation.
+Workspace and harness store pickers share the inventory. A failed read offers a retry without
+blocking launches using template defaults. The Volumes page (/volumes) lists all retained volumes,
+including attached and deleting ones, with links to the attached Sandboxes.
+
 The Sandboxes list includes a Runtime assignments table from the EnvironmentService's paginated
 inventory. It shows each Environment's Runtime generation, incarnation, host and port, expected peer
 URI, admission mode, and accepted boot ID. Refresh reloads every page; selecting an Environment

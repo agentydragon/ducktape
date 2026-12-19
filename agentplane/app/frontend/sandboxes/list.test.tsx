@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { MemoryRouter } from "react-router";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { cleanupMounted, renderWithMantine } from "../../../../util/frontend/testing/react";
 import * as sandboxClient from "./client";
@@ -32,6 +32,10 @@ import { latestOn, serveEventStreams } from "../testing/watch";
 const liveSandboxData: { snapshot: { environments: EnvironmentDescriptor[] } | null } = {
   snapshot: { environments: [] },
 };
+
+beforeEach(() => {
+  vi.spyOn(sandboxClient, "listVolumes").mockResolvedValue([]);
+});
 
 afterEach(async () => {
   await cleanupMounted();
@@ -538,16 +542,43 @@ it("retains Sandbox rows but fences their controls until the replacement invento
   }
 });
 
-it("passes only available retained slots to the launch request", async () => {
+function volumeButton(container: HTMLElement, label: string): HTMLButtonElement {
+  const button = container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  if (!button) throw new Error(label);
+  return button;
+}
+
+it("recovers both volume pickers after a failed inventory read", async () => {
+  vi.mocked(sandboxClient.listVolumes).mockRejectedValueOnce(new Error("Unavailable"));
   const { container } = await render();
-  vi.spyOn(sandboxClient, "listVolumes").mockResolvedValue([
+  expect(volumeButton(container, "Choose Workspace volume").disabled).toBe(true);
+  const retry = [...container.querySelectorAll("button")].find((node) => node.textContent === "Retry");
+  await act(async () => retry!.click());
+  expect(volumeButton(container, "Choose Workspace volume").disabled).toBe(false);
+  expect(volumeButton(container, "Choose Harness store").disabled).toBe(false);
+});
+
+it("passes only available retained slots to the launch request", async () => {
+  vi.mocked(sandboxClient.listVolumes).mockResolvedValue([
     create(VolumeSchema, {
-      request: { uid: "tree", purpose: "Workspace", layout: "DirectoryTree", storageClass: "hdd" },
+      request: {
+        uid: "tree",
+        purpose: "Workspace",
+        layout: "DirectoryTree",
+        storageClass: "hdd",
+        capacityBytes: 10737418240n,
+      },
       claimUid: "a",
       backingState: "Bound",
     }),
     create(VolumeSchema, {
-      request: { uid: "store", purpose: "HarnessStore", layout: "DirectoryTree", storageClass: "ssd" },
+      request: {
+        uid: "store",
+        purpose: "HarnessStore",
+        layout: "DirectoryTree",
+        storageClass: "ssd",
+        capacityBytes: 10737418240n,
+      },
       claimUid: "b",
       backingState: "Pending",
     }),
@@ -558,17 +589,19 @@ it("passes only available retained slots to the launch request", async () => {
       environmentUid: "other",
     }),
   ]);
+  const { container } = await render();
   const post = vi.spyOn(sandboxClient, "launchEnvironment").mockResolvedValue(CREATED as never);
   const click = async (label: string) => {
     const button = [...container.querySelectorAll("button")].find((node) => node.textContent === label);
     if (!button) throw new Error(label);
     await act(async () => button.click());
   };
-  await click("Load volumes");
-  await choose(container, "Workspace volume", "hdd · DirectoryTree · tree");
-  await act(async () => input(container, "Harness store").click());
-  expect(options(container, "Harness store").map((node) => node.textContent)).toEqual(["ssd · DirectoryTree · store"]);
-  await act(async () => options(container, "Harness store")[0]!.click());
+
+  await act(async () => volumeButton(container, "Choose Workspace volume").click());
+  await act(async () => volumeButton(container, "Select tree").click());
+  await act(async () => volumeButton(container, "Choose Harness store").click());
+  expect(container.querySelector('button[aria-label="Select busy"]')).toBeNull();
+  await act(async () => volumeButton(container, "Select store").click());
   await type(input(container, "Name"), "picked");
   await click("New sandbox");
   expect(post.mock.calls[0]?.[0]).toMatchObject({ workspaceVolumeUid: "tree", harnessStoreUid: "store" });
