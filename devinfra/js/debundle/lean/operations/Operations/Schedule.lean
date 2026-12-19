@@ -3,6 +3,8 @@ module
 public import Operations.DenseDecision
 public import Operations.JointDecision
 public import Operations.LinkedExchange
+public import Operations.LinkedPivotPlacement
+public import Operations.MachineLiteralScript
 public import Operations.MachineCapture
 public import Operations.MachineExchange
 public import Operations.MachineExchangePlan
@@ -184,6 +186,32 @@ def Checked.ofAdmittedPlacement (swap : allow = true) {work : MachineFamily.Prep
   .exchanged swap (.ordinary ⟨.allOutcomes, family.sameExports, .placed placed (fun _ hw => hw)⟩)
     none (.conditional family work steps)
 
+/-- Inspect the first supplied crossing before choosing a script proof.
+Discarded literal/scalar and read/allocation insertions have disjoint pivot
+shapes. Keep the result with the layout; consumers never search a script. -/
+private def insertionFor? (ready : State World.probe) (us vs : List LinkedUnit) (steps : List Nat) :
+    Option (PLift (MachineFamily.PrefixRuns (fun _ => True) ready us vs)) := do
+  let i :: _ := steps | none
+  let earlier ← us[i]?
+  let later ← us[i+1]?
+  match earlier.stmt, later.stmt with
+  | .expr _, .decl _ _ e =>
+    if e.literalValue?.isSome || (e matches .var _) then
+      MachineLiteralScript.preparedLeft? ready us vs (some steps)
+    else LinkedPivotPlacement.compare? ready us vs (some steps)
+  | .decl .const _ _, .expr _ =>
+    let ⟨rev⟩ ← MachineLiteralScript.preparedLeft? ready vs us (some steps.reverse)
+    return ⟨fun w hw d n => (rev w hw d n).symm⟩
+  | _, _ => none
+
+private def savedScript (work : MachineFamily.Prepared p q) (script : Thunk (Option (List Nat)))
+    (boundary : Option (PLift (MachineFamily.Boundary work.pair))) : ExchangePlan ps p q := Id.run do
+  let some steps := script.get | return .script work (.generated script)
+  if let some ⟨runs⟩ := insertionFor? work.pair.before.ready work.left work.right steps then
+    if let .ok ⟨lift⟩ := MachineFamily.checkedLift work boundary then
+      return .conditional (lift.lift _ (fun w _ => runs w trivial)) work (.generated script)
+  return .script work (.generated script)
+
 /-- Both placement rules have resolved public cells. Exact exchanges also
 checked emptiness; a linked pivot still needs that check at zero ticks.
 Neither a missing boundary nor a failed machine proof invalidates the
@@ -196,10 +224,15 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
       MachineFamily.checkWithFor work (saved := some boundary) fun us vs lift => do
         if let .ok ⟨runs⟩ := MachineFamily.comparePrefix work ps us vs then
           return .machine (lift (fun _ => True) (fun w _ => runs w)).unconditional
-        -- A common prefix can suspend. Check each pair in the state
-        -- reached there, including pending jobs, in one script traversal.
-        if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
-            (LinkedExchange.step? work.pair.before.ready) us vs script.get then
+        let positions := script.get
+        let insertion := positions.bind List.head? |>.any fun i =>
+          (us[i]?).any (fun u => u.stmt matches .expr _) ||
+          (us[i+1]?).any (fun u => u.stmt matches .expr _)
+        if insertion then
+          if let some ⟨runs⟩ := positions.bind (insertionFor? work.pair.before.ready us vs) then
+            return .machine (lift (fun _ => True) runs).unconditional
+        else if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
+            (LinkedExchange.step? work.pair.before.ready) us vs positions then
           return .machine (lift (fun _ => True) (fun w _ d n =>
             runs w n (linkState w d work.pair.before.ready) ⟨d,rfl⟩)).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
@@ -244,22 +277,21 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     return .ofAdmittedPlacement swap placed (.generated plan)
   if let some placed := JointDecision.append? work plan savedBoundary then
     return .ofMachinePlacement swap placed
-  -- These rotations previously needed the projected script; a zero-fuel
-  -- machine checkpoint must not become available just because a read was certified.
+  -- Carry the checked machine evidence with the rotation through publication.
   if let some (saved, ⟨comparison⟩) := RecordRotation.check? promises work savedBoundary then
     let shape := compact.get.map (·.take 4)
     if shape == some [1,2,3] || shape == some [3,2,1] then
       return .exchanged swap (.record (.found saved comparison (fun _ hw => hw))) none
-        (.script work (.generated plan))
+        (.conditional saved.checked work (.generated plan))
   if let some rows := MachineStringAppendPlacement.checkRetained? pair.before.ready work.left work.right plan then
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => rows.machine w d (n+2)) then
-      return .exchanged swap (.retained (.found saved rows)) none (.script work (.generated plan))
+      return .exchanged swap (.retained (.found saved rows)) none (.machine saved.checked.unconditional)
   let singleton := compact.get.bind fun steps =>
     if steps.length == 1 then some (steps.take 1) else none
   if let some (saved, ⟨rows⟩) := RecordScalar.check? work singleton savedBoundary then
     return .exchanged swap (.recordScalar ⟨work, saved, rows⟩) none
-      (planFor promises work plan (some ⟨saved.boundary⟩))
+      (.machine saved.checked.unconditional)
   if let some placed := JointDecision.aggregates? work compact savedBoundary then
     return .ofMachinePlacement swap placed
   if let some ⟨order⟩ := MachineExchange.segment? work.left work.right then
@@ -482,7 +514,7 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
           if let some saved := boundary then
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
-        return .script work.get (.generated plan)
+        return savedScript work.get plan boundary
       return .exchanged allowed (.ordinary ⟨strength, exports, .linked (pair := pair) certificate⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)

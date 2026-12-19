@@ -65,8 +65,8 @@ behavior.
 
 By default the CLI lowers the static dependency graph, checks the synchronous layout proof at every evaluator bound and runs the original on the suspending machine through the end of its job queue. The proof transfers that execution to the candidate in the same world with the same complete state. Ordinary success requires an `all-outcomes` proof and a startup witness for a world satisfying the selected host promises. A declined host request, unsupported operation, uncaught exception, exhausted fuel or timeout returns `rejected` before publishing.
 
-For strict file output with an ordered final schedule, the checker also requires
-machine agreement at every fuel bound. This includes the first tick on
+For every strict file output, including a changed evaluation order, the
+checker requires machine agreement at every fuel bound. This includes the first tick on
 the full linked schedules, before dropping inert declarations. A layout
 can pass the reference run but fail this check. The AST-only invocation
 does not publish files and keeps the reference-bound startup check.
@@ -77,7 +77,7 @@ The verdict reports `mode: "certified-startup"`. The CLI runs the shared CoreJS 
 
 This transfer covers `const` declarations with primitive literals, initialized binding reads ([GetValue](https://tc39.es/ecma262/#sec-getvalue)), and zero-argument [Call](https://tc39.es/ecma262/#sec-call) to an ordinary non-proxy closure whose body only returns a numeric literal. Before [InitializeReferencedBinding](https://tc39.es/ecma262/#sec-initializereferencedbinding), the checker resolves each read in the state left by earlier declarations. It declines an uninitialized read or an unsupported call.
 
-For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
+For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. File publication also requires an `all-outcomes` layout proof and machine agreement for every admitted world, display and budget.
 
 A stop during the job drain reports `reference.phase: "jobs"` and prevents publication.
 

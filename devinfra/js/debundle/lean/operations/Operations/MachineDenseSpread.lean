@@ -1,5 +1,6 @@
 module
 
+public import Operations.MachineLiteralBudget
 public import Operations.MachineDeclaration
 public import Operations.MachineReduction
 public import Operations.MachineProjection
@@ -57,9 +58,10 @@ private def path? (peer : Nat) (s : State w) (env : Env) (e : Expr) :
 
 private structure Head (peer : Nat) (s : State w) (env : Env) (e : Expr) where
   values : List Val
+  cost : Nat
   need : Nat
   run : ∀ {v : World} (t : State v), Stable peer s t → ∀ n tail k,
-    Machine.run (n + pathExtra e + 3) (.args env (e :: tail), k) t =
+    Machine.run (n + cost + 2) (.args env (e :: tail), k) t =
       if need ≤ n then Machine.run n (.args env tail, .argTail values :: k) t else .fuel
 
 private def head? (peer : Nat) (s : State w) (env : Env) :
@@ -74,7 +76,7 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
         | some o =>
           let ⟨native⟩ ← nativeArrayIteration? s
           let snapshot ← denseStringSnapshot? o
-          return ⟨snapshot.texts.map Val.str, snapshot.texts.length + 1, by
+          return ⟨snapshot.texts.map Val.str, 1, snapshot.texts.length + 1, by
             intro _ t stable n tail k
             change Machine.run (n+1 + (pathExtra (.var name) + 1))
               (.expr env (.var name), .argHead env true tail :: k) t = _
@@ -83,25 +85,39 @@ private def head? (peer : Nat) (s : State w) (env : Env) :
             exact snapshot.iterate ((stable.heap addr safe).trans atObj) (nativeOfStable stable native) _ _⟩
       else none
     | _ => none
-  | .get base key => do
-    let path ← path? peer s env (.get base key)
-    return ⟨[path.value], 0, by
+  | .var name => do
+    let path ← path? peer s env (.var name)
+    return ⟨[path.value], 1, 0, by
       intro _ t stable n tail k
       rw [ite_eq_left (Nat.zero_le n)]
-      rw [show n + pathExtra (.get base key) + 3 = n+1 + (pathExtra (.get base key) + 1) + 1 by
+      change Machine.run (n+1+(pathExtra (.var name) + 1)) (.expr env (.var name), .argHead env false tail :: k) t = _
+      rw [path.run t stable]
+      rfl⟩
+  | .get base key => do
+    let path ← path? peer s env (.get base key)
+    return ⟨[path.value], pathExtra (.get base key)+1, 0, by
+      intro _ t stable n tail k
+      rw [ite_eq_left (Nat.zero_le n)]
+      rw [show n + (pathExtra (.get base key)+1) + 2 = n+1 + (pathExtra (.get base key) + 1) + 1 by
         omega]
       change Machine.run (n+1 + (pathExtra (.get base key) + 1))
         (.expr env (.get base key), .argHead env false tail :: k) t = _
       rw [path.run t stable]
       rfl⟩
+  | .binary op a b => do
+    let u ← MachineLiteralBudget.numeric? env (.binary op a b)
+    return ⟨[.num u.value], u.cost, 0, by
+      intro _ t _ n tail k
+      rw [ite_eq_left (Nat.zero_le n), show n+u.cost+2 = n+1+u.cost+1 by omega]
+      change Machine.run (n+1+u.cost) (.expr env (.binary op a b), .argHead env false tail :: k) t = _
+      rw [u.read t]
+      rfl⟩
   | e =>
     match lit : e.literalValue? with
     | none => none
-    | some v => some ⟨[v], 0, by
+    | some v => some ⟨[v], 1, 0, by
         intro _ t _ n tail k
         rw [ite_eq_left (Nat.zero_le n)]
-        have zero : pathExtra e = 0 := by cases e <;> simp_all [pathExtra, Expr.literalValue?]
-        rw [zero, Nat.add_zero]
         exact congrFun (OrderedMachine.literalHead lit env tail k n) t⟩
 
 private structure Elements (peer : Nat) (s : State w) (env : Env) (es : List Expr) where
@@ -124,11 +140,11 @@ private def elements? (peer : Nat) (s : State w) (env : Env) :
   | e :: es => do
     let head ← head? peer s env e
     let tail ← elements? peer s env es
-    let frames := tail.frames + pathExtra e + 4
+    let frames := tail.frames + head.cost + 3
     let need := max (head.need - (tail.frames + 2)) (tail.need - 1)
     return ⟨head.values ++ tail.values, frames, need, by
       intro _ t stable n k
-      rw [show n + frames + 1 = n+1 + tail.frames + 1 + pathExtra e + 3 by
+      rw [show n + frames + 1 = n+1 + tail.frames + 1 + head.cost + 2 by
         unfold frames; omega, head.run t stable]
       by_cases enough : need ≤ n
       · rw [ite_eq_left enough, ite_eq_left (show head.need ≤ n+1 + tail.frames + 1 by unfold need at enough; omega),
@@ -326,6 +342,31 @@ theorem budgetOfRun {s next : State World.probe} {u : LinkedUnit} {frames need :
     rw [ite_eq_right (show ¬(0 < 0 ∧ need ≤ 0+2) by omega)] at small
     rw [ite_eq_left (show fuel < (frames + 3 + max 3 need) by omega)]
     exact Machine.Suspending.unitStep_fuel_of_le (by omega) small
+
+/-- Preserve the hole positions encoded by the lowered sparse array.
+The argument budget is separate from allocation, binding and return. -/
+def sparseBudget? (s : State World.probe) : (u : LinkedUnit) → Option (UnitBudget s u)
+  | (id, .decl .const x (.prim (.sparseArray holes) es), env) => do
+    let e := Expr.prim (.sparseArray holes) es
+    let ⟨(cost,o),hit⟩ ← (OrderedMachine.array? e).attach
+    MachineDeclaration.allocation? s id env x e o (cost+3) (by
+      intro w start t a dest bound made n
+      rw [OrderedMachine.arrayDecl hit]
+      match h : n - cost with
+      | 0 => rw [ite_eq_left (by omega)]; rfl
+      | 1 =>
+        rw [ite_eq_left (by omega), OrderedMachine.arrayRun, bind_assoc]
+        simp only [M.bind_apply, made]
+        rfl
+      | m+2 =>
+        rw [declare bound]
+        cases m with
+        | zero => simp only [ite_eq_left (show n < cost+3 by omega), ↓reduceIte, M.bind_apply, made]; rfl
+        | succ k =>
+          rw [ite_eq_right (show ¬n < cost+3 by omega), ite_eq_right (by omega)]
+          simp only [publish, M.bind_apply, made]
+          rfl)
+  | _ => none
 
 /-- ArrayAccumulation takes two entry steps and an empty argument step
 in addition to the operand frames. Its remaining budget must cover both

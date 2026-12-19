@@ -1,6 +1,7 @@
 module
 
 public import Operations.MachineExchange
+public import Operations.MachineObject
 public import Operations.MachineScopeCheck
 public import EsmSplit.CoreJS.LinkedPivotStructure
 public import EsmSplit.CoreJS.MachineCallIsolation
@@ -119,6 +120,17 @@ def short? (ready : State World.probe) (pre : List LinkedUnit) (peer : LinkedUni
           exact nullaryShort id x _ bound (show (linkState w d ready).cellAt src = _ from stored) n low⟩
       | _ => none
     | _ => none
+  | (id, .decl kind x (.obj ps), env) :: rest => do
+    let budget ← MachineObject.check? ready (id, .decl kind x (.obj ps), env)
+    let .isTrue enough := (inferInstance : Decidable (4 ≤ budget.threshold)) | none
+    return ⟨by
+      intro w d n mid hit low
+      have first := budget.run (n+2) w trivial d
+      rw [ite_eq_left (Nat.lt_of_lt_of_le low enough)] at first
+      change CoreJS.inRegion id (Machine.execStmt (n+2) env (.decl kind x (.obj ps))) _ = .fuel at first
+      rw [hp] at hit
+      simp only [Machine.runUnits, M.bind_apply, first] at hit
+      cases hit⟩
   | _ :: _ =>
     let ⟨enough⟩ ← enough? pre
     return ⟨fun w d n mid hit low => (Nat.not_lt.mpr (enough w n _ mid hit) low).elim⟩

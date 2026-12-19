@@ -309,12 +309,12 @@ private def orderedFirstTick (root : System.FilePath) (name block : String) : IO
       let ⟨normal, exactLevel⟩ ← IO.ofExcept (run.strictSource layout.proof.strength)
       if OrderedMachine.sameStart (unitsOf links.before.linked) (unitsOf links.after.linked) then
         throw (IO.userError "expected different first actions")
-      let ⟨startup, result⟩ ← IO.ofExcept (show Except String { hit // checkStartupAt normal layout exactLevel = .ok hit } from
-        match checkStartupAt normal layout exactLevel with
+      let decision := layout.prepareStartup normal exactLevel
+      let ⟨startup, result⟩ ← IO.ofExcept (show Except String { hit // decision.atReference = .ok hit } from
+        match decision.atReference with
         | .ok hit => .ok ⟨hit, rfl⟩
         | .error why => .error why)
-      let ⟨family⟩ ← IO.ofExcept (layout.publicationFamily (completed := normal) (level := exactLevel)
-        (by rw [result]; rfl))
+      let ⟨family⟩ ← IO.ofExcept (decision.publicationFamily (by rw [result]; rfl))
       let ⟨tree, checked⟩ ← IO.ofExcept (← stage root name input initial final final)
       let realized := checked.down.strict start accepted
       let output ← IO.ofExcept realized.output
@@ -322,9 +322,9 @@ private def orderedFirstTick (root : System.FilePath) (name block : String) : IO
         (fun _ => ⟨_, _, startup.down⟩)
       let published := files.publishStartup family
       have _normalOnDisk := published.startup rfl output.val output.property.1
-      match tag : final.layout.proof with
+      match final.layout.proof with
       | .ordered _ =>
-        have onDisk := published.family output.val output.property.1 (by simp [tag])
+        have onDisk := published.family output.val output.property.1
         have _exports := onDisk.sameExports
         have _allOnDisk (w : World) (hw : HostPromise.Worlds final.promises w) (d : Display) (n : Nat) :
             Machine.runProgram w d n final.installed = Machine.runProgram w d n output.val :=

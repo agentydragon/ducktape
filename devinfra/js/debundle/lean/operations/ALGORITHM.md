@@ -98,7 +98,7 @@ whole environment in the frame that will write the reply.
 [The suspension control](Operations/MachineScopeStatementsTest.lean)
 checks that an unused binding survives in only one of the two frames.
 
-**Strict ordered files.** [Startup transfer](Operations/StartupTransfer.lean)
+**Strict files.** For ordered layouts, [startup transfer](Operations/StartupTransfer.lean)
 uses the saved machine witness at the reference bound. In the CLI,
 [`publishGraph`](Operations/Main.lean) forces the additional `linkedStart`
 check on that pair of probe links before staging. Publication and
@@ -107,11 +107,29 @@ Publication takes witness presence from successful startup; it does not
 rebuild the placement or run startup again. A missing first-tick
 proof refuses publication even if both programs would finish normally
 at the reference bound. Failure to prove agreement need not mean the
-first ticks differ. AST-only checks, placement previews and behavioral
-layouts have no new requirement.
+first ticks differ. AST-only checks still use the reference bound.
+Placement previews keep the stated observation strength.
+
+For a reordered layout, `prepareStartup` shares the saved machine proof
+between startup and publication. A bare script can justify one startup
+checkpoint, but cannot justify file publication. The checker records
+the evidence when it checks the schedule. For instance, moving
+`const area = 6 * 7` ahead of `const fee = base + 2` can leave the
+assignment outside the changed prefix. [Arithmetic placement](Operations/ArithmeticPlacement.lean)
+checks binary expressions even in that case. It compares the machine
+cost and reached state on both sides.
+
+For `var re = /tag/` and `var pair = [0, -1]`, the [literal budget](Operations/MachineLiteralBudget.lean)
+checks the destination in the state after allocation. The first declaration
+completes at four ticks and the second at sixteen. The same value proof
+charges [object properties](Operations/MachineObject.lean) one tick for a
+literal and three for `!0`, in addition to five for the key, write and
+continuations. The [boundary test](Operations/MachineLiteralBudgetTest.lean)
+checks exhaustion one tick earlier and refuses missing or uninitialized
+destinations.
 
 For ordinary and deployment output, [`PublishedStartup`](Operations/GraphTrace.lean)
-retains strict readback and, when the final proof is ordered, entry
+retains strict readback, entry
 export agreement and equality before jobs on the reinstalled program
 for every admitted world, common display and fuel. Normal completion
 still needs the witnessed source run and drain at the chosen parameters.

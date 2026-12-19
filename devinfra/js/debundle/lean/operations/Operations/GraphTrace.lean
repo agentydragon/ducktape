@@ -90,19 +90,15 @@ theorem GraphState.CertifiedOutput.target {state : GraphState} {actual output}
     (checked : state.CertifiedOutput actual output) : output = state.layout.installed :=
   Except.ok.inj (checked.installed.symm.trans checked.files.installed)
 
-/-- Only an ordered strict result promises a family at arbitrary budgets. -/
-abbrev MoveProof.OrderedFamily {ps p q} (proof : MoveProof ps p q) (output : Program) : Prop :=
-  (proof matches .ordered _) = true → MachineFamily.CheckedFor (HostPromise.Worlds ps) p output
-
-/-- A physical strict publication retains its usual startup witness and, for
-an ordered layout, the family on the output reinstalled from these files. -/
+/-- Strict files retain the normal startup witness and all-fuel machine equality
+on the actual reinstalled output, for ordered and behavioral layouts alike. -/
 structure GraphState.PublishedStartup (state : GraphState) (actual : Except String Program) : Prop
     extends state.Readback false actual where
   family : ∀ output, reinstall actual state.templates = .ok output →
-    state.layout.proof.OrderedFamily output
+    MachineFamily.CheckedFor (HostPromise.Worlds state.promises) state.installed output
 
 theorem GraphState.Readback.publishStartup {state : GraphState} {actual}
-    (files : state.Readback false actual) (family : state.layout.proof.OrderedFamily state.layout.installed) :
+    (files : state.Readback false actual) (family : MachineFamily.CheckedFor (HostPromise.Worlds state.promises) state.installed state.layout.installed) :
     state.PublishedStartup actual := by
   refine ⟨files, fun output installed => ?_⟩
   have certified : state.CertifiedOutput actual output := ⟨files, installed⟩

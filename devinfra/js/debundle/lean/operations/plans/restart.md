@@ -8,12 +8,11 @@ The [public fork](https://github.com/agentydragon-agent/ducktape) holds
 the following work outside that snapshot. Keep these refs until their
 proofs and controls have landed or have documented replacements.
 
-**Start with [#26703](https://github.com/agentydragon/ducktape/pull/26703) for the three exchange proofs.**
-The combined port is on `agent/jsplain-9fd3b9-machine-exchanges` at
-[64b4daffb2](https://github.com/agentydragon-agent/ducktape/commit/64b4daffb2e3cbacd70bde94cf2abbed5b11a33f).
-It supersedes the first three ranges below. Check whether it has landed
-before fetching it. Strict publication and the additional trace test
-remain separate.
+[#26703](https://github.com/agentydragon/ducktape/pull/26703) landed the three exchange proofs
+in [56e33095a6](https://github.com/agentydragon/ducktape/commit/56e33095a649e9719b42dc740e348db63b68bb21).
+[Startup transfer](../Operations/StartupTransfer.lean) now requires the
+machine family for strict behavioral publication too. The first four
+ranges below are historical. Only the additional trace test is separate.
 
 ## Recover the changes
 
@@ -65,9 +64,9 @@ before checking. A refused crossing ends the check.
    Reject a rebound or non-callable callee and a conflicting writer.
    The `15-lane496` tip `b3628ee643` is already in this range. Reuse
    today's shared stepping laws.
-4. **Publication.** Adapt `CheckedSchedule.prepareStartup` from the
-   strict branch after the exchanges. Discard its old plan edits
-   (`20e71d92c1`). Carry the checked family to the reinstalled files,
+4. **Publication.** `CheckedSchedule.prepareStartup` shares the saved
+   proof between startup and publication. Carry the checked family to
+   the reinstalled files,
    including behavioral layouts. Require the same display, every
    admitted world and every original budget (including 0 and 1),
    before jobs and through FIFO drain, with all modules' public cells.
@@ -94,6 +93,7 @@ p=//devinfra/js/debundle/lean/operations
 bbr test "$p":machine_exchange_test "$p":corpus_realizability_test \
   "$p":operations_machine_exchange_axioms_test "$p":operations_startup_transfer_axioms_test
 bbr test "$p":machine_literal_script_test "$p":certified_startup_test \
+  "$p":machine_literal_budget_test "$p":machine_literal_budget_axioms_test \
   "$p":preview_receipt_axioms_test "$p":operations_graph_trace_test
 ```
 
