@@ -737,14 +737,16 @@ pair results at enabled cuts, separately for each runner and bound.
 [Alignment (R)](PLAN.md#stage-r) must transport the two real runs to
 the same occurrence map and start. Whole scopes need not be equal.
 
-[Both runners](Operations/SemanticCutTest.lean) refute checking pairs
-only at the initial state. In `var y = x & z; var x = 1; var z = 1;`,
+[The machine counterexample](Operations/SemanticCutTest.lean) shows why
+checking pairs only at the initial state is insufficient. In `var y = x & z; var x = 1; var z = 1;`,
 the first row commutes with either write in isolation at that state.
 After moving the write to `x` first, crossing the write to `z` changes
 `y` from 0 to 1. Also, exchanging `throw 7` and `var x = 1 & 1` can
 leave different stores on the same throw, or exhaust fuel instead of
 throwing. Compare the full outcomes. Run `semantic_cut_test`,
 `semantic_cut_axioms_test` and `projected_schedule_axioms_test`.
+`semantic_counterexamples_no_eval_test` keeps this counterexample and the
+[writer order tests](Operations/WriterOrderTest.lean) independent of the recursive evaluator.
 
 An in-module proof missed an import failure: callers could not unfold
 `Closed` or `Independent`. Both definitions are now exposed.
