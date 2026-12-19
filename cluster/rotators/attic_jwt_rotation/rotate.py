@@ -419,6 +419,16 @@ def _create_body(is_public: bool, keypair: str | None = None) -> dict[str, Any]:
         "is_public": is_public,
         "store_dir": "/nix/store",
         "priority": 41,
+        # TODO: List "cache.nixos.org-1" (owner decision 2026-12-19: trust cache.nixos.org). Attic's
+        #   client skips pushing any path signed by a listed key (attic client/src/push.rs `plan()`),
+        #   and with this list empty every CI job also uploads what it substituted from cache.nixos.org.
+        #   On 2026-12-19, in the first hour of the S3-backed cache, 3,099 of 7,692 objects (82.6% of
+        #   the NAR bytes: 26 of 31.6 GB) carried that signature, and the Attic pod received about
+        #   3x the NAR bytes it stored. `ensure_cache` applies this body only when it creates a cache,
+        #   so `main`, `gaffer` and `public` also need a one-time update through the cache-config API
+        #   (untested on our server version). The consumers checked keep cache.nixos.org as a
+        #   substituter: the CI action (`extra-substituters`), NixOS hosts (rugged's effective list)
+        #   and the home-manager module. Not checked: the BuildBuddy runner and RBE images.
         "upstream_cache_key_names": [],
     }
 
