@@ -1,6 +1,8 @@
 module
 
 import Operations.BatchSelection
+import Operations.PairedComparison
+import Operations.StartupTransfer
 import Operations.MachineCheckpoint
 import NativeJs.Input
 
@@ -37,6 +39,32 @@ private def probe (source plain retained : Program) : IO Unit := do
       let .ok () b := run 128 program | throw (IO.userError "promised candidate startup failed")
       unless (StateMatch.state a b).isSome do throw (IO.userError "different promised final states")
 
+/-- Pin the entry requests to the plain order. Retaining requests now offers
+no different evaluation order, so the weak result reaches the batch caller. -/
+private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit := do
+  let rows := [("entry.mjs", ["key.mjs", "alias.mjs"])]
+  let plain ← IO.ofExcept ((s.inspectBatch [] moves rows .checked false).mapError (·.reason))
+  let kept ← IO.ofExcept ((s.inspectBatch [] moves rows .checked true).mapError (·.reason))
+  unless !BatchSelection.retryGate .checked plain kept do throw (IO.userError "expected equal order")
+  let a ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked false).mapError (·.reason))
+  let .ok .upToStop := a.resume.get | throw (IO.userError "expected weak plain offer")
+  let .error why := PairedComparison.certify s a.pair a.checkExports |
+    throw (IO.userError "accepted unequal checkpoints")
+  let op := Operation.batch moves rows .checked
+  let next ← IO.ofExcept ((s.apply op []).mapError (·.reason))
+  unless next.layout.strength == .upToStop && next.layout.moves == s.layout.moves ++ moves do
+    throw (IO.userError "weak batch did not install")
+  let ((preview, levels), refused) := applyKeepGoing (leveled (·.layout.strength) (·.apply · [])) (s, #[]) [op]
+  unless refused.isEmpty && levels == #[some (.upToStop, moves)] &&
+      preview.layout.moves == next.layout.moves do throw (IO.userError "lost weak operation in keep-going log")
+  let link ← IO.ofExcept (checkLink s.installed)
+  let reference := ReferenceRun.of link s.promises (display := s.startupDisplay)
+  let .error msg := reference.strictSource next.layout.strength |
+    throw (IO.userError "strict output accepted weak proof")
+  unless msg == "startup requires all-outcomes equivalence; the final layout proves up-to-stop" do
+    throw (IO.userError msg)
+  IO.println s!"equal order: ordinary={next.layout.strength.label}; paired={why.reason}; strict={msg}"
+
 private def check (blocked : Bool) : IO Unit := do
   let entry := "entry.mjs"
   let source := if blocked then
@@ -60,6 +88,7 @@ private def check (blocked : Bool) : IO Unit := do
         requests k == some ["table.mjs", "key.mjs", "alias.mjs"] do
       throw (IO.userError "selected the wrong entry requests")
     probe s.installed p.candidate k.candidate
+    weakWinner s moves
   | true, .error plain, .error kept, .error both =>
     let ids := fun (r : Refusal) => r.scheduleFailure.map fun failure => failure.namedUnits.map (·.id)
     unless ids plain == some [0, 1] && ids kept == some [2, 3] &&
