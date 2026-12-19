@@ -30,6 +30,28 @@ private inductive Outcome where
   | byteLimit
   deriving BEq
 
+private def probe (texts : List String) : IO CallableSource.Lookup := do
+  let ⟨budget⟩ ← IO.ofExcept (preflight texts 10 1)
+  let some lookup := cache? texts budget | throw (IO.userError "reparse failed")
+  return lookup
+
+private def cacheChecks (plan : CallableReceiver.Plan) (tree : Readback) : IO Unit := do
+  let some file := tree.files.get? target | throw (IO.userError "missing target")
+  let some moved := file.sourceText | throw (IO.userError "missing staged text")
+  let original := source unused
+  let lookup ← probe (parserInputs plan tree)
+  unless (lookup moved).isSome && (lookup original).isSome &&
+      (lookup (original.replace "🌱" "🌲")).isNone do
+    throw (IO.userError "cache key must include exact source bytes")
+  let locate := fun cache readback =>
+    CallableSource.cachedLocations? cache plan.input plan.initial plan.final readback 1
+  let missing ← probe [original]
+  unless (locate lookup tree).isSome && (locate missing tree).isNone do
+    throw (IO.userError "missing physical parse must fail without fallback")
+  -- Both texts are cached, but these physical nodes belong to a different file.
+  let crossed := { tree with files := tree.files.insert target { file with sourceText := some original } }
+  if (locate lookup crossed).isSome then throw (IO.userError "crossed nodes and text")
+
 private def stage (root : System.FilePath) (label : String) (author plan : CallableReceiver.Plan)
     (entries : Entries) (outcome : Outcome) : IO Unit := do
   let parts ← author.final.checked.parts.mapM fun part => do
@@ -42,6 +64,7 @@ private def stage (root : System.FilePath) (label : String) (author plan : Calla
     if ← out.pathExists then throw (IO.userError s!"{label}: published before check")
     -- All negatives reach source checking with a valid physical replay.
     let _ ← IO.ofExcept (GraphRealization.check plan.input plan.initial plan.final tree)
+    if label == "unchanged" then cacheChecks plan tree
     -- A partial list can pass per-entry checks, but never the view check.
     -- Conversely, do not let a view mismatch mask a bad per-entry validator.
     let supplied := check plan tree entries
@@ -68,18 +91,46 @@ private def limits (root : System.FilePath) (original : CallableReceiver.Plan) :
   unless (bounds (batch maxEntries)).isOk && !(bounds (batch (maxEntries + 1))).isOk do
     throw (IO.userError "wrong count limit")
   let text := String.ofList (List.replicate (maxBytes / 4) '🌱')
+  let inputs := List.replicate 4 text
+  unless (preflight inputs 16384 128).isOk && !(preflight (inputs ++ ["x"]) 1 1).isOk &&
+      !(preflight inputs 16385 1).isOk && !(preflight inputs 1 129).isOk do
+    throw (IO.userError "wrong parser byte, unit or traversal limit")
+  let files := List.replicate 256 "export {};"
+  unless (preflight files 1 1).isOk && !(preflight ("x" :: files) 1 1).isOk do
+    throw (IO.userError "wrong parser input count limit")
   unless (bounds [((1, 1), text)]).isOk && !(bounds [((1, 1), text ++ "a")]).isOk do
     throw (IO.userError "wrong UTF-8 byte limit")
-  stage root "count" original original (batch 217) .countLimit
+  stage root "count" original original (batch (maxEntries + 1)) .countLimit
+  stage root "fabricated" original original (batch 217) .invalid
   stage root "bytes" original original [((1, 1), text ++ "a")] .byteLimit
   let inner := "function () { /*" ++ String.ofList (List.replicate (maxBytes / 8) '🌱') ++ "*/ }"
   let outer := "function make() { return " ++ inner ++ "; }"
   unless (bounds [((1, 1), outer)]).isOk && !(bounds [((1, 1), outer), ((1, 2), inner)]).isOk do
     throw (IO.userError "nested text must be charged again")
 
+/-- One moved declaration plus 108 factory/inner pairs. Construct the
+expected table from the program fragments, independently of projection. -/
+private def largeView (root : System.FilePath) : IO Unit := do
+  let factories := (List.range 107).map fun i =>
+    let inner := "function () { return " ++ toString i ++ "; }"
+    ("function factory" ++ toString i ++ "() { return " ++ inner ++ "; }", inner)
+  let pairs := factories ++ [(unused, nested)]
+  let body := String.intercalate "\n" (pairs.map Prod.fst)
+  let plan ← IO.ofExcept (fixture body)
+  let rows : Entries := ((1, 1), used) :: pairs.zipIdx.flatMap fun ((outer, inner), i) =>
+    [((i + 2, 1), outer), ((i + 2, 2), inner)]
+  unless rows.length == 217 && InputSlices.required plan plan.final.startupDisplay == some rows do
+    throw (IO.userError "expected all 217 original ordinary sites")
+  stage root "large" plan plan rows .publish
+  let firstRows := rows.dropLast
+  stage root "large-firstRows" plan plan firstRows .incomplete
+  stage root "large-text" plan plan (firstRows ++ [((109, 2), nested.replace "🌱" "🌲")]) .invalid
+  stage root "large-key" plan plan (firstRows ++ [((109, 3), nested)]) .invalid
+
 public def main : IO Unit := IO.FS.withTempDir fun root => do
   let original ← IO.ofExcept (fixture unused)
   limits root original
+  largeView root
   let some full := InputSlices.required original original.final.startupDisplay
     | throw (IO.userError "missing original projection")
   -- An alias does not create a site. The uncalled nested site is still required.
