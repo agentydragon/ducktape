@@ -28,8 +28,16 @@ Use the dry run only as the pre-flight in step 2.
   etcd restore (below).
 - The API server moves first. A kubelet is never newer than the API server and at most
   three minors older.
-- Order: etcd followers, the etcd leader last, then Talos workers. Find the leader with
-  `talosctl etcd status`. Finish and verify one node before the next.
+- Order: control planes, then Talos workers; finish and verify one node before the next.
+  A node's apply moves its kube-apiserver, kube-controller-manager and kube-scheduler
+  together, so for a while a newer scheduler runs beside older API servers, against the
+  skew rule. Keep that harmless: roll the node holding the `kube-scheduler` and
+  `kube-controller-manager` leases last
+  (`kubectl -n kube-system get lease kube-scheduler kube-controller-manager`). On the
+  1.37.4 hop the new scheduler could not list `DeviceTaintRule` (`resource.k8s.io/v1`, new
+  in 1.37) from the 1.36 API servers, stayed unready, and could have won the lease and
+  stalled scheduling. etcd order is free: these applies do not restart etcd, so the etcd
+  leader (`talosctl etcd status`) needs no special place.
 - Soak at least a day on each minor before the next hop.
 - Do not start during an unexplained control-plane, etcd or storage incident.
 
@@ -40,8 +48,9 @@ Use the dry run only as the pre-flight in step 2.
 - Every in-cluster component's documented Kubernetes range includes the target. Bump
   those that fall short first, through the normal dependency flow. On 2026-12-18 these
   fell short of 1.36: Cilium 1.19, Kyverno 1.19, KubeVirt 1.8 (all rolled by 2026-12-19);
-  and of 1.37: CNPG 1.30, cert-manager 1.21, KEDA 2.21, Cilium 1.20, KubeVirt 1.9.
-  Recheck; versions move. Cilium 1.20 needs Gateway API CRDs at least v1.6.1; roll it per
+  and of 1.37: CNPG 1.30, cert-manager 1.21 (both rolled by 2026-12-19), and KEDA 2.21,
+  Cilium 1.20, KubeVirt 1.9, which list no 1.37 and were left in place; the 1.37.4 hop
+  left all three healthy. Recheck; versions move. Cilium 1.20 needs Gateway API CRDs at least v1.6.1; roll it per
   [network.md](../network.md) § Apply and roll agents.
 - etcd snapshot from a follower. There is no automated etcd backup (the `talos-backup`
   item in [plan.md](../plan.md) is open):
@@ -92,6 +101,12 @@ any complaint. The manifest diff at the end is the hazard above; never apply it.
 After every node: the node reports the new kubelet version, the control-plane static
 pods run the new image, `talosctl etcd status` shows three healthy members, workloads on
 the node stay Running, Flux reconciles, and no new alert fires.
+
+The first control plane's scheduler may stay `0/1` until a second control plane runs the
+new minor, with `Failed to watch` errors for an API the older servers lack. Expected; it
+must be Ready once two API servers are on the new minor. Services whose pods sit on a
+node you just applied can fail briefly (on 2026-12-19 KEDA got Mimir 502s for about
+four minutes while the node holding all Mimir query pods restarted).
 
 After the **first** control-plane node, also confirm CoreDNS (image and nodeSelector) and
 `talos-cloud-controller-manager` (image) are unchanged. Applying machine
