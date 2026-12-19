@@ -492,48 +492,8 @@ lean_library(
     deps = [
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_entry_exports",
+        "//devinfra/js/debundle/lean:corejs_private_replay",
     ],
-)
-
-lean_library(
-    name = "operations_registration_frame",
-    testonly = True,
-    srcs = ["Operations/RegistrationFrame.lean"],
-    module_system = True,
-    deps = [
-        ":operations_registration_cells",
-        "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_kept_pivot",
-        "//devinfra/js/debundle/lean:corejs_linked_image",
-        "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
-        "//devinfra/js/debundle/lean:corejs_move_local",
-        "//devinfra/js/debundle/lean:corejs_private_frame",
-        "//devinfra/js/debundle/lean:corejs_state_match",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
-    ],
-)
-
-assert_no_deps(
-    name = "registration_frame_no_schedule_test",
-    forbidden = ["//devinfra/js/debundle/lean:corejs_schedule$"],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_registration_frame"],
-)
-
-lean_proof_test(
-    name = "registration_frame_axioms_test",
-    modules = ["Operations.RegistrationFrame"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.normal",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Certificate.notAllOutcomes",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Matched.normal",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.cross",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.thrown",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.trans",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.preserves",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain?",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.checkChain_sound",
-    ],
-    deps = [":operations_registration_frame"],
 )
 
 lean_library(
@@ -575,14 +535,15 @@ lean_library(
     ],
 )
 
-executable_test(
-    name = "registration_frame_legacy_test",
-    src = "Operations/RegistrationFrameLegacyTest.lean",
+lean_library(
+    name = "operations_registration_controls",
+    testonly = True,
+    srcs = ["Operations/RegistrationControls.lean"],
     module_system = True,
     deps = [
+        ":operations_registration_cells",
         ":operations_registration_fixture",
-        ":operations_registration_frame",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
@@ -595,6 +556,7 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
+        ":operations_registration_controls",
         ":operations_registration_fixture",
         ":operations_registration_readback",
         ":operations_startup_transfer",
@@ -637,6 +599,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.checkpointRegistrationWrite",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
         "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.entryWrite",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.trans",
     ],
     deps = [":operations_registration_readback"],
 )
@@ -10509,7 +10472,7 @@ lean_library(
     deps = [
         ":operations_graph_trace",
         ":operations_host_isolation",
-        ":operations_registration_frame",
+        ":operations_registration_cells",
         "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_interaction_laws",
         "//devinfra/js/debundle/lean:corejs_open_call",

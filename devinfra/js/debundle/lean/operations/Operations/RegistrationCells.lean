@@ -2,6 +2,7 @@ module
 
 public import EsmSplit.CoreJS.CellFootprint
 public import EsmSplit.CoreJS.EntryExports
+public import EsmSplit.CoreJS.PrivateReplay
 
 @[expose] public section
 
@@ -9,6 +10,12 @@ namespace EsmSplit.Approaches.Operations.RegistrationFrame
 
 open CoreJS
 variable {w : World}
+
+/-- A registration that exits early can strand the private write. In
+particular the throw carries exactly the original error and all effects,
+including callback writes, except for this single cell. -/
+def Matched (a : Addr) (v : Val) (early late : Res w Unit) : Prop :=
+  early = late ∨ (∀ t, late ≠ .ok () t) ∧ early = PrivateFrame.replay a v late
 
 /-- A stranded write is possible only on abrupt exit. Even a zero-fuel
 stop or a violation must match exactly. A patch names the private cells
