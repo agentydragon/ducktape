@@ -364,8 +364,7 @@ def firstTick? (u v : LinkedUnit) :
     subst p
     rcases step with eq | body
     · exact congrArg (fun e => Machine.execStmt 1 e u.stmt) eq
-    · unfold Machine.execStmt
-      exact M.bind_congr (body agree ⟨fun _ _ => rfl, fun _ _ => rfl⟩ 1) (fun _ => rfl))⟩
+    · exact body.exec agree 1)⟩
 
 /-- Test the full rows, including inert declarations before the first
 active statement. Identical actions need not be independently pure. -/
