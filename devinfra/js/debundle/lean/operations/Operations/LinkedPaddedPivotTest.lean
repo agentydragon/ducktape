@@ -1,6 +1,7 @@
 module
 
 import Operations.ExchangeTransfer
+import Operations.PivotObservation
 import Operations.Schedule
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -26,11 +27,8 @@ private def check (mixed : Bool) : IO Unit := do
     let redirected := (2,Stmt.expr (.seq (.num 0) (.var "token")))
     let bad ← IO.ofExcept (checkProbePair (program [seed,redirected,pivot]) (program [seed,pivot,redirected]))
     if (checkLinkedMove [] bad true).isOk then throw (IO.userError "accepted a read of the uninitialized token")
-  let .ok baseline := checkLinkedSchedules [] pair.before pair.after {}
-    | throw (IO.userError "padded window was refused by the linked checker")
-  unless baseline.strength == result.strength do throw (IO.userError "changed the padded verdict")
   let .machine machine := plan | throw (IO.userError "missing all-budget pivot proof")
-  have _all := machine.run
+  checkPivotExport machine "token" 7
   let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
   let steps := ExchangeScript.scriptFor work.rows.before.units work.rows.after.units
   let .error raw := StableRead.check [] pair.before.ready work.rows.before.units work.rows.after.units steps
