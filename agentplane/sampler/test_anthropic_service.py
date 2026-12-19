@@ -51,7 +51,7 @@ def native_config(base: config_pb2.Settings) -> config_pb2.Settings:
             provider_model="claude-fixture",
             reasoning_efforts=["high", "low"],
             api="anthropic_messages",
-            exec_encoding="json",
+            exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
             anthropic_messages=config_pb2.AnthropicMessages(
                 max_tokens=256,
                 thinking=config_pb2.AnthropicThinking(adaptive=config_pb2.AnthropicAdaptiveThinking()),
@@ -109,7 +109,7 @@ async def test_anthropic_group_switch_replays_signed_window(
 ) -> None:
     native_config(config)
     config.models["replacement"].CopyFrom(with_fields(config.models[ROUTE], provider_model="claude-next"))
-    config.context_compatibility_groups["fixture"].extend([ROUTE, "replacement"])
+    config.context_compatibility_route_groups["fixture"].routes.extend([ROUTE, "replacement"])
     thinking = {"type": "thinking", "thinking": "Fixture reasoning", "signature": "signed-thinking"}
     text_block = {"type": "text", "text": "Saved."}
     expected = [thinking, text_block]

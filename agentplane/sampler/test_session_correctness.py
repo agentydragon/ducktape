@@ -716,7 +716,12 @@ async def test_stale_json_exec_cell_id_is_a_tool_error_with_live_process(
         assert isinstance(output, str)
         return output
 
-    config = with_fields(config, models={"test-model": with_fields(config.models["test-model"], exec_encoding="json")})
+    config = with_fields(
+        config,
+        models={
+            "test-model": with_fields(config.models["test-model"], exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON)
+        },
+    )
     async with service(config, database_url) as stub:
         request = create_request(tmp_path)
         await stub.harness_host.CreateSession(request)

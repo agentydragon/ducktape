@@ -241,11 +241,13 @@ _MCP_CLIENT_METADATA_URL = f"https://{_ACTIONS_HOSTNAME}/oauth/client-metadata.j
 # while preserving the OpenAI API's JSON exec and reasoning-effort contract; they keep each
 # response and send only the items added since it. Other third-party routes use standard
 # Responses with JSON exec.
-_LITE_RESPONSES = sampler_config.Responses(dialect="lite")
+_LITE_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_LITE)
 _OPENAI_API_RESPONSES = sampler_config.Responses(
-    dialect="lite", store=True, continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE
+    api_dialect=sampler_config.RESPONSES_DIALECT_LITE,
+    store=True,
+    continuation=sampler_config.RESPONSES_CONTINUATION_PREVIOUS_RESPONSE,
 )
-_STANDARD_RESPONSES = sampler_config.Responses(dialect="standard")
+_STANDARD_RESPONSES = sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_STANDARD)
 _ANTHROPIC_MESSAGES = sampler_config.AnthropicMessages(
     max_tokens=32_768,
     thinking=sampler_config.AnthropicThinking(
@@ -848,7 +850,7 @@ def environment() -> Environment:
                         api="anthropic_messages",
                         anthropic_messages=_ANTHROPIC_MESSAGES,
                         auto_compact_tokens=_anthropic_auto_compact_tokens(route),
-                        exec_encoding="json",
+                        exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
                         reasoning_efforts=sorted(route.reasoning_efforts),
                     )
                     if route.upstream.provider == Provider.ANTHROPIC_API
@@ -876,7 +878,9 @@ def environment() -> Environment:
                             if route.upstream.provider == Provider.CHATGPT
                             else _STANDARD_RESPONSES
                         ),
-                        exec_encoding="freeform" if route.upstream.provider == Provider.CHATGPT else "json",
+                        exec_tool_encoding=sampler_config.EXEC_ENCODING_FREEFORM
+                        if route.upstream.provider == Provider.CHATGPT
+                        else sampler_config.EXEC_ENCODING_JSON,
                         # Keep direct API `none` only where route metadata declares it; empty means no effort.
                         reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     )
@@ -895,7 +899,7 @@ def environment() -> Environment:
                         else None
                     ),
                     api="chat_completions",
-                    exec_encoding="json",
+                    exec_tool_encoding=sampler_config.EXEC_ENCODING_JSON,
                     reasoning_efforts=sorted({"", *route.reasoning_efforts}),
                     auto_compact_tokens=(QWEN4_AUTO_COMPACT_TOKENS if route in QWEN4_CHAT_ROUTES else 192 * 1024),
                     chat_compaction=sampler_config.ChatCompaction(
@@ -922,7 +926,7 @@ def environment() -> Environment:
                 )
                 for route in STAGING_APP_MODELS.central_sampler_chat
             },
-            context_compatibility_groups={
+            context_compatibility_route_groups={
                 # Anthropic documents cross-model replay of signed thinking and compaction blocks.
                 # The direct account lacked credits for a live check (agentplane/sampler/x/context_compatibility).
                 "anthropic-api-claude5": [route.id for route in ANTHROPIC_API_ROUTES],

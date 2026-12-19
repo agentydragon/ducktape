@@ -6019,6 +6019,13 @@ executable_test(
     deps = [":operations_aligned_scalar_fixture"],
 )
 
+executable_test(
+    name = "hoist_capture_test",
+    src = "Operations/HoistCaptureTest.lean",
+    module_system = True,
+    deps = [":operations_aligned_scalar_fixture"],
+)
+
 lean_library(
     name = "operations_scalar_tree",
     testonly = True,
@@ -6046,7 +6053,10 @@ lean_library(
 lean_proof_test(
     name = "scalar_joined_axioms_test",
     modules = ["Operations.ScalarJoined"],
-    required_theorems = ["EsmSplit.Approaches.Operations.ScalarJoined.verify"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ScalarJoined.Verified.ofSchedule",
+        "EsmSplit.Approaches.Operations.ScalarJoined.verify",
+    ],
     deps = [":operations_scalar_joined"],
 )
 
@@ -11514,6 +11524,7 @@ lean_library(
     deps = [
         ":operations_aligned_scalar_rows",
         ":operations_guarded_seed_pair",
+        ":operations_machine_startup_evidence",
         ":operations_scalar_frames",
     ],
 )
@@ -11522,9 +11533,12 @@ lean_proof_test(
     name = "linked_seed_copies_axioms_test",
     modules = ["Operations.LinkedSeedCopies"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.checkpoint",
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.evaluator",
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.machine",
+        "EsmSplit.Approaches.Operations.LinkedSeedCopies.Certificate.startup",
         "EsmSplit.Approaches.Operations.LinkedSeedCopies.certify",
+        "EsmSplit.Approaches.Operations.LinkedSeedCopies.certifyPair",
     ],
     deps = [":operations_linked_seed_copies"],
 )
@@ -11533,7 +11547,10 @@ executable_test(
     name = "linked_seed_copies_test",
     src = "Operations/LinkedSeedCopiesTest.lean",
     module_system = True,
-    deps = [":operations_linked_seed_copies"],
+    deps = [
+        ":operations_linked_seed_copies",
+        "//devinfra/js/debundle/lean:corejs_read_once_world",
+    ],
 )
 
 lean_library(
@@ -11554,6 +11571,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GuardedSeedPair.evaluator",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.machine",
         "EsmSplit.Approaches.Operations.GuardedSeedPair.preserve",
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.preserveNormal",
+        "EsmSplit.Approaches.Operations.GuardedSeedPair.writableAfterAssign",
     ],
     deps = [":operations_guarded_seed_pair"],
 )
@@ -11582,6 +11601,8 @@ lean_proof_test(
     modules = ["Operations.GuardedSeed"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.GuardedSeed.Guard.distinct",
+        "EsmSplit.Approaches.Operations.GuardedSeed.Guard.forWorld",
+        "EsmSplit.Approaches.Operations.GuardedSeed.Guard.ofBindings",
         "EsmSplit.Approaches.Operations.GuardedSeed.evaluator",
         "EsmSplit.Approaches.Operations.GuardedSeed.frame",
         "EsmSplit.Approaches.Operations.GuardedSeed.machine",
@@ -11766,4 +11787,32 @@ executable_test(
         ":operations_aligned_scalar_fixture",
         ":operations_scalar_schedule",
     ],
+)
+
+lean_library(
+    name = "operations_indexed_copy_suffix",
+    testonly = True,
+    srcs = ["Operations/IndexedCopySuffix.lean"],
+    module_system = True,
+    deps = [
+        ":operations_guarded_seed_pair",
+        ":operations_scalar_schedule",
+    ],
+)
+
+lean_proof_test(
+    name = "indexed_copy_suffix_axioms_test",
+    modules = ["Operations.IndexedCopySuffix"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.IndexedCopySuffix.evaluator",
+        "EsmSplit.Approaches.Operations.IndexedCopySuffix.machine",
+    ],
+    deps = [":operations_indexed_copy_suffix"],
+)
+
+executable_test(
+    name = "indexed_copy_suffix_test",
+    src = "Operations/IndexedCopySuffixTest.lean",
+    module_system = True,
+    deps = [":operations_indexed_copy_suffix"],
 )

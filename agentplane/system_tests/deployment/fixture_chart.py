@@ -368,8 +368,8 @@ def central_sampler_props(
                 response_header_timeout=duration_pb2.Duration(seconds=360),
                 reasoning_efforts=sorted({"", *model.reasoning_efforts}),
                 api="responses",
-                responses=sampler_config.Responses(dialect="lite"),
-                exec_encoding="freeform",
+                responses=sampler_config.Responses(api_dialect=sampler_config.RESPONSES_DIALECT_LITE),
+                exec_tool_encoding=sampler_config.EXEC_ENCODING_FREEFORM,
             )
             for model in models
         },

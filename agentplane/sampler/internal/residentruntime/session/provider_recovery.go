@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/continuation"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/providerio"
+	"github.com/agentydragon/ducktape/agentplane/sampler/internal/samplermetrics"
 	"github.com/agentydragon/ducktape/agentplane/sampler/internal/sessionstore"
 	samplersettings "github.com/agentydragon/ducktape/agentplane/sampler/internal/settings"
 	"github.com/agentydragon/ducktape/agentplane/sampler/protocol"
@@ -328,19 +329,28 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		}
 	}
 	var result *sampleResult
+	outcome := samplermetrics.ContinuationUnstored
+	if stored {
+		outcome = samplermetrics.ContinuationFull
+	}
 	if continued == nil {
 		result, err = sample(full)
 	} else {
 		if err := protocol.RecordProviderEvidence(ctx, evidence, continued.Record, false); err != nil {
 			return nil, r.providerFailure(ctx, owner, session, intentID, err)
 		}
+		outcome = samplermetrics.ContinuationSent
 		result, err = sample(continued.Body)
 		if refusedBeforeStream(err) {
 			// The provider may no longer hold the previous response. LiteLLM reports the HTTP status as the error
 			// code, so any refusal gets one full resend.
 			r.continuation = nil
+			outcome = samplermetrics.ContinuationRefused
 			result, err = sample(full)
 		}
+	}
+	if shape != nil {
+		samplermetrics.ProviderContinuation(ctx, session.Model, outcome)
 	}
 	if err != nil {
 		return nil, r.providerFailure(ctx, owner, session, intentID, err)

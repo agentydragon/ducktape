@@ -44,7 +44,7 @@ func dispatchStoredResponsesRequest(t *testing.T, store *Store, owner Owner, enc
 	connection := &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}
 	config := &samplerconfig.Model{
 		Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"),
-		Api: proto.String("responses"), Responses: &samplerconfig.Responses{Dialect: proto.String("standard")}, ExecEncoding: proto.String(string(encoding)),
+		Api: proto.String("responses"), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_STANDARD.Enum()}, ExecToolEncoding: testsupport.ExecToolEncoding(encoding),
 	}
 	intent := ProviderRequestIntent(PendingIntentSampling, connection, config)
 	requestID, wire, err := store.Begin(t.Context(), owner, intent, &providerrequest.Preparation{Model: config}, providerAttemptTestPolicyPointer())

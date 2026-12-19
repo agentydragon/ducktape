@@ -16,7 +16,7 @@ func fixtureSettings() samplersettings.Settings {
 		EnvironmentNamespace: proto.String("fixture"),
 		Models: map[string]*samplerconfig.Model{"test-model": {
 			Connection: proto.String("provider"), ProviderModel: proto.String("test-model"), Api: proto.String("responses"),
-			Responses: &samplerconfig.Responses{Dialect: proto.String("lite")}, ExecEncoding: proto.String("freeform"), ReasoningEfforts: []string{"", "high"},
+			Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()}, ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), ReasoningEfforts: []string{"", "high"},
 		}},
 		Connections: map[string]*samplerconfig.Connection{"provider": {
 			BaseUrl: proto.String("https://model.invalid"), Auth: testsupport.BearerAuth("test-credential"),

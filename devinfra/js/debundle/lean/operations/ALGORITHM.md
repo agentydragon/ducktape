@@ -276,9 +276,17 @@ source nor the peer's destination. The writes commute, so each runner gives
 the same result in both orders at every fuel bound. The bound applies per
 row: below the runner's threshold the first row exhausts fuel in either order.
 
-This test-only exchange does not establish the guards at other cuts. A
-schedule proof must establish them wherever it enables the pair. In the
-[pair fixture](Operations/GuardedSeedPairTest.lean), moving a copy before
+After the producer, start the copy suffix at a cut where every copy's
+guard holds. Each normal singleton step in either runner preserves every
+such guard (`GuardedSeedPair.preserveNormal`), so induction covers any
+number of completed copies. If a previous copy writes a pending destination,
+its old value may change, but the binding stays initialized and writable.
+The shared immutable source survives each write. Source readiness is
+needed to execute a copy; destination readiness alone does not establish
+the seed's value. Two copies targeting the same cell must keep their order
+under this rule. The exchange theorem still requires distinct destinations.
+
+In the [pair fixture](Operations/GuardedSeedPairTest.lean), moving a copy before
 seed initialization throws `ReferenceError` without writing either destination.
 Making `y` read-only after initialization also breaks the premise: both orders
 throw `TypeError`, but only the order starting with `x` updates it.
@@ -289,6 +297,21 @@ the same cell. An empty prefix preserves the state at zero fuel. Otherwise
 each row needs two evaluator ticks or four machine ticks. Check the copy
 guards on the resulting state; recognizing the prefix alone proves no guard.
 
+[IndexedCopySuffix](Operations/IndexedCopySuffix.lean) lifts the pair law
+to a test-only schedule of guarded copies. The caller supplies `Ready` at
+the start of the suffix: every row can copy the same immutable seed.
+`Keep` is a separate premise. A successful write must preserve every
+copy's guard, even when two copies share a destination. The old value
+of that destination may change. The scan permits those writes in order
+and rejects an inversion.
+
+The [fixture](Operations/IndexedCopySuffixTest.lean) swaps keys 71 and 3
+when the destinations occupy index 0 in different regions. Redirecting
+both writes to the same cell rules out the swap. Checked key coverage
+transports the evaluator and machine equalities from slots to the
+original key lists at every fuel bound. The caller must still establish
+the guards after the prefix and align the linked rows.
+
 [LinkedSeedCopies.certify](Operations/LinkedSeedCopies.lean) establishes the
 guards at one specific cut. It links both programs, checks alignment against
 the source rows and requires the complete orders `0 1 2` and `0 2 1`. Row 0
@@ -297,9 +320,21 @@ both orders exhaust fuel there. Otherwise its literal write gives the
 exact state in which the checker requires an immutable `true` seed and two
 distinct, initialized, writable destinations. The pair proof then applies.
 
-The certificate equates each runner's full program results at every fuel
-bound in `World.probe` with an empty display. It gives no invariant for
-arbitrary cuts or other worlds. In the [linked fixture](Operations/LinkedSeedCopiesTest.lean),
+The certificate equates each runner's full program results and the machine
+checkpoint before jobs drain at any common world, display and fuel bound.
+Transporting the probe link preserves both binding records for each guard
+after this producer. The proof covers this cut only.
+
+`certifyPair` accepts the checked links directly. Given a normal source run,
+`Certificate.startup` uses [`MachineStartup.carry`](Operations/MachineStartupEvidence.lean)
+with the candidate link at the same world, display and bound. It preserves
+admission and the states before and after the FIFO drain. In the
+[test](Operations/LinkedSeedCopiesTest.lean), `readOnceWorld` uses a nonempty
+display. At fuel 3 both evaluator runs succeed but both machines exhaust
+before the drain. At 4 the transferred states both retain the display and
+the candidate exports `x` and `y` both read `true`. This fixture queues no jobs.
+
+In the linked fixture,
 the seed starts uninitialized and the readers import it under different names.
 An import cycle gives order `1 0 2`. The checker rejects that order on
 either side before checking the guards. Running the cycle separately shows
@@ -616,10 +651,12 @@ the batch for placement, installation and original module exports.
 
 Before rename, [ScalarJoined.verify](Operations/ScalarJoined.lean) reinstalls
 the checked readback and runs `ScalarSchedule.check` on the installed
-source and that candidate. Both the evaluator and checkpoint proofs
-come from this check. `FixedLayout.published` ties them to the same
-readback and normal source startup in `ScalarStartup.world` (the admitted
-ECMAScript world) at the final startup display, here empty.
+source and that candidate. `Verified.ofSchedule` uses the witness for
+that linked pair and the reinstallation equality for that tree. It
+transfers the normal source run in `ScalarStartup.world` to the candidate
+at the same display and fuel, both before jobs and after draining them.
+The caller still checks the staged files and proves placement with
+`GraphRealization.Checked.strict`.
 
 At 128 ticks the [test](Operations/ScalarTreeTest.lean) independently
 reads 14 in the probe world and promotes the entry. At one tick the

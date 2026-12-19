@@ -64,11 +64,14 @@ message Settings {
     message: "a model route belongs to at most one context compatibility group"
     expression: "this.context_compatibility_route_groups.all(left, this.context_compatibility_route_groups.all(right, left == right || this.context_compatibility_route_groups[left].routes.all(route, !(route in this.context_compatibility_route_groups[right].routes))))"
   };
+  // TODO: name enum constants instead of integer literals here and in model.json_exec_encoding and
+  // model.auto_compact_tokens once protovalidate-py resolves them in CEL; 2.2.0 fails with "No value with name".
+  // api_dialect 1 = RESPONSES_DIALECT_LITE, 2 = RESPONSES_DIALECT_STANDARD; 0 (unset) falls back to dialect.
   // CLEANUP(added 2026-12-17): drop the responses.dialect branch when Responses.dialect is reserved.
   option (buf.validate.message).cel = {
     id: "settings.context_group_shape"
     message: "a context compatibility group's routes share one API and Responses dialect"
-    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (has(model.responses.api_dialect) ? (model.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE ? 'lite' : 'standard') : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
+    expression: "this.context_compatibility_route_groups.all(group, [this.context_compatibility_route_groups[group].routes.filter(route, route in this.models).map(route, [this.models[route]].map(model, model.api + '/' + (model.responses.api_dialect == 1 ? 'lite' : model.responses.api_dialect == 2 ? 'standard' : model.responses.dialect))[0])].all(shapes, shapes.all(shape, shape == shapes[0])))"
   };
   option (buf.validate.message).cel = {
     id: "settings.history_target"
@@ -435,20 +438,22 @@ message Model {
     message: "anthropic_messages settings are required for, and only valid with, the anthropic_messages API"
     expression: "has(this.anthropic_messages) == (this.api == 'anthropic_messages')"
   };
+  // exec_tool_encoding 2 = EXEC_ENCODING_JSON (integer literal: see the enum-name TODO on Settings).
   option (buf.validate.message).cel = {
     id: "model.json_exec_encoding"
     message: "anthropic_messages and chat_completions require exec_encoding json"
-    expression: "this.api == 'responses' || (has(this.exec_tool_encoding) ? this.exec_tool_encoding == agentplane.sampler.config.ExecEncoding.EXEC_ENCODING_JSON : this.exec_encoding == 'json')"
+    expression: "this.api == 'responses' || (has(this.exec_tool_encoding) ? this.exec_tool_encoding == 2 : this.exec_encoding == 'json')"
   };
   option (buf.validate.message).cel = {
     id: "model.anthropic_reasoning_efforts"
     message: "anthropic_messages reasoning efforts must be low, medium, high, xhigh or max"
     expression: "this.api != 'anthropic_messages' || this.reasoning_efforts.all(effort, effort in ['low', 'medium', 'high', 'xhigh', 'max'])"
   };
+  // api_dialect 1 = RESPONSES_DIALECT_LITE (integer literal: see the enum-name TODO on Settings).
   option (buf.validate.message).cel = {
     id: "model.auto_compact_tokens"
     message: "auto_compact_tokens requires compaction support"
-    expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == agentplane.sampler.config.ResponsesDialect.RESPONSES_DIALECT_LITE : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
+    expression: "!has(this.auto_compact_tokens) || (has(this.responses.api_dialect) ? this.responses.api_dialect == 1 : this.responses.dialect == 'lite') || has(this.anthropic_messages.compaction) || has(this.chat_compaction)"
   };
   option (buf.validate.message).oneof = {
     fields: ["exec_tool_encoding", "exec_encoding"]

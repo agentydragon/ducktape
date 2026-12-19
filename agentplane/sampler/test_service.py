@@ -49,10 +49,15 @@ from agentplane.testing.codex_fixtures import ExecutorServer
 pytest_plugins = ("agentplane.sampler.testing_fixtures",)
 
 
+_API_DIALECTS = {"lite": config_pb2.RESPONSES_DIALECT_LITE, "standard": config_pb2.RESPONSES_DIALECT_STANDARD}
+
+
 def with_json_exec(config: config_pb2.Settings, dialect: Literal["lite", "standard"]) -> config_pb2.Settings:
     """`config` routing only `test-model`, over the Responses `dialect` with JSON exec."""
     model = with_fields(
-        config.models["test-model"], responses=config_pb2.Responses(dialect=dialect), exec_encoding="json"
+        config.models["test-model"],
+        responses=config_pb2.Responses(api_dialect=_API_DIALECTS[dialect]),
+        exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
     )
     return with_fields(config, models={"test-model": model})
 
@@ -70,8 +75,8 @@ async def test_flat_model_routes_enforce_effort_and_session_contract(
             provider_model="standard-provider-model",
             reasoning_efforts=["", "high"],
             api="responses",
-            responses=config_pb2.Responses(dialect="standard"),
-            exec_encoding="json",
+            responses=config_pb2.Responses(api_dialect=config_pb2.RESPONSES_DIALECT_STANDARD),
+            exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
         )
     )
     async with service(config, database_url) as stub:
@@ -938,7 +943,7 @@ async def test_chat_completions_tool_round_trip(
             provider_model="chat-test-model",
             reasoning_efforts=["", "low", "medium"],
             api="chat_completions",
-            exec_encoding="json",
+            exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
             auto_compact_tokens=256 if compact else None,
             chat_compaction=config_pb2.ChatCompaction(
                 max_tokens=1024,
@@ -954,7 +959,7 @@ async def test_chat_completions_tool_round_trip(
         )
     )
     config.models["replacement"].CopyFrom(with_fields(config.models["test-model"], provider_model="replacement-chat"))
-    config.context_compatibility_groups["fixture-chat"].extend(["test-model", "replacement"])
+    config.context_compatibility_route_groups["fixture-chat"].routes.extend(["test-model", "replacement"])
     request = create_request(tmp_path)
     request.spec.reasoning_effort = "medium"
     user_text = "Use the tool. " * 100 if compact else "Use the tool."
@@ -1137,7 +1142,7 @@ async def test_chat_completions_compaction(
             provider_model="chat-test-model",
             reasoning_efforts=["", "low", "medium"],
             api="chat_completions",
-            exec_encoding="json",
+            exec_tool_encoding=config_pb2.EXEC_ENCODING_JSON,
             auto_compact_tokens=256 if automatic else None,
             chat_compaction=config_pb2.ChatCompaction(
                 max_tokens=8192,

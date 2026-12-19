@@ -27,7 +27,7 @@ func TestFinishProviderResolvesAmbiguousPersistenceWithoutResampling(t *testing.
 			admitProviderCommand(t, store, owner, session.ID, "ambiguous-finish", false)
 			config := &samplerconfig.Model{
 				Connection: proto.String("fixture-connection"), ProviderModel: proto.String("fixture-provider-model"), Api: proto.String("responses"),
-				ExecEncoding: proto.String("freeform"), Responses: &samplerconfig.Responses{Dialect: proto.String("lite")},
+				ExecToolEncoding: samplerconfig.ExecEncoding_EXEC_ENCODING_FREEFORM.Enum(), Responses: &samplerconfig.Responses{ApiDialect: samplerconfig.ResponsesDialect_RESPONSES_DIALECT_LITE.Enum()},
 			}
 			request := sessionstore.ProviderRequestIntent(sessionstore.PendingIntentSampling, &samplerconfig.Connection{BaseUrl: proto.String("https://provider.example.test")}, config)
 			preparation := &providerrequest.Preparation{

@@ -179,7 +179,9 @@ def test_central_sampler_workload_and_cross_service_grants(staging_manifests: li
         expected_context_groups["tabby-qwen3.8-flash-next"] = [
             chat_completions_id(route, STAGING_APP_MODELS.central_sampler) for route in TABBY_FLASH_NEXT_CHAT_ROUTES
         ]
-    assert config["context_compatibility_groups"] == expected_context_groups
+    assert config["context_compatibility_route_groups"] == {
+        group: {"routes": routes} for group, routes in expected_context_groups.items()
+    }
     assert config["gateway"]["target"].startswith("runtime-gateway.")
     llm_connection = config["connections"]["llm-ingress"]
     llm_service = llm_ingress.service(namespace)
@@ -391,22 +393,31 @@ def test_staging_sampler_routes_use_the_provider_protocol() -> None:
             assert (model.api, model.provider_model, model.connection) == ("responses", route.id, "llm-ingress")
             assert model.HasField("responses")
             if route.upstream.provider == Provider.CHATGPT:
-                assert (model.responses.dialect, model.exec_encoding) == ("lite", "freeform")
+                assert (model.responses.api_dialect, model.exec_tool_encoding) == (
+                    config_pb2.RESPONSES_DIALECT_LITE,
+                    config_pb2.EXEC_ENCODING_FREEFORM,
+                )
                 # CLIProxyAPI drops `previous_response_id`, so a continued request would lose its context.
                 assert not model.responses.HasField("continuation")
                 assert model.auto_compact_tokens == compact_thresholds[route]
             elif route.upstream.provider == Provider.OPENAI:
-                assert (model.responses.dialect, model.exec_encoding) == ("lite", "json")
+                assert (model.responses.api_dialect, model.exec_tool_encoding) == (
+                    config_pb2.RESPONSES_DIALECT_LITE,
+                    config_pb2.EXEC_ENCODING_JSON,
+                )
                 assert model.auto_compact_tokens == 829_800
                 assert set(model.reasoning_efforts) == {"", *route.reasoning_efforts}
             else:
-                assert (model.responses.dialect, model.exec_encoding) == ("standard", "json")
+                assert (model.responses.api_dialect, model.exec_tool_encoding) == (
+                    config_pb2.RESPONSES_DIALECT_STANDARD,
+                    config_pb2.EXEC_ENCODING_JSON,
+                )
                 assert not model.HasField("auto_compact_tokens")
     assert {route for route in STAGING_APP_MODELS.central_sampler if route.upstream.provider is Provider.OPENAI} == set(
         OPENAI_API_ROUTES
     )
     openai_ids = {route.id for route in OPENAI_API_ROUTES}
-    compatibility_groups = staging.ENV.central_sampler.context_compatibility_groups
+    compatibility_groups = staging.ENV.central_sampler.context_compatibility_route_groups
     assert all(openai_ids.isdisjoint(members) for members in compatibility_groups.values())
     assert all("chatgpt-sub/oai-responses/gpt-6.3-astra" not in members for members in compatibility_groups.values())
 
