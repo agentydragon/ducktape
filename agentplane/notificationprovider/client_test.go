@@ -84,16 +84,16 @@ func TestPendingSnapshot(t *testing.T) {
 
 type watchDispatcher struct {
 	pb.SessionDispatcherClient
-	streams chan chan *pb.ProviderSubscriptionChange
+	streams chan chan *pb.WatchProviderSubscriptionsResponse
 }
 
 type watchStream struct {
 	grpc.ClientStream
 	ctx    context.Context
-	frames chan *pb.ProviderSubscriptionChange
+	frames chan *pb.WatchProviderSubscriptionsResponse
 }
 
-func (s watchStream) Recv() (*pb.ProviderSubscriptionChange, error) {
+func (s watchStream) Recv() (*pb.WatchProviderSubscriptionsResponse, error) {
 	select {
 	case <-s.ctx.Done():
 		return nil, s.ctx.Err()
@@ -105,21 +105,21 @@ func (s watchStream) Recv() (*pb.ProviderSubscriptionChange, error) {
 	}
 }
 
-func (d watchDispatcher) WatchProviderSubscriptions(ctx context.Context, _ *pb.WatchProviderSubscriptionsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.ProviderSubscriptionChange], error) {
-	frames := make(chan *pb.ProviderSubscriptionChange, 16)
+func (d watchDispatcher) WatchProviderSubscriptions(ctx context.Context, _ *pb.WatchProviderSubscriptionsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.WatchProviderSubscriptionsResponse], error) {
+	frames := make(chan *pb.WatchProviderSubscriptionsResponse, 16)
 	d.streams <- frames
 	return watchStream{ctx: ctx, frames: frames}, nil
 }
 
-func upsert(id string) *pb.ProviderSubscriptionChange {
-	return &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_Upsert{Upsert: &pb.ProviderSubscription{SubscriptionId: id, Accepted: true, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}}
+func upsert(id string) *pb.WatchProviderSubscriptionsResponse {
+	return &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_Upsert{Upsert: &pb.ProviderSubscription{SubscriptionId: id, Accepted: true, ExpiresAt: timestamppb.New(time.Now().Add(time.Hour))}}}
 }
 
 func TestSlowAssignmentDoesNotBlockWatch(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
-		d := watchDispatcher{streams: make(chan chan *pb.ProviderSubscriptionChange, 1)}
+		d := watchDispatcher{streams: make(chan chan *pb.WatchProviderSubscriptionsResponse, 1)}
 		started := make(chan *pb.ProviderSubscription, 16)
 		ended := make(chan string, 16)
 		release := make(chan struct{})
@@ -146,7 +146,7 @@ func TestSlowAssignmentDoesNotBlockWatch(t *testing.T) {
 		latest := upsert("slow")
 		stream <- latest
 		stream <- upsert("fast")
-		stream <- &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
+		stream <- &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
 		synctest.Wait()
 		if len(started) != 1 || len(ended) != 1 || <-ended != "fast" {
 			t.Fatal("blocked unrelated assignment or overlapped calls for slow")
@@ -157,7 +157,7 @@ func TestSlowAssignmentDoesNotBlockWatch(t *testing.T) {
 		if len(started) != 1 || <-started != latest.GetUpsert() {
 			t.Fatal("expected only latest upsert after slow call")
 		}
-		stream <- &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_RemovedId{RemovedId: "slow"}}
+		stream <- &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_RemovedId{RemovedId: "slow"}}
 		synctest.Wait()
 		if len(ended) != 2 {
 			t.Fatal("removal did not cancel in-flight work")
@@ -185,7 +185,7 @@ func TestReadinessClearsBeforeWorkerDrain(t *testing.T) {
 		reader := metrics.Global(t)
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
-		d := watchDispatcher{streams: make(chan chan *pb.ProviderSubscriptionChange, 1)}
+		d := watchDispatcher{streams: make(chan chan *pb.WatchProviderSubscriptionsResponse, 1)}
 		started := make(chan struct{})
 		release := make(chan struct{})
 		defer close(release)
@@ -207,7 +207,7 @@ func TestReadinessClearsBeforeWorkerDrain(t *testing.T) {
 		stream <- upsert("blocked")
 		<-started
 		check(0)
-		stream <- &pb.ProviderSubscriptionChange{Change: &pb.ProviderSubscriptionChange_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
+		stream <- &pb.WatchProviderSubscriptionsResponse{Change: &pb.WatchProviderSubscriptionsResponse_CaughtUp{CaughtUp: &pb.CaughtUp{}}}
 		check(1)
 		close(stream)
 		check(0)
@@ -218,7 +218,7 @@ func TestRetryUntilRecoveryOrExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
-		d := watchDispatcher{streams: make(chan chan *pb.ProviderSubscriptionChange, 1)}
+		d := watchDispatcher{streams: make(chan chan *pb.WatchProviderSubscriptionsResponse, 1)}
 		restore := time.Now().Add(3 * time.Minute)
 		attempts := make(chan string, 64)
 		delivered := make(chan string, 64)

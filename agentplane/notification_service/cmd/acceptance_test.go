@@ -43,7 +43,7 @@ func (d *mailboxDispatcher) watch(t *testing.T, source *notificationspb.Source) 
 	return id.String()
 }
 
-func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.ProviderSubscriptionChange]) error {
+func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchProviderSubscriptionsResponse]) error {
 	ctx := stream.Context()
 	if r.Provider != d.provider {
 		return status.Error(codes.InvalidArgument, "unexpected provider")
@@ -62,7 +62,7 @@ func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProv
 				}
 				w.Accepted = true
 			}
-			if err := stream.Send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_Upsert{Upsert: w}}); err != nil {
+			if err := stream.Send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_Upsert{Upsert: w}}); err != nil {
 				return err
 			}
 		}
@@ -74,9 +74,9 @@ func (d *mailboxDispatcher) WatchProviderSubscriptions(r *dispatcherpb.WatchProv
 	}
 }
 
-func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, sub *notificationspb.Subscription) (*dispatcherpb.CaughtUp, error) {
+func (d *mailboxDispatcher) ReportProviderStatus(_ context.Context, sub *notificationspb.Subscription) (*dispatcherpb.ReportProviderStatusResponse, error) {
 	d.reports.Store(sub.Id, sub)
-	return &dispatcherpb.CaughtUp{}, nil
+	return &dispatcherpb.ReportProviderStatusResponse{}, nil
 }
 
 func (d *mailboxDispatcher) DecideProviderSubscription(_ context.Context, r *dispatcherpb.DecideProviderSubscriptionRequest) (*dispatcherpb.DecideProviderSubscriptionResponse, error) {

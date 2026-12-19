@@ -168,7 +168,7 @@ func (s *Service) DeliverProviderObservation(ctx context.Context, request *dispa
 
 // WatchProviderSubscriptions subscribes before reading. A coalesced invalidation
 // during pagination causes another pass, including UUIDs behind the page cursor.
-func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.ProviderSubscriptionChange]) error {
+func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubscriptionsRequest, stream grpc.ServerStreamingServer[dispatcherpb.WatchProviderSubscriptionsResponse]) error {
 	ctx := stream.Context()
 	caller, err := s.providerCaller(ctx)
 	if err != nil {
@@ -187,7 +187,7 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 	defer unsubscribe()
 	lease, end := context.WithTimeout(ctx, s.WatchLease)
 	defer end()
-	send := func(frame *dispatcherpb.ProviderSubscriptionChange) error {
+	send := func(frame *dispatcherpb.WatchProviderSubscriptionsResponse) error {
 		return streaming.SendWithin(lease, watchWriteTimeout, stream.Send, frame)
 	}
 	var previous map[string]*dispatcherpb.ProviderSubscription
@@ -208,7 +208,7 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 						earliest = until
 					}
 					if !proto.Equal(previous[row.SubscriptionId], row) {
-						if err := send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_Upsert{Upsert: row}}); err != nil {
+						if err := send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_Upsert{Upsert: row}}); err != nil {
 							return watchEnd(ctx, lease, err)
 						}
 					}
@@ -220,13 +220,13 @@ func (s *Service) WatchProviderSubscriptions(req *dispatcherpb.WatchProviderSubs
 			}
 			for id := range previous {
 				if current[id] == nil {
-					if err := send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_RemovedId{RemovedId: id}}); err != nil {
+					if err := send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_RemovedId{RemovedId: id}}); err != nil {
 						return watchEnd(ctx, lease, err)
 					}
 				}
 			}
 			if previous == nil {
-				if err := send(&dispatcherpb.ProviderSubscriptionChange{Change: &dispatcherpb.ProviderSubscriptionChange_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
+				if err := send(&dispatcherpb.WatchProviderSubscriptionsResponse{Change: &dispatcherpb.WatchProviderSubscriptionsResponse_CaughtUp{CaughtUp: &dispatcherpb.CaughtUp{}}}); err != nil {
 					return watchEnd(ctx, lease, err)
 				}
 			}
