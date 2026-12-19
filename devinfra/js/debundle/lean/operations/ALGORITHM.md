@@ -471,23 +471,22 @@ initialized and writable. A single cell cannot satisfy both conditions.
 Charge `R = {src, dest}` because the guard depends on the destination's
 permissions too, and `W = {dest}`.
 
-Under this guard the evaluator copies the seed in two ticks and the machine
-in four. Smaller bounds exhaust fuel. Both restore region 0 on success and
-preserve every other cell. The [fixture](Operations/GuardedSeedTest.lean)
-keeps the same addresses but removes the seed's initial value: both runners
-throw `ReferenceError` and leave `x` at 8. Redirecting `x` to the initialized
+Under this guard the machine copies the seed in four ticks. Smaller bounds
+exhaust fuel. Success restores region 0 and preserves every other cell. The [fixture](Operations/GuardedSeedTest.lean)
+keeps the same addresses but removes the seed's initial value: the machine
+throws `ReferenceError` and leave `x` at 8. Redirecting `x` to the initialized
 immutable seed instead throws `TypeError`.
 
 [GuardedSeedPair](Operations/GuardedSeedPair.lean) exchanges two adjacent
 copies when both guards hold at the same cut, the source addresses coincide
 and the destinations differ. The rows can use different names for the seed.
 Either write preserves the peer's guard: it touches neither the immutable
-source nor the peer's destination. The writes commute, so each runner gives
+source nor the peer's destination. The writes commute, so the machine gives
 the same result in both orders at every fuel bound. The bound applies per
-row: below the runner's threshold the first row exhausts fuel in either order.
+row: below four ticks the first row exhausts fuel in either order.
 
 After the producer, start the copy suffix at a cut where every copy's
-guard holds. Each normal singleton step in either runner preserves every
+guard holds. Each normal singleton step preserves every
 such guard (`GuardedSeedPair.preserveNormal`), so induction covers any
 number of completed copies. If a previous copy writes a pending destination,
 its old value may change, but the binding stays initialized and writable.
@@ -504,7 +503,7 @@ throw `TypeError`, but only the order starting with `x` updates it.
 [LiteralChain](Operations/LiteralChain.lean) computes the state after a
 test-only prefix of linked literal writes. Writes run in order, even to
 the same cell. An empty prefix preserves the state at zero fuel. Otherwise
-each row needs two evaluator ticks or four machine ticks. Check the copy
+each row needs four machine ticks. Check the copy
 guards on the resulting state; recognizing the prefix alone proves no guard.
 
 [IndexedCopySuffix](Operations/IndexedCopySuffix.lean) lifts the pair law
@@ -518,7 +517,7 @@ and rejects an inversion.
 The [fixture](Operations/IndexedCopySuffixTest.lean) swaps keys 71 and 3
 when the destinations occupy index 0 in different regions. Redirecting
 both writes to the same cell rules out the swap. Checked key coverage
-transports the evaluator and machine equalities from slots to the
+transports the machine equality from slots to the
 original key lists at every fuel bound. The caller must still establish
 the guards after the prefix and align the linked rows.
 
@@ -530,8 +529,7 @@ both orders exhaust fuel there. Otherwise its literal write gives the
 exact state in which the checker requires an immutable `true` seed and two
 distinct, initialized, writable destinations. The pair proof then applies.
 
-The certificate equates each runner's full program results and the machine
-checkpoint before jobs drain at any common world, display and fuel bound.
+The certificate equates machine results before and after the FIFO drain at any common world, display and fuel bound.
 Transporting the probe link preserves both binding records for each guard
 after this producer. The proof covers this cut only.
 
@@ -540,15 +538,14 @@ after this producer. The proof covers this cut only.
 with the candidate link at the same world, display and bound. It preserves
 admission and the states before and after the FIFO drain. In the
 [test](Operations/LinkedSeedCopiesTest.lean), `readOnceWorld` uses a nonempty
-display. At fuel 3 both evaluator runs succeed but both machines exhaust
-before the drain. At 4 the transferred states both retain the display and
+display. At fuel 3 both orders exhaust before the drain. At 4 the transferred states both retain the display and
 the candidate exports `x` and `y` both read `true`. This fixture queues no jobs.
 
 In the linked fixture,
 the seed starts uninitialized and the readers import it under different names.
 An import cycle gives order `1 0 2`. The checker rejects that order on
 either side before checking the guards. Running the cycle separately shows
-that both runners throw `ReferenceError` before either destination changes.
+that the machine throws `ReferenceError` before either destination changes.
 Changing the right reader to `var y = y` in both programs preserves the
 expected orders and passes alignment, but the source addresses now differ.
 
@@ -567,7 +564,7 @@ writes 13 and 16 to the same binding gives a schedule conflict. If the
 last copy also reads a different cell, the guard fails first, even though
 both cells contain `true`.
 
-For each runner, insufficient fuel stops at the common prefix. Otherwise
+Insufficient fuel stops at the common prefix. Otherwise
 `post_linkState` shows that changing the world and display before running
 the literal chain gives the same state as changing them afterward. Each
 copy therefore sees both binding records checked at the start of the suffix.

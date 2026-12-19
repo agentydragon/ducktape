@@ -23,8 +23,9 @@ public def main : IO Unit := do
 
   let cut : State World.probe := {initialState World.probe 4 [] with
     cells := #[#[], #[⟨some (.bool true), false⟩], #[⟨some .undef,true⟩], #[⟨some .undef,true⟩]]}
-  for run in [runUnits, Machine.runUnits] do
-    for seq in [flipped.sourceKeys, flipped.targetKeys] do
-      let .ok () t := run 8 (seq.toList.map (rows false)) cut | throw (IO.userError "copy suffix failed")
-      unless [2,3].all (fun k => (t.cellAt ⟨k,0⟩).bind Binding.value == some (.bool true)) do
-        throw (IO.userError "destination did not receive shared seed")
+  for seq in [flipped.sourceKeys, flipped.targetKeys] do
+    let units := seq.toList.map (rows false)
+    let .fuel := Machine.runUnits 3 units cut | throw (IO.userError "copy suffix finished early")
+    let .ok () t := Machine.runUnits 4 units cut | throw (IO.userError "copy suffix failed")
+    unless [2,3].all (fun k => (t.cellAt ⟨k,0⟩).bind Binding.value == some (.bool true)) do
+      throw (IO.userError "destination did not receive shared seed")

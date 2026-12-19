@@ -10,9 +10,8 @@ namespace EsmSplit.Approaches.Operations.SeededSchedule
 
 open CoreJS CoreJS.LinkedBehavior ScalarFrames IndexedCopySuffix ScheduleFrontier
 
-private structure Both (us vs : List LinkedUnit) (s : State World.probe) : Prop where
-  eval : ∀ w d n, runUnits n us (linkState w d s) = runUnits n vs (linkState w d s)
-  mach : ∀ w d n, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
+private def Agree (us vs : List LinkedUnit) (s : State World.probe) : Prop :=
+  ∀ w d n, Machine.runUnits n us (linkState w d s) = Machine.runUnits n vs (linkState w d s)
 
 private def seedValue? (s : State World.probe) (a : Addr) :
     Option { v : Val // s.cellAt a = some ⟨some v, false⟩ } :=
@@ -45,7 +44,7 @@ private theorem sound {u : LinkedUnit} {s : State World.probe} {src v}
 schedule so a later bad binding takes priority over any inversion. -/
 private def suffix (xs ys : List Nat) (row : Nat → LinkedUnit)
     (s : State World.probe) (src : Addr) :
-    Except String (PLift (Both (xs.map row) (ys.map row) s)) := do
+    Except String (PLift (Agree (xs.map row) (ys.map row) s)) := do
   let some ⟨v, seed⟩ := seedValue? s src | throw "seed not live"
   let idx := ScheduleIndex.ofKeys xs ys
   let .isTrue all := (inferInstance : Decidable
@@ -60,10 +59,8 @@ private def suffix (xs ys : List Nat) (row : Nat → LinkedUnit)
     intro e f x y p q a b t value ga gb share
     exact GuardedSeedPair.preserve ga gb share
   if ok : idx.validate (effects idx row) then
-    return ⟨⟨fun w d n => by
-      simpa [idx, ScheduleIndex.ofKeys] using IndexedCopySuffix.evaluator ok (actual w d) (keep w) n,
-      fun w d n => by
-      simpa [idx, ScheduleIndex.ofKeys] using IndexedCopySuffix.machine ok (actual w d) (keep w) n⟩⟩
+    return ⟨fun w d n => by
+      simpa [idx, ScheduleIndex.ofKeys] using IndexedCopySuffix.machine ok (actual w d) (keep w) n⟩
   else throw "conflicting copy schedule"
 
 /-- Transport the entire ordered prefix, so each indexed copy sees the
@@ -77,25 +74,18 @@ theorem post_linkState {us} (chain : LiteralChain.Writes us) (s : State World.pr
 
 private def rows (s : State World.probe) (row : Nat → LinkedUnit)
     (pre : List Nat) (producer : Nat) (xs ys : List Nat) :
-    Except String (PLift (Both ((pre ++ xs).map row) ((pre ++ ys).map row) s)) := do
+    Except String (PLift (Agree ((pre ++ xs).map row) ((pre ++ ys).map row) s)) := do
   let some chain := LiteralChain.check? (pre.map row) | throw "nonliteral prefix"
   let some write := Write.check? (row producer) | throw "missing producer"
   let ⟨a⟩ ← suffix xs ys row (chain.post s) write.cell
-  return ⟨⟨by
-    intro w d n
-    have app := OrderedRows.append (runUnits n (W := w)) (execStmt n) (fun _ _ => rfl) rfl
-    rw [List.map_append, List.map_append, app, app, M.bind_apply, M.bind_apply, LiteralChain.evaluator chain]
-    by_cases low : n < 2 ∧ (pre.map row).isEmpty = false
-    · rw [ite_eq_left low]
-    rw [ite_eq_right low, post_linkState chain]
-    exact a.eval w d n, by
+  return ⟨by
     intro w d n
     have app := OrderedRows.append (Machine.runUnits n (W := w)) (Machine.execStmt n) (fun _ _ => rfl) rfl
     rw [List.map_append, List.map_append, app, app, M.bind_apply, M.bind_apply, LiteralChain.machine chain]
     by_cases low : n < 4 ∧ (pre.map row).isEmpty = false
     · rw [ite_eq_left low]
     rw [ite_eq_right low, post_linkState chain]
-    exact a.mach w d n⟩⟩
+    exact a w d n⟩
 
 open AlignedScalarRows
 
@@ -111,20 +101,9 @@ def certifyPair (pair : CheckedProbePair p q) (prior : List Nat) (producer : Nat
   let ⟨ex⟩ ← rows pair.before.ready (row pair) pre producer xs ys
   return ⟨⟨by
     intro w d n
-    simp only [runProgram, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d, ← align.ready]
-    apply (congrFun (align.left.eval n) _).trans
-    refine Eq.trans ?_ (congrFun (align.right.eval n) _).symm
-    change runUnits n ((source pair).map (row pair)) _ = runUnits n ((target pair).map (row pair)) _
+    apply AlignedScalarRows.checkpoint align w d n
     rw [l, r]
-    exact ex.eval w d n, by
-    intro w d n
-    simp only [beforeJobs, M.bind_apply, link_from_probe pair.before w d, link_from_probe pair.after w d, ← align.ready]
-    apply (align.left.machine n _).trans
-    refine Eq.trans ?_ (align.right.machine n _).symm
-    change Machine.runUnits n ((source pair).map (row pair)) _ =
-      Machine.runUnits n ((target pair).map (row pair)) _
-    rw [l, r]
-    exact ex.mach w d n⟩⟩
+    exact ex w d n⟩⟩
 
 def check (p q : Program) (prior : List Nat) (producer : Nat) :
     Except String (PLift (LinkedSeedCopies.Certificate p q)) := do
