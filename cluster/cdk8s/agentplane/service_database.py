@@ -7,6 +7,7 @@ from constructs import Construct
 
 from cluster.cdk8s.secret_ref import SecretRef
 
+SHADOW_ROLE = "environment_shadow"
 READER_ROLE = "agentplane_reader"
 
 

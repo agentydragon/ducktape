@@ -4470,6 +4470,10 @@ spec:
       name: agentplane-staging-egress-upstream-ca-internal
     - apiVersion: batch/v1
       kind: Job
+      name: database-reader-grants-environments-environment-shadow
+      namespace: agentplane-staging
+    - apiVersion: batch/v1
+      kind: Job
       name: database-reader-grants-app
       namespace: agentplane-staging
     - apiVersion: batch/v1

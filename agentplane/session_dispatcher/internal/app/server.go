@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net"
 	"time"
@@ -320,6 +321,20 @@ func serve(ctx context.Context, c config, rpcListener net.Listener) error {
 // Main loads deployment settings, runs migrations and serves until ctx is canceled.
 // Its return value preserves the command's configuration and runtime exit codes.
 func Main(ctx context.Context, args []string) int {
+	// The isolated observer never initializes Dispatcher storage or listeners.
+	if len(args) == 1 && args[0] == "--environment-shadow-only" {
+		settings, err := loadShadowCanary()
+		if err != nil {
+			slog.Error("load shadow settings", "error", err)
+			return 2
+		}
+		scan := settings.GetScan()
+		if err := controlplane.Shadow(ctx, settings.GetSandboxNamespace(), scan.GetInterval().AsDuration(), scan.GetPageSize()); err != nil {
+			slog.Error("Environment shadow failed", "error", err)
+			return 1
+		}
+		return 0
+	}
 	return servicecmd.Command[config]{
 		Name: "Runner Gateway", TelemetryName: "runner-gateway",
 		DatabaseURLEnv: dispatcherDatabaseURLEnv, Up: migrations.Up,
