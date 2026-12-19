@@ -1079,6 +1079,19 @@ plain inspection resumes with `allOutcomes`, the selector keeps that
 attempt's parts and strength without consulting the retry. Comparing
 the final programs alone could not distinguish identical alternatives.
 
+For this plain success, [selectedReceipt](Operations/SelectedReceipt.lean)
+joins the tagged winner to the callback's installed program.
+`GraphState.apply_batch_installation` uses the original entry and templates
+with the accepted parts. Rewriting those parts and using the inspection's
+program equality identifies the winning installation with the candidate.
+`PreparedReadback.Evidence.installed` gives the same candidate for the
+reread tree. The [authored test](Operations/SelectedReceiptTest.lean)
+inspects the resolved moves and effective import rows once, resumes once,
+and uses the inspected pair for the schedule and startup receipt. The
+callback uses the display of the prepared parts; the accepted graph stays
+in the proof. This covers one batch, not the choice between proposals in
+`executePreferred`. A weaker plain success cannot use this shortcut.
+
 ### Existing proof routes
 
 [checkUnder](Operations/Schedule.lean) tries ordered placement

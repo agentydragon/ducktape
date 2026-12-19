@@ -1896,6 +1896,16 @@ theorem GraphState.apply_batch_frame {state next : GraphState} {moves imports or
   obtain ⟨parts, layout, checked, rfl, _⟩ := GraphState.batch_checked accepted
   exact ⟨rfl, rfl⟩
 
+/-- The accepted batch installs its settled parts with the input entry and
+templates. This identifies the layout even when only the parts are available. -/
+theorem GraphState.apply_batch_installation {state next : GraphState} {moves imports order existing}
+    (accepted : state.apply (.batch moves imports order) existing = .ok next) :
+    LinkedInput.installTemplates ⟨state.entry, next.parts.toList.flatMap (·.modules)⟩ state.templates =
+      .ok next.layout.installed := by
+  simp only [GraphState.apply] at accepted
+  obtain ⟨_, _, checked, rfl, _⟩ := batch_checked accepted
+  exact (check_installed checked).1.1
+
 private theorem GraphState.apply_move {state next : GraphState} {request existing}
     (accepted : state.apply (.move request) existing = .ok next) :
     state.applyMove request existing = .ok next := by
