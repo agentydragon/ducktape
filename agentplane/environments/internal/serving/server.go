@@ -51,6 +51,7 @@ type Server struct {
 	policyHealth *watchhealth.Health
 	rpcHealth    *health.Server
 	proxy        *runtimeProxy
+	watchDrain   watchDrain
 	// rows answers Sandbox reads.
 	rows    *recordstore.Store
 	mu      sync.RWMutex
@@ -171,7 +172,9 @@ func New(
 		}
 		maps.Copy(allMethods, proxyMethods)
 	}
-	options := append(allMethods.ServerOptions(0), grpc.Creds(credentials), observability.GRPCServerOption(),
+	drain := newWatchDrain()
+	options := append(allMethods.ServerOptions(0), grpc.ChainStreamInterceptor(drain.StreamInterceptor),
+		grpc.Creds(credentials), observability.GRPCServerOption(),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	server := grpc.NewServer(options...)
 	environmentpb.RegisterEnvironmentServiceServer(server, service)
@@ -182,7 +185,8 @@ func New(
 	rpcHealth.SetServingStatus("", healthpb.HealthCheckResponse_NOT_SERVING)
 	healthpb.RegisterHealthServer(server, rpcHealth)
 	return &Server{
-		settings: settings, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy, rows: records,
+		settings: settings, server: server, watches: watches, policyHealth: policyHealth, rpcHealth: rpcHealth, proxy: proxy,
+		watchDrain: drain, rows: records,
 	}, nil
 }
 
@@ -279,6 +283,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.policyHealth.MarkDraining()
 	s.rpcHealth.Shutdown()
 	cancel()
+	s.watchDrain.drain()
 	closing, release := graceful.DrainContext(context.Background())
 	defer release()
 	graceful.Stop(closing, s.server)
