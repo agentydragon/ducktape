@@ -116,7 +116,7 @@ func TestRuntimeContinuesOnItsWebSocket(t *testing.T) {
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
 	// Without store: the socket holds the previous response.
-	useWebSocket(settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
+	useWebSocket(settings.Settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 	runtime, _ := startProviderSamplingRuntime(t, store, settings)
 
 	const firstInput, secondInput, thirdInput, fourthInput = "first fixture input", "second fixture input", "third fixture input", "fourth fixture input"
@@ -193,7 +193,7 @@ func TestRuntimeSamplesOverHTTPWhenTheWebSocketHandshakeFails(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
-	useWebSocket(settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
+	useWebSocket(settings.Settings).Continuation = samplerconfig.ResponsesContinuation_RESPONSES_CONTINUATION_PREVIOUS_RESPONSE.Enum()
 	runtime, _ := startProviderSamplingRuntime(t, store, settings)
 
 	const firstInput, secondInput = "first fixture input", "second fixture input"
@@ -220,7 +220,7 @@ func TestRuntimeSendsFullFramesOnAWebSocketWithoutContinuation(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	settings := providerSamplingSettings(server.URL, 1)
-	useWebSocket(settings)
+	useWebSocket(settings.Settings)
 	runtime, _ := startProviderSamplingRuntime(t, store, settings)
 
 	const firstInput, secondInput = "first fixture input", "second fixture input"
