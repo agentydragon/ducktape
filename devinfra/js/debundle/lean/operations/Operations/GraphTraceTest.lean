@@ -60,11 +60,24 @@ def test : IO Unit := do
   let .ok original := graph.originalLink | throw (IO.userError "failed to link trace fixture")
   let link := original.link
   let units := unitsOf link.linked
+  for fuel in [0, 1] do
+    let short := machineTrace fuel 0 units link.ready
+    let .stopped 0 _ row .fuel := short
+      | throw (IO.userError s!"expected exhaustion in the first declaration at fuel {fuel}")
+    let report ← IO.ofExcept (graph.reportTrace units short)
+    let some failure := report.failed | throw (IO.userError "missing source row on exhaustion")
+    unless report.completed.isEmpty && row.id == 0 && failure.id == GraphUnitId.ofNat row.id &&
+        failure.node == completedNode do
+      throw (IO.userError "exhaustion was attributed to the wrong declaration")
+    if (graph.reportTrace units.reverse short).isOk then
+      throw (IO.userError "reported exhaustion against a different schedule")
   let traced := machineTrace 1000 0 units link.ready
   let report ← IO.ofExcept (graph.reportTrace units traced)
   match traced with
   | .normal .. => throw (IO.userError "trace unexpectedly completed past its failing source unit")
-  | .stopped count _ failed _ =>
+  | .stopped count _ failed (.threw (.error .reference message)) =>
+    unless message == "missing is not defined" do
+      throw (IO.userError s!"unexpected reference error: {message}")
     unless report.count == count && report.count == 1 do
       throw (IO.userError "trace did not retain the completed unit count")
     unless report.completed.size == 1 do
@@ -79,6 +92,7 @@ def test : IO Unit := do
         failure.module == "trace.mjs" && failure.ordinal == FileUnitOrdinal.ofNat 1 &&
         failure.declarations == ["failed"] && failure.node == failedNode do
       throw (IO.userError "failing source unit did not retain its module and node identity")
+  | .stopped .. => throw (IO.userError "expected the second declaration to throw a reference error")
   -- Extract the completed prefix even though the reference execution stops.
   let moves : List MoveOperation := [{ source := graph.entry, target := "start.mjs", units := [0], importOrder := .declared [] }]
   let .error omitted := graph.apply (.batch moves [] .preserve) [] | throw (IO.userError "accepted omitted source row")
