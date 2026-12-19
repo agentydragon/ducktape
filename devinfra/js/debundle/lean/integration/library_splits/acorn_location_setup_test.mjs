@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -39,6 +39,7 @@ assert.equal(verdict.guarantee, "all-outcomes");
 assert.equal(verdict.reference.end, "normal");
 assert.equal(verdict.certificateStartup.candidateCertifiedNormal, true);
 assert.deepEqual(readdirSync(out).sort(), ["entry.mjs", "location.mjs", "setup.mjs", "whitespace.mjs"]);
+execFileSync(process.env.ACORN_MACHINE, [entry, out, process.argv[3]], { stdio: "inherit" });
 const artifacts = process.env.TEST_UNDECLARED_OUTPUTS_DIR;
 if (artifacts) cpSync(out, path.join(artifacts, "strict-tree"), { recursive: true });
 
