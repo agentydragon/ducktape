@@ -7,3 +7,5 @@ source_matches:
         return Object.assign(ref.current, state), ref.current;
       }, DECLARATORS_AFTER = null;
     bindings: [useOutsideClick]
+imports:
+  - module: generated/interop/editor_controls

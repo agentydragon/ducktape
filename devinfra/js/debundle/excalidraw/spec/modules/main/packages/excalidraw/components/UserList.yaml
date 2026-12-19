@@ -27,3 +27,6 @@ source_matches:
         renderCollaborator = AST_CONTAINS_STRING("goToCollaborator"),
         DECLARATORS_AFTER = null;
     bindings: [ConditionalTooltipWrapper, renderCollaborator]
+imports:
+  - module: generated/interop/editor_panels
+  - module: packages/excalidraw/components/tooltip

@@ -5,3 +5,7 @@ source_matches:
         DialogActionButton_default = DialogActionButton,
         DECLARATORS_AFTER = null;
     bindings: [DialogActionButton, DialogActionButton_default]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/components/spinner

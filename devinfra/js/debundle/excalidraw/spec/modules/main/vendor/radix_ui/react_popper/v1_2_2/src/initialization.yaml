@@ -4,3 +4,6 @@ source_matches:
       var popperReact = toESM(requireReact(), 1);
       var sides = ["top", "right", "bottom", "left"], DECLARATORS_AFTER = null;
     bindings: [popperReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

@@ -12,3 +12,5 @@ source_matches:
         Spinner_default = Spinner,
         DECLARATORS_AFTER = null;
     bindings: [Spinner, Spinner_default]
+imports:
+  - module: generated/interop/loading_components

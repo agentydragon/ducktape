@@ -114,6 +114,7 @@ private def suite (root out : System.FilePath) (source : String) (direct : Bool)
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
+      chunkImports := some #[.module "values", .module "cell"],
       sourceSha256 := some digest }).mapError (·.reason))
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)

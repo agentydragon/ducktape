@@ -82,3 +82,4 @@ source_matches:
         return getStrokeOutlinePoints(getStrokePoints(points, options), options);
       }
     bindings: [getStrokeOutlinePoints, getStrokePoints, getStroke]
+imports: []

@@ -12,3 +12,6 @@ source_matches:
         ANYTHING;
       };
     bindings: [RoughSVG]
+imports:
+  - module: roughjs/bin/generator
+  - module: roughjs/bin/core

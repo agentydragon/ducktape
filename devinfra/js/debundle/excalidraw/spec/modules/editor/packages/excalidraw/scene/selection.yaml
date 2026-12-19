@@ -36,3 +36,9 @@ source_matches:
         makeNextSelectedElementIds = (ids, appState) => shallowEqual(appState.selectedElementIds, ids) ? appState.selectedElementIds : ids,
         DECLARATORS_AFTER;
     bindings: [getElementsWithinSelection, isSomeElementSelected, getSelectedElements, makeNextSelectedElementIds]
+imports:
+  - module: packages/excalidraw/frame
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/sizehelpers

@@ -4,3 +4,7 @@ source_matches:
         Button = AST_CONTAINS_STRING("excalidraw-button"),
         DECLARATORS_AFTER = null;
     bindings: [Button]
+imports:
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_controls

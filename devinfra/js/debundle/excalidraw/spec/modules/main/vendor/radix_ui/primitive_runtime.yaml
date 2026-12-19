@@ -76,3 +76,10 @@ source_matches:
       var directionReact = toESM(requireReact()),
         DirectionContext = (0, directionReact.createContext)(void 0);
     bindings: [directionReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index
+  - module: vendor/babel/runtime/helpers/esm/extends
+  - module: vendor/radix_ui/react_slot/v1_0_1/src/slot
+  - module: vendor/radix_ui/react_primitive/v1_0_1/src/primitive

@@ -5,3 +5,8 @@ source_matches:
         HintViewer = AST_CONTAINS_STRING("HintViewer"),
         DECLARATORS_AFTER = null;
     bindings: [getHints, HintViewer]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels
+  - module: packages/excalidraw/i18n
+  - module: packages/excalidraw/element/flowchart

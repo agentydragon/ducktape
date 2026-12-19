@@ -18,3 +18,5 @@ source_matches:
         return (0, composeRefsReact.useCallback)(composeRefs(...refs), refs);
       }
     bindings: [reactComposeRefsUseComposedRefs]
+imports:
+  - module: generated/interop/radix_tabs

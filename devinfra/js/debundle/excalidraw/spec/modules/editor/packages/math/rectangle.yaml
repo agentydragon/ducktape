@@ -11,3 +11,6 @@ source_matches:
         ].map(s => lineSegmentIntersectionPoints(l, s)).filter(p => !!p);
       }
     bindings: [rectangle, rectangleIntersectLineSegment]
+imports:
+  - module: packages/math/point
+  - module: packages/math/segment

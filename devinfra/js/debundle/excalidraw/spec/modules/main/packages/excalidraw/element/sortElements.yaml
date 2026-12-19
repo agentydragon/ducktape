@@ -25,3 +25,5 @@ source_matches:
         normalizeBoundElementsOrder(normalizeGroupElementOrder(elements));
     bindings:
       - normalizeElementOrder
+imports:
+  - chunk: editor

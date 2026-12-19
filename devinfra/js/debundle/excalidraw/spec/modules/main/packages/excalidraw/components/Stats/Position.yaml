@@ -19,3 +19,6 @@ source_matches:
     bindings:
       - local: handlePositionChange
         name: handlePositionChange
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/components/stats/utils

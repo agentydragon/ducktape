@@ -10,3 +10,6 @@ source_matches:
           }),
         DECLARATORS_AFTER = null;
     bindings: [withBatchedUpdates, withBatchedUpdatesThrottled]
+imports:
+  - chunk: editor
+  - module: generated/interop/sidebar_and_canvas

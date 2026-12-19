@@ -31,3 +31,6 @@ source_matches:
     bindings:
       - polygonClose
       - polygonIsClosed
+imports:
+  - module: packages/math/point
+  - module: packages/math/segment

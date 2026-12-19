@@ -330,3 +330,5 @@ source_matches:
         UserIdleState = AST_CONTAINS_STRING("active"),
         DECLARATORS_AFTER = null;
     bindings: [UserIdleState]
+imports:
+  - module: packages/excalidraw/colors

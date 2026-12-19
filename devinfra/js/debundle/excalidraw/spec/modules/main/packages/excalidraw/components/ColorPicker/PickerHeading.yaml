@@ -14,3 +14,6 @@ source_matches:
     bindings:
       - local: Gf
         name: PickerHeading_default
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

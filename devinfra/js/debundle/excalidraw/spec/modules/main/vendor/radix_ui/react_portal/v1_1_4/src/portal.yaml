@@ -28,3 +28,9 @@ source_matches:
         Portal = EXPR;
       Portal.displayName=PORTAL_NAME;
     claim_statement: true
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime
+  - module: vendor/radix_ui/react_id/v1_1_0/src/id

@@ -4,3 +4,6 @@ source_matches:
         TTDDialogTabTriggers = ({ children: children, ...rest }) =>
           (0, jsx.jsx)(List, { className: "ttd-dialog-triggers", ...rest, children: children });
     bindings: [TTDDialogTabTriggers]
+imports:
+  - module: vendor/radix_ui/react_tabs/v1_0_2/src/tabs
+  - module: generated/interop/sidebar_and_canvas

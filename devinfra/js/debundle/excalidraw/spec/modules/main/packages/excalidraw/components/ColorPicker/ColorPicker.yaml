@@ -20,3 +20,9 @@ source_matches:
             ? `#${color}`
             : isValidColor(color) ? color : null;
     bindings: [getColor]
+imports:
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: vendor/radix_ui/react_popover/v1_1_6/src/popover/runtime
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/i18n

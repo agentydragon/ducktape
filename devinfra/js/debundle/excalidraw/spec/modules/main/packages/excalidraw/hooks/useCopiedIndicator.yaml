@@ -12,3 +12,5 @@ source_matches:
         useCopyStatus = AST_CONTAINS_STRING("success"),
         DECLARATORS_AFTER = null;
     bindings: [useCopyStatus]
+imports:
+  - module: generated/interop/editor_panels

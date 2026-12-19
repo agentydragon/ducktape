@@ -1,11 +1,9 @@
 module
 
-public import Lean.Util.SCC
 public import Operations.Graph
 public import Operations.Placement
 public import EsmSplit.Bundle
 public import EsmSplit.ResolverExport
-import Operations.ImportProviders
 import Selector.Source
 
 public section
@@ -13,13 +11,9 @@ public section
 /-!
 # Moves from authored selector ownership
 
-Converts in-memory selector ownership into graph moves: one move per owner, in
-the authored
-`import_order`, each declaring its target's import list (README § Import
-order), grouped into steps (`stepOrder`): owners that read later owners move
-together with them. Nothing here is trusted. Every move is checked exactly
-like a hand-written one, so a wrong conversion can only yield a refused or
-unwanted move, never an unsound one.
+Freeze one step per chunk. The author supplies the final entry row, so
+moving only a prefix of its owners would require inventing intermediate
+rows. Even sequential execution checks the whole chunk together.
 -/
 
 open Lean (Json)
@@ -35,10 +29,6 @@ structure Move where
   owner : String
   operation : MoveOperation
   members : List (Nat × List (String × String))
-  /-- The import list `import_order` derives for the target; the declared one
-  unless the spec authored `imports:` (`authored`). -/
-  derived : List String
-  authored : Bool
 
 def Move.toJson (move : Move) : Json :=
   let op := move.operation
@@ -48,7 +38,6 @@ def Move.toJson (move : Move) : Json :=
     ("members", Json.mkObj (move.members.map fun (unit, names) =>
       (toString unit, Json.mkObj (names.map fun (source, readable) => (source, .str readable)))))]
 
-/-- The moves of one step (`stepOrder`), checked together, and the chunk's import list after them. -/
 structure Step where
   moves : List Move
   imports : List (String × List String)
@@ -123,13 +112,6 @@ private def directory (file : String) : String :=
 def moduleTarget (file chunk owner : String) : String :=
   directory file ++ chunk ++ "/" ++ owner ++ ".mjs"
 
-/-- The steps of owners in `import_order`, where row `k` lists the owners it reads: the
-strongly connected components of the reads, so only owners in an import cycle move together.
-Each step follows the steps it reads (an owner read from a later position moves first and
-DFS evaluates it first); within one, owners keep `import_order`. -/
-def stepOrder (reads : Array (List Nat)) : List (List Nat) :=
-  (Lean.SCC.scc (List.range reads.size) fun k => reads[k]!).map List.mergeSort
-
 /-- An authored `imports:` entry as a graph module path. -/
 private def importPath (chunk file : String) (chunkModules : List ChunkModule) (entry : ImportEntry) :
     Except String String := do
@@ -158,26 +140,10 @@ def intervals (owner : String) (units : List Nat) : List (String × List Nat) :=
   if !current.isEmpty then runs := runs.push (name, current.reverse)
   return runs.toList
 
-/-- Convert each `(chunk ID, graph module path, export)` in order and pass
-each step to `accept`, which returns its refusal, or `none` once applied. A cycle remains a single
-step, including when refused. `excluded` lists
-`(chunk ID, owner)` pairs whose units stay in their chunk. A step that `accept`
-does not apply leaves its owners' units in the chunk too, so the rest of the
-chunk converts exactly as with those owners in `excluded`. Targets are
-`<chunk directory>/<chunk ID>/<owner>.mjs` either way. `chunkModules` binds
-chunk IDs to module paths for `chunk:` entries of authored lists.
-
-Each target declares an import list (README § Import order): the spec's
-`imports:` when authored, else derived from `import_order`:
-- within a step, each owner after the first imports its predecessor first;
-- then the original providers whose bindings its units use, the other owners
-  it reads in `import_order`, and the chunk itself last for a binding left there;
-- the chunk imports its original providers, then the steps in order, each as
-  its last owner first, so each step's owners evaluate in `import_order`. -/
-def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
-    (chunkModules : List ChunkModule) (excluded : List ChunkOwner)
-    (accept : Step → StateT σ (Except String) (Option Refusal)) :
-    StateT σ (Except String) Unit := do
+/-- Resolve names to graph paths once, before checking any move. -/
+def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
+    (excluded : List ChunkOwner) : Except String (List Step) := do
+  let mut result := #[]
   for excludedOwner in excluded do
     unless chunks.any fun chunkPlacement =>
         chunkPlacement.chunk == excludedOwner.chunk &&
@@ -199,7 +165,6 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
     let rows := Std.HashMap.ofList rows
     let summaries := module.nodes.mapIdx fun i node =>
       (rows[FileUnitOrdinal.ofNat i]?.map (summarizeUnit [] node)).getD default
-    let declared := EsmSplit.UnitSummaries.declIdx summaries.toList
     let members ← placement.members.mapIdxM fun i names => do
       for (source, _) in names do
         unless summaries[i]!.defs.contains source do
@@ -214,81 +179,26 @@ def convert {σ : Type} (input : GraphInput) (chunks : List ChunkPlacement)
             invalid reason)
             |>.mapError EsmSplit.PlacementError.display
       return names
-    let authored := placement.imports
-    let selections := placement.ownership.owners.flatMap fun owner =>
-      let units := (spec.modules.lookup (owner ++ ".mjs")).getD []
-      if excluded.contains { chunk, owner } then []
-      else if chunkPlacement.intervalCatchall == some owner then intervals owner units
-      else [(owner, units)]
-    let order := selections.map Prod.fst
-    unless order.Nodup do throw s!"chunk {chunk}: catchall interval collides with a selected owner"
-    let units := Std.HashMap.ofList selections
-    let chunkImports ← placement.chunkImports.mapM (m := Except String) fun entries =>
-      entries.mapM (importPath chunk file chunkModules)
-    if order.isEmpty then
-      if let some requests := chunkImports then
-        let _ ← accept { moves := [], imports := [(file, requests)] }
-    let selectedOf (owner : String) : List Nat :=
-      units.getD owner []
-    let ownerOf : Std.HashMap Nat Nat := Std.HashMap.ofList <|
-      order.zipIdx.flatMap fun (owner, k) => (selectedOf owner).map (·, k)
-    let target (k : Nat) := moduleTarget file chunk order[k]!
-    -- The units each owner's units mention outside it.
-    let mentioned (k : Nat) : List Nat :=
-      let selected := selectedOf order[k]!
-      (selected.flatMap fun i => summaries[i]!.eager ++ summaries[i]!.lazy).filterMap fun name =>
-        (declared.getD name []).head?.bind fun unit => if selected.contains unit then none else some unit
-    let reads := (Array.range order.length).map fun k =>
-      ((mentioned k).filterMap (ownerOf[·]?)).eraseDups.filter (· != k)
-    let providersOf (selected : List Nat) : List String :=
-      let free := selected.flatMap fun i =>
-        (rows[FileUnitOrdinal.ofNat i]?.map (·.free)).getD []
-      (ImportProviders.usedBy original.imports free.contains).map (·.source)
-    -- Owners in the checked layout, by step, and the list each unauthored one declares.
-    let mut moved : Array (List Nat) := #[]
-    let mut chains : Std.HashMap Nat (List String) := {}
-    let mut lists : Std.HashMap Nat (List String) := {}
-    for attempt in stepOrder reads do
-      let present (k : Nat) := attempt.contains k || moved.any (·.contains k)
-      let derive (k : Nat) (chain : List String) : List String :=
-        let owners := (reads[k]!.filter present).mergeSort.map target
-        -- A unit no moved owner holds stays in the chunk.
-        let backEdge := (mentioned k).any fun unit => (ownerOf[unit]?).all (!present ·)
-        (chain ++ providersOf (selectedOf order[k]!) ++ owners ++ (if backEdge then [file] else [])).eraseDups
-      let mut moves := #[]
-      let mut declared := #[]
-      for (k, n) in attempt.zipIdx do
-        let owner := order[k]!
-        let selected := selectedOf owner
-        let chain := if n == 0 then [] else [target attempt[n - 1]!]
-        let derived := derive k chain
-        let list ← match authored.lookup owner with
-          | some entries => entries.mapM fun entry => importPath chunk file chunkModules entry
-          | none => pure derived
-        declared := declared.push (k, chain, derived)
-        moves := moves.push {
-          chunk, owner, derived, authored := (authored.lookup owner).isSome
-          operation := { source := file, target := target k, units := selected, importOrder := .declared list }
-          members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names) }
-      -- Only owners in this attempt become present. If the earlier owner reads none
-      -- of them, both its visible providers and its back edge are unchanged.
-      let redeclared := moved.toList.flatten.filterMap fun k =>
-        if (authored.lookup order[k]!).isSome || !reads[k]!.any attempt.contains then none else
-          let list := derive k (chains.getD k [])
-          if lists[k]? == some list then none else some (k, list)
-      let steps := moved.push attempt
-      let chunkList := (original.imports.map (·.source)).eraseDups ++ steps.toList.flatMap fun step =>
-        match step.getLast? with
-        | some last => (last :: step.dropLast).map target
-        | none => []
-      let imports := redeclared.map (fun (k, list) => (target k, list)) ++ [(file, chunkImports.getD chunkList)]
-      let refusal ← accept { moves := moves.toList, imports }
-      if refusal.isNone then
-        moved := steps
-        for (k, chain, derived) in declared do
-          chains := chains.insert k chain
-          lists := lists.insert k derived
-        for (k, list) in redeclared do lists := lists.insert k list
+    if chunkPlacement.intervalCatchall.isSome then
+      throw s!"chunk {chunk}: split_intervals requires separately named owners with explicit imports"
+    let some requests := placement.chunkImports
+      | throw s!"missing chunk_imports.{chunk}; write [] for no requests"
+    let imports ← requests.mapM (importPath chunk file chunkModules)
+    let mut moves := #[]
+    for owner in placement.ownership.owners do
+      if excluded.contains { chunk, owner } then continue
+      let some entries := placement.imports.lookup owner
+        | throw s!"{chunk}::{owner}: missing imports; write [] for no requests"
+      let order ← entries.mapM (importPath chunk file chunkModules)
+      let selected := (spec.modules.lookup (owner ++ ".mjs")).getD []
+      moves := moves.push ({
+        chunk, owner
+        operation := { source := file, target := moduleTarget file chunk owner, units := selected,
+                       importOrder := .declared order }
+        members := selected.filterMap fun i => let names := members[i]!; if names.isEmpty then none else some (i, names)
+      } : Move)
+    result := result.push ({ moves := moves.toList, imports := [(file, imports)] } : Step)
+  return result.toList
 
 /-- What the operation log has done with owners that did not move: `(chunk ID, owner)`
 pairs, with the refusal reason for `refused`. -/
@@ -352,35 +262,9 @@ def Progress.explainRefusal (progress : Progress) (chunks : List ChunkPlacement)
     reason := s!"{". ".intercalate sentences} (checker: {refusal.reason})"
     missingDependencies := some rows }
 
-/-- Name each authored import list of `step` that differs from the derived one, ahead of
-a refusal that is not about the lists themselves. A suggestion only: nothing applies the
-derived list. -/
-def Step.hint (step : Step) (refusal : Refusal) : Refusal :=
-  let differing := step.moves.filter fun m => m.authored && m.operation.importOrder.order != m.derived
-  if differing.isEmpty || refusal.kind == .importList then refusal
-  else { refusal with reason := "; ".intercalate (differing.map fun m =>
-    s!"{m.chunk}::{m.owner}: authored imports {m.operation.importOrder.order}; derived list would be {m.derived}") ++
-    s!" ({refusal.reason})" }
-
-/-- Every converted step, each as if all earlier ones were applied. -/
-def steps (input : GraphInput) (chunks : List ChunkPlacement) (chunkModules : List ChunkModule)
-    (excluded : List ChunkOwner) : Except String (List Step) := do
-  let ((), result) ← (convert input chunks chunkModules excluded fun step => do
-    modify (·.push step)
-    return none).run #[]
-  return result.toList
-
-/-- All steps as one batch: every move, each declaring its target's list after the last step,
-and each chunk's list after its last step. -/
+/-- Chunk rows and target rows have distinct authors. Never override either. -/
 def Step.batch (steps : List Step) : Operation :=
-  let imports := steps.foldl (init := []) fun acc step =>
-    step.imports.foldl (init := acc) fun acc (m, order) => (acc.filter (·.1 != m)) ++ [(m, order)]
-  let moves := steps.flatMap fun step => step.moves.map fun move =>
-    match imports.lookup move.operation.target with
-    | some order => { move.operation with importOrder := .declared order }
-    | none => move.operation
-  let targets := moves.map (·.target)
-  .batch moves (imports.filter fun (m, _) => !targets.contains m)
+  .batch (steps.flatMap fun step => step.moves.map (·.operation)) (steps.flatMap (·.imports))
 
 end EsmSplit.Approaches.Operations.Resolved
 

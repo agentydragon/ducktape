@@ -27,3 +27,4 @@ source_matches:
         copyProperties,
         toESM,
       ]
+imports: []

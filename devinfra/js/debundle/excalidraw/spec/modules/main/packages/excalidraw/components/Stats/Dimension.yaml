@@ -23,3 +23,6 @@ source_matches:
     bindings:
       - local: handleDimensionChange
         name: handleDimensionChange
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/components/stats/utils

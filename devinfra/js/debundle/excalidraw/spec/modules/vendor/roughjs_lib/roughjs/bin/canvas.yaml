@@ -12,3 +12,5 @@ source_matches:
         ANYTHING;
       };
     bindings: [RoughCanvas]
+imports:
+  - module: roughjs/bin/generator

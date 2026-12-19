@@ -27,3 +27,8 @@ source_matches:
         STMT_LIST;
       }
     bindings: [useMergeRefs]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/use_callback_ref/dist/es2015/assignref
+  - module: vendor/use_callback_ref/dist/es2015/useref

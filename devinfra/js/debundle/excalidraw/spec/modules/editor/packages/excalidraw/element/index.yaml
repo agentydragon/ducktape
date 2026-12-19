@@ -25,3 +25,6 @@ source_matches:
         clearElementsForDatabase = elements => _clearElements(elements),
         clearElementsForExport = elements => _clearElements(elements), DECLARATORS_AFTER;
     bindings: [isNonDeletedElement, clearElementsForDatabase, clearElementsForExport]
+imports:
+  - module: packages/excalidraw/element/sizehelpers
+  - module: packages/excalidraw/element/typechecks

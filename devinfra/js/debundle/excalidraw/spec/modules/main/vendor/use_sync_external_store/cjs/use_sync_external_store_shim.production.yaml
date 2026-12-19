@@ -34,3 +34,6 @@ source_matches:
     bindings:
       - local: require_use_sync_external_store_shim_production
         name: useSyncExternalStoreShimProduction
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

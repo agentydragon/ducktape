@@ -7,3 +7,5 @@ source_matches:
     bindings:
       - local: require_encode
         name: requirePngTextEncode
+imports:
+  - chunk: chunk-BLPUKQJE

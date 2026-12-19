@@ -3,3 +3,4 @@ source_matches:
   - match: |
       var buildEnvironment = AST_CONTAINS_STRING("https://json.excalidraw.com/api/v2/");
     bindings: [buildEnvironment]
+imports: []

@@ -34,3 +34,6 @@ source_matches:
         cleanAppStateForExport,
         clearAppStateForDatabase,
       ]
+imports:
+  - module: packages/excalidraw/colors
+  - module: packages/excalidraw/constants

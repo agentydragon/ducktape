@@ -29,17 +29,20 @@ const config = write(
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
 import_order: {main: [extra, cell]}
+chunk_imports: {main: [{module: extra}, {module: cell}]}
 `
 );
 write(
   "modules/extra.yaml",
-  `members:
+  `imports: []
+members:
   - selector: {binding: {name: spare, kind: variable_declarator}}
 `
 );
 write(
   "modules/cell.yaml",
-  `members:
+  `imports: []
+members:
   - name: currentValue
     selector: {binding: {name: live, kind: variable_declarator}}
   - selector: {binding: {name: update, kind: function_declaration}}
@@ -131,7 +134,8 @@ test("a refused earlier edit leaves a hole in the required pin", () => {
   // Attempting to rename spare to live collides with the original declaration.
   write(
     "modules/extra.yaml",
-    `members:
+    `imports: []
+members:
   - name: live
     selector: {binding: {name: spare, kind: variable_declarator}}
 `

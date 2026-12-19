@@ -12,3 +12,5 @@ source_matches:
         return null;
       }
     bindings: [line, linesIntersectAt]
+imports:
+  - module: packages/math/point

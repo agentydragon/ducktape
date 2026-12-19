@@ -33,3 +33,7 @@ source_matches:
         STMT_LIST;
       }
     bindings: [hydrationReact, useHydrateAtoms]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/jotai/esm/react

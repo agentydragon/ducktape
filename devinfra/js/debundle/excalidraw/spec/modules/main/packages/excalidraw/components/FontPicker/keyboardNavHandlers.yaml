@@ -5,3 +5,5 @@ source_matches:
     bindings:
       - local: fontPickerKeyHandler
         name: fontPickerKeyHandler
+imports:
+  - chunk: editor

@@ -29,3 +29,6 @@ source_matches:
       - ttdDialogTriggerJsx
       - diagramToCodePluginReact
       - excalidrawJsx
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

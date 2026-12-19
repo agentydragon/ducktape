@@ -17,3 +17,5 @@ source_matches:
     bindings:
       - local: getContainerCoords
         name: getContainerCoords
+imports:
+  - chunk: editor

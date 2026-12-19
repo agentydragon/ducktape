@@ -4,3 +4,7 @@ source_matches:
         Avatar = AST_CONTAINS_STRING("no-referrer"),
         DECLARATORS_AFTER = null;
     bindings: [Avatar]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/clients

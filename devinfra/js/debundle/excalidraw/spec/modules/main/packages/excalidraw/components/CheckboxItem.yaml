@@ -4,3 +4,7 @@ source_matches:
         CheckboxItem = AST_CONTAINS_STRING("Checkbox-label"),
         DECLARATORS_AFTER = null;
     bindings: [CheckboxItem]
+imports:
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_controls

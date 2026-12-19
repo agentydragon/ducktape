@@ -20,3 +20,6 @@ source_matches:
     bindings:
       - local: insertToEditor
         name: insertToEditor
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/data/editorlocalstorage

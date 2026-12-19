@@ -4,3 +4,5 @@ source_matches:
       var BinaryHeap = AST_CONTAINS_STRING("content");
     bindings:
       - BinaryHeap
+imports:
+  - chunk: package_runtime

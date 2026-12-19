@@ -11,3 +11,4 @@ source_matches:
     bindings:
       - local: CACHED_ITEMS_RENDERED_PER_BATCH
         name: CACHED_ITEMS_RENDERED_PER_BATCH
+imports: []

@@ -12,7 +12,7 @@ open Resolved SelectorReadback SelectorRealization ModuleFiles
 private def entry := "entry.mjs"
 
 private def pin (path binding readable : String) : SelectorCandidates.ModuleSpec :=
-  { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
+  { path, spec := { imports := some #[], members := #[{ name := some readable, binding := { name := binding } }] } }
 
 /-- Exercise the printer and independent parser before deciding publication. -/
 private def stage (root : System.FilePath) (label : String) (author : GraphState)
@@ -53,6 +53,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
   let both := { a with spec := { a.spec with members := a.spec.members ++ b.spec.members } }
   let resolve := fun spec => IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program := parsed.program, modules := #[spec], importOrder := #["pair"],
+      chunkImports := some #[.module "pair"],
       sourceSha256 := some digest }).mapError (·.reason))
   let (single, receipt) ← resolve a
   let (placement, bothReceipt) ← resolve both
@@ -79,7 +80,7 @@ private def sharedDeclaration (root : System.FilePath) : IO Unit := do
     unless printed.contains "first" && printed.contains "second" do
       throw (IO.userError "missing authorized aliases on the same unit")
 
-private def splitGate (root : System.FilePath) : IO Unit := do
+private def splitGate : IO Unit := do
   let source := "function h(x){return x+1} const earlier=3; export const mid=40; export function read(){return h(mid)} const spare=2;"
   let parsed ← IO.ofExcept (NativeJs.resolveSource source)
   let input ← IO.ofExcept (({} : GraphInput).push (← IO.ofExcept (GraphModule.fromAST entry parsed.program)))
@@ -102,25 +103,11 @@ private def splitGate (root : System.FilePath) : IO Unit := do
     throw (IO.userError "incorrect logical route")
   if (SelectorResolution.certify input old.modules chunk old.receipt).isOk then
     throw (IO.userError "accepted unmoved helper pin")
-  let steps ← IO.ofExcept (Resolved.steps input [chunk] [] [])
-  let attempts := steps.flatMap (·.moves)
-  match initialized : GraphState.init [] entry input with
-  | .error why => throw (IO.userError why)
-  | .ok initial =>
-    let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
-    let plan ← IO.ofExcept ((planEdits run facts true false).mapError (·.2.reason))
-    let verify := fun claims => gate initialized claims attempts run (SelectorCoverage.noneRefused run) plan
-    IO.ofExcept (← stage root "split" plan.names.state fun tree => do
-      IO.ofExcept (verify projected tree)
-      if (verify (.plain old) tree).isOk then throw (IO.userError "unprojected owner passed")
-      let path := moduleTarget entry "main" child
-      let empty ← IO.ofExcept (NativeJs.resolveSource "")
-      if (verify projected {tree with files := tree.files.insert path empty.program}).isOk then
-        throw (IO.userError "lost helper passed")
-      return .ok ())
+  if (Resolved.steps input [chunk] [] []).isOk then
+    throw (IO.userError "projected helper routes without explicit requests entered publication")
 
 private def suite (root : System.FilePath) : IO Unit := do
-  splitGate root
+  splitGate
   sharedDeclaration root
   let source := "const a = 7; const b = 7; function tag(strings) { return 1; } export const result = a + b + tag`x`;"
   let modules := #[pin "left" "a" "first", pin "right" "b" "second"]
@@ -129,6 +116,7 @@ private def suite (root : System.FilePath) : IO Unit := do
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, receipt) ← IO.ofExcept ((SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program := parsed.program, modules, importOrder := modules.map (·.path),
+      chunkImports := some #[.module "left", .module "right"],
       sourceSha256 := some digest }).mapError (·.reason))
   let chunk : ChunkPlacement := { chunk := "main", file := entry, placement }
   let chosen ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
@@ -184,12 +172,14 @@ private def suite (root : System.FilePath) : IO Unit := do
         (SelectorCoverage.noneRefused run) wrong tree).map fun _ => ())
     unless (bad matches .error "unexpected rename log") && !(← (root / "changed").pathExists) do
       throw (IO.userError "accepted a different alias plan")
-    -- Refuse a missing provider, then rebuild the remaining imports.
-    let retry := { chunk with placement := { placement with imports := [("left", [.module "missing"])] } }
+    -- Check a refusal and a disjoint survivor against a separately declared subset.
+    let retry := { chunk with placement := { placement with
+      imports := [("left", [.module "missing"]), ("right", [])]
+      chunkImports := some [.module "right"] } }
     let chosen ← IO.ofExcept (SelectorResolution.certify input modules retry receipt)
-    let requests ← IO.ofExcept (Resolved.steps input [retry] [] [])
-    let attempts := requests.flatMap (·.moves)
-    let [first, _] := requests | throw (IO.userError "expected two steps")
+    let [request] ← IO.ofExcept (Resolved.steps input [retry] [] []) | throw (IO.userError "expected one chunk")
+    let attempts := request.moves
+    let first := { request with moves := attempts.take 1 }
     let start := empty initial []
     let [remaining] ← IO.ofExcept (Resolved.steps input [retry] [] [⟨"main", "left"⟩]) |
       throw (IO.userError "expected one remaining step")

@@ -11,3 +11,5 @@ source_matches:
         return Sheet;
       };
     bindings: [styleSingleton]
+imports:
+  - module: vendor/react_style_singleton/dist/es2015/hook

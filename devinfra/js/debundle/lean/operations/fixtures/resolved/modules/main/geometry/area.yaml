@@ -1,3 +1,4 @@
+imports: [{ module: geometry/size }]
 members:
   - name: scaledArea
     selector:

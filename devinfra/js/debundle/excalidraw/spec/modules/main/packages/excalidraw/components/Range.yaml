@@ -5,3 +5,7 @@ source_matches:
         Range = AST_CONTAINS_STRING("control-label"),
         DECLARATORS_AFTER = null;
     bindings: [Range]
+imports:
+  - module: packages/excalidraw/actions/actionproperties
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/i18n

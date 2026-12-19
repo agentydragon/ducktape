@@ -3,3 +3,5 @@ module_roots: { input: main }
 inputs: { root: ., js_list_path: js-files.txt }
 unassigned_mode: { main: { kind: inline_in_entry } }
 import_order: { main: [tokens, slot] }
+chunk_imports:
+  main: [{ module: tokens }, { module: slot }]

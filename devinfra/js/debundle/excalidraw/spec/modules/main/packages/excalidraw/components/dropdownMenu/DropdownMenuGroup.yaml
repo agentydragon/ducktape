@@ -4,3 +4,5 @@ source_matches:
         MenuGroup = AST_CONTAINS_STRING("dropdown-menu-group-title"),
         DropdownMenuGroup_default = MenuGroup;
     bindings: [MenuGroup, DropdownMenuGroup_default]
+imports:
+  - module: generated/interop/editor_controls

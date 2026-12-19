@@ -11,3 +11,7 @@ source_matches:
         }, initialState);
       }
     bindings: [tabsPresenceReact, presenceReactDom]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index

@@ -4,3 +4,5 @@ source_matches:
         SVGLayer = AST_CONTAINS_STRING("SVGLayer"),
         DECLARATORS_AFTER = null;
     bindings: [SVGLayer]
+imports:
+  - module: generated/interop/sidebar_and_canvas

@@ -80,3 +80,4 @@ source_matches:
         return distance && distance > 0 ? simplifyPoints(newPoints, 0, newPoints.length, distance) : newPoints;
       }
     bindings: [pointsOnBezierCurves]
+imports: []

@@ -13,3 +13,7 @@ source_matches:
   - match: |
       function useUncontrolledState({defaultProp:defaultProp,onChange:onChange}){let uncontrolledState=usecontrollablestateReact.useState(defaultProp),[value]=uncontrolledState,prevValueRef=usecontrollablestateReact.useRef(value),handleChange=useCallbackRef(onChange);return usecontrollablestateReact.useEffect(()=>{prevValueRef.current!==value&&(handleChange(value),prevValueRef.current=value)},[value,prevValueRef,handleChange]),uncontrolledState}
     bindings: [useUncontrolledState]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime

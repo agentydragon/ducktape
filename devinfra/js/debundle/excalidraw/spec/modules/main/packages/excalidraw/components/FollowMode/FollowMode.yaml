@@ -5,3 +5,6 @@ source_matches:
         FollowMode_default = FollowMode,
         DECLARATORS_AFTER = null;
     bindings: [FollowMode, FollowMode_default]
+imports:
+  - chunk: editor
+  - module: generated/interop/sidebar_and_canvas

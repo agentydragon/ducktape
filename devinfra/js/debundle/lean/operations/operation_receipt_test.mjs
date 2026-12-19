@@ -27,13 +27,15 @@ function fixture(source) {
     }
     return { out, verdict };
   }
-  function authored(status, owners, flags = [], options = ["--keep-going"]) {
+  function authored(status, requests, flags = [], options = ["--keep-going"]) {
+    const owners = Object.keys(requests);
     const modules = path.join(dir, "modules");
     mkdirSync(modules);
     for (const name of owners) {
       write(
         "modules/" + name + ".yaml",
-        `members:
+        `imports: ${JSON.stringify(requests[name].map((module) => ({ module })))}
+members:
   - selector: {binding: {name: ${name}, kind: function_declaration}}
 `
       );
@@ -43,7 +45,8 @@ function fixture(source) {
       `main_chunk_id: main
 inputs: {root: ., js_list_path: js-files.txt}
 unassigned_mode: {main: {kind: inline_in_entry}}
-${owners.length ? "import_order: {main: " + JSON.stringify(owners) + "}" : "chunk_imports: {main: [{chunk: dep}]}"}
+import_order: {main: ${JSON.stringify(owners)}}
+chunk_imports: {main: ${JSON.stringify(owners.length ? owners.map((module) => ({ module })) : [{ chunk: "dep" }])}}
 `
     );
     return run(status, [
@@ -155,17 +158,21 @@ for (const sequential of [true, false]) {
       function right(n) { return n === 0 ? 0 : left(n - 1); }
       function answer() { return right(5); }
       export {answer};`);
-    const run = f.authored(0, ["left", "right", "answer"], sequential ? ["--sequential"] : []);
+    const run = f.authored(
+      0,
+      { left: ["right"], right: ["left"], answer: ["right"] },
+      sequential ? ["--sequential"] : []
+    );
     assert.equal(run.verdict.renameMembers, true);
     const { accepted, checks, guarantees } = run.verdict;
     assert.deepEqual(accepted, [1, 2, 3]);
     assert.deepEqual(
       checks.map((c) => c.ids),
-      sequential ? [[1, 2], [3]] : [[1, 2, 3]]
+      [[1, 2, 3]]
     );
     assert.deepEqual(
       guarantees.map(({ operation, level, coverage }) => [operation, level, coverage]),
-      (sequential ? [1, 3] : [1]).map((id) => [id, "all-outcomes", "covered"])
+      [1].map((id) => [id, "all-outcomes", "covered"])
     );
     f.replay(run);
   });
@@ -177,7 +184,7 @@ const loaderSource = `
     export { loader,usable };`;
 
 test("batch refusal is final even with keep-going", () => {
-  const run = fixture(loaderSource).authored(1, ["loader", "usable"]);
+  const run = fixture(loaderSource).authored(1, { loader: [], usable: [] });
   const { batchCheck, batchRefusal, accepted } = run.verdict;
   assert.deepEqual(accepted, []);
   assert.equal(run.verdict.checks, undefined);
@@ -192,29 +199,10 @@ test("batch refusal is final even with keep-going", () => {
   );
 });
 
-test("explicit sequential mode can publish an independent owner", () => {
-  const f = fixture(loaderSource);
-  const run = f.authored(2, ["loader", "usable"], ["--sequential"]);
-  const { accepted, refused, checks, moves, guarantees } = run.verdict;
-  assert.equal(run.verdict.batchCheck, undefined);
-  assert.deepEqual(
-    refused.map((r) => [r.operation, r.request.owner]),
-    [[1, "loader"]]
-  );
-  assert.deepEqual(accepted, [2]);
-  assert.deepEqual(
-    checks.map((c) => c.ids),
-    [[2]]
-  );
-  assert.deepEqual(
-    guarantees.map((g) => g.operation),
-    [2]
-  );
-  assert.deepEqual(
-    moves.map((m) => [m.id, m.owner]),
-    [[2, "usable"]]
-  );
-  f.replay(run);
+test("sequential mode cannot drop a refused owner from a declared chunk row", () => {
+  const { verdict } = fixture(loaderSource).authored(1, { loader: [], usable: [] }, ["--sequential"]);
+  assert.match(verdict.reason, /chunk refused as one step/);
+  assert.equal(verdict.checks, undefined);
 });
 
 test("a rejected cycle cannot be split into singleton attempts", () => {
@@ -223,8 +211,8 @@ test("a rejected cycle cannot be split into singleton attempts", () => {
     function middle(load) { return load ? import("./main/middle.mjs") : start; }
     function end() { return middle(false) === start; }
     export { start, middle, end };`);
-  const run = f.authored(1, ["start", "middle", "end"], ["--sequential"]);
-  assert.match(run.verdict.reason, /import cycle refused as one step/);
+  const run = f.authored(1, { start: ["end"], middle: ["start"], end: ["middle", "start"] }, ["--sequential"]);
+  assert.match(run.verdict.reason, /chunk refused as one step/);
   assert.equal(run.verdict.checks, undefined);
 });
 
@@ -232,7 +220,7 @@ for (const stop of [false, true]) {
   test("import-only evidence; stopped provider=" + stop, () => {
     const f = fixture('import {item} from "./dep.mjs"; export {item};');
     f.write("dep.mjs", (stop ? "typeof missingHost;" : "") + "export const item=4;");
-    const { verdict } = f.authored(stop ? 1 : 0, [], ["--chunk", "dep=dep.mjs"]);
+    const { verdict } = f.authored(stop ? 1 : 0, {}, ["--chunk", "dep=dep.mjs"]);
     assert.deepEqual(verdict.accepted, [1]);
     assert.deepEqual(
       verdict.guarantees.map((g) => g.coverage),
@@ -252,7 +240,7 @@ test("strict selector startup refusal keeps the complete atomic check", () => {
     function two() { return one() + 1; }
     typeof unknownHost;
     export {two};`);
-  const { verdict } = f.authored(1, ["one", "two"], [], ["--renames=off"]);
+  const { verdict } = f.authored(1, { one: [], two: ["one"] }, [], ["--renames=off"]);
   assert.match(verdict.reason, /unknownHost/);
   assert.equal(verdict.renameMembers, false);
   assert.deepEqual(

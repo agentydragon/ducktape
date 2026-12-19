@@ -33,3 +33,7 @@ source_matches:
   - match: |
       function dispatchDiscreteCustomEvent(e,t){e&&ReactDOM.flushSync(()=>e.dispatchEvent(t))}
     bindings: [dispatchDiscreteCustomEvent]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index

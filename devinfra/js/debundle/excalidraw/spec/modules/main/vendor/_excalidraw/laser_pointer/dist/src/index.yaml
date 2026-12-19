@@ -25,3 +25,6 @@ source_matches:
   - match: |
       var LaserPointer = AST_CONTAINS_STRING("Not implemented yet");
     bindings: [LaserPointer]
+imports:
+  - module: vendor/_excalidraw/laser_pointer/dist/src/math
+  - module: vendor/_excalidraw/laser_pointer/dist/src/simplify

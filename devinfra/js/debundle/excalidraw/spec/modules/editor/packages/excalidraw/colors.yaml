@@ -117,3 +117,5 @@ source_matches:
         DEFAULT_ELEMENT_STROKE_COLOR_PALETTE,
         DEFAULT_ELEMENT_BACKGROUND_COLOR_PALETTE,
       ]
+imports:
+  - module: vendor/open-color/open-color

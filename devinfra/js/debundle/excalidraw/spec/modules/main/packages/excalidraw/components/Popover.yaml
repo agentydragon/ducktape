@@ -13,3 +13,6 @@ source_matches:
         ErrorDialog = AST_CONTAINS_STRING("errorDialog.title"),
         DECLARATORS_AFTER = null;
     bindings: [Popover]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels

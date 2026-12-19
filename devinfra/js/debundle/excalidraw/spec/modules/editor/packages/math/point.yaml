@@ -100,3 +100,5 @@ source_matches:
         q[1] >= Math.min(p[1], r[1]);
     bindings:
       - isPointWithinBounds
+imports:
+  - module: packages/math/vector

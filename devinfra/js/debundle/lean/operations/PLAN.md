@@ -103,14 +103,11 @@ exception value can leave different heaps. Preserve the original
 
 <a id="stage-r"></a>
 
-**R · One authored graph · Open.** Require complete ordered rows for
-entries and modules across parsing, resolution, planning and readback.
-Reject omitted, duplicate or unknown rows and uncovered imports. Check
-explicit empty lists, side-effect edges and interleaved owners. Replace
-`split_intervals` and inferred helper splits with authored owners and
-their exact requests. Missing is different from `[]` even for a raw move.
-[Resolved](Operations/Resolved.lean) still derives omitted selector rows
-during conversion. Raw logs already require declared requests for moves,
+**R · One authored graph.** [Resolved](Operations/Resolved.lean) requires
+explicit requests for the entry, each authored chunk and each emitted
+owner. One step contains the chunk's entire layout; neither failure nor
+exclusion regenerates its rows. The CLI rejects `split_intervals` and
+does not propose helper files during publication. Raw logs already require declared requests for moves,
 batches and phases. [Graph](Operations/Graph.lean) checks a declared batch
 against final ownership, builds each touched file once and reports failure
 directly. There is no serial planning fallback. `--keep-going` does not

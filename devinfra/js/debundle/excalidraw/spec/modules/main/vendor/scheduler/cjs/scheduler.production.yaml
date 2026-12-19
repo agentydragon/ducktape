@@ -12,3 +12,5 @@ source_matches:
         STMT_LIST;
       });
     bindings: [requireSchedulerProduction]
+imports:
+  - chunk: chunk-BLPUKQJE

@@ -3,3 +3,5 @@ source_matches:
   - match: |
       var requireLodashThrottle = AST_CONTAINS_STRING("Expected a function");
     bindings: [requireLodashThrottle]
+imports:
+  - chunk: chunk-BLPUKQJE

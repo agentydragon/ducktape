@@ -5,3 +5,5 @@ source_matches:
           (0, jsx.jsx)("div", { className: "library-menu-items-container__grid", children: items }),
         DECLARATORS_AFTER = null;
     bindings: [LibraryMenuSectionGrid]
+imports:
+  - module: generated/interop/editor_controls

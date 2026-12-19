@@ -17,3 +17,8 @@ source_matches:
         STMT_LIST;
       }
     bindings: [pointsOnPath]
+imports:
+  - module: path_data_parser/lib/parser
+  - module: path_data_parser/lib/absolutize
+  - module: path_data_parser/lib/normalize
+  - module: points_on_curve/lib/index

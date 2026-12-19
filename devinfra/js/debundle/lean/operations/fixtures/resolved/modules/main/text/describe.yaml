@@ -1,3 +1,4 @@
+imports: [{ module: geometry/area }]
 members:
   - name: areaLabel
     selector:

@@ -9,8 +9,7 @@ namespace EsmSplit.Approaches.Operations.SelectorReadback
 
 open Resolved
 
-/-- Keep resolved owner and member IDs, including the actual import lists
-chosen by conversion after earlier refusals. -/
+/-- Preserve the frozen chunk rows under either grouping. -/
 def operations (sequential : Bool) (steps : List Step) : List Operation :=
   if sequential then steps.map Step.operation
   else if steps.isEmpty then [] else [Step.batch steps]
@@ -58,8 +57,7 @@ def interleavedOwners? (initial : GraphState) (moves : List Move) : Option Strin
 def empty (initial : GraphState) (existing : List String) : Selection initial existing true :=
   ⟨#[], initial, applyAll_nil _ _⟩
 
-/-- Only successful requests extend this prefix. A refused cycle that
-conversion subsequently splits never appears as an accepted batch. -/
+/-- Only successful chunks extend this prefix. -/
 def Selection.push (run : Selection initial existing true) (step : Step) :
     Except Refusal (Selection initial existing true) :=
   match accepted : run.state.apply step.operation existing with
@@ -198,8 +196,7 @@ def requested (chunks : List ChunkPlacement) (moves : List Move) :
     let some selected := units[move.owner]? | throw s!"unknown resolved owner {move.owner}"
     return ⟨file, moduleTarget file move.chunk move.owner, selected.toList⟩
 
-/-- Batch assembly can change a declared import order. It must not redirect
-any selection, even between owners of the same size. -/
+/-- Check the selected units independently of batch assembly. -/
 structure Agrees (chunks : List ChunkPlacement) (moves : List Move) (ops : List Operation)
     (final : GraphState) : Prop where
   rows : requested chunks moves = .ok ((moves.map (·.operation)).map PlacementIntent.selection)

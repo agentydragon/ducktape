@@ -27,3 +27,6 @@ source_matches:
       var excalidrawReact = toESM(requireReact()),
         initializeAppReact = toESM(requireReact());
     bindings: [excalidrawReact]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

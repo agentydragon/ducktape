@@ -75,3 +75,10 @@ source_matches:
       publicField(_SnapCache, "getVisibleGaps", EXPR),
       publicField(_SnapCache, "destroy", EXPR);
     claim_statement: true
+imports:
+  - module: packages/excalidraw/groups
+  - chunk: package_runtime
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/scene/selection
+  - chunk: editor

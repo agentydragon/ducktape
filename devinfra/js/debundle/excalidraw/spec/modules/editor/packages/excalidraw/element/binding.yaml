@@ -245,3 +245,19 @@ source_matches:
         !element || element.isDeleted || boundElementsVisitor(elements, element, (bound, property, id) => { STMT_LIST; });
       });
     claim_statement: true
+imports:
+  - module: packages/excalidraw/element/distance
+  - chunk: package_runtime
+  - module: packages/math/utils
+  - module: packages/math/vector
+  - module: packages/math/point
+  - module: packages/math/segment
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/heading
+  - module: packages/utils/collision
+  - module: packages/excalidraw/shapes
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/element/linearelementeditor
+  - module: packages/excalidraw/element/mutateelement
+  - chunk: editor

@@ -36,3 +36,8 @@ source_matches:
         },
         DECLARATORS_AFTER = null;
     bindings: [FinalizeAction]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels
+  - module: packages/excalidraw/i18n
+  - module: packages/excalidraw/components/tooltip

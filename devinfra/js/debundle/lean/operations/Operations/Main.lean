@@ -592,7 +592,7 @@ private def ResolvedArgs.validate (raw : RawResolvedArgs) : Except String Resolv
 
 /-- Apply selector placements derived from the exact `GraphInput` the caller supplies. -/
 private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
-    (root out work : System.FilePath) (files : GraphInput) (routes : List (NamedSlices.Routed files)) (intervals : Bool)
+    (root out work : System.FilePath) (files : GraphInput) (routes : List (NamedSlices.Routed files))
     (chunkModules : List Resolved.ChunkModule) (excluded : List ChunkOwner)
     (sequentialMode keepGoing : Bool) (maxImportDepth : Option Nat) (renameMembers : Bool)
     (originalParse : Option NativeJs.ResolvedProgram)
@@ -600,11 +600,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
     (guarantees : ReportSink) : IO (Completion guarantees true) := do
   let authored := routes.map (·.checked)
   let chunks := authored.map (·.chunk)
-  if intervals then
-    if sequentialMode || keepGoing || !excluded.isEmpty then
-      throw (IO.userError "split_intervals requires one complete batch without exclusions")
-    if chunks.any fun c => !c.placement.imports.isEmpty || c.placement.chunkImports.isSome then
-      throw (IO.userError "split_intervals requires inferred imports throughout the batch")
   let steps ← IO.ofExcept (Resolved.steps files chunks chunkModules excluded)
   let index := Receipt.index steps
   let resolved := steps.flatMap (·.moves)
@@ -627,10 +622,6 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
       (run : SelectorReadback.Selection init existing mode)
       (failed : SelectorCoverage.Refusals run)
       (plan : SelectorRealization.Plan run facts renameMembers) (levels : List (Nat × Level)) := do
-    if intervals && run.state.startupUnits != init.startupUnits then
-      let reason := "split_intervals could not preserve exact startup order"
-      let detail := (SelectorReadback.interleavedOwners? init run.moves).map (": interleaved modules: " ++ ·)
-      throw (IO.userError (reason ++ detail.getD ""))
     let names := plan.names
     let ⟨covered⟩ ← IO.ofExcept (SelectorCoverage.check authored excluded resolved run failed)
     let ⟨agree⟩ ← IO.ofExcept (SelectorReadback.check chunks run.moves
@@ -672,17 +663,11 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   -- Diagnostics only: explain a refusal's back edges with the resolver's ownership.
   let explain (refused : List (ChunkOwner × String)) (why : Refusal) :=
     ({ excluded, refused } : Resolved.Progress).explainRefusal chunks resolved why
-  -- A refusal names the authored import lists of the refused step: all moves of a batch.
   let explainLog {σ : Type} (result : Except LogRefusal σ) : Except String (Except LogRefusal σ) :=
     match result with
     | .ok state => pure (.ok state)
     | .error r => do
-      let refused := if sequentialMode then (steps[r.operation - 1]?.map (·.moves)).getD [] else resolved
       let why ← explain [] r.refusal
-      let why := ({ moves := refused, imports := [] } : Resolved.Step).hint why
-      if intervals then
-        if let some detail := SelectorReadback.interleavedOwners? init refused then
-          return .error { r with refusal := { why with reason := why.reason ++ ": interleaved modules: " ++ detail } }
       return .error { r with refusal := why }
   unless keepGoing do
     let result ← IO.ofExcept (explainLog (SelectorReadback.execute init existing sequentialMode steps))
@@ -716,12 +701,12 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
                       levels := report.levels ++ [(number, next.state.layout.strength, step.operation.moveOps)] }, owners⟩
       return none
     | .error raw =>
-      let why := step.hint (← explain owners.toList raw)
+      let why ← explain owners.toList raw
       let pairs := step.moves.map fun move => ({ chunk := move.chunk, owner := move.owner } : ChunkOwner)
       -- Partial publication needs a checked singleton refusal for each skipped
-      -- owner. A rejected import cycle cannot provide that evidence.
+      -- owner. A rejected multi-owner chunk cannot provide that evidence.
       if pairs.length > 1 then
-        throw s!"operation {number}: import cycle refused as one step: {why.reason}"
+        throw s!"operation {number}: chunk refused as one step: {why.reason}"
       let refused := Json.mkObj ([("operation", Lean.toJson number), ("request", step.toJson),
         ("check", Receipt.Check.toJson ⟨ids, step.operation⟩)] ++
         why.fields)
@@ -731,8 +716,9 @@ private def applyResolved (promises : List CoreJS.HostPromise) (name : String)
   let sequential : IO (Σ mode, Σ run : SelectorReadback.Selection init existing mode,
       SelectorCoverage.Refusals run × Receipt.History) := do
     let start := SelectorReadback.empty init existing
-    let ((), ⟨run, failed, checked, _⟩) ← IO.ofExcept ((Resolved.convert files chunks chunkModules excluded step).run
-      ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
+    let ((), ⟨run, failed, checked, _⟩) ← IO.ofExcept ((steps.forM fun request => do
+      let _ ← step request
+      pure ()).run ⟨start, SelectorCoverage.noneRefused start, {}, #[]⟩)
     pure ⟨true, run, failed, checked⟩
   let ⟨_, run, failed, checked⟩ ← if sequentialMode then sequential else
     match ← IO.ofExcept (explainLog (SelectorReadback.execute init existing false steps)) with
@@ -787,7 +773,9 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       unless loaded.contains (chunk, owner) || (modes[chunk]?.bind (·.catchall)) == some owner do
         throw (IO.userError s!"{chunk}::{owner}: import_order names a missing selector module (.yaml)")
   let sources := (tree.modules.toList.map (·.chunk) ++ tree.config.chunkImports.toList.map (·.1) ++
-    tree.config.routingChunks.toList).eraseDups
+    tree.config.routingChunks.toList ++ [tree.config.mainChunkId]).eraseDups
+  unless Resolved.ChunkModule.lookup chunkModules tree.config.mainChunkId == some name do
+    throw (IO.userError s!"main chunk {tree.config.mainChunkId} must bind the entry {name}")
   let boundSources ← sources.mapM fun chunk => do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     pure file
@@ -802,7 +790,6 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       selectorFailure.set failure.selectorFailure
       throw (IO.userError failure.reason)
   let mut routes : List (NamedSlices.Routed files) := []
-  let intervals := sources.any fun chunk => (modes.getD chunk .inlineInEntry).intervalCatchall.isSome
   for chunk in sources do
     let some file := Resolved.ChunkModule.lookup chunkModules chunk | throw (IO.userError s!"chunk {chunk} has no --chunk binding")
     let some (source, _, _) := files.files.find? (fun (source, _, _) => source.name == file)
@@ -827,27 +814,15 @@ private def runAuthored (promises : List CoreJS.HostPromise) (emptyMap : Bool) (
       chunkImports
       mode := modes.getD chunk .inlineInEntry
     }
-    let enabled := modules.toList.filterMap fun m =>
-      if m.spec.privateHelpers then some (m.canonicalPath.getD m.path) else none
-    let route ← if input.mode.intervalCatchall.isSome && !enabled.isEmpty && !guarantees.placementOnly &&
-        files.standIns.isEmpty && !options.sequential && !keepGoing && options.excluded.isEmpty &&
-        chunkImports.isNone && modules.all (·.spec.imports.isNone) then do
-      let origin ← fromSelector (SelectorResolution.certifyWithOriginsDetailed files file input)
-      -- Proposal failure leaves the original checked ownership and diagnostics intact.
-      match NamedSlices.propose origin enabled with
-      | .ok slices =>
-        if slices.any (fun s => enabled.contains s.logicalOwner && s.logicalOwner != s.physicalOwner) then
-          IO.ofExcept (NamedSlices.projectSlices origin enabled slices)
-        else pure (.plain origin.checked)
-      | .error _ => pure (.plain origin.checked)
-    else do
-      let (modules, resolved, matched) ← fromSelector (SelectorResolution.resolveWithHelpers files file input)
-      let intervalCatchall := matched.mode.intervalCatchall
-      let checked ← IO.ofExcept (SelectorResolution.certify files modules
-        { chunk, file, placement := resolved, intervalCatchall } matched)
-      pure (.plain checked)
-    routes := routes ++ [route]
-  applyResolved promises name root out work files routes intervals chunkModules options.excluded.toList options.sequential keepGoing
+    if modules.isEmpty && chunkImports.isNone && input.mode.isInline then
+      throw (IO.userError s!"missing chunk_imports.{chunk}; write [] for no requests")
+    if input.mode.intervalCatchall.isSome then
+      throw (IO.userError s!"chunk {chunk}: replace split_intervals with named owners and explicit imports")
+    let (modules, resolved, matched) ← fromSelector (SelectorResolution.resolveWithHelpers files file input)
+    let checked ← IO.ofExcept (SelectorResolution.certify files modules
+      { chunk, file, placement := resolved } matched)
+    routes := routes ++ [.plain checked]
+  applyResolved promises name root out work files routes chunkModules options.excluded.toList options.sequential keepGoing
     maxImportDepth renameMembers parsed.resolvedWithSpans report refusal guarantees
 
 private partial def resolvedArgs (acc : RawResolvedArgs) : List String → Except String (RawResolvedArgs × List String)

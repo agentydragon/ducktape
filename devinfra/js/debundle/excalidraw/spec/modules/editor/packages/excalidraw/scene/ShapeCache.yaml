@@ -22,3 +22,9 @@ source_matches:
         iconFillColor = theme => "var(--icon-fill-color)",
         DECLARATORS_AFTER;
     bindings: [ShapeCache]
+imports:
+  - chunk: package_runtime
+  - chunk: vendor/roughjs_lib
+  - module: packages/excalidraw/colors
+  - module: packages/excalidraw/renderer/renderelement
+  - module: packages/excalidraw/scene/shape

@@ -57,11 +57,8 @@ def checks (index : Index) (sequential : Bool) (steps : List Resolved.Step) : Li
   else if steps.isEmpty then []
   else [⟨steps.flatMap index.ids, Resolved.Step.batch steps⟩]
 
-/-- Later steps can redeclare an earlier target's imports. Report the final
-lists on the owner inventory, retaining intermediate lists in the checks. -/
 def finalMoves (steps : List Resolved.Step) : List Resolved.Move :=
-  let moves := steps.flatMap (·.moves)
-  moves.zipWith (fun m op => { m with operation := op }) (Resolved.Step.batch steps).moveOps
+  steps.flatMap (·.moves)
 
 /-- The rejected batch retains the original targets and request IDs. -/
 structure BatchAttempt where

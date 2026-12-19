@@ -28,3 +28,7 @@ source_matches:
         ShortcutKey = (appState) => (0, jsx.jsx)("kbd", { className: "HelpDialog__key", ...appState }),
         DECLARATORS_AFTER = null;
     bindings: [Shortcut, ShortcutKey]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels
+  - module: packages/excalidraw/i18n

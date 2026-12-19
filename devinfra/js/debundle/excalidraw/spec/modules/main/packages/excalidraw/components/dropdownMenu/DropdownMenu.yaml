@@ -7,3 +7,6 @@ source_matches:
           return (0, jsxs.jsxs)(jsxs.Fragment, { children: [child, className && rest] });
         };
     bindings: [DropdownMenu]
+imports:
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/components/dropdownmenu/dropdownmenuutils

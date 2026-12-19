@@ -38,3 +38,8 @@ source_matches:
         appReact = toESM(requireReact()),
         appReactDOM = toESM(requireReactDOM());
     bindings: [appReact, appReactDOM]
+imports:
+  - chunk: editor
+  - chunk: build_environment
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/index

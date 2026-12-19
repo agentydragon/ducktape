@@ -21,3 +21,7 @@ source_matches:
     bindings:
       - local: require_with_selector_production
         name: useSyncExternalStoreWithSelectorProduction
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/use_sync_external_store/shim/index

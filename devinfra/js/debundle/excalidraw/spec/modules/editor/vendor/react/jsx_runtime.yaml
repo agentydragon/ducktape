@@ -12,3 +12,6 @@ source_matches:
         module.exports = requireJsxRuntimeProduction();
       });
     bindings: [requireJsxRuntime]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react/cjs/react_jsx_runtime.production

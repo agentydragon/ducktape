@@ -29,3 +29,10 @@ source_matches:
         } },
         distanceToRectanguloidElement = EXPR, distanceToDiamondElement = EXPR, DECLARATORS_AFTER;
     bindings: [distanceToBindableElement, distanceToDiamondElement]
+imports:
+  - module: packages/excalidraw/element/bounds
+  - module: packages/math/point
+  - module: packages/math/segment
+  - module: packages/math/curve
+  - module: packages/math/ellipse
+  - module: packages/excalidraw/element/utils

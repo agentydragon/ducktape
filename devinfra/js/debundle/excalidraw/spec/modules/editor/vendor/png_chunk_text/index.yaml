@@ -8,3 +8,7 @@ source_matches:
     bindings:
       - local: require_png_chunk_text
         name: requirePngChunkText
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/png_chunk_text/encode
+  - module: vendor/png_chunk_text/decode

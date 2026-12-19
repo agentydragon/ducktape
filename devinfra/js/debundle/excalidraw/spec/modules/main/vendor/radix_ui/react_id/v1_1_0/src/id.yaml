@@ -11,3 +11,6 @@ source_matches:
       }
     bindings:
       [idReact, layoutEffectReact, useIdLayoutEffect, useReactId, radixIdCount, { local: useId, name: radixUseId }]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

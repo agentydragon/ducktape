@@ -4,3 +4,6 @@ source_matches:
         Card = AST_CONTAINS_STRING("var(--color-primary-darkest)"),
         DECLARATORS_AFTER = null;
     bindings: [Card]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels

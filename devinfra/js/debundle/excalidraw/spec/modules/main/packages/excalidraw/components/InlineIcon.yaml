@@ -4,3 +4,5 @@ source_matches:
         InlineIcon = AST_CONTAINS_STRING("0 0.5ex 0 0.5ex"),
         DECLARATORS_AFTER = null;
     bindings: [InlineIcon]
+imports:
+  - module: generated/interop/editor_controls

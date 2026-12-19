@@ -11,3 +11,10 @@ source_matches:
         return fillers[fillerName];
       }
     bindings: [fillers, getFiller]
+imports:
+  - module: roughjs/bin/fillers/hachure_filler
+  - module: roughjs/bin/fillers/zigzag_filler
+  - module: roughjs/bin/fillers/hatch_filler
+  - module: roughjs/bin/fillers/dot_filler
+  - module: roughjs/bin/fillers/dashed_filler
+  - module: roughjs/bin/fillers/zigzag_line_filler

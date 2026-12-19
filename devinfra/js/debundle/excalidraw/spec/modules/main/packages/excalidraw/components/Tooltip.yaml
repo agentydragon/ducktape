@@ -23,3 +23,5 @@ source_matches:
         Tooltip = AST_CONTAINS_STRING("excalidraw-tooltip-wrapper"),
         DECLARATORS_AFTER = null;
     bindings: [Tooltip]
+imports:
+  - module: generated/interop/editor_controls

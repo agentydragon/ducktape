@@ -5,3 +5,6 @@ source_matches:
     bindings:
       - local: require_react_dom_production
         name: reactDomRequireReactDomProduction
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

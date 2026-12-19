@@ -8,3 +8,7 @@ source_matches:
         STMT_LIST;
       });
     bindings: [requirePngChunksEncode]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/crc_32/crc32
+  - module: vendor/sliced/index

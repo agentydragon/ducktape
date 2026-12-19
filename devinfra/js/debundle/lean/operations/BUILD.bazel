@@ -7290,7 +7290,6 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph",
-        ":operations_import_providers",
         ":operations_placement",
         "//devinfra/js/debundle/lean:bundle",
         "//devinfra/js/debundle/lean:resolver_export",

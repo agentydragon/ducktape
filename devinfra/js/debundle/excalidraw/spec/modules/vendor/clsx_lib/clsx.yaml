@@ -18,3 +18,4 @@ source_matches:
         return result;
       }
     bindings: [clsx]
+imports: []

@@ -32,3 +32,6 @@ source_matches:
     bindings:
       - local: handlePositionChange
         name: multiPositionHandlePositionChange
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/components/stats/utils

@@ -71,3 +71,5 @@ source_matches:
         else STMT;
       };
     bindings: [drawGapLine]
+imports:
+  - chunk: editor

@@ -8,3 +8,4 @@ source_matches:
     bindings:
       - local: MERMAID_EXAMPLE
         name: MERMAID_EXAMPLE
+imports: []

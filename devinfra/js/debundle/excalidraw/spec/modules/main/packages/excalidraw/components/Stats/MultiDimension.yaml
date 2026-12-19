@@ -38,3 +38,6 @@ source_matches:
     bindings:
       - local: handleDimensionChange
         name: multiDimensionHandleDimensionChange
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/components/stats/utils

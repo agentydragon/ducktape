@@ -14,6 +14,7 @@ lean_debundle(
     chunk_modules = {
         "main": "entry.mjs",
         "provider": "provider.mjs",
+        "relay": "relay.mjs",
     },
     entry = "input/entry.mjs",
     modules = ["modules/lib/cell.yaml"],

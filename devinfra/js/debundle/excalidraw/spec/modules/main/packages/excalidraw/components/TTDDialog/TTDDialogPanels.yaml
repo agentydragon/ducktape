@@ -4,3 +4,5 @@ source_matches:
         TTDDialogPanels = ({ children: props }) => (0, sI.jsx)("div", { className: "ttd-dialog-panels", children: props }),
         DECLARATORS_AFTER = null;
     bindings: [TTDDialogPanels]
+imports:
+  - module: generated/interop/sidebar_and_canvas

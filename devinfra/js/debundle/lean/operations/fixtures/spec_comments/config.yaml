@@ -5,3 +5,5 @@ unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
   main: [math/scale, events/record]
+chunk_imports:
+  main: [{ module: math/scale }, { module: events/record }]

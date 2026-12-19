@@ -59,3 +59,7 @@ source_matches:
         MatchListBase = AST_CONTAINS_STRING("layer-ui__search-result-container"),
         DECLARATORS_AFTER = null;
     bindings: [ListItem, MatchListBase]
+imports:
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/sidebar_and_canvas

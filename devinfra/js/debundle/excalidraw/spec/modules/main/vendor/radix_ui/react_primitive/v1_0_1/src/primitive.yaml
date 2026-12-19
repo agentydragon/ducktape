@@ -21,3 +21,4 @@ source_matches:
     bindings:
       - local: NODES
         name: radixReactPrimitiveV1_0_1NODES
+imports: []

@@ -4,3 +4,6 @@ source_matches:
       var sanitizeUrlNamespace = toESM(requireSanitizeUrl());
       var base62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     bindings: [sanitizeUrlNamespace]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/braintree/sanitize_url/dist/index

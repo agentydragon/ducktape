@@ -5,3 +5,4 @@ source_matches:
     bindings:
       - local: DropDownMenuItemBadgeType
         name: DropDownMenuItemBadgeType
+imports: []

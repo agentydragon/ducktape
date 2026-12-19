@@ -36,3 +36,6 @@ source_matches:
         return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
       }
     bindings: [curveClosestPoint, curvePointDistance, curveBounds]
+imports:
+  - module: packages/math/point
+  - module: packages/math/rectangle

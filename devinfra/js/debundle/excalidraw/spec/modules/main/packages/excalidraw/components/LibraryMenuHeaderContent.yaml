@@ -5,3 +5,4 @@ source_matches:
         libraryItems.filter(item => selectedItems.includes(item.id));
     bindings:
       - getSelectedItems
+imports: []

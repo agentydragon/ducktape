@@ -33,6 +33,15 @@ function run(name, { entry = source, spec = config, owners = modules, flags = []
   return { out, status: result.status, verdict: JSON.parse(result.stdout) };
 }
 
+function subsetConfig(name, owners) {
+  const spec = path.join(tmp, name + ".yaml");
+  writeFileSync(
+    spec,
+    readFileSync(config, "utf8").split("chunk_imports:")[0] + "chunk_imports: {main: " + moduleImports(owners) + "}\n"
+  );
+  return spec;
+}
+
 // Deployment checks and the model-stop control keep all moved declarations in order.
 const fixture = readFileSync(source, "utf8");
 const declarations = fixture.replace('record("start");', "");
@@ -146,7 +155,7 @@ members: ${JSON.stringify(names.map((name) => ({ selector: { binding: { name, ki
   assert.equal(existsSync(missing.out), false);
 });
 
-test("interval requests reject explicit lists and interleaved owners", () => {
+test("split_intervals cannot create undeclared owners", () => {
   const root = path.join(tmp, "interleaved-intervals");
   const entry = path.join(root, "main.js");
   const owners = path.join(root, "modules");
@@ -169,35 +178,14 @@ import_order: {main: [rest, left, right]}
   writeFileSync(spec, config + "chunk_imports: {main: []}\n");
   const explicit = split("explicit-interval-imports");
   assert.equal(explicit.status, 1);
-  assert.match(explicit.verdict.reason, /requires inferred imports/);
+  assert.match(explicit.verdict.reason, /replace split_intervals/);
   assert.equal(existsSync(explicit.out), false);
 
-  // The two equal literals in left cannot straddle right in one physical module.
   writeFileSync(spec, config);
-  writeFileSync(
-    path.join(owners, "main/left.yaml"),
-    `members:
-  - selector: {binding: {name: left, kind: variable_declarator}}
-  - selector: {binding: {name: end, kind: variable_declarator}}
-`
-  );
-  const interleaved = split("interleaved-named-owner");
-  // When the assignments cannot exchange, keep that primary refusal too.
-  writeFileSync(entry, "const a = {}; const left = a.x = 1; const right = a.x = 2; export const end = a.x = 3;");
-  const conflicting = split("interleaved-writes");
-  assert.match(interleaved.verdict.reason, /could not preserve exact startup order/);
-  assert.match(conflicting.verdict.reason, /cannot exchange units/);
-  for (const attempt of [interleaved, conflicting]) {
-    assert.equal(attempt.status, 1);
-    assert.ok(
-      attempt.verdict.reason.includes(
-        "main.js unit 1 (linked 1) in main/left.mjs → main.js unit 2 (linked 2) in main/right.mjs → " +
-          "main.js unit 3 (linked 3) in main/left.mjs"
-      ),
-      attempt.verdict.reason
-    );
-    assert.equal(existsSync(attempt.out), false);
-  }
+  const omitted = split("implicit-interval-imports");
+  assert.equal(omitted.status, 1);
+  assert.match(omitted.verdict.reason, /replace split_intervals/);
+  assert.equal(existsSync(omitted.out), false);
 });
 
 test("explicit helper and public owners retain their own annotations", async () => {
@@ -572,7 +560,11 @@ test("an atomic rename collision reports the refusal without claiming the planne
 
 test("authored keep-going certifies the accepted edits and reports a refused rename", () => {
   const flags = ["--keep-going"];
-  const partial = run("keep-going", { flags, selectorFlags: ["--exclude", "main::text/describe"] });
+  const partial = run("keep-going", {
+    flags,
+    spec: subsetConfig("subset", ["geometry/size", "geometry/area"]),
+    selectorFlags: ["--exclude", "main::text/describe"],
+  });
   certified(partial, 2);
   assert.deepEqual(observe(path.join(partial.out, "main.js")), observe(source));
 
@@ -745,8 +737,9 @@ test("a model stop blocks certified publication after a rename collision", () =>
 
 test("sequential authored steps publish the same modules as one batch", () => {
   const selectorFlags = ["--exclude", "main::text/describe"];
-  const batch = run("batch", { selectorFlags });
-  const sequential = run("sequential", { selectorFlags: [...selectorFlags, "--sequential"] });
+  const spec = subsetConfig("sequential", ["geometry/size", "geometry/area"]);
+  const batch = run("batch", { spec, selectorFlags });
+  const sequential = run("sequential", { spec, selectorFlags: [...selectorFlags, "--sequential"] });
   const original = observe(source);
   assert.deepEqual(original, {
     keys: ["describe", "events", "width"],
@@ -787,6 +780,7 @@ test("explicit exclusions may leave no moves after reading every declared select
   );
   writeFileSync(manifest, JSON.stringify(owners.map((owner) => path.join(modules, "main", owner + ".yaml"))));
   const { out, status, verdict } = run("all-excluded", {
+    spec: subsetConfig("empty", []),
     entry,
     flags: [],
     selectorFlags: ["--modules-manifest", manifest, ...owners.flatMap((owner) => ["--exclude", "main::" + owner])],
@@ -801,11 +795,7 @@ test("a move that needs an excluded authored owner is refused", () => {
   assert.equal(status, 1, JSON.stringify(verdict));
   assert.equal(verdict.status, "rejected");
   assert.equal(verdict.certificateStartup, undefined);
-  assert.equal(verdict.refusal.primaryCause, "excluded-dependency");
-  assert.deepEqual(
-    verdict.refusal.missingDependencies.map(({ owner, readerOwner, status }) => [owner, readerOwner, status]),
-    [["geometry/area", "text/describe", "excluded"]]
-  );
+  assert.match(verdict.reason, /geometry\/area\.mjs/);
   assert.equal(existsSync(out), false);
 });
 
@@ -832,11 +822,15 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   const providerOwner = { chunk: "provider", module: "text/describe" };
   const provider = { chunk: "provider" };
 
-  function runChunk(name, imports, { flags = [], selectorFlags = [] } = {}) {
+  function runChunk(
+    name,
+    imports,
+    { flags = [], selectorFlags = [], providerRow = ["geometry/size", "geometry/area", "text/describe"] } = {}
+  ) {
     const spec = path.join(dir, `${name}.yaml`);
     writeFileSync(
       spec,
-      `main_chunk_id: main\nmodule_roots: {main: provider}\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode:\n  main: {kind: inline_in_entry}\n  provider: {kind: inline_in_entry}\nimport_order:\n  main: []\n  provider: [geometry/size, geometry/area, text/describe]\nchunk_imports:\n  main: ${JSON.stringify(imports)}\n`
+      `main_chunk_id: main\nmodule_roots: {main: provider}\ninputs: {root: ., js_list_path: js-files.txt}\nunassigned_mode:\n  main: {kind: inline_in_entry}\n  provider: {kind: inline_in_entry}\nimport_order:\n  main: []\n  provider: [geometry/size, geometry/area, text/describe]\nchunk_imports:\n  main: ${JSON.stringify(imports)}\n  provider: ${JSON.stringify([{ chunk: "events" }, ...providerRow.map((module) => ({ module }))])}\n`
     );
     const out = path.join(dir, name);
     const result = spawnSync(
@@ -851,6 +845,8 @@ test("authored chunk imports preserve provider order and refuse missing or reord
         "main=main.js",
         "--chunk",
         "before=before.js",
+        "--chunk",
+        "events=events.js",
         "--chunk",
         "provider=lib/input.js",
         ...selectorFlags,
@@ -871,6 +867,7 @@ test("authored chunk imports preserve provider order and refuse missing or reord
   const area = { chunk: "provider", module: "geometry/area" };
   const strict = runChunk("ordered-area", [before, area, provider], {
     selectorFlags: ["--exclude", "provider::text/describe"],
+    providerRow: ["geometry/size", "geometry/area"],
   });
   certified(strict);
   assert.ok(strict.verdict.moves.some(({ owner, chunk }) => owner === "geometry/area" && chunk === "provider"));
@@ -1174,7 +1171,10 @@ ${imports}`
     return { out, status: result.status, verdict: JSON.parse(result.stdout) };
   }
   writeFileSync(spec, config);
-  refusedEarlyRead(attempt("omitted", ""), [3, 4], { "data.mjs": ["data/copy.mjs"] });
+  const missing = attempt("omitted", "imports: [{chunk: data}]\n");
+  assert.equal(missing.status, 1);
+  assert.match(missing.verdict.reason, /missing chunk_imports/);
+  assert.equal(existsSync(missing.out), false);
 
   writeFileSync(
     spec,
@@ -1184,6 +1184,10 @@ ${imports}`
   data: [{module: copy}]
 `
   );
+  const absent = attempt("missing-owner-row", "");
+  assert.equal(absent.status, 1);
+  assert.match(absent.verdict.reason, /data::copy: missing imports/);
+  assert.equal(existsSync(absent.out), false);
   const authored = attempt("authored", "imports: [{chunk: data}]\n");
   certified(authored);
   for (const base of [dir, authored.out]) {
@@ -1275,8 +1279,7 @@ test("a provider continuation reaches the entry's named owners regardless of chu
       `members: [{selector: {binding: {name: ${name}}}}]\n` + (imports === undefined ? "" : `imports: ${imports}\n`)
     );
   };
-  pin("main", "named");
-  pin("provider", "copy");
+  mkdirSync(dir);
   writeFileSync(path.join(dir, "js-files.txt"), "main.js\ndata.mjs\n");
   writeFileSync(path.join(dir, "data.mjs"), "const state = {value: 42}; export const copy = state; export {state};");
   writeFileSync(entry, 'import {copy} from "./data.mjs"; const a = copy; const named = a; export const end = named;');
@@ -1291,20 +1294,6 @@ test("a provider continuation reaches the entry's named owners regardless of chu
       flags: ["--host-promise", "ecmascript", "--lower-all"],
       selectorFlags: ["--chunk", provider + "=data.mjs"],
     });
-
-  writeFileSync(
-    spec,
-    `main_chunk_id: main
-module_roots: {main: main, provider: before}
-inputs: {root: ., js_list_path: js-files.txt}
-unassigned_mode: {main: {kind: catchall_file, target: rest, split_intervals: true}, before: {kind: inline_in_entry}}
-import_order: {main: [rest, named], before: [copy]}
-`
-  );
-  refusedEarlyRead(split("before", "provider-omitted"), [4, 5], {
-    "data.mjs": ["before/copy.mjs"],
-    "main.js": ["data.mjs", "main/rest.mjs", "main/named.mjs", "main/rest-part-3.mjs"],
-  });
 
   pin("main", "named", "[{module: a}]");
   pin("main", "end", "[{module: named}]");
@@ -1323,6 +1312,13 @@ chunk_imports:
   ${provider}: [{module: copy}]
 `
     );
+    const complete = readFileSync(spec, "utf8");
+    writeFileSync(spec, complete.replace(`{chunk: ${provider}, module: copy}, `, ""));
+    refusedEarlyRead(split(provider, "provider-early-" + provider), [4, 5], {
+      "data.mjs": [provider + "/copy.mjs"],
+      "main.js": ["data.mjs", "main/a.mjs", "main/named.mjs", "main/end.mjs"],
+    });
+    writeFileSync(spec, complete);
     const result = split(provider);
     certified(result);
     assert.deepEqual(

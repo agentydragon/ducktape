@@ -4,3 +4,7 @@ source_matches:
         HelpButton = AST_CONTAINS_STRING("help-icon"),
         DECLARATORS_AFTER = null;
     bindings: [HelpButton]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_panels
+  - module: packages/excalidraw/i18n

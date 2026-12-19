@@ -22,7 +22,7 @@ open Resolved SelectorReadback
 private def entry := "entry.mjs"
 
 private def member (path binding readable : String) : SelectorCandidates.ModuleSpec :=
-  { path, spec := { members := #[{ name := some readable, binding := { name := binding } }] } }
+  { path, spec := { imports := some #[], members := #[{ name := some readable, binding := { name := binding } }] } }
 
 private def resolve (source : String) (modules : Array SelectorCandidates.ModuleSpec)
     (mode : AuthoredSpec.UnassignedMode := .inlineInEntry) :
@@ -33,6 +33,7 @@ private def resolve (source : String) (modules : Array SelectorCandidates.Module
   let digest := Hash.Sha256.Hex.encode (Hash.Sha256.Fast.sha256 source.toUTF8)
   let (placement, hits) ← (SelectorOutput.resolveChunkWithDiagnostics
     { chunk := "main", program, modules, mode, sourceSha256 := some digest
+      chunkImports := some ((modules.map (·.path) ++ mode.catchall.toArray).map (.module ·))
       importOrder := modules.map (·.path) ++ mode.catchall.toArray }).mapError (·.reason)
   return (input, { chunk := "main", file := entry, placement }, hits)
 
@@ -55,7 +56,7 @@ private def unclaimedWitness : IO Unit := do
 private def structuralWitness : IO Unit := do
   let pattern : SelectorCandidates.ModuleSpec := {
     path := "part"
-    spec := { sourceMatches := #[{
+    spec := { imports := some #[], sourceMatches := #[{
       matchSource := "const local = 5;"
       kind := .bindings ⟨.detailed "local" (some "first"), #[]⟩ }] }
   }
@@ -74,7 +75,7 @@ private def structuralWitness : IO Unit := do
 private def anonymousWitness : IO Unit := do
   let modules : Array SelectorCandidates.ModuleSpec := #[{
     path := "part"
-    spec := { sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none }] }
+    spec := { imports := some #[], sourceMatches := #[{ matchSource := "5;", kind := .claimStatement true none }] }
   }]
   let (input, chunk, receipt) ← IO.ofExcept (resolve "5; 9; const a=1,b=2;" modules)
   let _ ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
@@ -88,7 +89,7 @@ private def anonymousWitness : IO Unit := do
 private def omissions : IO Unit := do
   let structural : SelectorCandidates.ModuleSpec := {
     path := "left"
-    spec := { sourceMatches := #[{ matchSource := "const first = 5;", kind := .bindings ⟨.local "first", #[]⟩ }] }
+    spec := { imports := some #[], sourceMatches := #[{ matchSource := "const first = 5;", kind := .bindings ⟨.local "first", #[]⟩ }] }
   }
   let direct := member "right" "b" "second"
   let modules := #[structural, direct]
@@ -101,7 +102,9 @@ private def omissions : IO Unit := do
   -- the graph tells us whether the caller authorized this exclusion.
   for omitted in ["left", "right"] do
     let exclude : List ChunkOwner := [⟨"main", omitted⟩]
-    let steps ← IO.ofExcept (Resolved.steps input [chunk] [] exclude)
+    let survivor := if omitted == "left" then "right" else "left"
+    let subset := { chunk with placement := { chunk.placement with chunkImports := some [.module survivor] } }
+    let steps ← IO.ofExcept (Resolved.steps input [subset] [] exclude)
     let (run, _) ← IO.ofExcept ((execute initial [] false steps).mapError (·.refusal.reason))
     let _ ← IO.ofExcept (check [chunk] run.moves (operations false steps) run.state)
     unless run.moves.length == 1 && SelectorResolution.retained [checked] run.moves do
@@ -121,7 +124,8 @@ private def omissions : IO Unit := do
   if (noMoves []).isOk then throw (IO.userError "empty run without exclusions passed")
   let wrong := { first with operation := { first.operation with units := [99] } }
   let bad : Step := ⟨[wrong], []⟩
-  let [remaining] ← IO.ofExcept (Resolved.steps input [chunk] [] [⟨"main", first.owner⟩]) |
+  let subset := { chunk with placement := { chunk.placement with chunkImports := some [.module second.owner] } }
+  let [remaining] ← IO.ofExcept (Resolved.steps input [subset] [] [⟨"main", first.owner⟩]) |
     throw (IO.userError "expected one surviving step")
   match rejected : start.push bad with
   | .ok _ => throw (IO.userError "expected invalid ordinal to fail")
@@ -148,7 +152,8 @@ private def missingInterval : IO Unit := do
   let chunk := { logical with intervalCatchall := some "rest" }
   let checked ← IO.ofExcept (SelectorResolution.certify input modules chunk receipt)
   let initial ← IO.ofExcept (GraphState.init [] entry input)
-  let steps ← IO.ofExcept (Resolved.steps input [logical] [] [])
+  let unsplitChunk := { logical with placement := { logical.placement with imports := [("rest", []), ("body", [])] } }
+  let steps ← IO.ofExcept (Resolved.steps input [unsplitChunk] [] [])
   let .ok (unsplit, _) := execute initial [] false steps | throw (IO.userError "unsplit control failed")
   let .error why := SelectorCoverage.check [checked] [] unsplit.moves unsplit (SelectorCoverage.noneRefused unsplit)
     | throw (IO.userError "one catchall file covered two separate intervals")
@@ -171,26 +176,13 @@ private def controls : IO Unit := do
   let swapped := { chunk with placement := { chunk.placement with ownership := stale } }
   if (check [swapped] batch.moves ops batch.state).isOk then
     throw (IO.userError "swapped resolver ordinals passed with an unchanged graph")
-  if (check [chunk] batch.moves (operations false steps.reverse) batch.state).isOk then
+  if (check [chunk] batch.moves (operations false (steps.map fun step => { step with moves := step.moves.reverse })) batch.state).isOk then
     throw (IO.userError "batch assembly reordered the accepted owners")
-  -- Only the first owner requests a nonexistent provider. Retry must
-  -- rebuild the chunk's import list without that owner.
-  let retry := { chunk with placement := { chunk.placement with imports := [("left", [.module "missing"])] } }
-  let attempts ← IO.ofExcept (Resolved.steps input [retry] [] [])
-  if (execute initial [] false attempts).isOk then
-    throw (IO.userError "missing provider should refuse the batch")
-  let attempt (step : Step) :
-      StateT (Selection initial [] true) (Except String) (Option Refusal) := do
-    match (← get).push step with
-    | .error why => return some why
-    | .ok next => set next; return none
-  let ((), kept) ← IO.ofExcept ((convert input [retry] [] [] attempt).run (empty initial []))
-  unless kept.moves.map (·.owner) == ["right"] do
-    throw (IO.userError "retry retained the wrong owners")
-  let retained := operations true kept.steps.toList
-  let _ ← IO.ofExcept (check [retry] kept.moves retained kept.state)
-  if (check [retry] batch.moves ops kept.state).isOk then
-    throw (IO.userError "refused batch took credit for the retry")
+  -- An exclusion cannot rewrite a request for the excluded owner.
+  let subset ← IO.ofExcept (Resolved.steps input [chunk] [] [⟨"main", "left"⟩])
+  for sequential in [false, true] do
+    if (execute initial [] sequential subset).isOk then
+      throw (IO.userError "silently dropped a declared provider")
 
 open CoreJS CoreJS.LinkedBehavior
 
@@ -208,8 +200,8 @@ private def physical (root : System.FilePath) (expected chosen : ChunkPlacement)
     (·.reason))
   let state := names.state
   let [part] := state.checked.parts | throw (IO.userError "expected one source")
-  unless names.kept.size == 2 && steps.length == 2 do
-    throw (IO.userError "expected two renamed exports from two batched steps")
+  unless names.kept.size == 2 && steps.length == 1 do
+    throw (IO.userError "expected two renamed exports from one chunk")
   let programs ← IO.ofExcept (ESTreeEmit.corePrograms ⟨entry, part.modules⟩ state.checked.nodes
     part.file.source (some entry) part.renames.display)
   let output : ModuleFiles.OutputPart :=
@@ -333,7 +325,8 @@ private def explicitOrInferred : IO Unit := do
   let one : SelectorCandidates.ModuleSpec → IO (Bool × List ChunkPlacement × List Move) := fun choice => do
     let spec : SelectorCandidates.ChunkProgram := {
       chunk := "main", program := parsed.program, modules := #[choice, decoy], mode := .inlineInEntry
-      sourceSha256 := some digest, importOrder := #["owner", "other"] }
+      sourceSha256 := some digest, importOrder := #["owner", "other"]
+      chunkImports := some #[.module "owner", .module "other"] }
     let result ← IO.ofExcept (SelectorResolution.certifyWithOrigins files entry spec)
     let h : NamedSlices.Slice := ⟨"owner", "owner-part-0", [0]⟩
     let d : NamedSlices.Slice := ⟨"other", "other", [1]⟩

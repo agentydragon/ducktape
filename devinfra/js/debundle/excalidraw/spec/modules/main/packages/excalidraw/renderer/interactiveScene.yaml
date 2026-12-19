@@ -145,3 +145,9 @@ source_matches:
         STMT_LIST;
       };
     bindings: [_renderInteractiveScene]
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/renderer/roundrect
+  - module: packages/excalidraw/clients
+  - module: packages/excalidraw/scene/scrollbars
+  - module: packages/excalidraw/renderer/rendersnaps

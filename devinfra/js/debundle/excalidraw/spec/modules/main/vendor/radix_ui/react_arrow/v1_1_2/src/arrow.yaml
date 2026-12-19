@@ -30,3 +30,7 @@ source_matches:
   - match: |
       var Root = Arrow;
     bindings: [Root]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/radix_ui/react_dismissable_layer/v1_1_5/src/dismissable_layer/runtime

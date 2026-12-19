@@ -33,3 +33,16 @@ source_matches:
       publicField(_Scene, "sceneMapByElement", new WeakMap()),
       publicField(_Scene, "sceneMapById", new Map());
     claim_statement: true
+imports:
+  - module: packages/excalidraw/scene/selection
+  - chunk: build_environment
+  - chunk: package_runtime
+  - module: generated/interop/editor_utilities
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/fractionalindex
+  - module: packages/excalidraw/groups
+  - module: packages/excalidraw/random
+  - module: packages/excalidraw/element/index
+  - chunk: editor

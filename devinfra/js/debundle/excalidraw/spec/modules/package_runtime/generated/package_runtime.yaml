@@ -11,3 +11,5 @@ source_matches:
           value
         );
     bindings: [defineProperty, defineNormalProperty, dynamicRequire, globRequire, exportGetters, publicField]
+imports:
+  - chunk: chunk-BLPUKQJE

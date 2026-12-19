@@ -11,3 +11,6 @@ source_matches:
         exportCanvas = AST_CONTAINS_STRING("alerts.cannotExportEmptyCanvas"),
         DECLARATORS_AFTER = null;
     bindings: [exportCanvas]
+imports:
+  - chunk: editor
+  - module: packages/excalidraw/i18n

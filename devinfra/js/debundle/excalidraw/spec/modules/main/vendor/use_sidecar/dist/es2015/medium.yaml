@@ -17,3 +17,5 @@ source_matches:
       - ItoI
       - innerCreateMedium
       - createSidecarMedium
+imports:
+  - module: vendor/tslib/tslib.es6

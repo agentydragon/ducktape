@@ -15,3 +15,7 @@ source_matches:
     bindings:
       - local: Gx
         name: HotkeyLabel_default
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: packages/excalidraw/components/colorpicker/colorpickerutils

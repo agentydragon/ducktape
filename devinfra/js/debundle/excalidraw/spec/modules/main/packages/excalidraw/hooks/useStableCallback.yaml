@@ -10,3 +10,5 @@ source_matches:
             ref.current.stableFn;
         }, DECLARATORS_AFTER = null;
     bindings: [useStableCallback]
+imports:
+  - module: generated/interop/editor_panels

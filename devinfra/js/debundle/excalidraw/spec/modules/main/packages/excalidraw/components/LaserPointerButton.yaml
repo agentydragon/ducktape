@@ -14,3 +14,7 @@ source_matches:
         LaserPointerButton = AST_CONTAINS_STRING("ToolIcon ToolIcon__LaserPointer"),
         DECLARATORS_AFTER = null;
     bindings: [LaserPointerButton]
+imports:
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/sidebar_and_canvas

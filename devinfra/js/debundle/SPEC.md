@@ -94,9 +94,9 @@ dependencies. Preserve side-effect requests and list order from input
 through placement, linking, printing and physical readback. Refuse a
 layout the input format cannot express.
 
-**Implementation gap.** The current formats still allow omission and
-module YAML rejects an empty list. A priority or an inferred row in an
-existing spec does not meet this requirement.
+Lean Operations requires these rows during conversion, before checking
+any moves. A selector-only resolution report can still describe incomplete
+input; it does not authorize publication.
 
 ## Unassigned source
 

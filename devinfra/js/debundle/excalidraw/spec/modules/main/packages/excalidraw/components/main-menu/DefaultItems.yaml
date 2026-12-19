@@ -13,3 +13,4 @@ source_matches:
     bindings:
       - local: DefaultItems_exports
         name: DefaultItems_exports
+imports: []

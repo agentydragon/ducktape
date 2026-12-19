@@ -34,3 +34,6 @@ source_matches:
         Trans_default = Trans,
         DECLARATORS_AFTER = null;
     bindings: [getTransChildren, Trans, Trans_default]
+imports:
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/i18n

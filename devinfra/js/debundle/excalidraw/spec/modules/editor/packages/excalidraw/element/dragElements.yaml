@@ -25,3 +25,14 @@ source_matches:
         dragNewElement = EXPR,
         DECLARATORS_AFTER = null;
     bindings: [dragNewElement]
+imports:
+  - module: packages/excalidraw/constants
+  - module: packages/excalidraw/utils
+  - module: packages/excalidraw/element/typechecks
+  - module: packages/excalidraw/element/textmeasurements
+  - module: packages/excalidraw/element/bounds
+  - module: packages/excalidraw/snapping
+  - module: packages/excalidraw/element/textelement
+  - module: packages/excalidraw/element/mutateelement
+  - module: packages/excalidraw/element/sizehelpers
+  - chunk: editor

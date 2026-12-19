@@ -16,3 +16,5 @@ source_matches:
         : EXPR(getInteractiveCanvasAppStateProps(previous.appState), getInteractiveCanvasAppStateProps(next.appState));
     bindings:
       - areInteractiveCanvasPropsEqual
+imports:
+  - chunk: editor

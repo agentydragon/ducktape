@@ -25,3 +25,5 @@ source_matches:
     bindings:
       - local: require_fuzzy
         name: fuzzyRequireFuzzy
+imports:
+  - chunk: chunk-BLPUKQJE

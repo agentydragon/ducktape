@@ -11,3 +11,5 @@ source_matches:
         exportLibraryItemToSvg = async elements=>await S1({elements:elements,appState:{exportBackground:!1,viewBackgroundColor:COLOR_PALETTE.white},files:null,renderEmbeddables:!1,skipInliningFonts:!0}),
         DECLARATORS_AFTER = null;
     bindings: [useCallbackRefState]
+imports:
+  - module: generated/interop/editor_controls

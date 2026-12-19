@@ -45,3 +45,5 @@ source_matches:
     bindings:
       - local: updateBindings
         name: updateBindings
+imports:
+  - chunk: editor

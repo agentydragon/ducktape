@@ -20,3 +20,5 @@ source_matches:
     bindings:
       - local: zoomToFit
         name: zoomToFit
+imports:
+  - chunk: editor

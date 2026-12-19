@@ -12,3 +12,6 @@ source_matches:
     bindings:
       - local: NA
         name: ButtonSeparator
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

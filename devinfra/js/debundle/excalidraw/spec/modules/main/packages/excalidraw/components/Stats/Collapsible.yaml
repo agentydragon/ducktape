@@ -5,3 +5,7 @@ source_matches:
         Collapsible_default = Collapsible,
         DECLARATORS_AFTER = null;
     bindings: [Collapsible, Collapsible_default]
+imports:
+  - chunk: editor
+  - module: generated/interop/editor_controls
+  - module: packages/excalidraw/components/inlineicon

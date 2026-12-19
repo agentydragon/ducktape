@@ -16,3 +16,6 @@ source_matches:
         (checkDCE(), (module.exports = requireReactDomClientProduction()));
       });
     bindings: [requireReactDomClient]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/cjs/react-dom-client.production

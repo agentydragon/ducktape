@@ -4,3 +4,8 @@ source_matches:
         TTDDialogPanel = AST_CONTAINS_STRING("ttd-dialog-panel-button-container"),
         DECLARATORS_AFTER = null;
     bindings: [TTDDialogPanel]
+imports:
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/sidebar_and_canvas
+  - module: packages/excalidraw/components/spinner
+  - module: packages/excalidraw/components/button

@@ -5,3 +5,5 @@ source_matches:
         getMenuContentComponent = AST_CONTAINS_STRING("DropdownMenuContent"),
         DECLARATORS_AFTER = null;
     bindings: [getMenuTriggerComponent, getMenuContentComponent]
+imports:
+  - module: generated/interop/editor_controls

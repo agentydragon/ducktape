@@ -67,8 +67,6 @@ pub enum ModuleYamlError {
     StatementWithBindings,
     #[error("source_matches entry sets `{field}` without `claim_statement: true`")]
     StatementFieldWithoutClaim { field: &'static str },
-    #[error("imports: an empty list; omit `imports` to derive the module's imports")]
-    EmptyImports,
     #[error("imports: {entry:?} is listed more than once")]
     DuplicateImport { entry: ModuleImport },
 }
@@ -86,9 +84,6 @@ impl TryFrom<LogicalModuleYaml> for LogicalModule {
             imports,
         } = yaml;
         if let Some(imports) = &imports {
-            if imports.is_empty() {
-                return Err(ModuleYamlError::EmptyImports);
-            }
             let mut seen = std::collections::BTreeSet::new();
             for entry in imports {
                 if !seen.insert(entry) {
@@ -265,9 +260,9 @@ mod tests {
     }
 
     #[test]
-    fn imports_reject_empty_duplicate_and_unknown_entries() {
+    fn imports_allow_empty_but_reject_duplicate_and_unknown_entries() {
+        assert_eq!(parse("imports: []").unwrap().imports, Some(vec![]));
         for (yaml, expected) in [
-            ("imports: []", "omit `imports`"),
             ("imports: [{chunk: a}, {chunk: a}]", "listed more than once"),
             ("imports: [{file: a}]", "did not match any variant"),
             (

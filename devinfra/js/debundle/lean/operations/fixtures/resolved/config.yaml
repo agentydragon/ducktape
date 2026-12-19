@@ -8,3 +8,5 @@ unassigned_mode:
   main: { kind: inline_in_entry }
 import_order:
   main: [geometry/size, geometry/area, text/describe]
+chunk_imports:
+  main: [{ module: geometry/size }, { module: geometry/area }, { module: text/describe }]

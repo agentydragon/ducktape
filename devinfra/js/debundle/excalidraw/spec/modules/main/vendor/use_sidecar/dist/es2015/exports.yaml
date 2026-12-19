@@ -16,3 +16,7 @@ source_matches:
         return (medium.useMedium(exported), SideCar);
       }
     bindings: [exportSidecar]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/tslib/tslib.es6

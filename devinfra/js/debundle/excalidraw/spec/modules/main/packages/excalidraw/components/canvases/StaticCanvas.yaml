@@ -18,3 +18,5 @@ source_matches:
           && EXPR(previous.renderConfig, next.renderConfig);
     bindings:
       - areStaticCanvasPropsEqual
+imports:
+  - chunk: editor

@@ -4,3 +4,6 @@ source_matches:
         TTDDialogInput = AST_CONTAINS_STRING("ttd-dialog-input"),
         DECLARATORS_AFTER = null;
     bindings: [TTDDialogInput]
+imports:
+  - chunk: editor
+  - module: generated/interop/sidebar_and_canvas

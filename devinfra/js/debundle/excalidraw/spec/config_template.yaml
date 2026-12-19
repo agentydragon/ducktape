@@ -738,3 +738,40 @@ chunk_imports:
     - module: packages/excalidraw/components/followmode/followmode
     - module: packages/excalidraw/components/excalidrawlogo
     - module: packages/excalidraw/components/range
+  build_environment:
+    - module: generated/environment
+  chunk-BLPUKQJE:
+    - module: generated/esbuild_runtime
+  package_runtime:
+    - chunk: chunk-BLPUKQJE
+    - module: generated/package_runtime
+  vendor/clsx_lib:
+    - module: clsx
+  locale_percentages:
+    - module: packages/excalidraw/locales/percentages
+  vendor/roughjs_lib:
+    - module: hachure_fill/bin/hachure
+    - module: roughjs/bin/fillers/scan_line_hachure
+    - module: roughjs/bin/fillers/hachure_filler
+    - module: roughjs/bin/geometry
+    - module: roughjs/bin/fillers/zigzag_filler
+    - module: roughjs/bin/fillers/hatch_filler
+    - module: roughjs/bin/fillers/dot_filler
+    - module: roughjs/bin/fillers/dashed_filler
+    - module: roughjs/bin/fillers/zigzag_line_filler
+    - module: roughjs/bin/fillers/filler
+    - module: roughjs/bin/math
+    - module: path_data_parser/lib/parser
+    - module: path_data_parser/lib/absolutize
+    - module: path_data_parser/lib/normalize
+    - module: roughjs/bin/renderer
+    - module: points_on_curve/lib/curve_to_bezier
+    - module: points_on_curve/lib/index
+    - module: points_on_path/lib/index
+    - module: roughjs/bin/generator
+    - module: roughjs/bin/canvas
+    - module: roughjs/bin/core
+    - module: roughjs/bin/svg
+    - module: roughjs/bin/rough
+  locale_en:
+    - module: packages/excalidraw/locales/en

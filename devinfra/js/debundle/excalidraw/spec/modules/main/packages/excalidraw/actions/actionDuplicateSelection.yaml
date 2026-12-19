@@ -7,3 +7,6 @@ source_matches:
         actionDuplicateSelectionJsx = toESM(requireJsx()),
         actionPropertiesReact = toESM(requireReact());
     bindings: [actionDuplicateSelectionJsx]
+imports:
+  - chunk: editor
+  - chunk: chunk-BLPUKQJE

@@ -9,3 +9,6 @@ source_matches:
     bindings:
       - local: require_react_dom
         name: reactDomRequireReactDom
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/react-dom/cjs/react-dom.production

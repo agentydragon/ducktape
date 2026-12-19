@@ -46,3 +46,8 @@ source_matches:
     bindings:
       - local: usePresence
         name: useTabsPresence
+imports:
+  - module: vendor/radix_ui/react_compose_refs/v1_0_0/src/composerefs
+  - module: vendor/radix_ui/primitive_runtime
+  - module: vendor/radix_ui/react_presence/v1_0_0/src/runtime
+  - module: vendor/radix_ui/react_presence/v1_0_0/src/usestatemachine

@@ -14,3 +14,7 @@ source_matches:
         PenModeButton = AST_CONTAINS_STRING("ToolIcon ToolIcon__penMode"),
         DECLARATORS_AFTER = null;
     bindings: [PenModeButton]
+imports:
+  - chunk: editor
+  - chunk: vendor/clsx_lib
+  - module: generated/interop/editor_panels

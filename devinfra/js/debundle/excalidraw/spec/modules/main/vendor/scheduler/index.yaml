@@ -16,3 +16,6 @@ source_matches:
         module.exports = requireSchedulerProduction();
       });
     bindings: [requireScheduler]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/scheduler/cjs/scheduler.production

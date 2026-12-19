@@ -11,3 +11,8 @@ source_matches:
         pngTextNamespace = toESM(requirePngChunkText()),
         encodePngNamespace = toESM(requirePngChunksEncode());
     bindings: [decodePngNamespace, pngTextNamespace, encodePngNamespace]
+imports:
+  - chunk: chunk-BLPUKQJE
+  - module: vendor/png_chunks_extract/index
+  - module: vendor/png_chunk_text/index
+  - module: vendor/png_chunks_encode/index
