@@ -819,6 +819,7 @@ async def _wakes_only_opted_in_sandbox(
             cluster, NATIVE_CLIENT_NAME, certificate_secret=NATIVE_CLIENT_SVID_SECRET
         )
         credentials = app_authentication.channel_credentials
+        assert credentials is not None
 
         async def snapshot(pod: dict[str, Any], generation: int) -> None:
             async with EnvironmentServiceClient.connect(
@@ -831,6 +832,7 @@ async def _wakes_only_opted_in_sandbox(
                 )
                 try:
                     first = await watch.read()
+                    assert isinstance(first, environments_pb.WatchEnvironmentResponse)
                     assert first.environment.uid == uid
                     assert first.environment.actions.wake_generation == generation
                 finally:
