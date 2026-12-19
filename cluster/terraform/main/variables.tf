@@ -37,7 +37,7 @@ variable "proxmox_talos_version" {
 variable "kubernetes_version" {
   description = "Kubernetes version"
   type        = string
-  default     = "1.36.8"
+  default     = "1.37.4"
 }
 
 variable "proxmox_api_host" {
