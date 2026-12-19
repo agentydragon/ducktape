@@ -15,7 +15,7 @@ func TestJournalProgress(t *testing.T) {
 		previous := slog.Default()
 		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
 		defer slog.SetDefault(previous)
-		scan := StartJournal(t.Context(), true, 100)
+		scan := Start(t.Context(), "central-sampler", true, 100)
 		scan.Advance(24, 1000, 250)
 		scan.FinishSession(SessionScanned)
 		time.Sleep(scanProgressInterval)
