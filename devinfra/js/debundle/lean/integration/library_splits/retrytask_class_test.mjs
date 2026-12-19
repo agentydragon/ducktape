@@ -36,7 +36,12 @@ const consume = `
 `;
 const entry = path.join(tmp, "entry.mjs");
 const move = path.join(tmp, "move.json");
-writeFileSync(move, JSON.stringify([{ source: "entry.mjs", target: "task.mjs", units: [1] }]));
+writeFileSync(
+  move,
+  JSON.stringify([
+    { source: "entry.mjs", target: "task.mjs", units: [1], importOrder: [], imports: { "entry.mjs": ["task.mjs"] } },
+  ])
+);
 
 function split(out, status) {
   const run = spawnSync(process.env.OPERATIONS, ["--placement-only", entry, move, out], { encoding: "utf8" });
