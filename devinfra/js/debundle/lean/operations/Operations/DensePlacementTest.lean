@@ -34,7 +34,26 @@ private def compareCopies (a b : Program) (expected : Bool) : IO Unit := do
 
 /-- Extract three copies across both a local marker and an allocation
 whose result is discarded. The graph move alone could use the fallback. -/
+/-- The plain producer needs no iterator premise. Even with identical row IDs
+and budgets, changing a value in the extracted array must prevent the exchange. -/
+private def plainAggregates : IO Unit := do
+  let record : Nat × Stmt := (0, .decl .const "r" (.obj [.init (.str "x") (.num 3)]))
+  let array (v : String) : Nat × Stmt := (1, .decl .const "a" (.arr [.str v]))
+  let exports := [("r","r"),("a","a")]
+  let source : Program := ⟨"entry", [⟨"entry", [], [record, array "left"], exports⟩]⟩
+  for (value, expect) in [("left", true), ("different", false)] do
+    let candidate : Program := ⟨"entry", [⟨"array", [], [array value], [("a","a")]⟩,
+      ⟨"entry", [⟨"array", [("a","a")]⟩], [record], exports⟩]⟩
+    let pair ← IO.ofExcept (checkProbePair source candidate)
+    let rows := OrderedMachine.scheduleRows pair
+    let work := MachineFamily.prepare pair rows
+    let plan := Thunk.mk fun _ => ExchangeScript.planFor rows.before.units rows.after.units
+    let ⟨empty, _, exported⟩ ← IO.ofExcept ((checkLinkBoundary pair rows).mapError (·.reason))
+    let found := JointDecision.aggregates? work plan (Thunk.mk fun _ => some ⟨⟨exported, empty⟩⟩)
+    unless found.isSome == expect do throw (IO.userError "wrong plain record/array exchange")
+
 public def main : IO Unit := do
+  plainAggregates
   let text := "const xs = ['a', 'b']; const ys = ['c', 'd']; const empty = []; " ++
     "const marker = 7; ['retained']; const both = [...xs, ...ys]; " ++
     "const label = ['date:', ...xs]; const copy = [...empty]; export {both, label, copy, marker};"
