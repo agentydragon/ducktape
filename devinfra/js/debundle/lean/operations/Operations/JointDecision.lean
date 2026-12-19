@@ -30,9 +30,9 @@ def aggregates? (work : MachineFamily.Prepared p q)
   let _ ← plan.get
   guard (unmatchedUnitIds work.left work.right).isEmpty
   let start := work.pair.before.ready
-  let ⟨_, _, _, _, _, ⟨left⟩⟩ ← DenseDecision.plainTrace? start work.left
-  let ⟨_, _, _, _, _, ⟨right⟩⟩ ← DenseDecision.plainTrace? start work.right
-  let ⟨_, runs⟩ := (← DenseDecision.pairTraces? left right).down
+  let ⟨_, _, _, _, ⟨left⟩⟩ ← DenseDecision.plainTrace? start work.left
+  let ⟨_, _, _, _, ⟨right⟩⟩ ← DenseDecision.plainTrace? start work.right
+  let ⟨runs⟩ ← DenseDecision.pairTraces? left right
   return ← JointPlacement.finishMachineFor (fun _ => True) work boundary
     (fun w _ d fuel => runs w d (fuel+2))
 

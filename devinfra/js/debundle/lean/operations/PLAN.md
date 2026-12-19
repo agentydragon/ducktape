@@ -94,13 +94,12 @@ block, loop initializer or `for…of` binding it checks scope entry in
 the statement's region at the linked probe state. Success exhausts the
 tick before the body, initializer or source expression runs.
 
-The [caught allocation control](Operations/CaughtAllocationTest.lean) compares the
-installed schedules in the probe world at an empty display. Exhaustion at 28
-ticks and equal pre-drain states at 29 cover every budget by machine monotonicity.
-The rethrow leaves different heaps. Production still consumes recursive schedule
-equality in [the exchange callback](../EsmSplit/CoreJS/ExactProjectedSwap.lean).
-Migrate that callback and its schedule consumers before removing the recursive
-completion and projection proofs. The probe does not cover every admitted world.
+The [caught allocation control](Operations/CaughtAllocationTest.lean)
+checks a local call moving past a record and a read of its nested field.
+The [linked exchange](Operations/LinkedExchange.lean) compares both
+machine budgets at each crossing. Keep the rethrow control: the same
+exception value can leave different heaps. Preserve the original
+29-tick completion boundary on the full linked schedules.
 
 <a id="stage-r"></a>
 
@@ -169,8 +168,9 @@ across these consumers:
 - **O · Ordered.** Use the [ordered family](Operations/MachineBeforeJobs.lean)
   on both full schedules. [Display transfer](Operations/DisplayTransfer.lean)
   and [missed replies](Operations/MachineMissedReplyCheck.lean) now use machine
-  checkpoints. Replace `OrderedLinks.equalRuns` in [layout proofs](Operations/LegacyHolds.lean).
-  Preserve first-tick refusals.
+  checkpoints. [Layout proofs](Operations/LegacyHolds.lean) use the saved
+  machine evidence for ordered moves. Keep first-tick refusals and check
+  unsupported scopes before publication.
 - <a id="stage-e"></a> **E · Exchanges.** Replace the [proof ladder](Operations/Schedule.lean)
   with one validation of the fixed rows. Share reached-state laws for
   reads, writes, captures and abrupt exits. The [preview receipt](Operations/PreviewReceipt.lean)

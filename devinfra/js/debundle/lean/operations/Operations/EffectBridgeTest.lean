@@ -1,5 +1,7 @@
 module
 
+import Operations.LinkedExchange
+import Operations.MachineCapture
 import Operations.MachineExchange
 import Operations.MachinePrefix
 import Operations.StableRead
@@ -57,21 +59,21 @@ private def checkLexicalWriters : IO Unit := do
   -- A live cell suffices for the machine. The lexical check needs its writer
   -- in this prefix, whether the alias is in the swapped pair or the prefix.
   require (MachinePrefix.prefixBudget? live [copy, result, flag]).isSome "live machine alias"
-  require (StableRead.lexical? [] live [] copy flag).isNone "pair relied on an earlier run"
-  require (StableRead.lexical? [] ready [seed] copy flag).isSome "pair with its writer"
-  require (StableRead.lexical? [] live [copy] result flag).isNone "prefix relied on an earlier run"
-  require (StableRead.lexical? [] ready [seed, copy] result flag).isSome "chain with both writers"
+  require (LinkedExchange.lexical? live [] copy flag).isNone "pair relied on an earlier run"
+  require (LinkedExchange.lexical? ready [seed] copy flag).isSome "pair with its writer"
+  require (LinkedExchange.lexical? live [copy] result flag).isNone "prefix relied on an earlier run"
+  require (LinkedExchange.lexical? ready [seed, copy] result flag).isSome "chain with both writers"
   -- A second spelling of the input cell defeats a names-only check.
   let shadow : LinkedUnit := (flag.id, flag.stmt, {flag.env with vars := ("flag", src) :: flag.env.vars})
   for (a, b) in [(copy, shadow), (shadow, copy)] do
-    require (StableRead.lexical? [] ready [seed] a b).isNone "missed the aliased write"
+    require (LinkedExchange.lexical? ready [seed] a b).isNone "missed the aliased write"
   let some dest := copy.env.vars.lookup "copy" | throw <| IO.userError "missing copy"
   for (pair, expected) in [([copy, shadow], Val.num 7), ([shadow, copy], .bool true)] do
     let .ok () done := Machine.runUnits 48 pair live | throw <| IO.userError "aliased pair"
     require ((done.cellAt dest).bind Binding.value == some expected) "alias did not affect the copied value"
   let mixed := [seed, discardRow, copy]
   require (MachinePrefix.prefixBudget? ready mixed).isSome "machine rejected a discarded literal"
-  require (StableRead.lexical? [] ready mixed result flag).isNone "accepted a non-declaration"
+  require (LinkedExchange.lexical? ready mixed result flag).isNone "accepted a non-declaration"
 
 private def checkLexicalScript : IO Unit := do
   for input in ["copy", "left"] do
@@ -87,12 +89,17 @@ private def checkLexicalScript : IO Unit := do
     let [seed, copy, left, marker, right] := us | throw <| IO.userError "lexical schedule"
     -- Both scripts can cross marker. The second swap is legal only if
     -- right reads the live copy instead of the left binding it crosses.
-    let result := StableRead.check [] ready us [seed, copy, right, left, marker] (some [3, 2])
+    let result := MachineExchange.checkStepsFor? (LinkedExchange.step? ready)
+      us [seed, copy, right, left, marker] (some [3, 2])
+    require (LinkedExchange.step? ready [seed, copy, left] marker right).isSome "first exchange"
+    require ((LinkedExchange.step? ready [seed, copy] left right).isSome == (input == "copy"))
+      "wrong decision at the second exchange"
     if input == "copy" then
-      let .ok (.raw _) := result | throw <| IO.userError "alias exchange lost the raw replay"
-      pure ()
+      require result.isSome "alias exchange lost the machine replay"
     else
-      let .error refusal := result | throw <| IO.userError "read crossed its initializer"
+      require result.isNone "read crossed its initializer"
+      let .error refusal := StableRead.check [] ready us [seed, copy, right, left, marker] (some [3, 2])
+        | throw <| IO.userError "fallback accepted read before initialization"
       require (refusal.units == [2, 4]) "expected the second exchange to fail"
 
 private def checkCapture : IO Unit := do
@@ -104,10 +111,10 @@ private def checkCapture : IO Unit := do
   let alias : LinkedUnit := (marker.id, marker.stmt,
     {marker.env with vars := ("marker", dest) :: marker.env.vars})
   for (a, b) in [(marker, saved), (saved, marker)] do
-    require (StableRead.capture? [.ecmascript] s [] a b).isSome "direct capture on original rows"
-    require (StableRead.capture? [] s [] a b).isNone "missing promise"
-    require (StableRead.capture? [.ecmascript] s [(2, .throw .null, marker.env)] a b).isNone "unreached capture after throw"
-  require (StableRead.capture? [.ecmascript] s [] saved alias).isNone "shared destination"
+    require (MachineCapture.crossing? [.ecmascript] s [] a b).isSome "direct capture on original rows"
+    require (MachineCapture.crossing? [] s [] a b).isNone "missing promise"
+    require (MachineCapture.crossing? [.ecmascript] s [(2, .throw .null, marker.env)] a b).isNone "unreached capture after throw"
+  require (MachineCapture.crossing? [.ecmascript] s [] saved alias).isNone "shared destination"
   -- The copy cannot read seed at link time. Its cell is initialized by the
   -- prefix, and changing just that prefix can leave the read in the TDZ.
   let planned := Program.single [.decl .const "seed" (.num 7),
@@ -116,7 +123,7 @@ private def checkCapture : IO Unit := do
     | throw <| IO.userError "seed link"
   let [seed, copy, read] := unitsOf ready | throw <| IO.userError "seed schedule"
   for (a, b) in [(copy, read), (read, copy)] do
-    let resolve := fun pre => StableRead.capture? [.ecmascript] initial pre a b
+    let resolve := fun pre => MachineCapture.crossing? [.ecmascript] initial pre a b
     require (resolve [seed]).isSome "lost reached seed"
     require (resolve []).isNone "read seed before initialization"
     let other : LinkedUnit := (seed.id, .decl .const "copy" (.num 7), seed.env)

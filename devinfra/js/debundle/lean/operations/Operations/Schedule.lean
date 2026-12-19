@@ -7,7 +7,7 @@ public import Operations.LinkedPivotPlacement
 public import Operations.MachineLiteralScript
 public import Operations.MachineCapture
 public import Operations.MachineExchange
-public import Operations.MachineExchangePlan
+public import Operations.ExchangeTransfer
 public import Operations.MachineRegExp
 public import Operations.MachineSchedule
 public import Operations.SeedReadPivot
@@ -76,6 +76,17 @@ def BehaviorEvidence.mono {ps qs : List HostPromise} {level : Strength} {a b : P
   | .initial same => .initial same
   | .machine checked => .machine (restrictFamily checked admit)
   | .audit saved => .audit (saved.mono admit)
+
+/-- When startup has an exact family, use its admitted machine guarantee
+for the schedule too. A script alone still needs its row certificate. -/
+def ExchangePlan.evidence {ps : List HostPromise} {p q : Program} {level : Strength}
+    (plan : ExchangePlan ps p q) (pair : CheckedProbePair p q) (audit : ScheduleAudit ps p q level) :
+    BehaviorEvidence ps p q level :=
+  if exactLevel : level = .allOutcomes then
+    match plan.checkedFor? pair with
+    | some checked => exactLevel.symm ▸ BehaviorEvidence.machine checked.down
+    | none => .audit audit
+  else .audit audit
 
 structure ExchangeResult (ps : List HostPromise) (a b : Program) where
   strength : Strength
@@ -241,10 +252,6 @@ private def planFor (ps : List HostPromise) (work : MachineFamily.Prepared p q)
         if insertion then
           if let some ⟨runs⟩ := positions.bind (insertionFor? work.pair.before.ready us vs) then
             return .machine (lift (fun _ => True) runs).unconditional
-        else if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
-            (LinkedExchange.step? work.pair.before.ready) us vs positions then
-          return .machine (lift (fun _ => True) (fun w _ d n =>
-            runs w n (linkState w d work.pair.before.ready) ⟨d,rfl⟩)).unconditional
         let some ⟨runs⟩ := MachineCapture.compare? ps work.pair.before.ready us vs <|>
             (MachineRegExp.compare? ps work.pair.before.ready us vs).map (fun ⟨all⟩ =>
               ⟨fun w hw d n => all w hw d (n+2)⟩)
@@ -308,11 +315,21 @@ private def checkExactExchange (promises : List HostPromise) {source candidate :
     if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
         (fun w _ d n => congrFun (order.machine w n) (linkState w d pair.before.ready)) then
       return .ofMachinePlacement swap saved
+  -- Replay linked crossings at the reached machine states. The script
+  -- checks the final units and captures, and the lift restores the full
+  -- schedules, including the zero- and one-tick cases.
+  if let some ⟨runs⟩ := MachineExchange.checkStepsFor?
+      (LinkedExchange.step? pair.before.ready) work.left work.right plan.get then
+    if let some saved := JointPlacement.finishMachineFor (fun _ => True) work savedBoundary
+        (fun w _ d n => runs w n (linkState w d pair.before.ready) ⟨d,rfl⟩) then
+      return .ofMachinePlacement swap saved
   let replay ← StableRead.checkPlan promises pair.before.ready first second compact.get
   let ⟨empty, _, exported⟩ ← boundary.get
   let linked : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, .audit (.replayed (work := work) ready linked replay (fun _ hw => hw))⟩) none
-    (planFor promises work plan (some ⟨linked⟩))
+  let route := planFor promises work plan (some ⟨linked⟩)
+  let audit : ScheduleAudit promises source candidate .allOutcomes :=
+    .replayed (work := work) ready linked replay (fun _ hw => hw)
+  return .exchanged swap (.ordinary ⟨.allOutcomes, exported, route.evidence pair audit⟩) none route
 
 /-- A schedule refusal preserves the checker's diagnostic evidence for the CLI. -/
 structure MoveRefusal where
@@ -390,8 +407,7 @@ private def fullSchedules {p q : Program} {pair : CheckedProbePair p q}
     (rows : OrderedMachine.ScheduleRows pair) : LinkedRows pair.before pair.after :=
   ⟨rows.before.full, rows.after.full, rows.before.all_eq, rows.after.all_eq⟩
 
-/-- A native spread can become a literal only at sufficient evaluator fuel.
-Keep the machine proof on the original installed rows at every fuel. -/
+/-- Compare dense spreads on the linked declarations at their reached stores. -/
 private def checkDenseWork? (promises : List HostPromise) {p q : Program}
     (work : MachineFamily.Prepared p q) (plan : Thunk (Option (List Nat))) :
     Option (MachineFamily.Checked p q) := do
@@ -405,11 +421,8 @@ private def checkDenseWork? (promises : List HostPromise) {p q : Program}
   let _ ← work.initial
   let ⟨empty, _, exported⟩ ← (checkLinkBoundary pair rows).toOption
   let boundary : MachineFamily.Boundary pair := ⟨exported, empty⟩
-  if let some (machine, _) := DenseDecision.joint? promises work plan.get boundary then
-    return machine
-  let linked := fullSchedules rows
-  let _ ← checkDenseExchangeRows? promises pair.before pair.after plan.get linked
-  (MachineFamily.checkPair work promises (some ⟨boundary⟩)).toOption
+  let (machine, _) ← DenseDecision.joint? promises work plan.get boundary
+  return machine
 
 def checkDensePlacement? (promises : List HostPromise) {p q : Program} (pair : CheckedProbePair p q)
     (rows : OrderedMachine.ScheduleRows pair)
@@ -525,7 +538,8 @@ private def checkUnder (promises : List HostPromise) {source candidate : Program
             if let .ok checked := MachineFamily.checkPair work.get promises (some saved) then
               return .machine checked
         return savedScript work.get plan boundary
-      return .exchanged allowed (.ordinary ⟨strength, exports, .audit (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
+      return .exchanged allowed (.ordinary ⟨strength, exports,
+        route.evidence pair (.linked (pair := pair) certificate)⟩) allOutcomesFailure route
     | .error pivot => throw (located refusal.units s!"{exact}; {pivot.reason}" pivot.reason exact
         (StructuralRefusal.reasonCode pivot) (StructuralRefusal.regionWitness? pivot)
         (StructuralRefusal.linkedScheduleDifference? pivot))

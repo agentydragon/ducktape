@@ -55,9 +55,14 @@ identifying the layout, entry, assumptions and evidence for all of:
    Equality alone permits two identical throws, stops or exhausted runs.
 
 **Implementation gap.** [LinkedBehavior](../EsmSplit/CoreJS/LinkedBehavior.lean)
-still uses recursive `CoreJS.runProgram` for ordered links, replay and
-pivot audits. Exact placements carry the admitted machine checkpoint
-and transfer the full drain at the same budget. [Common graph steps](Operations/CommonNext.lean) now store
+still uses recursive `CoreJS.runProgram` for script-only replay and pivot
+audits. An intermediate [ordered placement](Operations/OrderedPlacement.lean)
+always preserves order, captures and exports. With certified scopes it
+also preserves both machine checkpoints at zero and from two ticks on.
+At one tick the full schedules must start alike or both exhaust. [Exact exchanges](Operations/Schedule.lean) with
+a checked family use the same machine checkpoint for schedule and startup
+and transfer the full drain at the original budget. A script alone cannot
+supply that family. A weaker pivot still advertises its own observation. [Common graph steps](Operations/CommonNext.lean) now store
 the checked machine family directly. A depth verdict supplies neither
 machine equation.
 
@@ -349,15 +354,13 @@ other statements require structurally equal environments, even for names
 the statement does not use. `PreparedScope.all_eq` proves that each side
 gets the same verdict as `supportedScope`. The first-tick check still
 runs separately. Alignment transfers machine results to the linked
-checkpoint. The [scalar schedule](Operations/ScalarSchedule.lean)
-still adapts the aligned rows for the recursive layout audit.
+checkpoint used by the [scalar schedule](Operations/ScalarSchedule.lean).
 
 [The scalar fixture](Operations/AlignedScalarRowsTest.lean)
 changes the order from `0 1 2 3` to `0 2 1 3` and returns 14 on both
 sides. Redirecting a read from `a` to `c` keeps the target IDs but gives
-21 and fails alignment. Both `exactLayout` and `checkpoint` still require
-the caller to prove equality across the two orders for their respective
-runners. The check covers entry exports. Other original modules' exports,
+21 and fails alignment. `checkpoint` still requires the caller to prove
+machine equality across the two orders. The check covers entry exports. Other original modules' exports,
 selector realization and physical readback remain separate obligations.
 
 **Inert rows in a cycle.** The [cycle test](Operations/CyclicEntryRowsTest.lean)
@@ -1655,6 +1658,10 @@ every machine budget through the common suffix and FIFO drain. The
 [placement fixture](Operations/DensePlacementTest.lean) uses it to transfer
 normal startup at 128 ticks. In the [two-table fixture](Operations/DenseDecisionTest.lean),
 the reached exchange exhausts at 18 ticks and completes at 19.
+A spread checks the current object and its native iterator at the point
+of use. The [redirect fixture](Operations/DenseRedirectTest.lean) accepts
+two equal empty arrays as suppliers for a second spread and rejects an
+empty array paired with a nonempty one in either direction.
 The schedule retains this machine proof for every admitted world.
 Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
 checked artifact.
@@ -1678,8 +1685,36 @@ declarations, observed property, live destinations and disjoint reads and writes
 The common tail receives the same machine result at every budget. The final
 comparison checks the target's captures and scopes. Filtering either the
 Object binding or its defineProperty observation prevents the crossing.
-An empty script cannot substitute a different initializer. The test-only
-evaluator audit consumes the same saved crossings.
+An empty script cannot substitute a different initializer.
+
+For the rotation to `marker, saved, seed`, position 0 exchanges the two
+ordinary declarations and position 1 crosses the promised read. The
+[same script](Operations/MachineCapture.lean) uses the linked machine rule
+for an ordinary pair at the state reached by its current prefix. It then
+checks the property against the effective promises. The reverse script
+checks the same obligations in reverse order. The [test](Operations/PropertyReadTest.lean)
+rejects reversing the positions without reversing the schedules and
+filtering out the required binding.
+
+[Local catch](Operations/CaughtAllocationTest.lean) moves a call that
+catches and returns its own value past `catalog` and the array
+`[catalog.active.label]`. Compare the original prefixes including the
+call, record and nested read in the order actually reached. The
+[linked checker](Operations/LinkedExchange.lean) compares the machine
+threshold and final store in both orders. The linked programs exhaust
+at 28 and finish at 29. Rethrowing instead leaves two extra objects in
+the record region in the moved order and fails the check. The ordinary
+allocation rule disables native spread. Applying it with iteration
+enabled let a discarded array cross `[...empty]` without the native
+iteration promise. [The installed spread control](Operations/MoveTest.lean)
+requires that promise.
+
+[Lexical crossings](Operations/LinkedExchange.lean) resolve reads and
+writes to cells and reject conflicts. Both orders must initialize the
+reads in their own prefixes and have the same machine threshold and
+result. For `seed, copy, left, marker, right`, moving `right` across
+`marker` works with either input. It may then cross `left` if it reads
+`copy`, but not if it reads `left`.
 
 [Prefix checks](Operations/EffectBridgeTest.lean) replace `marker` with a
 copy of `seed`: initializing another binding leaves that read in the temporal
