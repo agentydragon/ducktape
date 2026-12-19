@@ -425,6 +425,30 @@ that both runners throw `ReferenceError` before either destination changes.
 Changing the right reader to `var y = y` in both programs preserves the
 expected orders and passes alignment, but the source addresses now differ.
 
+[SeededSchedule.certifyPair](Operations/SeededSchedule.lean) checks a larger
+test-only case. After alignment, both orders must start with the supplied
+literal prefix ending at the producer. No row crosses this boundary. The
+checker computes the prefix's final state in order and requires the producer
+cell to hold an initialized immutable value. It checks every remaining row
+for a copy from that address to an initialized writable destination before
+scanning the suffix for conflicts. A repeated destination is allowed only
+if its writes retain their order.
+
+This order of checks determines the first refusal. In the
+[diagnostic test](Operations/SeededScheduleDiagnosticTest.lean), swapping
+writes 13 and 16 to the same binding gives a schedule conflict. If the
+last copy also reads a different cell, the guard fails first, even though
+both cells contain `true`.
+
+For each runner, insufficient fuel stops at the common prefix. Otherwise
+`post_linkState` shows that changing the world and display before running
+the literal chain gives the same state as changing them afterward. Each
+copy therefore sees both binding records checked at the start of the suffix.
+The [startup test](Operations/SeededScheduleTest.lean) keeps rows `7 4`
+fixed, rotates `3 6 1` to `1 3 6`, and checks all three exports and a
+nonempty display before and after the drain. It still needs a normal source
+run: fuel 3 cannot supply one.
+
 For example, suppose `mark` starts at 0 and an opaque call replaces
 `f` with a function that throws 7. In `try { f(); mark = 1 } catch (e)
 { observe(e, mark) }`, moving the store ahead of `f()` changes the
