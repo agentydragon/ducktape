@@ -235,6 +235,7 @@ py_library(
         "//cluster/cdk8s/monitoring/dashboards:agentplane-history.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-notifications.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-postgres.json",
+        "//cluster/cdk8s/monitoring/dashboards:agentplane-runtime-gateway.json",
         "//cluster/cdk8s/monitoring/dashboards:agentplane-services.json",
         "//cluster/cdk8s/monitoring/dashboards:authentik.json",
         "//cluster/cdk8s/monitoring/dashboards:basalt.json",

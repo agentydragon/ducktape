@@ -52,6 +52,7 @@ def test_agentplane_dashboard_links_and_folder(scratch_app: App) -> None:
         "agentplane-notifications",
         "agentplane-postgres",
         "agentplane-environments",
+        "agentplane-runtime-gateway",
         "agentplane-services",
         "agentplane-go-runtime",
     }
