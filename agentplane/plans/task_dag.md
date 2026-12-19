@@ -2910,9 +2910,10 @@ reuse before considering a wider prune. This task does not re-enable backups.
 
 ### `HTTP_BODY_MIGRATION` — verify both stores and prune residual HTTP bodies
 
-**In progress.** At 2026-12-19 00:52 UTC the staging `http-body-prune` Job logs showed
-the Sampler dry run active. History runs next. The two retries accounted for all 1,441
-busy bodies. Review both stores using the [scan checklist](storage_representations.md#complete-the-historical-http-body-migration).
+**In progress.** At 2026-12-19 11:44 UTC, staging `http-body-prune` logs and the
+[Sampler inventory](storage_representations.md#complete-the-historical-http-body-migration)
+accounted for 160 of 163 Sessions with clean dry runs. Finish `sampler-40` through
+`sampler-42` and the History dry run, which starts alongside `sampler-42`.
 Resolve every failure, pending HTTP fragment and unexplained skip. If bodies remain, prune only
 the affected HTTP copies and verify those ranges again. Close when both scans reconcile
 and the Job and Pod have stopped. Preserve journal entries and digests.
