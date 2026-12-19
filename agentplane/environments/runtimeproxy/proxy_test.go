@@ -20,9 +20,19 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 )
+
+type testAuthority struct {
+	environmentruntimepb.LifecycleAuthorityClient
+	err error
+}
+
+func (a *testAuthority) Check(context.Context, *environmentruntimepb.LifecycleFence, ...grpc.CallOption) (*emptypb.Empty, error) {
+	return &emptypb.Empty{}, a.err
+}
 
 type quiesceRuntime struct {
 	environmentruntimepb.EnvironmentRuntimeClient
@@ -51,11 +61,14 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	gateway := assignedGateway(t, connection)
 	o := gateway.observer
 	a := o.assignments[id.Uid]
+	authority := &testAuthority{}
+	gateway.Authority = authority
 	service := &gatewayLifecycle{gateway: gateway}
 	req := &environmentruntimepb.GatewayQuiesceRequest{
 		EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, IncarnationUid: "pod", AcceptedBootId: "boot",
 		Request: &sessionpb.QuiesceRequest{IfIdleSince: &timestamppb.Timestamp{Seconds: 42}},
 	}
+	req.Fence = &environmentruntimepb.LifecycleFence{EnvironmentUid: id.Uid, AssignmentGeneration: a.Generation, Operation: environmentruntimepb.LifecycleFence_QUIESCE}
 	reject := func(want codes.Code) {
 		t.Helper()
 		if response, err := service.Quiesce(t.Context(), req); response != nil || status.Code(err) != want {
@@ -72,9 +85,13 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	a.Generation++
 	reject(codes.Aborted)
 	req.AssignmentGeneration = a.Generation
+	req.Fence.AssignmentGeneration = a.Generation
 	req.IncarnationUid = "old-pod"
 	reject(codes.Aborted)
 	req.IncarnationUid = "pod"
+	authority.err = status.Error(codes.FailedPrecondition, "lost leadership")
+	reject(codes.FailedPrecondition)
+	authority.err = nil
 	if runtime.calls != 0 {
 		t.Fatalf("invalid requests reached Runtime %d times", runtime.calls)
 	}
@@ -85,6 +102,7 @@ func TestGatewayQuiesceRequiresCurrentDrainThroughReply(t *testing.T) {
 	runtime.beforeReply = func() { a.Generation++ }
 	reject(codes.Aborted)
 	req.AssignmentGeneration = a.Generation
+	req.Fence.AssignmentGeneration = a.Generation
 	runtime.beforeReply = func() { delete(o.assignments, id.Uid) }
 	reject(codes.Unavailable)
 	if runtime.calls != 3 {

@@ -106,8 +106,9 @@ func (g *Server) Methods() (auth.Methods, error) {
 
 // Gateway forwards calls only over connections admitted by the controller's assignments.
 type Gateway struct {
-	observer *AssignmentObserver
-	timeout  time.Duration
+	Authority environmentruntimepb.LifecycleAuthorityClient
+	observer  *AssignmentObserver
+	timeout   time.Duration
 }
 
 func NewGatewayProxy(observer *AssignmentObserver) *Gateway {

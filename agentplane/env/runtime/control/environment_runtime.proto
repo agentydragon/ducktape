@@ -46,6 +46,26 @@ message GatewayQuiesceRequest {
   string incarnation_uid = 3;
   string accepted_boot_id = 4;
   agentplane.proto.QuiesceRequest request = 5;
+  LifecycleFence fence = 6;
+}
+
+// Environments checks this proof against the current record and Kubernetes
+// election Lease on behalf of the gateway. Neither input is a credential.
+service LifecycleAuthority {
+  rpc Check(LifecycleFence) returns (google.protobuf.Empty);
+}
+
+message LifecycleFence {
+  string holder = 1;
+  string environment_name = 2;
+  string environment_uid = 3;
+  string resource_version = 4;
+  uint64 assignment_generation = 5;
+  enum Operation {
+    UNSPECIFIED = 0;
+    QUIESCE = 1;
+  }
+  Operation operation = 6;
 }
 
 message WatchStateRequest {

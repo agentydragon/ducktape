@@ -125,7 +125,15 @@ func run(c config) error {
 		return err
 	}
 	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	quiescer := runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+	var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+	if target := s.GetLifecycleGatewayTarget(); target != "" {
+		gateway, err := runtimecontrol.NewLifecycleGateway(target, gatewayTLS, lock.Identity())
+		if err != nil {
+			return err
+		}
+		defer gateway.Close()
+		quiescer = gateway
+	}
 	states := sandboxcontroller.NewRuntimeStates(runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}, time.Now)
 	if err := mgr.Add(states); err != nil {
 		return err
