@@ -1,5 +1,8 @@
 module
 
+import Operations.MachineClient
+import Operations.ScalarTree
+import Operations.StartupTransfer
 import Operations.MachinePublication
 import Operations.MachineReplyPrefix
 import Operations.MachineOuterPublication
@@ -10,19 +13,79 @@ public section
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
 
-private def readPublic (lookup : Name → Option Addr) (name : Name) : M World.probe Val := do
-  let some addr := lookup name | unknown s!"missing export {name}"
-  readCell addr
-
 /-- Hold the callback across a throw. The next call must return the very
 object thrown by the first call. Read the mutable binding by its alias. -/
 private def twice (lookup : Name → Option Addr) : M World.probe (List Val) := do
-  let bump ← readPublic lookup "bump"
-  let .error token ← attempt (Machine.call 64 bump .undef [.bool true]) | unknown "expected a throw"
-  let first ← readPublic lookup "now"
+  let bump ← MachineClient.read lookup "bump"
+  let token ← MachineClient.catchUser (do
+    let _ ← Machine.call 64 bump .undef [.bool true]
+    unknown "expected bump to throw") pure
+  let first ← MachineClient.read lookup "now"
   let again ← Machine.call 64 bump .undef [.bool false]
   unless token == again && (token matches .obj _) do unknown "lost token identity"
-  return [first, ← readPublic lookup "now"]
+  return [first, ← MachineClient.read lookup "now"]
+
+/-- Run the same client on independently decoded and reinstalled split files. -/
+private def reinstalledCalls (input : GraphInput) (initial state : GraphState)
+    (owner : CoreJS.Module) (member : owner ∈ state.before.modules) : IO Unit := do
+  let pair ← IO.ofExcept (checkProbePair state.installed state.layout.installed)
+  let src := pair.before.forWorld World.probe state.startupDisplay
+  let .isTrue empty := decEq state.promises [] | throw (IO.userError "unexpected host promises")
+  have admitted : HostPromise.Worlds state.promises World.probe := by rw [empty]; simp [HostPromise.Worlds]
+  let .isTrue full := decEq state.layout.strength .allOutcomes | throw (IO.userError "weak move")
+  let ⟨completed⟩ ← IO.ofExcept (checkLinkedStartup admitted src)
+  let ⟨startup⟩ ← IO.ofExcept (checkStartupAt completed ⟨pair, state.layout.proof⟩ full)
+  let parts ← IO.ofExcept (ScalarTree.outputParts state)
+  IO.FS.withTempDir fun root => do
+    let verdict ← EsmSplit.ModuleFiles.certifyOutput (α := Unit) parts (root / "out") (root / "work") fun tree => do
+      unless (tree.files.get? "token.mjs").isSome do throw (IO.userError "missing extracted module")
+      let ⟨physical⟩ ← IO.ofExcept (GraphRealization.check input initial state tree)
+      let actual := GraphRealization.decode input state tree
+      let ⟨installed⟩ ← IO.ofExcept (state.checkInstallation actual)
+      have files := state.readback (placementOnly := false) physical.decoded installed
+        (fun _ => ⟨World.probe, referenceFuel, startup⟩)
+      match rebuilt : reinstall actual state.templates with
+      | .error why => throw (IO.userError why)
+      | .ok output =>
+        have strict : state.CertifiedOutput actual output := ⟨files, rebuilt⟩
+        have normal : StartupAt state.promises state.installed output state.startupDisplay World.probe referenceFuel :=
+          strict.target.symm ▸ startup
+        let dst := (← IO.ofExcept (checkLink output)).forWorld World.probe state.startupDisplay
+        match resolved : EntryExports.resolve owner.name src.linked with
+        | .error why => throw (IO.userError why)
+        | .ok rows =>
+          let .isTrue unique := (inferInstance : Decidable (rows.map Prod.fst).Nodup)
+            | throw (IO.userError "duplicate original name")
+          have _same := MachineClient.installed strict normal src dst member resolved unique twice
+          for result in [MachineClient.run src owner.name referenceFuel twice,
+                         MachineClient.run dst owner.name referenceFuel twice] do
+            let .ok [.num 1, .num 2] _ := result | throw (IO.userError "lost caught write or token identity")
+          -- A finite sequence built with the existing state monad: each
+          -- observation sees its predecessor's heap, even across the catch.
+          let steps : List ((Name → Option Addr) → M World.probe Val) := [
+            (fun ns => MachineClient.read ns "now"),
+            (fun ns => do
+              let _ ← MachineClient.invoke ns "bump" 64 .undef [.bool false]
+              MachineClient.read ns "now"),
+            (fun ns => MachineClient.catchUser (MachineClient.invoke ns "bump" 64 .undef [.bool true])
+              (fun _ => MachineClient.read ns "now")),
+            (fun ns => MachineClient.read ns "stable")]
+          let sequence : (Name → Option Addr) → M World.probe (List Val) := fun ns => steps.mapM (fun action => action ns)
+          have _trace := MachineClient.installed strict normal src dst member resolved unique sequence
+          let .ok [.num 0, .num 1, .num 2, .num 0] _ := MachineClient.run dst owner.name referenceFuel sequence
+            | throw (IO.userError "catch handler did not see the write or snapshot changed")
+          let protect := fun (action : M World.probe Val) => MachineClient.catchUser action (fun _ => pure .null)
+          let run := fun action => MachineClient.run dst owner.name referenceFuel (fun _ => protect action)
+          let .unknown (.world _) _ := run (Machine.call 64 (.host "unresolved") .undef [])
+            | throw (IO.userError "host stop reached user handler")
+          let .unknown (.model _) _ := run (unknown "unsupported client operation")
+            | throw (IO.userError "model stop reached user handler")
+          let .throw (.error ..) _ := run (throwErr .reference "uninitialized")
+            | throw (IO.userError "engine diagnostic reached user handler")
+          let .fuel := run (Machine.call 0 .undef .undef [])
+            | throw (IO.userError "exhausted call reached user handler")
+          return .ok ()
+    IO.ofExcept verdict
 
 private def repeatedCalls : IO Unit := do
   let entry := "entry.mjs"
@@ -44,6 +107,7 @@ private def repeatedCalls : IO Unit := do
   match found : state.before.modules.find? (·.name == entry) with
   | none => throw (IO.userError "missing public entry")
   | some m =>
+    reinstalledCalls input initial state m (List.mem_of_find?_eq_some found)
     match resolved : EntryExports.resolve m.name before.linked with
     | .error why => throw (IO.userError why)
     | .ok names =>

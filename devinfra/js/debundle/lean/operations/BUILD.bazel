@@ -6784,9 +6784,13 @@ executable_test(
     src = "Operations/OrderedPublicationTest.lean",
     module_system = True,
     deps = [
+        ":operations_graph_realization",
+        ":operations_machine_client",
         ":operations_machine_outer_publication",
         ":operations_machine_publication",
         ":operations_machine_reply_prefix",
+        ":operations_scalar_tree",
+        ":operations_startup_transfer",
         "//devinfra/js/debundle/lean:corejs_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
@@ -13454,4 +13458,22 @@ lean_proof_test(
         ":operations_common_next_facts",
         ":operations_offer_graph",
     ],
+)
+
+lean_library(
+    name = "operations_machine_client",
+    testonly = True,
+    srcs = ["Operations/MachineClient.lean"],
+    module_system = True,
+    deps = [":operations_graph_trace"],
+)
+
+lean_proof_test(
+    name = "machine_client_axioms_test",
+    modules = ["Operations.MachineClient"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineClient.installed",
+        "EsmSplit.Approaches.Operations.MachineClient.caught",
+    ],
+    deps = [":operations_machine_client"],
 )
