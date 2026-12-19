@@ -264,4 +264,9 @@ message GitHubApp {
   // A PR refresh the request budget turns away retries after the budget's next slot plus a delay for its wait so far
   // (protosettings.Backoff.AfterWait; max_attempts does not apply). Absent means 5s to 300s, multiplier 2, jitter 0.5.
   agentplane.proto.ExponentialBackoff pr_api_retry = 17;
+  // Rechecks of an open PR whose mergeability GitHub has not settled. Retry n waits per the schedule, restarting at
+  // a new mergeability result; CONFLICTING gets at most three. max_attempts caps the rechecks of one head commit,
+  // base ref and state, however often the base branch moves; zero disables them, and periodic repair still reads
+  // the PR. Absent means 5s growing 3x to 60s, no jitter, 8 attempts.
+  agentplane.proto.ExponentialBackoff mergeability_recheck = 18;
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/google/uuid"
 )
 
@@ -34,9 +35,12 @@ const (
 )
 
 var (
-	commitA = strings.Repeat("a", 40)
-	commitB = strings.Repeat("b", 40)
-	commitC = strings.Repeat("c", 40)
+	testMergeability = protosettings.Backoff{Initial: 5 * time.Second, Max: time.Minute, Multiplier: 3, MaxAttempts: 8}
+	// The delays testMergeability gives one UNKNOWN result.
+	testMergeabilityDelays = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, time.Minute}
+	commitA                = strings.Repeat("a", 40)
+	commitB                = strings.Repeat("b", 40)
+	commitC                = strings.Repeat("c", 40)
 )
 
 // githubFixture is an App with one installation and one repository that no other test uses, one Session mailbox
@@ -72,7 +76,7 @@ func newGitHubFixtureAt(t *testing.T, databaseURL string) githubFixture {
 		Store: store, db: db, databaseURL: databaseURL, runner: runner,
 		owner:     subscriptionstore.Owner{Identity: model.Identity{Name: "identity-" + uuid.NewString(), UID: uuid.NewString()}},
 		sessionID: uuid.NewString(), app: base, installation: base + 1, repository: base + 2, mailbox: mailbox,
-		state:       githubstate.New(db, runner, testFreshness, publication.Adapter{}),
+		state:       githubstate.New(db, runner, testFreshness, testMergeability, publication.Adapter{}),
 		coordinator: New(db, runner, store, mailbox, publication.Adapter{}),
 	}
 }

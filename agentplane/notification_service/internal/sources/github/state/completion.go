@@ -241,7 +241,7 @@ func (g *State) CompleteSubject(ctx context.Context, lease RefreshLease, fence A
 			return err
 		}
 		if observation.PullRequest != nil {
-			if err := lease.observePullRequest(ctx, tx, subject, fence.Key, *observation.PullRequest, at, &changed); err != nil {
+			if err := lease.observePullRequest(ctx, tx, g.mergeability, subject, fence.Key, *observation.PullRequest, at, &changed); err != nil {
 				return err
 			}
 		}

@@ -183,7 +183,9 @@ func (h *harness) restart() {
 		h.t.Fatal(err)
 	}
 	publisher := publication.Adapter{Mode: "app"}
-	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings), publisher)
+	sharedState := githubstate.New(h.db, runner, durations.AppFreshness(h.settings),
+		durations.AppMergeabilityRecheck(h.settings),
+		publisher)
 	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
 	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings)
 	if err != nil {

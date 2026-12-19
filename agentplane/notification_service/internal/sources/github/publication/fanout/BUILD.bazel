@@ -76,6 +76,7 @@ go_test(
         "//agentplane/notification_service/internal/wakeup",
         "//agentplane/notification_service/migrations",
         "//agentplane/notification_service/model",
+        "//agentplane/protosettings",
         "//agentplane/testing/jsonassert",
         "//agentplane/testing/metrics",
         "//agentplane/testing/postgres",

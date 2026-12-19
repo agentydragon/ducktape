@@ -17,7 +17,7 @@ func routedFixture(t *testing.T, mode string) githubFixture {
 	t.Helper()
 	g := newGitHubFixture(t)
 	publisher := publication.Adapter{Mode: mode}
-	g.state = githubstate.New(g.db, g.runner, testFreshness, publisher)
+	g.state = githubstate.New(g.db, g.runner, testFreshness, testMergeability, publisher)
 	g.coordinator.publication = publisher
 	return g
 }
