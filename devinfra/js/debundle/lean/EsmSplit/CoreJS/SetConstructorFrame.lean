@@ -1,8 +1,7 @@
 module
 
-public import EsmSplit.CoreJS.Eval
+public import EsmSplit.CoreJS.Machine
 public import EsmSplit.CoreJS.Frame
-public import EsmSplit.CoreJS.HostPromise
 
 @[expose] public section
 
@@ -59,35 +58,24 @@ private theorem inert_setEntries (input : Val) : Inert (primitiveSetEntries inpu
         · exact inert_unknown _
     · exact inert_unknown _
 
-/-- Successful construction with the actual intrinsic only reads the input,
-iterator and adder descriptors and allocates a fresh Set. A failed guard can
-still stop the constructor. -/
-theorem intrinsicSet_extends {w : World} {n : Nat} {env : Env} {args : List Expr} {s t : State w}
-    (stable : (HostPromise.unreplacedCollection .set).Satisfied w)
-    (inputs : ∀ m vs mid, evalArgs m env args s = .ok vs mid → Extends s mid)
-    (run : evalExpr n env (.new (.prim (.globalRef "Set") []) args) s = .ok v t) : Extends s t := by
-  match n with
-  | 0 | 1 | 2 => cases run
-  | n + 3 =>
-    change ((readObservedRef (.binding "Set") >>= fun ctor => evalArgs (n + 2) env args >>=
-      fun vs => constructTarget (n + 2) ctor ctor vs) s) = _ at run
-    change w.StableRead (.binding "Set") (.identity "%Set%") at stable
-    rw [stable.readObservedRef_eq_pure (by decide), pure_bind] at run
-    obtain ⟨vs, mid, arguments, made⟩ := bind_ok run
-    have before := inputs _ _ _ arguments
-    have allocated (o : Obj) (made : ((Val.obj <$> alloc o) : M w Val) mid = .ok v t) :
-        Extends s t := by
-      obtain ⟨a, final, allocates, returns⟩ := bind_ok (m := alloc o) (f := fun a => pure (Val.obj a)) made
-      cases returns
-      exact before.trans (alloc_ok allocates).2
-    cases vs with
-    | nil => exact allocated (collectionObject .set) made
+/-- At every machine budget the intrinsic Set constructor preserves the
+existing heap, cells, output, region and host state, including on a guard
+refusal. The argument values have already been evaluated. -/
+theorem Machine.constructSet_keeps (fuel : Nat) (args : List Val) {base s : State w}
+    (hb : Extends base s) :
+    (Machine.construct fuel (.host "%Set%") (.host "%Set%") args s).Keeps base := by
+  have allocated (o : Obj) {mid : State w} (h : Extends base mid) :
+      ((Val.obj <$> alloc o : M w Val) mid).Keeps base :=
+    keeps_bind (alloc_keeps o h) (fun _ _ _ ext => ext)
+  cases fuel with
+  | zero => trivial
+  | succ n =>
+    cases args with
+    | nil => exact allocated (collectionObject .set) hb
     | cons input rest =>
-      change constructPrimitiveSet input mid = _ at made
-      obtain ⟨entries, readState, read, allocates⟩ := bind_ok (m := primitiveSetEntries input)
-        (f := fun entries => Val.obj <$> alloc { collectionObject .set with kind := .set (entries.map SetKey.prim) }) made
-      rw [(inert_setEntries input).ok read] at allocates
-      exact allocated _ allocates
+      change (constructPrimitiveSet input s).Keeps base
+      exact keeps_bind ((inert_setEntries input).keeps hb) (fun entries _ _ ext =>
+        allocated { collectionObject .set with kind := .set (entries.map SetKey.prim) } ext)
 
 end CoreJS
 
