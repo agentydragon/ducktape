@@ -388,6 +388,7 @@
         localOnlyPackages
         buildBuddyRunnerTools
         preCommitPackages
+        repoBuildClients
         systemLibs
         devToolPackages
         ;
@@ -476,6 +477,7 @@
             localOnlyPackages
             buildBuddyRunnerTools
             preCommitPackages
+            repoBuildClients
             devToolPackages
             ;
         })
@@ -613,7 +615,7 @@
           hostModule = ./agentplane/env/images/vm.nix;
           # Keep the guest's repository tooling identical to the Pod runner's.
           extraSpecialArgs = {
-            inherit preCommitPackages;
+            inherit preCommitPackages repoBuildClients;
             firecrackerGuest = false;
           };
           enableHomeManager = false;
@@ -626,7 +628,7 @@
           username = "runner";
           hostModule = ./agentplane/env/images/firecracker.nix;
           extraSpecialArgs = {
-            inherit preCommitPackages;
+            inherit preCommitPackages repoBuildClients;
             firecrackerGuest = true;
           };
           enableHomeManager = false;
