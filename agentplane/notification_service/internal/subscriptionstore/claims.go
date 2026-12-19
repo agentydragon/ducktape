@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/subscriptionstore/internal/watchrow"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/transaction"
@@ -174,12 +175,24 @@ func (s *Store) Source(ctx context.Context, claim Claim) (*DueSubscription, erro
 }
 
 // SourceFailed records that the subscription's source could not be processed, and defers its next attempt by
-// retryAfter. The failure's start moves only when its kind changes. A subscription that expired since it was
-// read as source keeps its state.
-func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retryAfter time.Duration) error {
+// retry's delay for how long it has failed this way. The failure's start moves only when its kind changes. A
+// subscription that expired since it was read as source keeps its state.
+func (s *Store) SourceFailed(ctx context.Context, claim Claim, source Subscription, kind model.SourceFailureKind, message string, retry protosettings.Backoff) error {
 	var updated bool
+	var retryAfter time.Duration
 	err := s.fencedTransaction(ctx, claim, func(tx transaction.Tx) error {
 		failed := watchrow.Now()
+		var failingFor time.Duration
+		var since sql.NullTime
+		if err := tx.QueryRowContext(ctx,
+			`SELECT error_since FROM subscription WHERE id = $1 AND error_kind = $2`, source.ID, kind,
+		).Scan(&since); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if since.Valid {
+			failingFor = failed.Sub(since.Time)
+		}
+		retryAfter = retry.AfterWait(failingFor)
 		result, err := tx.ExecContext(ctx, `
 			UPDATE subscription SET next_attempt = $3,
 				error_since = CASE WHEN error_kind IS DISTINCT FROM $4 THEN $2 ELSE error_since END,

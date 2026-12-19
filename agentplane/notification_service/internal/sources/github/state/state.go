@@ -507,10 +507,10 @@ func fenceRefreshLease(ctx context.Context, tx transaction.Tx, refresh RefreshLe
 	return nil
 }
 
-// Fail records a failed refresh and releases the lease, and returns when the row may be refreshed again. An
-// access row stops being valid. It fails with *RefreshDeferredError, recording nothing, if the lease no longer
-// holds.
-func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry time.Duration) (time.Time, error) {
+// Fail records a failed refresh and releases the lease, and returns when the row may be refreshed again: retry's
+// delay for how long it has failed this way. An access row stops being valid. It fails with *RefreshDeferredError,
+// recording nothing, if the lease no longer holds.
+func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceFailureKind, message string, retry protosettings.Backoff) (time.Time, error) {
 	var next time.Time
 	err := g.runner.RunNamed(ctx, transaction.OperationRefreshComplete, func(tx transaction.Tx) error {
 		if err := Lock(ctx, tx); err != nil {
@@ -525,7 +525,7 @@ func (g *State) Fail(ctx context.Context, lease RefreshLease, kind model.SourceF
 		if row.errorKind.Valid && row.errorKind.String == string(kind) && row.errorSince.Valid {
 			since = row.errorSince.Time
 		}
-		next = at.Add(retry)
+		next = at.Add(retry.AfterWait(at.Sub(since)))
 		table, where, args := refreshWhere(lease.Key)
 		kindPlaceholder := len(args) + 1
 		set := fmt.Sprintf(`error_kind = $%d, error = $%d, error_since = $%d, error_observed_at = $%d, next_attempt = $%d`,

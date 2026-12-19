@@ -140,7 +140,7 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		sharedState := githubstate.New(db, runner, durations.AppFreshness(app),
 			durations.AppMergeabilityRecheck(app),
 			publisher)
-		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app)
+		provider, err := github.NewProvider(githubClient, githubFanout, sharedState, app, durations.SourceFailureRetry(s))
 		if err != nil {
 			return err
 		}
@@ -185,7 +185,9 @@ func serve(ctx context.Context, c config, grpcListener, httpListener net.Listene
 		defer unsubscribe()
 		signals[i] = changes
 	}
-	sourceWorker := &sources.Worker{Store: subscriptions, Providers: providers}
+	sourceWorker := &sources.Worker{
+		Store: subscriptions, Providers: providers, FailureRetry: durations.SourceFailureRetry(s),
+	}
 	receipts, unsubscribeReceipts, err := hub.Subscribe(wakeup.GitHubReceiptChannel)
 	if err != nil {
 		return err

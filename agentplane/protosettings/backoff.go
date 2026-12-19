@@ -17,6 +17,11 @@ type Backoff struct {
 	MaxAttempts int
 }
 
+// Fixed always waits d.
+func Fixed(d time.Duration) Backoff {
+	return Backoff{Initial: d, Max: d, Multiplier: 1, MaxAttempts: math.MaxInt}
+}
+
 // BackoffOr is setting, or fallback when the setting is absent.
 func BackoffOr(setting *backoffpb.ExponentialBackoff, fallback Backoff) Backoff {
 	if setting == nil {

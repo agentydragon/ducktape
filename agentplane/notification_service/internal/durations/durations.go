@@ -71,6 +71,10 @@ func AppMergeabilityRecheck(app *notificationconfig.GitHubApp) protosettings.Bac
 	})
 }
 
+func SourceFailureRetry(s *notificationconfig.Settings) protosettings.Backoff {
+	return protosettings.BackoffOr(s.GetSourceFailureRetry(), protosettings.Fixed(60*time.Second))
+}
+
 func AppWebhookQueueWait(app *notificationconfig.GitHubApp) time.Duration {
 	return orDefault(app.GetWebhookQueueWait(), 250*time.Millisecond)
 }

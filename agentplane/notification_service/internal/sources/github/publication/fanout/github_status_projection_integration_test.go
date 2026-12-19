@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 	"github.com/agentydragon/ducktape/agentplane/testing/postgres"
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -21,7 +22,7 @@ func TestSharedFailuresAreProjectedWithoutBeingCopiedIntoSubscriptions(t *testin
 	if err != nil || lease == nil {
 		t.Fatalf("lease = %v, %v", lease, err)
 	}
-	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", time.Minute); err != nil {
+	if _, err := g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -75,7 +76,7 @@ func TestSharedRefreshDoesNotChangeSubscriptionOrMailbox(t *testing.T) {
 			if success {
 				err = g.state.CompleteAccess(t.Context(), *lease, nil)
 			} else {
-				_, err = g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", time.Minute)
+				_, err = g.state.Fail(t.Context(), *lease, model.FailureRateLimited, "limited", protosettings.Fixed(time.Minute))
 			}
 			if err != nil {
 				t.Fatal(err)

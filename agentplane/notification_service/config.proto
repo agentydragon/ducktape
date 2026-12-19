@@ -20,6 +20,11 @@ message Settings {
     message: "database_max_idle cannot exceed database_max_open"
     expression: "this.database_max_idle <= this.database_max_open"
   };
+  option (buf.validate.message).cel = {
+    id: "settings.source_failure_retry"
+    message: "source_failure_retry.max_attempts is not supported: a failing source keeps retrying"
+    expression: "!has(this.source_failure_retry) || !has(this.source_failure_retry.max_attempts)"
+  };
 
   // Workload credential, Identity and destination Sandbox namespace.
   string namespace = 1 [
@@ -78,6 +83,9 @@ message Settings {
   reserved policy_service;
   // GitHub retention settings and, under github.app, the GitHub App. Retention alone does not enable the source.
   GitHub github = 16;
+  // The wait after a source fails, growing with how long it has failed the same way. A wait the source names
+  // itself, such as GitHub's rate-limit reset, is used instead. Default: a fixed 60s.
+  agentplane.proto.ExponentialBackoff source_failure_retry = 18;
 
   // Retired; a file still carrying them gets the unknown-key warning. database_url comes from its Secret.
   reserved database_url, runner_gateway;

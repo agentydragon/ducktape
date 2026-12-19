@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/durations"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/publication/fanout"
+	"github.com/agentydragon/ducktape/agentplane/protosettings"
 
 	mailboxtesting "github.com/agentydragon/ducktape/agentplane/notification_service/internal/mailbox/testing"
 	"github.com/agentydragon/ducktape/agentplane/notification_service/internal/sourceadapter"
@@ -34,6 +35,9 @@ import (
 )
 
 var database *postgres.Database
+
+// testFailureRetry is the production default: a fixed minute.
+var testFailureRetry = protosettings.Fixed(time.Minute)
 
 func TestMain(m *testing.M) {
 	os.Exit(postgres.RunIntegrationTests(m.Run, migrations.Up, &database))
@@ -187,7 +191,7 @@ func (h *harness) restart() {
 		durations.AppMergeabilityRecheck(h.settings),
 		publisher)
 	coordinator := fanout.New(h.db, runner, h.store, h.mailbox, publisher)
-	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings)
+	h.provider, err = NewProvider(api, coordinator, sharedState, h.settings, testFailureRetry)
 	if err != nil {
 		h.t.Fatal(err)
 	}
