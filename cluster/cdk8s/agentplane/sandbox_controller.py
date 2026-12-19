@@ -17,6 +17,7 @@ from cdk8s_plus_34 import (
     RoleBinding,
     RolePolicyRule,
     ServiceAccount,
+    k8s,
 )
 from constructs import Construct
 from google.protobuf.duration_pb2 import Duration
@@ -170,6 +171,7 @@ def _add_controller_workload(
         scope,
         env,
         serves=[environment_endpoint, endpoint],
+        create_service=not env.route_environment_api,
         container=endpoint.name,
         image=image,
         extra_ports=[Port(name="health", number=_HEALTH_PORT).container_port()],
@@ -266,6 +268,27 @@ class SandboxController(Construct):
             service_account=account,
             database_url=database_url,
         )
+        if env.route_environment_api:
+            if not env.embed_environment_api:
+                raise ValueError("Environment traffic requires embedded API readiness")
+            # A selector covers every port. Keep metrics on the controller fleet.
+            k8s.KubeService(
+                environments_scope,
+                "controller-metrics",
+                metadata=k8s.ObjectMeta(name="environments-metrics", namespace=namespace, labels=environments.labels),
+                spec=k8s.ServiceSpec(
+                    selector=environments_workload.deployment.match_labels, ports=[_METRICS_PORT.k8s_service_port()]
+                ),
+            )
+            k8s.KubeService(
+                environments_scope,
+                "management",
+                metadata=k8s.ObjectMeta(name=environments.name, namespace=namespace),
+                spec=k8s.ServiceSpec(
+                    selector=runner_gateway.sessions_service(namespace).pods.selector,
+                    ports=[environments.k8s_service_port()],
+                ),
+            )
         mount_settings(
             environments_scope, env, environments_workload, authority, runtime_proxy_readers, template_writers
         )

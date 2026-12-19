@@ -11505,28 +11505,6 @@ spec:
             name: environments-settings
           name: configmap-environments-settings
 ---
-apiVersion: v1
-kind: Service
-metadata:
-  labels:
-    app.kubernetes.io/name: environments
-  name: environments
-  namespace: agentplane-staging
-spec:
-  externalIPs: []
-  ports:
-    - name: grpc
-      port: 8082
-      protocol: TCP
-      targetPort: 8082
-    - name: metrics
-      port: 8080
-      protocol: TCP
-      targetPort: 8080
-  selector:
-    cdk8s.io/metadata.addr: agentplane-sandbox-controller-environments-deployment-c8d1d5ae
-  type: ClusterIP
----
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -11537,6 +11515,36 @@ spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: environments
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: environments
+  name: environments-metrics
+  namespace: agentplane-staging
+spec:
+  ports:
+    - name: metrics
+      port: 8080
+      protocol: TCP
+      targetPort: 8080
+  selector:
+    cdk8s.io/metadata.addr: agentplane-sandbox-controller-environments-deployment-c8d1d5ae
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: environments
+  namespace: agentplane-staging
+spec:
+  ports:
+    - name: grpc
+      port: 8082
+      protocol: TCP
+      targetPort: 8082
+  selector:
+    app.kubernetes.io/name: sessions
 ---
 apiVersion: v1
 kind: ConfigMap

@@ -285,6 +285,7 @@ class Environment:
     independent_volume_defaults: bool = False
     native_session_handoff: bool = False
     embed_environment_api: bool = False
+    route_environment_api: bool = False
     # Static services that should retain replicas across hosts.
     hostname_spread_services: frozenset[str] = frozenset()
     # None keeps the central code-mode service, its route, and its cross-service grants absent.
