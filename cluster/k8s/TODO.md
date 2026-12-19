@@ -138,16 +138,6 @@ Explicit `securityContext` on Deployments is defense-in-depth. Low urgency.
 Missing securityContext: ollama, grocy-sf, grocy-vallejo, proxmox-proxy,
 tana-mcp, props, atuin.
 
-## Attic cache retention
-
-- [ ] 2026-11-08: Set `default-retention-period` in `nix-cache/server-local.toml` (or per
-      cache via `attic cache configure --retention-period`). Unset means paths never expire;
-      the 30-day `[garbage-collection] interval` only reclaims unreferenced chunks. Since
-      #15012, same-repo PRs also upload, including multi-GB image results (VM and
-      Firecracker disks, kernels), onto the 100 GiB `attic-local-storage` volume. Paths
-      `devel` still uses get re-pushed and refreshed. Alternatively send PR uploads to a
-      short-retention `ducktape:pr` cache that CI also substitutes from.
-
 ## SeaweedFS operator keeps `Bucket` placement rules after delete
 
 Upstream operator bug: deleting a `Bucket` with `spec.placement` leaves its
