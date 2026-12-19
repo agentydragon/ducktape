@@ -1,7 +1,8 @@
 module
 
 import Operations.Schedule
-import Operations.PrivateThrowAudit
+import Operations.PrivateThrow
+import Operations.PreviewReceipt
 import EsmSplit.CoreJS.SuspendingEquivalence
 import EsmSplit.CoreJS.VisibleFrameCheck
 
@@ -38,14 +39,21 @@ private def primitive (arg : Expr) (expected : Val) (alias : Bool := false) : IO
   let q := program true arg exports
   let pair ← IO.ofExcept (checkProbePair p q)
   let checked ← IO.ofExcept (checkLinkedMove [] pair true)
-  let .exchanged _ result (some refusal) (.script work steps) := checked |
+  let .exchanged _ result (some refusal) (.script _ steps) := checked |
     throw (IO.userError "expected the private throw's bounded script and first failure")
   let steps := steps.materialize
   unless result.strength == .upToStop && steps == some [0] do
     throw (IO.userError "changed primitive-throw publication")
-  let some ⟨cert⟩ := PrivateThrow.check? work steps | throw (IO.userError "missing private throw certificate")
+  let layout : CheckedSchedule [] p q := ⟨pair, checked.proof⟩
+  let some proof := layout.preview? | throw (IO.userError "missing machine preview for primitive throw")
+  if proof.family?.isSome then throw (IO.userError "throw preview supplied deployment checkpoints")
+  let .isTrue level := decEq layout.proof.strength .upToStop | throw (IO.userError "wrong preview level")
+  have _preview : Equivalent .upToStop (HostPromise.Worlds []) p q := by
+    rw [← level]
+    exact proof.agreement
+  let some ⟨cert⟩ := PrivateThrow.entry? pair steps | throw (IO.userError "missing private throw certificate")
   have _observations : Equivalent .upToStop (HostPromise.Worlds []) p q := cert.equivalent []
-  if (PrivateThrow.check? work none).isSome || (PrivateThrow.check? work (some [1])).isSome then
+  if (PrivateThrow.entry? pair none).isSome || (PrivateThrow.entry? pair (some [1])).isSome then
     throw (IO.userError "accepted an absent or stale swap script")
   let some inventory := refusal.get.exchangeInventory.get | throw (IO.userError "lost exchange diagnostics")
   unless inventory.checked == 1 && inventory.refusals == #[(0,1)] do
@@ -125,12 +133,13 @@ private def arrayBoundary : IO Unit := do
   let p := mk [stop, init]
   let q := mk [init, stop]
   let pair ← IO.ofExcept (checkProbePair p q)
-  let .exchanged _ choice _ (.script work steps) ← IO.ofExcept (checkLinkedMove [] pair true) |
+  let checked ← IO.ofExcept (checkLinkedMove [] pair true)
+  let .exchanged _ choice _ (.script _ steps) := checked |
     throw (IO.userError "expected projected array pivot without a family")
   unless choice.strength == .upToStop do throw (IO.userError "changed array pivot strength")
   let script := steps.materialize
   unless script == some [0] do throw (IO.userError "expected a single array exchange")
-  if (PrivateThrow.check? work script).isSome then
+  if (CheckedSchedule.mk pair checked.proof).preview?.isSome then
     throw (IO.userError "accepted a declaration with a different budget")
   match src : Machine.runProgram World.probe [] 4 p, dst : Machine.runProgram World.probe [] 4 q with
   | .throw (.bool true) s, .fuel =>
@@ -154,8 +163,7 @@ public def main : IO Unit := do
   let pair ← IO.ofExcept (checkProbePair p q)
   let [(_, env)] := pair.before.linked | throw (IO.userError "missing private scope")
   let some c := env.vars.lookup "hidden" | throw (IO.userError "missing private binding")
-  let work := MachineFamily.prepare pair (OrderedMachine.scheduleRows pair)
-  if (PrivateThrow.check? work (some [0])).isSome then
+  if (PrivateThrow.entry? pair (some [0])).isSome then
     throw (IO.userError "accepted a throw rooted in the moved declaration")
   if (checkLinkedMove [] pair true).isOk then
     throw (IO.userError "accepted a throw that reads the moved declaration")

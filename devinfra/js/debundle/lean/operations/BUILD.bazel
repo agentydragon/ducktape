@@ -5105,6 +5105,8 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_regexp_reader",
         "//devinfra/js/debundle/lean/operations:operations_machine_schedule",
         "//devinfra/js/debundle/lean/operations:operations_private_throw",
+        "//devinfra/js/debundle/lean/operations:operations_private_throw_audit",
+        "//devinfra/js/debundle/lean/operations:operations_private_throw_entry",
         "//devinfra/js/debundle/lean/operations:operations_property_read",
         "//devinfra/js/debundle/lean/operations:operations_record_rotation",
         "//devinfra/js/debundle/lean/operations:operations_suspended_prefix",
@@ -5350,7 +5352,8 @@ executable_test(
     src = "Operations/PrivateThrowPivotTest.lean",
     module_system = True,
     deps = [
-        ":operations_private_throw_audit",
+        ":operations_preview_receipt",
+        ":operations_private_throw",
         ":operations_schedule",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
         "//devinfra/js/debundle/lean:corejs_visible_frame_check",
@@ -8027,6 +8030,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_graph_trace",
+        ":operations_private_throw_audit",
         ":operations_projected_stop",
         ":operations_startup_transfer",
         ":operations_weak_map_machine",
@@ -12236,20 +12240,28 @@ lean_library(
     testonly = True,
     srcs = ["Operations/PrivateThrow.lean"],
     module_system = True,
+    deps = [":operations_private_throw_entry"],
+)
+
+lean_library(
+    name = "operations_private_throw_entry",
+    testonly = False,
+    srcs = ["Operations/PrivateThrowEntry.lean"],
+    module_system = True,
     deps = [
-        ":operations_machine_schedule",
         ":operations_machine_segments",
         "//devinfra/js/debundle/lean:corejs_checkpoint_roots",
+        "//devinfra/js/debundle/lean:corejs_state_match",
     ],
 )
 
 lean_library(
     name = "operations_private_throw_audit",
-    testonly = True,
+    testonly = False,
     srcs = ["Operations/PrivateThrowAudit.lean"],
     module_system = True,
     deps = [
-        ":operations_private_throw",
+        ":operations_private_throw_entry",
         ":operations_shared_prefix",
         "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
     ],
