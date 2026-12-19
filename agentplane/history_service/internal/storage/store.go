@@ -575,6 +575,10 @@ func (s *Store) AppendWithTrigger(ctx context.Context, sessionID uuid.UUID, entr
 				measured.entries = int64(len(appended))
 				for _, event := range appended {
 					measured.wireBytes += event.wireBytes
+					// Capture timestamps before settlement can discard new deltas.
+					if at := event.entry.GetEvent().GetAt(); measured.writer == "sampler" && at.IsValid() {
+						measured.samplerTimes = append(measured.samplerTimes, at.AsTime())
+					}
 				}
 			}
 			if s.options.SettleDeltas {
@@ -881,31 +885,41 @@ func (s *Store) ReadPage(ctx context.Context, sessionID uuid.UUID, afterCursor u
 	return s.ReadPageKinds(ctx, sessionID, afterCursor, limit, nil)
 }
 
-// ReadFoldPage returns the canonical event representation. The fold ignores
-// boundary records.
-func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (*historypb.ReadSessionEventsResponse, error) {
-	return s.ReadPageKinds(ctx, sessionID, afterCursor, limit, nil)
+// FoldPage keeps writer attribution local to History, outside the public read API.
+type FoldPage struct {
+	*historypb.ReadSessionEventsResponse
+	samplerMetrics *AppendMetrics
+}
+
+func (s *Store) ReadFoldPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int) (FoldPage, error) {
+	return s.readPage(ctx, sessionID, afterCursor, limit, nil)
 }
 
 // ReadPageKinds filters before loading raw entries or decompressing blocks.
 func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (*historypb.ReadSessionEventsResponse, error) {
+	page, err := s.readPage(ctx, sessionID, afterCursor, limit, kinds)
+	return page.ReadSessionEventsResponse, err
+}
+
+func (s *Store) readPage(ctx context.Context, sessionID uuid.UUID, afterCursor uint64, limit int, kinds []historypb.EventKind) (FoldPage, error) {
 	if limit < 1 || limit > 1000 {
-		return nil, invalid("history page")
+		return FoldPage{}, invalid("history page")
 	}
 	for _, kind := range kinds {
 		if !validEventKind(kind) {
-			return nil, invalid("history event kind")
+			return FoldPage{}, invalid("history event kind")
 		}
 	}
 	// Settlement replaces entries with their range in one commit. A page must never see both.
-	var page *historypb.ReadSessionEventsResponse
+	var page FoldPage
 	err := postgres.Transaction(ctx, s.db, postgres.SnapshotOptions(), func(tx *sql.Tx) error {
 		var lastCursor uint64
 		var feedState []byte
+		var service sql.NullString
 		predicate, scopeArgs := s.sessionPredicate("h", 2)
 		args := append([]any{sessionID}, scopeArgs...)
-		err := tx.QueryRowContext(ctx, "SELECT h.last_cursor, h.feed_state FROM session_history h WHERE h.id = $1 AND "+predicate, args...).
-			Scan(&lastCursor, &feedState)
+		err := tx.QueryRowContext(ctx, "SELECT h.last_cursor, h.feed_state, h.writer_service_uri FROM session_history h WHERE h.id = $1 AND "+predicate, args...).
+			Scan(&lastCursor, &feedState, &service)
 		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("%w: %s", ErrNotFound, sessionID)
 		}
@@ -915,7 +929,10 @@ func (s *Store) ReadPageKinds(ctx context.Context, sessionID uuid.UUID, afterCur
 		if afterCursor > lastCursor {
 			return invalid("cursor beyond stored prefix")
 		}
-		page = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
+		page.ReadSessionEventsResponse = &historypb.ReadSessionEventsResponse{LastCursor: lastCursor}
+		if service.Valid && s.isSamplerWriter(ServiceWriter{SPIFFEID: service.String}) {
+			page.samplerMetrics = s.options.AppendMetrics
+		}
 		through := afterCursor
 		references, err := eventReferences(ctx, tx, sessionID, afterCursor, lastCursor, kinds, limit, false)
 		if err != nil {

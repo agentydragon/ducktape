@@ -5,6 +5,7 @@ from grafana_foundation_sdk.models import dashboard
 from cluster.cdk8s.monitoring.dashboards.agentplane_panels import AgentplaneDashboard
 
 _JOB = 'job="agentplane/history-service"'
+_EXPORTER = 'job="agentplane/central-sampler"'
 _SAMPLER = f'{_JOB},writer="sampler"'
 _ENTRIES = "agentplane_history_append_entries"
 _BYTES = "agentplane_history_append_wire_bytes"
@@ -23,7 +24,7 @@ def build_dashboard() -> dashboard.Dashboard:
     result = AgentplaneDashboard(
         "History",
         "agentplane-history",
-        "Follow accepted appends into per-kind packing decisions. Compare ordinary writes and later deletes with PostgreSQL WAL.",
+        "Track Sampler events through History and Thread projection. Compare packing and row churn with PostgreSQL WAL.",
         "history",
         crosshair=True,
     )
@@ -132,5 +133,42 @@ def build_dashboard() -> dashboard.Dashboard:
                 f"sum by (kind) (rate({metric}_sum{{{_JOB}}}[5m])) / (sum by (kind) (rate({metric}_count{{{_JOB}}}[5m])) > 0)",
                 "{{kind}}",
             ),
+        )
+    result.chart(
+        10,
+        "Oldest Sampler event awaiting a completed snapshot",
+        "s",
+        "Maximum age across Sessions and replicas of the first event past the export checkpoint. "
+        "The checkpoint waits for the entire snapshot. Individual events may already be committed and visible. "
+        "An empty queue reports zero. A missing timestamp suppresses the age sample.",
+        (f"max(sampler_history_export_oldest_pending_age_seconds{{{_EXPORTER}}})", "Oldest pending"),
+    )
+    result.chart(
+        11,
+        "Sampler cursors awaiting snapshot or projection",
+        "short",
+        "Outstanding cursors at two overlapping boundaries. A partial export can already be folded. "
+        "Thread lag counts committed History cursors ahead of the Thread checkpoint, including settled ranges. "
+        "Max deduplicates replicas reading the same database. Do not add these series.",
+        (f"max(sampler_history_export_pending_entries{{{_EXPORTER}}})", "Snapshot pending"),
+        (f"max(agentplane_history_sampler_pending_fold_entries{{{_JOB}}})", "Thread pending"),
+    )
+    for index, (quantile, label) in enumerate(((0.5, "median"), (0.95, "p95"))):
+        result.chart(
+            12 + index,
+            f"Sampler event age at each stage · {label}",
+            "s",
+            "Five-minute percentiles from the Sampler journal timestamp to each completed stage. History counts new "
+            "events. Sampler observes covering data ACKs and concurrent exporters can overlap. Thread counts retained "
+            "events at projection commit, before browser delivery. Clock skew affects ages. Samples differ, so do not "
+            "subtract percentiles. Check pending cursors when a stage stops reporting.",
+            *[
+                (f"histogram_quantile({quantile}, sum by (le) (rate({buckets}[5m])))", legend)
+                for buckets, legend in (
+                    (f'agentplane_history_sampler_event_age_seconds_bucket{{{_JOB},stage="append"}}', "History commit"),
+                    (f"sampler_history_export_ack_age_seconds_bucket{{{_EXPORTER}}}", "Sampler ACK"),
+                    (f'agentplane_history_sampler_event_age_seconds_bucket{{{_JOB},stage="thread"}}', "Thread commit"),
+                )
+            ],
         )
     return result.build()
