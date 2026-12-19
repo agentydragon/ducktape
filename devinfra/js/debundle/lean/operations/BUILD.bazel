@@ -1,4 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_lean//lean:defs.bzl", "lean_binary", "lean_library", "lean_proof_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 load("//devinfra/deps:check.bzl", "assert_no_deps")
@@ -7779,6 +7780,19 @@ lean_library(
     srcs = ["Operations/Receipt.lean"],
     module_system = True,
     deps = [":operations_resolved"],
+)
+
+lean_library(
+    name = "operations_runtime_guard",
+    testonly = True,
+    srcs = ["Operations/RuntimeGuardTest.lean"],
+    meta_deps = [":operations_main"],
+    module_system = True,
+)
+
+build_test(
+    name = "operations_runtime_guard_test",
+    targets = [":operations_runtime_guard"],
 )
 
 lean_library(
