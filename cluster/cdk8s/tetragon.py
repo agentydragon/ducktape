@@ -45,8 +45,10 @@ def _values() -> dict[str, object]:
             # namespace. Only Kubernetes probe execs are noise.
             "exportDenyList": '{"health_check":true}',
             # Command lines can carry tokens and passwords; a program inventory needs only the
-            # binary. Dropping `arguments` also cuts event size.
-            "fieldFilters": '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}',
+            # binary. `node_labels` is the node's whole label set repeated on every event (about
+            # 5.7 of 6.8 KB measured on rugged); `node_name` identifies the node and its labels
+            # are available elsewhere.
+            "fieldFilters": '{"fields":"process.arguments,parent.arguments,node_labels","action":"EXCLUDE"}',
             "resources": {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"memory": "512Mi"}},
         },
         "export": {

@@ -59,7 +59,7 @@ spec:
         - mountPath: /run/tetragon/cgroup2
           name: host-cgroup2
           readOnly: true
-      fieldFilters: '{"fields":"process.arguments,parent.arguments","action":"EXCLUDE"}'
+      fieldFilters: '{"fields":"process.arguments,parent.arguments,node_labels","action":"EXCLUDE"}'
       resources:
         limits:
           memory: 512Mi
