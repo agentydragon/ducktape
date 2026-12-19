@@ -71,7 +71,7 @@ This transfer covers `const` declarations with primitive literals, initialized b
 
 For a single adjacent swap such as `const spare = 5; const alias = seed;`, the machine can instead run the common prefix in the selected world. It checks that `seed` has a value at that point, that the literal writes neither the source nor the destination of the alias, and that the entire reordered schedule matches the candidate, including captures. The [example](machine_exchange_test.mjs) reads a `var` assigned after an async call suspends. This check transfers startup for the selected world. Publication still needs the separate `all-outcomes` layout proof.
 
-For other layouts the [shared machine fragment](../EsmSplit/CoreJS/MachineShared.lean) checks both schedules up to the drain. It admits async calls that complete synchronously, but stops before a split body, pause or resume. Only completed runs can use the synchronous preservation proof. Equal pre-drain states imply the same jobs, effects and final state. A stop during the drain reports `reference.phase: "jobs"` and prevents publication.
+A stop during the job drain reports `reference.phase: "jobs"` and prevents publication.
 
 When a layout has a weaker certificate, the publication refusal includes `allOutcomesFailure`. It gives the first reason the exact check could not establish the layout and any associated units with their zero-based positions in both linked schedules.
 
