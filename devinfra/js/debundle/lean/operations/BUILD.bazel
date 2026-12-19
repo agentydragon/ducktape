@@ -485,13 +485,24 @@ lean_proof_test(
 )
 
 lean_library(
+    name = "operations_registration_cells",
+    testonly = True,
+    srcs = ["Operations/RegistrationCells.lean"],
+    module_system = True,
+    deps = [
+        "//devinfra/js/debundle/lean:corejs_cell_footprint",
+        "//devinfra/js/debundle/lean:corejs_entry_exports",
+    ],
+)
+
+lean_library(
     name = "operations_registration_frame",
     testonly = True,
     srcs = ["Operations/RegistrationFrame.lean"],
     module_system = True,
     deps = [
+        ":operations_registration_cells",
         "//devinfra/js/debundle/lean:corejs_captured_run",
-        "//devinfra/js/debundle/lean:corejs_cell_footprint",
         "//devinfra/js/debundle/lean:corejs_kept_pivot",
         "//devinfra/js/debundle/lean:corejs_linked_image",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_check",
@@ -552,6 +563,29 @@ lean_proof_test(
     deps = [":operations_machine_local_throw"],
 )
 
+lean_library(
+    name = "operations_registration_fixture",
+    testonly = True,
+    srcs = ["Operations/RegistrationFixture.lean"],
+    module_system = True,
+    deps = [
+        ":operations_graph",
+        ":operations_normal_export",
+        "//devinfra/js/debundle/lean/native_js:input",
+    ],
+)
+
+executable_test(
+    name = "registration_frame_legacy_test",
+    src = "Operations/RegistrationFrameLegacyTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_registration_fixture",
+        ":operations_registration_frame",
+        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
+    ],
+)
+
 executable_test(
     name = "registration_frame_test",
     src = "Operations/RegistrationFrameTest.lean",
@@ -561,11 +595,9 @@ executable_test(
         ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_machine_local_throw",
-        ":operations_machine_registration_readback",
-        ":operations_normal_export",
-        ":operations_registration_frame",
+        ":operations_registration_fixture",
+        ":operations_registration_readback",
         ":operations_startup_transfer",
-        "//devinfra/js/debundle/lean:corejs_append_exchange_replay",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",
         "//devinfra/js/debundle/lean:module_files",
@@ -573,36 +605,15 @@ executable_test(
     ],
 )
 
-lean_library(
-    name = "operations_machine_registration_readback",
-    testonly = True,
-    srcs = ["Operations/MachineRegistrationReadback.lean"],
-    module_system = True,
-    deps = [
-        ":operations_graph_trace",
-        ":operations_machine_checkpoint",
-    ],
-)
-
-lean_proof_test(
-    name = "machine_registration_readback_axioms_test",
-    modules = ["Operations.MachineRegistrationReadback"],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.checkpointRegistrationWrite",
-        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.machineRegistrationWrite",
-    ],
-    deps = [":operations_machine_registration_readback"],
-)
-
 assert_no_deps(
     name = "machine_registration_readback_no_legacy_test",
     forbidden = [
         "//devinfra/js/debundle/lean/operations:operations_legacy_holds$",
-        "//devinfra/js/debundle/lean/operations:operations_registration_readback$",
+        "//devinfra/js/debundle/lean/operations:operations_registration_frame$",
     ],
     targets = [
-        "//devinfra/js/debundle/lean/operations:machine_registration_readback_axioms_test",
-        "//devinfra/js/debundle/lean/operations:operations_machine_registration_readback",
+        "//devinfra/js/debundle/lean/operations:registration_readback_axioms_test",
+        "//devinfra/js/debundle/lean/operations:operations_registration_readback",
         "//devinfra/js/debundle/lean/operations:registration_frame_test",
     ],
 )
@@ -613,9 +624,9 @@ lean_library(
     srcs = ["Operations/RegistrationReadback.lean"],
     module_system = True,
     deps = [
-        ":operations_legacy_holds",
-        ":operations_machine_registration_readback",
-        ":operations_registration_frame",
+        ":operations_graph_trace",
+        ":operations_machine_checkpoint",
+        ":operations_registration_cells",
     ],
 )
 
@@ -623,8 +634,9 @@ lean_proof_test(
     name = "registration_readback_axioms_test",
     modules = ["Operations.RegistrationReadback"],
     required_theorems = [
+        "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.checkpointRegistrationWrite",
         "EsmSplit.Approaches.Operations.GraphState.CertifiedOutput.registrationWrite",
-        "EsmSplit.Approaches.Operations.RegistrationFrame.Transfer.entryWrite",
+        "EsmSplit.Approaches.Operations.RegistrationFrame.Corresponds.entryWrite",
     ],
     deps = [":operations_registration_readback"],
 )
@@ -2217,60 +2229,6 @@ lean_library(
 )
 
 lean_library(
-    name = "operations_missed_reply",
-    testonly = True,
-    srcs = ["Operations/MissedReply.lean"],
-    module_system = True,
-    deps = [
-        "//devinfra/js/debundle/lean:corejs_cell_assignment",
-        "//devinfra/js/debundle/lean:corejs_eval",
-        "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
-        "//devinfra/js/debundle/lean:corejs_terminal_call",
-    ],
-)
-
-assert_no_deps(
-    name = "missed_reply_no_open_call_test",
-    forbidden = [
-        "//devinfra/js/debundle/lean:corejs_direct_call_schedule$",
-        "//devinfra/js/debundle/lean:corejs_linked_behavior$",
-        "//devinfra/js/debundle/lean:corejs_open_call$",
-        "//devinfra/js/debundle/lean:corejs_schedule$",
-    ],
-    targets = ["//devinfra/js/debundle/lean/operations:operations_missed_reply"],
-)
-
-lean_library(
-    name = "operations_missed_reply_check",
-    testonly = True,
-    srcs = ["Operations/MissedReplyCheck.lean"],
-    module_system = True,
-    deps = [
-        ":operations_missed_reply",
-        ":operations_schedule",
-    ],
-)
-
-lean_proof_test(
-    name = "missed_reply_axioms_test",
-    modules = [
-        "Operations.MissedReply",
-        "Operations.MissedReplyCheck",
-    ],
-    required_theorems = [
-        "EsmSplit.Approaches.Operations.MissedReply.Reached.observed_eq",
-        "EsmSplit.Approaches.Operations.MissedReply.not_ordered",
-        "EsmSplit.Approaches.Operations.MissedReply.refuses",
-        "EsmSplit.Approaches.Operations.MissedReply.same_iff_masked",
-    ],
-    deps = [
-        ":operations_missed_reply",
-        ":operations_missed_reply_check",
-    ],
-)
-
-lean_library(
     name = "operations_machine_missed_reply",
     testonly = True,
     srcs = ["Operations/MachineMissedReply.lean"],
@@ -2296,6 +2254,7 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_machine_missed_reply",
+        ":operations_machine_schedule",
         ":operations_schedule",
     ],
 )
@@ -2315,6 +2274,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineMissedReply.Reached.resume",
         "EsmSplit.Approaches.Operations.MachineMissedReply.finishClean",
         "EsmSplit.Approaches.Operations.MachineMissedReply.lastUnit",
+        "EsmSplit.Approaches.Operations.MachineMissedReply.not_family",
         "EsmSplit.Approaches.Operations.MachineMissedReply.not_ordered",
         "EsmSplit.Approaches.Operations.MachineMissedReply.refuses",
         "EsmSplit.Approaches.Operations.MachineMissedReply.same_iff_masked",
@@ -2345,7 +2305,6 @@ assert_no_deps(
     ],
     targets = [
         "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
-        "//devinfra/js/debundle/lean/operations:operations_missed_reply_check",
         "//devinfra/js/debundle/lean/operations:operations_reply_branch_test_runner",
     ],
 )
@@ -3438,6 +3397,8 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_checked",
         "EsmSplit.Approaches.Operations.GraphState.inspectBatch_parts",
         "EsmSplit.Approaches.Operations.GraphRealization.check",
+        "EsmSplit.Approaches.Operations.GraphRealization.verifyDecode",
+        "EsmSplit.Approaches.Operations.GraphRealization.checkSites",
         "EsmSplit.Approaches.Operations.GraphRealization.locate",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.literalWriterSite",
         "EsmSplit.Approaches.Operations.GraphRealization.Checked.rawDecoded",
@@ -3576,8 +3537,19 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_display_registration",
-        "//devinfra/js/debundle/lean:corejs_ordered_rows",
-        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        ":operations_machine_schedule",
+        "//devinfra/js/debundle/lean:corejs_linked_run",
+        "//devinfra/js/debundle/lean:corejs_machine_argument_read",
+        "//devinfra/js/debundle/lean:corejs_machine_job",
+    ],
+)
+
+assert_no_deps(
+    name = "display_reply_no_recursive_comparison_test",
+    forbidden = ["//devinfra/js/debundle/lean:corejs_ordered_run_comparison$"],
+    targets = [
+        "//devinfra/js/debundle/lean/operations:operations_display_transfer",
+        "//devinfra/js/debundle/lean/operations:operations_machine_missed_reply_check",
     ],
 )
 
@@ -3595,7 +3567,7 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.rendered",
         "EsmSplit.Approaches.Operations.DisplayMove.published_of_exports",
         "EsmSplit.Approaches.Operations.DisplayMove.Checked.transfer",
-        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_run",
+        "EsmSplit.Approaches.Operations.DisplayWriter.initializeCells_machine",
     ],
     deps = [":operations_display_transfer"],
 )
@@ -6008,32 +5980,22 @@ lean_library(
     module_system = True,
     deps = [
         ":operations_dense_decision",
-        ":operations_joint_placement",
         ":operations_record_rotation_audit",
         "//devinfra/js/debundle/lean:corejs_linked_run",
-        "//devinfra/js/debundle/lean:corejs_ordered_run",
-        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+        "//devinfra/js/debundle/lean:corejs_linked_step",
     ],
 )
 
 lean_proof_test(
     name = "dense_decision_axioms_test",
-    modules = [
-        "Operations.DenseDecision",
-        "Operations.DenseAudit",
-    ],
+    modules = ["Operations.DenseDecision"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.DenseDecision.joint?",
         "EsmSplit.Approaches.Operations.DenseDecision.native_after_writes",
         "EsmSplit.Approaches.Operations.DenseDecision.joint_without_native",
         "EsmSplit.Approaches.Operations.DenseDecision.Trace.machine",
-        "EsmSplit.Approaches.Operations.DenseDecision.Trace.run",
-        "EsmSplit.Approaches.Operations.DenseDecision.Checked.holds",
     ],
-    deps = [
-        ":operations_dense_audit",
-        ":operations_dense_decision",
-    ],
+    deps = [":operations_dense_decision"],
 )
 
 executable_test(
@@ -6041,7 +6003,7 @@ executable_test(
     src = "Operations/DenseDecisionTest.lean",
     module_system = True,
     deps = [
-        ":operations_dense_audit",
+        ":operations_dense_decision",
         "//devinfra/js/debundle/lean:corejs_linked_pivot_certificate",
     ],
 )
@@ -6051,8 +6013,9 @@ executable_test(
     src = "Operations/DensePlacementTest.lean",
     module_system = True,
     deps = [
-        ":operations_dense_audit",
+        ":operations_dense_decision",
         ":operations_graph",
+        ":operations_machine_family",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )
@@ -7827,6 +7790,7 @@ lean_library(
         ":operations_fresh_global",
         ":operations_graph",
         ":operations_graph_output",
+        ":operations_graph_realization",
         ":operations_graph_trace",
         ":operations_move",
         ":operations_node_vm",
@@ -11013,6 +10977,8 @@ test_runner(
     module_system = True,
     deps = [
         ":operations_callback_startup",
+        ":operations_display_transfer",
+        ":operations_machine_before_jobs",
         ":operations_reference",
         "//devinfra/js/debundle/lean:corejs_constructed_output",
         "//devinfra/js/debundle/lean:estree_emit",

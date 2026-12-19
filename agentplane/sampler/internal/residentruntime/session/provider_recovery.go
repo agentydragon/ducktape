@@ -304,6 +304,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 	if compact {
 		shape = nil
 	}
+	batchEvents := int(r.settings.GetProviderBatchEvents())
 	// On a WebSocket route the call goes on the Session's socket, which holds the continuation.
 	var openSocket func() (*responses.Socket, bool)
 	if !compact && model.GetResponses().GetTransport() == samplerconfig.ResponsesTransport_RESPONSES_TRANSPORT_WEBSOCKET {
@@ -315,10 +316,12 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		if err != nil {
 			return nil, r.providerFailure(ctx, owner, session, intentID, err)
 		}
+		// A socket buffers what one evidence batch takes.
+		messageBuffer, _ := protocol.ProviderHooks{BatchEvents: batchEvents}.BatchLimits()
 		openSocket = func() (*responses.Socket, bool) {
 			dialCtx, cancel := context.WithTimeout(ctx, r.settings.ProviderResponseHeaderTimeout(model))
 			defer cancel()
-			return r.providerSocket(dialCtx, session.ID, socketClient, handshake)
+			return r.providerSocket(dialCtx, session.ID, socketClient, handshake, messageBuffer)
 		}
 	}
 	var socket *responses.Socket
@@ -333,9 +336,7 @@ func (r *Driver) sampleProvider(ctx context.Context, owner sessionstore.Owner, s
 		providerCtx, hooks, stop := providerio.WithProviderIdleTimeout(ctx, r.settings.ProviderIdleTimeout())
 		defer stop()
 		hooks.ExtraHeaders = extraHeaders
-		if n := r.settings.ProviderBatchEvents; n != nil {
-			hooks.BatchEvents = int(*n)
-		}
+		hooks.BatchEvents = batchEvents
 		if n := r.settings.ProviderReadBufferBytes; n != nil {
 			hooks.ReadBufferBytes = int(*n)
 		}

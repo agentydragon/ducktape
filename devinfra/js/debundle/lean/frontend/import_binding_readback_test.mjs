@@ -12,7 +12,18 @@ function stage(name, body) {
   const log = path.join(root, "operations.json");
   writeFileSync(path.join(root, "helper.mjs"), "export let count = 1; export const record = { count: 0 };");
   writeFileSync(entry, 'import { count as seed, record } from "./helper.mjs";\n' + body);
-  writeFileSync(log, JSON.stringify([{ source: "helper.mjs", target: "count.mjs", units: [0] }]));
+  writeFileSync(
+    log,
+    JSON.stringify([
+      {
+        source: "helper.mjs",
+        target: "count.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "helper.mjs": ["count.mjs"], "entry.mjs": ["helper.mjs"] },
+      },
+    ])
+  );
   function split(accepted, flags = []) {
     const out = path.join(root, flags.length ? "preview" : "out");
     const result = spawnSync(process.env.OPERATIONS, [...flags, entry, log, out], { encoding: "utf8" });

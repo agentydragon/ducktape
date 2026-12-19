@@ -73,7 +73,7 @@ def prepare : Except String Fixture := do
 variable {input : GraphInput} {log : List Operation} {shape : Shape}
 
 def outputParts (input : GraphInput) (state : GraphState) : Except String (List OutputPart) := do
-  return (← graphOutput state input.profile).val.parts
+  return (graphOutput input state (← graphOutputParts state)).val.parts
 
 def Plan.parts (p : Plan input log shape) : Except String (List OutputPart) :=
   outputParts input p.final

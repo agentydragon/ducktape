@@ -213,8 +213,8 @@ bare edges in their authored slots. Moving the last reader of `first` to
 [transitive reachability](retained_requests_test.mjs) won't ensure that.
 
 Preserve an explicit row per importer, including [`.declared []`](Operations/Graph.lean).
-The current module parser rejects empty lists, while `chunk_imports`
-accepts them. Fix this asymmetry and reject omission. For raw operations
+Both module `imports` and `chunk_imports` accept an explicit empty list.
+Reject omission separately. For raw operations
 check the destination row and every affected existing owner, including
 entry, even inside batches. Neither `import_order` nor the planner's
 `.exact []` sentinel supplies the missing row. Replace generated
@@ -1098,12 +1098,24 @@ The directory is renamed only after the callback succeeds.
 only the emitted ASTs, bypassing the CLI's byte-for-byte handling of
 unchanged modules and dropping constructor offsets and import-write reports.
 Both [publication](Operations/Main.lean) and [fixture staging](Operations/ScalarTree.lean)
-now use [graphOutput](Operations/GraphOutput.lean). It prepares the checked
+now use [graphOutputParts](Operations/GraphOutput.lean). It prepares the checked
 program with the source paths and ordinals, preserves the parser metadata,
 and validates comment positions when the CLI supplies authored comments.
 Both paths use the final owner's renames to restore the reread names.
 Preparing these parts proves no fact about the files on disk. Each caller
 still checks the staged tree before promotion.
+
+**One decode for full selector publication.** Selector realization used to
+decode the staged files and account for import writes a second time.
+[`verifyDecode`](Operations/GraphRealization.lean) ties the parser reports
+and physical program to one reread tree. It checks the finished program
+against the requested graph and returns that value with both proofs.
+The CLI uses the original input's nodes, paths, profile and import premises
+so that on fully lowered input [selector staging](Operations/SelectorRealization.lean)
+can reuse this evidence. It still checks physical and restored slots,
+spelling, freshness and routes. Reinstalling the template provider is a
+separate obligation. With stand-ins the CLI checks installation separately
+and makes no full physical placement claim.
 
 **Staging control.** The standalone [ScalarTree](Operations/ScalarTree.lean)
 test uses two hardcoded batches without renames. The full scan checks
@@ -1405,6 +1417,15 @@ With these facts, transfer a completed source startup or an original
 module's live-cell observation. [Strict readback](Operations/InstalledReadback.lean)
 also requires an independent decode and reinstallation of that exact target.
 
+For [display transfer](Operations/DisplayTransfer.lean), initialize the source
+under each display at machine fuel `n + 5`. Use the checked family's
+checkpoint at the renamed display to transfer that run. A complete Boolean
+initializer drains an empty queue; a registration cut instead resumes the
+actual linked suffix and need not finish. A [missed reply](Operations/MachineMissedReplyCheck.lean)
+that yields different observed values after the drain at `n + 8` rules out
+the family if the distinguishing world is admitted. Refuting structural
+order also requires compatible active scopes.
+
 Replace the [recursive schedule lift](Operations/InstalledExactLegacy.lean)
 with the machine proof for the actual pair. The [fuel regression](Operations/MachineFuelBoundary.lean)
 moves a write across a branch. The arms cost equal ticks but differ in
@@ -1450,13 +1471,17 @@ and the serial fallback after failed declared planning. A failed
 Derive one set of obligations from the authored rows and compose shared
 machine laws. A failed obligation ends validation.
 
-Replace duplicate proof lenses with projections from the same checked
-pair. For example, `DenseDecision.joint?` and `JointDecision.aggregates?`
-both cast the target trace and recover machine equality. Share the
-state and cost comparison. Keep local capture and supplier checks.
-Eliminate the duplicate row lifts in `DenseAudit` and `LegacyHolds` as
-their consumers move to the common evidence. Ensure the [production and
-fixture paths](PLAN.md#stage-a) use the same checked artifact.
+`DenseDecision.joint?` and `JointDecision.aggregates?` now share the
+[state and cost comparison](Operations/DenseDecision.lean) while keeping
+their local capture and supplier checks. The resulting checkpoint covers
+every machine budget through the common suffix and FIFO drain. The
+[placement fixture](Operations/DensePlacementTest.lean) uses it to transfer
+normal startup at 128 ticks. In the [two-table fixture](Operations/DenseDecisionTest.lean),
+the reached exchange exhausts at 18 ticks and completes at 19.
+The remaining test-only [legacy interpretation](Operations/LegacyHolds.lean)
+uses the common row lift instead of repeating it in `DenseAudit`.
+Ensure the [production and fixture paths](PLAN.md#stage-a) use the same
+checked artifact.
 
 ## Design updates
 

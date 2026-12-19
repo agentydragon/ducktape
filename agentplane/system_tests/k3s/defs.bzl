@@ -82,7 +82,7 @@ _PKI_INSTALL_MANIFESTS = {
     "TRUST_MANAGER_INSTALL_RLOCATION": "//agentplane/system_tests/k3s/pki:trust_manager_install_yaml",
 }
 KUBEVIRT_INSTALL = {
-    "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_operator_bundle//file",
+    "KUBEVIRT_OPERATOR_RLOCATION": "@kubevirt_k3s_operator_bundle//file",
     "KYVERNO_INSTALL_RLOCATION": "@kyverno_install//file",
 }
 

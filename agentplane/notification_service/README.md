@@ -411,15 +411,10 @@ Redelivering a pending ID only confirms the duplicate. To roll back, first disab
 `github.app.async_receipts` on every replica and verify the queue drains before reverting to a
 binary without a worker. Leave the additive migration in place.
 
-### Dispatcher subscription cutover
+### Dispatcher watches
 
 Dispatcher owns subscriptions and checks eligibility at delivery. The GitHub and Action
 providers watch assignments and refresh them every ten seconds. The two-minute scheduling lease does not grant delivery authority.
-
-Deploy the Dispatcher-aware CLI and provider workers before removing rollout settings. Check
-running Environments and rollback images: older clients need the backend selector and older
-workers need the discovery and delivery flags. Never roll back to a legacy writer; cancelled
-watches cannot be restored by switching backends.
 
 Verify create, list, renew and cancel through the Sessions route. Use `--session` for another
 owned Session and the last version as `--after`. Verify the App shows the watch, acceptance

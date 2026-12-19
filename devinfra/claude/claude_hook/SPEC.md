@@ -38,6 +38,9 @@ These guarantees hold for both CLI and web profiles.
    execution policy (see <../../docs/bazel_configuration.md>).
 7. The daemon writes a `bbr.bazelrc` tagging BuildBuddy invocations with
    `ROLE=claude-code` and `TAGS=session:<session_id>`.
+   The session bazelrc pins a per-session Bazel `--output_base` unless the profile
+   sets `isolate_bazel_output_base: false`; the CLI profile does, so its Bazel
+   servers use the user's own configuration and default output base.
 8. Profile `background_commands` run during `SessionStart`. Commands marked
    `after_env: true` source the generated env file before running.
 9. Background command output and explicit `/mailbox` messages are queued and

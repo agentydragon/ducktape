@@ -25,7 +25,18 @@ function move(file, deployment, expectedExit, promises = intrinsics) {
   const dir = mkdtempSync(path.join(process.env.TEST_TMPDIR, "native-move-"));
   const out = path.join(dir, "out");
   const moves = path.join(dir, "moves.json");
-  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "inspect.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "inspect.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["inspect.mjs"] },
+      },
+    ])
+  );
   const flags = [...promises];
   if (deployment) {
     const config = path.join(dir, "profile.json");

@@ -63,11 +63,13 @@ func (r *Runtime) Run(ctx context.Context, hub *wakeups.Hub) error {
 	codeHost.StopAccepting()
 	slog.Info("central sampler drain started", "deadline", r.settings.ShutdownDrainTimeout(), "active_drivers", activeDrivers, "pod_name", os.Getenv("HOSTNAME"))
 	stopRecovery()
-	<-recoveryDone
 	// A forced stop retains any unresolved intent and its raw evidence. Drivers join
 	// before ownership is released, so a successor cannot race a live old writer.
+	// The join also waits for recovery, whose store call may take long to cancel; the
+	// deadline runs meanwhile.
 	drained := make(chan struct{})
 	go func() {
+		<-recoveryDone
 		r.drivers.Wait()
 		close(drained)
 	}()

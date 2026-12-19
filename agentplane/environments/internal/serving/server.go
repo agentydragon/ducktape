@@ -12,6 +12,7 @@ import (
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/recordstore"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/sandboxclaims"
 
+	environmentruntimepb "github.com/agentydragon/ducktape/agentplane/env/runtime/control/environmentruntimepb"
 	"github.com/agentydragon/ducktape/agentplane/environments/access"
 	"github.com/agentydragon/ducktape/agentplane/environments/environmentsconfig"
 	"github.com/agentydragon/ducktape/agentplane/environments/internal/hostresources"
@@ -32,12 +33,17 @@ import (
 	policypb "github.com/agentydragon/ducktape/agentplane/policy/v1"
 	policyworkload "github.com/agentydragon/ducktape/agentplane/policy/workloadclient/policyservice"
 	"github.com/agentydragon/ducktape/agentplane/protosettings"
+	sandboxapi "github.com/agentydragon/ducktape/agentplane/sandboxes/api"
 	"github.com/agentydragon/ducktape/agentplane/sandboxes/runtimeconfig"
 	"github.com/agentydragon/ducktape/agentplane/watchhealth"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/keepalive"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/emptypb"
+	coordinationv1 "k8s.io/api/coordination/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/sets"
 	"k8s.io/client-go/rest"
@@ -165,6 +171,11 @@ func New(
 	}
 	allMethods := auth.HealthMethods()
 	maps.Copy(allMethods, methods)
+	proxyRule, err := auth.Services([]string{peertls.RuntimeProxyURI})
+	if err != nil {
+		return nil, err
+	}
+	allMethods[environmentruntimepb.LifecycleAuthority_Check_FullMethodName] = proxyRule
 	if proxy != nil {
 		proxyMethods, err := proxy.server.Methods()
 		if err != nil {
@@ -178,6 +189,7 @@ func New(
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 30 * time.Second}))
 	server := grpc.NewServer(options...)
 	environmentpb.RegisterEnvironmentServiceServer(server, service)
+	environmentruntimepb.RegisterLifecycleAuthorityServer(server, &lifecycleAuthority{objects: objects, namespace: namespace, records: records})
 	if proxy != nil {
 		proxy.server.RegisterProxy(server)
 	}
@@ -288,4 +300,61 @@ func (s *Server) Start(ctx context.Context) error {
 	defer release()
 	graceful.Stop(closing, s.server)
 	return err
+}
+
+type lifecycleAuthority struct {
+	environmentruntimepb.UnimplementedLifecycleAuthorityServer
+	objects   client.Reader
+	namespace string
+	records   *recordstore.Store
+}
+
+func (a *lifecycleAuthority) Check(ctx context.Context, f *environmentruntimepb.LifecycleFence) (*emptypb.Empty, error) {
+	if f.GetHolder() == "" || f.EnvironmentName == "" || f.ResourceVersion == "" || f.EnvironmentUid == "" || f.AssignmentGeneration == 0 {
+		return nil, status.Error(codes.InvalidArgument, "incomplete lifecycle fence")
+	}
+	key := client.ObjectKey{Namespace: a.namespace, Name: f.EnvironmentName}
+	sb, err := a.records.Get(ctx, key)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "cannot read lifecycle attempt")
+	}
+	route := sb.Status.RuntimeAssignment
+	if string(sb.UID) != f.EnvironmentUid || sb.ResourceVersion != f.ResourceVersion || route == nil ||
+		route.Admission != sandboxapi.RuntimeDraining || route.AcceptedBootID == "" || uint64(route.Generation) != f.AssignmentGeneration {
+		return nil, status.Error(codes.FailedPrecondition, "lifecycle assignment superseded")
+	}
+	if route.IncarnationUID != f.IncarnationUid || route.AcceptedBootID != f.AcceptedBootId {
+		return nil, status.Error(codes.FailedPrecondition, "Runtime binding changed")
+	}
+	switch f.Operation {
+	case environmentruntimepb.LifecycleFence_PREPARE, environmentruntimepb.LifecycleFence_RESUME:
+		attempt := sb.Status.FirecrackerSuspension
+		if attempt == nil || f.SuspensionGeneration <= 0 || attempt.Generation != f.SuspensionGeneration {
+			return nil, status.Error(codes.FailedPrecondition, "checkpoint generation changed")
+		}
+		if f.Operation == environmentruntimepb.LifecycleFence_PREPARE {
+			if attempt.Phase != sandboxapi.FirecrackerSuspendPreparing || !f.IfIdleSince.IsValid() || !attempt.IdleSince.Time.Equal(f.IfIdleSince.AsTime()) {
+				return nil, status.Error(codes.FailedPrecondition, "checkpoint preparation changed")
+			}
+		} else if attempt.Phase != sandboxapi.FirecrackerSuspendResuming || f.IfIdleSince != nil {
+			return nil, status.Error(codes.FailedPrecondition, "checkpoint not resuming")
+		}
+	case environmentruntimepb.LifecycleFence_QUIESCE:
+		if attempt := sb.Status.QuiesceAttempt; attempt == nil || attempt.RunnerPodUID != route.IncarnationUID {
+			return nil, status.Error(codes.FailedPrecondition, "no matching quiesce attempt")
+		}
+	default:
+		return nil, status.Error(codes.InvalidArgument, "unknown lifecycle operation")
+	}
+	var lease coordinationv1.Lease
+	key.Name = "agentplane-sandbox-controller"
+	if err := a.objects.Get(ctx, key, &lease); err != nil {
+		return nil, status.Error(codes.Unavailable, "cannot verify controller Lease")
+	}
+	spec := lease.Spec
+	if spec.HolderIdentity == nil || *spec.HolderIdentity != f.Holder || spec.RenewTime == nil ||
+		spec.LeaseDurationSeconds == nil || !time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
+		return nil, status.Error(codes.FailedPrecondition, "controller Lease changed or expired")
+	}
+	return &emptypb.Empty{}, nil
 }

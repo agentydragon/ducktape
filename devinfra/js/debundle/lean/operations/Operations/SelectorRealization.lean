@@ -254,21 +254,23 @@ def stage {ps entry} (initialized : GraphState.init ps entry input = .ok initial
     (covered : Covers sources excluded attempts run failed)
     (agree : Agrees (sources.map (·.chunk)) run.moves (operations mode run.steps.toList) plan.names.state)
     (kept : SelectorResolution.retained sources run.moves = true)
-    (tree : Readback) (actual : Except String Program) (read : actual = .ok plan.names.state.checked.program) :
+    (tree : Readback) (actual : Except String Program) (read : actual = .ok plan.names.state.checked.program)
+    (sites : input.standIns = [] → Except String (PLift (GraphRealization.Checked input initial plan.names.state tree))) :
     Except String (PLift (Staged sources excluded attempts run failed plan tree actual)) := do
   let intent := SelectorResolution.published initialized run plan.names agree kept read
   have exactLog := plan.evidence.exact
   have retained : plan.names.kept.toList = retainedEdits plan.rows := by
     rw [exactLog.2]
     rfl
-  if partialInput : input.standIns ≠ [] then
-    return ⟨⟨covered, intent, exactLog.1, retained, fun h => False.elim (partialInput h)⟩⟩
-  let ⟨physical⟩ ← GraphRealization.check input initial plan.names.state tree
-  let ⟨fresh⟩ ← checkFresh run.state
-  let ⟨routes⟩ ← checkRoutes scan (spelling plan.names.kept.toList) initial plan.names.state run.moves
-  have checked := evidence initialized covered agree kept physical fresh
-  return ⟨⟨covered, intent, exactLog.1, retained,
-    fun _ => ⟨read.trans physical.decoded.symm, checked, routes⟩⟩⟩
+  if full : input.standIns = [] then
+    let ⟨physical⟩ ← sites full
+    let ⟨fresh⟩ ← checkFresh run.state
+    let ⟨routes⟩ ← checkRoutes scan (spelling plan.names.kept.toList) initial plan.names.state run.moves
+    have checked := evidence initialized covered agree kept physical fresh
+    return ⟨⟨covered, intent, exactLog.1, retained,
+      fun _ => ⟨read.trans physical.decoded.symm, checked, routes⟩⟩⟩
+  else
+    return ⟨⟨covered, intent, exactLog.1, retained, fun h => False.elim (full h)⟩⟩
 
 /-- Full selector publication reinstalls the actual CLI decoder result,
 including in deployment mode, after an arbitrary subset of rename refusals. -/

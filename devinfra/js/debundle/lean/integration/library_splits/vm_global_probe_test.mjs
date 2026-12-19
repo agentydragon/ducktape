@@ -51,7 +51,18 @@ async function check(source, promises, expected, stop) {
   const moves = path.join(root, "move.json");
   const out = path.join(root, "out");
   writeFileSync(file, "const marker = 1; " + source);
-  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "marker.mjs", units: [0] }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      {
+        source: "entry.mjs",
+        target: "marker.mjs",
+        units: [0],
+        importOrder: [],
+        imports: { "entry.mjs": ["marker.mjs"] },
+      },
+    ])
+  );
 
   // Always recheck realm identities. A deliberate write in a rejection
   // fixture can invalidate absence. Endpoint samples alone miss temporary writes.
@@ -151,7 +162,12 @@ for (const [name, units] of [
   ["ordered", [0, 1]],
   ["advanced", [0, 2]],
 ]) {
-  writeFileSync(moves, JSON.stringify([{ source: "entry.mjs", target: "part.mjs", units }]));
+  writeFileSync(
+    moves,
+    JSON.stringify([
+      { source: "entry.mjs", target: "part.mjs", units, importOrder: [], imports: { "entry.mjs": ["part.mjs"] } },
+    ])
+  );
   const out = path.join(dir, name);
   const args = ["--reference-fresh-global", "__record", input, moves, out];
   const run = spawnSync(process.env.OPERATIONS, args, { encoding: "utf8" });

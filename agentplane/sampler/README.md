@@ -166,8 +166,8 @@ Deploy the sampler image before
 adding `actions` to its settings. Rollback removes client activation first, then receiver
 trust, before reverting images. Retain Action receipts and the additive attribution schema.
 
-Set `gateway.target` to the Environments Runtime proxy's fixed address, `environments.<namespace>.svc:8082`;
-each call names its environment by UID. Each Environments replica observes Runtimes independently, so the
+Set `gateway.target` to the standalone Runtime Gateway, `runtime-gateway.<namespace>.svc:8082`;
+each call names its environment by UID. Each Gateway replica watches assignments independently, so the
 load-balanced Service works with multiple replicas. A fixed
 `insecure_localtest_direct_executor.target` supports standalone fixtures without the proxy only
 when the target is a loopback IP address.
@@ -415,9 +415,8 @@ Gateway and History callers have no bearer option.
 
 - Gateway `central_sampler.tls` presents the Sessions role SVID and verifies the sampler server.
   The sampler's `gateway.tls` presents its own SVID and verifies the Gateway server for Executor calls.
-  The Environments Runtime proxy's `environment_service.runtime_proxy.executor_callers` allowlist authorizes
-  access to the same `Executor` API the Runner serves inside the Sandbox. Default empty settings preserve
-  native operation and do not enable the new transport.
+  The [Gateway method rules](../environments/runtimeproxy/server.go) authorize the Central Sampler
+  service SVID for the `Executor` API the Runner serves inside the Sandbox.
 - The sampler exports to History with `history_tls` configured
   with the History server URI, trust bundle, and central sampler client SVID. History explicitly
   grants the sampler service in its ingress policy; it retains the distinct executor

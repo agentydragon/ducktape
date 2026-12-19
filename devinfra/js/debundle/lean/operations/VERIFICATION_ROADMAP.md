@@ -29,6 +29,10 @@ machine agreement at every budget.
    public name and address pairs. [Lookup](../EsmSplit/CoreJS/EntryExports.lean)
    additionally needs unique public names to turn permutation into
    agreement on the address returned for every key.
+   The [display fixture](Operations/DisplayMoveTest.lean) consumes a saved
+   ordered machine family for a renamed live export. The [reply fixture](Operations/ReplyBranchTest.lean)
+   distinguishes the stale binding on a truthy reply and checks that a
+   throwing microtask leaves no successful observation.
 3. **Proof to remove.** [`MoveProof.holds`](Operations/LegacyHolds.lean)
    interprets the checked schedule. At [`all-outcomes`](../EsmSplit/CoreJS/LinkedBehavior.lean)
    the evaluator results agree in every admitted world, for every common
@@ -262,18 +266,22 @@ Moving past the multiplication must preserve
 `[area, before, posted, after] = [42, 10, 15, 15]`. Leaving `before` in the
 entry too would change its value to 15. Reject that layout.
 
-## What can be removed
+### Staged output checks
 
 - [Graph output](Operations/GraphOutput.lean) now shares preparation and
   name restoration. In [the live counter test](corpus_exports_test.mjs),
   check that the CLI and fixture publish identical entry and counter files.
   Declaring an empty request list for the entry must leave no output.
-  Next, share one verified readback indexed by the staged tree. Align the
-  original nodes, paths, profile, pinned files, stand-ins and receiver
-  premises before reusing a decode. Account for reported import writes
-  against the physical program, then use the checked result after resolving
-  stand-ins for reinstallation. Retain both physical and restored slot
-  checks: different printed names can restore to one original name.
+  The [selector checks](Operations/SelectorRealization.lean) now share
+  the staged decode. Audit `verifyDecode` and `checkSites` with
+  `graph_realization_axioms_test`. Keep `operations_selector_realization_test`
+  and `selector_bindings_test` for stale locations and spelling: distinct
+  printed names can restore to one original name. Recheck stand-in preview
+  and strict refusal with `static_graph_test`, and reinstallation with
+  `template_provider_first_test`.
+
+## What can be removed
+
 - A separate runtime replay for one successful modeled call adds no evidence
   once both sides have the same lookup function and post-drain state.
   In the [default export cases](corpus_exports_test.mjs), read the default,

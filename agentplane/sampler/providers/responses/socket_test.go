@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -40,7 +41,7 @@ func TestSocketFeedsProviderEventMetrics(t *testing.T) {
 		_, _, _ = conn.Read(t.Context())
 	}))
 	defer server.Close()
-	socket, err := DialSocket(t.Context(), server.Client(), server.URL, "", nil)
+	socket, err := DialSocket(t.Context(), server.Client(), server.URL, "", nil, 16)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +138,7 @@ func TestSocketInterruptsACancelledCall(t *testing.T) {
 				_, _, _ = conn.Read(t.Context())
 			}))
 			defer server.Close()
-			socket, err := DialSocket(t.Context(), server.Client(), server.URL, "", nil)
+			socket, err := DialSocket(t.Context(), server.Client(), server.URL, "", nil, 16)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,5 +165,66 @@ func TestSocketInterruptsACancelledCall(t *testing.T) {
 				t.Fatalf("next call answered by %q", id)
 			}
 		})
+	}
+}
+
+func TestSocketAnswersPingsBetweenCalls(t *testing.T) {
+	const completed = `{"type":"response.completed","response":{"id":"resp_fixture","status":"completed","output":[]}}`
+	pinged := make(chan error, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Errorf("accept WebSocket: %v", err)
+			return
+		}
+		defer conn.CloseNow()
+		// A pong reaches Ping only through a pending Read, so the server reads throughout too.
+		frames := make(chan struct{}, 2)
+		go func() {
+			defer close(frames)
+			for {
+				if _, _, err := conn.Read(t.Context()); err != nil {
+					return
+				}
+				frames <- struct{}{}
+			}
+		}()
+		answer := func() bool {
+			if _, open := <-frames; !open {
+				return false
+			}
+			return conn.Write(t.Context(), websocket.MessageText, []byte(completed)) == nil
+		}
+		if !answer() {
+			return
+		}
+		// Between calls, as LiteLLM's server pings an open socket every 20 seconds.
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		pinged <- conn.Ping(ctx)
+		if !answer() {
+			return
+		}
+		for range frames {
+		}
+	}))
+	defer server.Close()
+	socket, err := DialSocket(t.Context(), server.Client(), server.URL, "", nil, 16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer socket.Close()
+	sample := func() error {
+		_, err := socket.Sample(t.Context(), []byte("{}"), DialectStandard, &providertest.EvidenceRecorder{}, protocol.ProviderHooks{})
+		return err
+	}
+	if err := sample(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-pinged; err != nil {
+		t.Fatalf("ping between calls: %v", err)
+	}
+	if err := sample(); err != nil {
+		t.Fatalf("call after the ping: %v", err)
 	}
 }
