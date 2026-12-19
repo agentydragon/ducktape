@@ -300,3 +300,16 @@ func TestShadowExcludesActiveController(t *testing.T) {
 		t.Fatalf("expected conflicting mode error, got %v", err)
 	}
 }
+
+func TestManagementOnlyExcludesReconciliation(t *testing.T) {
+	t.Setenv("AGENTPLANE_ENVIRONMENTS_CONFIG_FILE", "")
+	const api = "embed_environment_api_only: true\n"
+	if _, err := loadTestConfig(t, requiredFile+api); err == nil || !strings.Contains(err.Error(), "AGENTPLANE_ENVIRONMENTS_CONFIG_FILE") {
+		t.Fatalf("API mode must load the Environment listener settings: %v", err)
+	}
+	for _, mode := range []string{"embed_environments: true", "environment_shadow: {interval: 30s, page_size: 10}"} {
+		if _, err := loadTestConfig(t, requiredFile+api+mode+"\n"); err == nil || err.Error() != "invalid Runner Gateway settings" {
+			t.Fatalf("expected conflicting mode %s to fail validation: %v", mode, err)
+		}
+	}
+}

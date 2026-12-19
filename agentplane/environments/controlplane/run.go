@@ -36,6 +36,18 @@ import (
 
 // Run serves until ctx is canceled or the manager fails. The caller owns signals and telemetry.
 func (c Config) Run(ctx context.Context) error {
+	return c.run(ctx, true)
+}
+
+// RunAPI serves management RPCs without competing for the controller Lease.
+func (c Config) RunAPI(ctx context.Context) error {
+	if c.settings.EnvironmentService == nil {
+		return fmt.Errorf("API-only mode requires environment_service")
+	}
+	return c.run(ctx, false)
+}
+
+func (c Config) run(ctx context.Context, reconcile bool) error {
 	s := c.settings
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
@@ -55,72 +67,44 @@ func (c Config) Run(ctx context.Context) error {
 		return err
 	}
 	restConfig.WrapTransport = observability.WrapHTTPTransport(restConfig.WrapTransport)
-	kubeVirt, err := servesKubeVirt(restConfig)
-	if err != nil {
-		return err
-	}
-	if !kubeVirt {
-		ctrl.Log.WithName("sandbox-controller").Info("KubeVirt's API is not served: VM Sandboxes stay unready")
-	}
-	byObject, err := sandboxcontroller.CacheByObject(kubeVirt)
-	if err != nil {
-		return err
-	}
-	clientset, err := kubernetes.NewForConfig(restConfig)
-	if err != nil {
-		return err
-	}
-	// Use a fresh identity per process, including restarts in the same Pod.
-	leases := clientset.CoordinationV1()
-	lock := &resourcelock.LeaseLock{
-		LeaseMeta: metav1.ObjectMeta{Name: "agentplane-sandbox-controller", Namespace: s.GetNamespace()},
-		Client:    leases, LockConfig: resourcelock.ResourceLockConfig{Identity: rand.Text()},
-	}
-	checkLeader := func(ctx context.Context) error {
-		// A separate live GET avoids the manager cache and the lock's mutable last read.
-		lease, err := leases.Leases(lock.LeaseMeta.Namespace).Get(ctx, lock.LeaseMeta.Name, metav1.GetOptions{})
-		if err != nil {
-			return err
-		}
-		spec := lease.Spec
-		if spec.HolderIdentity == nil || *spec.HolderIdentity != lock.Identity() ||
-			spec.RenewTime == nil || spec.LeaseDurationSeconds == nil ||
-			!time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
-			return fmt.Errorf("controller no longer holds the Runtime lifecycle lease")
-		}
-		return ctx.Err()
-	}
-	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
+	options := ctrl.Options{
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: s.GetMetricsBindAddress()},
 		HealthProbeBindAddress: s.GetHealthProbeBindAddress(),
-		// Replicas take turns: only the Lease holder reconciles.
-		LeaderElection:                      true,
-		LeaderElectionResourceLockInterface: lock,
-		Cache: cache.Options{
-			DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
-			ByObject:          byObject,
-		},
-	})
-	if err != nil {
-		return err
 	}
-	gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
-	var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
-	var suspender sandboxcontroller.RuntimeSuspender = runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
-	watcher := runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}
-	if target := s.GetLifecycleGatewayTarget(); target != "" {
-		gateway, err := runtimecontrol.NewLifecycleGateway(target, gatewayTLS, lock.Identity())
+	var clientset *kubernetes.Clientset
+	var kubeVirt bool
+	var lock *resourcelock.LeaseLock
+	if reconcile {
+		kubeVirt, err = servesKubeVirt(restConfig)
 		if err != nil {
 			return err
 		}
-		defer gateway.Close()
-		quiescer = gateway
-		suspender = gateway
-		watcher.Gateway = gateway
+		if !kubeVirt {
+			ctrl.Log.WithName("sandbox-controller").Info("KubeVirt's API is not served: VM Sandboxes stay unready")
+		}
+		byObject, err := sandboxcontroller.CacheByObject(kubeVirt)
+		if err != nil {
+			return err
+		}
+		clientset, err = kubernetes.NewForConfig(restConfig)
+		if err != nil {
+			return err
+		}
+		// Use a fresh identity per process, including restarts in the same Pod.
+		lock = &resourcelock.LeaseLock{
+			LeaseMeta: metav1.ObjectMeta{Name: "agentplane-sandbox-controller", Namespace: s.GetNamespace()},
+			Client:    clientset.CoordinationV1(), LockConfig: resourcelock.ResourceLockConfig{Identity: rand.Text()},
+		}
+		options.LeaderElection = true
+		options.LeaderElectionResourceLockInterface = lock
+		options.Cache = cache.Options{
+			DefaultNamespaces: map[string]cache.Config{s.GetNamespace(): {}},
+			ByObject:          byObject,
+		}
 	}
-	states := sandboxcontroller.NewRuntimeStates(watcher, time.Now)
-	if err := mgr.Add(states); err != nil {
+	mgr, err := ctrl.NewManager(restConfig, options)
+	if err != nil {
 		return err
 	}
 	policyClient, identities, stopIdentities, err := identitycache.Connect(ctx, identitycache.PeerFromConfig(s.GetPolicyService()), identitycache.StandardGrace)
@@ -147,15 +131,50 @@ func (c Config) Run(ctx context.Context) error {
 	if err := records.Listen(ctx); err != nil {
 		return err
 	}
-	reconciler := &sandboxcontroller.Reconciler{
-		Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
-		CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
-		FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
-		Suspender:         suspender,
-		Templates:         records, Rows: records,
-	}
-	if err := reconciler.SetupWithManager(mgr); err != nil {
-		return err
+	if reconcile {
+		leases := clientset.CoordinationV1()
+		checkLeader := func(ctx context.Context) error {
+			// A separate live GET avoids the manager cache and the lock's mutable last read.
+			lease, err := leases.Leases(lock.LeaseMeta.Namespace).Get(ctx, lock.LeaseMeta.Name, metav1.GetOptions{})
+			if err != nil {
+				return err
+			}
+			spec := lease.Spec
+			if spec.HolderIdentity == nil || *spec.HolderIdentity != lock.Identity() ||
+				spec.RenewTime == nil || spec.LeaseDurationSeconds == nil ||
+				!time.Now().Before(spec.RenewTime.Add(time.Duration(*spec.LeaseDurationSeconds)*time.Second)) {
+				return fmt.Errorf("controller no longer holds the Runtime lifecycle lease")
+			}
+			return ctx.Err()
+		}
+		gatewayTLS := peertls.ClientTLSFromConfig(s.GetRunnerGatewayTls())
+		var quiescer sandboxcontroller.Quiescer = runtimecontrol.GatewayQuiescer{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+		var suspender sandboxcontroller.RuntimeSuspender = runtimecontrol.GatewaySuspender{Target: s.GetRunnerGatewayTarget(), TLS: gatewayTLS}
+		watcher := runtimecontrol.RuntimeWatcher{Security: peertls.SecurityFromConfig(s.GetRunnerSecurity())}
+		if target := s.GetLifecycleGatewayTarget(); target != "" {
+			gateway, err := runtimecontrol.NewLifecycleGateway(target, gatewayTLS, lock.Identity())
+			if err != nil {
+				return err
+			}
+			defer gateway.Close()
+			quiescer = gateway
+			suspender = gateway
+			watcher.Gateway = gateway
+		}
+		states := sandboxcontroller.NewRuntimeStates(watcher, time.Now)
+		if err := mgr.Add(states); err != nil {
+			return err
+		}
+		reconciler := &sandboxcontroller.Reconciler{
+			Kube: sandboxcontroller.NewKubernetesBackend(mgr.GetClient(), mgr.GetAPIReader(), kubeVirt), Namespace: s.GetNamespace(),
+			CheckLeader: checkLeader, Quiescer: quiescer, States: states, Credentials: credentials, Identities: identities, Claims: claims, Now: time.Now,
+			FirecrackerStatus: sandboxcontroller.PodProxyFirecrackerStatusReader{Client: clientset},
+			Suspender:         suspender,
+			Templates:         records, Rows: records,
+		}
+		if err := reconciler.SetupWithManager(mgr); err != nil {
+			return err
+		}
 	}
 	if err := mgr.AddHealthzCheck("ping", healthz.Ping); err != nil {
 		return err

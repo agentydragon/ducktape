@@ -17,6 +17,14 @@ message Settings {
   // Omit for existing standalone Dispatcher replicas.
   bool embed_environments = 33;
 
+  // Serve the Environment API while the standalone controller owns reconciliation.
+  bool embed_environment_api_only = 35;
+  option (buf.validate.message).cel = {
+    id: "settings.environment_api_only"
+    message: "choose one of environment_shadow, embed_environment_api_only or embed_environments"
+    expression: "!this.embed_environment_api_only || (!this.embed_environments && !has(this.environment_shadow))"
+  };
+
   // Compare workload intent with live Kubernetes resources without taking ownership.
   EnvironmentShadow environment_shadow = 34;
   option (buf.validate.message).cel = {

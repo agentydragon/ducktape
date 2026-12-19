@@ -88,19 +88,26 @@ workloads alongside positive tests for approved Pod and virtualization templates
 Run the new reconciler read-only. Compare intended actions against live resources,
 finalizers, UID pins and teardown deadlines. Require zero unintended replacements.
 
-**Dispatcher modes (opt-in).** Omit both settings on existing replicas. For an isolated
-canary, set `environment_shadow: {interval: 30s, page_size: 50}` in Sessions settings.
-Supply `AGENTPLANE_ENVIRONMENTS_DATABASE_URL` for a SELECT-only role on the migrated
-Environments database. Allow API discovery and namespace-scoped workload and PVC reads.
-The scan does not join the controller election, run Environment migrations, issue credentials
-or call Runtimes. Check for complete scans and compare reported revisions, incarnation
-UIDs and potential replacements against the live writer. Reads are not atomic. Investigate
-incomplete scans, pin changes and teardown separately; compare child finalizers and
-deadlines before moving ownership. A clean scan alone does not exercise lifecycle gates.
+**Dispatcher modes (opt-in).** The staging canary runs the Sessions image with
+`--environment-shadow-only` and a dedicated ServiceAccount. Before enabling the
+Deployment, verify the image includes this flag and the reader grant Job completed.
+Only the observer receives the SELECT-only Environments URL. It has no Dispatcher
+database credential or RPC listener. It scans immediately and waits a minute between
+scans. Inspect the `environment-shadow` logs for complete scans, failed observations,
+incarnation changes, and proposed replacements. Compare revisions with the elected
+writer; reads are not atomic. Investigate teardown finalizers and deadlines separately.
+Roll back by removing the canary Deployment before revoking its access.
 
-The mutually exclusive `embed_environments: true` starts the real management listener
-and elected reconciler. It needs the standalone Environments settings file and database
-Secret, distinct bind addresses, the controller identity and matching workload namespace.
+Serving replicas may instead select one of three mutually exclusive settings:
+
+- `environment_shadow` runs scans alongside Sessions.
+- `embed_environment_api_only: true` serves management without entering the
+  reconciliation election. This API can write records and runs Environment migrations.
+- `embed_environments: true` also enables the elected reconciler.
+
+Both API modes require the Environments settings and database Secret, distinct
+bind addresses, controller identity and matching workload namespace. Only the last
+mode takes part in reconciliation.
 Keep it disabled until the ownership transfer is rehearsed. Session and Environment
 migrations still use separate databases. The Runtime Gateway remains standalone.
 
