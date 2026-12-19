@@ -503,23 +503,21 @@ func TestIngestMakesTheAppsActiveSourcesDueAndLeavesOthersAlone(t *testing.T) {
 	source := g.source(githubmodel.PullRequestSubject{Number: 7})
 	idle := g.follow(t, source)
 	backedOff := g.followIn(t, "backed-off", source)
-	cancelled := g.followIn(t, "cancelled", source)
 	expired := g.followIn(t, "expired", source)
 	otherApp := newGitHubFixtureAt(t, g.databaseURL)
 	foreign := otherApp.follow(t, source)
 
-	postgres.Exec(t, g.db, `UPDATE subscription SET cancelled = true WHERE id = $1`, cancelled.ID)
 	postgres.Exec(t, g.db, `UPDATE subscription SET expires_at = now() - interval '1 minute' WHERE id = $1`, expired.ID)
 	postgres.Exec(t, g.db, `
 		UPDATE subscription SET error = 'rate limited', error_kind = 'rate_limited', error_since = now(), error_observed_at = now(),
 			next_attempt = now() + interval '1 hour' WHERE id = $1`, backedOff.ID)
 	later := time.Now().Add(24 * time.Hour)
-	for _, sub := range []githubSubscription{idle, cancelled, expired} {
+	for _, sub := range []githubSubscription{idle, expired} {
 		postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, sub.ID, later)
 	}
 	postgres.Exec(t, g.db, `UPDATE subscription SET next_attempt = $2 WHERE id = $1`, foreign.ID, later)
 	backoff := g.wakeState(t, backedOff).nextAttempt
-	unaffected := map[string]githubSubscription{"cancelled": cancelled, "expired": expired, "another App's": foreign}
+	unaffected := map[string]githubSubscription{"expired": expired, "another App's": foreign}
 	was := map[string]wakeState{}
 	for name, sub := range unaffected {
 		was[name] = g.wakeState(t, sub)

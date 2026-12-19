@@ -37,7 +37,7 @@ a fresh schema or adds branch observations to version 35 without copying rows. T
 for both parent tables and two valid, ready delivery matching indexes before adding the new tables. See [deployment](../README.md#running-and-deployment).
 
 A source claim leases the due subscription itself (`claim`, `claim_until`), and every fenced write locks that
-row. Subscriptions carry their owner Identity, and Session-level changes take a per-Session advisory lock.
+row. Subscriptions carry their owner Identity, and following a watch takes a per-watch advisory lock.
 Subscription `creation_proto` remains a binary protobuf snapshot. GitHub matches compact receipt facts.
 Matching skips older receipts whose fact is JSON null. Their normal retention policy still applies.
 

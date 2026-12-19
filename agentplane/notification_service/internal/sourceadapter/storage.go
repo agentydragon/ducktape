@@ -18,13 +18,14 @@ const (
 	githubProvider  = "github"
 )
 
-// PrepareSubscription validates the creation and its authorization before
+// PrepareSubscription validates the creation of subscription id and its authorization before
 // taking any locks. Even a replay requires matching authorization.
-func PrepareSubscription(creation Subscribe, authorization Authorization) (PreparedSubscription, error) {
+func PrepareSubscription(id uuid.UUID, creation Subscribe, authorization Authorization) (PreparedSubscription, error) {
 	if err := creation.Validate(); err != nil {
 		return PreparedSubscription{}, err
 	}
-	stored := &storagepb.SubscriptionCreation{SessionId: creation.SessionID, LifetimeDays: creation.LifetimeDays}
+	// The previous release requires session_id. See the CLEANUP at watchrow.Insert.
+	stored := &storagepb.SubscriptionCreation{SessionId: "dispatcher:" + id.String(), LifetimeDays: creation.LifetimeDays}
 	var prepared PreparedSubscription
 	switch source := creation.Source.(type) {
 	case ActionsSource:
@@ -67,15 +68,12 @@ func PrepareSubscription(creation Subscribe, authorization Authorization) (Prepa
 	return prepared, nil
 }
 
-func decodeSubscriptionCreation(data []byte, idempotencyKey, provider string) (Subscribe, error) {
+func decodeSubscriptionCreation(data []byte, provider string) (Subscribe, error) {
 	var stored storagepb.SubscriptionCreation
 	if err := proto.Unmarshal(data, &stored); err != nil {
 		return Subscribe{}, err
 	}
-	creation := Subscribe{
-		SessionID: stored.GetSessionId(), IdempotencyKey: idempotencyKey,
-		LifetimeDays: stored.GetLifetimeDays(),
-	}
+	creation := Subscribe{LifetimeDays: stored.GetLifetimeDays()}
 	var storedProvider string
 	switch source := stored.GetSource().(type) {
 	case *storagepb.SubscriptionCreation_Actions:
@@ -108,8 +106,8 @@ func decodeSubscriptionCreation(data []byte, idempotencyKey, provider string) (S
 }
 
 // DecodeStoredSubscriptionCreation checks the relational discriminator against the typed protobuf.
-func DecodeStoredSubscriptionCreation(id uuid.UUID, typed []byte, provider, idempotencyKey string) (Subscribe, error) {
-	creation, err := decodeSubscriptionCreation(typed, idempotencyKey, provider)
+func DecodeStoredSubscriptionCreation(id uuid.UUID, typed []byte, provider string) (Subscribe, error) {
+	creation, err := decodeSubscriptionCreation(typed, provider)
 	if err != nil {
 		return Subscribe{}, fmt.Errorf("subscription %s typed creation: %w", id, err)
 	}

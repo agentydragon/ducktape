@@ -70,7 +70,7 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 			CROSS JOIN LATERAL (SELECT EXISTS (
 				SELECT 1 FROM direct d WHERE (d."RepositoryID", d."Kind", d."Key") =
 					(s.github_repository_id, s.github_subject_kind, s.github_subject_key)) AS named) link
-			WHERE s.github_app_id = $1 AND NOT s.cancelled AND s.expires_at > now()
+			WHERE s.github_app_id = $1 AND s.expires_at > now()
 				AND ($3 OR link.named
 				OR EXISTS (
 					SELECT 1 FROM revisions h
@@ -92,7 +92,7 @@ func (a Adapter) Publish(ctx context.Context, tx transaction.Tx, appID int64, ch
 					OR (c.named AND cardinality(s.github_ci_events) > 0)
 				ELSE c.id IS NOT NULL END AS candidate
 			FROM subscription s LEFT JOIN candidates c ON c.id = s.id
-			WHERE s.github_app_id = $1 AND NOT s.cancelled AND s.expires_at > now()
+			WHERE s.github_app_id = $1 AND s.expires_at > now()
 				AND ($4 <> 'targeted' OR c.id IS NOT NULL)
 			ORDER BY s.id FOR UPDATE OF s
 		), woken AS (

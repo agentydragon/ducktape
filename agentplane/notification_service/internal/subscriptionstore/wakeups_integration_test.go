@@ -28,12 +28,3 @@ func TestFollowingANewWatchWakesWorkersAndARepeatDoesNot(t *testing.T) {
 		}
 	})
 }
-
-func TestSubscriptionChangesWakeSessionWatchers(t *testing.T) {
-	f := newFixture(t)
-	observe := testwakeups.Observe(t, f.db, integrationDatabase.URL, wakeup.SubscriptionChannel)
-
-	if !observe(func() { f.follow(t, actionsSource()) })[wakeup.SubscriptionChannel] {
-		t.Error("creating a subscription did not wake the Session watchers")
-	}
-}

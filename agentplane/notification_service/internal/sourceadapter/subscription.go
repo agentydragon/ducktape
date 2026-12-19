@@ -1,8 +1,6 @@
 package sourceadapter
 
 import (
-	"errors"
-
 	githubmodel "github.com/agentydragon/ducktape/agentplane/notification_service/internal/sources/github/model" // Distinguishes GitHub-owned types from common notification model types.
 	"github.com/agentydragon/ducktape/agentplane/notification_service/model"
 )
@@ -25,20 +23,12 @@ func WrapGitHubSource(value githubmodel.Source) GitHubSource    { return GitHubS
 
 // Subscribe holds the immutable creation parameters stored with a subscription.
 type Subscribe struct {
-	SessionID      string
-	IdempotencyKey string
-	Source         Source
-	LifetimeDays   int64
+	Source       Source
+	LifetimeDays int64
 }
 
 // Validate checks common creation fields and delegates source-owned validation.
 func (s Subscribe) Validate() error {
-	if err := errors.Join(
-		model.CheckText("session_id", s.SessionID, 1, 200),
-		model.CheckText("idempotency_key", s.IdempotencyKey, 1, 200),
-	); err != nil {
-		return err
-	}
 	if s.LifetimeDays < 1 || s.LifetimeDays > 30 {
 		return model.Invalid("lifetime_days must be 1 to 30")
 	}

@@ -216,9 +216,7 @@ func matchingEventFamily(filters []githubmodel.EventFilter) transaction.EventFam
 // Recording is the outcome of matching a GitHub subscription, to be recorded under the worker's claim.
 type Recording struct {
 	SubscriptionID uuid.UUID
-	// Version and Generation are the subscription's when it was read. A subscription that moved on, by a
-	// cancellation, a renewal or ingress since, is not recorded over.
-	Version    int64
+	// Generation is the subscription's when it was read. Ingress since moves it on.
 	Generation int64
 	Matched    []Delivery
 	Filters    []githubmodel.EventFilter
@@ -234,7 +232,7 @@ type Recording struct {
 
 // recordingCheck is what a Recording is checked against: the subscription and the grants it was read under.
 type recordingCheck struct {
-	// skip says the subscription was cancelled, expired or changed, so there is nothing to do for it. Otherwise
+	// skip says the subscription expired, so there is nothing to do for it. Otherwise
 	// current says the access fence and the subject refresh still hold, so the recording may be written.
 	current, skip   bool
 	shadowCandidate sql.NullBool
@@ -250,15 +248,13 @@ func (recording Recording) lockAndCheckTx(ctx context.Context, tx transaction.Tx
 
 // checkTx runs under the GitHub lock before appending, before checkpointing and after scheduling.
 func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim subscriptionstore.Claim) (recordingCheck, error) {
-	var cancelled bool
-	var version int64
 	var check recordingCheck
 	var expiresAt time.Time
 	var binding githubstate.AccessKey
 	err := subscriptionstore.FenceClaimRow(ctx, tx, claim,
-		"cancelled", "version", "generation", "expires_at", "github_shadow_candidate",
+		"generation", "expires_at", "github_shadow_candidate",
 		"github_app_id", "github_installation_id", "github_repository_id").Scan(
-		&cancelled, &version, &check.generation, &expiresAt, &check.shadowCandidate,
+		&check.generation, &expiresAt, &check.shadowCandidate,
 		&binding.AppID, &binding.InstallationID, &binding.RepositoryID)
 	if errors.Is(err, subscriptionstore.ErrClaimLost) {
 		return recordingCheck{}, err
@@ -269,7 +265,7 @@ func (recording Recording) checkTx(ctx context.Context, tx transaction.Tx, claim
 	if recording.SubscriptionID != claim.SubscriptionID {
 		return recordingCheck{}, fmt.Errorf("recording for subscription %s under the claim of %s", recording.SubscriptionID, claim.SubscriptionID)
 	}
-	if cancelled || version != recording.Version || !expiresAt.After(now()) {
+	if !expiresAt.After(now()) {
 		check.skip = true
 		return check, nil
 	}
@@ -308,7 +304,7 @@ func (c *Coordinator) Record(ctx context.Context, claim subscriptionstore.Claim,
 			entries = append(entries, entry{key: delivery.Event.SourceEventKey(), payload: delivery.Fact})
 		}
 		for _, e := range append(entries, pending.entries...) {
-			if err := mailbox.Append(ctx, c.mailbox, claim.SessionID, mailbox.Event{
+			if err := mailbox.Append(ctx, c.mailbox, mailbox.Event{
 				Provider:       "github",
 				SourceEventKey: e.key,
 				SubscriptionID: recording.SubscriptionID,

@@ -61,8 +61,8 @@ func (p *Provider) RegisterPRRefreshMetrics(meter metric.Meter) (metric.Registra
 	}, outstanding, oldestSuccess, withoutSuccess)
 }
 
-func selectedPRResources(id uuid.UUID, encoded []byte, idempotencyKey string) (map[githubmodel.EventName]bool, error) {
-	creation, err := sourceadapter.DecodeStoredSubscriptionCreation(id, encoded, "github", idempotencyKey)
+func selectedPRResources(id uuid.UUID, encoded []byte) (map[githubmodel.EventName]bool, error) {
+	creation, err := sourceadapter.DecodeStoredSubscriptionCreation(id, encoded, "github")
 	if err != nil {
 		return nil, err
 	}

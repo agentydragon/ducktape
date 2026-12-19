@@ -10,10 +10,10 @@ import (
 )
 
 // ScheduleIdleBranches repairs old idle subscriptions, including those an older replica left unscheduled
-// during a rolling upgrade. It does not shorten an explicit retry or schedule a cancelled subscription.
+// during a rolling upgrade. It does not shorten an explicit retry or schedule an expired subscription.
 func (c *Coordinator) ScheduleIdleBranches(ctx context.Context, cutoff time.Time) error {
 	return c.scheduleIdle(ctx, `WITH due AS (
-		SELECT id FROM subscription WHERE github_subject_kind = 'branch' AND NOT cancelled
+		SELECT id FROM subscription WHERE github_subject_kind = 'branch'
 		AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
 		AND (last_success_at IS NULL OR last_success_at <= $1)
 		ORDER BY last_success_at NULLS FIRST, id LIMIT 100 FOR UPDATE SKIP LOCKED
@@ -26,7 +26,7 @@ func (c *Coordinator) ScheduleIdleBranches(ctx context.Context, cutoff time.Time
 func (c *Coordinator) ScheduleIdlePullRequests(ctx context.Context, appID int64, interval time.Duration) error {
 	return c.scheduleIdle(ctx, `WITH idle AS (
 		SELECT id FROM subscription WHERE github_app_id = $1 AND github_subject_kind = 'pull_request'
-			AND NOT cancelled AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
+			AND expires_at > now() AND next_attempt IS NULL AND error IS NULL
 			AND (claim_until IS NULL OR claim_until <= now())
 		ORDER BY last_success_at NULLS FIRST, id LIMIT 100 FOR UPDATE SKIP LOCKED
 	) UPDATE subscription SET next_attempt = now() + make_interval(secs => random() * $2)
