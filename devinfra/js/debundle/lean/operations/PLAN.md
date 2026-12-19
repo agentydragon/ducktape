@@ -47,15 +47,26 @@ and display. [ALGORITHM.md](ALGORITHM.md) states the obligations;
 <a id="stage-c"></a>
 
 **C · Semantic contract · Semantics owner · Partial.** The
-[linked contract](Operations/FixedLayoutContract.lean) derives evaluator
-`all-outcomes`. Normal machine startup needs separate evidence.
-`SameExports` compares the selected entry's live export cells.
-`PreservesPublicExports` covers resolved names and cells of each original
-module. Neither check proves startup from another entry.
-See the [ordered machine fixture](Operations/OrderedAliasTest.lean) and
-[live alias and snapshot](corpus_exports_test.mjs).
-Agree on the [machine contract](ALGORITHM.md#contract) and record
-which callers still need recursive results before changing any promise.
+[current SPEC](../SPEC.md#acceptance) requires `Preserves` against the
+original program for every accepted layout in every world satisfying
+the host profile. Strict publication needs
+[synchronous `all-outcomes`](../../SPEC.md#goal-verified-debundling-of-real-bundles)
+at every evaluator bound **and** [normal machine startup](../SPEC.md#what-success-must-mean)
+in an admitted world. [Ordered startup](Operations/StartupTransfer.lean)
+uses `saved.machine` at reference fuel. The stronger
+[machine gate](ALGORITHM.md#contract) remains experimental.
+
+`SameExports` compares the selected entry's live cells.
+`PreservesPublicExports` covers resolved names and cells of every original
+module. [InstalledExact.observe](Operations/InstalledExact.lean) transfers
+a live-cell observation before draining jobs. None proves startup from
+another entry.
+
+The alias and FIFO fixtures below use saved machine evidence. The
+[scalar reorder](https://github.com/agentydragon/ducktape/pull/26573)
+is a separate proposal. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
+can also prove both full schedules exhaust their budget, including for
+simple lexical blocks with a valid allocation region.
 
 <a id="stage-r"></a>
 
@@ -72,10 +83,11 @@ entry (`e2478dfe…`). The author supplied these [exact rows](ALGORITHM.md#repre
 
 The [strict run](https://app.buildbuddy.io/invocation/06d4a457-4073-4d0e-932c-c72636aca017)
 published all four files. Node checked export names, constructor identities
-and source locations. Separately, the [fixed machine test](https://app.buildbuddy.io/invocation/0559e721-163b-436d-a8a7-3b09473655f0)
-at `25ee774142313b9507a2af47f085c22b640813b9` checked the reinstalled
-files. The active order agrees despite the shift of units 22 and 23.
-This is evidence for the ordered case, not a production replacement.
+and source locations. The [Acorn test](../integration/library_splits/AcornMachine.lean)
+reconstructs the ordered proof for the same four files Node imports.
+Despite the shift of units 22 and 23, the reinstalled program matches the
+source through the drain at every display and fuel in every admitted
+ECMAScript world. This check runs outside the CLI verdict.
 
 **Why setup comes first.** Leaving setup in the entry with requests
 `[whitespace, location]` runs unit 35 before 29. This [three-file preview](https://app.buildbuddy.io/invocation/865f6fe1-c951-400f-878e-75ca2e4f4178)
@@ -139,31 +151,35 @@ Refuse missing evidence on the fixed order.
 <a id="stage-d"></a>
 
 **D · Retire superseded paths in the candidate · Checker maintainer · Blocked on E and O.**
-For each [proof and caller](PROOF_INVENTORY.md), record the old claim,
-replacement theorem and test, or an approved contract change. Close
-these gaps **before** migrating production:
+The [registration fixture](Operations/RegistrationFrameTest.lean) now
+uses machine readback directly. Its [dependency check](BUILD.bazel) excludes
+`LegacyHolds`. The [registration](Operations/RegistrationReadback.lean)
+and [staged layout](Operations/StagedLayout.lean) audits remain separate.
 
-1. Replace recursive [Eval](../EsmSplit/CoreJS/Eval.lean) laws in
-   `FixedLayout.Exact`, `CommonValidator` cuts, [saved schedules](Operations/InstalledExactLegacy.lean)
-   and [test-only move proofs](Operations/LegacyHolds.lean). These are proof
-   obligations, not a second CLI startup run. Exact machine equality
-   implies machine `endings` and `upToStop` by `Suspending.Equivalent.of_runs`.
-   It does not establish the recursive evaluator's synchronous results,
-   fuel behavior or weaker observations.
-   Prove each required bridge or explicitly revise SPEC and its callers.
-   Remove duplicate row proofs, scripts and fallback checks. A startup
-   transfer at one budget cannot replace all-bound equality.
+1. [`legacy_holds_axioms_test`](BUILD.bazel) requires `MoveProof.holds`.
+   [`operations_axioms_test`](../BUILD.bazel) also requires `CheckedLayout.holds`
+   and [`GraphState.preservesBaseline`](Operations/LegacyHolds.lean).
+   The ordered case uses `OrderedLinks.equalRuns` for the
+   [batch guarantee](README.md#batches). [Display transfer](Operations/DisplayTransfer.lean)
+   and [missed replies](Operations/MissedReply.lean) call `equalRuns` independently.
+   Keep the evaluator proofs in `FixedLayout.Exact`, `CommonValidator` cuts
+   and [saved schedules](Operations/InstalledExactLegacy.lean). For each
+   [claim](PROOF_INVENTORY.md), record a proved bridge and regression
+   test or an explicit, approved revision of SPEC and its callers before
+   deletion. Machine equality implies machine `endings` and `upToStop`
+   but cannot establish the synchronous evaluator guarantees on its own.
 2. Audit executable, proof and build dependencies through startup,
    diagnostics and publication. Remove recursive execution. Verify that no
    non-suspending or shared program runner remains. The current [frame loop](../EsmSplit/CoreJS/Machine.lean)
    already suspends. Keep shared primitives. Require instrumented runs
    to erase to that loop. Test zero and one tick, empty versus inert rows, await
    resumption, a throw with pending jobs, FIFO enqueue and callback errors.
-3. Exercise explicit [machine preview](ALGORITHM.md#publication) on
-   weak-only layouts. Projecting exact equality alone loses that coverage.
-   Check [WeakMap](retained_requests_test.mjs), revoked host reads and
-   the final display. Require [axiom and dependency audits](VERIFICATION_ROADMAP.md#recheck-after-a-change)
-   and strict refusal without output.
+3. The [WeakMap regression](Operations/RetainedSelectionTest.lean) proves
+   machine `upToStop` under `[.ecmascript]` for the inspected installed pair
+   with explicit entry requests. It covers neither reread files nor equality
+   at every small budget. [Preview](retained_requests_test.mjs) accepts
+   the weak offer; strict mode refuses without output. Check revoked host
+   reads and the final display. Require [axiom and dependency audits](VERIFICATION_ROADMAP.md#recheck-after-a-change).
 
 <a id="stage-m"></a>
 
@@ -180,11 +196,20 @@ Block unexplained differences. Ship one checker with no retry on failure.
 
 ## After startup: a stateful caller
 
-Start proof work with **V, S and A**: ordered machine evidence,
-unique live export lookup on the reinstalled pair and a common normal
-post-drain state. Only the production claim waits for **M**. Use [one machine throughout](ALGORITHM.md#after-drain).
-Each step needs a witnessed source observation and a matching successor
-before it can justify the next step.
+**Test evidence.** [MachineClient.installed](Operations/MachineClient.lean)
+transfers the same finite modeled client given certified readback and
+reinstallation, a common normal post-drain state (`StartupAt`) at the
+chosen world, display and bound, and unique resolved export names on an
+original module. Equality includes the successor state when present.
+It does not guarantee progress.
+The [reinstalled split](Operations/OrderedPublicationTest.lean) checks
+one live alias (0 → 1 → 2), a snapshot that stays at 0 and a thrown
+object returned by a later call. Engine diagnostics bypass the handler.
+
+**Remaining sequence.** Use **V, S and A** on the same pair.
+The [two-alias and Node experiment](https://github.com/agentydragon/ducktape/pull/26574)
+is a separate proposal. Require source progress and matching successors
+at each step. The production claim also waits for **M**.
 
 1. **L · Read.** Resolve two live aliases of a mutable export and retain a
    callable. Check the shared cell and callable identity. Keep a snapshot
