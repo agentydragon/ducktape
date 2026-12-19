@@ -1,7 +1,8 @@
 module
 
-public import EsmSplit.CoreJS.Machine
-public import EsmSplit.CoreJS.Frame
+public import EsmSplit.CoreJS.MachineArgumentFrame
+import EsmSplit.CoreJS.StableIntrinsicDescriptor
+import EsmSplit.CoreJS.MachineExpression
 
 @[expose] public section
 
@@ -76,6 +77,43 @@ theorem Machine.constructSet_keeps (fuel : Nat) (args : List Val) {base s : Stat
       change (constructPrimitiveSet input s).Keeps base
       exact keeps_bind ((inert_setEntries input).keeps hb) (fun entries _ _ ext =>
         allocated { collectionObject .set with kind := .set (entries.map SetKey.prim) } ext)
+
+/-- Run the argument expressions under the real intrinsic constructor frame.
+The constructor starts in the state left by the operands. An operand raise
+unwinds the frame without constructing; suspension retains the frame. -/
+theorem Machine.setArgs_keeps {base : State w} (args : Machine.KeepsArgs base env es)
+    (k : List Machine.Frame) (values : ∀ v, Machine.KeepsConfig base (.ret (.val v), k))
+    (raised : ∀ err, Machine.KeepsConfig base (.raise err, k)) :
+    Machine.KeepsConfig base (.args env es, .newArgs (.host "%Set%") :: k) := by
+  apply args
+  · intro vs n t ht
+    cases n with
+    | zero => trivial
+    | succ n =>
+      rw [Machine.run_newArgs]
+      exact Machine.keeps_resumeValue n k (Machine.constructSet_keeps n vs ht) values raised
+  · intro err n t ht
+    cases n with
+    | zero => trivial
+    | succ n => exact raised err n t ht
+
+/-- Consume the real ambient lookup and the newCallee transition before
+entering the argument list. Budgets below this boundary cannot construct. -/
+theorem Machine.globalSet_keeps {base : State w}
+    (stable : w.StableRead (.binding "Set") (.identity "%Set%")) (args : Machine.KeepsArgs base env es) :
+    Machine.KeepsOperand base env (.new (.prim (.globalRef "Set") []) es) := by
+  intro k values raised n s ext
+  match n with
+  | 0 | 1 | 2 | 3 => trivial
+  | m+4 =>
+    have read := Machine.resumeValue (m := readObservedRef (.binding "Set"))
+      (congrFun (stable.readObservedRef_eq_pure (by decide)) s) (.newCallee env es :: k) m
+    change (((Machine.Next.over (.newCallee env es :: k) <$> Machine.guarded
+      (do Machine.give (.val (← readObservedRef (.binding "Set"))))) >>= Machine.run m) s).Keeps base
+    rw [read]
+    cases m with
+    | zero => trivial
+    | succ j => exact Machine.setArgs_keeps args k values raised j s ext
 
 end CoreJS
 

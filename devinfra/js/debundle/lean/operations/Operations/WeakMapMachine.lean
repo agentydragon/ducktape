@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.MachineArgumentFrame
 import Operations.MachineCallBoundary
 public import Operations.MachineSegments
 import Operations.ReachedRecord
@@ -73,9 +74,9 @@ theorem declaration {s t last : State w} {a b : Addr} {env : Env} {name : Name}
       .ok (.obj b) last := by
     change (constructEmptyWeakMap (.obj a)) t = _
     simp only [constructEmptyWeakMap, M.bind_apply, guardedInput, map_eq_pure_bind, built]; rfl
-  change ((Next.over frames <$> guarded (do give (.val (← Machine.construct 10 (.host "%WeakMap%")
-    (.host "%WeakMap%") [.obj a])))) >>= Machine.run 10 >>= Ret.flow?) t = _
-  rw [M.bind_apply, M.bind_apply, MachineSites.read_ok constructOK]
+  change (Machine.run (11+3) (.ret (.val (.obj a)), .argHead env false [] ::
+    .newArgs (.host "%WeakMap%") :: frames) >>= Ret.flow?) t = _
+  rw [run_lastArg, run_newArgs, M.bind_apply, M.bind_apply, MachineSites.read_ok constructOK]
   exact congrFun (MachineSites.finish env name (.obj b) 7) last
 
 abbrev At (s : State World.probe) (u : LinkedUnit) (t : State World.probe) :=

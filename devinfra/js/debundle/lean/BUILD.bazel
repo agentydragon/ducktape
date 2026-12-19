@@ -2988,13 +2988,45 @@ lean_library(
 )
 
 lean_library(
-    name = "corejs_set_constructor_frame",
-    srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
+    name = "corejs_machine_argument_frame",
+    srcs = ["EsmSplit/CoreJS/MachineArgumentFrame.lean"],
     module_system = True,
     deps = [
         ":corejs_frame",
         ":corejs_machine",
     ],
+)
+
+lean_library(
+    name = "corejs_set_constructor_frame",
+    srcs = ["EsmSplit/CoreJS/SetConstructorFrame.lean"],
+    module_system = True,
+    deps = [
+        ":corejs_machine_argument_frame",
+        ":corejs_machine_expression",
+        ":corejs_stable_intrinsic_descriptor",
+    ],
+)
+
+assert_no_deps(
+    name = "corejs_set_argument_frame_no_eval_test",
+    forbidden = [
+        "//devinfra/js/debundle/lean:corejs_eval$",
+        "//devinfra/js/debundle/lean:corejs_prefix_projection$",
+    ],
+    targets = ["//devinfra/js/debundle/lean:corejs_set_constructor_frame"],
+)
+
+lean_proof_test(
+    name = "corejs_set_argument_frame_axioms_test",
+    modules = ["EsmSplit.CoreJS.SetConstructorFrame"],
+    required_theorems = [
+        "CoreJS.Machine.KeepsArgs.cons",
+        "CoreJS.Machine.KeepsOperand.array",
+        "CoreJS.Machine.globalSet_keeps",
+        "CoreJS.Machine.setArgs_keeps",
+    ],
+    deps = [":corejs_set_constructor_frame"],
 )
 
 lean_library(

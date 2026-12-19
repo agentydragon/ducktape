@@ -1,5 +1,6 @@
 module
 
+import EsmSplit.CoreJS.MachineArgumentFrame
 public import Operations.MachineArguments
 
 @[expose] public section
@@ -29,10 +30,7 @@ the production operation even when the value is not constructible. -/
 theorem ReturnsArgs.construct (ret : Returns w k l) (ctor : Val) :
     ReturnsArgs w (.newArgs ctor :: k) (.newArgs ctor :: l) :=
   ReturnsArgs.effect ret (.newArgs ctor) (fun n => Machine.construct n ctor ctor)
-    (by
-      intro stack n vs
-      match vs with
-      | [] | [_] | _ :: _ :: _ => rfl)
+    (run_newArgs ctor)
     (fun _ _ _ => rfl)
 
 /-- Save the callee before ArgumentListEvaluation. A callee throw skips
