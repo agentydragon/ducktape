@@ -1021,6 +1021,26 @@ jobs, without promising equal diagnostic text. Prove the requested
 relation directly or project exact equality. Never catch a strict
 failure to run a weaker check. Label preview output separately.
 
+For a primitive throw crossing a literal lexical declaration,
+[the row witness](Operations/PrivateThrowAudit.lean) proves that both
+orders exhaust fuel below four ticks. At four or more ticks, both throw
+the same value with the same visible snapshot.
+Normal results would feed the identical store to the FIFO drain; throws
+skip it. Export identity does not imply equal contents after a throw:
+`throw 17; const hidden = true; export {hidden as live}` leaves the
+shared cell uninitialized in only one order. Replacing `true` with `[null]`
+also separates the two orders at four ticks (throw versus exhaustion).
+The [fixture](Operations/PrivateThrowPivotTest.lean) checks both limits.
+A projected evaluator result or script alone supplies no machine witness.
+
+An [unresolved import](Operations/ProjectedStop.lean) after literal lexical
+writes stops the machine before the job drain. Neither schedule can finish
+normally or throw a user exception. To prove `upToStop`, compare the two
+stop snapshots as well. The [test](Operations/ProjectedStopTest.lean)
+uses the same linked rows for both obligations and keeps export identity
+from the linked verdict. Moving a write before the import can change a
+stopped cell without changing the snapshot. This rules out exact agreement.
+
 For startup, require a normal source execution and a transfer proof
 for the [machine checkpoint](Operations/StartupTransfer.lean) at that
 same world, display and budget. Reuse the order witness only with the

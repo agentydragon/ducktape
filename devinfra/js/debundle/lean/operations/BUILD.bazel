@@ -11973,6 +11973,40 @@ executable_test(
     ],
 )
 
+executable_test(
+    name = "projected_stop_test",
+    src = "Operations/ProjectedStopTest.lean",
+    module_system = True,
+    deps = [
+        ":operations_exchange_transfer",
+        ":operations_projected_stop",
+        ":operations_schedule",
+    ],
+)
+
+lean_library(
+    name = "operations_projected_stop",
+    testonly = True,
+    srcs = ["Operations/ProjectedStop.lean"],
+    module_system = True,
+    deps = [
+        ":operations_shared_prefix",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+lean_proof_test(
+    name = "projected_stop_axioms_test",
+    modules = ["Operations.ProjectedStop"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.ProjectedStop.Rows.ends",
+        "EsmSplit.Approaches.Operations.ProjectedStop.Rows.run",
+        "EsmSplit.Approaches.Operations.ProjectedStop.sameStop",
+        "EsmSplit.Approaches.Operations.ProjectedStop.equivalent",
+    ],
+    deps = [":operations_projected_stop"],
+)
+
 lean_library(
     name = "operations_private_throw",
     testonly = True,
@@ -12005,6 +12039,7 @@ assert_no_deps(
         "//devinfra/js/debundle/lean/operations:operations_machine_projection",
         "//devinfra/js/debundle/lean/operations:operations_ordered_execution",
         "//devinfra/js/debundle/lean/operations:operations_private_throw_audit",
+        "//devinfra/js/debundle/lean/operations:operations_projected_stop",
     ],
 )
 
@@ -12013,6 +12048,8 @@ lean_proof_test(
     modules = ["Operations.PrivateThrowAudit"],
     required_theorems = [
         "EsmSplit.Approaches.Operations.PrivateThrow.Checked.equivalent",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.endingsAt",
+        "EsmSplit.Approaches.Operations.PrivateThrow.Checked.endings",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machine",
         "EsmSplit.Approaches.Operations.PrivateThrow.Rows.machineFrom",
     ],
