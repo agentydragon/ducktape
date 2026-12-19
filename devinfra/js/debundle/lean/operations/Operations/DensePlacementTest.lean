@@ -32,8 +32,6 @@ private def compareCopies (a b : Program) (expected : Bool) : IO Unit := do
     unless (published.toOption.any fun result => result.proof.strength == .allOutcomes) == ok do
       throw (IO.userError "wrong installed copy strength")
 
-/-- Extract three copies across both a local marker and an allocation
-whose result is discarded. The graph move alone could use the fallback. -/
 /-- The plain producer needs no iterator premise. Even with identical row IDs
 and budgets, changing a value in the extracted array must prevent the exchange. -/
 private def plainAggregates : IO Unit := do
@@ -52,6 +50,8 @@ private def plainAggregates : IO Unit := do
     let found := JointDecision.aggregates? work plan (Thunk.mk fun _ => some ⟨⟨exported, empty⟩⟩)
     unless found.isSome == expect do throw (IO.userError "wrong plain record/array exchange")
 
+/-- Extract three copies across both a local marker and an allocation
+whose result is discarded. The graph move alone could use the fallback. -/
 public def main : IO Unit := do
   plainAggregates
   let text := "const xs = ['a', 'b']; const ys = ['c', 'd']; const empty = []; " ++
