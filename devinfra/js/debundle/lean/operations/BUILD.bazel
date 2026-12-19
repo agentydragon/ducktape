@@ -5687,6 +5687,7 @@ lean_proof_test(
         "Operations.MachineReduction",
         "Operations.MachineSegments",
         "Operations.MachineExchange",
+        "Operations.MachineLiveBindings",
     ],
     required_theorems = [
         "EsmSplit.Approaches.Operations.MachineDenseSpread.arrayBudget?",
@@ -5715,10 +5716,13 @@ lean_proof_test(
         "EsmSplit.Approaches.Operations.MachineExchange.checkSchedule?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkAfterCommonPrefix?",
         "EsmSplit.Approaches.Operations.MachineExchange.checkStatic?",
+        "EsmSplit.Approaches.Operations.MachineExchange.checkStepsFor?",
+        "EsmSplit.Approaches.Operations.MachineLiveBindings.step?",
     ],
     deps = [
         ":operations_machine_dense_spread",
         ":operations_machine_exchange",
+        ":operations_machine_live_bindings",
         ":operations_machine_reduction",
         ":operations_machine_segments",
     ],
