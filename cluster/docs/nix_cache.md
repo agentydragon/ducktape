@@ -28,8 +28,9 @@ metadata and the `attic` bucket on SeaweedFS's SSD tier for NAR chunk storage. M
 
 Caches are created by the bootstrap Job in `cluster/k8s/nix-cache/`, with the
 signing keypair supplied from `cache-keys.sops.yaml` rather than server-generated.
-Re-running the Job is idempotent: GET the cache config first, only POST when
-missing. Because the keypair is supplied and stable, a full cluster wipe no
+Re-running the Job is idempotent: GET the cache config first, POST when
+missing, and PATCH the upstream cache keys when they differ from the Job's
+`--upstream-cache-key-name` list. Because the keypair is supplied and stable, a full cluster wipe no
 longer invalidates trust or requires updating consumer pubkeys — the recreated
 cache signs with the same key as before.
 
@@ -68,15 +69,24 @@ subcommand — the previous shell-script implementation this doc used to
 describe is gone):
 
 1. `GET /_api/v1/cache-config/<name>` — exists?
-2. If successful: log the public key and skip creation (existing caches are never reconfigured — flipping
-   `is_public`, or swapping in a different signing key, on one needs a direct
-   API call, not this command).
+2. If successful: skip creation. Existing caches are not reconfigured, with one
+   exception: if `upstream_cache_key_names` differs from the
+   `--upstream-cache-key-name` list, `PATCH /_api/v1/cache-config/<name>` with
+   just that field (the admin token has `--configure-cache`). Flipping
+   `is_public`, or swapping in a different signing key, on an existing cache needs a direct
+   API call, not this command. Log the public key.
 3. If 404: `POST /_api/v1/cache-config/<name>` with a body carrying the cache's
    key from `--keypair-dir` (mounted `attic-cache-keys` Secret) when present:
-   `{"keypair":{"Keypair":"<name>:<base64>"},"is_public":<bool>,"store_dir":"/nix/store","priority":41,"upstream_cache_key_names":[]}`
+   `{"keypair":{"Keypair":"<name>:<base64>"},"is_public":<bool>,"store_dir":"/nix/store","priority":41,"upstream_cache_key_names":["cache.nixos.org-1"]}`
    — or `{"keypair":"Generate",...}` for a cache with no file under
    `--keypair-dir`. `is_public` is `true` only for `--public-cache` args
    (currently just `public`). Other GET failures stop the Job.
+
+`upstream_cache_key_names` lists signing-key names of caches that already serve a
+path. Attic's client skips pushing any path signed by one of them, so CI jobs no
+longer upload what they substituted from `cache.nixos.org`. It is a hint to
+clients: it does not stop a client that ignores it, and does not change what
+Attic serves, so consumers must keep `cache.nixos.org` as a substituter.
 
 ### Adding a new cache
 

@@ -532,6 +532,7 @@ spec:
             - --cache=gaffer
             - --public-cache=public
             - --keypair-dir=/secrets/cache-keys
+            - --upstream-cache-key-name=cache.nixos.org-1
           env:
             - name: SSL_CERT_FILE
               value: /var/run/public-web-pki/ca-certificates.crt
