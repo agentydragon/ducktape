@@ -49,6 +49,10 @@ public def main : IO Unit := do
   check ps start [left,right] [right,left] [0] .direct
   check filtered start [left,right] [right,left] [0] .miss
   let .ok () initialized := Machine.runUnits 4 [left] start | throw (IO.userError "unreached lexical write")
+  let marker : LinkedUnit := (left.id, .decl .const "item" (.num 7), left.env)
+  check ps start [right,marker] [marker,right] [0] .direct
+  check filtered start [right,marker] [marker,right] [0] .miss
+  check ps initialized [right,marker] [marker,right] [0] .miss
   check ps initialized [left,right] [right,left] [0] .miss
   check ps s [lit,ctor] [ctor,lit] [0] .direct
   check ps s [lit,call] [call,lit] [0] .miss

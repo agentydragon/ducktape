@@ -2850,6 +2850,7 @@ lean_library(
     srcs = ["Operations/RegExpAudit.lean"],
     module_system = True,
     deps = [
+        ":operations_lexical_write_audit",
         ":operations_machine_regexp_direct",
         ":operations_stable_projection_audit",
     ],

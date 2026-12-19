@@ -2,6 +2,7 @@ module
 
 public import Operations.MachineRegExpDirect
 public import Operations.StableProjectionAudit
+import Operations.LexicalWriteAudit
 
 public section
 
@@ -40,6 +41,7 @@ theorem Write.run {unit : LinkedUnit} {native : Bool} (step : Write ps s unit na
     unitStep fuel unit (linkState w d s) =
       if fuel < (if native then 4 else 2) then .fuel else .ok .normal (linkState w d t) := by
   cases step with
+  | scalar r value => exact LexicalExchange.postWrite r (kind := .const) (by decide) value w d fuel
   | @put id env x e data native dest a kind mid source bound made target =>
     have linked := wi_alloc (display := d) w (regexpObject data) {s with region := id+1}
     rw [made, transportResult] at linked
