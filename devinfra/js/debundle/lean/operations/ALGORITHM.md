@@ -1401,9 +1401,15 @@ Keep recursive evaluator equality at the [legacy caller](Operations/InstalledExa
 An existing `CheckedSchedule` caller uses the two probe links' ready-state
 equality from alignment, exact evaluator rows for `.linked` behavior, and
 an **unconditional**, all-fuel checkpoint for the saved machine proof.
-Machine agreement alone does not establish synchronous evaluator results.
-A changed active occurrence order rules out the ordered route even when
-the result and export address agree.
+
+The [fuel regression](Operations/MachineFuelBoundary.lean) moves
+`var live = true` before a branch on `live`. Both arms take the same
+number of machine ticks per unit, but the true arm nests one level
+deeper. At recursive depth five the source finishes and the moved
+program exhausts its budget. Even with `InstalledExact` and normal startup
+at reference fuel, the legacy caller needs independent evidence such as
+`OrderedLinks.equalRuns`. The changed active order rules out ordered links
+here despite the matching final state and export address.
 
 **Promised worlds (test only).** Reading `Object.defineProperty` before
 `const key = true` can stop on an unanswered host reference. Swapping the

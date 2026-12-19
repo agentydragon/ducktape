@@ -106,6 +106,8 @@ alone could miss.
   `installed_readback_axioms_test` and `installed_readback_no_validator_test`.
   The graph still imports legacy schedules. Check their separate bridge
   with `installed_exact_test` and `installed_exact_legacy_axioms_test`.
+  Run `machine_fuel_boundary_axioms_test` for the [depth-five counterexample](Operations/MachineFuelBoundary.lean)
+  and the proof that this pair lacks ordered links.
 
 - [Promised cuts](Operations/PromisedCutsTest.lean): run `promised_cuts_test`,
   `admitted_capture_cut_test` and the `admitted_capture_cut_axioms_test`,

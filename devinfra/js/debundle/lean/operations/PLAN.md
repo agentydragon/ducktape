@@ -62,11 +62,11 @@ module. [InstalledExact.observe](Operations/InstalledExact.lean) transfers
 a live-cell observation before draining jobs. None proves startup from
 another entry.
 
-The alias and FIFO fixtures below use saved machine evidence. The
-[scalar reorder](https://github.com/agentydragon/ducktape/pull/26573)
-is a separate proposal. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
-can also prove both full schedules exhaust their budget, including for
-simple lexical blocks with a valid allocation region.
+The [scalar reorder](Operations/ScalarStartupTest.lean) uses saved
+machine evidence. At fuel one, the [ordered checker](Operations/OrderedExecution.lean)
+can prove exhaustion separately for each full schedule. For a leading
+block it checks scope entry in the statement's region at the linked
+probe state, without running the body.
 
 <a id="stage-r"></a>
 
@@ -165,8 +165,11 @@ and [staged layout](Operations/StagedLayout.lean) audits remain separate.
    and [missed replies](Operations/MissedReply.lean) call `equalRuns` independently.
    Keep the evaluator proofs in `FixedLayout.Exact`, `CommonValidator` cuts
    and [saved schedules](Operations/InstalledExactLegacy.lean). Exact
-   machine equality implies machine `endings` and `upToStop`. The current
-   proofs do not derive the synchronous evaluator guarantees from it.
+   machine equality implies machine `endings` and `upToStop`. The
+   [linked CoreJS regression](Operations/MachineFuelBoundary.lean) has
+   `InstalledExact` and normal startup at reference fuel, yet recursive
+   runs differ at depth five. It lacks `OrderedLinks` and makes no claim
+   about accepted output or unbounded behavior.
    For each [claim](PROOF_INVENTORY.md), record a proved bridge and
    regression test or an explicit, approved revision of SPEC and its
    callers. Then retire duplicate row proofs, scripts and fallback checks.
@@ -209,10 +212,13 @@ The [reinstalled split](Operations/OrderedPublicationTest.lean) checks
 one live alias (0 → 1 → 2), a snapshot that stays at 0 and a thrown
 object returned by a later call. Engine diagnostics bypass the handler.
 
+The [two-alias fixture](Operations/LiveThrowFixture.lean) and
+[Node check](corpus_exports_test.mjs) observe both live names after a
+write and two caught throws (0 → 2 → 5 → 9). The snapshot stays at 0.
+
 **Remaining sequence.** Use **V, S and A** on the same pair.
-The [two-alias and Node experiment](https://github.com/agentydragon/ducktape/pull/26574)
-is a separate proposal. Require source progress and matching successors
-at each step. The production claim also waits for **M**.
+Require source progress and matching successors at each step.
+The production claim also waits for **M**.
 
 1. **L · Read.** Resolve two live aliases of a mutable export and retain a
    callable. Check the shared cell and callable identity. Keep a snapshot

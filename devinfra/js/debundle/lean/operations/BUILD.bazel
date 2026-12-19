@@ -13523,3 +13523,25 @@ lean_proof_test(
     ],
     deps = [":operations_machine_client"],
 )
+
+lean_library(
+    name = "operations_machine_fuel_boundary",
+    testonly = True,
+    srcs = ["Operations/MachineFuelBoundary.lean"],
+    module_system = True,
+    deps = [
+        ":operations_installed_exact",
+        "//devinfra/js/debundle/lean:corejs_ordered_run_comparison",
+        "//devinfra/js/debundle/lean:corejs_throw_equivalent",
+    ],
+)
+
+lean_proof_test(
+    name = "machine_fuel_boundary_axioms_test",
+    modules = ["Operations.MachineFuelBoundary"],
+    required_theorems = [
+        "EsmSplit.Approaches.Operations.MachineFuelBoundary.counterexample",
+        "EsmSplit.Approaches.Operations.MachineFuelBoundary.notOrdered",
+    ],
+    deps = [":operations_machine_fuel_boundary"],
+)
