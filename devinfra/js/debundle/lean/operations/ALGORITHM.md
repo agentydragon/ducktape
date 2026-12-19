@@ -785,9 +785,9 @@ across a snapshot changes its value from 0 to 1 despite the same throw.
 
 In a [private staging test](ENGINEERING_LOG.md#2026-12-18-six-selected-layouts-pass-the-common-checker-after-readback),
 `CommonValidator.check` aligned the linked rows and checked their keys.
-In the source prefix before the unchanged suffix, the first named nullary
-call initializer selected the call proof. Otherwise the checker used the
-arithmetic proof. It scanned the chosen effects once and required that
+In the source prefix before the unchanged suffix, the first declaration
+of the form `const x = f();` selected the call proof. Otherwise the checker
+used the arithmetic proof. It scanned the chosen effects once and required that
 proof to finish on the validated plan. All six layouts passed after
 readback, with the legacy selector still choosing each attempt.
 
