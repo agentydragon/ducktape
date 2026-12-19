@@ -39,9 +39,10 @@ Use the dry run only as the pre-flight in step 2.
   unrelated failures so they are not counted against the upgrade.
 - Every in-cluster component's documented Kubernetes range includes the target. Bump
   those that fall short first, through the normal dependency flow. On 2026-12-18 these
-  fell short of 1.36: Cilium 1.19, Kyverno 1.19, KubeVirt 1.8; and of 1.37: CNPG 1.30,
-  cert-manager 1.21, KEDA 2.21, Cilium 1.20, KubeVirt 1.9. Recheck; versions move.
-  Cilium 1.20 needs Gateway API CRDs at least v1.6.1 ([network.md](../network.md)).
+  fell short of 1.36: Cilium 1.19, Kyverno 1.19, KubeVirt 1.8 (all rolled by 2026-12-19);
+  and of 1.37: CNPG 1.30, cert-manager 1.21, KEDA 2.21, Cilium 1.20, KubeVirt 1.9.
+  Recheck; versions move. Cilium 1.20 needs Gateway API CRDs at least v1.6.1; roll it per
+  [network.md](../network.md) § Apply and roll agents.
 - etcd snapshot from a follower. There is no automated etcd backup (the `talos-backup`
   item in [plan.md](../plan.md) is open):
 
@@ -78,7 +79,12 @@ any complaint. The manifest diff at the end is the hazard above; never apply it.
    [talos_cluster_upgrades.md](talos_cluster_upgrades.md) § 2.
 3. The plan should change only Kubernetes component and kubelet image tags. Stop on any
    other changed path, replacement, or unrelated node. This is the expectation, not yet
-   observed: confirm it on the first plan.
+   observed: confirm it on the first plan. Known drift on 2026-12-19, present before any
+   version bump and safe: `auto: "off"` re-quoted as `'off'` on every OVH node, and on the
+   three control planes the embedded `talos-cloud-controller-manager` manifest moving from
+   v1.13.0 to v1.14.0, which matches the live Flux release.
+   Talos 1.14 resolves `staged_if_needing_reboot` to `auto`, so an apply can reboot the
+   node: apply one node at a time and expect it.
 4. Apply the saved plan, not a new one.
 
 ## 4. Verify
@@ -97,7 +103,9 @@ as of 2026-12-18. If either changed, stop.
 When the control plane reaches the minor the NixOS kubelets run, remove
 `KubeVersionMismatch` from the `null` route in <../../cdk8s/monitoring/stack.py>, where it
 is muted for this skew. The alert staying quiet confirms the skew is gone; if it fires,
-another component differs.
+another component differs. Then set `apiServerMinor` in
+<../../../nix/nixos/modules/k8s-worker.nix> to the new minor; when it equals the NixOS
+kubelets' minor, promote that file's skew `warnings` entry to an `assertions` entry.
 
 ## Rollback
 
