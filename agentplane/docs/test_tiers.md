@@ -15,3 +15,40 @@ only needs the API server can use envtest. Reserve k3s for cases that need a run
 and keep assertions about protocol behavior in the cheaper tier.
 
 The System tier's k3s fixtures stay single-replica; a two-replica nested k3s roll and the associated RBE kernel change are waived.
+
+## Session failure matrix
+
+Use the named synchronization point before injecting a fault. Check recovery on the same
+Session. A successful follow-up alone cannot prove what happened to the original operation.
+
+- **Dispatcher lost after admission.** [test_replica_dies_after_runtime_admission_and_peer_recovers_session](../system_tests/suites/test_dispatcher.py)
+  holds settlement in PostgreSQL until the delivering Pod is killed. The peer's receipt
+  must match the single admission in the archived Runtime journal. A second command must
+  advance its cursor. This tests command admission, not exactly-once external execution.
+- **Gateway lost during execution.** [test_gateway_crash_settles_live_central_read_and_accepts_next_input](../system_tests/suites/mcp/test_gateway_crash.py)
+  kills the proxy during a dispatched read. Check settlement or explicit loss, one marker
+  append and the next input. [TestMutationsAreNeverReplayedAfterLostReply](../sampler/internal/executor/transport/transport_test.go)
+  covers the ambiguous mutation reply on the host.
+- **Sampler lost with a pending tool.** [test_restart_settles_live_javascript_and_continues](../sampler/test_service.py)
+  waits for a yielded cell to append a marker, then restarts the service. Check committed
+  loss, unchanged event prefix, one effect and a completed next turn.
+  [test_sampler_roll_retains_active_turn_and_history_accepts_next_input](../system_tests/suites/mcp/test_sampler_roll.py)
+  covers forced Pod replacement during the active turn and checks the History feed.
+- **History unavailable.** [test_gateway_shell_patch_and_history_survive_executor_loss](../sampler/test_gateway_integration.py)
+  stops History with a turn active. Finish the turn, restart History and compare its backfill
+  with the exact sampler event suffix before submitting more input.
+- **Executor replaced after suspension.** [test_pod_central_sampler_exec_resumes_after_sandbox_suspend_resume](../system_tests/suites/mcp/test_services_central.py)
+  requires a new Pod UID under the same Sandbox and records the incarnation transition.
+  [pod_mtls_session_survives_replacement_and_keeps_history](../system_tests/scenarios/runner_credentials.py)
+  checks credential replacement, the archived prefix and resumed conversation.
+- **Interrupt during notification delivery.** [test_interrupt_discards_queued_notify_output](../sampler/test_service.py)
+  holds the provider request until a cell notification is durably queued. Interrupt, restart
+  and check for exactly one discard record and no stale notification in the next turn.
+  This is sampler cell delivery, separate from the Dispatcher mailbox.
+
+Two related fences have their own host tests.
+[test_two_environments_peers_keep_one_runtime_binding_and_active_execution](../session_dispatcher/test_gateway_continuity.py)
+rejects stale incarnation metadata before a process can create its marker.
+[TestSessionWakeCannotBypassCancelledCommandAssessmentAfterRestart](../session_dispatcher/dispatcher/wake_integration_test.go)
+recreates the delivery worker and checks that a later notice cannot bypass the
+cancelled command's wake assessment.

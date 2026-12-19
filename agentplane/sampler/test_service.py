@@ -574,7 +574,11 @@ async def test_restart_settles_live_javascript_and_continues(
                 *response_stream(
                     [
                         CustomToolCall(
-                            "live-cell", "exec", '// @exec: {"yield_time_ms": 1}\nawait new Promise(() => {});'
+                            "live-cell",
+                            "exec",
+                            '// @exec: {"yield_time_ms": 1}\n'
+                            'await tools.exec_command({cmd: "printf x >> cell-effect"});\n'
+                            "await new Promise(() => {});",
                         )
                     ],
                     model="test-model",
@@ -582,8 +586,13 @@ async def test_restart_settles_live_javascript_and_continues(
             )
         async with await endpoint.next() as exchange:
             assert "Script running with cell ID" in json.dumps(exchange.request.body)
+            # Stop only after the pending cell has made an externally observable change.
+            async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.05), reraise=True):
+                with attempt:
+                    assert (tmp_path / "cell-effect").read_text() == "x"
             await exchange.send(*response_stream([Message("cell remains live")], model="test-model").events)
-        await turn_completed(stub, SESSION_ID, "yielded")
+        assert (await turn_completed(stub, SESSION_ID, "yielded")).status == event_pb2.TURN_STATUS_COMPLETED
+        prefix = await store.events(request.session_id, 0, limit=10000)
     async with service(config, database_url) as stub:
         # The new host cannot reconstruct the cell; the resident driver that picks the Session
         # up abandons it with a recorded loss and the Session stays usable.
@@ -605,6 +614,8 @@ async def test_restart_settles_live_javascript_and_continues(
         assert (await turn_completed(stub, SESSION_ID, "lost-cell")).status == event_pb2.TURN_STATUS_COMPLETED
         intents = [intent for intent in await store.intents() if intent.request.get("kind") == "cell"]
         assert len(intents) == 1
+        assert (tmp_path / "cell-effect").read_text() == "x"
+        assert await store.events(request.session_id, 0, limit=len(prefix)) == prefix
 
 
 async def test_exited_process_with_open_output_yields_and_preserves_late_output(
@@ -1563,7 +1574,7 @@ async def test_interrupt_discards_queued_notify_output(
             source = (
                 '// @exec: {"yield_time_ms": 10}\n'
                 'await tools.exec_command({cmd: "while [ ! -e release ]; do sleep 0.05; done", yield_time_ms: 30000});\n'
-                'notify("discarded");\n'
+                'notify("discard" + "ed-marker");\n'
                 "await new Promise(() => {});"
             )
             await exchange.send(
@@ -1574,7 +1585,7 @@ async def test_interrupt_discards_queued_notify_output(
             (tmp_path / "release").touch()
             async for attempt in AsyncRetrying(stop=stop_after_delay(10), wait=wait_fixed(0.01), reraise=True):
                 with attempt:
-                    assert await store.queued_notifications(request.session_id) == ["discarded"]
+                    assert await store.queued_notifications(request.session_id) == ["discarded-marker"]
             await stub.harness_host.InterruptTurn(
                 harness_host_pb2.InterruptTurnRequest(
                     session_id=request.session_id, command_id="interrupt", turn_id="interrupted"
@@ -1584,6 +1595,18 @@ async def test_interrupt_discards_queued_notify_output(
             assert (
                 await turn_completed(stub, request.session_id, "interrupted")
             ).status == event_pb2.TURN_STATUS_INTERRUPTED
+        assert await store.queued_notifications(request.session_id) == []
+
+    # Re-open the durable Session on a new sampler. A discarded notification must
+    # neither wake it nor become part of the next provider request.
+    async with service(config, database_url) as stub:
+        await submit_input(stub, session_id=request.session_id, command_id="next", text="Continue after interruption")
+        async with await endpoint.next() as exchange:
+            prompt = json.dumps(exchange.request.body["input"])
+            assert "Continue after interruption" in prompt
+            assert "discarded-marker" not in prompt
+            await exchange.send(*response_stream([Message("continued")], model="test-model").events)
+        assert (await turn_completed(stub, request.session_id, "next")).status == event_pb2.TURN_STATUS_COMPLETED
         assert await store.queued_notifications(request.session_id) == []
     settled = [
         entry.event.boundary_record.direction
