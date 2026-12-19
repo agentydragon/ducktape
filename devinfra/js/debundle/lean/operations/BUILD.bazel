@@ -12906,6 +12906,35 @@ lean_proof_test(
     deps = [":operations_batch_inspected_proof"],
 )
 
+lean_library(
+    name = "operations_weak_map_machine",
+    testonly = True,
+    srcs = ["Operations/WeakMapMachine.lean"],
+    module_system = True,
+    deps = [
+        ":operations_machine_call_boundary",
+        ":operations_machine_segments",
+        ":operations_reached_record",
+        "//devinfra/js/debundle/lean:corejs_dense_array_spread",
+        "//devinfra/js/debundle/lean:corejs_host_promise",
+        "//devinfra/js/debundle/lean:corejs_state_match",
+        "//devinfra/js/debundle/lean:corejs_suspending_equivalence",
+    ],
+)
+
+lean_proof_test(
+    name = "weak_map_machine_axioms_test",
+    modules = ["Operations.WeakMapMachine"],
+    required_theorems = [
+        "CoreJS.Machine.Suspending.Equivalent.of_offset",
+        "CoreJS.Machine.Suspending.runUnits_le",
+        "CoreJS.Machine.Suspending.run_eq_of_units",
+        "EsmSplit.Approaches.Operations.MachineExchange.Ordered.runs",
+        "EsmSplit.Approaches.Operations.WeakMapMachine.check",
+    ],
+    deps = [":operations_weak_map_machine"],
+)
+
 executable_test(
     name = "retained_selection_test",
     src = "Operations/RetainedSelectionTest.lean",
@@ -12915,6 +12944,7 @@ executable_test(
         ":operations_machine_checkpoint",
         ":operations_paired_comparison",
         ":operations_startup_transfer",
+        ":operations_weak_map_machine",
         "//devinfra/js/debundle/lean/native_js:input",
     ],
 )

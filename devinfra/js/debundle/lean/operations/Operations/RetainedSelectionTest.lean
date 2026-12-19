@@ -4,6 +4,7 @@ import Operations.BatchSelection
 import Operations.PairedComparison
 import Operations.StartupTransfer
 import Operations.MachineCheckpoint
+import Operations.WeakMapMachine
 import NativeJs.Input
 
 open CoreJS CoreJS.LinkedBehavior EsmSplit.Approaches.Operations
@@ -46,9 +47,17 @@ private def weakWinner (s : GraphState) (moves : List MoveOperation) : IO Unit :
   let plain ← IO.ofExcept ((s.inspectBatch [] moves rows .checked false).mapError (·.reason))
   let kept ← IO.ofExcept ((s.inspectBatch [] moves rows .checked true).mapError (·.reason))
   unless !BatchSelection.retryGate .checked plain kept do throw (IO.userError "expected equal order")
-  let a ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked false).mapError (·.reason))
-  let .ok .upToStop := a.resume.get | throw (IO.userError "expected weak plain offer")
-  let .error why := PairedComparison.certify s a.pair a.checkExports |
+  let motion ← IO.ofExcept ((s.observeBeforeMotion [] moves rows .checked false).mapError (·.reason))
+  unless s.promises == [.ecmascript] do throw (IO.userError "unexpected WeakMap premises")
+  unless (unitsOf motion.pair.before.linked).map (·.id) == [0,1,2,3] &&
+      (unitsOf motion.pair.after.linked).map (·.id) == [1,0,2,3] do
+    throw (IO.userError "expected only table and key to exchange")
+  let some ⟨proof⟩ := WeakMapMachine.check motion.pair |
+    throw (IO.userError "could not certify the declared WeakMap order")
+  have _weak : Machine.Suspending.Equivalent .upToStop (HostPromise.Worlds [.ecmascript])
+      s.installed motion.candidate := proof
+  let .ok .upToStop := motion.resume.get | throw (IO.userError "expected weak plain offer")
+  let .error why := PairedComparison.certify s motion.pair motion.checkExports |
     throw (IO.userError "accepted unequal checkpoints")
   let op := Operation.batch moves rows .checked
   let next ← IO.ofExcept ((s.apply op []).mapError (·.reason))
