@@ -1,7 +1,7 @@
 module
 
 public import Operations.ReachedCallGuard
-public import Operations.ScalarFrames
+public import Operations.ScalarFramesAudit
 import Operations.ConstantCallAudit
 import EsmSplit.CoreJS.OrderedRun
 
