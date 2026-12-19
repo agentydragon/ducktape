@@ -2758,15 +2758,12 @@ filter and optional live follow. The browser follows Threads through Electric
 ```mermaid
 flowchart TD
     JOURNAL_STORAGE_BASELINE[Measure retained bytes and growth after packing]
-    SAMPLER_JOURNAL_AUDIT[Blocked: exact current journal coverage and exclusions]
+    SAMPLER_JOURNAL_AUDIT[Ready: read-only exact journal coverage and exclusions]
     BACKUP_RESTORE_HOLD[Hold: backups deleted; no re-enable or journal deletion]
-    HTTP_BODY_MIGRATION[In progress: verify both stores and prune residual HTTP bodies]
-    HTTP_BODY_MIGRATION -->|clean scans and stopped workers| HTTP_BODY_LEGACY_RETIREMENT[Retire the handoff and detached tables]
-    HTTP_BODY_MIGRATION -->|save evidence before pruning| HTTP_BODY_JOB_CLEANUP[Remove completed cleanup Jobs and Pods]
-    HTTP_BODY_MIGRATION -->|after the last rewrite| HTTP_BODY_VACUUM[Check vacuum and measure space reuse]
-    HTTP_BODY_MIGRATION -->|shared Job name free| CODE_MODE_FRAME_PRUNE[Ready after rollout: empty stored Code Mode frames in both stores]
+    HTTP_BODY_LEGACY_RETIREMENT[Verify the handoff and detached table retirement]
+    HTTP_BODY_VACUUM[Check vacuum and measure space reuse]
+    CODE_MODE_FRAME_PRUNE[Ready after rollout: empty stored Code Mode frames in both stores]
     CODE_MODE_FRAME_PRUNE -->|after the last rewrite| HTTP_BODY_VACUUM
-    HTTP_BODY_MIGRATION -->|resolve inline differences| SAMPLER_JOURNAL_AUDIT
     SAMPLER_JOURNAL_AUDIT -->|verified coverage and exclusions| SAMPLER_JOURNAL_RETENTION_DESIGN[Decision: who keeps exported Sampler entries]
     SAMPLER_JOURNAL_RETENTION_DESIGN -->|only if History owns the prefix| SAMPLER_JOURNAL_PRUNE_TRIAL[Held: prune one protected Sampler prefix]
     BACKUP_RESTORE_HOLD -. no protection or deletion .-> SAMPLER_JOURNAL_PRUNE_TRIAL
@@ -2777,7 +2774,6 @@ flowchart TD
     HISTORY_BODY_SHARING[Measure repeated bodies in History events and projections]
     CODEX_EXCLUSIONS_CHECK[Verify response exclusions by route]
     SAMPLER_EXPORT_COALESCING_TRIAL[Deferred: trial bounded Sampler export coalescing]
-    HTTP_BODY_MIGRATION -->|collect a clean control| SAMPLER_EXPORT_COALESCING_TRIAL
     JOURNAL_STORAGE_DESIGN[Decision: efficient retained event storage]
     JOURNAL_STORAGE_BASELINE -->|measured baseline for final comparison| JOURNAL_STORAGE_DESIGN
     JOURNAL_REPRESENTATION_DESIGN[Decision, unscheduled: History as stored journals]
@@ -2877,9 +2873,10 @@ outcomes by kind before tuning.
 
 ### `SAMPLER_JOURNAL_AUDIT` — verify exported prefixes
 
-**Blocked on clean HTTP scans.** The [earlier comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
-found inline bodies on one side and matching digests on the other. Once `HTTP_BODY_MIGRATION`
-is verified, repeat the [read-only exact audit](../sampler/docs/journal_audit.md) with a
+**Ready, read-only.** The [earlier comparison](../sampler/docs/journal_audit.md#december-15-staging-follow-up-utc)
+found inline bodies on one side and matching digests on the other. With
+[HTTP cleanup verified](storage_representations.md#complete-the-historical-http-body-migration),
+repeat the [exact audit](../sampler/docs/journal_audit.md) with a
 4,096-entry tail. Report complete matching prefixes, encoded bytes, exclusions and inspection
 limits. A checkpoint estimate cannot establish equality. Do not issue protection or delete entries.
 
@@ -2902,23 +2899,13 @@ pass. Keep at least 4,096 entries locally for [one idle Session](../sampler/READ
 Verify exact History replay, export and continuation after the trial. Measure WAL and space
 reuse before considering a wider prune. This task does not re-enable backups.
 
-### `HTTP_BODY_MIGRATION` — verify both stores and prune residual HTTP bodies
-
-**In progress.** At 2026-12-19 11:44 UTC, staging `http-body-prune` logs and the
-[Sampler inventory](storage_representations.md#complete-the-historical-http-body-migration)
-accounted for 160 of 163 Sessions with clean dry runs. Finish `sampler-40` through
-`sampler-42` and the History dry run, which starts alongside `sampler-42`.
-Resolve every failure, pending HTTP fragment and unexplained skip. If bodies remain, prune only
-the affected HTTP copies and verify those ranges again. Close when both scans reconcile
-and the Job and Pod have stopped. Preserve journal entries and digests.
-
 ### `CODE_MODE_FRAME_PRUNE` — empty stored Code Mode host frames in both stores
 
 **Ready after rollout.** The operator turned Code Mode frame journaling off on 2026-12-19 and
 asked to rewrite the stored frames out of the Sampler journal and History; reconsidering them is
 [frozen](task_freezer.md#code_mode_frame_evidence--reconsider-keeping-code-mode-host-frames).
-Start once a `central-sampler` image with `journal_code_mode_frames` runs on staging and
-`HTTP_BODY_MIGRATION` has freed the shared Job name. Follow
+Check that a `central-sampler` image with `journal_code_mode_frames` runs on staging and
+the shared Job name is still free. Follow
 [the procedure](../journalmaintenance/README.md#empty-stored-code-mode-host-frames): both dry
 runs, then the Sampler apply and the History apply. Payloads cannot be restored; entries,
 cursors and digests stay. Close when both apply scans finish without failed Sessions, a second
@@ -2926,22 +2913,13 @@ dry run of each finds no frames, and the Job and Pod have stopped.
 
 ### `HTTP_BODY_LEGACY_RETIREMENT` — retire detached body tables
 
-**Hold [#26443](https://github.com/agentydragon/ducktape/pull/26443) for clean scans.**
-Confirm the [route backfill](https://github.com/agentydragon/ducktape/pull/26422) rolled out,
-CI passes and both serving and rollback images work without the old RPC and tables.
-Remove the handoff RPC, reserve the `http_body_handoff` field and drop only locked,
-empty tables. After rollout verify both schemas, retained cursors, digests, replay,
-export catch-up and continuation.
-Resolve [the superseded draft](https://github.com/agentydragon/ducktape/pull/25748) so
-only one retirement ships.
-
-### `HTTP_BODY_JOB_CLEANUP` — prune completed maintenance resources
-
-**After verification.** Save the Job identities, phase summaries, exclusions and retry
-evidence privately. Match controller UIDs before pruning the completed `http-body-prune`,
-single-Session retry and former-writer Jobs and their Pods.
-Confirm the shared Job name is free and remove obsolete HTTP-only instructions and references.
-Keep the [journal guard](../journalmaintenance/README.md), monitor role, Secret and network policy.
+The [staging scans](storage_representations.md#complete-the-historical-http-body-migration)
+reconciled, the cleanup workers stopped and the route backfill completed.
+[PR #26443](https://github.com/agentydragon/ducktape/pull/26443) merged on December 19.
+It removes the handoff RPC, reserves the acknowledgement field and drops only locked,
+empty tables. Verify both schemas, retained cursors and digests, replay, export catch-up
+and continuation after rollout.
+Keep rollback images compatible with typed recipe routes and capture-free operation.
 
 ### `HTTP_BODY_VACUUM` — check PostgreSQL space reuse after pruning
 
@@ -2956,7 +2934,7 @@ Keep the coalescing window at zero. The [WAL and backlog samples](storage_repres
 include migration traffic. The [first instrumented window](storage_representations.md#history-packing-before-export-coalescing)
 found too few total or fresh entries in 77% of packing attempts. The short
 [window between Jobs](../debug/2026_12_18_sampler_storage.md#between-the-history-scan-and-its-retry)
-measured 41%. After cleanup, match the zero-window control to the workload of the
+measured 41%. Outside maintenance windows, match the zero-window control to the workload of the
 [Sampler trial](../sampler/README.md#apb-v1-journal-repacking-and-verification)
 with a 50 ms window and a 64-entry threshold. Keep the 512-entry page cap, byte budgets,
 packing thresholds and workload mix fixed. Compare append sizes, ordinary inserts and deletes
