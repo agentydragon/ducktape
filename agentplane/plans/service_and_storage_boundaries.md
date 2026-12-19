@@ -794,10 +794,8 @@ cluster credentials.
 
 ### Which deployment routes a Session?
 
-**Implemented, December 18.** The [two-binary decision](../docs/adr_two_binaries.md)
-separated Session admission from Environment management. The subsequent gateway split
-moved native harness and execution traffic out of Environments. Staging runs three
-deployments for these roles, each with two replicas:
+**Staging, December 19.** The [control plane rollout](control_plane_rollout.md)
+keeps three serving deployments during the management handoff:
 
 - [Sessions](../session_dispatcher/README.md) (`sessions:8080`) runs Dispatcher.
   It persists the Session, placement, inbox and queued commands in `session_dispatcher`.
@@ -806,11 +804,13 @@ deployments for these roles, each with two replicas:
 - [Environments](../environments/README.md) (`environments:8082`) serves the API on
   every replica. Its `environments` database holds desired compute, templates and Volumes.
   The elected controller reconciles Kubernetes workloads and binds their incarnations.
-  Environments publishes assignments and retains lifecycle calls such as quiescence
-  and diagnostics. Explicit resume does not depend on Dispatcher.
+  Environments publishes assignments and retains diagnostics. Sessions also serves
+  the management API without joining the election. The `environments` Service still
+  selects the standalone deployment.
 - [Runtime Gateway](../environments/runtimegateway/SPEC.md) (`runtime-gateway:8082`)
   watches assignments and verifies each Runtime connection locally. It forwards native
-  HarnessHost calls from Sessions and Executor calls from Central Sampler. It has no
+  HarnessHost calls from Sessions and Executor calls from Central Sampler. It relays
+  controller lifecycle calls and ongoing Runtime observations. It has no
   placement database or provisioning authority. A withdrawal fences new calls immediately;
   after watch loss the last complete assignment snapshot expires in 30 seconds by default.
 

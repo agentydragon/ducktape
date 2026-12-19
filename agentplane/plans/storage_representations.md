@@ -814,25 +814,15 @@ evaluate removing repeated breakdowns under the [provider inventory](../debug/20
 ### Can we send less context on each Responses call?
 
 The sampler [stores references](../sampler/internal/sessionstore/provider_request.go) to shared
-items and a request profile. It [posts](../sampler/providers/responses/provider.go) the full
-active context over HTTP. Measure request bytes separately from retained evidence. Asking the
-provider to store a response does not by itself shorten the next request or remove a local copy.
+items and a request profile. Measure request bytes separately from retained evidence. Asking
+the provider to store a response does not by itself shorten the next request or remove a local copy.
 
-A route can set [`responses.store`](../sampler/config.proto); none does on staging. Confirm the
-deployment permits provider retention of earlier turns before opting in. Continuation work is
-tracked in the [incremental input plan](../sampler/plans/incremental_input.md), as is
-[Anthropic's equivalent](../sampler/plans/incremental_input.md#anthropic-message-threads).
-
-Compare [Responses WebSocket mode](https://developers.openai.com/api/docs/guides/websocket-mode)
-on direct and subscription routes. The pinned CLIProxyAPI Codex
-[translator](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/translator/codex/openai/responses/codex_openai-responses_request.go#L31-L32)
-sets `store` to false and its [HTTP stream executor](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/internal/runtime/executor/codex_executor_stream.go#L90)
-removes `previous_response_id`. The proxy's [WebSocket handler](https://github.com/agentydragon/CLIProxyAPI/blob/b47b28a6df58dd9528c64284c71430ac4f80b09b/sdk/api/handlers/openai/openai_responses_websocket_requests.go#L121-L147)
-can forward incremental input on a compatible connection. Today [LLM ingress](../llm_ingress/internal/server/server.go)
-removes `Upgrade`. In a two-call test with a mock upstream, LiteLLM 1.112.1 relayed the
-incremental input but dropped the Responses Lite and exclusion headers during the WebSocket
-handshake. Verify both headers, authorization and usage attribution for each turn before
-relying on that path.
+Staging uses [stored HTTP continuation](../sampler/plans/incremental_input.md#routes) on
+direct OpenAI routes. Confirm provider retention is acceptable before enabling
+`responses.store` elsewhere. ChatGPT subscription routes instead continue on a
+[WebSocket through LLM ingress](../sampler/plans/incremental_input.md#websocket-path)
+without provider storage. Direct Anthropic routes use
+[message threads](../sampler/plans/incremental_input.md#anthropic-message-threads).
 
 Test a tool round trip using only the new items and the last response ID. Compare the input
 actually forwarded upstream, returned usage detail and retained bytes with a full replay.
