@@ -1,13 +1,42 @@
 module
 
 public import Operations.AlignedScalarRows
+public import Operations.FixedLayoutContract
 public import Operations.ProjectedSchedule
 public import Operations.ScalarFramesAudit
 public import Operations.ScalarKey
 public import Operations.ScheduleIndex
+public import EsmSplit.CoreJS.CapturedRun
 public import EsmSplit.CoreJS.OrderedRun
 
 @[expose] public section
+
+namespace EsmSplit.Approaches.Operations.AlignedScalarRows
+
+open CoreJS CoreJS.LinkedBehavior
+
+private theorem linked {p w d} (probe : CheckedLink p World.probe []) (actual : CheckedLink p w d) :
+    actual.linked = probe.linked ∧ actual.ready = linkState w d probe.ready :=
+  Res.ok.inj (actual.equation.symm.trans (link_from_probe probe w d))
+
+/-- Supply the exchange on the one row function at the original bound. Transport
+from each true link first, so row scopes need only agree on the relevant cells. -/
+def exactLayout {ps p q} {pair : CheckedProbePair p q} (a : Alignment pair)
+    (exchange : ∀ w, HostPromise.Worlds ps w → ∀ d n,
+      let s := linkState w d pair.before.ready
+      runUnits n ((source pair).map (row pair)) s = runUnits n ((target pair).map (row pair)) s) :
+    FixedLayout.Exact ps p q where
+  pair := pair
+  exports := a.exports
+  rows := by
+    intro w hw d n l r
+    obtain ⟨ls, lr⟩ := linked pair.before l
+    obtain ⟨rs, rr⟩ := linked pair.after r
+    rw [ls, rs, lr, rr, ← a.ready]
+    exact (congrFun (runUnits_same n a.left.units) _).trans
+      ((exchange w hw d n).trans (congrFun (runUnits_same n a.right.units) _).symm)
+
+end EsmSplit.Approaches.Operations.AlignedScalarRows
 
 namespace EsmSplit.Approaches.Operations.ScalarSchedule
 
